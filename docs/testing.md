@@ -5,7 +5,7 @@
 | 层 | 目的 | 状态 |
 |---|---|---|
 | Unit | 包内行为、边界、错误路径、并发/清理 | P0 起 |
-| Contract（L0） | `SuccessContract` / Verifier / 状态机 / RegressionSet | P1（S0 第一批） |
+| Contract（L0） | `SuccessContract` / Verifier / 状态机 / RegressionSet | S0 已落地（`packages/verifier`，41 用例） |
 | Integration | Host + Pi + Tool/MCP 的真实组合 | P1 |
 | Snapshot（Trace Replay） | 不调模型、不执行工具，按语义事件离线重建 | P1 |
 | Packaging smoke | 真实入口/打包产物 | P2 |
@@ -17,16 +17,22 @@
 - 每条验收规则至少有一个「故意无效」的用例，证明该规则会失败。
 - 测试资源在用例内创建并在 `afterEach` 释放，失败/超时也要清理。
 
-## L0 契约测试（P1）
+## L0 契约测试（S0 已落地）
 
-必须覆盖：
+实现：`packages/verifier`；测试：`packages/verifier/tests/*.test.ts`（17 verify + 19 state-machine + 4 regression-set + 1 smoke = 41）。`pnpm test` 覆盖：
 
-- `passed` / `partial` / `failed` 三态；
-- 一票否决（`vetoes`）立即 `failed`，不重试；
-- 预算耗尽（`maxTokens` / `maxElapsedMs` / `maxCost`）；
-- 假成功：模型声称完成但无实际文件改动，Verifier 必须判失败；
-- `report_completion` 只置 `awaiting_verification`，永不直接 `done`；
-- `partial` 必须列出 `unmetItems`，`retryable` 恒 false。
+- `passed` / `partial` / `failed` 三态；`partial` 必带 `unmetItems`，`retryable` 恒 false；
+- 一票否决（`vetoes`）立即 `failed`，不重试，即使 required 全过；
+- 预算耗尽（`maxTokens` / `maxElapsedMs` / `maxCost`）→ `failed`，且不评估任何 item（spy 断言）；
+- 假成功：模型 `completionReported=true` 但 `changedFiles` 为空 → `failed`；只认世界证据；
+- `report_completion` 只置 `awaiting_verification`，永不直接 `done`；重复上报非法；
+- 人工门禁：`passed` 后进 `awaiting_human_verification`，批准才 `done`，拒绝 `failed`；
+- 终态不可迁移；`failed + retryable` 回 `running`，非 retryable 终止；`partial` 终态；
+- 取消/崩溃：活跃态 → `cancelled` / `interrupted`；
+- 非法契约：空 items、重复 id、无 required、version 非法、预算非正数均 `ContractError`；
+- RegressionSet：期望不符、`retryable`/`unmetItems` 不符均失败；空集合与重复 case id 抛错。
+
+未覆盖（P1 补齐）：真实文件系统/进程观测适配器、Host 集成、覆盖率阈值（`verifier` 100% 行覆盖）。
 
 ## Trace Replay（P1）
 

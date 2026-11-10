@@ -15,7 +15,9 @@
     "sourceMap": true,
     "paths": {
       "@agent-desktop/domain": ["./packages/domain/src/index.ts"],
-      "@agent-desktop/runtime-pi": ["./packages/runtime-pi/src/index.ts"]
+      "@agent-desktop/runtime-pi": ["./packages/runtime-pi/src/index.ts"],
+      "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"],
+      "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"]
     }
   }
 }

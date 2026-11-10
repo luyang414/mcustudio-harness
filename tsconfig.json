@@ -1,7 +1,14 @@
 {
   "files": [],
   "references": [
-    { "path": "./packages/domain" },
-    { "path": "./packages/runtime-pi" }
+    {
+      "path": "./packages/domain"
+    },
+    {
+      "path": "./packages/runtime-pi"
+    },
+    {
+      "path": "./packages/verifier"
+    }
   ]
 }
