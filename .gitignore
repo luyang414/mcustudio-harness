@@ -17,3 +17,8 @@ coverage/
 !.env.example
 .DS_Store
 Thumbs.db
+
+# M0 PoC runtime / build artifacts (evidence stays committed)
+poc/m0/.runtime/
+poc/m0/**/out/
+poc/m0/**/release/
