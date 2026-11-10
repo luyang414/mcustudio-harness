@@ -8,7 +8,7 @@ import {
   type Proposal,
 } from './types.js'
 
-const SESSION_ID = /^[A-Za-z0-9._-]+$/
+const SESSION_ID = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`

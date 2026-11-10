@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -178,8 +178,16 @@ describe('ProposalStore: 输入校验', () => {
     expect(() => store.create(input(patch))).toThrow(ProposalError)
   })
 
-  it('非法 sessionId 被拒绝', () => {
+  it.each(['..', '.', '../x', 'a/b'])('非法 sessionId %s 被拒绝', (sessionId) => {
     const store = openStore()
-    expect(() => store.create(input({ sessionId: '../x' }))).toThrow(ProposalError)
+    expect(() => store.create(input({ sessionId }))).toThrow(ProposalError)
+  })
+
+  it.each(['..', '.'])('%s sessionId 不在 store root 之外落盘', (sessionId) => {
+    const parent = mkdtempSync(join(tmpdir(), 'mcu-prop-parent-'))
+    roots.push(parent)
+    const store = ProposalStore.open(join(parent, 'store'))
+    expect(() => store.create(input({ sessionId }))).toThrow(ProposalError)
+    expect(existsSync(join(parent, 'proposals.jsonl'))).toBe(false)
   })
 })

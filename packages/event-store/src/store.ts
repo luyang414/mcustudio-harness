@@ -233,7 +233,7 @@ export class SemanticEventStore {
     return events.at(-1)
   }
 
-  /** 校验 seq 连续 + 前向哈希链；不承诺防篡改（无签名）。 */
+  /** 校验 seq 连续 + 前向哈希链；配置 signingKey 时逐条校验 HMAC，不承诺防篡改。 */
   verify(sessionId: string): VerifyReport {
     const { lines, truncatedTail } = this.raw(sessionId)
     let prevHash = 'genesis'
@@ -258,7 +258,9 @@ export class SemanticEventStore {
       }
       if (this.signingKey !== undefined) {
         const expected = this.sign(hash)
-        if (!sig || !expected || sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+        const sigBytes = typeof sig === 'string' ? Buffer.from(sig) : undefined
+        const expectedBytes = expected === undefined ? undefined : Buffer.from(expected)
+        if (!sigBytes || !expectedBytes || sigBytes.length !== expectedBytes.length || !timingSafeEqual(sigBytes, expectedBytes)) {
           return { ok: false, count: lines.length, brokenAt: index, reason: 'signature mismatch', truncatedTail }
         }
       }

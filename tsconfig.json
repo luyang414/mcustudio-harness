@@ -30,9 +30,6 @@
     },
     {
       "path": "./packages/agent-host"
-    },
-    {
-      "path": "./packages/agent-host"
     }
   ]
 }

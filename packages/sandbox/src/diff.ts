@@ -53,7 +53,10 @@ export function applyUnifiedDiff(base: string, diff: string): string {
     hunks += 1
     const oldStart = Number(match[1])
     const oldCount = match[2] === undefined ? 1 : Number(match[2])
+    const newStart = Number(match[3])
+    const newCount = match[4] === undefined ? 1 : Number(match[4])
     if (oldStart < 1) throw new DiffError('malformed', `invalid hunk start: ${oldStart}`)
+    if (newStart < 1) throw new DiffError('malformed', `invalid hunk target start: ${newStart}`)
     index += 1
 
     const body: string[] = []
@@ -72,6 +75,7 @@ export function applyUnifiedDiff(base: string, diff: string): string {
     cursor = copyUntil
 
     let consumed = 0
+    let produced = 0
     for (const line of body) {
       if (line === '' || line.startsWith('\\')) continue
       const marker = line[0]
@@ -81,18 +85,23 @@ export function applyUnifiedDiff(base: string, diff: string): string {
         output.push(text)
         cursor += 1
         consumed += 1
+        produced += 1
       } else if (marker === '-') {
         if (baseLines[cursor] !== text) throw new DiffError('no-match', `removed line mismatch at ${cursor + 1}`)
         cursor += 1
         consumed += 1
       } else if (marker === '+') {
         output.push(text)
+        produced += 1
       } else {
         throw new DiffError('malformed', `unsupported diff line: ${line}`)
       }
     }
     if (consumed !== oldCount) {
       throw new DiffError('malformed', `hunk expects ${oldCount} old lines, consumed ${consumed}`)
+    }
+    if (produced !== newCount) {
+      throw new DiffError('malformed', `hunk expects ${newCount} new lines, produced ${produced}`)
     }
   }
 

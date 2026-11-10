@@ -10,7 +10,7 @@ export interface JournalEntry {
   reason?: string
 }
 
-const SESSION = /^[A-Za-z0-9._-]+$/
+const SESSION = /^(?!\.{1,2}$)[A-Za-z0-9._-]+$/
 
 /**
  * 执行补偿日志：intent 先于副作用落盘，committed/aborted 收尾。

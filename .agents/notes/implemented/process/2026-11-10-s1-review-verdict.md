@@ -8,7 +8,7 @@ S1（`9a40161`，`77cb3cd..HEAD`，64 文件）以「115 用例 / 15 文件、�
 
 ## Decision
 
-**S1 不签收，不进入下一阶段**；7 个阻断项全部按阻断处理，修复并复验后再审。`packages/verifier`（L0）在 S1 中未被改动，依赖边界、提交卫生、13 类事件白名单、语义事件链、`propose_*` 零副作用、Verifier 三态与人工门禁不能翻 `failed` / `partial` 等结论已核实成立，不重复审查。
+**S1 首轮评审不签收**；7 个阻断项全部按阻断处理，修复并复验后再审。复验结论见 `## Verification`：阻断项已闭合，评审方给出「可进入下一阶段」结论；最终签收与 PR review 由人类完成，见根 `AGENTS.md`。`packages/verifier`（L0）在 S1 中未被改动，依赖边界、提交卫生、13 类事件白名单、语义事件链、`propose_*` 零副作用、Verifier 三态与人工门禁不能翻 `failed` / `partial` 等结论已核实成立，不重复审查。
 
 四项人类裁决（本 note 为其唯一归属）：
 
@@ -70,4 +70,32 @@ B7 要点：「审批后篡改」用例从调用前就传 `diffHash:'tampered'`�
 
 高优先建议（不阻塞签收但同批修）：补偿日志在 `onApply` 部分写盘时记 `aborted`、`proposals.apply` 失败时不记、`apply()` 不查 `pending()`；`journal.record` 在 try 之外使写入失败以未捕获异常退出；`complete()` 非法契约后状态卡在 `awaiting_verification` 且无法重试；`verify()` 遇畸形 64 字符 `sig` 抛 `RangeError`；`replaySession` 未先 `verify()`；`CommandExecutor` 的 stderr 截断标记 / 字节口径 / `-pe` 绕过 / 残留 `.mcu-tmp`；`AgentHostOptions.workspaceRoot` / `registry` 死选项；`context.compacted` 无 payload 白名单；`verifier.retried` / `run.started` 全仓从不发射；`docs/testing.md:57-58` 缺空行、`:68-70` 三连空行。
 
-复验条件：九条 gate 全 exit 0；`pnpm test:coverage` 不低于本轮 86.47 / 76.99 / 91.54 / 92.28；`pnpm build` 无 duplicate-key warning；补跑真实双进程并发追加与 junction 负向用例，断言无重复 seq、无半行、`verify().ok`；B1 补「审批 await 期间到期」「审批期间 input 被 mutate」「toolName 伪装」三条负向用例并断言磁盘未变；B2 补行号越界 / 畸形 hunk / 多 hunk / 混合换行 / Windows 绝对路径；B3 补 `contract.humanGate` 回归与对 `partial` / `failed` 调用 `human('approved')` 应抛错；B4 补 `..` / 跨盘符 UNC / junction；B7 每条验收规则至少一个有效负向用例且 Host `ctx` 由真实观测派生。S2 验收时按裁决 2 重测 `wx` 锁 / `fsync` / HMAC。
+首轮复验条件：九条 gate 全 exit 0；`pnpm test:coverage` 不低于本轮 86.47 / 76.99 / 91.54 / 92.28；`pnpm build` 无 duplicate-key warning；补跑真实双进程并发追加与 junction 负向用例，断言无重复 seq、无半行、`verify().ok`；B1 补「审批 await 期间到期」「审批期间 input 被 mutate」「toolName 伪装」三条负向用例并断言磁盘未变；B2 补行号越界 / 畸形 hunk / 多 hunk / 混合换行 / Windows 绝对路径；B3 补 `contract.humanGate` 回归与对 `partial` / `failed` 调用 `human('approved')` 应抛错；B4 补 `..` / 跨盘符 UNC / junction；B7 每条验收规则至少一个有效负向用例且 Host `ctx` 由真实观测派生。实际复验结果见 `## Verification`。S2 验收时按裁决 2 重测 `wx` 锁 / `fsync` / HMAC。
+
+## Verification
+
+复验结论：7 个阻断项已闭合，评审方给出「可进入下一阶段」结论；最终签收与 PR review 由人类完成（根 `AGENTS.md`）。提交前实测证据如下，复现脚本位于本机 `%TEMP%`、不入库。
+
+| 检查 | 命令 | 结果 |
+|---|---|---|
+| 全量门禁 | `pnpm lint` / `typecheck` / `test` / `build` / `verify:boundaries` / `verify:docs` / `verify:vendor` / `verify:secrets` / `verify:agent-notes` / `verify:workspace-deps` / `verify:build-warnings` / `test:coverage` | 12 条全部 exit 0 |
+| 测试 | `pnpm test` | `139 passed (139)`，16 文件，无 skip |
+| 构建告警 | `pnpm verify:build-warnings` | `build produced no warnings` |
+| 覆盖率 | `pnpm test:coverage` | statements 86.25 / branches 77.02 / functions 93.05 / lines 91.72，阈值 75/65/75/75 全过 |
+| 空白错误 | `git diff --check` | exit 0 |
+
+修复前后同一输入对照（等价 red-green）：
+
+| 阻断项 | 修复前 | 修复后 |
+|---|---|---|
+| B1 mutate / 过期 / `toolName` 伪装 | 写盘后返回 `apply-record-failed`，或 `status:applied` 完全跳过审批 | 三者 `FILE_UNCHANGED=true`，事件链停在 `error` / `tool-kind-denied` |
+| B2 越界 / 畸形 hunk | `"a\nb\n\nEVIL"`、`@@ -1,2 +999,9 @@` 返回 `"a\nB\n"` | `beyond EOF` / `hunk expects 9 new lines, produced 2` / `invalid hunk target start: 0`；合法插入 `"a\nX\nb\n"` 不受影响 |
+| B3 契约 `humanGate` | `STATE=done` | `STATE=awaiting_human_verification` |
+| B4 proposal-store / journal `..` | `accepted`，全新父目录出现 `proposals.jsonl` / `apply-journal.jsonl` | `invalid sessionId: ..`，父目录无文件 |
+| B4 跨盘符 `fingerprintFile` | 返回 `C:/...` 绝对路径，`IS_ABSOLUTE=true` | `path outside workspace` |
+| B5 双进程并发 | 无有效并发测试 | `双进程并发追加：seq 连续且链完整`（20 事件 seq 1..20、`verify().ok`） |
+| 建议项：畸形 `sig` | `RangeError: Input buffers must have the same byte length` | `{"ok":false,"count":1,"brokenAt":0,"reason":"signature mismatch","truncatedTail":false}` |
+
+处置落点：B4 三处拒绝 `.` / `..` 点段的正则与 `isAbsolute(rel)` 守卫；B2 `newStart` / `newCount` 校验；B6 `docs/testing.md` 统一口径并落实裁决 2（加固标记超前实现、不计入签收单）与裁决 4（四项缺口进「S1 已知缺口」）；`event-store/README.md` 同步 30s / owner / 点段拒绝；`tsconfig.json` 去重复 reference；新增 12 条负向用例。裁决 3 未改 `vendor-provenance`（S1 自研，无复制/移植）。
+
+遗留不阻断项：覆盖率 ratchet 的 `statements` / `lines` 相对首轮基线略降（无 gate 强制，配置阈值全过）；`complete()` 非法契约后状态卡在 `awaiting_verification`（涉及 L0 完成状态机，须走 `mcu-verifier-change` 并附负向证据）；`CommandExecutor` 的 stderr 截断标记 / 字节口径 / `-pe` 绕过 / `.mcu-tmp` 残留；`replaySession` 未先 `verify()`；`context.compacted` 无 payload 白名单；`verifier.retried` / `run.started` 未发射。

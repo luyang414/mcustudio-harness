@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PolicyEngine } from '@agent-desktop/policy-engine'
 import { defaultToolRegistry } from '@agent-desktop/tool-registry'
-import { filePrecondition } from '@agent-desktop/proposal-store'
+import { filePrecondition, fingerprintFile } from '@agent-desktop/proposal-store'
 import { FileExecutor } from '../src/index.ts'
 
 const roots: string[] = []
@@ -77,4 +77,34 @@ describe('B4 路径边界：junction / 跨盘符 / ..', () => {
     expect(() => store.append('..', 'run.started', {})).toThrow(/invalid sessionId/)
     expect(() => store.append('.', 'run.started', {})).toThrow(/invalid sessionId/)
   })
+
+  it('proposal-store 与 ApplyJournal 拒绝 "." / ".." sessionId', async () => {
+    const { ProposalStore, nonePrecondition } = await import('@agent-desktop/proposal-store')
+    const { ApplyJournal } = await import('@agent-desktop/approval-service')
+    const parent = temp('mcu-session-parent-')
+    const store = ProposalStore.open(join(parent, 'prop'))
+    const journal = new ApplyJournal(join(parent, 'journal'))
+    for (const sessionId of ['..', '.']) {
+      expect(() => store.create({
+        sessionId,
+        toolName: 'apply_edit',
+        diff: '+x',
+        precondition: nonePrecondition(),
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      })).toThrow(/invalid sessionId/)
+      expect(() => journal.record(sessionId, 'p1', 'intent')).toThrow(/invalid sessionId/)
+    }
+    expect(existsSync(join(parent, 'proposals.jsonl'))).toBe(false)
+    expect(existsSync(join(parent, 'apply-journal.jsonl'))).toBe(false)
+  })
+
+  it.skipIf(parse(process.cwd()).root.toLowerCase() === parse(tmpdir()).root.toLowerCase())(
+    '跨盘符存在的绝对路径不能生成前置条件',
+    () => {
+      const workspace = temp('mcu-ws-')
+      const outside = join(process.cwd(), 'package.json')
+      expect(() => fingerprintFile(workspace, outside)).toThrow(/outside workspace/)
+      expect(() => filePrecondition(workspace, [outside])).toThrow(/outside workspace/)
+    },
+  )
 })

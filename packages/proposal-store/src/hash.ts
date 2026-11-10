@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, statSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { isAbsolute, relative, resolve } from 'node:path'
 import type { FileFingerprint, Precondition } from './types.js'
 
 /** 单文件 ≤8 MiB 直接哈希字节；更大文件按 8 MiB 分块。 */
@@ -25,7 +25,7 @@ export function fingerprintFile(workspaceRoot: string, path: string): FileFinger
   const root = realpathSync.native(resolve(workspaceRoot))
   const absolute = realpathSync.native(resolve(path))
   const rel = relative(root, absolute)
-  if (rel.startsWith('..') || rel === '') throw new Error(`path outside workspace: ${path}`)
+  if (rel.startsWith('..') || isAbsolute(rel) || rel === '') throw new Error(`path outside workspace: ${path}`)
   const buffer = readFileSync(absolute)
   if (buffer.length !== statSync(absolute).size) throw new Error(`file changed while hashing: ${path}`)
   const digest = buffer.length <= INLINE_LIMIT_BYTES ? sha256(buffer) : hashBufferChunked(buffer)

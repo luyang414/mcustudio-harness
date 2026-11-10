@@ -47,6 +47,16 @@ describe('unified diff', () => {
     expect(() => applyUnifiedDiff('a\nb\n', beyond)).toThrow(/beyond EOF/)
   })
 
+  it('负向：newStart 小于 1 被拒', () => {
+    const bad = '--- a/a\n+++ b/a\n@@ -1,1 +0,1 @@\n-a\n+b\n'
+    expect(() => applyUnifiedDiff('a\n', bad)).toThrow(/invalid hunk target start/)
+  })
+
+  it('负向：newCount 与实际新增行数不符被拒', () => {
+    const bad = '--- a/a\n+++ b/a\n@@ -1,2 +999,9 @@\n a\n-b\n+B\n'
+    expect(() => applyUnifiedDiff('a\nb\n', bad)).toThrow(/hunk expects 9 new lines, produced 2/)
+  })
+
   it('负向：没有 hunk 视为非法', () => {
     expect(() => applyUnifiedDiff('a\n', '--- a/a\n+++ b/a\n')).toThrow(/no hunks/)
   })

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -53,6 +53,13 @@ function setup(onApply?: () => void) {
 }
 
 describe('执行补偿日志', () => {
+  it.each(['..', '.'])('%s sessionId 被拒绝且不在 root 之外落盘', (sessionId) => {
+    const parent = temp('mcu-journal-parent-')
+    const journal = new ApplyJournal(join(parent, 'journal'))
+    expect(() => journal.record(sessionId, 'p1', 'intent')).toThrow(/invalid sessionId/)
+    expect(existsSync(join(parent, 'apply-journal.jsonl'))).toBe(false)
+  })
+
   it('intent 未收尾即为 pending（崩溃残留，禁止自动重试）', () => {
     const journal = new ApplyJournal(temp('mcu-journal-'))
     journal.record('s1', 'p1', 'intent')

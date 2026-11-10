@@ -136,6 +136,17 @@ describe('SemanticEventStore: 跨进程与签名', () => {
     expect(signed.verify('s1').reason).toBe('signature mismatch')
   })
 
+  it('畸形 sig 返回 signature mismatch 而不是抛异常', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+    roots.push(root)
+    const signed = SemanticEventStore.open(root, { signingKey: 'k1' })
+    signed.append('s1', 'run.started', {})
+    const file = join(root, 's1', 'events.jsonl')
+    const event = JSON.parse(readFileSync(file, 'utf8').trim()) as { sig: string }
+    writeFileSync(file, `${JSON.stringify({ ...event, sig: 'é'.repeat(64) })}\n`, 'utf8')
+    expect(signed.verify('s1')).toMatchObject({ ok: false, reason: 'signature mismatch' })
+  })
+
   it('双进程并发追加：seq 连续且链完整', () => {
     const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
     roots.push(root)

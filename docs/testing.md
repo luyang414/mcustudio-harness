@@ -2,10 +2,10 @@
 
 ## 分层
 
-| 层 | 目的 | 状态 |
+| 层 | 目的 | 阶段 |
 |---|---|---|
 | Unit | 包内行为、边界、错误路径、并发/清理 | P0 起 |
-| Contract（L0） | `SuccessContract` / Verifier / 状态机 / RegressionSet | S0 已落地（`packages/verifier`，41 用例） |
+| Contract（L0） | `SuccessContract` / Verifier / 状态机 / RegressionSet | S0 |
 | Integration | Host + Pi + Tool/MCP 的真实组合 | P1 |
 | Snapshot（Trace Replay） | 不调模型、不执行工具，按语义事件离线重建 | P1 |
 | Packaging smoke | 真实入口/打包产物 | P2 |
@@ -17,9 +17,9 @@
 - 每条验收规则至少有一个「故意无效」的用例，证明该规则会失败。
 - 测试资源在用例内创建并在 `afterEach` 释放，失败/超时也要清理。
 
-## L0 契约测试（S0 已落地）
+## L0 契约测试
 
-实现：`packages/verifier`；测试：`packages/verifier/tests/*.test.ts`（17 verify + 19 state-machine + 4 regression-set + 1 smoke = 41）。`pnpm test` 覆盖：
+实现：`packages/verifier`；测试：`packages/verifier/tests/*.test.ts`。`pnpm test` 覆盖：
 
 - `passed` / `partial` / `failed` 三态；`partial` 必带 `unmetItems`，`retryable` 恒 false；
 - 一票否决（`vetoes`）立即 `failed`，不重试，即使 required 全过；
@@ -32,11 +32,9 @@
 - 非法契约：空 items、重复 id、无 required、version 非法、预算非正数均 `ContractError`；
 - RegressionSet：期望不符、`retryable`/`unmetItems` 不符均失败；空集合与重复 case id 抛错。
 
-未覆盖（P1 补齐）：真实文件系统/进程观测适配器、Host 集成。
+## S1 存储骨架
 
-## S1 存储骨架（已落地）
-
-实现：`packages/event-store`、`packages/proposal-store`；用例见 `pnpm test`。`pnpm test` 覆盖：
+实现：`packages/event-store`、`packages/proposal-store`。`pnpm test` 覆盖：
 
 - 事件：seq 单调、`(sessionId, seq)` 游标、13 类白名单、未知类型/非 JSON 值/非法 sessionId 拒绝；
 - 完整性：篡改 payload 在对应下标报 `hash mismatch`、删中间行报 `seq gap`、半行尾部标记并自动修复；
@@ -44,29 +42,52 @@
 - Proposal：不可变（文件 apply 前后字节一致、返回对象深冻结）、重复执行拒绝、`diffHash`/`preconditionHash` 不符拒绝并留痕、过期优先于哈希、篡改提案文件加载即 `corrupt`；
 - 前置条件：单文件内容哈希、多文件顺序无关、工作区外路径拒绝。
 
-未覆盖（S2）：跨机共享盘锁、事件保密性、Proposal 与真实 diff 生成联动。
+## S1 审批闭环
 
-## S1 审批闭环（已落地）
-
-实现：`packages/tool-registry`、`packages/policy-engine`、`packages/approval-service`；覆盖：
+实现：`packages/tool-registry`、`packages/policy-engine`、`packages/approval-service`。`pnpm test` 覆盖：
 
 - 注册表：重名/非法名/空描述拒绝；未注册工具 `unknown`；
 - 策略：只读与 propose/completion 放行；apply/exec 必须审批；越界路径、`.env`/`.git`/`.workbuddy` 拒绝；相对路径正常放行；
-- 闭环：propose 不产生 approval 事件；批准后事件链完整且 `verify()` 通过；拒绝/超时/通道抛错均不执行；审批后改 `diffHash` 被拒且无 `tool.completed`；敏感路径提案在执行前被策略拦截，不进入审批；不存在提案返回 `proposal-not-found`。
+- 闭环：propose 不产生 approval 事件；批准后事件链完整且 `verify()` 通过；拒绝/超时/通道抛错均不执行；审批后改 `diffHash` 被拒且无 `tool.completed`；敏感路径提案在执行前被策略拦截，不进入审批；不存在提案返回 `proposal-not-found`；
+- 执行门禁：审批通过后、真实写盘前重校验 `diffHash` / `preconditionHash` / 过期；`apply` 阶段强制 `kind` 为 `apply` 或 `exec`。
 
-未覆盖（P1）：审批 UI 通道、并发审批排队与取消。
-## S1 执行器（已落地）
+## S1 执行器
 
-实现：`packages/sandbox`。覆盖：
+实现：`packages/sandbox`。`pnpm test` 覆盖：
 
-- unified diff：替换/新增/删除；基线不匹配、路径穿越、无 hunk 均拒绝；
-- `FileExecutor`：原子替换无临时文件残留；批准后文件被改 → `precondition-stale` 且不写盘；工作区外目标拒绝；
+- unified diff：替换/新增/删除；基线不匹配、路径穿越、无 hunk、hunk 起始越界、`newStart` / `newCount` 不符均拒绝；
+- `FileExecutor`：原子替换无临时文件残留；批准后文件被改 → `precondition-stale` 且不写盘；工作区外目标与目录别名拒绝；
 - `CommandExecutor`：非白名单/路径穿越/内联求值/元字符拒绝；超时 SIGKILL；stdout 截断到上限并标记；
 - 端到端：`propose → 审批 → 真实写盘 → Verifier passed → 状态机 done`，事件链 `tool.proposed → approval.requested → approval.decided → tool.dispatched → tool.completed → verifier.completed` 且 `verify()` 通过；审批拒绝不写盘；批准后文件被替换 → `apply-failed` 且不落 `tool.completed`。
 
-未覆盖（P1/S2）：真实 CLI/MCP 工具接入、并发 apply、执行失败补偿/回滚、S2a ACL 联动。
+## S1 Host 收口
 
+实现：`packages/agent-host`：`propose → apply → complete → Verifier → 状态机` 最小组合；`recover()` 上报补偿日志残留。`pnpm test` 覆盖闭环 done、契约 `humanGate` 生效、人工批准/拒绝、取消、未执行即 complete 可重试回 running、intent 残留上报、终态拒绝再次 complete。
 
+## 存储与执行加固（S1 签收范围之外）
+
+以下能力超前于 S1 交付，不计入 S1 签收单；S2 验收时重测并补跨进程 / junction 负向用例。S1 只对「事件可回放、可校验」负责。
+
+- **两阶段 apply**：`prepare`（只校验不记账）→ 执行 → `apply` 记账；执行失败 Proposal 保持 pending，可重试。
+- **CRLF**：unified diff 归一化后应用，保持原文件换行风格。
+- **Trace Replay**：`replaySession` 纯回放，重建时间线、verdict、finalState、审批/工具计数；E2E 用真实写盘事件断言 `finalState=done`、`verdict=passed`。
+- **事件存储加固**：跨进程 `wx` 文件锁（owner / 存活校验，30s stale）、事件追加 `fsync`、可选 HMAC-SHA256 签名（`verify` 检出 `signature mismatch`）；双进程并发追加 seq 连续且链完整。
+- **覆盖率**：阈值见 `vitest.config.ts`，实测由 `pnpm test:coverage` 输出。
+
+### 执行补偿日志
+
+`ApplyJournal`：`intent → committed / aborted` 落盘；`pending()` 上报崩溃残留（禁止自动重试）。`pnpm test` 覆盖成功、执行失败、手工 intent 残留、幂等收尾与 `.` / `..` sessionId 拒绝。
+
+## S1 已知缺口
+
+- `interrupted` 收敛、启动孤儿 Run 扫描；
+- attempt 上限与跨 attempt 预算累计（M0-8 修复循环收敛）；
+- chat 多轮 / `ChatCompletionPolicy` 入口；
+- `exec_command` 真实执行端接入（当前只有策略层）；
+- 真实文件系统/进程观测适配器、Host 集成；
+- 审批 UI 通道、并发审批排队与取消；
+- 真实 CLI/MCP 工具接入、并发 apply、执行失败补偿/回滚、S2a ACL 联动；
+- 跨机共享盘锁、事件保密性、Proposal 与真实 diff 生成联动。
 
 ## Trace Replay（P1）
 
@@ -76,7 +97,7 @@
 
 ## 覆盖率
 
-- P0 不设硬阈值；P1 起核心包（`verifier` / `event-store` / `proposal-store` / `sandbox`）100% 行覆盖。
+- 阈值由 `vitest.config.ts` 定义；`pnpm test:coverage` 输出实测值。
 - 整体覆盖率只升不降（ratchet）；覆盖率是必要条件，不是行为正确性的充分证据。
 
 ## P0 门禁证据
@@ -144,19 +165,3 @@ M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
 2. 按 `docs/development.md` 执行 `pnpm typecheck`（包含 `typecheck:scripts`）与 `pnpm test`，均 exit 0。
 3. 按 `mcu-pr-description` 模板写出 Motivation / Changes / Testing / Checklist / AI Usage 五段骨架并回读。
 4. 总耗时约 4 分钟，无阻塞。
-
-## P1 修复 + S2 加固（已落地）
-
-- **两阶段 apply**：`prepare`（只校验不记账）→ 执行 → `apply` 记账；执行失败 Proposal 保持 pending，可重试。新增用例：首次执行抛错后第二次成功、`prepare` 不产生决策、`reject` 留痕不消费。
-- **CRLF**：unified diff 归一化后应用，保持原文件换行风格。
-- **Trace Replay**：`replaySession` 纯回放，重建时间线、verdict、finalState、审批/工具计数；E2E 用真实写盘事件断言 `finalState=done`、`verdict=passed`。
-- **事件存储加固**：跨进程 `wx` 文件锁（10s 过期）、`fsync` 落盘、可选 HMAC-SHA256 签名（`verify` 检出 `signature mismatch`）；两实例交替追加 seq 仍连续。
-- **覆盖率阈值**：`pnpm test:coverage`，实测 statements 86.1% / branches 77.5% / functions 92% / lines 92.1%。
-
-### 执行补偿日志
-
-`ApplyJournal`：`intent → committed / aborted` 落盘；`pending()` 上报崩溃残留（禁止自动重试）。4 例覆盖成功、执行失败、手工 intent 残留与幂等收尾。
-
-## S1 Host 收口（已落地）
-
-`packages/agent-host`：`propose → apply → complete → Verifier → 状态机` 最小组合；`recover()` 上报补偿日志残留。4 例覆盖：闭环 done、未执行即 complete 可重试回 running、intent 残留上报、终态拒绝再次 complete。
