@@ -1,0 +1,129 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { EventStoreError, SemanticEventStore } from '../src/index.ts'
+
+const roots: string[] = []
+
+function openStore(): { store: SemanticEventStore; root: string } {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+  roots.push(root)
+  return { store: SemanticEventStore.open(root), root }
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // 宿主沙箱可能拦截删除；临时目录留给系统清理
+    }
+  }
+})
+
+describe('SemanticEventStore: 追加与游标', () => {
+  it('seq 从 1 单调递增，哈希链逐条衔接', () => {
+    const { store } = openStore()
+    const first = store.append('s1', 'run.started', { runId: 'r1' }, { ts: '2026-11-10T00:00:00.000Z' })
+    const second = store.append('s1', 'model.requested', { model: 'claude' }, { ts: '2026-11-10T00:00:01.000Z' })
+    expect(first.seq).toBe(1)
+    expect(first.prevHash).toBe('genesis')
+    expect(second.seq).toBe(2)
+    expect(second.prevHash).toBe(first.hash)
+    expect(store.read('s1')).toHaveLength(2)
+  })
+
+  it('游标只返回未消费事件', () => {
+    const { store } = openStore()
+    store.append('s1', 'run.started', {})
+    store.append('s1', 'tool.dispatched', { tool: 'read' })
+    store.append('s1', 'tool.completed', { tool: 'read' })
+    const rest = store.read('s1', { sessionId: 's1', seq: 1 })
+    expect(rest.map((event) => event.seq)).toEqual([2, 3])
+    expect(() => store.read('s1', { sessionId: 'other', seq: 0 })).toThrow(EventStoreError)
+  })
+
+  it('session 之间互不干扰，索引记录最后状态', () => {
+    const { store, root } = openStore()
+    store.append('a', 'run.started', { runId: 'a' })
+    store.append('b', 'run.started', { runId: 'b' })
+    store.append('b', 'run.state_changed', { runId: 'b', from: 'running', to: 'done' })
+    expect(store.read('a')).toHaveLength(1)
+    expect(store.read('b')).toHaveLength(2)
+    const index = JSON.parse(readFileSync(join(root, 'b', 'index.json'), 'utf8')) as { lastSeq: number; count: number }
+    expect(index.lastSeq).toBe(2)
+    expect(index.count).toBe(2)
+  })
+})
+
+describe('SemanticEventStore: 完整性', () => {
+  it('干净日志 verify 通过', () => {
+    const { store } = openStore()
+    store.append('s1', 'run.started', {})
+    store.append('s1', 'run.state_changed', { from: 'running', to: 'awaiting_verification' })
+    expect(store.verify('s1')).toMatchObject({ ok: true, count: 2, truncatedTail: false })
+  })
+
+  it('负向：篡改 payload 在对应下标被检出', () => {
+    const { store, root } = openStore()
+    store.append('s1', 'run.started', {})
+    store.append('s1', 'tool.completed', { ok: true })
+    const file = join(root, 's1', 'events.jsonl')
+    const lines = readFileSync(file, 'utf8').trim().split('\n')
+    lines[1] = lines[1].replace('"ok":true', '"ok":false')
+    writeFileSync(file, `${lines.join('\n')}\n`, 'utf8')
+    const report = store.verify('s1')
+    expect(report.ok).toBe(false)
+    expect(report.brokenAt).toBe(1)
+    expect(report.reason).toBe('hash mismatch')
+  })
+
+  it('负向：删除中间行 -> seq 缺口', () => {
+    const { store, root } = openStore()
+    for (const type of ['run.started', 'tool.dispatched', 'tool.completed'] as const) store.append('s1', type, {})
+    const file = join(root, 's1', 'events.jsonl')
+    const lines = readFileSync(file, 'utf8').trim().split('\n')
+    writeFileSync(file, `${lines[0]}\n${lines[2]}\n`, 'utf8')
+    const report = store.verify('s1')
+    expect(report.ok).toBe(false)
+    expect(report.reason).toContain('seq gap')
+  })
+
+  it('半行尾部被标记，下一次追加前自动修复', () => {
+    const { store, root } = openStore()
+    store.append('s1', 'run.started', {})
+    store.append('s1', 'tool.dispatched', { tool: 'read' })
+    const file = join(root, 's1', 'events.jsonl')
+    const text = readFileSync(file, 'utf8')
+    writeFileSync(file, text.slice(0, -5), 'utf8')
+    const report = store.verify('s1')
+    expect(report.truncatedTail).toBe(true)
+    expect(store.read('s1')).toHaveLength(1)
+    const next = store.append('s1', 'run.state_changed', { from: 'running', to: 'done' })
+    expect(next.seq).toBe(2)
+    expect(store.verify('s1')).toMatchObject({ ok: true, count: 2, truncatedTail: false })
+  })
+})
+
+describe('SemanticEventStore: 输入校验', () => {
+  it('未知事件类型被拒绝', () => {
+    const { store } = openStore()
+    // @ts-expect-error 故意非法类型
+    expect(() => store.append('s1', 'run.finished', {})).toThrow(EventStoreError)
+  })
+
+  it('非 JSON 值被拒绝（BigInt / Date / undefined）', () => {
+    const { store } = openStore()
+    expect(() => store.append('s1', 'error', { value: 1n })).toThrow(TypeError)
+    expect(() => store.append('s1', 'error', { value: new Date() })).toThrow(TypeError)
+    expect(() => store.append('s1', 'error', { value: undefined })).toThrow(TypeError)
+    expect(() => store.append('s1', 'error', { value: Number.NaN })).toThrow(TypeError)
+  })
+
+  it('非法 sessionId 被拒绝（路径穿越）', () => {
+    const { store } = openStore()
+    expect(() => store.append('../escape', 'run.started', {})).toThrow(EventStoreError)
+    expect(() => store.read('a/b')).toThrow(EventStoreError)
+  })
+})

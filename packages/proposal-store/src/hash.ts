@@ -1,0 +1,64 @@
+import { createHash } from 'node:crypto'
+import { readFileSync, statSync } from 'node:fs'
+import { relative, resolve } from 'node:path'
+import type { FileFingerprint, Precondition } from './types.js'
+
+/** 单文件 ≤8 MiB 直接哈希字节；更大文件按 8 MiB 分块。 */
+export const INLINE_LIMIT_BYTES = 8 * 1024 * 1024
+const CHUNK_BYTES = 8 * 1024 * 1024
+
+export function sha256(data: Buffer | string): string {
+  return createHash('sha256').update(data).digest('hex')
+}
+
+function hashBufferChunked(buffer: Buffer): string {
+  const digest = createHash('sha256')
+  digest.update(`size:${buffer.length}\n`)
+  for (let offset = 0; offset < buffer.length; offset += CHUNK_BYTES) {
+    digest.update(sha256(buffer.subarray(offset, offset + CHUNK_BYTES)))
+    digest.update('\n')
+  }
+  return digest.digest('hex')
+}
+
+export function fingerprintFile(workspaceRoot: string, path: string): FileFingerprint {
+  const absolute = resolve(path)
+  const root = resolve(workspaceRoot)
+  const rel = relative(root, absolute)
+  if (rel.startsWith('..') || rel === '') throw new Error(`path outside workspace: ${path}`)
+  const buffer = readFileSync(absolute)
+  if (buffer.length !== statSync(absolute).size) throw new Error(`file changed while hashing: ${path}`)
+  const digest = buffer.length <= INLINE_LIMIT_BYTES ? sha256(buffer) : hashBufferChunked(buffer)
+  return { path: rel.replaceAll('\\', '/'), size: buffer.length, sha256: digest }
+}
+
+/** 多文件按相对路径字典序拼接；单文件直接使用其内容哈希。 */
+export function preconditionHash(files: readonly FileFingerprint[]): string {
+  if (files.length === 0) throw new Error('precondition requires at least one file')
+  if (files.length === 1) {
+    const [only] = files
+    if (!only) throw new Error('precondition requires at least one file')
+    return only.sha256
+  }
+  const sorted = [...files].sort((left, right) => left.path.localeCompare(right.path))
+  return sha256(sorted.map((file) => `${file.path}\0${file.size}\0${file.sha256}`).join('\n'))
+}
+
+export function filePrecondition(workspaceRoot: string, paths: readonly string[]): Precondition {
+  const files = [...new Set(paths)].map((path) => fingerprintFile(workspaceRoot, path))
+  return { kind: 'files', files, preconditionHash: preconditionHash(files) }
+}
+
+export function nonePrecondition(): Precondition {
+  return { kind: 'none', preconditionHash: null }
+}
+
+/** 供 apply 前重算：拒绝被篡改或过期的前置条件。 */
+export function verifyPrecondition(precondition: Precondition): boolean {
+  if (precondition.kind === 'none') return precondition.preconditionHash === null
+  try {
+    return preconditionHash(precondition.files) === precondition.preconditionHash
+  } catch {
+    return false
+  }
+}

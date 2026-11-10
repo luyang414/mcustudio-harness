@@ -1,0 +1,188 @@
+import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { canonicalJson, sha256 } from './canonical.js'
+import {
+  EventStoreError,
+  SEMANTIC_EVENT_TYPES,
+  type EventCursor,
+  type SemanticEvent,
+  type SemanticEventType,
+  type VerifyReport,
+} from './types.js'
+
+const SESSION_ID = /^[A-Za-z0-9._-]+$/
+const EVENT_TYPES = new Set<string>(SEMANTIC_EVENT_TYPES)
+
+interface IndexRecord {
+  sessionId: string
+  count: number
+  lastSeq: number
+  lastHash: string
+  updatedAt: string
+}
+
+interface RawRead {
+  lines: string[]
+  truncatedTail: boolean
+}
+
+function assertSessionId(sessionId: string): void {
+  if (!SESSION_ID.test(sessionId)) throw new EventStoreError('invalid-session', `invalid sessionId: ${sessionId}`)
+}
+
+/**
+ * 每 session 一个只追加 JSONL + 索引。
+ * 并发边界：单进程内同步追加；跨进程锁与 fsync 属 S2（当前不承诺多进程写入）。
+ */
+export class SemanticEventStore {
+  private readonly cache = new Map<string, { lastSeq: number; lastHash: string; count: number }>()
+
+  private constructor(readonly root: string) {}
+
+  static open(root: string): SemanticEventStore {
+    mkdirSync(root, { recursive: true })
+    return new SemanticEventStore(root)
+  }
+
+  private sessionDir(sessionId: string): string {
+    assertSessionId(sessionId)
+    return join(this.root, sessionId)
+  }
+
+  private eventsPath(sessionId: string): string {
+    return join(this.sessionDir(sessionId), 'events.jsonl')
+  }
+
+  private indexPath(sessionId: string): string {
+    return join(this.sessionDir(sessionId), 'index.json')
+  }
+
+  private raw(sessionId: string): RawRead {
+    const file = this.eventsPath(sessionId)
+    if (!existsSync(file)) return { lines: [], truncatedTail: false }
+    const text = readFileSync(file, 'utf8')
+    if (text.length === 0) return { lines: [], truncatedTail: false }
+    const parts = text.split('\n')
+    const trailing = parts.pop() ?? ''
+    const truncatedTail = trailing.length > 0
+    return { lines: parts.filter((line) => line.length > 0), truncatedTail }
+  }
+
+  private loadTail(sessionId: string): { lastSeq: number; lastHash: string; count: number } {
+    const cached = this.cache.get(sessionId)
+    if (cached) return cached
+    const { lines } = this.raw(sessionId)
+    let lastSeq = 0
+    let lastHash = 'genesis'
+    for (const line of lines) {
+      const event = JSON.parse(line) as SemanticEvent
+      lastSeq = event.seq
+      lastHash = event.hash
+    }
+    const tail = { lastSeq, lastHash, count: lines.length }
+    this.cache.set(sessionId, tail)
+    return tail
+  }
+
+  private writeIndex(sessionId: string, tail: { lastSeq: number; lastHash: string; count: number }): void {
+    const record: IndexRecord = {
+      sessionId,
+      count: tail.count,
+      lastSeq: tail.lastSeq,
+      lastHash: tail.lastHash,
+      updatedAt: new Date().toISOString(),
+    }
+    const target = this.indexPath(sessionId)
+    const temp = `${target}.tmp`
+    writeFileSync(temp, `${canonicalJson(record)}\n`, 'utf8')
+    renameSync(temp, target)
+  }
+
+  /** 末尾半行修复：只截断未完成的最后一行，避免下一条事件接在半行之后。 */
+  private repairTail(sessionId: string): void {
+    const file = this.eventsPath(sessionId)
+    if (!existsSync(file)) return
+    const text = readFileSync(file, 'utf8')
+    if (text.length === 0 || text.endsWith('\n')) return
+    const cut = text.lastIndexOf('\n')
+    truncateSync(file, cut === -1 ? 0 : Buffer.byteLength(text.slice(0, cut + 1), 'utf8'))
+    this.cache.delete(sessionId)
+  }
+
+  append<T>(sessionId: string, type: SemanticEventType, payload: T, options: { ts?: string } = {}): SemanticEvent<T> {
+    assertSessionId(sessionId)
+    if (!EVENT_TYPES.has(type)) throw new EventStoreError('invalid-event', `unknown event type: ${type}`)
+    if (payload === undefined) throw new EventStoreError('invalid-event', 'payload must not be undefined')
+    const ts = options.ts ?? new Date().toISOString()
+    if (Number.isNaN(Date.parse(ts))) throw new EventStoreError('invalid-event', `invalid ts: ${ts}`)
+
+    mkdirSync(this.sessionDir(sessionId), { recursive: true })
+    this.repairTail(sessionId)
+    const tail = this.loadTail(sessionId)
+    const body = {
+      sessionId,
+      seq: tail.lastSeq + 1,
+      ts,
+      type,
+      payload,
+      prevHash: tail.lastHash,
+    }
+    const hash = sha256(canonicalJson(body))
+    const event: SemanticEvent<T> = { ...body, hash }
+    appendFileSync(this.eventsPath(sessionId), `${canonicalJson(event)}\n`, 'utf8')
+
+    const next = { lastSeq: event.seq, lastHash: hash, count: tail.count + 1 }
+    this.cache.set(sessionId, next)
+    this.writeIndex(sessionId, next)
+    return event
+  }
+
+  read(sessionId: string, cursor?: EventCursor): SemanticEvent[] {
+    if (cursor && cursor.sessionId !== sessionId) {
+      throw new EventStoreError('invalid-session', 'cursor belongs to another session')
+    }
+    const { lines } = this.raw(sessionId)
+    const events = lines.map((line, index) => {
+      try {
+        return JSON.parse(line) as SemanticEvent
+      } catch {
+        throw new EventStoreError('not-json', `corrupt event at line ${index + 1} in ${sessionId}`)
+      }
+    })
+    const from = cursor?.seq ?? 0
+    return events.filter((event) => event.seq > from)
+  }
+
+  last(sessionId: string): SemanticEvent | undefined {
+    const events = this.read(sessionId)
+    return events.at(-1)
+  }
+
+  /** 校验 seq 连续 + 前向哈希链；不承诺防篡改（无签名）。 */
+  verify(sessionId: string): VerifyReport {
+    const { lines, truncatedTail } = this.raw(sessionId)
+    let prevHash = 'genesis'
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (line === undefined) return { ok: false, count: lines.length, brokenAt: index, reason: 'missing line', truncatedTail }
+      let event: SemanticEvent
+      try {
+        event = JSON.parse(line) as SemanticEvent
+      } catch {
+        return { ok: false, count: lines.length, brokenAt: index, reason: 'not-json', truncatedTail }
+      }
+      if (event.seq !== index + 1) {
+        return { ok: false, count: lines.length, brokenAt: index, reason: `seq gap: expected ${index + 1}, got ${event.seq}`, truncatedTail }
+      }
+      if (event.prevHash !== prevHash) {
+        return { ok: false, count: lines.length, brokenAt: index, reason: 'prevHash mismatch', truncatedTail }
+      }
+      const { hash, ...body } = event
+      if (sha256(canonicalJson(body)) !== hash) {
+        return { ok: false, count: lines.length, brokenAt: index, reason: 'hash mismatch', truncatedTail }
+      }
+      prevHash = hash
+    }
+    return { ok: true, count: lines.length, truncatedTail }
+  }
+}

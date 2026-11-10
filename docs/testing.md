@@ -34,6 +34,18 @@
 
 未覆盖（P1 补齐）：真实文件系统/进程观测适配器、Host 集成、覆盖率阈值（`verifier` 100% 行覆盖）。
 
+## S1 存储骨架（已落地）
+
+实现：`packages/event-store`、`packages/proposal-store`；测试 26 例（10 event-store + 3 run-state 集成 + 13 proposal-store）。`pnpm test` 覆盖：
+
+- 事件：seq 单调、`(sessionId, seq)` 游标、13 类白名单、未知类型/非 JSON 值/非法 sessionId 拒绝；
+- 完整性：篡改 payload 在对应下标报 `hash mismatch`、删中间行报 `seq gap`、半行尾部标记并自动修复；
+- L0 接线：`transition()` 每次迁移落 `run.state_changed`，回放顺序为 `awaiting_verification → done`，`completion_reported` 不产生 `done`；
+- Proposal：不可变（文件 apply 前后字节一致、返回对象深冻结）、重复执行拒绝、`diffHash`/`preconditionHash` 不符拒绝并留痕、过期优先于哈希、篡改提案文件加载即 `corrupt`；
+- 前置条件：单文件内容哈希、多文件顺序无关、工作区外路径拒绝。
+
+未覆盖（S2）：跨进程写锁/`fsync`、事件签名、Proposal 与真实 diff/审批服务联动。
+
 ## Trace Replay（P1）
 
 - 只做 Trace Replay：不调用模型、不执行工具，按已记录语义事件重建时间线。

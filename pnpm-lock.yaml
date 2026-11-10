@@ -65,6 +65,10 @@ importers:
 
   packages/domain: {}
 
+  packages/event-store: {}
+
+  packages/proposal-store: {}
+
   packages/runtime-pi: {}
 
   packages/verifier: {}

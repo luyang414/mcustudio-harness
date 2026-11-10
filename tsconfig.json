@@ -9,6 +9,12 @@
     },
     {
       "path": "./packages/verifier"
+    },
+    {
+      "path": "./packages/event-store"
+    },
+    {
+      "path": "./packages/proposal-store"
     }
   ]
 }

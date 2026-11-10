@@ -17,7 +17,15 @@
       "@agent-desktop/domain": ["./packages/domain/src/index.ts"],
       "@agent-desktop/runtime-pi": ["./packages/runtime-pi/src/index.ts"],
       "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"],
-      "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"]
+      "@agent-desktop/event-store": ["./packages/event-store/src/index.ts"],
+      "@agent-desktop/proposal-store": ["./packages/proposal-store/src/index.ts"],
+      "@agent-desktop/event-store": ["./packages/event-store/src/index.ts"],
+      "@agent-desktop/proposal-store": ["./packages/proposal-store/src/index.ts"],
+      "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"],
+      "@agent-desktop/event-store": ["./packages/event-store/src/index.ts"],
+      "@agent-desktop/proposal-store": ["./packages/proposal-store/src/index.ts"],
+      "@agent-desktop/event-store": ["./packages/event-store/src/index.ts"],
+      "@agent-desktop/proposal-store": ["./packages/proposal-store/src/index.ts"]
     }
   }
 }
