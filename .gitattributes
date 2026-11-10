@@ -1,0 +1,6 @@
+# Canonical text form is LF. Keep cmd scripts CRLF for cmd.exe.
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.pdf binary
+*.epub binary
+*.woff2 binary

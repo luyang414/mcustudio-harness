@@ -2,13 +2,7 @@
 .idea/
 .workbuddy/
 深入Agent/
-通用Agent-需求与架构-v0.1.md
-通用Agent-需求与架构-v0.2.md
-通用Agent-需求与架构-v0.3.md
-通用Agent-需求与架构-v0.4.md
-通用Agent-需求与架构-v0.5.md
-通用Agent-需求与架构-v0.6.md
-通用Agent-需求与架构-v0.7.md
+docs/requirements/archive/
 
 # Tooling / build residue
 node_modules/
