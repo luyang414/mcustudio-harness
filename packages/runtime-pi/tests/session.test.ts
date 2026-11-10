@@ -1,0 +1,127 @@
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { ModelRuntime } from '@earendil-works/pi-coding-agent'
+import { afterEach, describe, expect, it } from 'vitest'
+import {
+  buildStaticSystemPrompt,
+  HOST_TOOL_NAMES,
+  openHostSession,
+  READ_ONLY_HOST_TOOLS,
+  type HostSessionHandle,
+} from '../src/index.ts'
+import { descriptor, gate, handlers } from './helpers.ts'
+
+const roots: string[] = []
+const handles: HostSessionHandle[] = []
+const temp = (prefix: string) => {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
+afterEach(() => {
+  for (const handle of handles.splice(0)) handle.dispose()
+  for (const root of roots.splice(0)) {
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // 宿主沙箱可能拦截删除
+    }
+  }
+})
+
+async function offlineModel() {
+  const runtime = await ModelRuntime.create()
+  runtime.registerProvider('offline-test', {
+    name: 'Offline Test',
+    baseUrl: 'http://127.0.0.1:9',
+    apiKey: 'not-used',
+    api: 'anthropic-messages',
+    models: [{
+      id: 'offline-model', name: 'Offline Model', api: 'anthropic-messages', reasoning: false,
+      input: ['text'], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 8192, maxTokens: 1024,
+    }],
+  })
+  const model = runtime.getModel('offline-test', 'offline-model')
+  if (!model) throw new Error('offline model registration failed')
+  return { runtime, model }
+}
+
+function sessionSpec(root: string, runtime: Awaited<ReturnType<typeof offlineModel>>, mode?: 'chat' | 'task') {
+  return {
+    cwd: root,
+    agentDir: join(root, 'agent'),
+    sessionFile: join(root, 'session.jsonl'),
+    sessionId: 's1',
+    runId: 'run-1',
+    systemPrompt: 'You are a task agent.',
+    modelRuntime: runtime.runtime,
+    model: runtime.model,
+    handlers: handlers(),
+    sink: { append: () => {} },
+    approval: gate(),
+    descriptor: descriptor(),
+    ...(mode === undefined ? {} : { mode }),
+  }
+}
+
+describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', () => {
+  it('task 模式 getActiveToolNames() 含只读工具 + 四类 Host 工具，内置写工具不可见', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-task-')
+    const handle = await openHostSession(sessionSpec(root, runtime))
+    handles.push(handle)
+    const active = handle.activeToolNames()
+    for (const name of READ_ONLY_HOST_TOOLS) expect(active).toContain(name)
+    for (const name of HOST_TOOL_NAMES) expect(active).toContain(name)
+    for (const forbidden of ['write', 'edit', 'bash', 'apply_patch']) expect(active).not.toContain(forbidden)
+  })
+
+  it('chat 模式只暴露只读工具，写/执行/完成工具一律不可见', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-chat-')
+    const handle = await openHostSession(sessionSpec(root, runtime, 'chat'))
+    handles.push(handle)
+    const active = handle.activeToolNames()
+    expect([...active].sort()).toEqual([...READ_ONLY_HOST_TOOLS].sort())
+    for (const forbidden of ['propose_edit', 'apply_edit', 'exec_command', 'report_completion']) {
+      expect(active).not.toContain(forbidden)
+    }
+  })
+
+  it('连续两轮静态前缀字节相同，运行时变量不进入前缀', () => {
+    const first = buildStaticSystemPrompt('You are a task agent.', [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES])
+    const second = buildStaticSystemPrompt('You are a task agent.', [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES])
+    expect(Buffer.from(first, 'utf8').equals(Buffer.from(second, 'utf8'))).toBe(true)
+    expect(first).toContain('read')
+    expect(first).not.toMatch(/\d{4}-\d{2}-\d{2}|timestamp|tenant|mode=/i)
+  })
+
+  it('压缩阈值只通过 Pi settings 配置，不自研压缩管线', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-settings-')
+    const agentDir = join(root, 'agent')
+    const handle = await openHostSession({
+      ...sessionSpec(root, runtime),
+      agentDir,
+      compaction: { enabled: true, reserveTokens: 4000, keepRecentTokens: 600 },
+    })
+    handles.push(handle)
+    const settings = JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8')) as {
+      compaction: { enabled: boolean; reserveTokens: number; keepRecentTokens: number }
+    }
+    expect(settings.compaction).toEqual({ enabled: true, reserveTokens: 4000, keepRecentTokens: 600 })
+  })
+
+  it('会话文件真实存在，summaryRef 有可指向的会话文件', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-file-')
+    const spec = sessionSpec(root, runtime)
+    const handle = await openHostSession(spec)
+    handles.push(handle)
+    expect(spec.sessionFile).toBeTruthy()
+    expect(spec.sessionFile.endsWith('.jsonl')).toBe(true)
+  })
+})

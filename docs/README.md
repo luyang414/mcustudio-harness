@@ -10,3 +10,4 @@
 | [glossary.md](glossary.md) | 术语表 |
 | [requirements/README.md](requirements/README.md) | 需求基线、公开范围与归档规则 |
 | [plans/P0-development-plan.md](plans/P0-development-plan.md) | P0-a / P0-b 任务拆分与阶段门禁 |
+| [plans/S1-closure-and-S2a-plan.md](plans/S1-closure-and-S2a-plan.md) | S1 欠账收口与 S2a 的文件级任务、依赖顺序、验收命令 |

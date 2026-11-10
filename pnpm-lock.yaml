@@ -80,6 +80,12 @@ importers:
       '@agent-desktop/proposal-store':
         specifier: workspace:*
         version: link:../proposal-store
+      '@agent-desktop/runtime-pi':
+        specifier: workspace:*
+        version: link:../runtime-pi
+      '@agent-desktop/sandbox':
+        specifier: workspace:*
+        version: link:../sandbox
       '@agent-desktop/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
@@ -114,7 +120,14 @@ importers:
 
   packages/proposal-store: {}
 
-  packages/runtime-pi: {}
+  packages/runtime-pi:
+    dependencies:
+      '@agent-desktop/event-store':
+        specifier: workspace:*
+        version: link:../event-store
+      '@earendil-works/pi-coding-agent':
+        specifier: 1.5.0
+        version: 1.5.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(ws@8.22.2)
 
   packages/sandbox:
     dependencies:

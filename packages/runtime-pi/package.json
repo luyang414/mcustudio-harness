@@ -10,5 +10,9 @@
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     }
+  },
+  "dependencies": {
+    "@agent-desktop/event-store": "workspace:*",
+    "@earendil-works/pi-coding-agent": "1.5.0"
   }
 }

@@ -2,6 +2,7 @@ import type { VerificationResult } from './types.js'
 
 export type RunState =
   | 'running'
+  | 'awaiting_approval'
   | 'awaiting_verification'
   | 'awaiting_human_verification'
   | 'awaiting_user'
@@ -16,6 +17,8 @@ export type RunEvent =
   | { type: 'verification_completed'; result: VerificationResult; humanGate?: boolean }
   | { type: 'human_approved' }
   | { type: 'human_rejected'; reason?: string }
+  | { type: 'approval_requested' }
+  | { type: 'approval_decided'; approved: boolean }
   | { type: 'model_stopped' }
   | { type: 'resumed' }
   | { type: 'cancelled' }
@@ -25,6 +28,7 @@ export const TERMINAL_STATES: ReadonlySet<RunState> = new Set(['done', 'partial'
 
 const ACTIVE_STATES: ReadonlySet<RunState> = new Set([
   'running',
+  'awaiting_approval',
   'awaiting_verification',
   'awaiting_human_verification',
   'awaiting_user',
@@ -57,6 +61,16 @@ export function transition(state: RunState, event: RunEvent): RunState {
     case 'completion_reported':
       if (state !== 'running') throw new TransitionError(state, event)
       return 'awaiting_verification'
+
+    // 基线 §4.10.5：running 中在 tool_call 挂起 → awaiting_approval；
+    // 超时/拒绝 → cancelled/failed（保留现场，不回到 running 静默继续）。
+    case 'approval_requested':
+      if (state !== 'running') throw new TransitionError(state, event)
+      return 'awaiting_approval'
+
+    case 'approval_decided':
+      if (state !== 'awaiting_approval') throw new TransitionError(state, event)
+      return event.approved ? 'running' : 'cancelled'
 
     case 'verification_completed': {
       if (state !== 'awaiting_verification') throw new TransitionError(state, event)

@@ -25,6 +25,14 @@ export class CommandDeniedError extends Error {
   }
 }
 
+/** 取消必须真正杀掉子进程，而不是执行完再报告 ABORTED。 */
+export class CommandAbortedError extends Error {
+  constructor(readonly phase: 'ABORTED' | 'ABORTED_BEFORE_DISPATCH') {
+    super(phase)
+    this.name = 'CommandAbortedError'
+  }
+}
+
 /**
  * S1 最小受限执行器：命令白名单 + 路径边界 + 禁止内联求值 + 超时 + 输出上限。
  * 注意：这是策略层，不是操作系统沙箱；真正的隔离依赖 S2a（ACL）。
@@ -59,8 +67,9 @@ export class CommandExecutor {
     }
   }
 
-  async run(command: string, args: readonly string[] = []): Promise<CommandResult> {
+  async run(command: string, args: readonly string[] = [], signal?: AbortSignal): Promise<CommandResult> {
     this.validate(command, args)
+    if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
     return new Promise((done, fail) => {
       const child = spawn(command, [...args], {
         cwd: this.root,
@@ -93,16 +102,38 @@ export class CommandExecutor {
       }
       child.stdout.on('data', (chunk: Buffer) => collect(chunk, 'stdout'))
       child.stderr.on('data', (chunk: Buffer) => collect(chunk, 'stderr'))
+      let finished = false
       const timer = setTimeout(() => {
+        if (finished) return
+        finished = true
         child.kill('SIGKILL')
         done({ exitCode: null, stdout, stderr, timedOut: true, truncated })
       }, this.timeoutMs)
-      child.on('error', (error) => {
+      const onAbort = () => {
+        if (finished) return
+        finished = true
         clearTimeout(timer)
+        child.kill('SIGKILL')
+        signal?.removeEventListener('abort', onAbort)
+        // 取消必须作为取消返回，不能伪装成一次正常退出的命令结果。
+        fail(new CommandAbortedError('ABORTED'))
+      }
+      if (signal) {
+        if (signal.aborted) onAbort()
+        else signal.addEventListener('abort', onAbort, { once: true })
+      }
+      child.on('error', (error) => {
+        if (finished) return
+        finished = true
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         fail(error)
       })
       child.on('close', (code) => {
+        if (finished) return
+        finished = true
         clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
         done({ exitCode: code, stdout, stderr, timedOut: false, truncated })
       })
     })

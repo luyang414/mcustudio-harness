@@ -10,6 +10,9 @@ export interface ApprovalPrompt {
   diffHash: string
   paths: readonly string[]
   expiresAt: string
+  /** exec_command 审批必须让人类看到真实命令与参数，不能只给空 diff。 */
+  command?: string | null
+  args?: readonly string[]
 }
 
 /** 人工审批通道：返回 approved/denied；抛错视同拒绝（fail-closed）。 */

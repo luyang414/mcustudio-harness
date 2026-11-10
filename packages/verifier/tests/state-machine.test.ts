@@ -92,3 +92,39 @@ describe('完成状态机：取消/崩溃与非法迁移', () => {
     ).toThrow(TransitionError)
   })
 })
+
+
+describe('审批挂起与拒绝收敛（基线 §4.10.5 / mcu-verifier-change）', () => {
+  it('running 在 tool_call 挂起 -> awaiting_approval', () => {
+    expect(transition('running', { type: 'approval_requested' })).toBe('awaiting_approval')
+    expect(isTerminal('awaiting_approval')).toBe(false)
+  })
+
+  it('批准回到 running；拒绝/超时收敛为 cancelled，不静默继续', () => {
+    expect(transition('awaiting_approval', { type: 'approval_decided', approved: true })).toBe('running')
+    expect(transition('awaiting_approval', { type: 'approval_decided', approved: false })).toBe('cancelled')
+  })
+
+  it('负向：审批挂起期间不得上报完成，不得直接验证，不得人工批准', () => {
+    expect(() => transition('awaiting_approval', { type: 'completion_reported' })).toThrow(TransitionError)
+    expect(() => transition('awaiting_approval', { type: 'verification_completed', result: result('passed') })).toThrow(TransitionError)
+    expect(() => transition('awaiting_approval', { type: 'human_approved' })).toThrow(TransitionError)
+  })
+
+  it('负向：非 running 状态不得进入审批挂起；非 awaiting_approval 不得决策', () => {
+    expect(() => transition('awaiting_verification', { type: 'approval_requested' })).toThrow(TransitionError)
+    expect(() => transition('done', { type: 'approval_requested' })).toThrow(TransitionError)
+    expect(() => transition('running', { type: 'approval_decided', approved: true })).toThrow(TransitionError)
+  })
+
+  it('负向：审批取消/崩溃仍可收敛，且不产生 done', () => {
+    expect(transition('awaiting_approval', { type: 'cancelled' })).toBe('cancelled')
+    expect(transition('awaiting_approval', { type: 'interrupted' })).toBe('interrupted')
+  })
+
+  it('铁律不变：completion_reported 永不直接 done；人工不能把 failed/partial 翻成 done', () => {
+    expect(transition('running', { type: 'completion_reported' })).toBe('awaiting_verification')
+    expect(() => transition('failed', { type: 'human_approved' })).toThrow(TransitionError)
+    expect(() => transition('partial', { type: 'human_approved' })).toThrow(TransitionError)
+  })
+})

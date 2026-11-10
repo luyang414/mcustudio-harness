@@ -29,6 +29,12 @@
     },
     {
       "path": "../approval-service"
+    },
+    {
+      "path": "../sandbox"
+    },
+    {
+      "path": "../runtime-pi"
     }
   ]
 }

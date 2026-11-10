@@ -35,9 +35,15 @@ export interface AgentHostOptions {
 }
 
 
+export interface RecordedVerdict {
+  verdict: 'passed' | 'partial' | 'failed'
+  attempt: number
+}
+
 /** S1 Host：组合审批、执行、Verifier 与完成状态机；只暴露最小面。 */
 export class AgentHost {
   private state: RunState = 'running'
+  private lastVerdict: RecordedVerdict | undefined
   private readonly service: ApprovalService
 
   constructor(private readonly options: AgentHostOptions) {
@@ -74,7 +80,42 @@ export class AgentHost {
     recordRunState(this.options.events, this.options.sessionId, { runId: this.options.runId, from, to: next })
   }
 
-  /** 上报完成 -> Verifier -> 状态机；report_completion 永不直接 done。 */
+  /**
+   * Pi 链路的 report_completion：只置 awaiting_verification，绝不直接 done。
+   * Verifier 由 agent_before_settle 唯一执行，结论经 settleVerification 回灌 L0。
+   */
+  reportCompletion(): RunState {
+    if (this.state !== 'running') throw new Error(`report_completion requires running, current: ${this.state}`)
+    this.move({ type: 'completion_reported' })
+    return this.state
+  }
+
+  /**
+   * agent_before_settle 的 Verifier 结论回灌 L0：
+   * passed / partial / failed / 预算耗尽全部经状态机迁移，不越权改完成态。
+   * 只有 awaiting_verification（即已上报完成）才能进入这里。
+   */
+  settleVerification(
+    verdict: { verdict: VerificationResult['verdict']; retryable: boolean; repairConditions?: readonly string[] },
+    attempt: number,
+  ): RunState {
+    this.lastVerdict = { verdict: verdict.verdict, attempt }
+    if (this.state !== 'awaiting_verification') return this.state
+    const result: VerificationResult = {
+      verdict: verdict.verdict,
+      retryable: verdict.retryable,
+      itemResults: [],
+      unmetItems: [],
+      unmetOptional: [],
+      budgetExhausted: false,
+      evaluatedAt: Date.now(),
+    }
+    const humanGate = this.options.humanGate === true
+    this.move({ type: 'verification_completed', result, ...(humanGate ? { humanGate: true } : {}) })
+    return this.state
+  }
+
+  /** S1 同步适配入口（非 Pi 会话链路）：一步完成上报 + 验证。组合根不使用。 */
   complete(contract: SuccessContract, ctx: VerificationContext): { verification: VerificationResult; state: RunState } {
     if (this.state !== 'running') throw new Error(`complete requires running, current: ${this.state}`)
     this.move({ type: 'completion_reported' })
@@ -88,6 +129,29 @@ export class AgentHost {
     })
     this.move({ type: 'verification_completed', result: verification, ...(humanGate ? { humanGate: true } : {}) })
     return { verification, state: this.state }
+  }
+
+  /** 最近一次 agent_before_settle 的 Verifier 结论（供审计；不越权改完成状态）。 */
+  get verdict(): RecordedVerdict | undefined {
+    return this.lastVerdict
+  }
+
+  /** 模型自然停下且未上报完成：running -> awaiting_user，不判成功也不被启动扫描误判。 */
+  modelStopped(): RunState {
+    if (this.state === 'running') this.move({ type: 'model_stopped' })
+    return this.state
+  }
+
+  /** 审批挂起：running -> awaiting_approval；状态机拒绝非法迁移。 */
+  approvalRequested(): RunState {
+    this.move({ type: 'approval_requested' })
+    return this.state
+  }
+
+  /** 审批决策：批准回 running，拒绝/超时收敛为 cancelled（保留现场，不静默继续）。 */
+  approvalDecided(approved: boolean): RunState {
+    this.move({ type: 'approval_decided', approved })
+    return this.state
   }
 
   human(decision: 'approved' | 'rejected', reason?: string): RunState {

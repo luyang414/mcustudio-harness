@@ -25,7 +25,9 @@
 - 一票否决（`vetoes`）立即 `failed`，不重试，即使 required 全过；
 - 预算耗尽（`maxTokens` / `maxElapsedMs` / `maxCost`）→ `failed`，且不评估任何 item（spy 断言）；
 - 假成功：模型 `completionReported=true` 但 `changedFiles` 为空 → `failed`；只认世界证据；
-- `report_completion` 只置 `awaiting_verification`，永不直接 `done`；重复上报非法；
+- `report_completion` 只置 `awaiting_verification`，永不直接 `done`；重复上报与错误 `contractId` 非法；
+- 审批挂起：`running → awaiting_approval`；批准回 `running`，拒绝/超时 → `cancelled`；挂起期间完成上报、验证与人工批准均为非法迁移；
+- 状态迁移唯一真源：每次迁移只落一条 `run.state_changed`；Pi 的逐轮/排队/重试边界不构成状态迁移（按基线 §4.9 登记忽略理由）；`task` 自然停下 → `awaiting_user`，启动扫描不误判；
 - 人工门禁：`passed` 后进 `awaiting_human_verification`，批准才 `done`，拒绝 `failed`；
 - 终态不可迁移；`failed + retryable` 回 `running`，非 retryable 终止；`partial` 终态；
 - 取消/崩溃：活跃态 → `cancelled` / `interrupted`；
@@ -63,6 +65,7 @@
 ## S1 Host 收口
 
 实现：`packages/agent-host`：`propose → apply → complete → Verifier → 状态机` 最小组合；`recover()` 上报补偿日志残留。`pnpm test` 覆盖闭环 done、契约 `humanGate` 生效、人工批准/拒绝、取消、未执行即 complete 可重试回 running、intent 残留上报、终态拒绝再次 complete。
+真实 Pi 会话（`session.prompt()`）与 Host 组合根的集成覆盖：`propose → apply → exec_command → report_completion` 跑通且重新读盘、重跑命令；`apply_edit` 与 `exec_command` 各自一整组 `approval.requested` / `approval.decided` / `tool.dispatched` / `tool.completed`，按工具逐项断言而非合计一次；`run.started` 每个 Run 一条，`model.requested` / `model.responded` 只来自 `role=assistant`；终态 `done` / 自然停下 `awaiting_user`（不产生 `verifier.*`、不扣 attempt）；审批请求带真实 diff、路径与 `command` / `args`，拒绝不写盘；非 `running` 状态下所有副作用入口被拒；只有 Host 会话文件变化时 `workspace-change` 必须失败；`chat` 会话只暴露只读工具、单一 `run.started` 且 `runState()` 返回真实终态；`AbortSignal` 真取消子进程；`failed → running` 的活跃 Run 被启动扫描收敛。
 
 ## 存储与执行加固（S1 签收范围之外）
 
@@ -80,19 +83,19 @@
 
 ## S1 已知缺口
 
-- `interrupted` 收敛、启动孤儿 Run 扫描；
-- attempt 上限与跨 attempt 预算累计（M0-8 修复循环收敛）；
-- chat 多轮 / `ChatCompletionPolicy` 入口；
-- `exec_command` 真实执行端接入（当前只有策略层）；
-- 真实文件系统/进程观测适配器、Host 集成；
-- 审批 UI 通道、并发审批排队与取消；
-- 真实 CLI/MCP 工具接入、并发 apply、执行失败补偿/回滚、S2a ACL 联动；
-- 跨机共享盘锁、事件保密性、Proposal 与真实 diff 生成联动。
+- 审批 UI 通道、并发审批排队与取消；归属 [并行工程轨道](requirements/public/current-baseline.md#L695)。
+- 真实 CLI / MCP 工具接入、并发 apply、执行失败补偿/回滚；归属后续增强。
+- S2a ACL 联动；归属 [批 1 S2a](plans/S1-closure-and-S2a-plan.md)。
+- 跨机共享盘锁、事件保密性、Proposal 与真实 diff 生成联动；`wx` 锁 / `fsync` / HMAC 在 S2 验收时重测并补跨进程 / junction 负向用例。
+- 按 [基线 §4.8](requirements/public/current-baseline.md#L388) 从 Pi 会话文件恢复 Session / 模型上下文；当前只写会话文件，不提供恢复入口。
+- Electron 最小 preload / 单实例锁 / 退出前任务查询；归属 `apps/desktop`（C6）。
+
+批 0 的任务拆分与批次门禁见 [S1-closure-and-S2a-plan](plans/S1-closure-and-S2a-plan.md)；签收结论见 [s1-review-verdict](../.agents/notes/implemented/process/2026-11-10-s1-review-verdict.md)。
 
 ## Trace Replay（P1）
 
 - 只做 Trace Replay：不调用模型、不执行工具，按已记录语义事件重建时间线。
-- `context.compacted` 必须能用 `firstKeptEntryId` / `summaryRef` / `summaryHash` 重建压缩后模型可见上下文边界。
+- `context.compacted` 必须能用 `firstKeptEntryId` / `summaryRef` / `summaryHash` / `reason` / `trigger` 重建压缩后模型可见上下文边界；`summaryRef` 指向 Pi 会话文件中的压缩条目。
 - 不做 Execution Replay；不承诺重新执行得到相同结果。
 
 ## 覆盖率

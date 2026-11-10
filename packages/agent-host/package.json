@@ -17,6 +17,8 @@
     "@agent-desktop/proposal-store": "workspace:*",
     "@agent-desktop/policy-engine": "workspace:*",
     "@agent-desktop/tool-registry": "workspace:*",
-    "@agent-desktop/approval-service": "workspace:*"
+    "@agent-desktop/approval-service": "workspace:*",
+    "@agent-desktop/sandbox": "workspace:*",
+    "@agent-desktop/runtime-pi": "workspace:*"
   }
 }

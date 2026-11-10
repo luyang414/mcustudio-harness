@@ -67,14 +67,17 @@
 第一版 13 类：`run.started`、`model.requested`、`model.responded`、`tool.proposed`、`approval.requested`、`approval.decided`、`tool.dispatched`、`tool.completed`、`verifier.completed`、`verifier.retried`、`context.compacted`、`run.state_changed`、`error`。
 
 - `events.jsonl` 只追加；`seq` 按 session 单调递增；`(sessionId, seq)` 是复合游标。
-- `context.compacted` 只记 `firstKeptEntryId` / `summaryRef` / `summaryHash`，不存摘要全文。
+- `run.state_changed` 只由 L0 完成状态机产生；Pi 的逐轮/排队/重试边界不构成状态迁移，按 [基线 §4.9](requirements/public/current-baseline.md#L463) 登记忽略理由。
+- `context.compacted` 按 [基线 §4.9 C4](requirements/public/current-baseline.md#L458) 必含 `firstKeptEntryId` / `summaryRef` / `summaryHash` / `reason` / `trigger`，可带 `beforeTokens` / `afterTokens`；只记引用与 hash，不存摘要全文。`summaryRef` 指向 Pi 会话文件中的压缩条目。
 - 哈希链第一版只检测意外损坏/截断/乱序，不构成防篡改保证。
 
 ## 完成判定
 
 - `task` 模式：模型调用 `report_completion` → `awaiting_verification` → Verifier 三态（`passed` / `partial` / `failed`）→ `done` / `partial` / `failed`。
-- `report_completion` 只置 `awaiting_verification`，**永不直接 `done`**。
-- Verifier 挂在 `agent_before_settle`（final actionable boundary）；`agent_settled` 只表示空闲通知，`{ aborted: true }` 用于 `cancelled`，不能作为完成判定。
+- Run 状态：`running` / `awaiting_approval` / `awaiting_verification` / `awaiting_human_verification` / `awaiting_user` / `done` / `partial` / `failed` / `cancelled` / `interrupted`。
+- `report_completion` 只置 `awaiting_verification`，**永不直接 `done`**；自由文本不进语义事件，只留 `summaryHash`。
+- Verifier 挂在 `agent_before_settle`（final actionable boundary）且只在 `awaiting_verification` 时执行；`agent_settled` 只表示空闲通知，`{ aborted: true }` 用于 `cancelled`，不能作为完成判定。
+- `tool_call` 审批挂起 `running → awaiting_approval`，批准回 `running`，拒绝/超时 → `cancelled`；任何非 `running` 状态下副作用入口一律拒绝。
 - 验证失败且 `retryable` 且预算未耗尽 → `running`（同一 Run 的下一 attempt，通过 continuation 携带 `repairConditions`）；一票否决 → `failed`，不重试；`partial` 是终态。
 - `task` 模式模型自然停止但未调用 `report_completion` → `awaiting_user`（不验证、不判成功），受预算与空闲超时保护。
 - `passed` + `humanGate` → `awaiting_human_verification` → `done` / `failed`；人工只能确认 Verifier 已通过的结论，不能把 `failed` / `partial` 翻成 `done`。

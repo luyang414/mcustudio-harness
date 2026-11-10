@@ -25,6 +25,30 @@ export class ToolRegistry {
   }
 }
 
+/** chat 模式只读白名单：不得出现任何写/执行/完成类工具。 */
+export const READ_ONLY_TOOL_NAMES = ['read', 'grep', 'find', 'ls'] as const
+
+export type SessionMode = 'chat' | 'task'
+
+export function chatToolRegistry(): ToolRegistry {
+  const registry = new ToolRegistry()
+  const descriptions: Record<(typeof READ_ONLY_TOOL_NAMES)[number], string> = {
+    read: '只读文件内容',
+    grep: '只读搜索文件内容',
+    find: '只读查找文件名',
+    ls: '只读列出目录',
+  }
+  for (const name of READ_ONLY_TOOL_NAMES) {
+    registry.register({ name, kind: 'read', description: descriptions[name] })
+  }
+  return registry
+}
+
+/** chat 只读、task 全量；策略层按此判定，未知工具一律 fail-closed。 */
+export function toolsForMode(mode: SessionMode): ToolRegistry {
+  return mode === 'chat' ? chatToolRegistry() : defaultToolRegistry()
+}
+
 /** 内置工具：propose 零副作用，apply 与 exec 需审批，report_completion 只触发验证。 */
 export function defaultToolRegistry(): ToolRegistry {
   const registry = new ToolRegistry()

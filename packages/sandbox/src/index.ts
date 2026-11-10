@@ -6,6 +6,7 @@ export {
   type FileExecutionResult,
 } from './file-executor.js'
 export {
+  CommandAbortedError,
   CommandDeniedError,
   CommandExecutor,
   type CommandPolicy,
