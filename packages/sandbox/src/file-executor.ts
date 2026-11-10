@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { readFileSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { verifyPreconditionOnDisk, type Proposal } from '@agent-desktop/proposal-store'
 import { applyUnifiedDiff, DiffError, diffTargetPath } from './diff.js'
 
@@ -30,9 +30,25 @@ export class FileExecutor {
 
   private resolveInside(path: string): string {
     const absolute = isAbsolute(path) ? resolve(path) : resolve(this.root, path)
-    const rel = relative(this.root, absolute)
+    const real = (() => {
+      try {
+        return realpathSync.native(absolute)
+      } catch {
+        let parent = dirname(absolute)
+        for (;;) {
+          try {
+            return join(realpathSync.native(parent), relative(parent, absolute))
+          } catch {
+            const up = dirname(parent)
+            if (up === parent) return absolute
+            parent = up
+          }
+        }
+      }
+    })()
+    const rel = relative(realpathSync.native(this.root), real)
     if (rel.startsWith('..') || isAbsolute(rel)) throw new ExecutorError('path-outside', `path outside workspace: ${path}`)
-    return absolute
+    return real
   }
 
   execute(proposal: Proposal): FileExecutionResult {

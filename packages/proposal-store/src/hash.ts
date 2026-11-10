@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { readFileSync, statSync } from 'node:fs'
+import { readFileSync, realpathSync, statSync } from 'node:fs'
 import { relative, resolve } from 'node:path'
 import type { FileFingerprint, Precondition } from './types.js'
 
@@ -22,8 +22,8 @@ function hashBufferChunked(buffer: Buffer): string {
 }
 
 export function fingerprintFile(workspaceRoot: string, path: string): FileFingerprint {
-  const absolute = resolve(path)
-  const root = resolve(workspaceRoot)
+  const root = realpathSync.native(resolve(workspaceRoot))
+  const absolute = realpathSync.native(resolve(path))
   const rel = relative(root, absolute)
   if (rel.startsWith('..') || rel === '') throw new Error(`path outside workspace: ${path}`)
   const buffer = readFileSync(absolute)

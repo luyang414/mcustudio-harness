@@ -28,7 +28,9 @@ interface RawRead {
 }
 
 function assertSessionId(sessionId: string): void {
-  if (!SESSION_ID.test(sessionId)) throw new EventStoreError('invalid-session', `invalid sessionId: ${sessionId}`)
+  if (!SESSION_ID.test(sessionId) || sessionId === '.' || sessionId === '..') {
+    throw new EventStoreError('invalid-session', `invalid sessionId: ${sessionId}`)
+  }
 }
 
 /**

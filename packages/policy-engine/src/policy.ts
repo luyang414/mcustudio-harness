@@ -1,4 +1,5 @@
-import { isAbsolute, relative, resolve } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { ToolKind, ToolRegistry } from '@agent-desktop/tool-registry'
 import {
   DEFAULT_APPROVAL_KINDS,
@@ -23,9 +24,28 @@ export class PolicyEngine {
     this.deniedSegments = new Set(config.deniedPathSegments ?? DEFAULT_DENIED_SEGMENTS)
   }
 
-  private violatesPath(path: string): 'outside' | 'denied' | 'ok' {
+  private realPath(path: string): string {
     const absolute = isAbsolute(path) ? resolve(path) : resolve(this.workspaceRoot, path)
-    const rel = relative(this.workspaceRoot, absolute)
+    try {
+      return realpathSync.native(absolute)
+    } catch {
+      let parent = dirname(absolute)
+      for (;;) {
+        try {
+          const realParent = realpathSync.native(parent)
+          return join(realParent, relative(parent, absolute))
+        } catch {
+          const up = dirname(parent)
+          if (up === parent) return absolute
+          parent = up
+        }
+      }
+    }
+  }
+
+  private violatesPath(path: string): 'outside' | 'denied' | 'ok' {
+    const rootReal = realpathSync.native(this.workspaceRoot)
+    const rel = relative(rootReal, this.realPath(path))
     if (rel.startsWith('..') || isAbsolute(rel)) return 'outside'
     const segments = rel.split(/[\\/]/).filter(Boolean)
     for (const segment of segments) {
