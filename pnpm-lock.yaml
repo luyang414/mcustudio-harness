@@ -66,6 +66,27 @@ importers:
         specifier: 3.5.13
         version: 3.5.13(typescript@6.0.3)
 
+  packages/agent-host:
+    dependencies:
+      '@agent-desktop/approval-service':
+        specifier: workspace:*
+        version: link:../approval-service
+      '@agent-desktop/event-store':
+        specifier: workspace:*
+        version: link:../event-store
+      '@agent-desktop/policy-engine':
+        specifier: workspace:*
+        version: link:../policy-engine
+      '@agent-desktop/proposal-store':
+        specifier: workspace:*
+        version: link:../proposal-store
+      '@agent-desktop/tool-registry':
+        specifier: workspace:*
+        version: link:../tool-registry
+      '@agent-desktop/verifier':
+        specifier: workspace:*
+        version: link:../verifier
+
   packages/approval-service:
     dependencies:
       '@agent-desktop/event-store':

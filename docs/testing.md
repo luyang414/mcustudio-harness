@@ -156,3 +156,7 @@ M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
 ### 执行补偿日志
 
 `ApplyJournal`：`intent → committed / aborted` 落盘；`pending()` 上报崩溃残留（禁止自动重试）。4 例覆盖成功、执行失败、手工 intent 残留与幂等收尾。
+
+## S1 Host 收口（已落地）
+
+`packages/agent-host`：`propose → apply → complete → Verifier → 状态机` 最小组合；`recover()` 上报补偿日志残留。4 例覆盖：闭环 done、未执行即 complete 可重试回 running、intent 残留上报、终态拒绝再次 complete。

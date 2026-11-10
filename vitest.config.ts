@@ -14,6 +14,10 @@ const workspaceAliases = [
   'tool-registry',
   'policy-engine',
   'approval-service',
+  'sandbox',
+  'agent-host',
+  'sandbox',
+  'agent-host',
 ].map((name) => ({
   find: `@agent-desktop/${name}`,
   replacement: join(here, 'packages', name, 'src/index.ts'),

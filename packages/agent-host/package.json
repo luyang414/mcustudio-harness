@@ -1,0 +1,22 @@
+{
+  "name": "@agent-desktop/agent-host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-desktop/verifier": "workspace:*",
+    "@agent-desktop/event-store": "workspace:*",
+    "@agent-desktop/proposal-store": "workspace:*",
+    "@agent-desktop/policy-engine": "workspace:*",
+    "@agent-desktop/tool-registry": "workspace:*",
+    "@agent-desktop/approval-service": "workspace:*"
+  }
+}
