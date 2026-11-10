@@ -3,8 +3,8 @@
     {
       "runId": "run-crash",
       "status": "interrupted",
-      "pid": 23536,
-      "startedAt": "2026-11-10T05:39:58.788Z",
+      "pid": 10076,
+      "startedAt": "2026-11-10T06:11:40.504Z",
       "attempt": 1,
       "verifierPassed": false,
       "reason": "orphan-run: process exited without settle"
@@ -15,9 +15,9 @@
       "proposalId": "run-crash-p1",
       "runId": "run-crash",
       "status": "invalidated",
-      "approvedAt": "2026-11-10T05:39:58.788Z",
+      "approvedAt": "2026-11-10T06:11:40.504Z",
       "executed": false,
-      "expiresAt": "2026-11-10T05:39:58.788Z",
+      "expiresAt": "2026-11-10T06:11:40.504Z",
       "reason": "run not completed; approval must be re-issued"
     }
   ],

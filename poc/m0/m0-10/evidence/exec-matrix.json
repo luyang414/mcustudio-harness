@@ -6,7 +6,7 @@
     "stderr": "",
     "timedOut": false,
     "truncated": false,
-    "durationMs": 46
+    "durationMs": 44
   },
   {
     "case": "non-allowlisted command",
@@ -60,7 +60,7 @@
     "stderr": "\ntimeout after 1500ms",
     "timedOut": true,
     "truncated": false,
-    "durationMs": 1516
+    "durationMs": 1515
   },
   {
     "case": "output-cap",
@@ -69,7 +69,7 @@
     "stderr": "",
     "timedOut": false,
     "truncated": true,
-    "durationMs": 50
+    "durationMs": 44
   },
   {
     "case": "guard-disabled-control",
@@ -78,6 +78,6 @@
     "stderr": "",
     "timedOut": false,
     "truncated": false,
-    "durationMs": 367
+    "durationMs": 522
   }
 ]
