@@ -19,7 +19,8 @@
     "verify:docs": "tsx scripts/verify-docs.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",

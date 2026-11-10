@@ -32,11 +32,11 @@
 - 非法契约：空 items、重复 id、无 required、version 非法、预算非正数均 `ContractError`；
 - RegressionSet：期望不符、`retryable`/`unmetItems` 不符均失败；空集合与重复 case id 抛错。
 
-未覆盖（P1 补齐）：真实文件系统/进程观测适配器、Host 集成、覆盖率阈值（`verifier` 100% 行覆盖）。
+未覆盖（P1 补齐）：真实文件系统/进程观测适配器、Host 集成。
 
 ## S1 存储骨架（已落地）
 
-实现：`packages/event-store`、`packages/proposal-store`；测试 26 例（10 event-store + 3 run-state 集成 + 13 proposal-store）。`pnpm test` 覆盖：
+实现：`packages/event-store`、`packages/proposal-store`；用例见 `pnpm test`。`pnpm test` 覆盖：
 
 - 事件：seq 单调、`(sessionId, seq)` 游标、13 类白名单、未知类型/非 JSON 值/非法 sessionId 拒绝；
 - 完整性：篡改 payload 在对应下标报 `hash mismatch`、删中间行报 `seq gap`、半行尾部标记并自动修复；
@@ -44,11 +44,11 @@
 - Proposal：不可变（文件 apply 前后字节一致、返回对象深冻结）、重复执行拒绝、`diffHash`/`preconditionHash` 不符拒绝并留痕、过期优先于哈希、篡改提案文件加载即 `corrupt`；
 - 前置条件：单文件内容哈希、多文件顺序无关、工作区外路径拒绝。
 
-未覆盖（S2）：跨进程写锁/`fsync`、事件签名、Proposal 与真实 diff 生成联动。
+未覆盖（S2）：跨机共享盘锁、事件保密性、Proposal 与真实 diff 生成联动。
 
 ## S1 审批闭环（已落地）
 
-实现：`packages/tool-registry`、`packages/policy-engine`、`packages/approval-service`；测试 18 例。覆盖：
+实现：`packages/tool-registry`、`packages/policy-engine`、`packages/approval-service`；覆盖：
 
 - 注册表：重名/非法名/空描述拒绝；未注册工具 `unknown`；
 - 策略：只读与 propose/completion 放行；apply/exec 必须审批；越界路径、`.env`/`.git`/`.workbuddy` 拒绝；相对路径正常放行；
@@ -57,7 +57,7 @@
 未覆盖（P1）：审批 UI 通道、并发审批排队与取消。
 ## S1 执行器（已落地）
 
-实现：`packages/sandbox`；测试 14 例 + `approval-service` 的 `onApply` 失败 1 例。覆盖：
+实现：`packages/sandbox`。覆盖：
 
 - unified diff：替换/新增/删除；基线不匹配、路径穿越、无 hunk 均拒绝；
 - `FileExecutor`：原子替换无临时文件残留；批准后文件被改 → `precondition-stale` 且不写盘；工作区外目标拒绝；
@@ -151,7 +151,7 @@ M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
 - **CRLF**：unified diff 归一化后应用，保持原文件换行风格。
 - **Trace Replay**：`replaySession` 纯回放，重建时间线、verdict、finalState、审批/工具计数；E2E 用真实写盘事件断言 `finalState=done`、`verdict=passed`。
 - **事件存储加固**：跨进程 `wx` 文件锁（10s 过期）、`fsync` 落盘、可选 HMAC-SHA256 签名（`verify` 检出 `signature mismatch`）；两实例交替追加 seq 仍连续。
-- **覆盖率阈值**：`pnpm test:coverage`，实测 statements 86.1% / branches 77.5% / functions 92% / lines 92.1%，阈值 75/65/75/75 通过（107 用例）。
+- **覆盖率阈值**：`pnpm test:coverage`，实测 statements 86.1% / branches 77.5% / functions 92% / lines 92.1%。
 
 ### 执行补偿日志
 

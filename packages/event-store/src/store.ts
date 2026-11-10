@@ -34,8 +34,7 @@ function assertSessionId(sessionId: string): void {
 }
 
 /**
- * 每 session 一个只追加 JSONL + 索引。
- * 并发边界：单进程内同步追加；跨进程锁与 fsync 属 S2（当前不承诺多进程写入）。
+ * 每 session 一个只追加 JSONL + 索引；追加走 wx 文件锁（owner/存活校验）与 fsync。
  */
 export class SemanticEventStore {
   private readonly cache = new Map<string, { lastSeq: number; lastHash: string; count: number }>()
@@ -54,24 +53,41 @@ export class SemanticEventStore {
     return this.signingKey ? createHmac('sha256', this.signingKey).update(hash).digest('hex') : undefined
   }
 
-  /** 跨进程写锁：wx 创建 + 10s 过期；拿不到即抛错（fail-closed）。 */
+  /** 跨进程写锁：owner 校验 + 存活检测；deadline(5s) 必须小于 stale(30s)。 */
   private withLock<T>(sessionId: string, action: () => T): T {
     const lock = join(this.sessionDir(sessionId), 'events.lock')
     const deadline = Date.now() + 5000
     for (;;) {
       try {
         const fd = openSync(lock, 'wx')
-        writeSync(fd, String(process.pid))
+        writeSync(fd, JSON.stringify({ pid: process.pid, ts: Date.now() }))
         closeSync(fd)
         break
       } catch {
-        if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000) {
-          try {
-            unlinkSync(lock)
-          } catch {
-            // 另一个进程已清理
+        try {
+          const raw = readFileSync(lock, 'utf8')
+          const info = JSON.parse(raw) as { pid?: number; ts?: number }
+          let alive = true
+          if (typeof info.pid === 'number') {
+            try {
+              process.kill(info.pid, 0)
+            } catch {
+              alive = false
+            }
           }
-          continue
+          const stale = typeof info.ts === 'number' && Date.now() - info.ts > 30_000
+          if (!alive || stale) {
+            // 仅当内容未被替换时才删除，避免误删他人的新锁
+            if (readFileSync(lock, 'utf8') === raw) unlinkSync(lock)
+            continue
+          }
+        } catch {
+          // 非 JSON 锁（半写/旧版本）：按 mtime 判定是否过期
+          try {
+            if (Date.now() - statSync(lock).mtimeMs > 30_000) unlinkSync(lock)
+          } catch {
+            // 锁刚释放，重试
+          }
         }
         if (Date.now() >= deadline) throw new EventStoreError('index-corrupt', `cannot acquire lock: ${lock}`)
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
@@ -81,9 +97,10 @@ export class SemanticEventStore {
       return action()
     } finally {
       try {
-        unlinkSync(lock)
+        const raw = readFileSync(lock, 'utf8')
+        if ((JSON.parse(raw) as { pid?: number }).pid === process.pid) unlinkSync(lock)
       } catch {
-        // 已释放
+        // 已被清理
       }
     }
   }

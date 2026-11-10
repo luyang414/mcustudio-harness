@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -133,6 +134,27 @@ describe('SemanticEventStore: 跨进程与签名', () => {
     const event = JSON.parse(readFileSync(file, 'utf8').trim()) as { sig: string }
     writeFileSync(file, `${JSON.stringify({ ...event, sig: '0'.repeat(64) })}\n`, 'utf8')
     expect(signed.verify('s1').reason).toBe('signature mismatch')
+  })
+
+  it('双进程并发追加：seq 连续且链完整', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+    roots.push(root)
+    const store = SemanticEventStore.open(root)
+    for (let i = 0; i < 5; i += 1) store.append('s1', 'error', { writer: 'parent', i })
+    const script = join(root, 'child.mjs')
+    const source = new URL('../src/index.ts', import.meta.url).href
+    writeFileSync(
+      script,
+      `import { SemanticEventStore } from ${JSON.stringify(source)}\n` +
+        "const store = SemanticEventStore.open(process.argv[2])\n" +
+        "for (let i = 0; i < 10; i += 1) store.append('s1', 'error', { writer: 'child', i })\n",
+      'utf8',
+    )
+    execFileSync(process.execPath, ['--import', 'tsx', script, root], { stdio: 'ignore' })
+    for (let i = 0; i < 5; i += 1) store.append('s1', 'error', { writer: 'parent', i })
+    const events = store.read('s1')
+    expect(events.map((event) => event.seq)).toEqual(Array.from({ length: 20 }, (_, index) => index + 1))
+    expect(store.verify('s1')).toMatchObject({ ok: true, count: 20 })
   })
 
   it('过期锁文件会被清理并继续追加', () => {

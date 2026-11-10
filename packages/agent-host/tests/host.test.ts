@@ -125,6 +125,19 @@ describe('AgentHost: S1 闭环', () => {
     expect(readFileSync(join(workspace, 'src/main.c'), 'utf8')).toContain('delay_ms(100)')
   })
 
+  it('人工拒绝 -> failed', async () => {
+    const { host, proposal, ctx } = setup()
+    await host.apply(proposal.proposalId, { diffHash: proposal.diffHash, preconditionHash: proposal.preconditionHash })
+    host.complete({ ...contract, humanGate: true }, ctx)
+    expect(host.human('rejected', '不达标')).toBe('failed')
+  })
+
+  it('运行中取消 -> cancelled，且不能 complete', () => {
+    const { host, ctx } = setup()
+    expect(host.cancel()).toBe('cancelled')
+    expect(() => host.complete(contract, ctx)).toThrow()
+  })
+
   it('负向：终态不可再 complete', () => {
     const { host, ctx } = setup()
     host.complete(contract, ctx)

@@ -148,7 +148,7 @@ describe('ApprovalService: 审批闭环', () => {
 })
 
 describe('ApprovalService: 审批后篡改与策略', () => {
-  it('批准后用不同 diffHash 执行 -> diff-mismatch，且不落 tool.completed', async () => {
+  it('审批前传入错误 diffHash -> prepare 拒绝，不落 tool.completed', async () => {
     const { service, events, proposals } = harness(autoApprove)
     const proposal = service.propose({
       toolName: 'apply_edit',

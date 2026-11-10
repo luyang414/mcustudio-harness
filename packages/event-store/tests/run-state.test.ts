@@ -50,7 +50,7 @@ describe('L0 状态机 -> 语义事件', () => {
     expect(store.verify('s1')).toMatchObject({ ok: true, count: 3 })
   })
 
-  it('负向：伪造 run.state_changed 链会被哈希校验拒绝', () => {
+  it('run.state_changed 只如实记录，非法迁移由状态机拒绝', () => {
     const store = openStore()
     recordRunState(store, 's1', { runId: 'r', from: 'running', to: 'done' })
     const events = store.read('s1')

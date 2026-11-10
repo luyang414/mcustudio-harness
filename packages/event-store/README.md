@@ -14,7 +14,7 @@
 ## 可靠性
 
 - 跨进程 `wx` 文件锁（10s 过期自动清理），追加前重新读取尾事件，避免双进程 seq 冲突。
-- 追加与索引写入均 `fsync`。
+- 事件追加 `fsync`；索引先写临时文件再原子 `rename`。
 - 可选 HMAC-SHA256 签名（`open(root, { signingKey })`）；`verify()` 检出 `signature mismatch`。
 
 ## 回放
