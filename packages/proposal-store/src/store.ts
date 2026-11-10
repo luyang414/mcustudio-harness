@@ -159,7 +159,37 @@ export class ProposalStore {
       .map((decision) => freeze(decision))
   }
 
-  /** 执行前唯一入口：顺序固定为 存在 -> 未执行 -> 未过期 -> diffHash -> preconditionHash。 */
+  /** 只校验不记账：执行前预检，失败时 Proposal 仍可重试。 */
+  prepare(sessionId: string, proposalId: string, input: ApplyInput): void {
+    const state = this.load(sessionId)
+    const proposal = state.proposals.get(proposalId)
+    if (!proposal) throw new ProposalError('not-found', `proposal not found: ${proposalId}`)
+    if (this.isApplied(sessionId, proposalId)) throw new ProposalError('already-applied', `proposal already applied: ${proposalId}`)
+    const at = input.now ?? new Date().toISOString()
+    if (Date.parse(at) >= Date.parse(proposal.expiresAt)) throw new ProposalError('expired', 'proposal expired')
+    if (input.diffHash !== proposal.diffHash) throw new ProposalError('diff-mismatch', 'diffHash does not match the approved diff')
+    if (input.preconditionHash !== proposal.preconditionHash) {
+      throw new ProposalError('precondition-mismatch', 'preconditionHash does not match the approved precondition')
+    }
+  }
+
+  /** 记录一次拒绝（不改变 Proposal 本身）。 */
+  reject(sessionId: string, proposalId: string, input: ApplyInput, reason: string): void {
+    const state = this.load(sessionId)
+    if (!state.proposals.has(proposalId)) throw new ProposalError('not-found', `proposal not found: ${proposalId}`)
+    const decision: ApplyDecision = {
+      proposalId,
+      decision: 'rejected',
+      reason,
+      at: input.now ?? new Date().toISOString(),
+      diffHash: input.diffHash,
+      preconditionHash: input.preconditionHash,
+    }
+    appendFileSync(this.decisionsPath(sessionId), `${JSON.stringify(decision)}\n`, 'utf8')
+    state.decisions.push(decision)
+  }
+
+  /** 执行成功后的唯一记账入口：顺序固定为 存在 -> 未执行 -> 未过期 -> diffHash -> preconditionHash。 */
   apply(sessionId: string, proposalId: string, input: ApplyInput): ApplyDecision {
     const state = this.load(sessionId)
     const proposal = state.proposals.get(proposalId)

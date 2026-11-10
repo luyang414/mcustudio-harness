@@ -24,5 +24,12 @@ export default defineConfig({
   test: {
     include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts'],
     passWithNoTests: false,
+    coverage: {
+      provider: 'v8',
+      include: ['packages/*/src/**/*.ts'],
+      exclude: ['**/index.ts', '**/types.ts'],
+      reporter: ['text-summary'],
+      thresholds: { lines: 75, functions: 75, statements: 75, branches: 65 },
+    },
   },
 })

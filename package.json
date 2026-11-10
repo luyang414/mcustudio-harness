@@ -18,13 +18,15 @@
     "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",
     "verify:docs": "tsx scripts/verify-docs.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
-    "vendor:render": "tsx scripts/render-vendor-provenance.ts --write"
+    "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
+    "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",
     "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
     "@types/node": "^24.0.0",
     "@vitejs/plugin-vue": "6.0.1",
+    "@vitest/coverage-v8": "4.1.12",
     "dependency-cruiser": "^18.7.2",
     "electron": "44.7.0",
     "electron-builder": "26.17.0",

@@ -87,6 +87,26 @@ describe('ProposalStore: 不可变提案', () => {
   })
 })
 
+describe('ProposalStore: prepare / reject', () => {
+  it('prepare 只校验不记账，执行失败可重试', () => {
+    const store = openStore()
+    const proposal = store.create(input())
+    const hashes = { diffHash: proposal.diffHash, preconditionHash: proposal.preconditionHash }
+    store.prepare('s1', proposal.proposalId, hashes)
+    expect(store.isApplied('s1', proposal.proposalId)).toBe(false)
+    expect(store.decisions('s1', proposal.proposalId)).toHaveLength(0)
+    expect(() => store.prepare('s1', proposal.proposalId, { diffHash: 'x', preconditionHash: null })).toThrow(/diffHash/)
+  })
+
+  it('reject 追加拒绝记录但不消费提案', () => {
+    const store = openStore()
+    const proposal = store.create(input())
+    store.reject('s1', proposal.proposalId, { diffHash: proposal.diffHash, preconditionHash: null }, 'apply failed')
+    expect(store.decisions('s1', proposal.proposalId)[0]).toMatchObject({ decision: 'rejected', reason: 'apply failed' })
+    expect(store.isApplied('s1', proposal.proposalId)).toBe(false)
+  })
+})
+
 describe('ProposalStore: 审批后篡改防线', () => {
   it('diffHash 不符 -> 拒绝并留痕', () => {
     const store = openStore()

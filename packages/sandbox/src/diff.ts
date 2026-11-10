@@ -28,12 +28,14 @@ export function diffTargetPath(diff: string): string {
  * 不匹配即抛错（fail-closed），不做模糊匹配或三路合并。
  */
 export function applyUnifiedDiff(base: string, diff: string): string {
-  const lines = diff.split('\n')
+  const crlf = base.includes('\r\n')
+  const normalizedBase = crlf ? base.replaceAll('\r\n', '\n') : base
+  const lines = diff.split(/\r?\n/)
   if (!lines[0]?.startsWith('--- ')) throw new DiffError('malformed', 'missing --- header')
   if (!lines[1]?.startsWith('+++ ')) throw new DiffError('malformed', 'missing +++ header')
   diffTargetPath(diff)
 
-  const baseLines = base.split('\n')
+  const baseLines = normalizedBase.split('\n')
   const output: string[] = []
   let cursor = 0
   let index = 2
@@ -94,5 +96,6 @@ export function applyUnifiedDiff(base: string, diff: string): string {
 
   if (hunks === 0) throw new DiffError('malformed', 'no hunks found')
   output.push(...baseLines.slice(cursor))
-  return output.join('\n')
+  const result = output.join('\n')
+  return crlf ? result.replaceAll('\n', '\r\n') : result
 }

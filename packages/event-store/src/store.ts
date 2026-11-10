@@ -1,5 +1,6 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, truncateSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, truncateSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { canonicalJson, sha256 } from './canonical.js'
 import {
   EventStoreError,
@@ -37,11 +38,62 @@ function assertSessionId(sessionId: string): void {
 export class SemanticEventStore {
   private readonly cache = new Map<string, { lastSeq: number; lastHash: string; count: number }>()
 
-  private constructor(readonly root: string) {}
+  private constructor(
+    readonly root: string,
+    private readonly signingKey?: string,
+  ) {}
 
-  static open(root: string): SemanticEventStore {
+  static open(root: string, options: { signingKey?: string } = {}): SemanticEventStore {
     mkdirSync(root, { recursive: true })
-    return new SemanticEventStore(root)
+    return new SemanticEventStore(root, options.signingKey)
+  }
+
+  private sign(hash: string): string | undefined {
+    return this.signingKey ? createHmac('sha256', this.signingKey).update(hash).digest('hex') : undefined
+  }
+
+  /** 跨进程写锁：wx 创建 + 10s 过期；拿不到即抛错（fail-closed）。 */
+  private withLock<T>(sessionId: string, action: () => T): T {
+    const lock = join(this.sessionDir(sessionId), 'events.lock')
+    const deadline = Date.now() + 5000
+    for (;;) {
+      try {
+        const fd = openSync(lock, 'wx')
+        writeSync(fd, String(process.pid))
+        closeSync(fd)
+        break
+      } catch {
+        if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs > 10_000) {
+          try {
+            unlinkSync(lock)
+          } catch {
+            // 另一个进程已清理
+          }
+          continue
+        }
+        if (Date.now() >= deadline) throw new EventStoreError('index-corrupt', `cannot acquire lock: ${lock}`)
+        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25)
+      }
+    }
+    try {
+      return action()
+    } finally {
+      try {
+        unlinkSync(lock)
+      } catch {
+        // 已释放
+      }
+    }
+  }
+
+  private writeDurable(path: string, line: string): void {
+    const fd = openSync(path, 'a')
+    try {
+      writeSync(fd, line)
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
   }
 
   private sessionDir(sessionId: string): string {
@@ -117,7 +169,9 @@ export class SemanticEventStore {
     if (Number.isNaN(Date.parse(ts))) throw new EventStoreError('invalid-event', `invalid ts: ${ts}`)
 
     mkdirSync(this.sessionDir(sessionId), { recursive: true })
+    return this.withLock(sessionId, () => {
     this.repairTail(sessionId)
+    this.cache.delete(sessionId)
     const tail = this.loadTail(sessionId)
     const body = {
       sessionId,
@@ -128,13 +182,15 @@ export class SemanticEventStore {
       prevHash: tail.lastHash,
     }
     const hash = sha256(canonicalJson(body))
-    const event: SemanticEvent<T> = { ...body, hash }
-    appendFileSync(this.eventsPath(sessionId), `${canonicalJson(event)}\n`, 'utf8')
+    const signed = this.sign(hash)
+    const event: SemanticEvent<T> = { ...body, hash, ...(signed === undefined ? {} : { sig: signed }) }
+    this.writeDurable(this.eventsPath(sessionId), `${canonicalJson(event)}\n`)
 
     const next = { lastSeq: event.seq, lastHash: hash, count: tail.count + 1 }
     this.cache.set(sessionId, next)
     this.writeIndex(sessionId, next)
     return event
+    })
   }
 
   read(sessionId: string, cursor?: EventCursor): SemanticEvent[] {
@@ -177,9 +233,15 @@ export class SemanticEventStore {
       if (event.prevHash !== prevHash) {
         return { ok: false, count: lines.length, brokenAt: index, reason: 'prevHash mismatch', truncatedTail }
       }
-      const { hash, ...body } = event
+      const { hash, sig, ...body } = event
       if (sha256(canonicalJson(body)) !== hash) {
         return { ok: false, count: lines.length, brokenAt: index, reason: 'hash mismatch', truncatedTail }
+      }
+      if (this.signingKey !== undefined) {
+        const expected = this.sign(hash)
+        if (!sig || !expected || sig.length !== expected.length || !timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+          return { ok: false, count: lines.length, brokenAt: index, reason: 'signature mismatch', truncatedTail }
+        }
       }
       prevHash = hash
     }

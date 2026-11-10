@@ -144,3 +144,11 @@ M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
 2. 按 `docs/development.md` 执行 `pnpm typecheck`（包含 `typecheck:scripts`）与 `pnpm test`，均 exit 0。
 3. 按 `mcu-pr-description` 模板写出 Motivation / Changes / Testing / Checklist / AI Usage 五段骨架并回读。
 4. 总耗时约 4 分钟，无阻塞。
+
+## P1 修复 + S2 加固（已落地）
+
+- **两阶段 apply**：`prepare`（只校验不记账）→ 执行 → `apply` 记账；执行失败 Proposal 保持 pending，可重试。新增用例：首次执行抛错后第二次成功、`prepare` 不产生决策、`reject` 留痕不消费。
+- **CRLF**：unified diff 归一化后应用，保持原文件换行风格。
+- **Trace Replay**：`replaySession` 纯回放，重建时间线、verdict、finalState、审批/工具计数；E2E 用真实写盘事件断言 `finalState=done`、`verdict=passed`。
+- **事件存储加固**：跨进程 `wx` 文件锁（10s 过期）、`fsync` 落盘、可选 HMAC-SHA256 签名（`verify` 检出 `signature mismatch`）；两实例交替追加 seq 仍连续。
+- **覆盖率阈值**：`pnpm test:coverage`，实测 statements 86.1% / branches 77.5% / functions 92% / lines 92.1%，阈值 75/65/75/75 通过（107 用例）。

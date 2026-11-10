@@ -25,6 +25,8 @@ export interface SemanticEvent<T = unknown> {
   payload: T
   prevHash: string
   hash: string
+  /** 可选 HMAC-SHA256(hash)，仅在配置 signingKey 时写入。 */
+  sig?: string
 }
 
 export interface EventCursor {

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { ApprovalService } from '@agent-desktop/approval-service'
-import { SemanticEventStore } from '@agent-desktop/event-store'
+import { recordRunState, replaySession, SemanticEventStore } from '@agent-desktop/event-store'
 import { PolicyEngine } from '@agent-desktop/policy-engine'
 import { filePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
 import { defaultToolRegistry } from '@agent-desktop/tool-registry'
@@ -96,11 +96,23 @@ describe('端到端：批准 -> 写盘 -> Verifier -> done', () => {
     expect(verification.verdict).toBe('passed')
 
     let state: RunState = 'running'
-    state = transition(state, { type: 'completion_reported' })
+    const reported = transition(state, { type: 'completion_reported' })
+    recordRunState(events, 's1', { runId: 'run-1', from: state, to: reported })
+    state = reported
     expect(state).toBe('awaiting_verification')
     events.append('s1', 'verifier.completed', { runId: 'run-1', verdict: verification.verdict })
-    state = transition(state, { type: 'verification_completed', result: verification })
+    const settled = transition(state, { type: 'verification_completed', result: verification })
+    recordRunState(events, 's1', { runId: 'run-1', from: state, to: settled })
+    state = settled
     expect(state).toBe('done')
+
+    const replay = replaySession(events, 's1')
+    expect(replay.summary.finalState).toBe('done')
+    expect(replay.summary.verdict).toBe('passed')
+    expect(replay.summary.proposals).toBe(1)
+    expect(replay.summary.approvals).toMatchObject({ requested: 1, approved: 1 })
+    expect(replay.summary.tools).toEqual({ dispatched: 1, completed: 1 })
+    expect(replay.timeline.filter((entry) => entry.type === 'run.state_changed')).toHaveLength(2)
 
     const types = events.read('s1').map((event) => event.type)
     expect(types).toEqual([
@@ -109,7 +121,9 @@ describe('端到端：批准 -> 写盘 -> Verifier -> done', () => {
       'approval.decided',
       'tool.dispatched',
       'tool.completed',
+      'run.state_changed',
       'verifier.completed',
+      'run.state_changed',
     ])
     expect(events.verify('s1').ok).toBe(true)
   })

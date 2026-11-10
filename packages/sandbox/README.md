@@ -4,7 +4,7 @@ S1 最小受限执行器：受控写盘 + 受限命令。**策略层，不是操
 
 ## FileExecutor
 
-- 只应用单文件 unified diff（context/add/remove；不匹配即失败，不做模糊匹配）。
+- 只应用单文件 unified diff（context/add/remove；不匹配即失败，不做模糊匹配）；支持 CRLF 并保持原换行风格。
 - 执行前按当前磁盘内容重算前置指纹：批准后文件被改 → `precondition-stale`，不写盘。
 - 目标必须位于工作区内；写盘用 `*.mcu-tmp` + rename 原子替换。
 

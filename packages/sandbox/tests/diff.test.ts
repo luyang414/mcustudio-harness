@@ -26,6 +26,13 @@ describe('unified diff', () => {
     expect(applyUnifiedDiff('a\nb\n', remove)).toBe('a\n')
   })
 
+  it('CRLF 基线保持 CRLF', () => {
+    const base = 'void main(void) {\r\n  delay(100);\r\n  tick();\r\n}\r\n'
+    const result = applyUnifiedDiff(base, DIFF)
+    expect(result).toBe('void main(void) {\r\n  delay_ms(100);\r\n  tick();\r\n}\r\n')
+    expect(result).toContain('\r\n')
+  })
+
   it('负向：基线不匹配 -> no-match', () => {
     expect(() => applyUnifiedDiff('void main(void) {\n  delay(999);\n}\n', DIFF)).toThrow(DiffError)
   })

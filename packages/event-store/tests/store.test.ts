@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -103,6 +103,50 @@ describe('SemanticEventStore: 完整性', () => {
     const next = store.append('s1', 'run.state_changed', { from: 'running', to: 'done' })
     expect(next.seq).toBe(2)
     expect(store.verify('s1')).toMatchObject({ ok: true, count: 2, truncatedTail: false })
+  })
+})
+
+describe('SemanticEventStore: 跨进程与签名', () => {
+  it('两个实例交替追加，seq 仍连续', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+    roots.push(root)
+    const a = SemanticEventStore.open(root)
+    const b = SemanticEventStore.open(root)
+    a.append('s1', 'run.started', {})
+    b.append('s1', 'tool.dispatched', {})
+    a.append('s1', 'tool.completed', {})
+    b.append('s1', 'run.state_changed', { to: 'done' })
+    expect(a.read('s1').map((event) => event.seq)).toEqual([1, 2, 3, 4])
+    expect(a.verify('s1').ok).toBe(true)
+  })
+
+  it('签名：篡改 sig 被检出，无密钥读取仍可校验哈希链', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+    roots.push(root)
+    const signed = SemanticEventStore.open(root, { signingKey: 'k1' })
+    signed.append('s1', 'run.started', {})
+    expect(signed.read('s1')[0]?.sig).toHaveLength(64)
+    expect(signed.verify('s1').ok).toBe(true)
+    expect(SemanticEventStore.open(root).verify('s1').ok).toBe(true)
+
+    const file = join(root, 's1', 'events.jsonl')
+    const event = JSON.parse(readFileSync(file, 'utf8').trim()) as { sig: string }
+    writeFileSync(file, `${JSON.stringify({ ...event, sig: '0'.repeat(64) })}\n`, 'utf8')
+    expect(signed.verify('s1').reason).toBe('signature mismatch')
+  })
+
+  it('过期锁文件会被清理并继续追加', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-events-'))
+    roots.push(root)
+    const store = SemanticEventStore.open(root)
+    store.append('s1', 'run.started', {})
+    const lock = join(root, 's1', 'events.lock')
+    writeFileSync(lock, 'stale', 'utf8')
+    const old = new Date(Date.now() - 30_000)
+    utimesSync(lock, old, old)
+    const event = store.append('s1', 'error', { code: 'x' })
+    expect(event.seq).toBe(2)
+    expect(store.verify('s1').ok).toBe(true)
   })
 })
 

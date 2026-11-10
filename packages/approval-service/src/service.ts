@@ -81,6 +81,17 @@ export class ApprovalService {
       return { status: 'rejected', code: 'proposal-not-found', reason: 'proposal does not exist' }
     }
 
+    try {
+      this.options.proposals.prepare(this.sessionId, proposalId, input)
+    } catch (error) {
+      if (error instanceof ProposalError) {
+        this.options.proposals.reject(this.sessionId, proposalId, input, error.message)
+        this.recordError(proposalId, error.code, error.message)
+        return { status: 'rejected', code: error.code, reason: error.message }
+      }
+      throw error
+    }
+
     const decision = this.options.policy.decide({ toolName: proposal.toolName, paths: this.pathsOf(proposal) })
     if (decision.action === 'deny') {
       this.recordError(proposalId, decision.rule, decision.reason)
@@ -121,17 +132,19 @@ export class ApprovalService {
       }
     }
 
+    // 两阶段：先执行真实副作用，再记账；执行失败时 Proposal 保持 pending，可重试。
+    if (this.options.onApply) {
+      try {
+        await this.options.onApply(proposal)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        this.recordError(proposalId, 'apply-failed', message)
+        return { status: 'rejected', code: 'apply-failed', reason: message }
+      }
+    }
+
     try {
       const applied = this.options.proposals.apply(this.sessionId, proposalId, input)
-      if (this.options.onApply) {
-        try {
-          await this.options.onApply(proposal)
-        } catch (error) {
-          const message = error instanceof Error ? error.message : String(error)
-          this.recordError(proposalId, 'apply-failed', message)
-          return { status: 'rejected', code: 'apply-failed', reason: message }
-        }
-      }
       this.options.events.append(this.sessionId, 'tool.dispatched', {
         runId: this.runId,
         proposalId,
@@ -146,7 +159,7 @@ export class ApprovalService {
     } catch (error) {
       if (error instanceof ProposalError) {
         this.recordError(proposalId, error.code, error.message)
-        return { status: 'rejected', code: error.code, reason: error.message }
+        return { status: 'rejected', code: 'apply-record-failed', reason: error.message }
       }
       throw error
     }

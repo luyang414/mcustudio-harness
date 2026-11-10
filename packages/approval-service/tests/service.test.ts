@@ -199,6 +199,29 @@ describe('ApprovalService: 审批后篡改与策略', () => {
     expect(events.read('s1').map((event) => event.type)).not.toContain('tool.completed')
   })
 
+  it('执行失败后 Proposal 仍 pending，可重试成功', async () => {
+    let attempts = 0
+    const { service, proposals, events } = harness(autoApprove, 5000, () => {
+      attempts += 1
+      if (attempts === 1) throw new Error('transient disk error')
+    })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const input = { diffHash: proposal.diffHash, preconditionHash: proposal.preconditionHash }
+    const first = await service.apply(proposal.proposalId, input)
+    expect(first).toMatchObject({ status: 'rejected', code: 'apply-failed' })
+    expect(proposals.isApplied('s1', proposal.proposalId)).toBe(false)
+
+    const second = await service.apply(proposal.proposalId, input)
+    expect(second.status).toBe('applied')
+    expect(proposals.isApplied('s1', proposal.proposalId)).toBe(true)
+    expect(events.read('s1').filter((event) => event.type === 'tool.completed')).toHaveLength(1)
+  })
+
   it('不存在的提案 -> rejected', async () => {
     const { service } = harness(autoApprove)
     expect(await service.apply('missing', { diffHash: 'x', preconditionHash: null })).toMatchObject({
