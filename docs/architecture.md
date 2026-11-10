@@ -71,8 +71,13 @@
 ## 完成判定
 
 - `task` 模式：模型调用 `report_completion` → `awaiting_verification` → Verifier 三态（`passed` / `partial` / `failed`）→ `done` / `partial` / `failed`。
+- `report_completion` 只置 `awaiting_verification`，**永不直接 `done`**。
+- Verifier 挂在 `agent_before_settle`（final actionable boundary）；`agent_settled` 只表示空闲通知，`{ aborted: true }` 用于 `cancelled`，不能作为完成判定。
+- 验证失败且 `retryable` 且预算未耗尽 → `running`（同一 Run 的下一 attempt，通过 continuation 携带 `repairConditions`）；一票否决 → `failed`，不重试；`partial` 是终态。
+- `task` 模式模型自然停止但未调用 `report_completion` → `awaiting_user`（不验证、不判成功），受预算与空闲超时保护。
+- `passed` + `humanGate` → `awaiting_human_verification` → `done` / `failed`；人工只能确认 Verifier 已通过的结论，不能把 `failed` / `partial` 翻成 `done`。
+- 任意活跃态用户取消 → `cancelled`；进程崩溃/退出 → `interrupted`（启动扫描判定），不判 `done` 也不判 `failed`。
 - `chat` 模式：轻量 `ChatCompletionPolicy`，不进入 Verifier；工具集只读。
-- 人工门禁只能确认 Verifier 已通过的结论，不能把 `failed` / `partial` 翻成 `done`。
 - 任何 Run 状态迁移产生 `run.state_changed`。
 
 ## 安全边界

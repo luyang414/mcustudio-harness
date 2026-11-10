@@ -14,6 +14,9 @@ importers:
       dependency-cruiser:
         specifier: ^18.7.2
         version: 18.7.2
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       lefthook:
         specifier: ^2.1.12
         version: 2.2.2

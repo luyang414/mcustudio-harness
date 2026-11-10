@@ -20,10 +20,10 @@
 - **输入**：D11、`docs/requirements/archive/` 原稿、`深入Agent/` 文件清单、`.workbuddy/`、`.idea/`。
 - **产出**：`docs/requirements/public-manifest.json`、`docs/requirements/public/current-baseline.md`、`docs/requirements/README.md`、`.gitignore`、`git init` + 初始提交。
 - **步骤**：逐文件分类 → 生成公开镜像与白名单 → 更新 `.gitignore` → `git init -b main` → 初始提交。
-- **验收命令**：`git status --short` 干净；`public-manifest.json` 列出的文件全部存在；公开镜像与 v0.7 原稿 SHA256 一致。
+- **验收命令**：`git status --short` 干净；`public-manifest.json` 列出的文件全部存在；公开镜像与 v0.7 原稿除 private 引用与本地路径替换外内容一致；镜像中不再出现 `D:\WorkSpace` 或 `深入Agent/` 路径。
 - **负向证据**：将 `深入Agent/*.pdf` 或 `docs/requirements/archive/` 原稿加入白名单 → `verify:docs`（B6）必须红；A1 本地审计记录必须标 private。
 - **依赖**：无。
-- **状态**：已完成（初始 commit `198a0c4`）。
+- **状态**：已完成（初始 commit `198a0c4`；公开镜像已脱敏 private 路径与精读笔记引用）。
 
 ### A2 根工具链 + 两个占位包
 
@@ -73,7 +73,7 @@
 - **验收命令**：`pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm verify:boundaries` 全部 exit 0。
 - **负向证据**：见 `docs/testing.md` 表格；每个 gate 均有失败记录。
 - **依赖**：A1–A5。
-- **状态**：本次收口。
+- **状态**：已完成（P0-a 提交见 `git log`）。
 
 ## P0-b 任务
 

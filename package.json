@@ -11,12 +11,13 @@
     "lint": "oxlint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "build": "tsc -b",
+    "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-pi/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
     "verify:boundaries": "tsx scripts/verify-boundaries.ts"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",
     "dependency-cruiser": "^18.7.2",
+    "esbuild": "^0.28.2",
     "lefthook": "^2.1.12",
     "oxlint": "^1.81.0",
     "tsx": "^4.20.0",

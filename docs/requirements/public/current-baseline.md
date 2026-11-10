@@ -1,9 +1,9 @@
 # 通用 Agent 桌面端 —— 需求与架构 v0.7
 
 > 日期：2026-11-10 ｜ 状态：**已批准（§7 六项已裁决；#2 已给暂用名 `McuStudio Harness`，最终名待定）/ v0.7 收敛修订；C1–C6 已闭合，M0 前置裁决条件已满足**
-> 方法论：`深入Agent/00-工业级Agent工程实战总结.md`（L0–L8 + 三条铁律）+ 各章精读
-> **本地源码基线（Pi）**：`D:\WorkSpace\pi` @ `2a32a605`（2026-11-05），工作区干净；技术事实以本地源码为准，索引见 §4.13
-> **本地源码基线（DSH，参考实现库）**：`D:\WorkSpace\deepseek-harness` @ `fcc0ad462`（0.2.2-rc.1，**工作区干净**：2026-11-10 复核 `git status --porcelain` 0 条、HEAD 未变、无 stash / 无 diff），MIT；**移植基线仅取该主工作区**，只借鉴 / 移植、**不引入其运行时**，索引见 §4.14
+> 方法论：`内部资料，见私有归档`（L0–L8 + 三条铁律）+ 各章精读
+> **本地源码基线（Pi）**：`[本地私有 Pi checkout]` @ `2a32a605`（2026-11-05），工作区干净；技术事实以本地源码为准，索引见 §4.13
+> **本地源码基线（DSH，参考实现库）**：`[本地私有 DSH checkout]` @ `fcc0ad462`（0.2.2-rc.1，**工作区干净**：2026-11-10 复核 `git status --porcelain` 0 条、HEAD 未变、无 stash / 无 diff），MIT；**移植基线仅取该主工作区**，只借鉴 / 移植、**不引入其运行时**，索引见 §4.14
 > **移植来源台账**：`vendor-provenance.md`（记录源 commit、是否含工作区修改、源文件→目标文件、修改摘要、许可、维护责任人；从第一次移植起强制登记）
 > Runtime：第一版 **Pi SDK**，RuntimeAdapter 隔离
 > 落地顺序：**先通用 Agent 骨架 → 再 MCU 领域包**；施工按 §5 分四批，**L0 契约层不可后移**
@@ -26,7 +26,7 @@
 | **C6** | §5 S1 表 / M0-B | 打包（M0-A1/A2/A3）与样式（M0-C）从 **S1 范围列**移出到并行工程轨道，不进 S1 退出判据；M0-B 绕过测试口径由「6 类」校正为 **8 类、至少 6 类有结果** |
 | **标签整理** | 稿头 / §5 / §10 / 尾注 | 删除旧稿 `C1/C2`（原指 §4.7 / §4.10 机制修订）标签，改为显式章节引用，避免与本次 C1–C6 撞名 |
 
-**复核依据（2026-11-10，只读实测）**：`git -C D:\WorkSpace\deepseek-harness status --porcelain` = 0 条；HEAD `fcc0ad462`，reflog 仅 1 条 2026-11-06 clone 记录、无 stash、无 diff；`packages/sandbox/sandbox-windows-acl/src/` 实有 **11** 个文件；`@deepseek-ai/cordis` 命中 **383 / 410** 个 `package.json`（口径 `rg -l '@deepseek-ai/cordis' -g package.json | wc -l`；旧稿「370 个包」口径不明，作废）。**移植基线仅取主工作区 `D:\WorkSpace\deepseek-harness`**。
+**复核依据（2026-11-10，只读实测）**：`git -C [本地私有 DSH checkout] status --porcelain` = 0 条；HEAD `fcc0ad462`，reflog 仅 1 条 2026-11-06 clone 记录、无 stash、无 diff；`packages/sandbox/sandbox-windows-acl/src/` 实有 **11** 个文件；`@deepseek-ai/cordis` 命中 **383 / 410** 个 `package.json`（口径 `rg -l '@deepseek-ai/cordis' -g package.json | wc -l`；旧稿「370 个包」口径不明，作废）。**移植基线仅取主工作区 `[本地私有 DSH checkout]`**。
 
 > 本表只记录修订动作；是否闭合由评审确认，不作自评结论。
 >
@@ -564,7 +564,7 @@ pack.manifest.json {
 无 `verifierSet` 的 Pack 不允许安装；**`successContracts` 只约束 Pack 内的 task-mode profiles，仅含 chat-mode profiles 的 Pack 不要求 `successContracts`（C1，与 §4.2a / §4.7 一致）**；MCU Pack 的 `knowledgeConnectors` 对接《芯片知识库契约草稿》§2 的 9 个接口 + §3 结构化 `EvidenceRef`（**草案**，按 `contractVersion` 版本化）；承接评审稿保留资产（facts 证据链 / fail-closed / 13 系列 facts / 19 MCP 工具 / Keil 编译与静态校验 / WPS 闸口 / 缺 SDK 降级）作为 MCU Pack 硬约束，不在通用层硬编码。
 
 ### 4.13 本地源码核查索引（Pi，离线）
-> `D:\WorkSpace\pi`｜HEAD `2a32a605a9f18a5f0191f65358a2e764b2f69fc7`（2026-11-05）｜干净。路径相对仓库根。
+> `[本地私有 Pi checkout]`｜HEAD `2a32a605a9f18a5f0191f65358a2e764b2f69fc7`（2026-11-05）｜干净。路径相对仓库根。
 
 | 核查项 | 本地路径 | 结论 |
 |---|---|---|
@@ -585,7 +585,7 @@ pack.manifest.json {
 **使用约定**：Pi 行为争议先查本表；与安装包 `.d.ts` 不一致时以安装包为准并回填本表与 §8 R10。
 
 ### 4.14 DSH 借鉴索引（离线，参考实现库）
-> `D:\WorkSpace\deepseek-harness`｜MIT｜HEAD `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）｜**工作区干净**（C2，2026-11-10 复核：`git status --porcelain` 0 条；HEAD 未变；reflog 仅 1 条 2026-11-06 clone 记录；无 stash、无 diff；当前无 diff 可快照）。**移植基线仅取本主工作区**，其他本地工作区的未提交改动不作为移植来源。**实测 383/410 个 `package.json` 引用 `@deepseek-ai/cordis`**（口径 `rg -l '@deepseek-ai/cordis' -g package.json | wc -l`，2026-11-10；旧稿「370 个包」口径不明，作废），任一业务包都会拖入第二个运行时。
+> `[本地私有 DSH checkout]`｜MIT｜HEAD `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）｜**工作区干净**（C2，2026-11-10 复核：`git status --porcelain` 0 条；HEAD 未变；reflog 仅 1 条 2026-11-06 clone 记录；无 stash、无 diff；当前无 diff 可快照）。**移植基线仅取本主工作区**，其他本地工作区的未提交改动不作为移植来源。**实测 383/410 个 `package.json` 引用 `@deepseek-ai/cordis`**（口径 `rg -l '@deepseek-ai/cordis' -g package.json | wc -l`，2026-11-10；旧稿「370 个包」口径不明，作废），任一业务包都会拖入第二个运行时。
 
 | 档位 | DSH 能力 | 本地路径 | 对应本稿 | 引入依赖 |
 |---|---|---|---|---|
@@ -719,7 +719,7 @@ Task 后台执行 / Pack 分发 / RuntimeAdapter 扩展 / 多 Agent（过信息�
 | 持续进化（暂缓） | `09-Agent的持续进化` |
 | 多 Agent（暂缓） | `10-多Agent协作` §1–§2 |
 
-> 工作区另有 `深入Agent/AI-Agent进阶-全书精读与工程实战.md`（合并版，标题带章号前缀）。本表仍以分章文件为基准；若改以合并版为准，需同步改锚点。
+> 工作区另有 `内部资料，见私有归档`（合并版，标题带章号前缀）。本表仍以分章文件为基准；若改以合并版为准，需同步改锚点。
 
 ---
 
