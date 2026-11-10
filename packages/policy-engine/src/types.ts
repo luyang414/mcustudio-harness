@@ -1,4 +1,3 @@
-import { isAbsolute, relative, resolve } from 'node:path'
 import type { ToolKind } from '@agent-desktop/tool-registry'
 
 export type PolicyAction = 'allow' | 'require_approval' | 'deny'

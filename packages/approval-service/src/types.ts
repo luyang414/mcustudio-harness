@@ -1,6 +1,6 @@
 import type { SemanticEventStore } from '@agent-desktop/event-store'
 import type { PolicyEngine } from '@agent-desktop/policy-engine'
-import type { Precondition, Proposal, ProposalStore } from '@agent-desktop/proposal-store'
+import type { Precondition, ProposalStore } from '@agent-desktop/proposal-store'
 
 export interface ApprovalPrompt {
   proposalId: string
