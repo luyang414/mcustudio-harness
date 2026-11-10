@@ -5,14 +5,19 @@
   "type": "module",
   "packageManager": "pnpm@11.1.3",
   "engines": {
-    "node": ">=24.0.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "lint": "oxlint .",
     "typecheck": "tsc -b",
     "test": "vitest run",
     "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-pi/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
-    "verify:boundaries": "tsx scripts/verify-boundaries.ts"
+    "verify:boundaries": "tsx scripts/verify-boundaries.ts",
+    "verify:agent-notes": "tsx scripts/verify-agent-notes.ts",
+    "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",
+    "verify:docs": "tsx scripts/verify-docs.ts",
+    "verify:secrets": "tsx scripts/verify-secrets.ts",
+    "vendor:render": "tsx scripts/render-vendor-provenance.ts --write"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

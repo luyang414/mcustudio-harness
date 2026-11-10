@@ -1,0 +1,231 @@
+{
+  "schemaVersion": "1.0",
+  "updatedAt": "2026-11-10",
+  "entries": [
+    {
+      "id": "DSH-001",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/client/ui-theme/src/styles/base.css",
+        "packages/client/ui-theme/src/styles/design-platform.css",
+        "packages/client/ui-theme/src/styles/focus.css",
+        "packages/client/ui-theme/src/styles/scrollbar.css",
+        "packages/client/ui-theme/src/styles/shiki.css",
+        "packages/client/ui-theme/src/styles/corner-shape.css",
+        "packages/client/ui-theme/src/styles/onboarding.css",
+        "packages/client/ui-theme/src/styles/brand-font.css",
+        "packages/client/ui-theme/src/styles/Montserrat-*.woff2",
+        "packages/client/ui-theme/src/styles/Montserrat-OFL.txt"
+      ],
+      "targetPath": [
+        "apps/desktop/src/styles/vendor/"
+      ],
+      "kind": "style-asset",
+      "changeSummary": "直接复用 DSH 纯 CSS token、字体文件与 OFL 许可；组件层 Vue 自研。",
+      "license": "MIT + OFL",
+      "maintainer": "project-maintainer",
+      "verification": "M0-C",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-002",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/client/ui-primitives/src/*.module.css"
+      ],
+      "targetPath": [
+        "apps/desktop/src/styles/vendor/primitives/"
+      ],
+      "kind": "style-asset",
+      "changeSummary": "直接复用 DSH CSS Modules；需在 Vue 侧适配构建期哈希类名。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-C",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-003",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/desktop/renderer/welcome.css",
+        "apps/desktop/renderer/update.css",
+        "apps/desktop/renderer/window.css"
+      ],
+      "targetPath": [
+        "apps/desktop/renderer/"
+      ],
+      "kind": "style-asset",
+      "changeSummary": "窗口框架、欢迎页与更新页样式参考。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-C",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-004",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/desktop/electron-builder.config.mjs",
+        "scripts/package-target.ts",
+        "installer/*.nsh",
+        "windows-signing/",
+        "publishing/"
+      ],
+      "targetPath": [
+        "apps/desktop/build/"
+      ],
+      "kind": "build-script",
+      "changeSummary": "裁剪 DSH 打包/签名/更新链路；productName 薄入口由本项目实现。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-A1/M0-A2/M0-A3",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-005",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/sandbox/sandbox-windows-acl/src/acl-skill.ts",
+        "packages/sandbox/sandbox-windows-acl/src/acl.ts",
+        "packages/sandbox/sandbox-windows-acl/src/ffi.ts",
+        "packages/sandbox/sandbox-windows-acl/src/grant.ts",
+        "packages/sandbox/sandbox-windows-acl/src/index.ts",
+        "packages/sandbox/sandbox-windows-acl/src/path-boundary.ts",
+        "packages/sandbox/sandbox-windows-acl/src/runner.ts",
+        "packages/sandbox/sandbox-windows-acl/src/spawn.ts",
+        "packages/sandbox/sandbox-windows-acl/src/token.ts",
+        "packages/sandbox/sandbox-windows-acl/src/win32-abi.ts",
+        "packages/sandbox/sandbox-windows-acl/src/workspace-sid.ts"
+      ],
+      "targetPath": [
+        "packages/sandbox/src/win32/"
+      ],
+      "kind": "port",
+      "changeSummary": "移植 Win32 受限令牌调用序列；ffi/win32-abi/path-boundary 为移植核心，acl-skill 是否移植需在 M0-B 裁定。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-B；8 类绕过测试至少 6 类有结果",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-006",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/session/session-persistence-jsonl/src/storage.ts",
+        "packages/session/session-persistence-jsonl/src/format.ts",
+        "packages/session/session-persistence-jsonl/src/generation.ts",
+        "packages/session/session-persistence-jsonl/session-format-v*/"
+      ],
+      "targetPath": [
+        "packages/event-store/"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借鉴 JSONL 持久化、单写者锁、版本迁移链；不搬代码。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "S1",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-007",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/core/tools/",
+        "packages/guard/timeout-policy/",
+        "packages/spill/"
+      ],
+      "targetPath": [
+        "packages/tool-registry/"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借鉴 AbortSignal、ABORTED_BEFORE_DISPATCH、SpillLocator 与 pre-execute 门禁契约。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "S1",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-008",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/interaction/user-approval/",
+        "packages/interaction/permission-presets/"
+      ],
+      "targetPath": [
+        "packages/approval-service/"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借鉴审批 waterfall、双事件审计与 fail-closed；第一版只接一个审批服务。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "S1",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-009",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/desktop/src/main.ts",
+        "apps/desktop/src/ipc.ts",
+        "apps/desktop/src/host-process.ts",
+        "apps/desktop/src/windows-layout.ts"
+      ],
+      "targetPath": [
+        "apps/desktop/"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借鉴 Electron 生命周期、最小 preload、单实例锁、退出前任务查询。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-A",
+      "date": "2026-11-10",
+      "status": "planned"
+    },
+    {
+      "id": "DSH-010",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/bundle/",
+        ".agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md"
+      ],
+      "targetPath": [
+        "docs/architecture.md"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借鉴 profile/bundle 有序 patch 层与 manifest 纯数据范式；不引入 Cordis。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "S2a",
+      "date": "2026-11-10",
+      "status": "planned"
+    }
+  ]
+}

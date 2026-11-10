@@ -2,7 +2,7 @@
 
 ## 前置条件
 
-- Node.js >= 24（P0 使用 24.x；Pi 最低要求 22.19）。
+- Node.js >= 22.19（P0 使用 22.x；Pi 最低要求 22.19；CI 可另跑 24 兼容验证）。
 - pnpm 11（`corepack enable` 后可解析 `packageManager`）。
 - Git 2.26+。
 - Windows 推荐 PowerShell 7；WSL 可选，但 checkout、依赖与构建工具保持在同一 OS 环境。
@@ -54,11 +54,11 @@ pnpm verify:boundaries
 
 - `pre-commit`：暂存文件 lint、空白检查。
 - `pre-push`：`pnpm typecheck`。
-- 完整检查矩阵由 CI 承担；本地只跑与改动相关的最小证据（见 `.agents/skills/mcu-pre-push-checks`）。
+- 完整检查矩阵由 CI 承担；本地只跑与改动相关的最小证据（`mcu-pre-push-checks` skill 在 P0-b 落地；P0-a 阶段直接用 `pnpm` 命令）。
 
 ## 移植与许可
 
-- 每次 DSH / Pi 移植先更新 `vendor-provenance.json`，再更新 `vendor-provenance.md` 视图。
+- 每次 DSH / Pi 移植：P0-a 期间先更新 `vendor-provenance.md`；P0-b 起同时更新 `vendor-provenance.json` 与 Markdown 视图。
 - 记录源 commit、`worktreeDiff`、源/目标路径、修改摘要、许可、维护人、验证项。
 - DSH / Pi 为 MIT；Montserrat 字体为 SIL OFL。品牌资源与 `ui-brand-official` 禁止复用。
 

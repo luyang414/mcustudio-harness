@@ -1,0 +1,65 @@
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+const root = '.agents/notes'
+const lifecycle = new Set(['proposed', 'implemented', 'rejected'])
+const classes = new Set(['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing'])
+const filePattern = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/
+const errors: string[] = []
+
+function walk(dir: string): string[] {
+  const result: string[] = []
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) result.push(...walk(path))
+    else if (name.endsWith('.md') && name !== 'README.md') result.push(path)
+  }
+  return result
+}
+
+for (const path of walk(root)) {
+  const rel = relative(root, path).split('\\').join('/')
+  const parts = rel.split('/')
+  if (parts.length !== 3) {
+    errors.push(`${rel}: expected {lifecycle}/{class}/{file}`)
+    continue
+  }
+  const [state, cls, filename] = parts
+  if (!lifecycle.has(state)) errors.push(`${rel}: invalid lifecycle ${state}`)
+  if (!classes.has(cls)) errors.push(`${rel}: invalid class ${cls}`)
+  if (!filePattern.test(filename)) errors.push(`${rel}: invalid filename`)
+
+  const text = readFileSync(path, 'utf8')
+  const lines = text.split(/\r?\n/)
+  if (lines[0] !== '# Agent Note: ' + filename.replace(/^\d{4}-\d{2}-\d{2}-/, '').replace(/\.md$/, '').replace(/-/g, ' ')) {
+    // Title text is human-owned; only require the prefix.
+    if (!lines[0]?.startsWith('# Agent Note: ')) errors.push(`${rel}: missing '# Agent Note: ' title`)
+  }
+  if (lines[1] !== '') errors.push(`${rel}: line 2 must be blank`)
+  const status = lines[2]
+  if (!status?.startsWith('Status: ')) errors.push(`${rel}: missing Status line`)
+  if (status && !status.startsWith(`Status: ${state}`)) errors.push(`${rel}: Status does not match ${state}`)
+
+  const has = (heading: string) => lines.some((line) => line === heading)
+  if (!has('## Problem')) errors.push(`${rel}: missing ## Problem`)
+  if (!has('## Alternatives considered')) errors.push(`${rel}: missing ## Alternatives considered`)
+  if (state === 'implemented') {
+    if (!has('## Decision')) errors.push(`${rel}: implemented note missing ## Decision`)
+    if (!has('## Consequences')) errors.push(`${rel}: implemented note missing ## Consequences`)
+    for (const forbidden of ['## Proposal', '## Plan', '## Acceptance criteria']) {
+      if (has(forbidden)) errors.push(`${rel}: implemented note contains ${forbidden}`)
+    }
+  }
+  if (state === 'proposed') {
+    if (!has('## Proposal')) errors.push(`${rel}: proposed note missing ## Proposal`)
+    if (!has('## Acceptance criteria')) errors.push(`${rel}: proposed note missing ## Acceptance criteria`)
+  }
+}
+
+if (errors.length > 0) {
+  console.error('agent-note verification failed:')
+  for (const error of errors) console.error(`- ${error}`)
+  process.exit(1)
+}
+
+console.log('agent-note verification passed')

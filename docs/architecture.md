@@ -33,6 +33,8 @@
 | Trace Replay / 事件审计 | Host `EventStore` |
 | 桌面样式资产 | DSH CSS 参考；Vue 组件自研 |
 
+> 摘要版：v0.7 §4.1a 的 13 项中，Skills 选择与加载在此合并为一行；完整拆分见 P1 `docs/subsystems/`。
+
 ## Host 模块
 
 - `AgentMgr`：Profile 编辑与 AgentRevision 快照。

@@ -3,11 +3,10 @@ import { spawnSync } from 'node:child_process'
 
 const candidates = ['packages', 'apps', 'capabilities', 'infrastructure']
 const targets = candidates.filter((target) => existsSync(target))
-const pnpm = process.platform === 'win32' ? 'pnpm.cmd' : 'pnpm'
 const result = spawnSync(
-  pnpm,
-  ['exec', 'depcruise', '--config', '.dependency-cruiser.cjs', ...targets],
-  { stdio: 'inherit', shell: true },
+  process.execPath,
+  ['node_modules/dependency-cruiser/bin/dependency-cruiser.mjs', '--config', '.dependency-cruiser.cjs', ...targets],
+  { stdio: 'inherit' },
 )
 
 if (result.error) {

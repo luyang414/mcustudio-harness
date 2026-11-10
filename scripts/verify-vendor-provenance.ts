@@ -1,0 +1,51 @@
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+
+type Entry = Record<string, unknown> & {
+  id?: string
+  sourceRepo?: string
+  sourceCommit?: string
+  sourcePath?: unknown
+  targetPath?: unknown
+  kind?: string
+  status?: string
+}
+
+const allowedKinds = new Set(['direct-reuse', 'port', 'design-reference', 'style-asset', 'build-script'])
+const allowedStatuses = new Set(['planned', 'ported', 'verified'])
+const errors: string[] = []
+const data = JSON.parse(readFileSync('vendor-provenance.json', 'utf8')) as { entries?: Entry[] }
+const entries = data.entries ?? []
+
+if (!Array.isArray(entries) || entries.length === 0) errors.push('entries must be a non-empty array')
+const ids = new Set<string>()
+
+for (const [index, entry] of entries.entries()) {
+  const where = entry.id ?? `entries[${index}]`
+  if (!entry.id || ids.has(entry.id)) errors.push(`${where}: missing or duplicate id`)
+  else ids.add(entry.id)
+  for (const field of ['sourceRepo', 'sourceCommit', 'kind', 'status'] as const) {
+    if (typeof entry[field] !== 'string' || entry[field].length === 0) errors.push(`${where}: missing ${field}`)
+  }
+  if (!Array.isArray(entry.sourcePath) || entry.sourcePath.length === 0) errors.push(`${where}: sourcePath must be a non-empty array`)
+  if (!Array.isArray(entry.targetPath) || entry.targetPath.length === 0) errors.push(`${where}: targetPath must be a non-empty array`)
+  if (typeof entry.kind === 'string' && !allowedKinds.has(entry.kind)) errors.push(`${where}: invalid kind ${entry.kind}`)
+  if (typeof entry.status === 'string' && !allowedStatuses.has(entry.status)) errors.push(`${where}: invalid status ${entry.status}`)
+  if ((entry.status === 'ported' || entry.status === 'verified') && (!entry.worktreeDiff || !entry.changeSummary || !entry.license || !entry.maintainer || !entry.verification || !entry.date)) {
+    errors.push(`${where}: ported/verified entry missing provenance fields`)
+  }
+}
+
+if (errors.length > 0) {
+  console.error('vendor provenance verification failed:')
+  for (const error of errors) console.error(`- ${error}`)
+  process.exit(1)
+}
+
+const render = spawnSync(
+  process.execPath,
+  ['node_modules/tsx/dist/cli.mjs', 'scripts/render-vendor-provenance.ts', '--check'],
+  { stdio: 'inherit' },
+)
+if (render.status !== 0) process.exit(render.status ?? 1)
+console.log(`vendor provenance verification passed (${entries.length} entries)`)

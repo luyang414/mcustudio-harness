@@ -88,6 +88,8 @@
 | B7 | `verify:secrets` | `scripts/verify-secrets.ts`、lefthook/CI 接入 | `pnpm verify:secrets` | 假 key → 红 | A2 |
 | B8 | P0-b 收口 | 9 条 gate 全量证据、5 分钟 Agent 演练 | 全部 P0 命令 | 证据缺失 → 不通过 | A6、B1–B7 |
 
+**P0-b 状态**：B1–B8 已完成（提交见 `git log`）；等待 WorkBuddy 审核，审核通过后才进入下一阶段。
+
 ## 阶段结束动作
 
 - P0-a：提交 `feat: complete P0-a toolchain and documentation skeleton`，输出改动文件、命令结果、负向证据，停止等 WorkBuddy 代码审核。

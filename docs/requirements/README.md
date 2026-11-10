@@ -30,6 +30,6 @@ Last-Updated: 2026-11-10
 
 | 类别 | 文件 / 目录 |
 |---|---|
-| public | `AGENTS.md`、`CLAUDE.md`、`docs/**`（含 `docs/requirements/README.md`、`docs/requirements/public/**`、`docs/plans/**`）、`基础开发规范设计稿-v0.1.md`、`评审记录-v0.3.md`、`评审记录-v0.5-v0.6.md`、`需求与架构-通用MCU开发Agent-评审稿.md`、`Agent运行时选型调研-DSH-Pi-DeepAgents-自研.md`、`芯片知识库契约草稿-v0.1.md`、`vendor-provenance.md` |
+| public | `README.md`、`README.zh.md`、`LICENSE`、`CONTRIBUTING.md`、`CODE_OF_CONDUCT.md`、`SECURITY.md`、`SUPPORT.md`、`GOVERNANCE.md`、`CHANGELOG.md`、`AGENTS.md`、`CLAUDE.md`、`docs/**`（含 `docs/requirements/README.md`、`docs/requirements/public/**`、`docs/plans/**`）、`基础开发规范设计稿-v0.1.md`、`评审记录-v0.3.md`、`评审记录-v0.5-v0.6.md`、`需求与架构-通用MCU开发Agent-评审稿.md`、`Agent运行时选型调研-DSH-Pi-DeepAgents-自研.md`、`芯片知识库契约草稿-v0.1.md`、`vendor-provenance.md`、`vendor-provenance.json` |
 | private | `docs/requirements/archive/**`；`深入Agent/` 下全部 PDF/EPUB；以下 11 篇 `.md` 默认 private（逐篇复核前不公开）：`00-工业级Agent工程实战总结.md`、`02-上下文工程-复习精读.md`、`03-用户记忆和知识库-复习精读.md`、`04-工具-复习精读.md`、`05-Coding-Agent与通用Agent-复习精读.md`、`06-交互-观察与动作空间的扩展-复习精读.md`、`07-Agent的评估-复习精读.md`、`08-模型后训练-复习精读.md`、`09-Agent的持续进化-复习精读.md`、`10-多Agent协作-复习精读.md`、`AI-Agent进阶-全书精读与工程实战.md`；`.workbuddy/**`、`.idea/**` |
 | delete | 无 |

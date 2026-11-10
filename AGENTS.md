@@ -28,9 +28,9 @@
 - `capabilities/`：内置工具与领域包
 - `infrastructure/`：数据库 / 存储 / 安全
 - `docs/`：权威文档
-- `.agents/skills/`：可复用工作流
-- `.agents/notes/`：决策记录
-- `.github/`：模板与 CI
+- `.agents/skills/`：可复用工作流（P0-b 落地）
+- `.agents/notes/`：决策记录（P0-b 落地）
+- `.github/`：模板与 CI（P0-b 落地；远端接入后生效）
 - `scripts/`：机械门禁
 
 ## 常用命令
@@ -55,22 +55,22 @@ pnpm verify:boundaries
 - `packages/domain` 禁止依赖 Pi。
 - 只有 `packages/runtime-pi` 可以 import `@earendil-works/pi-*`。
 - 任何包禁止 import `@deepseek-ai/*` 运行时依赖。
-- 每次 DSH / Pi 移植必须更新 `vendor-provenance.json` 与 `vendor-provenance.md`。
+- 每次 DSH / Pi 移植：P0-a 期间先更新 `vendor-provenance.md`；P0-b 起同时更新 `vendor-provenance.json` 与 Markdown 视图。
 - 包 scope 的 P0 占位为 `@agent-desktop/*`；最终 npm scope 随品牌名裁决。
 
 ## 文档与决策归属
 
 - 架构 / 开发 / 测试 / 安全：`docs/`
-- 持久决策的理由与替代方案：`.agents/notes/`
-- 可复用工作流：`.agents/skills/`
+- 持久决策的理由与替代方案：`.agents/notes/`（P0-b 落地）
+- 可复用工作流：`.agents/skills/`（P0-b 落地）
 - 一个事实只写一处，其他地方只链接。
 
 ## 提交与 PR
 
 - 分支：`feat/`、`fix/`、`docs/`、`chore/`。
-- PR 模板：`.github/pull_request_template.md`；PR 必须引用同仓库 Issue。
-- 必须通过 required checks、至少 1 个 human approval；禁止直接 push `main`。
-- 提交前执行 `mcu-pre-push-checks` skill，并记录实际命令与结果。
+- PR 模板：`.github/pull_request_template.md`（P0-b 落地）；PR 必须引用同仓库 Issue。
+- 必须通过 required checks、至少 1 个 human approval；禁止直接 push `main`（远端接入后生效）。
+- 提交前执行 `mcu-pre-push-checks` skill，并记录实际命令与结果（P0-b 落地后生效；P0-a 阶段直接用 `pnpm` 命令）。
 - Agent 不得自行批准自己的完成；PR 的 review 必须由人类完成。
 
 ## 安全与凭据

@@ -50,7 +50,7 @@
 | `pnpm test` | 临时测试 `expect(1).toBe(2)` → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
 | `pnpm build` | 同类型错误 fixture → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
 | `pnpm verify:boundaries` | 在 `packages/domain/src/__boundary_fixture__.ts` 写入 `import '@earendil-works/pi-coding-agent'` → exit 2；删除后 clean run → exit 0 | ✅ 2026-11-10 |
-| `pnpm verify:vendor` | 待 B3 记录 | — |
-| `pnpm verify:agent-notes` | 待 B2 记录 | — |
-| `pnpm verify:docs` | 待 B6 记录 | — |
-| `pnpm verify:secrets` | 待 B7 记录 | — |
+| `pnpm verify:vendor` | 删除 `vendor-provenance.json` DSH-001 的 `sourceCommit` → exit 1；恢复后 clean run exit 0 | ✅ 2026-11-10 |
+| `pnpm verify:agent-notes` | `proposed/process/2026-11-10-invalid-status.md` 写 `Status: implemented` → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
+| `pnpm verify:docs` | `docs/README.md` 追加断链 → exit 1；删除后 clean run exit 0；private archive 断链不扫描 | ✅ 2026-11-10 |
+| `pnpm verify:secrets` | `tests/__secret_fixture__.txt` 写 `sk-...` 假 key → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
