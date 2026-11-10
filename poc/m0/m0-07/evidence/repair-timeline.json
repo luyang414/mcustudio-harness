@@ -1,0 +1,103 @@
+{
+  "summary": {
+    "modelCalls": 4,
+    "toolCalls": 2,
+    "approvals": 0,
+    "verifierAttempts": 2,
+    "verifierPassed": true,
+    "status": "done",
+    "compacted": null
+  },
+  "timeline": [
+    {
+      "seq": 1,
+      "kind": "run.started",
+      "detail": {}
+    },
+    {
+      "seq": 17,
+      "kind": "model.responded",
+      "detail": {
+        "role": "assistant"
+      }
+    },
+    {
+      "seq": 18,
+      "kind": "tool.dispatched",
+      "detail": {
+        "tool": "file_write"
+      }
+    },
+    {
+      "seq": 19,
+      "kind": "tool.completed",
+      "detail": {
+        "tool": "file_write"
+      }
+    },
+    {
+      "seq": 29,
+      "kind": "model.responded",
+      "detail": {
+        "role": "assistant"
+      }
+    },
+    {
+      "seq": 32,
+      "kind": "verifier.completed",
+      "detail": {
+        "attempt": 1,
+        "passed": false
+      }
+    },
+    {
+      "seq": 34,
+      "kind": "run.started",
+      "detail": {}
+    },
+    {
+      "seq": 49,
+      "kind": "model.responded",
+      "detail": {
+        "role": "assistant"
+      }
+    },
+    {
+      "seq": 50,
+      "kind": "tool.dispatched",
+      "detail": {
+        "tool": "file_write"
+      }
+    },
+    {
+      "seq": 51,
+      "kind": "tool.completed",
+      "detail": {
+        "tool": "file_write"
+      }
+    },
+    {
+      "seq": 65,
+      "kind": "model.responded",
+      "detail": {
+        "role": "assistant"
+      }
+    },
+    {
+      "seq": 68,
+      "kind": "verifier.completed",
+      "detail": {
+        "attempt": 2,
+        "passed": true
+      }
+    },
+    {
+      "seq": 69,
+      "kind": "run.state_changed",
+      "detail": {
+        "settled": true,
+        "aborted": false
+      }
+    }
+  ]
+}

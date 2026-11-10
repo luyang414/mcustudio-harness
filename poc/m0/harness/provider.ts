@@ -10,7 +10,9 @@ export interface ProviderHandle {
 }
 
 /** 注册 Command Go（Anthropic Messages 协议）为自定义 provider。 */
-export async function createCommandGoProvider(): Promise<ProviderHandle> {
+export async function createCommandGoProvider(
+  overrides: { contextWindow?: number; maxTokens?: number } = {},
+): Promise<ProviderHandle> {
   const runtime = await ModelRuntime.create()
   const modelId = process.env.COMMAND_GO_MODEL ?? 'claude-sonnet-5-5'
   runtime.registerProvider('command-go', {
@@ -26,8 +28,8 @@ export async function createCommandGoProvider(): Promise<ProviderHandle> {
         reasoning: false,
         input: ['text'],
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-        contextWindow: 200_000,
-        maxTokens: 8192,
+        contextWindow: overrides.contextWindow ?? 200_000,
+        maxTokens: overrides.maxTokens ?? 8192,
       },
     ],
   })

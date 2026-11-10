@@ -1,0 +1,30 @@
+[
+  {
+    "id": "research",
+    "tools": [
+      "kb_search",
+      "artifact_write"
+    ],
+    "modelCalls": 3,
+    "promptChars": 174
+  },
+  {
+    "id": "document",
+    "tools": [
+      "doc_outline",
+      "doc_section",
+      "artifact_write"
+    ],
+    "modelCalls": 6,
+    "promptChars": 174
+  },
+  {
+    "id": "coding",
+    "tools": [
+      "repo_read",
+      "repo_patch"
+    ],
+    "modelCalls": 9,
+    "promptChars": 174
+  }
+]

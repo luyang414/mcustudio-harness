@@ -37,7 +37,10 @@ export class Recorder {
   private prevHash = 'genesis'
 
   constructor(private readonly file?: string) {
-    if (file) mkdirSync(dirname(file), { recursive: true })
+    if (file) {
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, '', 'utf8')
+    }
   }
 
   record(type: string, payload: unknown = {}): RecordedEvent {
