@@ -1,0 +1,20 @@
+{
+  "name": "@agent-desktop/approval-service",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-desktop/proposal-store": "workspace:*",
+    "@agent-desktop/policy-engine": "workspace:*",
+    "@agent-desktop/tool-registry": "workspace:*",
+    "@agent-desktop/event-store": "workspace:*"
+  }
+}

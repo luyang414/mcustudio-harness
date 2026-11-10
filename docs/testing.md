@@ -44,7 +44,18 @@
 - Proposal：不可变（文件 apply 前后字节一致、返回对象深冻结）、重复执行拒绝、`diffHash`/`preconditionHash` 不符拒绝并留痕、过期优先于哈希、篡改提案文件加载即 `corrupt`；
 - 前置条件：单文件内容哈希、多文件顺序无关、工作区外路径拒绝。
 
-未覆盖（S2）：跨进程写锁/`fsync`、事件签名、Proposal 与真实 diff/审批服务联动。
+未覆盖（S2）：跨进程写锁/`fsync`、事件签名、Proposal 与真实 diff 生成联动。
+
+## S1 审批闭环（已落地）
+
+实现：`packages/tool-registry`、`packages/policy-engine`、`packages/approval-service`；测试 18 例。覆盖：
+
+- 注册表：重名/非法名/空描述拒绝；未注册工具 `unknown`；
+- 策略：只读与 propose/completion 放行；apply/exec 必须审批；越界路径、`.env`/`.git`/`.workbuddy` 拒绝；相对路径正常放行；
+- 闭环：propose 不产生 approval 事件；批准后事件链完整且 `verify()` 通过；拒绝/超时/通道抛错均不执行；审批后改 `diffHash` 被拒且无 `tool.completed`；敏感路径提案在执行前被策略拦截，不进入审批；不存在提案返回 `proposal-not-found`。
+
+未覆盖（P1）：真实 Tool Executor、审批 UI 通道、并发审批排队与取消。
+
 
 ## Trace Replay（P1）
 

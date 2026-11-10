@@ -63,13 +63,36 @@ importers:
         specifier: 3.5.13
         version: 3.5.13(typescript@6.0.3)
 
+  packages/approval-service:
+    dependencies:
+      '@agent-desktop/event-store':
+        specifier: workspace:*
+        version: link:../event-store
+      '@agent-desktop/policy-engine':
+        specifier: workspace:*
+        version: link:../policy-engine
+      '@agent-desktop/proposal-store':
+        specifier: workspace:*
+        version: link:../proposal-store
+      '@agent-desktop/tool-registry':
+        specifier: workspace:*
+        version: link:../tool-registry
+
   packages/domain: {}
 
   packages/event-store: {}
 
+  packages/policy-engine:
+    dependencies:
+      '@agent-desktop/tool-registry':
+        specifier: workspace:*
+        version: link:../tool-registry
+
   packages/proposal-store: {}
 
   packages/runtime-pi: {}
+
+  packages/tool-registry: {}
 
   packages/verifier: {}
 

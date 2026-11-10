@@ -1,0 +1,190 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { SemanticEventStore } from '@agent-desktop/event-store'
+import { defaultToolRegistry } from '@agent-desktop/tool-registry'
+import { PolicyEngine } from '@agent-desktop/policy-engine'
+import { filePrecondition, nonePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
+import { ApprovalService, type ApprovalChannel } from '../src/index.ts'
+
+const roots: string[] = []
+
+function temp(prefix: string): string {
+  const root = mkdtempSync(join(tmpdir(), prefix))
+  roots.push(root)
+  return root
+}
+
+afterEach(() => {
+  for (const root of roots.splice(0)) {
+    try {
+      rmSync(root, { recursive: true, force: true })
+    } catch {
+      // 宿主沙箱可能拦截删除
+    }
+  }
+})
+
+function harness(channel: ApprovalChannel, timeoutMs = 5000) {
+  const workspace = temp('mcu-ws-')
+  const proposals = ProposalStore.open(temp('mcu-prop-'))
+  const events = SemanticEventStore.open(temp('mcu-evt-'))
+  const policy = new PolicyEngine(defaultToolRegistry(), { workspaceRoot: workspace })
+  const service = new ApprovalService({
+    sessionId: 's1',
+    runId: 'run-1',
+    proposals,
+    policy,
+    events,
+    channel,
+    timeoutMs,
+  })
+  return { workspace, proposals, events, service }
+}
+
+const autoApprove: ApprovalChannel = { ask: async () => 'approved' }
+const autoDeny: ApprovalChannel = { ask: async () => 'denied' }
+
+describe('ApprovalService: propose 不审批', () => {
+  it('propose 只落 Proposal 与 tool.proposed，不产生 approval 事件', () => {
+    const { service, events } = harness(autoDeny)
+    const proposal = service.propose({
+      toolName: 'propose_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const types = events.read('s1').map((event) => event.type)
+    expect(types).toEqual(['tool.proposed'])
+    expect(proposal.proposalId).toHaveLength(32)
+    expect(events.verify('s1').ok).toBe(true)
+  })
+})
+
+describe('ApprovalService: 审批闭环', () => {
+  it('批准 -> apply 成功并落完整事件链', async () => {
+    const { service, events, proposals } = harness(autoApprove)
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome.status).toBe('applied')
+    expect(proposals.isApplied('s1', proposal.proposalId)).toBe(true)
+    expect(events.read('s1').map((event) => event.type)).toEqual([
+      'tool.proposed',
+      'approval.requested',
+      'approval.decided',
+      'tool.dispatched',
+      'tool.completed',
+    ])
+    expect(events.read('s1').find((event) => event.type === 'approval.decided')?.payload).toMatchObject({
+      decision: 'approved',
+    })
+    expect(events.verify('s1').ok).toBe(true)
+  })
+
+  it('拒绝 -> 不执行，留 approval.decided 与 error', async () => {
+    const { service, events, proposals } = harness(autoDeny)
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toEqual({ status: 'denied', reason: 'denied' })
+    expect(proposals.isApplied('s1', proposal.proposalId)).toBe(false)
+    expect(events.read('s1').map((event) => event.type)).toContain('error')
+  })
+
+  it('超时 -> 拒绝（fail-closed）', async () => {
+    const { service, events } = harness({ ask: () => new Promise<'approved'>(() => {}) }, 30)
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toEqual({ status: 'denied', reason: 'timeout' })
+    expect(events.read('s1').find((event) => event.type === 'approval.decided')?.payload).toMatchObject({
+      decision: 'timeout',
+    })
+  })
+
+  it('审批通道抛错 -> channel-error', async () => {
+    const { service } = harness({
+      ask: async () => {
+        throw new Error('UI closed')
+      },
+    })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toEqual({ status: 'denied', reason: 'channel-error' })
+  })
+})
+
+describe('ApprovalService: 审批后篡改与策略', () => {
+  it('批准后用不同 diffHash 执行 -> diff-mismatch，且不落 tool.completed', async () => {
+    const { service, events, proposals } = harness(autoApprove)
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: 'tampered',
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toMatchObject({ status: 'rejected', code: 'diff-mismatch' })
+    expect(proposals.isApplied('s1', proposal.proposalId)).toBe(false)
+    expect(events.read('s1').map((event) => event.type)).not.toContain('tool.completed')
+  })
+
+  it('敏感路径提案在执行前被策略拒绝，不进入审批', async () => {
+    const { service, events, workspace } = harness(autoApprove)
+    writeFileSync(join(workspace, '.env'), 'KEY=1', 'utf8')
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: filePrecondition(workspace, [join(workspace, '.env')]),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toMatchObject({ status: 'rejected', code: 'denied-path' })
+    expect(events.read('s1').map((event) => event.type)).not.toContain('approval.requested')
+  })
+
+  it('不存在的提案 -> rejected', async () => {
+    const { service } = harness(autoApprove)
+    expect(await service.apply('missing', { diffHash: 'x', preconditionHash: null })).toMatchObject({
+      status: 'rejected',
+      code: 'proposal-not-found',
+    })
+  })
+})

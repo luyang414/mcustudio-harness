@@ -15,6 +15,15 @@
     },
     {
       "path": "./packages/proposal-store"
+    },
+    {
+      "path": "./packages/tool-registry"
+    },
+    {
+      "path": "./packages/policy-engine"
+    },
+    {
+      "path": "./packages/approval-service"
     }
   ]
 }

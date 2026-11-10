@@ -1,0 +1,60 @@
+import { isAbsolute, relative, resolve } from 'node:path'
+import type { ToolKind, ToolRegistry } from '@agent-desktop/tool-registry'
+import {
+  DEFAULT_APPROVAL_KINDS,
+  DEFAULT_DENIED_SEGMENTS,
+  type PolicyConfig,
+  type PolicyDecision,
+  type PolicyRequest,
+} from './types.js'
+
+export class PolicyEngine {
+  private readonly workspaceRoot: string
+  private readonly approvalKinds: ReadonlySet<ToolKind>
+  private readonly deniedSegments: ReadonlySet<string>
+
+  constructor(
+    private readonly registry: ToolRegistry,
+    config: PolicyConfig,
+  ) {
+    if (!config.workspaceRoot.trim()) throw new Error('workspaceRoot is required')
+    this.workspaceRoot = resolve(config.workspaceRoot)
+    this.approvalKinds = new Set(config.requireApprovalFor ?? DEFAULT_APPROVAL_KINDS)
+    this.deniedSegments = new Set(config.deniedPathSegments ?? DEFAULT_DENIED_SEGMENTS)
+  }
+
+  private violatesPath(path: string): 'outside' | 'denied' | 'ok' {
+    const absolute = isAbsolute(path) ? resolve(path) : resolve(this.workspaceRoot, path)
+    const rel = relative(this.workspaceRoot, absolute)
+    if (rel.startsWith('..') || isAbsolute(rel)) return 'outside'
+    const segments = rel.split(/[\\/]/).filter(Boolean)
+    for (const segment of segments) {
+      if (this.deniedSegments.has(segment)) return 'denied'
+    }
+    return 'ok'
+  }
+
+  /** 判定顺序固定：未知工具 -> 路径越界 -> 敏感路径 -> 审批 -> 放行（fail-closed）。 */
+  decide(request: PolicyRequest): PolicyDecision {
+    if (!request.toolName.trim()) return { action: 'deny', rule: 'invalid-tool', reason: 'empty tool name' }
+    const kind = this.registry.kindOf(request.toolName)
+    if (kind === 'unknown') {
+      return { action: 'deny', rule: 'unknown-tool', reason: `tool not registered: ${request.toolName}` }
+    }
+
+    for (const path of request.paths ?? []) {
+      const verdict = this.violatesPath(path)
+      if (verdict === 'outside') {
+        return { action: 'deny', rule: 'path-outside-workspace', reason: `path outside workspace: ${path}` }
+      }
+      if (verdict === 'denied') {
+        return { action: 'deny', rule: 'denied-path', reason: `protected path: ${path}` }
+      }
+    }
+
+    if (this.approvalKinds.has(kind)) {
+      return { action: 'require_approval', rule: `approval-required:${kind}`, reason: `${kind} requires approval` }
+    }
+    return { action: 'allow', rule: `allow:${kind}`, reason: `${kind} has no external side effect` }
+  }
+}

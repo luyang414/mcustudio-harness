@@ -1,0 +1,28 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "lib",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../proposal-store"
+    },
+    {
+      "path": "../policy-engine"
+    },
+    {
+      "path": "../tool-registry"
+    },
+    {
+      "path": "../event-store"
+    }
+  ]
+}
