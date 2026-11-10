@@ -123,6 +123,15 @@ export class ApprovalService {
 
     try {
       const applied = this.options.proposals.apply(this.sessionId, proposalId, input)
+      if (this.options.onApply) {
+        try {
+          await this.options.onApply(proposal)
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          this.recordError(proposalId, 'apply-failed', message)
+          return { status: 'rejected', code: 'apply-failed', reason: message }
+        }
+      }
       this.options.events.append(this.sessionId, 'tool.dispatched', {
         runId: this.runId,
         proposalId,

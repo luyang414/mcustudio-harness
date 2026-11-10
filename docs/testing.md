@@ -54,7 +54,18 @@
 - 策略：只读与 propose/completion 放行；apply/exec 必须审批；越界路径、`.env`/`.git`/`.workbuddy` 拒绝；相对路径正常放行；
 - 闭环：propose 不产生 approval 事件；批准后事件链完整且 `verify()` 通过；拒绝/超时/通道抛错均不执行；审批后改 `diffHash` 被拒且无 `tool.completed`；敏感路径提案在执行前被策略拦截，不进入审批；不存在提案返回 `proposal-not-found`。
 
-未覆盖（P1）：真实 Tool Executor、审批 UI 通道、并发审批排队与取消。
+未覆盖（P1）：审批 UI 通道、并发审批排队与取消。
+## S1 执行器（已落地）
+
+实现：`packages/sandbox`；测试 14 例 + `approval-service` 的 `onApply` 失败 1 例。覆盖：
+
+- unified diff：替换/新增/删除；基线不匹配、路径穿越、无 hunk 均拒绝；
+- `FileExecutor`：原子替换无临时文件残留；批准后文件被改 → `precondition-stale` 且不写盘；工作区外目标拒绝；
+- `CommandExecutor`：非白名单/路径穿越/内联求值/元字符拒绝；超时 SIGKILL；stdout 截断到上限并标记；
+- 端到端：`propose → 审批 → 真实写盘 → Verifier passed → 状态机 done`，事件链 `tool.proposed → approval.requested → approval.decided → tool.dispatched → tool.completed → verifier.completed` 且 `verify()` 通过；审批拒绝不写盘；批准后文件被替换 → `apply-failed` 且不落 `tool.completed`。
+
+未覆盖（P1/S2）：真实 CLI/MCP 工具接入、并发 apply、执行失败补偿/回滚、S2a ACL 联动。
+
 
 
 ## Trace Replay（P1）

@@ -92,6 +92,12 @@ importers:
 
   packages/runtime-pi: {}
 
+  packages/sandbox:
+    dependencies:
+      '@agent-desktop/proposal-store':
+        specifier: workspace:*
+        version: link:../proposal-store
+
   packages/tool-registry: {}
 
   packages/verifier: {}

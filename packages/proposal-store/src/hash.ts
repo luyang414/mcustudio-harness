@@ -53,11 +53,29 @@ export function nonePrecondition(): Precondition {
   return { kind: 'none', preconditionHash: null }
 }
 
-/** 供 apply 前重算：拒绝被篡改或过期的前置条件。 */
+/** 结构一致性：只校验传入的 files 与 hash 是否自洽，不读盘。 */
 export function verifyPrecondition(precondition: Precondition): boolean {
   if (precondition.kind === 'none') return precondition.preconditionHash === null
   try {
     return preconditionHash(precondition.files) === precondition.preconditionHash
+  } catch {
+    return false
+  }
+}
+
+/** 执行前唯一可信校验：按当前磁盘内容重算指纹。 */
+export function verifyPreconditionOnDisk(workspaceRoot: string, precondition: Precondition): boolean {
+  if (precondition.kind === 'none') return precondition.preconditionHash === null
+  try {
+    const fresh = precondition.files.map((file) => fingerprintFile(workspaceRoot, resolve(workspaceRoot, file.path)))
+    if (fresh.length !== precondition.files.length) return false
+    for (let index = 0; index < fresh.length; index += 1) {
+      const before = precondition.files[index]
+      const after = fresh[index]
+      if (!before || !after) return false
+      if (before.path !== after.path || before.size !== after.size || before.sha256 !== after.sha256) return false
+    }
+    return preconditionHash(fresh) === precondition.preconditionHash
   } catch {
     return false
   }

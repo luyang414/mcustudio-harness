@@ -1,6 +1,6 @@
 import type { SemanticEventStore } from '@agent-desktop/event-store'
 import type { PolicyEngine } from '@agent-desktop/policy-engine'
-import type { Precondition, ProposalStore } from '@agent-desktop/proposal-store'
+import type { Precondition, Proposal, ProposalStore } from '@agent-desktop/proposal-store'
 
 export interface ApprovalPrompt {
   proposalId: string
@@ -25,6 +25,8 @@ export interface ApprovalServiceOptions {
   channel: ApprovalChannel
   /** 超时即拒绝，默认 60s。 */
   timeoutMs?: number
+  /** 审批通过、Proposal 记账后执行真实副作用（写盘/命令）；抛错即视为 apply 失败。 */
+  onApply?: (proposal: Proposal) => void | Promise<void>
 }
 
 export type ApplyOutcome =

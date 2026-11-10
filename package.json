@@ -12,7 +12,7 @@
     "typecheck": "tsc -b && tsc -p tsconfig.scripts.json --noEmit",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
-    "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
+    "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/sandbox/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/sandbox/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
     "verify:boundaries": "tsx scripts/verify-boundaries.ts",
     "verify:agent-notes": "tsx scripts/verify-agent-notes.ts",
     "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",

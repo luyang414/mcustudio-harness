@@ -26,7 +26,7 @@ afterEach(() => {
   }
 })
 
-function harness(channel: ApprovalChannel, timeoutMs = 5000) {
+function harness(channel: ApprovalChannel, timeoutMs = 5000, onApply?: (proposal: import('@agent-desktop/proposal-store').Proposal) => void) {
   const workspace = temp('mcu-ws-')
   const proposals = ProposalStore.open(temp('mcu-prop-'))
   const events = SemanticEventStore.open(temp('mcu-evt-'))
@@ -39,6 +39,7 @@ function harness(channel: ApprovalChannel, timeoutMs = 5000) {
     events,
     channel,
     timeoutMs,
+    ...(onApply ? { onApply } : {}),
   })
   return { workspace, proposals, events, service }
 }
@@ -178,6 +179,24 @@ describe('ApprovalService: 审批后篡改与策略', () => {
     })
     expect(outcome).toMatchObject({ status: 'rejected', code: 'denied-path' })
     expect(events.read('s1').map((event) => event.type)).not.toContain('approval.requested')
+  })
+
+  it('onApply 抛错 -> apply-failed，且不落 tool.completed', async () => {
+    const { service, events } = harness(autoApprove, 5000, () => {
+      throw new Error('disk full')
+    })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toMatchObject({ status: 'rejected', code: 'apply-failed' })
+    expect(events.read('s1').map((event) => event.type)).not.toContain('tool.completed')
   })
 
   it('不存在的提案 -> rejected', async () => {

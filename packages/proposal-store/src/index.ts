@@ -13,6 +13,7 @@ export {
   preconditionHash,
   sha256,
   verifyPrecondition,
+  verifyPreconditionOnDisk,
   INLINE_LIMIT_BYTES,
 } from './hash.js'
 export { ProposalStore, type ApplyInput, type CreateProposalInput } from './store.js'

@@ -24,6 +24,9 @@
     },
     {
       "path": "./packages/approval-service"
+    },
+    {
+      "path": "./packages/sandbox"
     }
   ]
 }
