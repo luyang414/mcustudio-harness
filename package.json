@@ -9,7 +9,7 @@
   },
   "scripts": {
     "lint": "oxlint .",
-    "typecheck": "tsc -b && tsc -p tsconfig.scripts.json --noEmit",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json && tsc -p tsconfig.scripts.json --noEmit",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
     "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/agent-host/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
@@ -20,7 +20,8 @@
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
     "test:coverage": "vitest run --coverage",
-    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts"
+    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts",
+    "verify:build-warnings": "tsx scripts/verify-build-warnings.ts"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",

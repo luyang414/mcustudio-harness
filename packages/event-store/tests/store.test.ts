@@ -72,7 +72,7 @@ describe('SemanticEventStore: 完整性', () => {
     store.append('s1', 'tool.completed', { ok: true })
     const file = join(root, 's1', 'events.jsonl')
     const lines = readFileSync(file, 'utf8').trim().split('\n')
-    lines[1] = lines[1].replace('"ok":true', '"ok":false')
+    lines[1] = (lines[1] ?? '').replace('"ok":true', '"ok":false')
     writeFileSync(file, `${lines.join('\n')}\n`, 'utf8')
     const report = store.verify('s1')
     expect(report.ok).toBe(false)

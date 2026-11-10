@@ -54,7 +54,7 @@ describe('L0 状态机 -> 语义事件', () => {
     const store = openStore()
     recordRunState(store, 's1', { runId: 'r', from: 'running', to: 'done' })
     const events = store.read('s1')
-    expect(events[0].payload).toMatchObject({ to: 'done' })
+    expect(events[0]?.payload).toMatchObject({ to: 'done' })
     // 状态机本身不允许 running -> done；事件只能如实记录，不能替代状态机判定
     expect(store.verify('s1').ok).toBe(true)
     expect(() => recordRunState(store, 's1', { runId: '', from: 'a', to: 'b' })).toThrow()
