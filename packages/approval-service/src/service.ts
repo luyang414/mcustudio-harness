@@ -134,10 +134,12 @@ export class ApprovalService {
 
     // 两阶段：先执行真实副作用，再记账；执行失败时 Proposal 保持 pending，可重试。
     if (this.options.onApply) {
+      this.options.journal?.record(this.sessionId, proposalId, 'intent')
       try {
         await this.options.onApply(proposal)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        this.options.journal?.record(this.sessionId, proposalId, 'aborted', message)
         this.recordError(proposalId, 'apply-failed', message)
         return { status: 'rejected', code: 'apply-failed', reason: message }
       }
@@ -145,6 +147,7 @@ export class ApprovalService {
 
     try {
       const applied = this.options.proposals.apply(this.sessionId, proposalId, input)
+      if (this.options.onApply) this.options.journal?.record(this.sessionId, proposalId, 'committed')
       this.options.events.append(this.sessionId, 'tool.dispatched', {
         runId: this.runId,
         proposalId,

@@ -6,3 +6,4 @@ export {
   type ProposeInput,
 } from './types.js'
 export { ApprovalService } from './service.js'
+export { ApplyJournal, type JournalEntry, type JournalPhase } from './journal.js'

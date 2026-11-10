@@ -152,3 +152,7 @@ M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
 - **Trace Replay**：`replaySession` 纯回放，重建时间线、verdict、finalState、审批/工具计数；E2E 用真实写盘事件断言 `finalState=done`、`verdict=passed`。
 - **事件存储加固**：跨进程 `wx` 文件锁（10s 过期）、`fsync` 落盘、可选 HMAC-SHA256 签名（`verify` 检出 `signature mismatch`）；两实例交替追加 seq 仍连续。
 - **覆盖率阈值**：`pnpm test:coverage`，实测 statements 86.1% / branches 77.5% / functions 92% / lines 92.1%，阈值 75/65/75/75 通过（107 用例）。
+
+### 执行补偿日志
+
+`ApplyJournal`：`intent → committed / aborted` 落盘；`pending()` 上报崩溃残留（禁止自动重试）。4 例覆盖成功、执行失败、手工 intent 残留与幂等收尾。
