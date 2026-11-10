@@ -25,6 +25,7 @@ node scripts/install-lefthook.mjs
 ```sh
 pnpm lint
 pnpm typecheck
+pnpm typecheck:scripts
 pnpm test
 pnpm build
 pnpm verify:boundaries
@@ -52,8 +53,8 @@ pnpm verify:boundaries
 
 ## Git hooks
 
-- `pre-commit`：暂存文件 lint、空白检查。
-- `pre-push`：`pnpm typecheck`。
+- `pre-commit`：暂存文件 lint、密钥扫描（`pnpm verify:secrets`）、空白检查。
+- `pre-push`：`pnpm typecheck`（包含 packages 与 `typecheck:scripts`）。
 - 完整检查矩阵由 CI 承担；本地只跑与改动相关的最小证据（`mcu-pre-push-checks` skill 在 P0-b 落地；P0-a 阶段直接用 `pnpm` 命令）。
 
 ## CI / required checks

@@ -52,5 +52,27 @@
 | `pnpm verify:boundaries` | 在 `packages/domain/src/__boundary_fixture__.ts` 写入 `import '@earendil-works/pi-coding-agent'` → exit 2；删除后 clean run → exit 0 | ✅ 2026-11-10 |
 | `pnpm verify:vendor` | 删除 `vendor-provenance.json` DSH-001 的 `sourceCommit` → exit 1；恢复后 clean run exit 0 | ✅ 2026-11-10 |
 | `pnpm verify:agent-notes` | `proposed/process` 写 `Status: implemented` → exit 1；`archived/process` 写 `Status: implemented` → 通过；`rejected/process` 无理由 → exit 1 | ✅ 2026-11-10 |
-| `pnpm verify:docs` | `docs/README.md` 追加断链 → exit 1；`public-manifest` 加入 `docs/requirements/archive/private-test.md` → exit 1；private archive 断链不扫描 | ✅ 2026-11-10 |
+| `pnpm verify:docs` | `docs/README.md` 追加断链 → exit 1；`public-manifest` 加入 `docs/requirements/archive/private-test.md` → exit 1；移出 `docs/security.md` → exit 1（required public file missing）；private archive 断链不扫描 | ✅ 2026-11-10 |
 | `pnpm verify:secrets` | 未跟踪文件不扫描（`.env` 创建被本机安全策略阻止，用普通未跟踪文件验证）→ exit 0；`git add` 后 fake `sk-...` → exit 1；删除并 reset 后 clean run exit 0 | ✅ 2026-11-10 |
+
+### 本轮复现日志（摘要）
+
+```text
+verify:docs  + docs/README.md broken link        -> exit 1, "broken relative link missing-public-file.md"
+verify:docs  + public-manifest private path      -> exit 1, "private path must not be in public-manifest"
+verify:docs  + remove docs/security.md           -> exit 1, "required public file is missing"
+verify:agent-notes + wrong lifecycle status      -> exit 1, "Status does not match proposed"
+verify:agent-notes + rejected without reason     -> exit 1, "rejected note must carry a non-empty reason"
+verify:vendor + missing sourceCommit             -> exit 1, "DSH-001: missing sourceCommit"
+verify:secrets + tracked fake ghp_ token         -> exit 1, "GITHUB_TOKEN"
+verify:secrets + untracked file                  -> exit 0
+```
+
+## B8 5 分钟 Agent 演练
+
+2026-11-10 记录：
+
+1. 从 `AGENTS.md` 定位到 `docs/requirements/README.md`、`docs/architecture.md`、`docs/development.md`、`docs/testing.md`。
+2. 按 `docs/development.md` 执行 `pnpm typecheck`（包含 `typecheck:scripts`）与 `pnpm test`，均 exit 0。
+3. 按 `mcu-pr-description` 模板写出 Motivation / Changes / Testing / Checklist / AI Usage 五段骨架并回读。
+4. 总耗时约 4 分钟，无阻塞。

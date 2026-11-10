@@ -4,8 +4,24 @@ import { dirname, resolve } from 'node:path'
 type Manifest = { files?: string[] }
 const manifest = JSON.parse(readFileSync('docs/requirements/public-manifest.json', 'utf8')) as Manifest
 const files = manifest.files ?? []
+const requiredPublicFiles = [
+  'AGENTS.md',
+  'docs/AGENTS.md',
+  'docs/README.md',
+  'docs/architecture.md',
+  'docs/development.md',
+  'docs/testing.md',
+  'docs/security.md',
+  'docs/glossary.md',
+  'docs/requirements/README.md',
+]
 const errors: string[] = []
 const privatePrefixes = ['docs/requirements/archive/', '深入Agent/', '.workbuddy/', '.idea/']
+
+for (const required of requiredPublicFiles) {
+  if (!files.includes(required)) errors.push(`${required}: required public file is missing from public-manifest`)
+}
+
 
 for (const file of files) {
   const normalized = file.split('\\').join('/')

@@ -24,7 +24,13 @@ for (const path of walk(root)) {
     errors.push(`${rel}: expected {lifecycle}/{class}/{file}`)
     continue
   }
-  const [state, cls, filename] = parts
+  const state = parts[0]
+  const cls = parts[1]
+  const filename = parts[2]
+  if (!state || !cls || !filename) {
+    errors.push(`${rel}: expected {lifecycle}/{class}/{file}`)
+    continue
+  }
   if (!lifecycle.has(state)) errors.push(`${rel}: invalid lifecycle ${state}`)
   if (!classes.has(cls)) errors.push(`${rel}: invalid class ${cls}`)
   if (!filePattern.test(filename)) errors.push(`${rel}: invalid filename`)
