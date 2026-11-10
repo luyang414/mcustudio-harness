@@ -1,0 +1,17 @@
+{
+  "schemaVersion": "1.0",
+  "generatedAt": "2026-11-10",
+  "description": "Public files scanned by verify:docs. Private archive paths must not be listed here.",
+  "files": [
+    "docs/requirements/README.md",
+    "docs/requirements/public/current-baseline.md",
+    "docs/requirements/public-manifest.json",
+    "基础开发规范设计稿-v0.1.md",
+    "评审记录-v0.3.md",
+    "评审记录-v0.5-v0.6.md",
+    "需求与架构-通用MCU开发Agent-评审稿.md",
+    "Agent运行时选型调研-DSH-Pi-DeepAgents-自研.md",
+    "芯片知识库契约草稿-v0.1.md",
+    "vendor-provenance.md"
+  ]
+}
