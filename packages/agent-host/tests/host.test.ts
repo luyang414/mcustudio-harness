@@ -112,6 +112,19 @@ describe('AgentHost: S1 闭环', () => {
     expect(host.recover().pending).toEqual([proposal.proposalId])
   })
 
+  it('契约 humanGate=true 时，Host 未配置也必须进人工门禁', async () => {
+    const { host, workspace, proposal, ctx } = setup()
+    await host.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    const gated = host.complete({ ...contract, humanGate: true }, ctx)
+    expect(gated.verification.verdict).toBe('passed')
+    expect(gated.state).toBe('awaiting_human_verification')
+    expect(host.human('approved')).toBe('done')
+    expect(readFileSync(join(workspace, 'src/main.c'), 'utf8')).toContain('delay_ms(100)')
+  })
+
   it('负向：终态不可再 complete', () => {
     const { host, ctx } = setup()
     host.complete(contract, ctx)

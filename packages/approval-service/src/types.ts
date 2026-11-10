@@ -24,6 +24,8 @@ export interface ApprovalServiceOptions {
   policy: PolicyEngine
   events: SemanticEventStore
   channel: ApprovalChannel
+  /** 用于 apply 阶段强制 kind：只有 apply/exec 可执行副作用。 */
+  registry: { kindOf(name: string): string }
   /** 超时即拒绝，默认 60s。 */
   timeoutMs?: number
   /** 审批通过、Proposal 记账后执行真实副作用（写盘/命令）；抛错即视为 apply 失败。 */

@@ -38,6 +38,7 @@ function setup(onApply?: () => void) {
     policy: new PolicyEngine(defaultToolRegistry(), { workspaceRoot: workspace }),
     events: SemanticEventStore.open(temp('mcu-evt-')),
     channel: approve,
+    registry: defaultToolRegistry(),
     timeoutMs: 1000,
     journal,
     ...(onApply ? { onApply } : {}),

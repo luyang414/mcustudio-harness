@@ -38,6 +38,7 @@ function harness(channel: ApprovalChannel, timeoutMs = 5000, onApply?: (proposal
     policy,
     events,
     channel,
+    registry: defaultToolRegistry(),
     timeoutMs,
     ...(onApply ? { onApply } : {}),
   })
@@ -220,6 +221,51 @@ describe('ApprovalService: 审批后篡改与策略', () => {
     expect(second.status).toBe('applied')
     expect(proposals.isApplied('s1', proposal.proposalId)).toBe(true)
     expect(events.read('s1').filter((event) => event.type === 'tool.completed')).toHaveLength(1)
+  })
+
+  it('B1：审批期间 mutate diffHash -> 执行前重校验拦截，onApply 不被调用', async () => {
+    let applied = 0
+    const input = { diffHash: '', preconditionHash: null as string | null }
+    const channel: ApprovalChannel = {
+      ask: async () => {
+        input.diffHash = 'tampered-after-approval'
+        return 'approved'
+      },
+    }
+    const { service } = harness(channel, 5000, () => {
+      applied += 1
+    })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    input.diffHash = proposal.diffHash
+    input.preconditionHash = proposal.preconditionHash
+    const outcome = await service.apply(proposal.proposalId, input)
+    expect(outcome).toMatchObject({ status: 'rejected', code: 'apply-record-failed' })
+    expect(applied).toBe(0)
+  })
+
+  it('B8：propose_edit 伪装后 apply -> tool-kind-denied，不审批不执行', async () => {
+    let applied = 0
+    const { service, events } = harness(autoApprove, 5000, () => {
+      applied += 1
+    })
+    const proposal = service.propose({
+      toolName: 'propose_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const outcome = await service.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(outcome).toMatchObject({ status: 'rejected', code: 'tool-kind-denied' })
+    expect(applied).toBe(0)
+    expect(events.read('s1').map((event) => event.type)).not.toContain('approval.requested')
   })
 
   it('不存在的提案 -> rejected', async () => {

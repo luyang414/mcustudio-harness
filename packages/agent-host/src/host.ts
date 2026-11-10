@@ -48,6 +48,7 @@ export class AgentHost {
       policy: options.policy,
       events: options.events,
       channel: options.channel,
+      registry: options.registry,
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
       ...(options.journal === undefined ? {} : { journal: options.journal }),
       ...(options.onApply === undefined ? {} : { onApply: options.onApply }),
@@ -78,13 +79,14 @@ export class AgentHost {
     if (this.state !== 'running') throw new Error(`complete requires running, current: ${this.state}`)
     this.move({ type: 'completion_reported' })
     const verification = verifyContract(contract, ctx)
+    const humanGate = contract.humanGate === true || this.options.humanGate === true
     this.options.events.append(this.options.sessionId, 'verifier.completed', {
       runId: this.options.runId,
       verdict: verification.verdict,
       unmetItems: verification.unmetItems,
       retryable: verification.retryable,
     })
-    this.move({ type: 'verification_completed', result: verification, ...(this.options.humanGate === undefined ? {} : { humanGate: this.options.humanGate }) })
+    this.move({ type: 'verification_completed', result: verification, ...(humanGate ? { humanGate: true } : {}) })
     return { verification, state: this.state }
   }
 

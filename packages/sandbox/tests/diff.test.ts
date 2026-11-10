@@ -42,6 +42,11 @@ describe('unified diff', () => {
     expect(() => diffTargetPath('--- a/x\n+++ /etc/passwd\n')).toThrow(/unsafe/)
   })
 
+  it('负向：hunk 起始行号越界 -> no-match', () => {
+    const beyond = '--- a/a\n+++ b/a\n@@ -100,0 +100,1 @@\n+EVIL\n'
+    expect(() => applyUnifiedDiff('a\nb\n', beyond)).toThrow(/beyond EOF/)
+  })
+
   it('负向：没有 hunk 视为非法', () => {
     expect(() => applyUnifiedDiff('a\n', '--- a/a\n+++ b/a\n')).toThrow(/no hunks/)
   })

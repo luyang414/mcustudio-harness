@@ -53,6 +53,7 @@ export function applyUnifiedDiff(base: string, diff: string): string {
     hunks += 1
     const oldStart = Number(match[1])
     const oldCount = match[2] === undefined ? 1 : Number(match[2])
+    if (oldStart < 1) throw new DiffError('malformed', `invalid hunk start: ${oldStart}`)
     index += 1
 
     const body: string[] = []
@@ -66,6 +67,7 @@ export function applyUnifiedDiff(base: string, diff: string): string {
 
     const copyUntil = oldStart - 1
     if (copyUntil < cursor) throw new DiffError('malformed', 'overlapping hunks')
+    if (copyUntil > baseLines.length) throw new DiffError('no-match', `hunk starts beyond EOF: ${oldStart}`)
     output.push(...baseLines.slice(cursor, copyUntil))
     cursor = copyUntil
 

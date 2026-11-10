@@ -44,6 +44,7 @@ function setup(decision: 'approved' | 'denied' = 'approved') {
     policy: new PolicyEngine(defaultToolRegistry(), { workspaceRoot: workspace }),
     events,
     channel: { ask: async () => decision },
+    registry: defaultToolRegistry(),
     timeoutMs: 1000,
     onApply: (proposal) => {
       executor.execute(proposal)

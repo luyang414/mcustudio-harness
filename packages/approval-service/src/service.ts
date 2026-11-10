@@ -92,6 +92,12 @@ export class ApprovalService {
       throw error
     }
 
+    const kind = this.options.registry.kindOf(proposal.toolName)
+    if (kind !== 'apply' && kind !== 'exec') {
+      this.recordError(proposalId, 'tool-kind-denied', `tool kind ${kind} cannot execute side effects`)
+      return { status: 'rejected', code: 'tool-kind-denied', reason: `tool kind ${kind} cannot execute side effects` }
+    }
+
     const decision = this.options.policy.decide({ toolName: proposal.toolName, paths: this.pathsOf(proposal) })
     if (decision.action === 'deny') {
       this.recordError(proposalId, decision.rule, decision.reason)
@@ -132,6 +138,19 @@ export class ApprovalService {
       }
     }
 
+    // 审批期间状态可能变化：执行前必须按最新哈希/过期时间重校验一次。
+    try {
+      this.options.proposals.prepare(this.sessionId, proposalId, input)
+    } catch (error) {
+      if (error instanceof ProposalError) {
+        this.options.journal?.record(this.sessionId, proposalId, 'aborted', error.message)
+        this.options.proposals.reject(this.sessionId, proposalId, input, error.message)
+        this.recordError(proposalId, 'apply-record-failed', error.message)
+        return { status: 'rejected', code: 'apply-record-failed', reason: error.message }
+      }
+      throw error
+    }
+
     // 两阶段：先执行真实副作用，再记账；执行失败时 Proposal 保持 pending，可重试。
     if (this.options.onApply) {
       this.options.journal?.record(this.sessionId, proposalId, 'intent')
@@ -161,6 +180,7 @@ export class ApprovalService {
       return { status: 'applied', decisionAt: applied.at }
     } catch (error) {
       if (error instanceof ProposalError) {
+        this.options.journal?.record(this.sessionId, proposalId, 'aborted', error.message)
         this.recordError(proposalId, error.code, error.message)
         return { status: 'rejected', code: 'apply-record-failed', reason: error.message }
       }
