@@ -78,5 +78,7 @@ GitHub 远端接入后，将这些名称配置为 `main` 的分支保护 require
 ## Windows 注意
 
 - 路径长度、符号链接、ACL 与 PowerShell 行为可能与 Linux 不同。
+- 从 Agent/IDE 宿主进程启动打包产物前，先删除继承的 `ELECTRON_RUN_AS_NODE`；否则 Electron 以纯 Node 模式运行，`require('electron')` 不可用。启动子进程时同时清空 `NODE_OPTIONS` 中的宿主注入钩子。
+- 打包时若宿主对解压目录加了文件锁，用 `electronDist` 指向已安装的 `node_modules/electron/dist`，跳过重复解压。
 - `CLAUDE.md` 在无法创建符号链接时使用 `@AGENTS.md` 的一行文件。
 - ACL 不可用时按 S1 最小受限执行器降级，并在 UI/文档中明确标注。

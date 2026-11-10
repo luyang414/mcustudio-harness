@@ -20,5 +20,9 @@ Thumbs.db
 
 # M0 PoC runtime / build artifacts (evidence stays committed)
 poc/m0/.runtime/
-poc/m0/**/out/
+poc/m0/**/out*/
 poc/m0/**/release/
+
+# M0-A3 自签测试证书（绝不提交私钥）
+poc/m0/A3/sign/*.pem
+poc/m0/A3/sign/*.pfx

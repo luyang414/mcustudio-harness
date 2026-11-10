@@ -68,6 +68,34 @@ verify:secrets + tracked fake ghp_ token         -> exit 1, "GITHUB_TOKEN"
 verify:secrets + untracked file                  -> exit 0
 ```
 
+## M0 PoC 证据索引（2026-11-10）
+
+明细（命令、退出码、原始日志、已知限制）一律在 `poc/m0/<项>/EVIDENCE.md`；本表只做索引。全部 PoC 位于 `poc/`，不属于产品代码，M0 审核后按裁决删除。
+
+| 项 | 结论 | 证据 |
+|---|---|---|
+| M0-0 harness + 真实模型 | pass | `poc/m0/harness/EVIDENCE.md` |
+| M0-1 三场景 / 默认行为干扰 | pass | `poc/m0/m0-01/EVIDENCE.md`、`interference.md` |
+| M0-2 前缀字节稳定 | pass | `poc/m0/m0-02/EVIDENCE.md` |
+| M0-3 压缩阈值可接 | pass | `poc/m0/m0-03/EVIDENCE.md` |
+| M0-4 工具白名单 / 自定义工具 | pass（无需 patch） | `poc/m0/m0-04/EVIDENCE.md` |
+| M0-5 审批 5 类 + 审批后 mutate | pass | `poc/m0/m0-05/EVIDENCE.md` |
+| M0-6 fork 后订阅重绑 | pass | `poc/m0/m0-06/EVIDENCE.md` |
+| M0-7 Trace Replay / 13 类去向 | pass | `poc/m0/m0-07/EVIDENCE.md` |
+| M0-8 重验循环 / 预算耗尽 | pass | `poc/m0/m0-08/EVIDENCE.md` |
+| M0-9 崩溃恢复 | pass | `poc/m0/m0-09/EVIDENCE.md` |
+| M0-10 最小受限执行器 | pass（策略层，非沙箱） | `poc/m0/m0-10/EVIDENCE.md` |
+| M0-A1 `:dir` 打包 | pass | `poc/m0/A1/EVIDENCE.md` |
+| M0-A2 NSIS 安装/卸载 | partial：卸载残留开始菜单快捷方式 | `poc/m0/A2/EVIDENCE.md` |
+| M0-A3 签名 / 时间戳 / 差分 | partial：签名与时间戳通过；差分量 = 100%（NSIS 固实压缩） | `poc/m0/A3/EVIDENCE.md` |
+| M0-B Windows ACL | partial：DACL + 受限令牌 6 用例通过；Low 完整性标签因缺 `SeRelabelPrivilege` 未验证 | `poc/m0/B/EVIDENCE.md` |
+| M0-C 样式资产复用 | pass | `poc/m0/C/EVIDENCE.md` |
+
+M0 期间发现的两个 S0 设计红线（已在对应证据里标注）：
+
+- `agent_start` 在 continuation 时会再次触发；Verifier 预算与 attempt 计数必须按 Run 计，否则修复循环不收敛（M0-8）。
+- `tool_call` 钩子内 `event.input` 可变；审批通过后必须在执行前按 payload 哈希重校验，否则"审 A 执行 B"（M0-5）。
+
 ## B8 5 分钟 Agent 演练
 
 2026-11-10 记录：

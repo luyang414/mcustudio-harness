@@ -1,0 +1,10 @@
+{
+  "name": "mcustudio-harness-poc",
+  "productName": "McuStudio Harness",
+  "version": "0.0.2",
+  "description": "M0 packaging PoC shell for McuStudio Harness",
+  "main": "main.js",
+  "author": "McuStudio Harness",
+  "license": "MIT",
+  "private": true
+}

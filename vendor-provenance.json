@@ -20,15 +20,16 @@
         "packages/client/ui-theme/src/styles/Montserrat-OFL.txt"
       ],
       "targetPath": [
-        "apps/desktop/src/styles/vendor/"
+        "poc/m0/C/src/styles/vendor/",
+        "（后续）apps/desktop/src/styles/vendor/"
       ],
       "kind": "style-asset",
-      "changeSummary": "直接复用 DSH 纯 CSS token、字体文件与 OFL 许可；组件层 Vue 自研。",
+      "changeSummary": "复用 DSH 纯 CSS token、字体与 OFL；为避免参考品牌残留，把 --dsw-static-deepseek-* 全部重命名为 --dsw-static-brand-*，并清理注释中的参考品牌字样；组件层 Vue 自研。",
       "license": "MIT + OFL",
       "maintainer": "project-maintainer",
-      "verification": "M0-C",
+      "verification": "M0-C（poc/m0/C/verify.ts，51 个 CSS / 415 token / Electron 计算样式）",
       "date": "2026-11-10",
-      "status": "planned"
+      "status": "ported"
     },
     {
       "id": "DSH-002",
@@ -39,36 +40,16 @@
         "packages/client/ui-primitives/src/*.module.css"
       ],
       "targetPath": [
-        "apps/desktop/src/styles/vendor/primitives/"
+        "poc/m0/C/src/styles/vendor/primitives/",
+        "（后续）apps/desktop/src/styles/vendor/primitives/"
       ],
       "kind": "style-asset",
-      "changeSummary": "直接复用 DSH CSS Modules；需在 Vue 侧适配构建期哈希类名。",
+      "changeSummary": "复用 42 个 CSS Modules；Vue 侧 import 默认导出取类名，构建期哈希生效；token 命名随 DSH-001 一并去品牌化。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "M0-C",
+      "verification": "M0-C（Vite 构建后类名哈希 _button_*, Electron 计算样式）",
       "date": "2026-11-10",
-      "status": "planned"
-    },
-    {
-      "id": "DSH-003",
-      "sourceRepo": "DSH",
-      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
-      "worktreeDiff": "none",
-      "sourcePath": [
-        "apps/desktop/renderer/welcome.css",
-        "apps/desktop/renderer/mandatory-update.css",
-        "apps/desktop/renderer/update-dialog.css"
-      ],
-      "targetPath": [
-        "apps/desktop/renderer/"
-      ],
-      "kind": "style-asset",
-      "changeSummary": "窗口框架、欢迎页与更新页样式参考。",
-      "license": "MIT",
-      "maintainer": "project-maintainer",
-      "verification": "M0-C",
-      "date": "2026-11-10",
-      "status": "planned"
+      "status": "ported"
     },
     {
       "id": "DSH-004",
@@ -226,6 +207,27 @@
       "verification": "S2a",
       "date": "2026-11-10",
       "status": "planned"
+    },
+    {
+      "id": "DSH-003",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/sandbox/sandbox-windows-acl/src/{acl,ffi,grant,index,path-boundary,runner,spawn,token,win32-abi,workspace-sid}.ts",
+        "packages/subprocess/win32-process/src/{abi,control-stdio,errors,ffi,index,koffi,process}.ts"
+      ],
+      "targetPath": [
+        "poc/m0/B/port/acl/",
+        "poc/m0/B/port/win32-process/"
+      ],
+      "kind": "port",
+      "changeSummary": "仅移植 Win32 ACL/受限令牌 FFI 序列：重写 @deepseek-ai/* 导入为相对路径，省略 acl-skill.ts（依赖 cordis/dsh-skill），用本地 lazy-require.ts 与 control.ts 常量替代宿主包；未修改 FFI 结构体与调用顺序。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "M0-B（poc/m0/B/acl-minimal.ts，6 用例）",
+      "date": "2026-11-10",
+      "status": "ported"
     }
   ]
 }
