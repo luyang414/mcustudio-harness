@@ -51,6 +51,6 @@
 | `pnpm build` | 同类型错误 fixture → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
 | `pnpm verify:boundaries` | 在 `packages/domain/src/__boundary_fixture__.ts` 写入 `import '@earendil-works/pi-coding-agent'` → exit 2；删除后 clean run → exit 0 | ✅ 2026-11-10 |
 | `pnpm verify:vendor` | 删除 `vendor-provenance.json` DSH-001 的 `sourceCommit` → exit 1；恢复后 clean run exit 0 | ✅ 2026-11-10 |
-| `pnpm verify:agent-notes` | `proposed/process/2026-11-10-invalid-status.md` 写 `Status: implemented` → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
-| `pnpm verify:docs` | `docs/README.md` 追加断链 → exit 1；删除后 clean run exit 0；private archive 断链不扫描 | ✅ 2026-11-10 |
-| `pnpm verify:secrets` | `tests/__secret_fixture__.txt` 写 `sk-...` 假 key → exit 1；删除后 clean run exit 0 | ✅ 2026-11-10 |
+| `pnpm verify:agent-notes` | `proposed/process` 写 `Status: implemented` → exit 1；`archived/process` 写 `Status: implemented` → 通过；`rejected/process` 无理由 → exit 1 | ✅ 2026-11-10 |
+| `pnpm verify:docs` | `docs/README.md` 追加断链 → exit 1；`public-manifest` 加入 `docs/requirements/archive/private-test.md` → exit 1；private archive 断链不扫描 | ✅ 2026-11-10 |
+| `pnpm verify:secrets` | 未跟踪文件不扫描（`.env` 创建被本机安全策略阻止，用普通未跟踪文件验证）→ exit 0；`git add` 后 fake `sk-...` → exit 1；删除并 reset 后 clean run exit 0 | ✅ 2026-11-10 |

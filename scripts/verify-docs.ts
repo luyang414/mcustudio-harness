@@ -5,8 +5,14 @@ type Manifest = { files?: string[] }
 const manifest = JSON.parse(readFileSync('docs/requirements/public-manifest.json', 'utf8')) as Manifest
 const files = manifest.files ?? []
 const errors: string[] = []
+const privatePrefixes = ['docs/requirements/archive/', '深入Agent/', '.workbuddy/', '.idea/']
 
 for (const file of files) {
+  const normalized = file.split('\\').join('/')
+  if (privatePrefixes.some((prefix) => normalized.startsWith(prefix)) || /\.(pdf|epub)$/i.test(normalized)) {
+    errors.push(`${file}: private path must not be in public-manifest`)
+    continue
+  }
   if (!existsSync(file)) {
     errors.push(`${file}: listed in public-manifest but missing`)
     continue

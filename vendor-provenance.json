@@ -56,8 +56,8 @@
       "worktreeDiff": "none",
       "sourcePath": [
         "apps/desktop/renderer/welcome.css",
-        "apps/desktop/renderer/update.css",
-        "apps/desktop/renderer/window.css"
+        "apps/desktop/renderer/mandatory-update.css",
+        "apps/desktop/renderer/update-dialog.css"
       ],
       "targetPath": [
         "apps/desktop/renderer/"
@@ -77,10 +77,10 @@
       "worktreeDiff": "none",
       "sourcePath": [
         "apps/desktop/electron-builder.config.mjs",
-        "scripts/package-target.ts",
-        "installer/*.nsh",
-        "windows-signing/",
-        "publishing/"
+        "apps/desktop/scripts/package-target.ts",
+        "apps/desktop/installer/*.nsh",
+        "apps/desktop/windows-signing/",
+        "apps/desktop/publishing/"
       ],
       "targetPath": [
         "apps/desktop/build/"
@@ -131,7 +131,7 @@
         "packages/session/session-persistence-jsonl/src/storage.ts",
         "packages/session/session-persistence-jsonl/src/format.ts",
         "packages/session/session-persistence-jsonl/src/generation.ts",
-        "packages/session/session-persistence-jsonl/session-format-v*/"
+        "packages/session/session-format-v*/"
       ],
       "targetPath": [
         "packages/event-store/"

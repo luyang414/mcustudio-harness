@@ -56,6 +56,18 @@ pnpm verify:boundaries
 - `pre-push`：`pnpm typecheck`。
 - 完整检查矩阵由 CI 承担；本地只跑与改动相关的最小证据（`mcu-pre-push-checks` skill 在 P0-b 落地；P0-a 阶段直接用 `pnpm` 命令）。
 
+## CI / required checks
+
+`.github/workflows/ci.yml` 的 required check 名称：
+
+- `static`
+- `test (ubuntu-latest)`
+- `test (windows-latest)`
+- `build (ubuntu-latest)`
+- `build (windows-latest)`
+
+GitHub 远端接入后，将这些名称配置为 `main` 的分支保护 required checks；改名必须同步 `.github/workflows/ci.yml`、`.github/AGENTS.md` 与本文件。
+
 ## 移植与许可
 
 - 每次 DSH / Pi 移植：P0-a 期间先更新 `vendor-provenance.md`；P0-b 起同时更新 `vendor-provenance.json` 与 Markdown 视图。

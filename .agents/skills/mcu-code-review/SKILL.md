@@ -14,6 +14,7 @@ description: Use when reviewing a mcustudio-harness pull request or commit — c
 - 变更范围与 diff（`git diff <base>...HEAD` 或 PR diff）
 - 根 `AGENTS.md`
 - `docs/architecture.md`、`docs/security.md`、`docs/testing.md`
+- `vendor-provenance.json` / `vendor-provenance.md`（涉及移植时）
 - 相关 `.agents/notes/` 与 `docs/subsystems/`（如存在）
 
 ## 步骤
@@ -26,6 +27,7 @@ description: Use when reviewing a mcustudio-harness pull request or commit — c
    - 真源：是否复制 Pi 消息数组 / 把 Pi 会话当审计证据。
    - 事件：13 类语义事件、`events.jsonl` append-only、`context.compacted` 引用规则。
    - 安全：`propose_*` / `apply_*` / `exec_command` 审批路径；审批后 mutate；沙箱降级标注。
+   - vendor：移植条目的 `sourceRepo` / `sourceCommit` / `sourcePath` / `targetPath` / `kind` / 许可 / 维护人 / 验证项是否完整；`planned → ported` 是否补齐字段。
    - 测试：测试验证外部世界而非自我报告；负向用例；适当 Mock。
    - 文档：受影响 docs/JSDoc/skill/note 是否同 PR 更新。
 4. 区分阻断项与建议项；忽略已经由绿色 gate 覆盖的格式问题。

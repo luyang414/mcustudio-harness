@@ -2,7 +2,7 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
 
 const root = '.agents/notes'
-const lifecycle = new Set(['proposed', 'implemented', 'rejected'])
+const lifecycle = new Set(['proposed', 'implemented', 'rejected', 'archived'])
 const classes = new Set(['feature', 'bug-fix', 'simplification', 'architecture', 'process', 'testing'])
 const filePattern = /^\d{4}-\d{2}-\d{2}-[a-z0-9-]+\.md$/
 const errors: string[] = []
@@ -38,16 +38,20 @@ for (const path of walk(root)) {
   if (lines[1] !== '') errors.push(`${rel}: line 2 must be blank`)
   const status = lines[2]
   if (!status?.startsWith('Status: ')) errors.push(`${rel}: missing Status line`)
-  if (status && !status.startsWith(`Status: ${state}`)) errors.push(`${rel}: Status does not match ${state}`)
+  const expectedStatus = state === 'archived' ? 'implemented' : state
+  if (status && !status.startsWith(`Status: ${expectedStatus}`)) errors.push(`${rel}: Status does not match ${expectedStatus}`)
+  if (state === 'rejected' && !/^Status: rejected\s+[—-]\s+\S+/.test(status ?? '')) {
+    errors.push(`${rel}: rejected note must carry a non-empty reason after "Status: rejected —"`)
+  }
 
   const has = (heading: string) => lines.some((line) => line === heading)
   if (!has('## Problem')) errors.push(`${rel}: missing ## Problem`)
   if (!has('## Alternatives considered')) errors.push(`${rel}: missing ## Alternatives considered`)
-  if (state === 'implemented') {
-    if (!has('## Decision')) errors.push(`${rel}: implemented note missing ## Decision`)
-    if (!has('## Consequences')) errors.push(`${rel}: implemented note missing ## Consequences`)
+  if (state === 'implemented' || state === 'archived') {
+    if (!has('## Decision')) errors.push(`${rel}: ${state} note missing ## Decision`)
+    if (!has('## Consequences')) errors.push(`${rel}: ${state} note missing ## Consequences`)
     for (const forbidden of ['## Proposal', '## Plan', '## Acceptance criteria']) {
-      if (has(forbidden)) errors.push(`${rel}: implemented note contains ${forbidden}`)
+      if (has(forbidden)) errors.push(`${rel}: ${state} note contains ${forbidden}`)
     }
   }
   if (state === 'proposed') {
