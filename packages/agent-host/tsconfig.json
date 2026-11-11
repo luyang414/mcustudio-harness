@@ -35,6 +35,12 @@
     },
     {
       "path": "../runtime-pi"
+    },
+    {
+      "path": "../context-engine"
+    },
+    {
+      "path": "../runtime-contracts"
     }
   ]
 }

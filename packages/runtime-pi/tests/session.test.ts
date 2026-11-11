@@ -6,8 +6,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   buildStaticSystemPrompt,
   HOST_TOOL_NAMES,
+  mapSessionEvent,
   openHostSession,
   READ_ONLY_HOST_TOOLS,
+  resumeHostSession,
   type HostSessionHandle,
 } from '../src/index.ts'
 import { descriptor, gate, handlers } from './helpers.ts'
@@ -91,6 +93,12 @@ describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', ()
     }
   })
 
+  it('resumeHostSession 是显式恢复入口：会话文件缺失直接报错，不新建空会话', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-resume-')
+    await expect(resumeHostSession(sessionSpec(root, runtime))).rejects.toThrow('cannot resume session')
+  })
+
   it('连续两轮静态前缀字节相同，运行时变量不进入前缀', () => {
     const first = buildStaticSystemPrompt('You are a task agent.', [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES])
     const second = buildStaticSystemPrompt('You are a task agent.', [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES])
@@ -113,6 +121,17 @@ describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', ()
       compaction: { enabled: boolean; reserveTokens: number; keepRecentTokens: number }
     }
     expect(settings.compaction).toEqual({ enabled: true, reserveTokens: 4000, keepRecentTokens: 600 })
+  })
+
+  it('revisionRef 绑定会话句柄并进入 run.started', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-revision-')
+    const revisionRef = 'rev-0123456789abcdef'
+    const handle = await openHostSession({ ...sessionSpec(root, runtime), revisionRef })
+    handles.push(handle)
+    expect(handle.revisionRef).toBe(revisionRef)
+    const mapped = mapSessionEvent({ type: 'agent_start' } as never, 'run-1', { revisionRef })
+    expect(mapped).toMatchObject({ type: 'run.started', payload: { runId: 'run-1', revisionRef } })
   })
 
   it('会话文件真实存在，summaryRef 有可指向的会话文件', async () => {

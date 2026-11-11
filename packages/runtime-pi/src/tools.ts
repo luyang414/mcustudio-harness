@@ -96,6 +96,21 @@ export interface HostToolsOptions {
   ledger: ApprovalLedger
   outputCapBytes?: number
   spill?: SpillStore
+  /** 宿主侧外部工具（MCP 等）：与内置工具共用同一审批账本与序列化/abort 语义。 */
+  externalTools?: readonly ExternalToolBinding[]
+}
+
+/**
+ * 外部工具绑定：schema 由外部服务器提供，执行交给宿主组合根。
+ * 这里只负责「审批账本必须匹配」与结果序列化——审批、事件、幂等由调用方保证。
+ */
+export interface ExternalToolBinding {
+  name: string
+  label?: string
+  description: string
+  /** 纯 JSON Schema，原样交给 Pi。 */
+  parameters: Record<string, unknown>
+  execute(params: Record<string, unknown>, ctx: ToolCallContext): Promise<HostToolResult> | HostToolResult
 }
 
 interface ToolParams {
@@ -296,6 +311,23 @@ export function createHostTools(options: HostToolsOptions): ToolDefinition[] {
       },
     },
   ]
+
+  // 外部工具（MCP）与内置工具走同一入口：先校验审批账本，再执行、序列化、检查取消。
+  for (const binding of options.externalTools ?? []) {
+    definitions.push({
+      name: binding.name,
+      label: binding.label ?? binding.name,
+      description: binding.description,
+      promptSnippet: `${binding.name}(...) - external tool provided by a configured integration`,
+      parameters: schema(binding.parameters),
+      async execute(toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
+        await guarded(toolCallId, params, signal)
+        const p = params === undefined || params === null ? {} : object(params, binding.name)
+        const out = await finish(binding.execute(p, ctxOf(toolCallId, signal)), signal)
+        return textResult(out.text, { spillLocator: out.spill ?? null })
+      },
+    })
+  }
 
   return definitions
 }

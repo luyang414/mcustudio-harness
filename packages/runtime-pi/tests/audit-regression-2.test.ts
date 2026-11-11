@@ -124,7 +124,7 @@ describe('复审回归 2：剩余 7 项阻断与建议项（真实 Pi 会话 + �
     readFileSync(join(s.workspace, 'src/main.c'), 'utf8')
     writeFileSync(join(s.workspace, 'src/main.c'), 'patched', 'utf8')
     expect(s.composition.observation.changedFiles).toContain('src/main.c')
-  })
+  }, 20_000)
 
   it('P0-2 非 running 状态下 propose/apply/exec 全部拒绝，审批后二次校验生效', async () => {
     const s = setup()

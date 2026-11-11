@@ -46,11 +46,21 @@ export interface CustomCheck {
 
 export type Check = FileCheck | CommandCheck | WorkspaceChangeCheck | CustomCheck
 
+/**
+ * 契约分层：
+ * - `gate`：硬门槛，未达成即 failed（仍可继续修复）；
+ * - `goal`：主要目标，未达成即 partial（仍可继续修复）；
+ * - `optional`：允许缺失项，只记录不影响结论。
+ */
+export type ItemTier = 'gate' | 'goal' | 'optional'
+
 export interface SuccessItem {
   id: string
   description: string
-  /** 必选项任一未达成即非 passed；可选项只记录，不影响结论。 */
+  /** 兼容字段：未显式给 `tier` 时，required=true 视为 goal，false 视为 optional。 */
   required: boolean
+  /** 显式分层；给出后 `required` 不再参与判定。 */
+  tier?: ItemTier
   check: Check
 }
 
@@ -96,6 +106,7 @@ export interface ItemOutcome {
 export interface ItemResult {
   itemId: string
   required: boolean
+  tier: ItemTier
   passed: boolean
   detail?: string
 }
@@ -113,7 +124,10 @@ export interface VerificationResult {
   /** 仅 failed 且无否决、预算未耗尽时为 true。 */
   retryable: boolean
   itemResults: readonly ItemResult[]
+  /** gate + goal 未达成项。 */
   unmetItems: readonly string[]
+  /** 硬门槛未达成项。 */
+  unmetGates?: readonly string[]
   unmetOptional: readonly string[]
   vetoTriggered?: string
   budgetExhausted: boolean

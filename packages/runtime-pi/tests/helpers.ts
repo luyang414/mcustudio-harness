@@ -45,6 +45,7 @@ export function descriptor(overrides: Partial<ApprovalRequest> = {}): ApprovalDe
         paths: ['src/main.c'],
         command: typeof raw.command === 'string' ? raw.command : null,
         args: Array.isArray(raw.args) ? (raw.args as string[]) : [],
+        executable: null,
         expiresAt: new Date(Date.now() + 60_000).toISOString(),
         evidenceRef: `proposal:${String(raw.proposalId ?? 'call-1')}`,
         ...overrides,

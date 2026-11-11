@@ -1,5 +1,6 @@
 packages:
   - 'packages/*'
+  - 'apps/*'
 
 # 构建脚本白名单：只有显式登记为 true 的依赖才允许执行 install/postinstall。
 allowBuilds:

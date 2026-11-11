@@ -9,6 +9,7 @@ export type {
   CompletionToolInput,
   CompactionSettings,
   ExecToolInput,
+  HostContextProvider,
   HostMode,
   HostStateHooks,
   HostToolHandlers,
@@ -31,13 +32,50 @@ export {
   ToolInputError,
   type HostToolName,
   type HostToolsOptions,
+  type ExternalToolBinding,
   type SpillLocator,
   type SpillStore,
 } from './tools.js'
-export { createEventBridge, createHostExtension, mapSessionEvent, type BridgeContext } from './events.js'
+export {
+  composeContextPrompt,
+  createEventBridge,
+  createHostExtension,
+  findLastCompactionEntryId,
+  isUntrustedToolResult,
+  mapSessionEvent,
+  usageDelta,
+  wrapExecCommandResult,
+  wrapMcpToolResult,
+  type BridgeContext,
+} from './events.js'
 export {
   buildStaticSystemPrompt,
   openHostSession,
+  resumeHostSession,
   type HostSessionHandle,
   type HostSessionSpec,
 } from './session.js'
+export {
+  createModelBinding,
+  readModelConfig,
+  type ModelBinding,
+  type ModelProviderConfig,
+} from './model.js'
+export {
+  formatSkillIndex,
+  loadSkillIndex,
+  readSkillBody,
+  type SkillDiagnostic,
+  type SkillIndex,
+  type SkillIndexOptions,
+  type SkillSummary,
+} from './skills.js'
+
+export {
+  mayAuthorize,
+  neutralizeReservedMarkers,
+  STATUS_MARKER,
+  UNTRUSTED_TAG,
+  wrapUntrusted,
+  type ContextAuthority,
+} from './untrusted.js'

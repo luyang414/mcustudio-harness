@@ -1,14 +1,15 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-const packages = readdirSync('packages')
+const groups = ['packages', 'apps'] as const
 const missing: string[] = []
-for (const dir of packages) {
-  const pkg = JSON.parse(readFileSync(join('packages', dir, 'package.json'), 'utf8')) as {
+for (const group of groups) {
+for (const dir of readdirSync(group)) {
+  const pkg = JSON.parse(readFileSync(join(group, dir, 'package.json'), 'utf8')) as {
     dependencies?: Record<string, string>
   }
   const deps = new Set(Object.keys(pkg.dependencies ?? {}))
-  const srcDir = join('packages', dir, 'src')
+  const srcDir = join(group, dir, 'src')
   let files: string[] = []
   try {
     files = readdirSync(srcDir).filter((name) => name.endsWith('.ts'))
@@ -21,9 +22,10 @@ for (const dir of packages) {
       const dep = match[1]
       if (!dep) continue
       if (dep === `@agent-desktop/${dir}`) continue
-      if (!deps.has(dep)) missing.push(`${dir}: ${dep} imported by src/${file} but not declared`)
+      if (!deps.has(dep)) missing.push(`${group}/${dir}: ${dep} imported by src/${file} but not declared`)
     }
   }
+}
 }
 if (missing.length > 0) {
   console.error(missing.join('\n'))

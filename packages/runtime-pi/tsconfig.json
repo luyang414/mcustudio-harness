@@ -8,10 +8,15 @@
       "node"
     ]
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../event-store"
+    },
+    {
+      "path": "../runtime-contracts"
     }
   ]
 }

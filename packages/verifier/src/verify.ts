@@ -33,7 +33,9 @@ export function assertValidContract(contract: SuccessContract): void {
       throw new ContractError(`item ${item.id}: custom check id must match ${CUSTOM_ID}`)
     }
   }
-  if (!contract.items.some((item) => item.required)) throw new ContractError('contract must have at least one required item')
+  if (!contract.items.some((item) => tierOf(item) !== 'optional')) {
+    throw new ContractError('contract must have at least one gate or goal item')
+  }
 
   const vetoIds = new Set<string>()
   for (const veto of contract.vetoes ?? []) {
@@ -45,6 +47,11 @@ export function assertValidContract(contract: SuccessContract): void {
   assertPositive(contract.budget?.maxTokens, 'budget.maxTokens')
   assertPositive(contract.budget?.maxElapsedMs, 'budget.maxElapsedMs')
   assertPositive(contract.budget?.maxCost, 'budget.maxCost')
+}
+
+/** 兼容旧契约：未显式分层时 required=true 视为 goal、false 视为 optional。 */
+export function tierOf(item: { required: boolean; tier?: 'gate' | 'goal' | 'optional' }): 'gate' | 'goal' | 'optional' {
+  return item.tier ?? (item.required ? 'goal' : 'optional')
 }
 
 function exhaustedAt(limit: number | undefined, used: number | undefined): boolean {
@@ -124,26 +131,26 @@ export function verifyContract(contract: SuccessContract, ctx: VerificationConte
     }
   }
 
-  const itemResults: ItemResult[] = []
-  for (const item of contract.items) {
+  const itemResults: ItemResult[] = contract.items.map((item) => {
     const outcome = runCheck(item.check, ctx)
-    itemResults.push({
+    return {
       itemId: item.id,
       required: item.required,
+      tier: tierOf(item),
       passed: outcome.passed,
       ...(outcome.detail === undefined ? {} : { detail: outcome.detail }),
-    })
-  }
+    }
+  })
 
   for (const veto of contract.vetoes ?? []) {
-    const outcome = runCheck(veto.check, ctx)
-    if (outcome.passed) {
+    if (runCheck(veto.check, ctx).passed) {
       return {
         verdict: 'failed',
         retryable: false,
         itemResults,
-        unmetItems: itemResults.filter((item) => item.required && !item.passed).map((item) => item.itemId),
-        unmetOptional: itemResults.filter((item) => !item.required && !item.passed).map((item) => item.itemId),
+        unmetItems: itemResults.filter((item) => item.tier !== 'optional' && !item.passed).map((item) => item.itemId),
+        unmetGates: [],
+        unmetOptional: itemResults.filter((item) => item.tier === 'optional' && !item.passed).map((item) => item.itemId),
         vetoTriggered: veto.id,
         budgetExhausted: false,
         reason: `veto: ${veto.description}`,
@@ -152,44 +159,50 @@ export function verifyContract(contract: SuccessContract, ctx: VerificationConte
     }
   }
 
-  const unmetItems = itemResults.filter((item) => item.required && !item.passed).map((item) => item.itemId)
-  const unmetOptional = itemResults.filter((item) => !item.required && !item.passed).map((item) => item.itemId)
-  const requiredTotal = itemResults.filter((item) => item.required).length
-  const requiredPassed = requiredTotal - unmetItems.length
+  const unmetGates = itemResults.filter((item) => item.tier === 'gate' && !item.passed).map((item) => item.itemId)
+  const unmetGoals = itemResults.filter((item) => item.tier === 'goal' && !item.passed).map((item) => item.itemId)
+  const unmetOptional = itemResults.filter((item) => item.tier === 'optional' && !item.passed).map((item) => item.itemId)
+  const unmetItems = [...unmetGates, ...unmetGoals]
 
-  if (unmetItems.length === 0) {
-    return {
-      verdict: 'passed',
-      retryable: false,
-      itemResults,
-      unmetItems: [],
-      unmetOptional,
-      budgetExhausted: false,
-      evaluatedAt,
-    }
-  }
-
-  if (requiredPassed === 0) {
+  if (unmetGates.length > 0) {
+    // 硬门槛失败仍属于“可继续修复”，不能像否决/预算那样终止。
     return {
       verdict: 'failed',
       retryable: true,
       itemResults,
       unmetItems,
+      unmetGates,
       unmetOptional,
       budgetExhausted: false,
-      reason: 'no required item passed',
+      reason: 'hard gate unmet',
+      evaluatedAt,
+    }
+  }
+
+  if (unmetGoals.length > 0) {
+    // 主要目标未达成 -> partial，并在预算内继续修复；一个都没达成按 failed 记。
+    const anyGoalPassed = itemResults.some((item) => item.tier === 'goal' && item.passed)
+    return {
+      verdict: anyGoalPassed ? 'partial' : 'failed',
+      retryable: true,
+      itemResults,
+      unmetItems,
+      unmetGates: [],
+      unmetOptional,
+      budgetExhausted: false,
+      reason: 'primary goals unmet',
       evaluatedAt,
     }
   }
 
   return {
-    verdict: 'partial',
+    verdict: 'passed',
     retryable: false,
     itemResults,
-    unmetItems,
+    unmetItems: [],
+    unmetGates: [],
     unmetOptional,
     budgetExhausted: false,
-    reason: 'some required items unmet',
     evaluatedAt,
   }
 }

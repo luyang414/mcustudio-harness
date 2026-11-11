@@ -14,16 +14,45 @@
     "declarationMap": true,
     "sourceMap": true,
     "paths": {
-      "@agent-desktop/domain": ["./packages/domain/src/index.ts"],
-      "@agent-desktop/runtime-pi": ["./packages/runtime-pi/src/index.ts"],
-      "@agent-desktop/verifier": ["./packages/verifier/src/index.ts"],
-      "@agent-desktop/event-store": ["./packages/event-store/src/index.ts"],
-      "@agent-desktop/proposal-store": ["./packages/proposal-store/src/index.ts"],
-      "@agent-desktop/tool-registry": ["./packages/tool-registry/src/index.ts"],
-      "@agent-desktop/policy-engine": ["./packages/policy-engine/src/index.ts"],
-      "@agent-desktop/approval-service": ["./packages/approval-service/src/index.ts"],
-      "@agent-desktop/sandbox": ["./packages/sandbox/src/index.ts"],
-      "@agent-desktop/agent-host": ["./packages/agent-host/src/index.ts"]
+      "@agent-desktop/domain": [
+        "./packages/domain/src/index.ts"
+      ],
+      "@agent-desktop/runtime-pi": [
+        "./packages/runtime-pi/src/index.ts"
+      ],
+      "@agent-desktop/runtime-contracts": [
+        "./packages/runtime-contracts/src/index.ts"
+      ],
+      "@agent-desktop/verifier": [
+        "./packages/verifier/src/index.ts"
+      ],
+      "@agent-desktop/event-store": [
+        "./packages/event-store/src/index.ts"
+      ],
+      "@agent-desktop/proposal-store": [
+        "./packages/proposal-store/src/index.ts"
+      ],
+      "@agent-desktop/tool-registry": [
+        "./packages/tool-registry/src/index.ts"
+      ],
+      "@agent-desktop/policy-engine": [
+        "./packages/policy-engine/src/index.ts"
+      ],
+      "@agent-desktop/approval-service": [
+        "./packages/approval-service/src/index.ts"
+      ],
+      "@agent-desktop/sandbox": [
+        "./packages/sandbox/src/index.ts"
+      ],
+      "@agent-desktop/context-engine": [
+        "./packages/context-engine/src/index.ts"
+      ],
+      "@agent-desktop/agent-host": [
+        "./packages/agent-host/src/index.ts"
+      ],
+      "@agent-desktop/mcp-client": [
+        "./packages/mcp-client/src/index.ts"
+      ]
     }
   }
 }

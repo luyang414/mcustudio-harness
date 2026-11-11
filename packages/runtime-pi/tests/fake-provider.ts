@@ -12,6 +12,15 @@ export interface FakeToolCall {
 export interface FakeTurn {
   text?: string
   toolCalls?: readonly FakeToolCall[]
+  /** 可选的 provider 用量：用于验证 token/cost 预算在运行中生效。 */
+  usage?: {
+    input?: number
+    output?: number
+    cacheRead?: number
+    cacheWrite?: number
+    totalTokens?: number
+    costTotal?: number
+  }
 }
 
 interface FakeMessage {
@@ -20,7 +29,14 @@ interface FakeMessage {
   api: string
   provider: string
   model: string
-  usage: { input: number; output: number; cacheRead: number; cacheWrite: number; totalTokens: number }
+  usage: {
+    input: number
+    output: number
+    cacheRead: number
+    cacheWrite: number
+    totalTokens: number
+    cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
+  }
   stopReason: string
   timestamp: number
 }
@@ -42,7 +58,14 @@ function fakeStream(turns: readonly FakeTurn[]) {
       api: 'anthropic-messages',
       provider: 'fake-provider',
       model: 'fake-model',
-      usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0 },
+      usage: {
+        input: turn?.usage?.input ?? 0,
+        output: turn?.usage?.output ?? 0,
+        cacheRead: turn?.usage?.cacheRead ?? 0,
+        cacheWrite: turn?.usage?.cacheWrite ?? 0,
+        totalTokens: turn?.usage?.totalTokens ?? 0,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: turn?.usage?.costTotal ?? 0 },
+      },
       stopReason: turn?.toolCalls?.length ? 'toolUse' : 'stop',
       timestamp: Date.now(),
     }
@@ -89,6 +112,8 @@ export interface FakeModelHandle {
   runtime: ModelRuntime
   model: NonNullable<ReturnType<ModelRuntime['getModel']>>
   root: string
+  /** 每次模型请求的原始参数；用于断言真实进入模型的系统提示词/工具结果。 */
+  requests: unknown[]
   dispose(): void
 }
 
@@ -99,12 +124,17 @@ export async function createFakeModel(turns: readonly FakeTurn[]): Promise<FakeM
   mkdirSync(agentDir, { recursive: true })
   const runtime = await ModelRuntime.create()
   const stream = fakeStream(turns)
+  const requests: unknown[] = []
+  const captureStream = (...args: unknown[]): unknown => {
+    requests.push(args)
+    return stream()
+  }
   runtime.registerProvider('fake-provider', {
     name: 'Fake Provider',
     baseUrl: 'http://127.0.0.1:9',
     apiKey: 'not-used',
     api: 'anthropic-messages',
-    streamSimple: stream as never,
+    streamSimple: captureStream as never,
     models: [{
       id: 'fake-model',
       name: 'Fake Model',
@@ -122,6 +152,7 @@ export async function createFakeModel(turns: readonly FakeTurn[]): Promise<FakeM
     runtime,
     model,
     root,
+    requests,
     dispose: () => {
       try {
         rmSync(root, { recursive: true, force: true })

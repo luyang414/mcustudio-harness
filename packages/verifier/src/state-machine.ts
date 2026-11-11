@@ -76,7 +76,8 @@ export function transition(state: RunState, event: RunEvent): RunState {
       if (state !== 'awaiting_verification') throw new TransitionError(state, event)
       const { result } = event
       if (result.verdict === 'passed') return event.humanGate === true ? 'awaiting_human_verification' : 'done'
-      if (result.verdict === 'partial') return 'partial'
+      // ADR-0002：partial 只有在不可重试时才是终态；retryable 时按 attempt 预算在同一 Run 内修复。
+      if (result.verdict === 'partial') return result.retryable ? 'running' : 'partial'
       return result.retryable ? 'running' : 'failed'
     }
 

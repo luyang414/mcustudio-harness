@@ -19,6 +19,11 @@
     "@agent-desktop/tool-registry": "workspace:*",
     "@agent-desktop/approval-service": "workspace:*",
     "@agent-desktop/sandbox": "workspace:*",
-    "@agent-desktop/runtime-pi": "workspace:*"
+    "@agent-desktop/runtime-pi": "workspace:*",
+    "@agent-desktop/context-engine": "workspace:*",
+    "@agent-desktop/runtime-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@agent-desktop/mcp-client": "workspace:*"
   }
 }

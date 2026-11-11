@@ -1,0 +1,17 @@
+{
+  "name": "@agent-desktop/runtime-contracts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "./lib/index.js",
+  "types": "./lib/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./lib/index.d.ts",
+      "import": "./lib/index.js"
+    }
+  },
+  "dependencies": {
+    "@agent-desktop/event-store": "workspace:*"
+  }
+}

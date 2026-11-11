@@ -76,3 +76,59 @@ describe('RegressionSet', () => {
     ).toThrow()
   })
 })
+
+describe('RegressionSet: S0 统计口径', () => {
+  const hits = (tokens: readonly number[]) =>
+    tokens.map((value, index) => ({
+      id: `metric-${index}`,
+      contract,
+      context: makeContext({ files: { 'src/main.c': 'x' } }),
+      metrics: { tokens: value, ttftMs: 100 + index * 10 },
+      expected: { verdict: 'passed' as const },
+    }))
+
+  it('聚合 count/mean/p50/p95/max，并按基线判定', () => {
+    const report = runRegressionSet({
+      id: 'regression.metrics',
+      cases: hits([10, 20, 30, 40, 50]),
+      baseline: { metrics: { tokens: { p95: 50 }, ttftMs: { p95: 150 } } },
+    })
+    expect(report.passed).toBe(true)
+    expect(report.metrics.tokens).toMatchObject({ count: 5, mean: 30, p50: 30, p95: 50, max: 50 })
+    expect(report.metrics.ttftMs?.p95).toBe(140)
+  })
+
+  it('基线超标 → 失败，并报告具体指标', () => {
+    const report = runRegressionSet({
+      id: 'regression.metrics',
+      cases: hits([10, 20, 30, 40, 50]),
+      baseline: { metrics: { tokens: { p95: 45 } } },
+    })
+    expect(report.passed).toBe(false)
+    expect(report.failures.join('\n')).toContain('baseline tokens: p95 50 > 45')
+  })
+
+  it('单用例指标越界或缺失 → 失败', () => {
+    const report = runRegressionSet({
+      id: 'regression.metrics',
+      cases: [
+        {
+          id: 'too-many',
+          contract,
+          context: makeContext({ files: { 'src/main.c': 'x' } }),
+          metrics: { tokens: 10 },
+          expected: { verdict: 'passed', metrics: { tokens: { max: 5 } } },
+        },
+        {
+          id: 'missing',
+          contract,
+          context: makeContext({ files: { 'src/main.c': 'x' } }),
+          expected: { verdict: 'passed', metrics: { cost: { max: 1 } } },
+        },
+      ],
+    })
+    expect(report.passed).toBe(false)
+    expect(report.failures.join('\n')).toContain('metric tokens: expected <= 5, got 10')
+    expect(report.failures.join('\n')).toContain('metric cost: missing measured value')
+  })
+})

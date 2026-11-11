@@ -1,7 +1,8 @@
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, statSync, truncateSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
-import { join } from 'node:path'
+import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, realpathSync, renameSync, statSync, truncateSync, unlinkSync, writeFileSync, writeSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { canonicalJson, sha256 } from './canonical.js'
+import { CURRENT_EVENT_SCHEMA_VERSION, upgradeStoredEvent, type StoredEvent } from './schema.js'
 import {
   EventStoreError,
   SEMANTIC_EVENT_TYPES,
@@ -117,7 +118,16 @@ export class SemanticEventStore {
 
   private sessionDir(sessionId: string): string {
     assertSessionId(sessionId)
-    return join(this.root, sessionId)
+    const dir = join(this.root, sessionId)
+    if (!existsSync(dir)) return dir
+    // junction / symlink 可能把会话目录指到根外：写入与读取都必须拒绝。
+    const realRoot = realpathSync.native(this.root)
+    const realDir = realpathSync.native(dir)
+    const rel = relative(realRoot, realDir)
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw new EventStoreError('path-escape', `session directory escapes store root: ${dir}`)
+    }
+    return dir
   }
 
   private eventsPath(sessionId: string): string {
@@ -169,6 +179,22 @@ export class SemanticEventStore {
     renameSync(temp, target)
   }
 
+  /** 追加前的版本守卫：读取不写盘，失败时调用方文件保持字节不变。 */
+  private assertAppendable(sessionId: string): void {
+    const { lines } = this.raw(sessionId)
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index]
+      if (line === undefined) continue
+      let raw: StoredEvent
+      try {
+        raw = JSON.parse(line) as StoredEvent
+      } catch {
+        throw new EventStoreError('not-json', `corrupt event at line ${index + 1} in ${sessionId}`)
+      }
+      upgradeStoredEvent(raw)
+    }
+  }
+
   /** 末尾半行修复：只截断未完成的最后一行，避免下一条事件接在半行之后。 */
   private repairTail(sessionId: string): void {
     const file = this.eventsPath(sessionId)
@@ -180,15 +206,30 @@ export class SemanticEventStore {
     this.cache.delete(sessionId)
   }
 
-  append<T>(sessionId: string, type: SemanticEventType, payload: T, options: { ts?: string } = {}): SemanticEvent<T> {
+  append<T>(
+    sessionId: string,
+    type: SemanticEventType,
+    payload: T,
+    options: { ts?: string; ignorable?: readonly string[] } = {},
+  ): SemanticEvent<T> {
     assertSessionId(sessionId)
     if (!EVENT_TYPES.has(type)) throw new EventStoreError('invalid-event', `unknown event type: ${type}`)
     if (payload === undefined) throw new EventStoreError('invalid-event', 'payload must not be undefined')
     const ts = options.ts ?? new Date().toISOString()
     if (Number.isNaN(Date.parse(ts))) throw new EventStoreError('invalid-event', `invalid ts: ${ts}`)
+    if (options.ignorable !== undefined) {
+      if (options.ignorable.length === 0 || options.ignorable.some((item) => item.trim() === '')) {
+        throw new EventStoreError('invalid-event', 'ignorable must be a non-empty string array')
+      }
+      if (new Set(options.ignorable).size !== options.ignorable.length) {
+        throw new EventStoreError('invalid-event', 'ignorable must not contain duplicates')
+      }
+    }
 
     mkdirSync(this.sessionDir(sessionId), { recursive: true })
     return this.withLock(sessionId, () => {
+    // 写入前先校验既有日志的版本/类型：未来版本或未知类型不得被追加掩盖。
+    this.assertAppendable(sessionId)
     this.repairTail(sessionId)
     this.cache.delete(sessionId)
     const tail = this.loadTail(sessionId)
@@ -196,8 +237,10 @@ export class SemanticEventStore {
       sessionId,
       seq: tail.lastSeq + 1,
       ts,
+      schemaVersion: CURRENT_EVENT_SCHEMA_VERSION,
       type,
       payload,
+      ...(options.ignorable === undefined ? {} : { ignorable: options.ignorable }),
       prevHash: tail.lastHash,
     }
     const hash = sha256(canonicalJson(body))
@@ -218,11 +261,13 @@ export class SemanticEventStore {
     }
     const { lines } = this.raw(sessionId)
     const events = lines.map((line, index) => {
+      let raw: StoredEvent
       try {
-        return JSON.parse(line) as SemanticEvent
+        raw = JSON.parse(line) as StoredEvent
       } catch {
         throw new EventStoreError('not-json', `corrupt event at line ${index + 1} in ${sessionId}`)
       }
+      return upgradeStoredEvent(raw) as SemanticEvent
     })
     const from = cursor?.seq ?? 0
     return events.filter((event) => event.seq > from)
@@ -263,6 +308,13 @@ export class SemanticEventStore {
         if (!sigBytes || !expectedBytes || sigBytes.length !== expectedBytes.length || !timingSafeEqual(sigBytes, expectedBytes)) {
           return { ok: false, count: lines.length, brokenAt: index, reason: 'signature mismatch', truncatedTail }
         }
+      }
+      // 完整性通过后再做版本/类型守卫：损坏的事件不能被"升级"掩盖。
+      try {
+        upgradeStoredEvent(event as unknown as StoredEvent)
+      } catch (error) {
+        const reason = error instanceof EventStoreError ? `${error.code}: ${error.message}` : String(error)
+        return { ok: false, count: lines.length, brokenAt: index, reason, truncatedTail }
       }
       prevHash = hash
     }

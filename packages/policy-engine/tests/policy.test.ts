@@ -27,6 +27,21 @@ afterEach(() => {
   }
 })
 
+describe('policyVersion 绑定实际规则', () => {
+  it('同配置同版本，规则变化即版本变化', () => {
+    const root = workspace()
+    const first = new PolicyEngine(defaultToolRegistry(), { workspaceRoot: root })
+    const second = new PolicyEngine(defaultToolRegistry(), { workspaceRoot: root })
+    expect(first.policyVersion).toBe(second.policyVersion)
+    expect(first.policyVersion).toMatch(/^policy-[0-9a-f]{16}$/)
+    const changed = new PolicyEngine(defaultToolRegistry(), {
+      workspaceRoot: root,
+      deniedPathSegments: ['.git', '.secret'],
+    })
+    expect(changed.policyVersion).not.toBe(first.policyVersion)
+  })
+})
+
 describe('PolicyEngine: 分级', () => {
   it('只读工具与 propose/report_completion 直接放行', () => {
     const policy = engine(workspace())

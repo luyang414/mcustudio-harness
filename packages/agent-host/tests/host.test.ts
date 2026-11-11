@@ -138,9 +138,20 @@ describe('AgentHost: S1 闭环', () => {
     expect(() => host.complete(contract, ctx)).toThrow()
   })
 
-  it('负向：终态不可再 complete', () => {
-    const { host, ctx } = setup()
-    host.complete(contract, ctx)
+  it('负向：终态不可再 complete', async () => {
+    const { host, proposal, ctx } = setup()
+    await host.apply(proposal.proposalId, {
+      diffHash: proposal.diffHash,
+      preconditionHash: proposal.preconditionHash,
+    })
+    expect(host.complete(contract, ctx).verification.verdict).toBe('passed')
     expect(() => host.complete(contract, ctx)).toThrow()
+  })
+
+  it('主要目标未达成 -> partial 回到 running，可在预算内继续修复', () => {
+    const { host, ctx } = setup()
+    const result = host.complete(contract, ctx)
+    expect(result.verification).toMatchObject({ verdict: 'partial', retryable: true })
+    expect(result.state).toBe('running')
   })
 })

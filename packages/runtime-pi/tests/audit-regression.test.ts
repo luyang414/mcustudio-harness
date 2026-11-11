@@ -49,7 +49,7 @@ const contract: SuccessContract = {
   ],
 }
 
-function setup(mode: 'chat' | 'task' = 'task', approve = true) {
+function setup(mode: 'chat' | 'task' = 'task', approve = true, activeContract: SuccessContract = contract) {
   const workspace = temp('mcu-audit-ws-')
   mkdirSync(join(workspace, 'src'), { recursive: true })
   writeFileSync(join(workspace, 'src/main.c'), 'void main(void) {\n  delay(100);\n}\n', 'utf8')
@@ -72,7 +72,7 @@ function setup(mode: 'chat' | 'task' = 'task', approve = true) {
     },
     journal: new ApplyJournal(temp('mcu-audit-journal-')),
     commandAllowlist: ['node'],
-    contract,
+    contract: activeContract,
     mode,
   })
   return { workspace, events, composition, prompts }
@@ -130,6 +130,22 @@ describe('复审回归：真实 Pi 会话 + 真实 Host 组合根（审核 10 �
       expect(typeof payload.to).toBe('string')
     }
     expect(s.events.verify('s1').ok).toBe(true)
+  })
+
+  it('预算在模型运行中生效：累计真实 token/cost 并安全暂停', async () => {
+    const s = setup('task', true, { ...contract, budget: { maxTokens: 10, maxCost: 0.01 } })
+    const fake = await createFakeModel([{ text: 'DONE', usage: { totalTokens: 100, costTotal: 0.5 } }])
+    models.push(fake)
+    const handle = await openHostSession(spec(s, fake))
+    handles.push(handle)
+    await handle.session.prompt('Say DONE.')
+
+    expect(s.composition.observation.budgetUsage).toMatchObject({ tokens: 100, cost: 0.5 })
+    expect(s.composition.runState()).toBe('awaiting_user')
+    const exhausted = s.events.read('s1').filter(
+      (event) => event.type === 'error' && (event.payload as { code?: string }).code === 'budget-exhausted',
+    )
+    expect(exhausted).toHaveLength(1)
   })
 
   it('阻断 1：真实会话可见只读工具 + 四类 Host 工具，内置写工具不可见', async () => {

@@ -7,6 +7,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 /** 测试直接跑 packages 源码，不依赖先执行 tsc -b。 */
 const workspaceAliases = [
   'domain',
+  'runtime-contracts',
+  'runtime-contracts',
   'runtime-pi',
   'verifier',
   'event-store',
@@ -16,6 +18,8 @@ const workspaceAliases = [
   'approval-service',
   'sandbox',
   'agent-host',
+  'context-engine',
+  'mcp-client',
 ].map((name) => ({
   find: `@agent-desktop/${name}`,
   replacement: join(here, 'packages', name, 'src/index.ts'),
@@ -24,8 +28,11 @@ const workspaceAliases = [
 export default defineConfig({
   resolve: { alias: workspaceAliases },
   test: {
-    include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts'],
+    include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts', 'apps/*/tests/**/*.test.ts'],
     passWithNoTests: false,
+    // 真实 Pi 会话/受限子进程测试在 16 核并发下会触发 worker 启动超时；限制并发并放宽单测超时。
+    maxWorkers: 6,
+    testTimeout: 30_000,
     coverage: {
       provider: 'v8',
       include: ['packages/*/src/**/*.ts'],

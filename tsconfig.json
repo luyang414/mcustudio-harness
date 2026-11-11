@@ -5,6 +5,9 @@
       "path": "./packages/domain"
     },
     {
+      "path": "./packages/runtime-contracts"
+    },
+    {
       "path": "./packages/runtime-pi"
     },
     {
@@ -30,6 +33,15 @@
     },
     {
       "path": "./packages/agent-host"
+    },
+    {
+      "path": "./packages/context-engine"
+    },
+    {
+      "path": "./packages/mcp-client"
+    },
+    {
+      "path": "./apps/desktop"
     }
   ]
 }

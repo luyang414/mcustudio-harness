@@ -48,8 +48,9 @@ describe('完成状态机：模型不能自己批准完成', () => {
     expect(transition('awaiting_human_verification', { type: 'human_rejected', reason: '不符' })).toBe('failed')
   })
 
-  it('partial 是终态，retryable 无效', () => {
-    expect(transition('awaiting_verification', { type: 'verification_completed', result: result('partial', true) })).toBe('partial')
+  it('partial + retryable -> 回到 running；显式不可重试才落终态', () => {
+    expect(transition('awaiting_verification', { type: 'verification_completed', result: result('partial', true) })).toBe('running')
+    expect(transition('awaiting_verification', { type: 'verification_completed', result: result('partial', false) })).toBe('partial')
     expect(isTerminal('partial')).toBe(true)
     expect(() => transition('partial', { type: 'completion_reported' })).toThrow(TransitionError)
   })

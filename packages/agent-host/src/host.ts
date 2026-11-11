@@ -29,9 +29,14 @@ export interface AgentHostOptions {
   registry: ToolRegistry
   channel: ApprovalChannel
   journal?: ApplyJournal
-  onApply?: (proposal: Proposal) => void | Promise<void>
+  onApply?: (proposal: Proposal, controls: {
+    beforeCommit: () => void
+    setRollback: (rollback: (() => void) | undefined) => void
+  }) => void | Promise<void>
   timeoutMs?: number
   humanGate?: boolean
+  /** 已由 Pi 审批钩子记账的 Proposal；ApprovalService 不再重复写 approval.*。 */
+  hasExternalApproval?: (proposalId: string) => boolean
 }
 
 
@@ -57,6 +62,7 @@ export class AgentHost {
       registry: options.registry,
       ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
       ...(options.journal === undefined ? {} : { journal: options.journal }),
+      ...(options.hasExternalApproval === undefined ? {} : { hasExternalApproval: options.hasExternalApproval }),
       ...(options.onApply === undefined ? {} : { onApply: options.onApply }),
     })
   }
@@ -69,8 +75,18 @@ export class AgentHost {
     return this.service.propose(input)
   }
 
-  apply(proposalId: string, input: { diffHash: string; preconditionHash: string | null }): Promise<ApplyOutcome> {
-    return this.service.apply(proposalId, input)
+  apply(
+    proposalId: string,
+    input: { diffHash: string; preconditionHash: string | null },
+    options: { signal?: AbortSignal } = {},
+  ): Promise<ApplyOutcome> {
+    return this.service.apply(proposalId, input, {
+      ...options,
+      // 提交点再查一次 L0 状态：审批/排队期间 Run 可能已被取消或进入终态。
+      beforeCommit: () => {
+        if (this.state !== 'running') throw new Error(`run is not active: ${this.state}`)
+      },
+    })
   }
 
   private move(event: Parameters<typeof transition>[1]): void {

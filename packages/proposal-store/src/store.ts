@@ -1,6 +1,7 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 import { sha256, verifyPrecondition } from './hash.js'
+import { CURRENT_PROPOSAL_SCHEMA_VERSION, upgradeStoredProposal, type StoredProposal } from './schema.js'
 import {
   ProposalError,
   type ApplyDecision,
@@ -43,6 +44,8 @@ export interface CreateProposalInput {
   diff: string
   precondition: Precondition
   expiresAt: string
+  /** 生成提案时的策略版本；缺省为 '1'（PolicyEngine 默认版本）。 */
+  policyVersion?: string
 }
 
 export interface ApplyInput {
@@ -69,7 +72,14 @@ export class ProposalStore {
 
   private dir(sessionId: string): string {
     if (!SESSION_ID.test(sessionId)) throw new ProposalError('invalid', `invalid sessionId: ${sessionId}`)
-    return join(this.root, sessionId)
+    const dir = join(this.root, sessionId)
+    if (!existsSync(dir)) return dir
+    // junction / symlink 不得把会话目录指到根外。
+    const rel = relative(realpathSync.native(this.root), realpathSync.native(dir))
+    if (rel.startsWith('..') || isAbsolute(rel)) {
+      throw new ProposalError('path-escape', `session directory escapes store root: ${dir}`)
+    }
+    return dir
   }
 
   private proposalsPath(sessionId: string): string {
@@ -88,9 +98,12 @@ export class ProposalStore {
     if (existsSync(proposalsFile)) {
       for (const line of readFileSync(proposalsFile, 'utf8').split('\n')) {
         if (!line.trim()) continue
-        const proposal = JSON.parse(line) as Proposal
-        const { hash, ...body } = proposal
-        if (sha256(canonical(body)) !== hash) throw new ProposalError('corrupt', `proposal ${proposal.proposalId} hash mismatch`)
+        const stored = JSON.parse(line) as StoredProposal
+        const { hash, ...body } = stored
+        if (typeof hash !== 'string' || sha256(canonical(body)) !== hash) {
+          throw new ProposalError('corrupt', `proposal ${String(stored.proposalId)} hash mismatch`)
+        }
+        const proposal = upgradeStoredProposal(stored)
         state.proposals.set(proposal.proposalId, proposal)
       }
     }
@@ -106,6 +119,10 @@ export class ProposalStore {
 
   create(input: CreateProposalInput): Proposal {
     this.dir(input.sessionId)
+    // 每次创建都重新读盘：缓存不能成为绕过版本守卫的入口，
+    // 外部写入的未来版本记录必须在追加前被拒绝（文件字节不变）。
+    this.sessions.delete(input.sessionId)
+    const state = this.load(input.sessionId)
     if (!input.toolName.trim()) throw new ProposalError('invalid', 'toolName must not be empty')
     if (!input.diff.trim()) throw new ProposalError('invalid', 'diff must not be empty')
     const createdAt = new Date().toISOString()
@@ -122,6 +139,7 @@ export class ProposalStore {
     const body = {
       proposalId,
       sessionId: input.sessionId,
+      schemaVersion: CURRENT_PROPOSAL_SCHEMA_VERSION,
       toolName: input.toolName,
       diff: input.diff,
       diffHash,
@@ -129,12 +147,14 @@ export class ProposalStore {
       preconditionHash,
       createdAt,
       expiresAt: input.expiresAt,
+      policyVersion: input.policyVersion ?? '1',
+      policyVersionStale: false,
     }
     const proposal: Proposal = { ...body, hash: sha256(canonical(body)) }
 
     mkdirSync(this.dir(input.sessionId), { recursive: true })
     appendFileSync(this.proposalsPath(input.sessionId), `${JSON.stringify(proposal)}\n`, 'utf8')
-    this.load(input.sessionId).proposals.set(proposalId, proposal)
+    state.proposals.set(proposalId, proposal)
     return freeze(proposal)
   }
 

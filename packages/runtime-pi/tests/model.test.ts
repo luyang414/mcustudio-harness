@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import { createModelBinding, readModelConfig } from '../src/model.ts'
+
+describe('模型配置解析', () => {
+  it('未配置模型时返回 undefined，桌面进入无会话模式', () => {
+    expect(readModelConfig({})).toBeUndefined()
+  })
+
+  it('只配一半直接报错，避免“以为在用真模型”', () => {
+    expect(() => readModelConfig({ MCU_MODEL_PROVIDER: 'p' })).toThrow('must be set together')
+    expect(() => readModelConfig({ MCU_MODEL_ID: 'm' })).toThrow('must be set together')
+  })
+
+  it('完整配置解析出 provider / model / api 与可选参数', () => {
+    expect(readModelConfig({
+      MCU_MODEL_PROVIDER: 'openai',
+      MCU_MODEL_ID: 'gpt-test',
+      MCU_MODEL_API: 'openai-completions',
+      MCU_MODEL_BASE_URL: 'https://example.test/v1',
+      MCU_MODEL_API_KEY: 'test-key',
+      MCU_MODEL_NAME: 'Test Model',
+      MCU_MODEL_CONTEXT_WINDOW: '64000',
+      MCU_MODEL_MAX_TOKENS: '2048',
+    })).toEqual({
+      providerId: 'openai',
+      modelId: 'gpt-test',
+      api: 'openai-completions',
+      baseUrl: 'https://example.test/v1',
+      apiKey: 'test-key',
+      displayName: 'Test Model',
+      contextWindow: 64_000,
+      maxTokens: 2_048,
+    })
+  })
+
+  it('缺省 api 用 anthropic-messages，空白可选值不进入配置', () => {
+    const config = readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_BASE_URL: '  ',
+      MCU_MODEL_API_KEY: '',
+    })
+    expect(config).toEqual({ providerId: 'p', modelId: 'm', api: 'anthropic-messages' })
+  })
+
+  it('价目四项必须成对出现，负值与非数字都拒绝', () => {
+    expect(() => readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_PRICE_INPUT: '3',
+    })).toThrow('must be set together')
+    expect(() => readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_PRICE_INPUT: '-1',
+      MCU_MODEL_PRICE_OUTPUT: '1',
+      MCU_MODEL_PRICE_CACHE_READ: '0',
+      MCU_MODEL_PRICE_CACHE_WRITE: '0',
+    })).toThrow('MCU_MODEL_PRICE_INPUT')
+  })
+
+  it('完整价目进入配置，未配置则不出现 price 字段', () => {
+    const priced = readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_PRICE_INPUT: '3',
+      MCU_MODEL_PRICE_OUTPUT: '15',
+      MCU_MODEL_PRICE_CACHE_READ: '0.3',
+      MCU_MODEL_PRICE_CACHE_WRITE: '3.75',
+    })
+    expect(priced?.price).toEqual({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
+    expect(readModelConfig({ MCU_MODEL_PROVIDER: 'p', MCU_MODEL_ID: 'm' })?.price).toBeUndefined()
+  })
+
+  it('数值越界直接报错', () => {
+    expect(() => readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_MAX_TOKENS: '1',
+    })).toThrow('MCU_MODEL_MAX_TOKENS')
+    expect(() => readModelConfig({
+      MCU_MODEL_PROVIDER: 'p',
+      MCU_MODEL_ID: 'm',
+      MCU_MODEL_CONTEXT_WINDOW: '1.5',
+    })).toThrow('MCU_MODEL_CONTEXT_WINDOW')
+  })
+})
+
+describe('模型绑定装配', () => {
+  it('按配置注册 provider 并取回 model，装配过程不发网络请求', async () => {
+    const binding = await createModelBinding({
+      providerId: 'offline-binding',
+      modelId: 'offline-model',
+      api: 'anthropic-messages',
+      baseUrl: 'http://127.0.0.1:9',
+      contextWindow: 8_192,
+      maxTokens: 1_024,
+    })
+    expect(binding.model.id).toBe('offline-model')
+    expect(binding.model.provider).toBe('offline-binding')
+    expect(binding.model.contextWindow).toBe(8_192)
+    expect(binding.config.modelId).toBe('offline-model')
+    // 没有价目 = 成本未知：调用方据此拒绝带 maxCost 的契约。
+    expect(binding.costKnown).toBe(false)
+    expect(() => binding.dispose()).not.toThrow()
+  })
+
+  it('缺少 baseUrl 时给出明确错误，而不是 provider 组合里的内部报错', async () => {
+    await expect(createModelBinding({
+      providerId: 'no-base',
+      modelId: 'm',
+      api: 'anthropic-messages',
+    })).rejects.toThrow('model baseUrl is required')
+  })
+
+  it('配置价目后注册到 Model.cost，成本不再恒为零', async () => {
+    const binding = await createModelBinding({
+      providerId: 'priced-binding',
+      modelId: 'priced-model',
+      api: 'anthropic-messages',
+      baseUrl: 'http://127.0.0.1:9',
+      price: { input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 },
+    })
+    expect(binding.costKnown).toBe(true)
+    expect(binding.model.cost).toMatchObject({ input: 3, output: 15, cacheRead: 0.3, cacheWrite: 3.75 })
+  })
+})

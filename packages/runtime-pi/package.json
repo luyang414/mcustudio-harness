@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@agent-desktop/event-store": "workspace:*",
+    "@agent-desktop/runtime-contracts": "workspace:*",
     "@earendil-works/pi-coding-agent": "1.5.0"
   }
 }

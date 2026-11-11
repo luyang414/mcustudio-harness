@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { defaultToolRegistry } from '@agent-desktop/tool-registry'
 import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { filePrecondition, nonePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
+import { filePrecondition, nonePrecondition, ProposalError, ProposalStore } from '@agent-desktop/proposal-store'
 import { ApprovalService, type ApprovalChannel } from '../src/index.ts'
 
 const roots: string[] = []
@@ -274,5 +274,73 @@ describe('ApprovalService: 审批后篡改与策略', () => {
       status: 'rejected',
       code: 'proposal-not-found',
     })
+  })
+})
+
+describe('ApprovalService: apply 并发保护', () => {
+  it('同一 Proposal 并发 apply：只执行一次副作用，另一次返回 apply-in-progress', async () => {
+    let release: ((value: 'approved') => void) | undefined
+    const deferred: ApprovalChannel = {
+      ask: () => new Promise((resolve) => { release = resolve }),
+    }
+    let applied = 0
+    const { service } = harness(deferred, 5000, () => { applied += 1 })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: nonePrecondition(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const input = { diffHash: proposal.diffHash, preconditionHash: proposal.preconditionHash }
+    const first = service.apply(proposal.proposalId, input)
+    const second = await service.apply(proposal.proposalId, input)
+    expect(second).toMatchObject({ status: 'rejected', code: 'apply-in-progress' })
+    release?.('approved')
+    expect((await first).status).toBe('applied')
+    expect(applied).toBe(1)
+  })
+})
+
+describe('ApprovalService: 记账失败回滚', () => {
+  it('副作用已落地但 Proposal 记账失败：回滚原文件并返回 apply-rolled-back', async () => {
+    const workspace = temp('mcu-ws-rollback-')
+    const file = join(workspace, 'main.c')
+    writeFileSync(file, 'before', 'utf8')
+    const proposals = ProposalStore.open(temp('mcu-prop-rollback-'))
+    const events = SemanticEventStore.open(temp('mcu-evt-rollback-'))
+    const policy = new PolicyEngine(defaultToolRegistry(), { workspaceRoot: workspace })
+    const service = new ApprovalService({
+      sessionId: 's1',
+      runId: 'run-1',
+      proposals,
+      policy,
+      events,
+      channel: autoApprove,
+      registry: defaultToolRegistry(),
+      timeoutMs: 5000,
+      onApply: (_proposal, controls) => {
+        writeFileSync(file, 'after', 'utf8')
+        controls.setRollback(() => writeFileSync(file, 'before', 'utf8'))
+      },
+    })
+    const proposal = service.propose({
+      toolName: 'apply_edit',
+      diff: '+x',
+      precondition: filePrecondition(workspace, [file]),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const applyMock = vi.spyOn(proposals, 'apply').mockImplementation(() => {
+      throw new ProposalError('corrupt', 'simulated index failure')
+    })
+    try {
+      const outcome = await service.apply(proposal.proposalId, {
+        diffHash: proposal.diffHash,
+        preconditionHash: proposal.preconditionHash,
+      })
+      expect(outcome).toMatchObject({ status: 'rejected', code: 'apply-rolled-back' })
+      expect(readFileSync(file, 'utf8')).toBe('before')
+    } finally {
+      applyMock.mockRestore()
+    }
   })
 })

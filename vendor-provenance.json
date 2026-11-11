@@ -90,18 +90,21 @@
         "packages/sandbox/sandbox-windows-acl/src/spawn.ts",
         "packages/sandbox/sandbox-windows-acl/src/token.ts",
         "packages/sandbox/sandbox-windows-acl/src/win32-abi.ts",
-        "packages/sandbox/sandbox-windows-acl/src/workspace-sid.ts"
+        "packages/sandbox/sandbox-windows-acl/src/workspace-sid.ts",
+        "packages/subprocess/win32-process/src/abi.ts",
+        "packages/subprocess/win32-process/src/ffi.ts",
+        "packages/subprocess/win32-process/src/process.ts"
       ],
       "targetPath": [
         "packages/sandbox/src/win32/"
       ],
       "kind": "port",
-      "changeSummary": "移植 Win32 受限令牌调用序列；ffi/win32-abi/path-boundary 为移植核心，acl-skill 是否移植需在 M0-B 裁定。",
+      "changeSummary": "移植 WRITE_RESTRICTED 受限令牌 + 能力 SID + Low 完整性 + DACL + KILL_ON_JOB_CLOSE 的 FFI 调用序列；排除 acl-skill.ts（cordis/dsh-skill 依赖）与 runner/control-stdio（本项目不继承调用方 stdio）。koffi 仅作可选 FFI 后端懒加载，不声明包依赖；子进程环境改为显式 UTF-16 环境块，不再改宿主环境；管道子进程同样挂 Job；等待改为非阻塞轮询；目录不允许设置 Low 标签时显式降级为 DACL-only（acl-partial）。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "M0-B；8 类绕过测试至少 6 类有结果",
+      "verification": "S2a（packages/sandbox/tests/{acl,bypass,acl-enforcement}.test.ts；11 类绕过/负向用例，8 类有明确结果）",
       "date": "2026-11-10",
-      "status": "planned"
+      "status": "ported"
     },
     {
       "id": "DSH-006",

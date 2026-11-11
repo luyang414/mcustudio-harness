@@ -10,6 +10,8 @@ export interface PolicyDecision {
 
 export interface PolicyConfig {
   workspaceRoot: string
+  /** 策略版本；Proposal 生成时固化，apply 前必须仍然一致。默认 '1'。 */
+  policyVersion?: string
   /** 默认 apply / exec 需要审批。 */
   requireApprovalFor?: readonly ToolKind[]
   /** 路径中出现任一段即拒绝（默认凭据/版本库/依赖目录）。 */

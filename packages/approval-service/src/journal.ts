@@ -1,5 +1,5 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 
 export type JournalPhase = 'intent' | 'committed' | 'aborted'
 
@@ -21,20 +21,30 @@ export class ApplyJournal {
     mkdirSync(root, { recursive: true })
   }
 
-  private file(sessionId: string): string {
+  /** 先校验 sessionId，再解析目录；任何 mkdir 之前完成边界检查。 */
+  private dir(sessionId: string): string {
     if (!SESSION.test(sessionId)) throw new Error(`invalid sessionId: ${sessionId}`)
-    return join(this.root, sessionId, 'apply-journal.jsonl')
+    const dir = join(this.root, sessionId)
+    if (!existsSync(dir)) return dir
+    const rel = relative(realpathSync.native(this.root), realpathSync.native(dir))
+    if (rel.startsWith('..') || isAbsolute(rel)) throw new Error(`session directory escapes journal root: ${dir}`)
+    return dir
+  }
+
+  private file(sessionId: string): string {
+    return join(this.dir(sessionId), 'apply-journal.jsonl')
   }
 
   record(sessionId: string, proposalId: string, phase: JournalPhase, reason?: string): JournalEntry {
     if (!proposalId.trim()) throw new Error('proposalId is required')
+    const dir = this.dir(sessionId)
     const entry: JournalEntry = {
       proposalId,
       phase,
       at: new Date().toISOString(),
       ...(reason === undefined ? {} : { reason }),
     }
-    mkdirSync(join(this.root, sessionId), { recursive: true })
+    mkdirSync(dir, { recursive: true })
     appendFileSync(this.file(sessionId), `${JSON.stringify(entry)}\n`, 'utf8')
     return entry
   }

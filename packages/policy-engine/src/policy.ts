@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import type { ToolKind, ToolRegistry } from '@agent-desktop/tool-registry'
@@ -9,7 +10,17 @@ import {
   type PolicyRequest,
 } from './types.js'
 
+/** 由实际生效规则派生版本；规则变化但未显式传版本时也会变。 */
+export function computePolicyVersion(config: Pick<PolicyConfig, 'requireApprovalFor' | 'deniedPathSegments'>): string {
+  const material = {
+    approvalKinds: [...(config.requireApprovalFor ?? DEFAULT_APPROVAL_KINDS)].sort(),
+    deniedSegments: [...(config.deniedPathSegments ?? DEFAULT_DENIED_SEGMENTS)].sort(),
+  }
+  return `policy-${createHash('sha256').update(JSON.stringify(material)).digest('hex').slice(0, 16)}`
+}
+
 export class PolicyEngine {
+  readonly policyVersion: string
   private readonly workspaceRoot: string
   private readonly approvalKinds: ReadonlySet<ToolKind>
   private readonly deniedSegments: ReadonlySet<string>
@@ -19,6 +30,8 @@ export class PolicyEngine {
     config: PolicyConfig,
   ) {
     if (!config.workspaceRoot.trim()) throw new Error('workspaceRoot is required')
+    this.policyVersion = config.policyVersion ?? computePolicyVersion(config)
+    if (!this.policyVersion.trim()) throw new Error('policyVersion must not be empty')
     this.workspaceRoot = resolve(config.workspaceRoot)
     this.approvalKinds = new Set(config.requireApprovalFor ?? DEFAULT_APPROVAL_KINDS)
     this.deniedSegments = new Set(config.deniedPathSegments ?? DEFAULT_DENIED_SEGMENTS)

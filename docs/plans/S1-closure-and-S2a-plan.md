@@ -84,6 +84,11 @@
 - [current-baseline.md:692](../requirements/public/current-baseline.md#L692)：路径逃逸 / 硬链接别名被阻断；上下文稳定；Skills 按需加载。
 - 12 条 gate 全 exit 0；每批输出改动文件、命令结果、负向证据，停止等审核。
 
+## 与 MVP 交付映射的关系
+
+- 本计划只覆盖 S1 欠账与 S2a；第一版「必须实现」项的逐项批次与证据见 [MVP-delivery-matrix.md](MVP-delivery-matrix.md)。
+- MCP、审批台、验证结果、隔离状态、Session 恢复属于 MVP 必需项，不得因为本计划结束而视为已交付。
+
 ## 不在本计划范围
 
 - 不做 S2b：自研压缩管线 / 子 Agent 隔离 / 熔断器；压缩用 Pi 内置，MVP 只配阈值与抽检回归（[current-baseline.md:697](../requirements/public/current-baseline.md#L697)）。

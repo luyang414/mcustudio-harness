@@ -30,7 +30,7 @@ describe('verifyContract: 三态', () => {
     expect(result.unmetItems).toEqual([])
   })
 
-  it('部分 required 未达成 -> partial，且 retryable 恒 false', () => {
+  it('部分 required 未达成 -> partial，且预算内可继续修复', () => {
     const result = verifyContract(
       baseContract,
       makeContext({
@@ -40,7 +40,7 @@ describe('verifyContract: 三态', () => {
     )
     expect(result.verdict).toBe('partial')
     expect(result.unmetItems).toEqual(['test'])
-    expect(result.retryable).toBe(false)
+    expect(result.retryable).toBe(true)
   })
 
   it('required 全部未达成 -> failed，预算未耗尽时可重试', () => {
@@ -48,6 +48,38 @@ describe('verifyContract: 三态', () => {
     expect(result.verdict).toBe('failed')
     expect(result.unmetItems).toEqual(['code', 'test'])
     expect(result.retryable).toBe(true)
+  })
+
+  it('gate 失败 -> failed 且仍可继续修复，unmetGates 单独列出', () => {
+    const contract: SuccessContract = {
+      ...baseContract,
+      items: [
+        { id: 'compile', description: '编译必须通过', required: true, tier: 'gate', check: { kind: 'command', commandId: 'unit', exitCode: 0 } },
+        { id: 'code', description: '代码写入', required: true, tier: 'goal', check: { kind: 'file', path: 'src/main.c', contains: 'delay_ms(100)' } },
+      ],
+    }
+    const result = verifyContract(
+      contract,
+      makeContext({ files: { 'src/main.c': 'delay_ms(100);' }, commands: { unit: { exitCode: 1, stdout: '', stderr: 'fail' } } }),
+    )
+    expect(result).toMatchObject({ verdict: 'failed', retryable: true, reason: 'hard gate unmet', unmetGates: ['compile'] })
+    expect(result.itemResults.find((item) => item.itemId === 'compile')?.tier).toBe('gate')
+  })
+
+  it('仅 goal 未达成 -> partial 且可继续修复', () => {
+    const contract: SuccessContract = {
+      ...baseContract,
+      items: [
+        { id: 'code', description: '代码写入', required: true, tier: 'goal', check: { kind: 'file', path: 'src/main.c', contains: 'delay_ms(100)' } },
+        { id: 'test', description: '测试通过', required: true, tier: 'goal', check: { kind: 'command', commandId: 'unit', exitCode: 0 } },
+      ],
+    }
+    const result = verifyContract(
+      contract,
+      makeContext({ files: { 'src/main.c': 'delay_ms(100);' }, commands: { unit: { exitCode: 1, stdout: '', stderr: 'fail' } } }),
+    )
+    expect(result).toMatchObject({ verdict: 'partial', retryable: true, unmetGates: [] })
+    expect(result.unmetItems).toEqual(['test'])
   })
 
   it('可选未达成不改变结论，但记录在 unmetOptional', () => {

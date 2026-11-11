@@ -1,6 +1,8 @@
+import { closeSync, mkdirSync, openSync, unlinkSync, writeSync } from 'node:fs'
+import { join } from 'node:path'
 import { ProposalError } from '@agent-desktop/proposal-store'
 import type { Proposal } from '@agent-desktop/proposal-store'
-import type { ApprovalServiceOptions, ApplyOutcome, ProposeInput } from './types.js'
+import type { ApprovalServiceOptions, ApplyControls, ApplyOptions, ApplyOutcome, ProposeInput } from './types.js'
 
 async function withTimeout(
   task: Promise<'approved' | 'denied'>,
@@ -39,6 +41,13 @@ export class ApprovalService {
     return proposal.precondition.kind === 'files' ? proposal.precondition.files.map((file) => file.path) : []
   }
 
+  private policyMismatch(proposal: Proposal): string | null {
+    if (proposal.policyVersionStale) return 'legacy proposal has no verifiable policyVersion; regenerate it'
+    const current = this.options.policy.policyVersion
+    if (proposal.policyVersion === current) return null
+    return `policyVersion changed: proposal=${proposal.policyVersion}, current=${current}`
+  }
+
   private recordError(proposalId: string | null, code: string, message: string): void {
     this.options.events.append(this.sessionId, 'error', {
       runId: this.runId,
@@ -61,6 +70,7 @@ export class ApprovalService {
       diff: input.diff,
       precondition: input.precondition,
       expiresAt: input.expiresAt,
+      policyVersion: this.options.policy.policyVersion,
     })
     this.options.events.append(this.sessionId, 'tool.proposed', {
       runId: this.runId,
@@ -71,14 +81,74 @@ export class ApprovalService {
     return proposal
   }
 
+  /** 取消判定：信号已中止或 Host 状态不再是 running 都视为取消。 */
+  private cancelledReason(options: ApplyOptions): string | null {
+    if (options.signal?.aborted === true) return 'run cancelled'
+    try {
+      options.beforeCommit?.()
+      return null
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error)
+    }
+  }
+
+  /** 跨进程 apply 锁：`wx` 原子创建；崩溃残留由 journal.pending() 上报，不自动清理。 */
+  private tryLock(proposalId: string): string | null {
+    const dir = join(this.options.proposals.root, this.sessionId)
+    mkdirSync(dir, { recursive: true })
+    const lockPath = join(dir, `apply-${proposalId}.lock`)
+    try {
+      const fd = openSync(lockPath, 'wx')
+      try {
+        writeSync(fd, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }))
+      } finally {
+        closeSync(fd)
+      }
+      return lockPath
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'EEXIST') return null
+      throw error
+    }
+  }
+
   async apply(
     proposalId: string,
     input: { diffHash: string; preconditionHash: string | null },
+    options: ApplyOptions = {},
+  ): Promise<ApplyOutcome> {
+    const lock = this.tryLock(proposalId)
+    if (lock === null) {
+      const reason = 'another apply is in progress for this proposal'
+      this.recordError(proposalId, 'apply-in-progress', reason)
+      return { status: 'rejected', code: 'apply-in-progress', reason }
+    }
+    try {
+      return await this.applyLocked(proposalId, input, options)
+    } finally {
+      try {
+        unlinkSync(lock)
+      } catch {
+        // 锁清理失败不掩盖 apply 结果；残留锁需要人工处置
+      }
+    }
+  }
+
+  private async applyLocked(
+    proposalId: string,
+    input: { diffHash: string; preconditionHash: string | null },
+    options: ApplyOptions = {},
   ): Promise<ApplyOutcome> {
     const proposal = this.options.proposals.get(this.sessionId, proposalId)
     if (!proposal) {
       this.recordError(proposalId, 'proposal-not-found', 'proposal does not exist')
       return { status: 'rejected', code: 'proposal-not-found', reason: 'proposal does not exist' }
+    }
+
+    const mismatchAtStart = this.policyMismatch(proposal)
+    if (mismatchAtStart !== null) {
+      this.options.proposals.reject(this.sessionId, proposalId, input, mismatchAtStart)
+      this.recordError(proposalId, 'policy-version-mismatch', mismatchAtStart)
+      return { status: 'rejected', code: 'policy-version-mismatch', reason: mismatchAtStart }
     }
 
     try {
@@ -105,11 +175,15 @@ export class ApprovalService {
     }
 
     if (decision.action === 'require_approval') {
-      this.options.events.append(this.sessionId, 'approval.requested', {
-        runId: this.runId,
-        proposalId,
-        timeoutMs: this.timeoutMs,
-      })
+      // Pi 钩子已完成审批时由真实审批入口记账，这里不再重复写 approval.*。
+      const external = this.options.hasExternalApproval?.(proposalId) === true
+      if (!external) {
+        this.options.events.append(this.sessionId, 'approval.requested', {
+          runId: this.runId,
+          proposalId,
+          timeoutMs: this.timeoutMs,
+        })
+      }
       let outcome: 'approved' | 'denied' | 'timeout' | 'channel-error'
       try {
         outcome = await withTimeout(
@@ -126,11 +200,14 @@ export class ApprovalService {
       } catch {
         outcome = 'channel-error'
       }
-      this.options.events.append(this.sessionId, 'approval.decided', {
-        runId: this.runId,
-        proposalId,
-        decision: outcome,
-      })
+      if (!external) {
+        this.options.events.append(this.sessionId, 'approval.decided', {
+          runId: this.runId,
+          proposalId,
+          decision: outcome,
+        })
+      }
+      if (outcome !== 'approved') this.options.channel.cancel?.(proposalId)
       if (outcome !== 'approved') {
         const reason = outcome === 'timeout' ? 'timeout' : outcome === 'denied' ? 'denied' : 'channel-error'
         this.recordError(proposalId, `approval-${reason}`, `approval ${reason}`)
@@ -138,7 +215,13 @@ export class ApprovalService {
       }
     }
 
-    // 审批期间状态可能变化：执行前必须按最新哈希/过期时间重校验一次。
+    // 审批期间状态与策略都可能变化：先校验版本，再按最新哈希/过期时间重校验。
+    const mismatchAfterApproval = this.policyMismatch(proposal)
+    if (mismatchAfterApproval !== null) {
+      this.options.proposals.reject(this.sessionId, proposalId, input, mismatchAfterApproval)
+      this.recordError(proposalId, 'policy-version-mismatch', mismatchAfterApproval)
+      return { status: 'rejected', code: 'policy-version-mismatch', reason: mismatchAfterApproval }
+    }
     try {
       this.options.proposals.prepare(this.sessionId, proposalId, input)
     } catch (error) {
@@ -151,14 +234,37 @@ export class ApprovalService {
       throw error
     }
 
+    // 审批期间可能已被取消：进入副作用前最后复查一次。
+    const cancelledBeforeApply = this.cancelledReason(options)
+    if (cancelledBeforeApply !== null) {
+      this.options.proposals.reject(this.sessionId, proposalId, input, cancelledBeforeApply)
+      this.recordError(proposalId, 'apply-cancelled', cancelledBeforeApply)
+      return { status: 'rejected', code: 'cancelled', reason: cancelledBeforeApply }
+    }
+
     // 两阶段：先执行真实副作用，再记账；执行失败时 Proposal 保持 pending，可重试。
+    let rollback: (() => void) | undefined
     if (this.options.onApply) {
       this.options.journal?.record(this.sessionId, proposalId, 'intent')
+      const guard = (): void => {
+        if (options.signal?.aborted === true) throw new Error('run cancelled before commit')
+        options.beforeCommit?.()
+      }
+      const controls: ApplyControls = {
+        beforeCommit: guard,
+        setRollback: (fn) => { rollback = fn },
+      }
       try {
-        await this.options.onApply(proposal)
+        await this.options.onApply(proposal, controls)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
+        const cancelled = (error as { code?: unknown } | undefined)?.code === 'cancelled'
         this.options.journal?.record(this.sessionId, proposalId, 'aborted', message)
+        if (cancelled) {
+          this.options.proposals.reject(this.sessionId, proposalId, input, message)
+          this.recordError(proposalId, 'apply-cancelled', message)
+          return { status: 'rejected', code: 'cancelled', reason: message }
+        }
         this.recordError(proposalId, 'apply-failed', message)
         return { status: 'rejected', code: 'apply-failed', reason: message }
       }
@@ -180,6 +286,20 @@ export class ApprovalService {
       return { status: 'applied', decisionAt: applied.at }
     } catch (error) {
       if (error instanceof ProposalError) {
+        // 副作用已落地但记账失败：先回滚，避免“文件已改、Proposal 未生效”的半状态。
+        if (rollback !== undefined) {
+          try {
+            rollback()
+            this.options.journal?.record(this.sessionId, proposalId, 'aborted', `rolled back: ${error.message}`)
+            this.recordError(proposalId, 'apply-rolled-back', error.message)
+            return { status: 'rejected', code: 'apply-rolled-back', reason: error.message }
+          } catch (rollbackError) {
+            const reason = rollbackError instanceof Error ? rollbackError.message : String(rollbackError)
+            this.options.journal?.record(this.sessionId, proposalId, 'aborted', `rollback failed: ${reason}`)
+            this.recordError(proposalId, 'rollback-failed', reason)
+            return { status: 'rejected', code: 'rollback-failed', reason }
+          }
+        }
         this.options.journal?.record(this.sessionId, proposalId, 'aborted', error.message)
         this.recordError(proposalId, error.code, error.message)
         return { status: 'rejected', code: 'apply-record-failed', reason: error.message }

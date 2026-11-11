@@ -23,9 +23,11 @@
     "docs/glossary.md",
     "docs/requirements/README.md",
     "docs/requirements/public/current-baseline.md",
+    "docs/requirements/public/desktop-alignment.md",
     "docs/requirements/public-manifest.json",
     "docs/plans/P0-development-plan.md",
     "docs/plans/S1-closure-and-S2a-plan.md",
+    "docs/plans/desktop-dsh-alignment.md",
     "vendor-provenance.json",
     "基础开发规范设计稿-v0.1.md",
     "评审记录-v0.3.md",
@@ -33,6 +35,8 @@
     "需求与架构-通用MCU开发Agent-评审稿.md",
     "Agent运行时选型调研-DSH-Pi-DeepAgents-自研.md",
     "芯片知识库契约草稿-v0.1.md",
-    "vendor-provenance.md"
+    "vendor-provenance.md",
+    "docs/decisions/ADR-0001-storage-truth.md",
+    "docs/decisions/ADR-0002-partial-semantics.md"
   ]
 }

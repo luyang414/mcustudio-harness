@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { defaultToolRegistry } from '@agent-desktop/tool-registry'
@@ -58,6 +58,23 @@ describe('执行补偿日志', () => {
     const journal = new ApplyJournal(join(parent, 'journal'))
     expect(() => journal.record(sessionId, 'p1', 'intent')).toThrow(/invalid sessionId/)
     expect(existsSync(join(parent, 'apply-journal.jsonl'))).toBe(false)
+  })
+
+  it('路径穿越 sessionId 在 mkdir 之前被拒，不在根外创建目录', () => {
+    const parent = temp('mcu-journal-parent-')
+    const journal = new ApplyJournal(join(parent, 'journal'))
+    const escaped = join(dirname(parent), 'mcu-journal-escaped-dir')
+    expect(() => journal.record('../mcu-journal-escaped-dir', 'p1', 'intent')).toThrow(/invalid sessionId/)
+    expect(existsSync(escaped)).toBe(false)
+  })
+
+  it('junction 会话目录拒绝写入，不把日志落到根外', () => {
+    const root = temp('mcu-journal-')
+    const outside = temp('mcu-journal-out-')
+    symlinkSync(outside, join(root, 's1'), 'junction')
+    const journal = new ApplyJournal(root)
+    expect(() => journal.record('s1', 'p1', 'intent')).toThrow(/escapes journal root/)
+    expect(existsSync(join(outside, 'apply-journal.jsonl'))).toBe(false)
   })
 
   it('intent 未收尾即为 pending（崩溃残留，禁止自动重试）', () => {

@@ -6,4 +6,4 @@ export {
   type PolicyDecision,
   type PolicyRequest,
 } from './types.js'
-export { PolicyEngine } from './policy.js'
+export { computePolicyVersion, PolicyEngine } from './policy.js'

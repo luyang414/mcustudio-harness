@@ -50,6 +50,39 @@ describe('FileExecutor: 受控写盘', () => {
     expect(existsSync(join(workspace, 'src/main.c.mcu-tmp'))).toBe(false)
   })
 
+  it('取消/终态变化发生在提交点前：不写盘且清理临时文件', () => {
+    const workspace = temp('mcu-ws-')
+    const file = join(workspace, 'src/main.c')
+    mkdirSync(join(workspace, 'src'), { recursive: true })
+    writeFileSync(file, 'void main(void) {\n  delay(100);\n}\n', 'utf8')
+    const proposal = makeProposal(workspace)
+    expect(() => new FileExecutor(workspace).execute(proposal, {
+      beforeCommit: () => { throw new Error('run is not active: cancelled') },
+    })).toThrow(/run is not active/)
+    expect(readFileSync(file, 'utf8')).toContain('delay(100)')
+    expect(existsSync(`${file}.mcu-tmp`)).toBe(false)
+
+    const aborted = new AbortController()
+    aborted.abort()
+    expect(() => new FileExecutor(workspace).execute(proposal, { signal: aborted.signal })).toThrow(/aborted before commit/)
+    expect(readFileSync(file, 'utf8')).toContain('delay(100)')
+    expect(existsSync(`${file}.mcu-tmp`)).toBe(false)
+  })
+
+  it('注册回滚后能恢复原文件，不残留回滚临时文件', () => {
+    const workspace = temp('mcu-ws-')
+    const file = join(workspace, 'src/main.c')
+    mkdirSync(join(workspace, 'src'), { recursive: true })
+    writeFileSync(file, 'void main(void) {\n  delay(100);\n}\n', 'utf8')
+    const proposal = makeProposal(workspace)
+    let rollback: (() => void) | undefined
+    new FileExecutor(workspace).execute(proposal, { setRollback: (fn) => { rollback = fn } })
+    expect(readFileSync(file, 'utf8')).toContain('delay_ms(100)')
+    rollback?.()
+    expect(readFileSync(file, 'utf8')).toContain('delay(100)')
+    expect(existsSync(`${file}.mcu-rollback`)).toBe(false)
+  })
+
   it('负向：批准后文件被改 -> precondition-stale，不写盘', () => {
     const workspace = temp('mcu-ws-')
     const file = join(workspace, 'src/main.c')

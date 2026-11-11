@@ -1,3 +1,4 @@
+import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@agent-desktop/event-store'
 import type {
   AgentBeforeSettleEvent,
@@ -10,6 +11,7 @@ import type {
   ApprovalDecision,
   ApprovalDescriptor,
   ApprovalGate,
+  HostContextProvider,
   HostMode,
   HostStateHooks,
   HostToolResult,
@@ -17,13 +19,159 @@ import type {
   VerifierGate,
 } from './contracts.js'
 import { ApprovalLedger, requiresApproval } from './tools.js'
+import { wrapUntrusted } from './untrusted.js'
+
+/** 这些工具返回外部数据；进入模型上下文前必须包裹为不可信内容。 */
+const UNTRUSTED_TOOL_RESULTS: ReadonlySet<string> = new Set([
+  'read',
+  'grep',
+  'find',
+  'ls',
+  'bash',
+  'powershell',
+  'exec_command',
+])
+
+/** 外部工具（MCP）的结果全部是外部数据，按前缀判定，避免逐个登记遗漏。 */
+const UNTRUSTED_TOOL_PREFIXES: readonly string[] = ['mcp__']
+
+export function isUntrustedToolResult(toolName: string): boolean {
+  return UNTRUSTED_TOOL_RESULTS.has(toolName) || UNTRUSTED_TOOL_PREFIXES.some((prefix) => toolName.startsWith(prefix))
+}
+
+/**
+ * `exec_command` 的结果由可信结构（退出码/隔离状态）与不可信外部输出组成。
+ * 只包裹 stdout/stderr，保留 exitCode、enforcement 等由代码写入的字段。
+ */
+export function wrapExecCommandResult(text: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return wrapUntrusted('tool:exec_command', text)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return wrapUntrusted('tool:exec_command', text)
+  }
+  const record = parsed as Record<string, unknown>
+  const next: Record<string, unknown> = { ...record }
+  for (const field of ['stdout', 'stderr'] as const) {
+    const value = record[field]
+    if (typeof value === 'string' && value !== '') {
+      next[field] = wrapUntrusted(`tool:exec_command:${field}`, value)
+    }
+  }
+  // 超上限时结果只有 preview：它同样是外部输出，不能原样进入上下文。
+  if (typeof record.preview === 'string' && record.preview !== '') {
+    next.preview = wrapUntrusted('tool:exec_command:preview', record.preview)
+  }
+  return JSON.stringify(next)
+}
+
+/**
+ * MCP 结果：`server` / `tool` / `isError` 由代码写入，保持可信；
+ * `content` 每一块都是服务器输出，逐块包裹为不可信数据。
+ */
+export function wrapMcpToolResult(text: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return wrapUntrusted('tool:mcp', text)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return wrapUntrusted('tool:mcp', text)
+  }
+  const record = parsed as Record<string, unknown>
+  const content = record.content
+  if (!Array.isArray(content)) return wrapUntrusted('tool:mcp', text)
+  const structured = record.structuredContent
+  return JSON.stringify({
+    ...record,
+    // 结构化输出同样是服务器数据：不包裹就等于开了一个绕过消毒的来源边界。
+    ...(structured === undefined
+      ? {}
+      : {
+          structuredContent: wrapUntrusted(
+            'tool:mcp:structured',
+            typeof structured === 'string' ? structured : JSON.stringify(structured),
+          ),
+        }),
+    content: content.map((block, index) =>
+      typeof block === 'string' ? wrapUntrusted(`tool:mcp:content[${index}]`, block) : block),
+  })
+}
+
+/**
+ * 真实压缩产物在会话文件里，而 Pi 的压缩路径不保证发 `entry_appended`。
+ * 这里从文件尾部（压缩条目总在末尾）找回条目 id；找不到就返回 undefined，不伪造引用。
+ */
+export function findLastCompactionEntryId(sessionFile: string, maxBytes = 2 * 1024 * 1024): string | undefined {
+  try {
+    const size = statSync(sessionFile).size
+    if (size === 0) return undefined
+    const start = Math.max(0, size - maxBytes)
+    const fd = openSync(sessionFile, 'r')
+    try {
+      const buffer = Buffer.alloc(size - start)
+      readSync(fd, buffer, 0, buffer.length, start)
+      const lines = buffer.toString('utf8').split('\n')
+      for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const line = lines[index]?.trim()
+        if (line === undefined || line === '') continue
+        try {
+          const entry = JSON.parse(line) as { type?: unknown; id?: unknown }
+          if (entry.type === 'compaction' && typeof entry.id === 'string' && entry.id.length > 0) {
+            return entry.id
+          }
+        } catch {
+          // 尾部截断的第一行可能不是完整 JSON，跳过继续向前找。
+        }
+      }
+      return undefined
+    } finally {
+      closeSync(fd)
+    }
+  } catch {
+    return undefined
+  }
+}
+
+/** 从 assistant 消息提取累计用量的增量；没有 usage 时返回 undefined。 */export function usageDelta(message: unknown): { tokens: number; cost: number } | undefined {
+  if (roleOf(message) !== 'assistant') return undefined
+  const raw = (message as { usage?: unknown }).usage
+  if (typeof raw !== 'object' || raw === null) return undefined
+  const usage = raw as { totalTokens?: unknown; input?: unknown; output?: unknown; cacheRead?: unknown; cacheWrite?: unknown; cost?: { total?: unknown } }
+  const parts = [usage.input, usage.output, usage.cacheRead, usage.cacheWrite]
+    .reduce<number>((sum, value) => sum + (typeof value === 'number' ? value : 0), 0)
+  const tokens = typeof usage.totalTokens === 'number' ? usage.totalTokens : parts
+  const cost = typeof usage.cost?.total === 'number' ? usage.cost.total : 0
+  return { tokens, cost }
+}
+
+/** 静态前缀 + 当前动态段（+ 调用方追加段）；状态栏由 provider 放在最后。 */
+export function composeContextPrompt(context: HostContextProvider, extraSuffix: readonly string[] = []): string {
+  const extra = extraSuffix.filter((block) => block.trim() !== '')
+  if (context.systemPrompt !== undefined) {
+    const base = context.systemPrompt()
+    return extra.length === 0 ? base : `${base}\n\n${extra.join('\n\n')}`
+  }
+  const suffix = [...context.dynamicSuffix(), ...extra].filter((block) => block.trim() !== '')
+  return suffix.length === 0 ? context.staticPrefix : `${context.staticPrefix}\n\n${suffix.join('\n\n')}`
+}
 
 export interface BridgeContext {
   sessionId: string
   runId: string
+  /** 结构化事件出口；生命周期事件由 ApprovalService 唯一写入。 */
   sink: SemanticEventSink
   ledger: ApprovalLedger
   approval: ApprovalGate
+  /**
+   * 追加审批要求（MCP 等外部工具）。只能收紧、不能放宽：
+   * 内置 apply/exec 恒需审批，与这里的返回值取并集。
+   */
+  additionalApprovalRequired?: (toolName: string) => boolean
   /** 真实审批内容解析器；缺失时审批请求按 fail-closed 拒绝。 */
   descriptor?: ApprovalDescriptor
   verifier?: VerifierGate
@@ -31,6 +179,12 @@ export interface BridgeContext {
   mode?: HostMode
   /** 真实 Pi 会话文件路径；summaryRef 指向其中的压缩条目。 */
   sessionFile?: string
+  /** AgentRevision 引用；写入 run.started，供追溯本次配置快照。 */
+  revisionRef?: string
+  /** 上下文提供者：每次模型请求前刷新系统提示词，并在工具结果进入模型前包裹外部内容。 */
+  context?: HostContextProvider
+  /** 调用方静态追加段（`HostSessionSpec.dynamicSuffix`）；与 context 同时存在时不得丢失。 */
+  extraSuffix?: readonly string[]
   /** 整个会话的取消信号；审批与工具执行都据此收敛。 */
   signal?: AbortSignal
   maxAttempts?: number
@@ -104,13 +258,29 @@ export const IGNORED_REASONS: Readonly<Record<string, string>> = {
 export function mapSessionEvent(
   event: AgentSessionEvent,
   runId: string,
-  options: { mode?: HostMode; started?: boolean; sessionFile?: string } = {},
+  options: {
+    mode?: HostMode
+    started?: boolean
+    sessionFile?: string
+    revisionRef?: string
+    /** Pi 会话文件中压缩条目的 id；由 entry_appended 事件捕获，不能用 firstKeptEntryId 代替。 */
+    compactionEntryId?: string
+  } = {},
 ): { type: SemanticEventType; payload: HostToolResult } | undefined {
   const raw = event as unknown as Record<string, unknown>
   switch (event.type) {
     case 'agent_start':
       // continuation 会再次触发 agent_start；Run 启动事件每次 Run 只写一次。
-      return options.started === true ? undefined : { type: 'run.started', payload: { runId, mode: options.mode ?? 'task' } }
+      return options.started === true
+        ? undefined
+        : {
+            type: 'run.started',
+            payload: {
+              runId,
+              mode: options.mode ?? 'task',
+              ...(options.revisionRef === undefined ? {} : { revisionRef: options.revisionRef }),
+            },
+          }
     case 'message_start':
       // Pi 对 system / user / assistant / toolResult 都会触发；模型审计只认 assistant。
       if (roleOf(raw.message) !== 'assistant') return undefined
@@ -142,8 +312,10 @@ export function mapSessionEvent(
         payload: {
           runId,
           firstKeptEntryId: firstKept,
-          // summaryRef 指向 Pi 会话文件中的压缩条目；无会话文件或无条目时为 null，不伪造引用。
-          summaryRef: firstKept === null || !options.sessionFile ? null : `${options.sessionFile}#${firstKept}`,
+          // summaryRef 指向 Pi 会话文件中的压缩条目本身；无条目/无会话文件时为 null，不伪造引用。
+          summaryRef: options.compactionEntryId === undefined || !options.sessionFile
+            ? null
+            : `${options.sessionFile}#${options.compactionEntryId}`,
           summaryHash: summary.length === 0 ? null : ApprovalLedger.hash({ summary }),
           reason: String(raw.reason ?? 'threshold'),
           trigger,
@@ -159,7 +331,20 @@ export function mapSessionEvent(
 
 export function createEventBridge(ctx: BridgeContext): (event: AgentSessionEvent) => void {
   let started = false
+  let compactionEntryId: string | undefined
   return (event: AgentSessionEvent) => {
+    // 每次压缩都可能有新的条目：开始时清掉上一次的缓存，避免 summaryRef 指向旧压缩。
+    if (event.type === 'compaction_start') compactionEntryId = undefined
+    // 压缩条目 id 优先取 entry_appended；真实 SDK 路径不发该事件时，回退到会话文件尾部。
+    if (event.type === 'entry_appended') {
+      const entry = (event as unknown as { entry?: { id?: unknown; type?: unknown } }).entry
+      if (entry?.type === 'compaction' && typeof entry.id === 'string' && entry.id.length > 0) {
+        compactionEntryId = entry.id
+      }
+    }
+    if (event.type === 'compaction_end' && compactionEntryId === undefined && ctx.sessionFile !== undefined) {
+      compactionEntryId = findLastCompactionEntryId(ctx.sessionFile)
+    }
     if (event.type === 'turn_start') ctx.hooks?.onChatTurn?.()
     if (event.type === 'agent_settled') {
       const aborted = event.aborted === true
@@ -170,6 +355,8 @@ export function createEventBridge(ctx: BridgeContext): (event: AgentSessionEvent
     const mapped = mapSessionEvent(event, ctx.runId, {
       ...(ctx.mode === undefined ? {} : { mode: ctx.mode }),
       ...(ctx.sessionFile === undefined ? {} : { sessionFile: ctx.sessionFile }),
+      ...(ctx.revisionRef === undefined ? {} : { revisionRef: ctx.revisionRef }),
+      ...(compactionEntryId === undefined ? {} : { compactionEntryId }),
       started,
     })
     if (event.type === 'agent_start') started = true
@@ -205,8 +392,46 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
   const maxAttempts = ctx.maxAttempts ?? 3
   let attempt = 0
   let decided = false
+  let budgetTripped = false
 
   return (pi) => {
+    // 每次模型请求前重建系统提示词：同一次 prompt 内工具执行后的状态变化必须进入下一轮请求。
+    pi.on('context_with_system', (event) => {
+      if (ctx.context === undefined) return undefined
+      const head = event.messages[0]
+      if (head === undefined || head.role !== 'system') return undefined
+      const prompt = composeContextPrompt(ctx.context, ctx.extraSuffix ?? [])
+      if (head.content === prompt) return undefined
+      // 只替换提示词正文，保留 Pi 写入的工具声明与时间戳。
+      return { messages: [{ ...head, content: prompt }, ...event.messages.slice(1)] }
+    })
+
+    pi.on('message_end', (event, extensionCtx) => {
+      const usage = usageDelta(event.message)
+      if (usage !== undefined) ctx.hooks?.onModelUsage?.(usage)
+      if (!budgetTripped && ctx.hooks?.isBudgetExhausted?.() === true) {
+        // 预算耗尽在模型运行中就要停：先安全暂停，再中断当前流，不能等模型自报完成。
+        budgetTripped = true
+        ctx.hooks.onBudgetExhausted?.()
+        extensionCtx.abort()
+      }
+      return undefined
+    })
+
+    pi.on('tool_result', (event) => {
+      if (!isUntrustedToolResult(event.toolName)) return undefined
+      const content = event.content.map((block) => {
+        if (block.type !== 'text') return block
+        const text = event.toolName === 'exec_command'
+          ? wrapExecCommandResult(block.text)
+          : event.toolName.startsWith('mcp__')
+            ? wrapMcpToolResult(block.text)
+            : wrapUntrusted(`tool:${event.toolName}`, block.text)
+        return { ...block, text }
+      })
+      return { content }
+    })
+
     pi.on('tool_call', async (event: ToolCallEvent) => {
       const name = event.toolName
       const toolCallId = event.toolCallId
@@ -214,7 +439,9 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
       const inputHash = ApprovalLedger.hash(input)
 
       // propose_* 零副作用，不审批；tool.proposed 由 ApprovalService.propose 唯一写入。
-      if (!requiresApproval(name)) return undefined
+      // 外部工具只能追加审批要求，不能把内置 apply/exec 从审批里摘出去。
+      const needsApproval = requiresApproval(name) || ctx.additionalApprovalRequired?.(name) === true
+      if (!needsApproval) return undefined
 
       let request: Parameters<ApprovalGate['request']>[0]
       try {

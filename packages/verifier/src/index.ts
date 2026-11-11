@@ -10,6 +10,7 @@ export {
   type FileCheck,
   type ItemOutcome,
   type ItemResult,
+  type ItemTier,
   type SuccessContract,
   type SuccessItem,
   type VerificationContext,
@@ -19,7 +20,7 @@ export {
   type VetoRule,
   type WorkspaceChangeCheck,
 } from './types.js'
-export { assertValidContract, isBudgetExhausted, verifyContract } from './verify.js'
+export { assertValidContract, isBudgetExhausted, tierOf, verifyContract } from './verify.js'
 export {
   isTerminal,
   TERMINAL_STATES,
@@ -33,6 +34,11 @@ export {
   type RegressionCase,
   type RegressionCaseResult,
   type RegressionExpectation,
+  type MetricBound,
+  type MetricSummary,
+  type RegressionBaseline,
+  type RegressionMetric,
+  type RegressionMetrics,
   type RegressionReport,
   type RegressionSet,
 } from './regression-set.js'

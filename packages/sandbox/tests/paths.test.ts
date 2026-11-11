@@ -4,7 +4,7 @@ import { join, parse } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { PolicyEngine } from '@agent-desktop/policy-engine'
 import { defaultToolRegistry } from '@agent-desktop/tool-registry'
-import { filePrecondition, fingerprintFile } from '@agent-desktop/proposal-store'
+import { CURRENT_PROPOSAL_SCHEMA_VERSION, filePrecondition, fingerprintFile } from '@agent-desktop/proposal-store'
 import { FileExecutor } from '../src/index.ts'
 
 const roots: string[] = []
@@ -53,6 +53,7 @@ describe('B4 路径边界：junction / 跨盘符 / ..', () => {
     const fake = {
       proposalId: 'p',
       sessionId: 's',
+      schemaVersion: CURRENT_PROPOSAL_SCHEMA_VERSION,
       toolName: 'apply_edit',
       diff: '--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n-a\n+b\n',
       diffHash: 'x',
@@ -60,6 +61,8 @@ describe('B4 路径边界：junction / 跨盘符 / ..', () => {
       preconditionHash: '0'.repeat(64),
       createdAt: new Date().toISOString(),
       expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      policyVersion: '1',
+      policyVersionStale: false,
       hash: 'x',
     }
     expect(() => new FileExecutor(workspace).execute(fake)).toThrow()

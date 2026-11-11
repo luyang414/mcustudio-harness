@@ -1,4 +1,5 @@
 export { applyUnifiedDiff, DiffError, diffTargetPath } from './diff.js'
+export { resolveExecutable } from './executable.js'
 export {
   ExecutorError,
   FileExecutor,
@@ -9,6 +10,29 @@ export {
   CommandAbortedError,
   CommandDeniedError,
   CommandExecutor,
+  type AclRunner,
   type CommandPolicy,
+  type DangerApproval,
+  type DangerApprovalDecision,
+  type DangerApprovalRequest,
   type CommandResult,
+  type EnforcementLevel,
+  type SandboxEnforcement,
+  type SandboxMode,
 } from './command-executor.js'
+export {
+  AclSandbox,
+  AclUnavailableError,
+  Win32Error,
+  detectAclCapability,
+  tempWriteSid,
+  workspaceWriteSid,
+  type AclCapability,
+  type AclEnforcement,
+  type AclMode,
+  type AclRunOptions,
+  type AclRunResult,
+  type AclSandboxOptions,
+  type AclUnavailableReason,
+  type IntegrityLevel,
+} from './win32/index.js'

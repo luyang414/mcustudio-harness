@@ -12,6 +12,8 @@ export type Precondition =
 export interface Proposal {
   proposalId: string
   sessionId: string
+  /** 单调整数；缺省视为 v1（历史记录）。 */
+  schemaVersion: number
   toolName: string
   diff: string
   diffHash: string
@@ -19,7 +21,11 @@ export interface Proposal {
   preconditionHash: string | null
   createdAt: string
   expiresAt: string
-  /** 覆盖上面全部字段的完整性哈希；加载时校验。 */
+  /** 生成提案时的策略版本；apply 前必须与当前策略一致。 */
+  policyVersion: string
+  /** v1 升级来的旧提案无法证明策略版本一致，必须重新生成。 */
+  policyVersionStale: boolean
+  /** 覆盖写入时原始 body 的完整性哈希；v1 升级后的对象不能重算此值。 */
   hash: string
 }
 
@@ -43,7 +49,12 @@ export class ProposalError extends Error {
       | 'expired'
       | 'diff-mismatch'
       | 'precondition-mismatch'
-      | 'corrupt',
+      | 'policy-version-mismatch'
+      | 'corrupt'
+      | 'schema-invalid'
+      | 'unsupported-version'
+      | 'missing-upgrader'
+      | 'path-escape',
     message: string,
   ) {
     super(message)

@@ -66,11 +66,54 @@ importers:
         specifier: 3.5.13
         version: 3.5.13(typescript@6.0.3)
 
+  apps/desktop:
+    dependencies:
+      '@agent-desktop/agent-host':
+        specifier: workspace:*
+        version: link:../../packages/agent-host
+      '@agent-desktop/context-engine':
+        specifier: workspace:*
+        version: link:../../packages/context-engine
+      '@agent-desktop/event-store':
+        specifier: workspace:*
+        version: link:../../packages/event-store
+      '@agent-desktop/mcp-client':
+        specifier: workspace:*
+        version: link:../../packages/mcp-client
+      '@agent-desktop/policy-engine':
+        specifier: workspace:*
+        version: link:../../packages/policy-engine
+      '@agent-desktop/proposal-store':
+        specifier: workspace:*
+        version: link:../../packages/proposal-store
+      '@agent-desktop/runtime-contracts':
+        specifier: workspace:*
+        version: link:../../packages/runtime-contracts
+      '@agent-desktop/runtime-pi':
+        specifier: workspace:*
+        version: link:../../packages/runtime-pi
+      '@agent-desktop/sandbox':
+        specifier: workspace:*
+        version: link:../../packages/sandbox
+      '@agent-desktop/tool-registry':
+        specifier: workspace:*
+        version: link:../../packages/tool-registry
+      '@agent-desktop/verifier':
+        specifier: workspace:*
+        version: link:../../packages/verifier
+    devDependencies:
+      electron:
+        specifier: 44.7.0
+        version: 44.7.0
+
   packages/agent-host:
     dependencies:
       '@agent-desktop/approval-service':
         specifier: workspace:*
         version: link:../approval-service
+      '@agent-desktop/context-engine':
+        specifier: workspace:*
+        version: link:../context-engine
       '@agent-desktop/event-store':
         specifier: workspace:*
         version: link:../event-store
@@ -80,6 +123,9 @@ importers:
       '@agent-desktop/proposal-store':
         specifier: workspace:*
         version: link:../proposal-store
+      '@agent-desktop/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@agent-desktop/runtime-pi':
         specifier: workspace:*
         version: link:../runtime-pi
@@ -92,6 +138,10 @@ importers:
       '@agent-desktop/verifier':
         specifier: workspace:*
         version: link:../verifier
+    devDependencies:
+      '@agent-desktop/mcp-client':
+        specifier: workspace:*
+        version: link:../mcp-client
 
   packages/approval-service:
     dependencies:
@@ -108,9 +158,20 @@ importers:
         specifier: workspace:*
         version: link:../tool-registry
 
+  packages/context-engine:
+    dependencies:
+      '@agent-desktop/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
+      '@agent-desktop/runtime-pi':
+        specifier: workspace:*
+        version: link:../runtime-pi
+
   packages/domain: {}
 
   packages/event-store: {}
+
+  packages/mcp-client: {}
 
   packages/policy-engine:
     dependencies:
@@ -120,11 +181,20 @@ importers:
 
   packages/proposal-store: {}
 
+  packages/runtime-contracts:
+    dependencies:
+      '@agent-desktop/event-store':
+        specifier: workspace:*
+        version: link:../event-store
+
   packages/runtime-pi:
     dependencies:
       '@agent-desktop/event-store':
         specifier: workspace:*
         version: link:../event-store
+      '@agent-desktop/runtime-contracts':
+        specifier: workspace:*
+        version: link:../runtime-contracts
       '@earendil-works/pi-coding-agent':
         specifier: 1.5.0
         version: 1.5.0(@aws-sdk/credential-provider-node@3.972.94)(@smithy/signature-v4@5.7.5)(ws@8.22.2)

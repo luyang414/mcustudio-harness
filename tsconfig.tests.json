@@ -1,5 +1,15 @@
 {
   "extends": "./tsconfig.base.json",
-  "compilerOptions": { "noEmit": true, "allowImportingTsExtensions": true, "types": ["node"] },
-  "include": ["packages/*/tests/**/*.ts", "tests/**/*.ts"]
+  "compilerOptions": {
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "packages/*/tests/**/*.ts",
+    "apps/*/tests/**/*.ts",
+    "tests/**/*.ts"
+  ]
 }
