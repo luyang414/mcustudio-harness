@@ -11,5 +11,8 @@
       "import": "./lib/index.js"
     }
   },
+  "files": [
+    "lib"
+  ],
   "dependencies": {}
 }

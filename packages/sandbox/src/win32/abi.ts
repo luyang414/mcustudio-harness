@@ -1,5 +1,5 @@
 /**
- * Win32 常量（x64）。移植自 DSH `sandbox-windows-acl` 与 `win32-process`（MIT，见 vendor-provenance DSH-003）。
+ * Win32 常量（x64）。移植自 DSH `sandbox-windows-acl` 与 `win32-process`（MIT，见 vendor-provenance DSH-005）。
  * 只保留本项目实际使用的序列，数值未改动。
  */
 

@@ -1,0 +1,22 @@
+{
+  "官方品牌、账号、遥测与反馈": [
+    "ui-brand-official",
+    "ui-settings-account",
+    "product-analytics"
+  ],
+  "暂停的浏览器、团队、后台和自动化入口": [
+    "ui-sidebar-browser",
+    "ui-agent-team",
+    "ui-subagent",
+    "ui-jobs",
+    "ui-schedule",
+    "ui-workflow-run"
+  ],
+  "第一版不提供的插件设置与 Agent 定制": [
+    "ui-settings-plugin-inventory",
+    "ui-settings-plugins",
+    "ui-settings-agent-loop",
+    "ui-settings-subagent",
+    "ui-settings-web-search"
+  ]
+}

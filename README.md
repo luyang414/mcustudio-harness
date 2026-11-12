@@ -1,39 +1,10 @@
 # Agent Desktop
 
-English | [中文](README.zh.md)
+单 Agent 通用 Coding 桌面，采用 Electron、DSH React 前端与独立 Pi Host，当前处于 pre-alpha。
 
-Agent Desktop is a general-purpose agent desktop application (working title), built on the Pi SDK with a self-built Electron + Vue shell. MCU development is a Domain Pack on top of the general platform.
+- [产品与验收](docs/product.md)：当前需求、实际可用范围与第一版验收。
+- [工程手册](docs/engineering.md)：架构、安全、运行、测试与维护。
 
-> Status: pre-alpha. APIs, package names, and the provisional product name may change before the first release.
+使用 Node.js 24 LTS、pnpm 11.1.3，执行 `pnpm install --frozen-lockfile`。设置当前进程的 `COMMAND_GO_API_KEY` 后运行 `pnpm desktop:dsh:command-go`，使用 `deepseek/deepseek-v4.1-flash`。
 
-## Quick start
-
-Requirements: Node.js >= 22.19, pnpm 11, Git.
-
-```sh
-pnpm install
-pnpm typecheck
-pnpm test
-pnpm build
-```
-
-## Documentation
-
-- [Documentation index](docs/README.md)
-- [Architecture](docs/architecture.md)
-- [Development](docs/development.md)
-- [Testing](docs/testing.md)
-- [Security](docs/security.md)
-- [Agent instructions](AGENTS.md)
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md). This project uses DCO sign-off; large changes should start with an Issue.
-
-## Security
-
-See [SECURITY.md](SECURITY.md). Do not report vulnerabilities in public Issues.
-
-## License
-
-[MIT](LICENSE). Third-party notices are maintained in `THIRD_PARTY_NOTICES.md` once dependencies are vendored or packaged.
+默认 DSH 入口支持工作区、文件引用和附件、真实编辑与 Diff、命令确认与输出，以及独立用户终端。Windows 安装包构建和验证见[工程手册](docs/engineering.md#开发运行)。贡献见 [CONTRIBUTING.md](CONTRIBUTING.md)，漏洞报告见 [SECURITY.md](SECURITY.md)，来源与许可见 [vendor-provenance.md](vendor-provenance.md) 和 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。

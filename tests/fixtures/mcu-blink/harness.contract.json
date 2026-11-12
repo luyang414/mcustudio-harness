@@ -1,0 +1,28 @@
+{
+  "id": "mcu-blink-batch1",
+  "version": 1,
+  "items": [
+    {
+      "id": "changed",
+      "description": "固件源码确有改动",
+      "required": true,
+      "tier": "gate",
+      "check": { "kind": "workspace-change", "minChangedFiles": 1 }
+    },
+    {
+      "id": "build",
+      "description": "指定构建命令退出码为 0",
+      "required": true,
+      "tier": "gate",
+      "check": { "kind": "command", "commandId": "node build.mjs", "exitCode": 0 }
+    },
+    {
+      "id": "api",
+      "description": "延时函数改名为 delay_ms",
+      "required": true,
+      "tier": "goal",
+      "check": { "kind": "file", "path": "src/main.c", "contains": "delay_ms(100);" }
+    }
+  ],
+  "budget": { "maxElapsedMs": 120000 }
+}

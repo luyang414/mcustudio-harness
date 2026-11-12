@@ -1,0 +1,210 @@
+/**
+ * Windows 未签名 NSIS 打包入口。
+ *
+ * 顺序固定：构建 Host 和 DSH 资产 → 仓库外 deploy 暂存生产应用
+ * → 链接清点 → electron-builder --win nsis。判定生产依赖范围的标准是**链接清点**，
+ * 不是 deploy 命令的退出码；任何指回仓库或全局 store 的链接都视为失败。
+ */
+
+import { spawnSync } from 'node:child_process'
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const root = resolve(here, '..')
+const builderConfig = 'apps/desktop/electron-builder.config.mjs'
+const shell = process.platform === 'win32'
+
+const fail = (message, stage) => {
+  console.error(`DESKTOP_PACK_FAILED: ${message}`)
+  if (stage !== undefined) console.error(`stage kept for inspection: ${stage}`)
+  process.exit(1)
+}
+
+const run = (command, args, env) =>
+  spawnSync(command, args, { cwd: root, env: env ?? process.env, stdio: 'inherit', shell })
+
+for (const artifact of [
+  'apps/desktop/lib/main.js',
+  'apps/desktop/lib/preload.cjs',
+  '.dsh-reference/local-dist/desktop/routes.json',
+  'apps/agent-host/lib/entry.js',
+  'apps/agent-host/lib/process.js',
+  builderConfig,
+]) {
+  if (!existsSync(join(root, artifact))) {
+    fail(`missing build artifact ${artifact}; run pnpm build first`)
+  }
+}
+
+const stage = mkdtempSync(join(tmpdir(), 'mcustudio-desktop-'))
+// 本机默认 store 的 projects/ 目录会触发 pnpm 11.1.3 在 Windows 上的 EPERM unlink；
+// 用仓库外的独立 store 做冻结锁文件部署，避免污染/依赖全局 store 的残留链接。
+const store = process.env.MCU_PACK_STORE_DIR ?? mkdtempSync(join(tmpdir(), 'mcustudio-pack-store-'))
+console.log('DESKTOP_PACK_STAGE', stage)
+console.log('DESKTOP_PACK_STORE', store)
+
+// 1. 冻结锁文件的生产依赖暂存；--legacy 会重新解析依赖，禁止使用。
+const deploy = run('pnpm', [
+  '--filter', '@agent-desktop/desktop',
+  '--config.node-linker=hoisted',
+  '--store-dir', store,
+  'deploy', '--prod', stage,
+])
+if (deploy.status !== 0) {
+  fail(`pnpm deploy --prod failed (status ${deploy.status ?? 'unknown'}); verify pnpm store permissions`, stage)
+}
+
+// Only route-addressable production assets are staged; no preview or source maps.
+const localAssets = join(root, '.dsh-reference', 'local-dist')
+const dshAssets = join(localAssets, 'desktop')
+const routes = JSON.parse(readFileSync(join(dshAssets, 'routes.json'), 'utf8'))
+const dshStage = join(stage, 'dsh-desktop')
+mkdirSync(dshStage)
+cpSync(join(dshAssets, 'routes.json'), join(dshStage, 'routes.json'))
+for (const { file } of Object.values(routes.files)) {
+  if (!/^[a-f0-9]{64}$/.test(file)) fail('Invalid DSH asset filename', stage)
+  cpSync(join(dshAssets, file), join(dshStage, file))
+}
+
+// 2. 许可随产物交付。
+cpSync(join(root, 'THIRD_PARTY_NOTICES.md'), join(stage, 'THIRD_PARTY_NOTICES.md'))
+cpSync(join(localAssets, 'licenses'), join(stage, 'LICENSES'), { recursive: true })
+
+// 3. 链接清点：暂存目录必须自包含。
+function verifyStage() {
+  const errors = []
+  const modules = join(stage, 'node_modules')
+  if (!existsSync(modules)) return ['staging node_modules is missing']
+  const stageReal = realpathSync(stage)
+  const rootReal = realpathSync(root)
+
+  const links = []
+  const walk = (dir, depth) => {
+    if (depth > 2) return
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const path = join(dir, entry.name)
+      if (entry.isSymbolicLink()) links.push(path)
+      else if (entry.isDirectory()) walk(path, depth + 1)
+    }
+  }
+  walk(modules, 0)
+  for (const link of links) {
+    let target
+    try {
+      target = realpathSync(link)
+    } catch {
+      errors.push(`broken link ${relative(stage, link)}`)
+      continue
+    }
+    if (target.startsWith(rootReal) || target === rootReal) {
+      errors.push(`link escapes stage into repo: ${relative(stage, link)} -> ${target}`)
+    }
+    if (target.includes(`${sep}.pnpm${sep}store${sep}`) || target.includes(`${sep}pnpm${sep}store${sep}`)) {
+      errors.push(`link points at the global pnpm store: ${relative(stage, link)} -> ${target}`)
+    }
+  }
+
+  const pnpmDir = join(modules, '.pnpm')
+  if (existsSync(pnpmDir) && !realpathSync(pnpmDir).startsWith(stageReal)) {
+    errors.push('.pnpm virtual store is outside the staging directory')
+  }
+
+  // 工作区包是纯 ESM（exports 只有 import 条件），CJS require.resolve 会误报。
+  // 在 stage 目录里起一个 ESM 子进程做真实解析（-e 模块的 URL 以 cwd 为基准）。
+  const packageNames = [
+    '@agent-desktop/desktop-host/entry',
+    '@agent-desktop/desktop-protocol',
+    '@earendil-works/pi-coding-agent',
+    'koffi',
+    'node-pty',
+    '@xterm/headless',
+    '@xterm/addon-serialize',
+  ]
+  const probeScript = `for (const name of ${JSON.stringify(packageNames)}) {
+  try { console.log('RESOLVE ' + name + ' ' + import.meta.resolve(name)) }
+  catch (error) { console.log('FAIL ' + name + ' ' + error.code) }
+}`
+  const probe = spawnSync(
+    process.execPath,
+    ['--input-type=module', '-e', probeScript],
+    { cwd: stage, encoding: 'utf8' },
+  )
+  const lines = (probe.stdout ?? '').split(/\r?\n/)
+  for (const name of packageNames) {
+    const line = lines.find((entry) => entry.startsWith(`RESOLVE ${name} `))
+    if (line === undefined) {
+      errors.push(`${name} cannot be resolved from the stage: ${lines.find((entry) => entry.startsWith(`FAIL ${name} `)) ?? 'no probe output'}`)
+      continue
+    }
+    try {
+      const resolved = fileURLToPath(line.slice(`RESOLVE ${name} `.length))
+      if (!resolved.startsWith(stageReal)) errors.push(`${name} resolves outside the stage: ${resolved}`)
+    } catch (error) {
+      errors.push(`${name} resolved to a non-file URL: ${error.message ?? String(error)}`)
+    }
+  }
+  return errors
+}
+
+const issues = verifyStage()
+if (issues.length > 0) {
+  for (const issue of issues) console.error(`- ${issue}`)
+  fail(`staging link audit found ${issues.length} issue(s)`, stage)
+}
+console.log('DESKTOP_PACK_STAGE_OK link audit passed')
+
+// 4. 打包未签名 NSIS，保留 unpacked 目录供产物清点。
+// 同卷重命名旧产物而不是让 electron-builder 清空它：清空会触发宿主的批量删除保护。
+const output = join(root, 'dist', 'desktop', 'win-unpacked')
+if (existsSync(output)) {
+  const previous = join(root, 'dist', 'desktop', `win-unpacked-prev-${Date.now()}`)
+  renameSync(output, previous)
+  console.log('DESKTOP_PACK_PREVIOUS_OUTPUT_MOVED', previous)
+}
+const pack = run(
+  'pnpm',
+  ['exec', 'electron-builder', '--config', builderConfig, '--win', 'nsis', '--publish', 'never'],
+  { ...process.env, MCU_DESKTOP_STAGE: stage },
+)
+if (pack.status !== 0) fail(`electron-builder failed (status ${pack.status ?? 'unknown'})`, stage)
+
+// 5. 产物清点：排除源码、测试与外部链接。
+if (!existsSync(output)) fail(`missing ${output}`, stage)
+const files = []
+const collect = (dir) => {
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name)
+    if (entry.isDirectory()) collect(path)
+    else files.push(path)
+  }
+}
+collect(output)
+// 5. 产物清点：只把本项目工作区包的源码/测试与构建残留视为违规；
+// 第三方 npm 包自带 src/ 属正常内容（例如 @anthropic-ai/sdk）。
+const forbidden = files.filter((file) => {
+  const rel = relative(output, file)
+  if (rel.endsWith('.tsbuildinfo') || rel.includes(`${sep}test-results${sep}`)) return true
+  const own = `${sep}node_modules${sep}@agent-desktop${sep}`
+  if (!rel.includes(own)) return false
+  return /(^|[\\/])(src|tests)[\\/]/.test(rel) || rel.endsWith('.ts') || rel.endsWith('.map')
+})
+if (forbidden.length > 0) {
+  for (const file of forbidden.slice(0, 10)) console.error(`- ${relative(output, file)}`)
+  fail(`packaged output contains ${forbidden.length} source/test file(s)`, stage)
+}
+if (!existsSync(join(output, 'resources', 'app', 'THIRD_PARTY_NOTICES.md'))) {
+  fail('packaged output is missing THIRD_PARTY_NOTICES.md', stage)
+}
+console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

@@ -1,85 +1,20 @@
 # AGENTS.md
 
-通用 Agent 桌面端（工作标题 `Agent Desktop`，pre-alpha），Pi SDK + 自研 Electron/Vue 壳。本文件是 Agent 的常驻规则索引；细节一律链接到对应 home，不在此复述。
+通用 Coding 桌面 Agent Desktop（pre-alpha）。当前需求只有[产品与验收](docs/product.md)，技术事实只有[工程手册](docs/engineering.md)。
 
-## 必读入口
+## 常驻规则
 
-- 当前需求基线：`docs/requirements/README.md`（`Current-Baseline` 指针）
-- 架构：`docs/architecture.md`
-- 开发：`docs/development.md`
-- 测试：`docs/testing.md`
-- 安全：`docs/security.md`
-- 文档标准：`docs/AGENTS.md`
+1. 只交付完整单 Agent Coding 桌面。先从原 HTML 和注册图整体复用 DSH 前端，再做减法、连接 Pi；停止扩建旧简易工作台。见[产品目标](docs/product.md#产品目标)。
+2. Agent Loop、会话、Compaction 和 ResourceLoader 复用 Pi；只有 `packages/runtime-pi` 可以 import Pi SDK，领域代码不得依赖 Pi。见[架构](docs/engineering.md#架构)。
+3. 基础 Coding 不要求契约、Proposal 或 Verifier；兼容 task 的 `done` 仍只由 Verifier 批准，模型轮次结束不代表任务验收。见[完成语义](docs/product.md#完成语义)。
+4. 应用和工作区包禁止 import `@deepseek-ai/*` 运行时依赖；vendor 内部 ID 仅构建时解析到本地源码。移植同步 JSON/Markdown 来源台账并保留许可。见[复用边界](docs/engineering.md#dsh-复用边界)。
+5. 不提交密钥；权限确认绑定实际参数，执行前重校验，拒绝/超时/取消不执行。Windows ACL 的 `partial` 必须在 UI 与文档明确显示。见[安全](docs/engineering.md#安全)。
+6. 只维护两份主文档，不增加旧版修订链、阶段计划和重复台账；技能只写操作，历史查 Git。见[文档与仓库维护](docs/engineering.md#文档与仓库维护)。
 
-## 仓库地图
+## 路径与检查
 
-- `apps/desktop`：Electron main / preload / renderer
-- `apps/agent-host`：Agent Host 进程
-- `packages/domain`：领域模型（不依赖 Pi）
-- `packages/runtime-contracts`：`RuntimeAdapter` / `EventCursor` / Capabilities
-- `packages/runtime-pi`：唯一允许依赖 Pi SDK 的包
-- `packages/verifier`：`SuccessContract` / Verifier / RegressionSet
-- `packages/event-store`：语义事件 JSONL + 索引
-- `packages/proposal-store`：不可变 Proposal
-- `packages/context-engine` / `tool-registry` / `skill-manager` / `mcp-manager`：上下文与能力接入
-- `packages/policy-engine` / `approval-service`：权限与审批
-- `packages/artifact-manager` / `model-manager`：交付物与模型配置
-- `packages/sandbox`：S1 最小受限执行器 / S2a Windows ACL
-- `capabilities/`：内置工具与领域包
-- `infrastructure/`：数据库 / 存储 / 安全
-- `docs/`：权威文档
-- `.agents/skills/`：可复用工作流（P0-b 落地）
-- `.agents/notes/`：决策记录（P0-b 落地）
-- `.github/`：模板与 CI（P0-b 落地；远端接入后生效）
-- `scripts/`：机械门禁
+真实目录职责见[架构地图](docs/engineering.md#架构)，启动见[开发运行](docs/engineering.md#开发运行)。常用 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`；按[检查矩阵](docs/engineering.md#测试与检查)选择验证。
 
-## 常用命令
+编辑文档使用 `mcu-doc`；声明检查通过、提交或 PR 前使用 `mcu-pre-push-checks`；改兼容完成契约使用 `mcu-verifier-change`。根 AGENTS 保持不超过 150 行，规则修改同步门禁或评审检查点。
 
-```sh
-pnpm install
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-pnpm verify:boundaries
-```
-
-## 三条铁律
-
-1. **L0 契约层最先落地，不得后移。** `SuccessContract` / Verifier / 完成状态机 / `RegressionSet` 是 S0 第一批（见 `docs/testing.md`）。
-2. **先外后内。** 第一版单 Agent；不自研 Agent Loop / Compaction / ResourceLoader，复用 Pi 内置能力。
-3. **模型不能批准自己的完成。** 只有 Verifier 能把 Run 置 `done`；人工门禁只能确认 Verifier 已通过的结论。
-
-## 依赖与来源边界
-
-- `packages/domain` 禁止依赖 Pi。
-- 只有 `packages/runtime-pi` 可以 import `@earendil-works/pi-*`。
-- 任何包禁止 import `@deepseek-ai/*` 运行时依赖。
-- 每次 DSH / Pi 移植：P0-a 期间先更新 `vendor-provenance.md`；P0-b 起同时更新 `vendor-provenance.json` 与 Markdown 视图。
-- 包 scope 的 P0 占位为 `@agent-desktop/*`；最终 npm scope 随品牌名裁决。
-
-## 文档与决策归属
-
-- 架构 / 开发 / 测试 / 安全：`docs/`
-- 持久决策的理由与替代方案：`.agents/notes/`（P0-b 落地）
-- 可复用工作流：`.agents/skills/`（P0-b 落地）
-- 一个事实只写一处，其他地方只链接。
-
-## 提交与 PR
-
-- 分支：`feat/`、`fix/`、`docs/`、`chore/`。
-- PR 模板：`.github/pull_request_template.md`（P0-b 落地）；PR 必须引用同仓库 Issue。
-- 必须通过 required checks、至少 1 个 human approval；禁止直接 push `main`（远端接入后生效）。
-- 提交前执行 `mcu-pre-push-checks` skill，并记录实际命令与结果（P0-b 落地后生效；P0-a 阶段直接用 `pnpm` 命令）。
-- Agent 不得自行批准自己的完成；PR 的 review 必须由人类完成。
-
-## 安全与凭据
-
-- 不提交密钥；敏感数据脱敏，原始值走加密外置引用。
-- 写操作统一走 Proposal：`propose_*` 不审批，`apply_*` / `exec_command` 在真正执行前审批；审批后禁止 mutate。
-- 沙箱能力降级（S1 / S2a `partial`）必须在 UI 与文档中显式标注。
-
-## 编辑本文件
-
-- 只放每次会话都需要的规则；每条 1–3 行，并链接到它的 home。
-- 修改规则必须同步 gate 或 review 检查点；不要在本文件写教程或架构细节。
+分支与 PR 规则见 [CONTRIBUTING.md](CONTRIBUTING.md)：`feat/`、`fix/`、`docs/`、`chore/`；远端启用后不得直推 main，PR 需同仓库 Issue、required checks 和 human approval，Agent 不批准自身交付。

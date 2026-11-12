@@ -1,6 +1,6 @@
 /**
  * 目录 DACL 与完整性标签编辑：给能力 SID 授予写权限、给 Everyone 加删除子项 Deny、
- * 可选地打 Low 强制完整性标签。移植自 DSH `sandbox-windows-acl/src/acl.ts`（MIT，DSH-003）。
+ * 可选地打 Low 强制完整性标签。移植自 DSH `sandbox-windows-acl/src/acl.ts`（MIT，DSH-005）。
  *
  * 与 DSH 的差异（显式登记）：`integrity: 'none'` 时跳过 Low 标签，只保留
  * DACL + 受限令牌两层——用于当前账户无法设置强制完整性标签（目录非本人所有、缺

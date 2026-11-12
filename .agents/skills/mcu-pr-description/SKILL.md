@@ -23,7 +23,7 @@ description: Use when creating or updating a mcustudio-harness pull request desc
 3. **Testing**：先写测试设计（行为矩阵/性能前后/文档检查），再列测试条目；只列实际跑过的命令与结果；证据放 `<details><summary>Proof</summary>`。
 4. **Checklist**：依赖边界、文档同 PR、vendor 台账、负向测试、密钥与脱敏。
 5. **AI Usage**：按阶段（breakdown / design / testing / implementation / review）记录 AI 级别与人工决策点；无 AI 参与写 None。
-6. 写完后回读：四个 section 齐全，没有过期内容。
+6. 写完后回读：五个 section 齐全，没有过期内容。
 
 ## 检查清单
 
@@ -39,4 +39,4 @@ PR 描述正文（建议写入 `.artifacts/pr/body.md` 后用 `gh pr create --bo
 ## 参考
 
 - `.github/pull_request_template.md`
-- `docs/testing.md`
+- [工程手册](../../../docs/engineering.md#测试与检查)

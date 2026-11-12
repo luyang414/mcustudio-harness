@@ -1,42 +1,11 @@
 ---
 name: mcu-doc
-description: Use when adding or editing docs, README, JSDoc, comments, or Agent Notes in mcustudio-harness — decides the correct documentation tier and checks links and budgets.
+description: Use when editing documentation or documentation entry points in mcustudio-harness.
 ---
 
-# MCU Documentation
+# Documentation
 
-## 何时使用
-
-新增/修改 `docs/`、README、JSDoc、注释、Agent Notes 时使用。
-
-## 输入
-
-- 要记录的事实与它的读者
-- `docs/AGENTS.md` 的分层表
-- `docs/requirements/public-manifest.json`（公开范围）
-
-## 步骤
-
-1. 先判断「这个事实的家」：根 AGENTS / docs / skill / note / package README / JSDoc。
-2. 一个事实只写一处；其他地方只链接。
-3. 写当前状态，不写变更史、不写实现状态标注。
-4. 一段一个物理行；相对链接必须可解析。
-5. 公开文档必须出现在 `public-manifest.json`；private 文档不得加入白名单。
-6. 修改根 `AGENTS.md` 后检查 ≤150 行。
-
-## 检查清单
-
-- [ ] 文档层级正确
-- [ ] 没有重复规则
-- [ ] 相对链接可解析
-- [ ] `AGENTS.md` 行数 ≤150
-- [ ] 公开/private 边界正确
-
-## 输出 / 证据
-
-文档改动 + `pnpm verify:docs`（P0-b 起）结果。
-
-## 参考
-
-- `docs/AGENTS.md`
-- `docs/requirements/README.md`
+1. 先读[文档规则](../../../docs/engineering.md#文档与仓库维护)。需求与验收写 `docs/product.md`，工程事实写 `docs/engineering.md`；根 README / AGENTS 只做索引，技能只写可复用操作。
+2. 一个事实一个家，当前事实直接更新，不新增修订、计划、评审或逐包重复文档。
+3. 同步 `docs/public-manifest.json`；公开清单禁止私有路径。链接必须可解析，根 AGENTS ≤150 行。
+4. 执行 `pnpm verify:docs`，记录实际命令与结果；涉及门禁同时跑负向控制。

@@ -11,6 +11,9 @@
       "import": "./lib/index.js"
     }
   },
+  "files": [
+    "lib"
+  ],
   "dependencies": {
     "@agent-desktop/proposal-store": "workspace:*",
     "@agent-desktop/policy-engine": "workspace:*",

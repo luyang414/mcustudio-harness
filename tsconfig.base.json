@@ -14,14 +14,17 @@
     "declarationMap": true,
     "sourceMap": true,
     "paths": {
-      "@agent-desktop/domain": [
-        "./packages/domain/src/index.ts"
+      "@agent-desktop/agent-host/workspace-path": [
+        "./packages/agent-host/src/workspace-path.ts"
       ],
       "@agent-desktop/runtime-pi": [
         "./packages/runtime-pi/src/index.ts"
       ],
       "@agent-desktop/runtime-contracts": [
         "./packages/runtime-contracts/src/index.ts"
+      ],
+      "@agent-desktop/desktop-protocol": [
+        "./packages/desktop-protocol/src/index.ts"
       ],
       "@agent-desktop/verifier": [
         "./packages/verifier/src/index.ts"

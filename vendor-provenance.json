@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-11-10",
+  "updatedAt": "2026-11-12",
   "entries": [
     {
       "id": "DSH-001",
@@ -20,14 +20,17 @@
         "packages/client/ui-theme/src/styles/Montserrat-OFL.txt"
       ],
       "targetPath": [
-        "poc/m0/C/src/styles/vendor/",
-        "（后续）apps/desktop/src/styles/vendor/"
+        "apps/desktop/renderer/src/styles/vendor/base.css",
+        "apps/desktop/renderer/src/styles/vendor/design-platform.css",
+        "apps/desktop/renderer/src/styles/vendor/focus.css",
+        "apps/desktop/renderer/src/styles/vendor/scrollbar.css",
+        "apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt"
       ],
       "kind": "style-asset",
-      "changeSummary": "复用 DSH 纯 CSS token、字体与 OFL；为避免参考品牌残留，把 --dsw-static-deepseek-* 全部重命名为 --dsw-static-brand-*，并清理注释中的参考品牌字样；组件层 Vue 自研。",
+      "changeSummary": "默认 renderer 保留实际引用的 CSS token、基础样式与 OFL 文本；完整前端样式由 DSH-024 保存。品牌 token 本地化。",
       "license": "MIT + OFL",
       "maintainer": "project-maintainer",
-      "verification": "M0-C（poc/m0/C/verify.ts，51 个 CSS / 415 token / Electron 计算样式）",
+      "verification": "pnpm build；pnpm test:e2e；pnpm verify:vendor",
       "date": "2026-11-10",
       "status": "ported"
     },
@@ -40,39 +43,16 @@
         "packages/client/ui-primitives/src/*.module.css"
       ],
       "targetPath": [
-        "poc/m0/C/src/styles/vendor/primitives/",
-        "（后续）apps/desktop/src/styles/vendor/primitives/"
+        "apps/desktop/renderer/src/styles/vendor/primitives/DiffBlock.module.css",
+        "apps/desktop/renderer/src/styles/vendor/primitives/CodeCard.module.css"
       ],
       "kind": "style-asset",
-      "changeSummary": "复用 42 个 CSS Modules；Vue 侧 import 默认导出取类名，构建期哈希生效；token 命名随 DSH-001 一并去品牌化。",
+      "changeSummary": "默认 renderer 的冻结差异组件引用 DiffBlock.module.css 和 CodeCard.module.css；完整原样式由 DSH-024 保存。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "M0-C（Vite 构建后类名哈希 _button_*, Electron 计算样式）",
+      "verification": "pnpm build；pnpm test:e2e；pnpm verify:vendor",
       "date": "2026-11-10",
       "status": "ported"
-    },
-    {
-      "id": "DSH-004",
-      "sourceRepo": "DSH",
-      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
-      "worktreeDiff": "none",
-      "sourcePath": [
-        "apps/desktop/electron-builder.config.mjs",
-        "apps/desktop/scripts/package-target.ts",
-        "apps/desktop/installer/*.nsh",
-        "apps/desktop/windows-signing/",
-        "apps/desktop/publishing/"
-      ],
-      "targetPath": [
-        "apps/desktop/build/"
-      ],
-      "kind": "build-script",
-      "changeSummary": "裁剪 DSH 打包/签名/更新链路；productName 薄入口由本项目实现。",
-      "license": "MIT",
-      "maintainer": "project-maintainer",
-      "verification": "M0-A1/M0-A2/M0-A3",
-      "date": "2026-11-10",
-      "status": "planned"
     },
     {
       "id": "DSH-005",
@@ -99,11 +79,11 @@
         "packages/sandbox/src/win32/"
       ],
       "kind": "port",
-      "changeSummary": "移植 WRITE_RESTRICTED 受限令牌 + 能力 SID + Low 完整性 + DACL + KILL_ON_JOB_CLOSE 的 FFI 调用序列；排除 acl-skill.ts（cordis/dsh-skill 依赖）与 runner/control-stdio（本项目不继承调用方 stdio）。koffi 仅作可选 FFI 后端懒加载，不声明包依赖；子进程环境改为显式 UTF-16 环境块，不再改宿主环境；管道子进程同样挂 Job；等待改为非阻塞轮询；目录不允许设置 Low 标签时显式降级为 DACL-only（acl-partial）。",
+      "changeSummary": "移植 WRITE_RESTRICTED 受限令牌 + 能力 SID + Low 完整性 + DACL + KILL_ON_JOB_CLOSE 的 FFI 调用序列；排除 acl-skill.ts（cordis/dsh-skill 依赖）与 runner/control-stdio（本项目不继承调用方 stdio）。koffi 仅作可选 FFI 后端懒加载，不声明包依赖；子进程环境改为显式 UTF-16 环境块，不再改宿主环境；管道子进程同样挂 Job；等待改为非阻塞轮询；目录不允许设置 Low 标签时显式降级为 DACL-only（acl-partial）。管道读出可回传有界的实时输出，增量 UTF-8 解码保留跨分片字符；不放宽受限 SID，普通 libuv 命名管道权限限制仍明确保留。 提取共用令牌进程执行器；显式逐命令批准的当前用户通道不改受限 SID/目录授权，使用普通当前令牌但仍保留最小环境、有界输出及 Job 整树清理。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "S2a（packages/sandbox/tests/{acl,bypass,acl-enforcement}.test.ts；11 类绕过/负向用例，8 类有明确结果）",
-      "date": "2026-11-10",
+      "verification": "pnpm exec vitest run packages/sandbox/tests",
+      "date": "2026-11-12",
       "status": "ported"
     },
     {
@@ -124,9 +104,9 @@
       "changeSummary": "借鉴 JSONL 持久化、单写者锁、版本迁移链；不搬代码。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "S1",
-      "date": "2026-11-10",
-      "status": "planned"
+      "verification": "pnpm exec vitest run packages/event-store/tests",
+      "date": "2026-11-12",
+      "status": "verified"
     },
     {
       "id": "DSH-007",
@@ -145,9 +125,9 @@
       "changeSummary": "借鉴 AbortSignal、ABORTED_BEFORE_DISPATCH、SpillLocator 与 pre-execute 门禁契约。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "S1",
-      "date": "2026-11-10",
-      "status": "planned"
+      "verification": "pnpm exec vitest run packages/tool-registry/tests",
+      "date": "2026-11-12",
+      "status": "verified"
     },
     {
       "id": "DSH-008",
@@ -165,9 +145,9 @@
       "changeSummary": "借鉴审批 waterfall、双事件审计与 fail-closed；第一版只接一个审批服务。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "S1",
-      "date": "2026-11-10",
-      "status": "planned"
+      "verification": "pnpm exec vitest run packages/approval-service/tests",
+      "date": "2026-11-12",
+      "status": "verified"
     },
     {
       "id": "DSH-009",
@@ -187,49 +167,180 @@
       "changeSummary": "借鉴 Electron 生命周期、最小 preload、单实例锁、退出前任务查询。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "M0-A",
-      "date": "2026-11-10",
-      "status": "planned"
+      "verification": "pnpm test:e2e",
+      "date": "2026-11-12",
+      "status": "verified"
     },
     {
-      "id": "DSH-010",
+      "id": "DSH-012",
       "sourceRepo": "DSH",
       "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
       "worktreeDiff": "none",
       "sourcePath": [
-        "packages/bundle/",
-        ".agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md"
+        "packages/client/ui-approval/src/client/ApprovalCard.tsx",
+        "packages/client/ui-approval/src/client/ApprovalWarning.tsx",
+        "packages/client/ui-approval/src/client/ApprovalPanel.module.css",
+        "packages/client/ui-primitives/src/keyboard-composition.ts"
       ],
       "targetPath": [
-        "docs/architecture.md"
-      ],
-      "kind": "design-reference",
-      "changeSummary": "借鉴 profile/bundle 有序 patch 层与 manifest 纯数据范式；不引入 Cordis。",
-      "license": "MIT",
-      "maintainer": "project-maintainer",
-      "verification": "S2a",
-      "date": "2026-11-10",
-      "status": "planned"
-    },
-    {
-      "id": "DSH-003",
-      "sourceRepo": "DSH",
-      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
-      "worktreeDiff": "none",
-      "sourcePath": [
-        "packages/sandbox/sandbox-windows-acl/src/{acl,ffi,grant,index,path-boundary,runner,spawn,token,win32-abi,workspace-sid}.ts",
-        "packages/subprocess/win32-process/src/{abi,control-stdio,errors,ffi,index,koffi,process}.ts"
-      ],
-      "targetPath": [
-        "poc/m0/B/port/acl/",
-        "poc/m0/B/port/win32-process/"
+        "apps/desktop/renderer/src/components/approval/ApprovalCard.tsx",
+        "apps/desktop/renderer/src/components/approval/ApprovalWarning.tsx",
+        "apps/desktop/renderer/src/components/approval/ApprovalPanel.module.css",
+        "apps/desktop/renderer/src/components/approval/approval-keys.ts",
+        "apps/desktop/renderer/src/components/approval/decision-gate.ts",
+        "apps/desktop/renderer/src/components/approval/warning-keys.ts"
       ],
       "kind": "port",
-      "changeSummary": "仅移植 Win32 ACL/受限令牌 FFI 序列：重写 @deepseek-ai/* 导入为相对路径，省略 acl-skill.ts（依赖 cordis/dsh-skill），用本地 lazy-require.ts 与 control.ts 常量替代宿主包；未修改 FFI 结构体与调用顺序。",
+      "changeSummary": "移植单次审批键盘与焦点语义：作用域内 Enter/Esc、repeat / isComposing / keyCode 229 / composition 结束守卫、按钮聚焦跳过、单次在途决策与失败重武装；风险提示保留捕获阶段 Esc（忽略修饰键/IME/repeat）、portal 焦点归还与外部点击关闭。裁剪 cordis slots、t()、Button/StateDot/MenuSurface/Tag、pointer-grace 与 modal 分层，改用本地 ApprovalView 与中文文案；CSS 只留实际使用的类，去掉 anchor positioning 与 @position-try，未登记 token 加 fallback。守卫与提交闸门抽成纯函数以便组件级回归。",
       "license": "MIT",
       "maintainer": "project-maintainer",
-      "verification": "M0-B（poc/m0/B/acl-minimal.ts，6 用例）",
-      "date": "2026-11-10",
+      "verification": "pnpm test；pnpm test:e2e（审批键盘、焦点、迟到动作）",
+      "date": "2026-11-11",
+      "status": "ported"
+    },
+    {
+      "id": "DSH-013",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/client/ui-primitives/src/DiffBlock.tsx",
+        "packages/client/ui-primitives/src/FoldToggle.tsx",
+        "packages/client/ui-primitives/src/clipboard.ts"
+      ],
+      "targetPath": [
+        "apps/desktop/renderer/src/components/diff/DiffBlock.tsx",
+        "apps/desktop/renderer/src/components/diff/FoldToggle.tsx",
+        "apps/desktop/renderer/src/components/diff/clipboard.ts",
+        "apps/desktop/renderer/src/components/diff/diff-rows.ts"
+      ],
+      "kind": "port",
+      "changeSummary": "移植 hunk 头尾折叠算术、gap 行、复制与折叠控件、剪贴板写入的 async/execCommand 回退。按批次 1 约束去掉 structuredPatch 重算、languageForPath、CodeToolbar 与 shiki（D-4）：输入改为 Host 冻结的 unified diff，逐行原文展示并可无损还原，复制文本即冻结文本；长行横滚与自动换行沿用 DSH-002 已登记的 DiffBlock.module.css / CodeCard.module.css，行颜色由本地 DiffLocal.module.css 提供（不引入 ::before 前缀，避免与冻结标记重复）。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm test；pnpm test:e2e（冻结差异、折叠、复制、滚动）",
+      "date": "2026-11-11",
+      "status": "ported"
+    },
+    {
+      "id": "DSH-021",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/",
+        "apps/desktop/renderer/",
+        "apps/desktop/src/ (窗口入口与平台参考文件)",
+        "packages/client/",
+        "packages/bundle/{base,web-app}/ (Web profile 补丁)",
+        "packages/*/*/ (跨目录 Web 模块与浏览器 bundle 共享依赖)",
+        "vendor/ (浏览器 bundle 所用 Cordis 及依赖)",
+        "LICENSE",
+        "THIRD_PARTY_NOTICES.md"
+      ],
+      "targetPath": [
+        ".dsh-reference/<sourceCommit>/source/",
+        ".dsh-reference/<sourceCommit>/manifest.json"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "从 Git 对象原样导出完整 Web 客户端参考基线。用上游 patch 合成与模块排序函数获得原装配，沿浏览器 sourcemap 纳入跨包运行时来源；所有参考副本只在本地，独立于本项目生产依赖、构建与打包。",
+      "license": "MIT；独立资产与依赖许可见快照内 LICENSE、THIRD_PARTY_NOTICES.md 和随包许可",
+      "maintainer": "project-maintainer",
+      "verification": "node scripts/dsh-whole-reference.mjs --verify",
+      "date": "2026-11-12",
+      "status": "verified"
+    },
+    {
+      "id": "DSH-022",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/index.html",
+        "apps/web/src/",
+        "apps/web/tests/assembled-remote.ts",
+        "apps/web/tests/fixtures/assembled-remote.fixture.json",
+        "packages/client/modules/src/",
+        "packages/client/ui-settings-shell/src/client/",
+        "packages/client/ui-settings-models/src/onboarding-copy.ts",
+        "packages/test-support/{remote-mock,client-runtime}/",
+        "vendor/schemastery/"
+      ],
+      "targetPath": [
+        "scripts/dsh-reference-preview.mjs",
+        "scripts/dsh-reference-preview-fixture.mjs",
+        "scripts/dsh-reference-preview-smoke.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "用隔离构建产物启动裁剪后的真实 HTML，适配原启动注入、Shell 设置插槽及内存传输。只用于本地参考，不接入生产或分发。",
+      "license": "MIT；独立资产与依赖许可见固定参考副本内 LICENSE 和 THIRD_PARTY_NOTICES.md",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm desktop:reference:smoke：Chromium 从真实 HTML 启动并验证会话、工具、文件、Shell 设置及无外部请求",
+      "date": "2026-11-12",
+      "status": "verified"
+    },
+    {
+      "id": "DSH-023",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/desktop/src/main.ts",
+        "apps/desktop/src/web-document.ts",
+        "apps/desktop/src/windows-layout.ts",
+        "apps/desktop/src/preload-platform.ts",
+        "apps/desktop/src/preload-windows.ts",
+        "packages/client/ui-layout/src/client/{AppFrame,DocumentTitle}.tsx",
+        "packages/client/shortcuts/src/client/dom.ts"
+      ],
+      "targetPath": [
+        "scripts/dsh-reference-electron.mjs",
+        "scripts/dsh-reference-caption.cjs",
+        "scripts/dsh-reference-preview.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考上游本地协议和 Windows 窗口几何，在开发窗口复用完整裁剪装配。只在 Electron 参考预览选择原页面快捷键适配，不加载原生键盘 IPC 或生产 Host。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm desktop:reference:electron:smoke 验证窗口、快捷键、同入口交互及预览隔离",
+      "date": "2026-11-12",
+      "status": "verified"
+    },
+    {
+      "id": "DSH-024",
+      "sourceRepo": "DSH",
+      "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
+      "worktreeDiff": "上游源码基线干净；本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。",
+      "sourcePath": [
+        "apps/web/index.html",
+        "packages/client/",
+        "vendor/",
+        "patches/",
+        "packages/experimental/client-ui-stats/",
+        "packages/host/open-in-app/src/shared.ts",
+        "packages/util/native-command/src/types.ts"
+      ],
+      "targetPath": [
+        "vendor/dsh-frontend/",
+        "scripts/dsh-reference-preview.mjs",
+        "scripts/dsh-reference-preview-fixture.mjs",
+        "scripts/dsh-reference-preview-smoke.mjs",
+        "apps/desktop/src/local-dsh.ts",
+        "apps/desktop/renderer/src/adapters/desktop-client/",
+        "apps/desktop/e2e/dsh-desktop-ui.spec.ts",
+        "apps/desktop/src/user-terminals.ts",
+        "apps/desktop/src/terminal-job.ts",
+        "apps/desktop/e2e/dsh-terminal.spec.ts",
+        "apps/desktop/e2e/packaged.spec.ts",
+        "apps/desktop/src/native-open.ts",
+        "apps/desktop/e2e/dsh-alignment-controls.spec.ts"
+      ],
+      "kind": "port",
+      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。",
+      "license": "MIT + OFL；Cordis 与独立资产许可、上游第三方通知见 vendor/dsh-frontend/source/。",
+      "maintainer": "project-maintainer",
+      "verification": "node vendor/dsh-frontend/build.mjs --verify；pnpm desktop:dsh:smoke；按工程手册运行新版 dsh-*.spec.ts；打包验收独立执行",
+      "date": "2026-11-12",
       "status": "ported"
     }
   ]

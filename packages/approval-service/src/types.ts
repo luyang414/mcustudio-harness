@@ -15,6 +15,8 @@ export interface ApprovalPrompt {
   args?: readonly string[]
   /** 人类看到的真实可执行文件路径，与执行端一致。 */
   executable?: string
+  /** 命令工作目录；人类看到的就是执行所用的工作目录。 */
+  cwd?: string | null
   /** 外部工具（MCP）的调用目标：服务器、工具、参数预览；内置工具不出现。 */
   external?: { server: string; tool: string; arguments: string } | null
 }

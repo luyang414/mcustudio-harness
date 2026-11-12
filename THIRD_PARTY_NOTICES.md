@@ -1,0 +1,49 @@
+# 第三方许可通知（Third-Party Notices）
+
+本仓库的桌面渲染层包含从 DSH（`deepseek-harness`）移植的代码与样式资产，以及 Montserrat 字体。
+适用的许可声明随桌面产物一并交付；组件提取文件保留 `sourceCommit` / `sourcePath` header，整套原版源码的来源由 manifest 逐文件登记；完整条目见 `vendor-provenance.json` 与 `vendor-provenance.md`。
+
+## DSH（deepseek-harness）— MIT License
+
+- 上游仓库：`https://github.com/deepseek-ai/deepseek-harness`
+- 移植基线：commit `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）
+- 适用文件：`apps/desktop/renderer/src/components/approval/`、`apps/desktop/renderer/src/components/diff/`
+  下带来源 header 的移植文件，以及 `apps/desktop/renderer/src/styles/vendor/` 下 DSH-001 / DSH-002 登记的 CSS。
+- 官方品牌、账号、遥测及暂停能力按产品装配裁剪；版本与独立许可随对应工作区依赖锁定。
+- **本地 DSH 源码预览**：`vendor/dsh-frontend/manifest.json` 记录源码和生成的浏览器契约。
+  `vendor/dsh-frontend/source/` 保留上游 MIT 文本、第三方通知、Cordis 及其基础库许可、Montserrat OFL 与 FortuneSheet 许可。
+  PDF.js 及其字库、解码器与表格依赖的完整许可文本由上游构建配置写入对应的延迟加载包；npm 依赖版本见 `pnpm-lock.yaml`。
+
+```text
+MIT License
+
+Copyright (c) 2026 DeepSeek
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+## Montserrat 字体 — SIL Open Font License 1.1
+
+- 资产：`vendor/dsh-frontend/source/packages/client/ui-theme/src/styles/montserrat-*.woff2`；完整来源见该包 manifest。
+- 完整许可文本：`apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt`（随产物交付，不得单独移除）。
+
+## npm 运行时依赖
+
+`react`、`react-dom`、`diff`、`clsx` 等生产依赖的许可文本由各自 npm 包内的 LICENSE 文件提供；
+打包时由 electron-builder 随 `node_modules` 一并收集，不在此重复。

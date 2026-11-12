@@ -1,6 +1,6 @@
 import type { SemanticEventType } from '@agent-desktop/event-store'
 
-export type HostMode = 'chat' | 'task'
+export type HostMode = 'chat' | 'task' | 'coding'
 
 /** MCP 等外部工具的真实调用目标；人类审批看到的就是这个目标，不是模型自述。 */
 export interface ExternalApprovalTarget {
@@ -24,6 +24,11 @@ export interface ApprovalRequest {
   args: readonly string[]
   /** 审批时解析的可信可执行文件绝对路径；执行端必须使用同一路径。 */
   executable: string | null
+  /** 命令工作目录（工作区内）；审批展示与执行使用同一路径。 */
+  cwd?: string | null
+  /** Explicit per-command access request; absent on legacy task approvals. */
+  sandboxMode?: 'workspace-write' | 'danger-full-access'
+  justification?: string
   expiresAt: string | null
   evidenceRef: string | null
   /** 外部工具（MCP）的调用目标；内置工具为 null。 */

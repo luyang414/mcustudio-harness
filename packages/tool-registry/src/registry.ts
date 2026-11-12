@@ -28,7 +28,7 @@ export class ToolRegistry {
 /** chat 模式只读白名单：不得出现任何写/执行/完成类工具。 */
 export const READ_ONLY_TOOL_NAMES = ['read', 'grep', 'find', 'ls'] as const
 
-export type SessionMode = 'chat' | 'task'
+export type SessionMode = 'chat' | 'task' | 'coding'
 
 export function chatToolRegistry(): ToolRegistry {
   const registry = new ToolRegistry()
@@ -44,9 +44,9 @@ export function chatToolRegistry(): ToolRegistry {
   return registry
 }
 
-/** chat 只读、task 全量；策略层按此判定，未知工具一律 fail-closed。 */
+/** chat 只读、task 全量；coding 不经过 task 策略层，保留空注册表供类型路由。 */
 export function toolsForMode(mode: SessionMode): ToolRegistry {
-  return mode === 'chat' ? chatToolRegistry() : defaultToolRegistry()
+  return mode === 'chat' ? chatToolRegistry() : mode === 'coding' ? new ToolRegistry() : defaultToolRegistry()
 }
 
 /** 内置工具：propose 零副作用，apply 与 exec 需审批，report_completion 只触发验证。 */

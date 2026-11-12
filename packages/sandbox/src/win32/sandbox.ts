@@ -1,6 +1,6 @@
 /**
  * Windows ACL 写隔离后端：受限令牌 + 能力 SID 目录授予 + 可选 Low 完整性 + kill-on-close Job。
- * 移植自 DSH `sandbox-windows-acl/src/index.ts`（MIT，DSH-003）。
+ * 移植自 DSH `sandbox-windows-acl/src/index.ts`（MIT，DSH-005）。
  *
  * 边界（与 DSH 一致，必须如实标注 partial）：
  *  - 只限制写；读取、网络、进程可见性不受限；
@@ -13,6 +13,7 @@
 import { mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { CommandOutputListener } from '../command-output.js'
 import { grantWrite, revokeWrite, type IntegrityLevel } from './acl.js'
 import { AclUnavailableError, Win32Error } from './errors.js'
 import {
@@ -24,7 +25,8 @@ import {
   type NativePtr,
   type Win32Bindings,
 } from './ffi.js'
-import { drainPipe, resolveExecutable, spawnRestricted, waitForExit } from './process.js'
+import { resolveExecutable } from './process.js'
+import { runWithToken } from './run-token.js'
 import * as abi from './abi.js'
 import { createRestrictedToken, findLogonSid, makeWellKnownSid, openCurrentProcessToken, restrictTokenIntegrity, setTokenDefaultDaclGrant } from './token.js'
 import { tempWriteSid, workspaceWriteSid } from './workspace-sid.js'
@@ -46,6 +48,9 @@ export interface AclRunOptions {
   signal?: AbortSignal
   /** 已解析的可信绝对路径；缺省时按调用方 PATH 解析（直接使用 AclSandbox 的兼容路径）。 */
   executable?: string
+  /** 工作区内的工作目录；缺省为 workspaceRoot。 */
+  cwd?: string
+  onOutput?: CommandOutputListener
 }
 
 export interface AclRunResult {
@@ -59,8 +64,6 @@ export interface AclRunResult {
 
 const DEFAULT_TIMEOUT_MS = 30_000
 const DEFAULT_OUTPUT_CAP = 64 * 1024
-/** 子进程退出后等待管道 EOF 的宽限窗口。 */
-const PIPE_GRACE_MS = 250
 
 /** 真正执行 ACL 限制的状态；调用方据此在 UI/日志标注。 */
 export interface AclEnforcement {
@@ -210,7 +213,7 @@ export class AclSandbox {
       if (integrity === 'low') {
         restrictTokenIntegrity(api, restrictedToken, lowLabelSid as NativePtr)
       }
-      // 受限令牌新建对象（匿名管道等）时沿用默认 DACL；补 restricting SID，避免孙进程 spawn 被拒。
+      // 补采用令牌默认 DACL 的对象权限；这不会改变命名管道独立的默认描述符。
       setTokenDefaultDaclGrant(api, restrictedToken, tempSidPtr ?? workspaceSidPtr ?? worldSid)
 
       if (api.closeHandle(currentToken) === 0) throwLastError(api, 'CloseHandle', '当前进程令牌')
@@ -259,12 +262,8 @@ export class AclSandbox {
     if (applicationName === undefined) {
       throw new AclUnavailableError('token', `命令不在 PATH 中：${command}`)
     }
-    const cap = options.outputCapBytes ?? this.outputCapBytes
-    const child = spawnRestricted(this.api, this.token, {
-      applicationName,
-      command,
-      args,
-      cwd: this.workspaceRoot,
+    return runWithToken(this.api, this.token, command, args, applicationName, {
+      cwd: options.cwd ?? this.workspaceRoot,
       env: {
         PATH: pathEnv,
         SystemRoot: process.env.SystemRoot ?? 'C:\\Windows',
@@ -273,43 +272,11 @@ export class AclSandbox {
         TMP: this.tempDir,
         COMSPEC: process.env.COMSPEC ?? 'C:\\Windows\\System32\\cmd.exe',
       },
+      timeoutMs: options.timeoutMs ?? this.timeoutMs,
+      outputCapBytes: options.outputCapBytes ?? this.outputCapBytes,
+      ...(options.signal === undefined ? {} : { signal: options.signal }),
+      ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
     })
-    const drainStop = new AbortController()
-    const stdoutPromise = drainPipe(this.api, child.stdoutRead, cap, drainStop.signal)
-    const stderrPromise = drainPipe(this.api, child.stderrRead, cap, drainStop.signal)
-    let exit: Awaited<ReturnType<typeof waitForExit>>
-    try {
-      exit = await waitForExit(this.api, child.process, child.job, {
-        timeoutMs: options.timeoutMs ?? this.timeoutMs,
-        ...options.signal === undefined ? {} : { signal: options.signal },
-      })
-    } catch (error) {
-      // 等待失败时先停掉 drain，避免管道句柄悬挂。
-      drainStop.abort()
-      await Promise.allSettled([stdoutPromise, stderrPromise])
-      throw error
-    }
-    // 子进程已退出：给管道一个宽限窗口，避免后台孙进程持有写端导致永远等不到 EOF。
-    const grace = setTimeout(() => drainStop.abort(), PIPE_GRACE_MS)
-    let stdout: string
-    let stderr: string
-    let truncated: boolean
-    try {
-      const [out, err] = await Promise.all([stdoutPromise, stderrPromise])
-      stdout = out.data.toString('utf8')
-      stderr = err.data.toString('utf8')
-      truncated = out.truncated || err.truncated
-    } finally {
-      clearTimeout(grace)
-    }
-    return {
-      exitCode: exit.exitCode,
-      stdout,
-      stderr,
-      timedOut: exit.timedOut,
-      truncated,
-      aborted: exit.aborted,
-    }
   }
 
   dispose(): void {

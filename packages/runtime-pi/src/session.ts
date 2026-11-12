@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
 import { join } from 'node:path'
 import {
   createAgentSession,
@@ -7,6 +8,8 @@ import {
   SettingsManager,
   type AgentSession,
   type CreateAgentSessionOptions,
+  type SessionMessageEntry,
+  type ToolDefinition,
 } from '@earendil-works/pi-coding-agent'
 import type {
   ApprovalDescriptor,
@@ -40,7 +43,10 @@ export interface HostSessionSpec {
   dynamicSuffix?: readonly string[]
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
   model: NonNullable<CreateAgentSessionOptions['model']>
-  handlers: HostToolHandlers
+  /** Coding 模式使用独立工具集；task 模式必须提供 handlers。 */
+  handlers?: HostToolHandlers
+  /** Coding 模式的自定义工具工厂；工具会拿到同一次会话的审批账本。 */
+  codingTools?: (ledger: ApprovalLedger) => readonly ToolDefinition[]
   sink: SemanticEventSink
   approval: ApprovalGate
   descriptor: ApprovalDescriptor
@@ -67,6 +73,18 @@ export interface HostSessionSpec {
   resume?: boolean
 }
 
+export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'>
+
+/** Reuse Pi's branch serialization without moving the live parent's leaf or file. */
+export function forkHostSession(sourceFile: string, targetFile: string, leafId: string, cwd: string): void {
+  if (existsSync(targetFile)) throw new Error('Fork target already exists')
+  const manager = SessionManager.open(sourceFile, undefined, cwd)
+  const branchFile = manager.createBranchedSession(leafId)
+  if (branchFile === undefined) throw new Error('Fork was not persisted')
+  mkdirSync(dirname(targetFile), { recursive: true })
+  renameSync(branchFile, targetFile)
+}
+
 export interface HostSessionHandle {
   session: AgentSession
   ledger: ApprovalLedger
@@ -76,6 +94,11 @@ export interface HostSessionHandle {
   resumed: boolean
   /** 恢复时的消息条数（新会话为 0）。 */
   restoredMessages: number
+  messageHistory(): readonly HostMessageEntry[]
+  appendMetadata(type: string, data: unknown): void
+  readMetadata(type: string): readonly unknown[]
+  contextUsage(): { tokens: number | null; contextWindow: number; percent: number | null } | undefined
+  compact(instructions?: string): Promise<unknown>
   activeToolNames(): readonly string[]
   dispose(): void
 }
@@ -90,11 +113,53 @@ export function buildStaticSystemPrompt(
   if (mode === 'chat') {
     // chat 只有只读工具：不能声明写/执行/完成工具，否则提示词本身就是误导。
     lines.push('This session is read-only. No write, apply, exec, or completion tools are available.')
+  } else if (mode === 'coding') {
+    lines.push('This is a coding session. File tools stay inside the workspace; commands require a per-call user confirmation.')
+    lines.push('Read before editing, make focused edits, and run the project test/build command to verify real results.')
   } else {
     lines.push('Built-in write/edit/bash tools are not available. All writes go through propose_edit -> apply_edit with approval.')
     lines.push('exec_command runs allowlisted build/test commands only. report_completion only requests verification.')
   }
   return lines.join('\n')
+}
+
+/**
+ * 修复中断历史尾部的协议悬空：assistant toolCall 没有对应 toolResult 时，
+ * 只补一条明确的“结果未知/已中断”工具结果，绝不把占位当成执行证据。
+ */
+export function repairDanglingToolResults(manager: SessionManager): number {
+  const messages = manager.buildSessionContext().messages as readonly unknown[]
+  const pending = new Map<string, { name: string }>()
+  for (const message of messages) {
+    if (typeof message !== 'object' || message === null) continue
+    const record = message as { role?: unknown; content?: unknown; toolCallId?: unknown; toolName?: unknown }
+    if (record.role === 'assistant' && Array.isArray(record.content)) {
+      for (const block of record.content) {
+        if (typeof block !== 'object' || block === null) continue
+        const call = block as { type?: unknown; id?: unknown; name?: unknown }
+        if (call.type === 'toolCall' && typeof call.id === 'string' && typeof call.name === 'string') {
+          pending.set(call.id, { name: call.name })
+        }
+      }
+      continue
+    }
+    if (record.role === 'toolResult' && typeof record.toolCallId === 'string') {
+      pending.delete(record.toolCallId)
+    }
+  }
+  let repaired = 0
+  for (const [toolCallId, call] of pending) {
+    manager.appendMessage({
+      role: 'toolResult',
+      toolCallId,
+      toolName: call.name,
+      content: [{ type: 'text', text: 'Operation aborted: the host restarted before this tool call completed; result unknown.' }],
+      isError: true,
+      timestamp: Date.now(),
+    } as never)
+    repaired += 1
+  }
+  return repaired
 }
 
 /** 显式恢复入口：语义与 `openHostSession({ resume: true })` 相同。 */
@@ -128,6 +193,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   // context 的动态段由 before_agent_start 每轮重建；这里只保留调用方静态追加段。
   const dynamicSuffix = [...(spec.dynamicSuffix ?? [])]
   const ledger = new ApprovalLedger()
+  const codingTools = mode === 'coding' ? (spec.codingTools?.(ledger) ?? []) : []
+  if (mode === 'coding' && codingTools.length === 0) {
+    throw new Error('coding mode requires at least one coding tool')
+  }
   const bridge: BridgeContext = {
     sessionId: spec.sessionId,
     runId: spec.runId,
@@ -153,16 +222,32 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   }
 
   // 基线 §4.13：只读工具必须随 hostTools 一起进白名单，否则「读取 → 提案」第一步就走不通。
-  // chat 模式只暴露只读工具，不注册任何写/执行/完成工具。
+  // chat 模式只暴露只读工具，不注册任何写/执行/完成工具；coding 模式只暴露自己的工具集。
   const toolNames: readonly string[] =
     mode === 'chat'
       ? [...READ_ONLY_HOST_TOOLS]
-      : [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES, ...extraTools.map((tool) => tool.name)]
+      : mode === 'coding'
+        ? codingTools.map((tool) => tool.name)
+        : [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES, ...extraTools.map((tool) => tool.name)]
   const systemPrompt = spec.context === undefined
     ? buildStaticSystemPrompt(spec.systemPrompt, toolNames, spec.mode ?? 'task')
     : spec.context.staticPrefix
   if (/\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(systemPrompt)) {
     throw new Error('static context must not contain a timestamp')
+  }
+  let customTools: ToolDefinition[]
+  if (mode === 'chat') {
+    customTools = []
+  } else if (mode === 'coding') {
+    customTools = [...codingTools]
+  } else {
+    if (spec.handlers === undefined) throw new Error('task mode requires host tool handlers')
+    customTools = createHostTools({
+      handlers: spec.handlers,
+      ledger,
+      ...(spec.outputCapBytes === undefined ? {} : { outputCapBytes: spec.outputCapBytes }),
+      ...(extraTools.length === 0 ? {} : { externalTools: extraTools }),
+    })
   }
   const settingsManager = SettingsManager.create(spec.cwd, spec.agentDir)
   const loader = new DefaultResourceLoader({
@@ -170,16 +255,19 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     agentDir: spec.agentDir,
     settingsManager,
     noExtensions: true,
-    noSkills: true,
+    // Coding 会话加载工程规则与本地 Skill；旧 task/chat 仍保持最小资源面。
+    noSkills: mode !== 'coding',
     noPromptTemplates: true,
     noThemes: true,
-    noContextFiles: true,
+    noContextFiles: mode !== 'coding',
     systemPrompt,
     ...(dynamicSuffix.length === 0 ? {} : { appendSystemPrompt: dynamicSuffix }),
     extensionFactories: [createHostExtension(bridge)],
   })
   await loader.reload()
 
+  const sessionManager = SessionManager.open(spec.sessionFile, undefined, spec.cwd)
+  if (mode === 'coding' && hasSessionFile) repairDanglingToolResults(sessionManager)
   const { session } = await createAgentSession({
     cwd: spec.cwd,
     agentDir: spec.agentDir,
@@ -187,18 +275,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     model: spec.model,
     thinkingLevel: 'off',
     tools: [...toolNames],
-    customTools:
-      mode === 'chat'
-        ? []
-        : createHostTools({
-            handlers: spec.handlers,
-            ledger,
-            ...(spec.outputCapBytes === undefined ? {} : { outputCapBytes: spec.outputCapBytes }),
-            ...(extraTools.length === 0 ? {} : { externalTools: extraTools }),
-          }),
+    customTools,
     resourceLoader: loader,
     settingsManager,
-    sessionManager: SessionManager.open(spec.sessionFile),
+    sessionManager,
   })
 
   const unsubscribe = session.subscribe(createEventBridge(bridge))
@@ -209,6 +289,11 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     revisionRef,
     resumed: hasSessionFile,
     restoredMessages: session.messages.length,
+    messageHistory: () => sessionManager.getBranch().filter((entry) => entry.type === 'message'),
+    appendMetadata(type, data) { sessionManager.appendCustomEntry(type, data) },
+    readMetadata: type => sessionManager.getBranch().flatMap(entry => entry.type === 'custom' && entry.customType === type ? [entry.data] : []),
+    contextUsage: () => session.getContextUsage(),
+    compact: (instructions?: string) => session.compact(instructions),
     activeToolNames: () => session.getActiveToolNames(),
     dispose: () => {
       unsubscribe()

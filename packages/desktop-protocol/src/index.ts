@@ -1,0 +1,103 @@
+/** 桌面 main ↔ Host 协议的公开入口；两侧只从这里取类型与校验函数。 */
+
+export { commandGoModel } from './command-go.js'
+
+export {
+  MAX_FRAME_BYTES,
+  MAX_ID_CHARS,
+  MAX_LOG_BYTES,
+  MAX_PATH_CHARS,
+  MAX_PROMPT_CHARS,
+  MAX_TEXT_CHARS,
+  PROTOCOL_VERSION,
+  type ProtocolVersion,
+} from './constants.js'
+
+export {
+  DECISIONS,
+  HUMAN_DECISIONS,
+  HOST_METHODS,
+  frameBytes,
+  isHostMethod,
+  parseHostFrame,
+  parseHostParams,
+  parseHostResult,
+  parseMainFrame,
+  type ActiveTaskView,
+  type CallFrame,
+  type CodingActionResult,
+  type CodingAttachmentRequest,
+  type EventFrame,
+  type HelloFrame,
+  type HostFrame,
+  type HostMethod,
+  type MainFrame,
+  type MethodParams,
+  type MethodResults,
+  type ReadyFrame,
+  type ResultFrame,
+} from './frames.js'
+
+export { ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentError, type CodingAttachmentRef,
+  type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageBytes,
+  type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
+
+export {
+  INITIAL_HOST_CURSOR,
+  beginHostInstance,
+  decideHostEvent,
+  type EventDecision,
+  type HostCursor,
+} from './ordering.js'
+
+export {
+  SESSION_MODES,
+  parseSnapshot,
+  type ApprovalView,
+  type BuildStatus,
+  type BuildView,
+  type CodingModelView,
+  type CodingSessionSummary,
+  type CodingWorkspaceSummary,
+  type CodingView,
+  type CodingTerminalView,
+  type ContextUsageView,
+  type EnforcementLevel,
+  type FileEntryView,
+  type ModelEntryView,
+  type ExternalCallView,
+  type McpServerHealthView,
+  type RecoveryView,
+  type RunStateValue,
+  type SandboxMode,
+  type SessionMode,
+  type SessionStatus,
+  type SessionView,
+  type SnapshotV1,
+  type TranscriptMessageView,
+  type VerificationView,
+  type VerdictValue,
+} from './snapshot.js'
+
+export {
+  CONNECTION_STATES,
+  decideView,
+  parseDesktopView,
+  type ConnectionState,
+  type DesktopView,
+  type HostRef,
+  type ViewDecision,
+} from './view.js'
+
+export {
+  Invalid,
+  type Result,
+  type ValidationCode,
+  type ValidationIssue,
+  type WireError,
+  type WireErrorCode,
+} from './validation.js'
+
+export { matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingToolCallView, type CodingToolStatus } from './coding.js'
+export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
+export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'

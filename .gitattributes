@@ -4,3 +4,4 @@
 *.pdf binary
 *.epub binary
 *.woff2 binary
+vendor/dsh-frontend/patches/*.patch whitespace=-blank-at-eol

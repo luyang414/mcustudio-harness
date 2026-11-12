@@ -17,34 +17,7 @@
       "path": "../../packages/agent-host"
     },
     {
-      "path": "../../packages/event-store"
-    },
-    {
-      "path": "../../packages/policy-engine"
-    },
-    {
-      "path": "../../packages/proposal-store"
-    },
-    {
-      "path": "../../packages/runtime-contracts"
-    },
-    {
-      "path": "../../packages/tool-registry"
-    },
-    {
-      "path": "../../packages/verifier"
-    },
-    {
-      "path": "../../packages/context-engine"
-    },
-    {
-      "path": "../../packages/mcp-client"
-    },
-    {
-      "path": "../../packages/runtime-pi"
-    },
-    {
-      "path": "../../packages/sandbox"
+      "path": "../../packages/desktop-protocol"
     }
   ]
 }

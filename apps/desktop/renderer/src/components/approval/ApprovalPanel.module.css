@@ -1,0 +1,123 @@
+/*
+ * Ported from DSH (deepseek-harness), MIT-licensed.
+ * sourceCommit: fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159
+ * sourcePath: packages/client/ui-approval/src/client/ApprovalPanel.module.css
+ * targetPath: apps/desktop/renderer/src/components/approval/ApprovalPanel.module.css
+ * Copyright (c) 2026 DeepSeek. Full license: THIRD_PARTY_NOTICES.md.
+ * Local changes: kept only the classes the local card uses; removed CSS anchor
+ * positioning / @position-try (the notice is positioned with inline offsets),
+ * added fallbacks for tokens not shipped in the vendored design-platform.css.
+ */
+.root {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 0 12px;
+}
+
+.card {
+  overflow: hidden;
+  width: 100%;
+  border: 1px solid var(--dsw-alias-state-warn-secondary, #fedf89);
+  border-radius: 10px;
+  background: var(--dsw-specific-input-major, #fff);
+  box-shadow: var(--dsw-shadow-lv2, 0 2px 8px #1c20240f);
+}
+
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: var(--dsw-alias-state-warn-tertiary, #fffaeb);
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-sizing: border-box;
+  max-height: 420px;
+  overflow-y: auto;
+  padding: 12px 14px 0;
+}
+
+.headline {
+  color: var(--dsw-alias-label-primary, #1c2024);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 22px;
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+
+.warningTrigger {
+  padding: 2px 8px;
+  flex-shrink: 0;
+  border-color: var(--dsw-alias-state-warn-secondary, #fedf89);
+  color: var(--dsw-alias-state-warn-primary, #b54708);
+  background: var(--dsw-alias-state-warn-tertiary, #fffaeb);
+  font-size: 12px;
+}
+
+.warningPopover {
+  position: fixed;
+  z-index: 1100;
+  box-sizing: border-box;
+  width: 420px;
+  max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  padding: 18px 20px;
+  border: 1px solid var(--dsw-alias-border-l2, #e3e6ea);
+  border-radius: 10px;
+  background: var(--panel, #fff);
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  box-shadow: var(--dsw-elevation-panel, 0 8px 30px #1c202426);
+  font-size: 12px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.warningPopover p { margin: 12px 0 0; }
+
+.warningTitle {
+  margin: 0;
+  color: var(--dsw-alias-label-primary, #1c2024);
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+.command {
+  color: var(--dsw-alias-label-tertiary, #6b7280);
+  font-family: var(--dsh-font-family-code-block, Consolas, monospace);
+  font-size: 12px;
+  line-height: 20px;
+  word-break: break-all;
+}
+
+.description {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary, #6b7280);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.actionRow {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.reject { color: var(--danger, #b42318); }

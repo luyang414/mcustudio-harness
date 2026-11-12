@@ -99,10 +99,19 @@ describe('模型绑定装配', () => {
     expect(binding.model.id).toBe('offline-model')
     expect(binding.model.provider).toBe('offline-binding')
     expect(binding.model.contextWindow).toBe(8_192)
+    expect(binding.model.input).toEqual(['text'])
     expect(binding.config.modelId).toBe('offline-model')
     // 没有价目 = 成本未知：调用方据此拒绝带 maxCost 的契约。
     expect(binding.costKnown).toBe(false)
     expect(() => binding.dispose()).not.toThrow()
+  })
+
+  it('exposes image input only when the configured provider supports it', async () => {
+    const config = readModelConfig({ MCU_MODEL_PROVIDER: 'vision-binding', MCU_MODEL_ID: 'vision-model',
+      MCU_MODEL_BASE_URL: 'http://127.0.0.1:9', MCU_MODEL_SUPPORTS_IMAGES: '1' })!
+    const binding = await createModelBinding(config)
+    expect(binding.model.input).toEqual(['text', 'image'])
+    binding.dispose()
   })
 
   it('缺少 baseUrl 时给出明确错误，而不是 provider 组合里的内部报错', async () => {

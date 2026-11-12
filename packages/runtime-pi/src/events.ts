@@ -30,6 +30,9 @@ const UNTRUSTED_TOOL_RESULTS: ReadonlySet<string> = new Set([
   'bash',
   'powershell',
   'exec_command',
+  'read_file',
+  'list_files',
+  'search_files',
 ])
 
 /** 外部工具（MCP）的结果全部是外部数据，按前缀判定，避免逐个登记遗漏。 */

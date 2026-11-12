@@ -1,0 +1,53 @@
+import { expect, it } from 'vitest'
+import { parseSnapshot } from '@agent-desktop/desktop-protocol'
+import { codingFixture } from './coding-fixture.ts'
+
+const fixture = codingFixture()
+const textUpload = { name: 'notes.txt', data: Buffer.from('independent UTF-8 attachment: 附件').toString('base64') }
+const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=='
+
+it('consumes session-scoped text receipts and restores original attachment cards from Pi', async () => {
+  const root = fixture.temp()
+  const service = await fixture.open(root)
+  await service.start()
+  const initial = service.snapshot().coding!.sessionId
+  const staged = await service.stageAttachment(textUpload)
+  if (staged.kind !== 'file') throw new Error('Expected a text receipt')
+  expect(staged.attachment).toMatchObject({ name: 'notes.txt', bytes: Buffer.from(textUpload.data, 'base64').length })
+  const stale = await service.stageAttachment(textUpload)
+  if (stale.kind !== 'file') throw new Error('Expected a second text receipt')
+  expect(await service.submitAttachments('Read the attachment', [staged.receiptId])).toMatchObject({ accepted: true })
+  await expect.poll(() => service.snapshot().runState).toBe('idle')
+  expect(await service.submitAttachments('Do not reuse', [staged.receiptId])).toEqual({ accepted: false, attachmentError: 'FILE_NOT_STAGED' })
+  const blocks = [
+    expect.objectContaining({ type: 'text', text: 'Read the attachment' }),
+    expect.objectContaining({ type: 'file-attachment', attachment: staged.attachment }),
+  ]
+  expect(service.snapshot().coding?.messages[0]?.blocks).toEqual(blocks)
+  const next = await service.createSession()
+  expect(next).toBeDefined()
+  expect(await service.submitAttachments('Wrong session', [stale.receiptId])).toEqual({ accepted: false, attachmentError: 'FILE_NOT_STAGED' })
+  expect(await service.switchSession(initial)).toBe(true)
+  expect(await service.submitAttachments('Old draft', [stale.receiptId])).toEqual({ accepted: false, attachmentError: 'FILE_NOT_STAGED' })
+  expect(service.snapshot().coding?.messages[0]?.blocks).toEqual(blocks)
+  expect(parseSnapshot(service.snapshot()).ok).toBe(true)
+})
+
+it('rejects images for text-only models and reads back only committed image bytes for a vision model', async () => {
+  const textOnly = await fixture.open(fixture.temp())
+  await textOnly.start()
+  const upload = { name: 'pixel.png', mediaType: 'image/png', data: pixel } as const
+  expect(await textOnly.stageAttachment(upload)).toEqual({ kind: 'error', reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })
+  const vision = await fixture.open(fixture.temp(), undefined, { vision: true })
+  await vision.start()
+  expect(await vision.stageAttachment({ ...upload, mediaType: 'image/jpeg' })).toEqual({ kind: 'error', reason: 'IMAGE_TYPE_MISMATCH' })
+  const truncated = Buffer.from(pixel, 'base64').subarray(0, 33).toString('base64')
+  expect(await vision.stageAttachment({ ...upload, data: truncated })).toEqual({ kind: 'error', reason: 'INVALID_IMAGE' })
+  const staged = await vision.stageAttachment(upload)
+  if (staged.kind !== 'image') throw new Error('Expected an image receipt')
+  expect(vision.readImageAttachment(staged.attachment.attachmentId)).toBeUndefined()
+  expect(await vision.submitAttachments('', [staged.receiptId])).toMatchObject({ accepted: true })
+  await expect.poll(() => vision.snapshot().runState).toBe('idle')
+  expect(vision.snapshot().coding?.messages[0]?.blocks).toContainEqual(expect.objectContaining({ type: 'image-attachment', attachment: staged.attachment }))
+  expect(vision.readImageAttachment(staged.attachment.attachmentId)).toEqual({ kind: 'imageBytes', attachment: staged.attachment, data: pixel })
+})

@@ -1,6 +1,24 @@
 packages:
   - 'packages/*'
   - 'apps/*'
+  - 'vendor/dsh-frontend'
+
+overrides:
+  mdast-util-gfm-autolink-literal: 2.0.1
+  micromark-extension-gfm-autolink-literal: 2.1.0
+
+# Preserve the browser behavior of the pinned DSH build inputs.
+patchedDependencies:
+  '@fortune-sheet/core@1.0.4': vendor/dsh-frontend/patches/@fortune-sheet__core@1.0.4.patch
+  '@fortune-sheet/react@1.0.4': vendor/dsh-frontend/patches/@fortune-sheet__react@1.0.4.patch
+  exceljs@4.4.0: vendor/dsh-frontend/patches/exceljs@4.4.0.patch
+  lexical@0.49.0: vendor/dsh-frontend/patches/lexical@0.49.0.patch
+  mdast-util-gfm-autolink-literal@2.0.1: vendor/dsh-frontend/patches/mdast-util-gfm-autolink-literal@2.0.1.patch
+  micromark-extension-gfm-autolink-literal@2.1.0: vendor/dsh-frontend/patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
+
+# pnpm v10+ 的 deploy --prod 要求注入式工作区依赖；不用 --legacy（会重新解析依赖）。
+# 启用后工作区包以硬链进入消费方：改包源码后必须先 `tsc -b` 再起桌面，否则变更不可见。
+injectWorkspacePackages: true
 
 # 构建脚本白名单：只有显式登记为 true 的依赖才允许执行 install/postinstall。
 allowBuilds:
@@ -9,6 +27,8 @@ allowBuilds:
   electron: true
   electron-winstaller: true
   koffi: true
+  node-pty: true
   # 传递依赖，无需本地编译；显式关闭以保持 install 可复现
   '@google/genai': false
   protobufjs: false
+  '@napi-rs/canvas': false

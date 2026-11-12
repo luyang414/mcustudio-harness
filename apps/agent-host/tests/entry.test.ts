@@ -1,0 +1,307 @@
+import { describe, expect, it } from 'vitest'
+import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { createDemoService, runHostProcess, type HostPort, type HostService, type HostSnapshot } from '../src/index.js'
+
+interface FakePort extends HostPort {
+  readonly sent: unknown[]
+  readonly closed: boolean
+  send(message: unknown): void
+}
+
+function fakePort(): FakePort {
+  const sent: unknown[] = []
+  let listener: ((message: unknown) => void) | undefined
+  let closed = false
+  return {
+    sent,
+    get closed() {
+      return closed
+    },
+    postMessage(message) {
+      sent.push(message)
+    },
+    onMessage(next) {
+      listener = next
+      return () => {
+        listener = undefined
+      }
+    },
+    close() {
+      closed = true
+    },
+    send(message) {
+      listener?.(message)
+    },
+  }
+}
+
+function stubService(): { service: HostService; disposed: () => number } {
+  const base = createDemoService().snapshot()
+  const listeners = new Set<(snapshot: HostSnapshot) => void>()
+  let disposed = 0
+  const snapshot = (): HostSnapshot => ({
+    ...base,
+    session: { ...base.session, status: 'ready', runId: 'run-1' },
+  })
+  const service: HostService = {
+    mode: 'workspace',
+    async start() {},
+    snapshot,
+    decide: () => true,
+    human: () => true,
+    subscribe(listener) {
+      listeners.add(listener)
+      listener(snapshot())
+      return () => listeners.delete(listener)
+    },
+    async prompt() {
+      return true
+    },
+    async submit(text) {
+      return text === 'go' ? { accepted: true, runId: 'run-1' } : { accepted: false }
+    },
+    async abort() {
+      return true
+    },
+    activeTasks() {
+      return []
+    },
+    buildLog() {
+      return undefined
+    },
+    async dispose() {
+      disposed += 1
+    },
+  }
+  return { service, disposed: () => disposed }
+}
+
+const HELLO = {
+  t: 'hello',
+  protocol: PROTOCOL_VERSION,
+  hostInstanceId: 'host-1',
+  workspaceRoot: 'C:\\work\\mcu-blink',
+  mode: 'task',
+  sessionId: 'session-1',
+}
+
+function call(id: string, method: string, params?: unknown, hostInstanceId = 'host-1') {
+  return { t: 'call', hostInstanceId, id, method, params }
+}
+
+async function waitForResult(port: FakePort, id: string): Promise<Record<string, unknown>> {
+  for (let index = 0; index < 200; index += 1) {
+    const found = port.sent.find(
+      (frame) =>
+        typeof frame === 'object' &&
+        frame !== null &&
+        (frame as Record<string, unknown>)['t'] === 'result' &&
+        (frame as Record<string, unknown>)['id'] === id,
+    )
+    if (found !== undefined) return found as Record<string, unknown>
+    await new Promise((done) => setTimeout(done, 5))
+  }
+  throw new Error(`timed out waiting for result ${id}`)
+}
+
+describe('runHostProcess', () => {
+  it('dispatches a writable Coding decision only for the active run, turn and approval', async () => {
+    const port = fakePort()
+    const { service } = stubService()
+    const base = service.snapshot()
+    let decided = 0
+    let pending = [{ ...base.pending[0]!, id: 'approval-1', runId: 'run-1' }]
+    service.snapshot = () => ({ ...base, session: { mode: 'coding', status: 'ready' }, pending, coding: {
+      workspaceRoot: HELLO.workspaceRoot, workspaceId: 'workspace-1', sessionId: 'session-1', activeTurnId: 'turn-1', permissionMode: 'workspace-write', messages: [], toolCalls: [],
+    } })
+    service.decide = () => { decided++; pending = []; return true }
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+      const input = { kind: 'decide', context, turnId: 'turn-1', runId: 'run-1', approvalId: 'approval-1', decision: 'approved' }
+      for (const field of ['turnId', 'runId', 'approvalId']) {
+        port.send(call(field, 'codingAction', { ...input, [field]: 'stale' }))
+        expect(await waitForResult(port, field)).toMatchObject({ ok: false })
+      }
+      for (const field of ['hostInstanceId', 'workspaceId', 'sessionId']) {
+        port.send(call(field, 'codingAction', { ...input, context: { ...context, [field]: 'stale' } }))
+        expect(await waitForResult(port, field)).toMatchObject({ ok: false })
+      }
+      expect(decided).toBe(0)
+      port.send(call('accept', 'codingAction', input))
+      expect(await waitForResult(port, 'accept')).toMatchObject({ ok: true })
+      port.send(call('duplicate', 'codingAction', input))
+      expect(await waitForResult(port, 'duplicate')).toMatchObject({ ok: false })
+      expect(decided).toBe(1)
+      port.send(call('write-prompt', 'codingAction', { kind: 'prompt', context, text: 'go' }))
+      expect(await waitForResult(port, 'write-prompt')).toMatchObject({ ok: true })
+    } finally { await host.dispose() }
+  })
+  it('checks Host, workspace, session and turn before dispatching a scoped action', async () => {
+    const port = fakePort()
+    const { service } = stubService()
+    const base = service.snapshot()
+    let activeSession = 'session-1'
+    let stopped = 0
+    service.snapshot = () => ({ ...base, session: { status: 'ready', mode: 'coding' }, coding: {
+      workspaceRoot: HELLO.workspaceRoot, workspaceId: 'workspace-1', sessionId: activeSession,
+      activeTurnId: 'turn-2', permissionMode: 'read-only', toolCalls: [], messages: [],
+    } })
+    service.switchSession = async (target) => { activeSession = target; return true }
+    service.abort = async () => { stopped++; return true }
+    const host = runHostProcess({ port, createService: () => service })
+    const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      const send = (id: string, action: unknown) => {
+        port.send(call(id, 'codingAction', action))
+        return waitForResult(port, id)
+      }
+      for (const [key, value] of Object.entries(context)) {
+        const result = await send(`bad-${key}`, { kind: 'abort', context: { ...context, [key]: `${value}-stale` }, turnId: 'turn-2' })
+        expect(result['ok']).toBe(false)
+      }
+      expect((await send('old-turn', { kind: 'abort', context, turnId: 'turn-1' }))['ok']).toBe(false)
+      expect(stopped).toBe(0)
+      expect(await send('switch', { kind: 'switchSession', context, targetSessionId: 'session-2' })).toMatchObject({ ok: true, value: { sessionId: 'session-2' } })
+      expect((await send('old-session', { kind: 'prompt', context, text: 'go' }))['ok']).toBe(false)
+      expect((await send('stop', { kind: 'abort', context: { ...context, sessionId: 'session-2' }, turnId: 'turn-2' }))['ok']).toBe(true)
+      expect(stopped).toBe(1)
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it('握手后发 ready，随后推送事件并响应 snapshot', async () => {
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => stubService().service, pid: 4242, hostVersion: '9.9.9' })
+    port.send(HELLO)
+    await host.ready
+
+    const ready = port.sent[0] as Record<string, unknown>
+    expect(ready).toMatchObject({
+      t: 'ready',
+      protocol: PROTOCOL_VERSION,
+      hostInstanceId: 'host-1',
+      pid: 4242,
+      hostVersion: '9.9.9',
+    })
+
+    const event = port.sent.find(
+      (frame) => (frame as Record<string, unknown>)['t'] === 'event',
+    ) as Record<string, unknown>
+    expect(event['seq']).toBeGreaterThan(0)
+
+    port.send(call('c1', 'snapshot'))
+    const result = await waitForResult(port, 'c1')
+    expect(result['ok']).toBe(true)
+    const value = result['value'] as { seq: number; snapshot: SnapshotV1 }
+    expect(value.seq).toBe(event['seq'])
+    expect(value.snapshot.session.runId).toBe('run-1')
+
+    await host.dispose()
+  })
+
+  it('拒绝来自其他实例或非法入参的调用', async () => {
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => stubService().service })
+    port.send(HELLO)
+    await host.ready
+
+    port.send(call('c2', 'snapshot', undefined, 'host-0'))
+    const stale = await waitForResult(port, 'c2')
+    expect(stale['ok']).toBe(false)
+    expect((stale['error'] as { code: string }).code).toBe('host-exit')
+
+    port.send(call('c3', 'prompt', {}))
+    const bad = await waitForResult(port, 'c3')
+    expect(bad['ok']).toBe(false)
+    expect((bad['error'] as { code: string }).code).toBe('bad-params')
+
+    await host.dispose()
+  })
+
+  it('受理 prompt 后立即返回 runId；忙碌时回 busy', async () => {
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => stubService().service })
+    port.send(HELLO)
+    await host.ready
+
+    port.send(call('c4', 'prompt', { text: 'go' }))
+    const accepted = await waitForResult(port, 'c4')
+    expect(accepted['ok']).toBe(true)
+    expect(accepted['value']).toEqual({ accepted: true, runId: 'run-1' })
+
+    port.send(call('c5', 'prompt', { text: 'again' }))
+    const busy = await waitForResult(port, 'c5')
+    expect(busy['ok']).toBe(false)
+    expect((busy['error'] as { code: string }).code).toBe('busy')
+
+    await host.dispose()
+  })
+
+  it('审批决策绑定 Run：不匹配时直接返回 false', async () => {
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => stubService().service })
+    port.send(HELLO)
+    await host.ready
+
+    // 演示快照里的审批属于 demo-run，不属于 run-1。
+    port.send(call('c6', 'decide', { runId: 'run-1', approvalId: 'demo-proposal-1', decision: 'approved' }))
+    const result = await waitForResult(port, 'c6')
+    expect(result['ok']).toBe(true)
+    expect(result['value']).toBe(false)
+
+    await host.dispose()
+  })
+
+  it('审批被 Host 收敛后卡片消失，迟到动作无效（S5）', async () => {
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => createDemoService() })
+    port.send(HELLO)
+    await host.ready
+
+    port.send(call('d0', 'snapshot'))
+    const first = await waitForResult(port, 'd0')
+    const before = (first['value'] as { snapshot: SnapshotV1 }).snapshot
+    const item = before.pending[0]
+    expect(item?.id).toBe('demo-proposal-1')
+
+    port.send(call('d1', 'decide', { runId: item?.runId, approvalId: item?.id, decision: 'approved' }))
+    expect((await waitForResult(port, 'd1'))['value']).toBe(true)
+
+    const events = port.sent.filter(
+      (frame) => typeof frame === 'object' && frame !== null && (frame as Record<string, unknown>)['t'] === 'event',
+    ) as { snapshot: SnapshotV1; seq: number }[]
+    expect(events.at(-1)?.snapshot.pending).toHaveLength(0)
+
+    // 用完全相同的旧审批再发一次：Host 已经收敛，不允许再派发。
+    port.send(call('d2', 'decide', { runId: item?.runId, approvalId: item?.id, decision: 'approved' }))
+    expect((await waitForResult(port, 'd2'))['value']).toBe(false)
+
+    port.send(call('d3', 'snapshot'))
+    const after = (await waitForResult(port, 'd3'))['value'] as { snapshot: SnapshotV1 }
+    expect(after.snapshot.pending).toHaveLength(0)
+    expect(after.snapshot.runState).toBe('awaiting_verification')
+
+    await host.dispose()
+  })
+
+  it('shutdown 先回执再关端口', async () => {
+    const port = fakePort()
+    const stub = stubService()
+    const host = runHostProcess({ port, createService: () => stub.service })
+    port.send(HELLO)
+    await host.ready
+
+    port.send(call('c7', 'shutdown'))
+    const result = await waitForResult(port, 'c7')
+    expect(result['value']).toEqual({ disposed: true })
+    await host.done
+    expect(port.closed).toBe(true)
+    expect(stub.disposed()).toBe(1)
+  })
+})

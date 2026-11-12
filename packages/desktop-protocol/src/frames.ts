@@ -1,0 +1,655 @@
+/** 帧格式与逐方法参数/结果校验；main 与 Host 共用，禁止两侧各写一套。 */
+
+import { MAX_LOG_BYTES, MAX_PROMPT_CHARS, PROTOCOL_VERSION } from './constants.js'
+import { codingActionAt, codingContextAt, type CodingAction, type CodingActionContext } from './coding.js'
+import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
+import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
+import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
+import {
+  parseSnapshot,
+  SESSION_MODES,
+  type FileEntryView,
+  type ModelEntryView,
+  type SessionMode,
+  type SnapshotV1,
+} from './snapshot.js'
+import {
+  arrayAt,
+  boolAt,
+  child,
+  enumAt,
+  fail,
+  guard,
+  idAt,
+  intAt,
+  literalAt,
+  optionalAt,
+  pathAt,
+  presentAt,
+  protocolFail,
+  recordAt,
+  stringArrayAt,
+  stringAt,
+  textAt,
+  unwrap,
+  type Result,
+  type WireError,
+  type WireErrorCode,
+} from './validation.js'
+
+export const HOST_METHODS = [
+  'snapshot',
+  'prompt',
+  'codingAction',
+  'codingAttachment',
+  'workspaceFiles',
+  'decide',
+  'human',
+  'abort',
+  'switchMode',
+  'configureModel',
+  'createSession',
+  'switchSession',
+  'renameSession',
+  'removeSession',
+  'listFiles',
+  'readFile',
+  'revertChanges',
+  'compactContext',
+  'terminalOpen',
+  'terminalInput',
+  'terminalResize',
+  'terminalClose',
+  'gitStatus',
+  'searchFiles',
+  'readCommandOutput',
+  'listModels',
+  'activeTasks',
+  'buildLog',
+  'shutdown',
+] as const
+
+export type HostMethod = (typeof HOST_METHODS)[number]
+
+export const DECISIONS = ['approved', 'denied'] as const
+
+export const HUMAN_DECISIONS = ['approved', 'rejected'] as const
+
+export interface ActiveTaskView {
+  readonly sessionId: string
+  readonly runId: string
+  readonly state: string
+}
+
+export type CodingAttachmentRequest = { readonly context: CodingActionContext } & (
+  | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
+  | { readonly kind: 'readImage'; readonly attachmentId: string }
+)
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult }
+
+export interface MethodParams {
+  readonly snapshot: undefined
+  readonly prompt: { readonly text: string; readonly attachments?: readonly string[] }
+  readonly codingAction: CodingAction
+  readonly codingAttachment: CodingAttachmentRequest
+  readonly workspaceFiles: WorkspaceFileRequest
+  readonly decide: {
+    readonly runId: string
+    readonly approvalId: string
+    readonly decision: (typeof DECISIONS)[number]
+  }
+  readonly human: { readonly runId: string; readonly decision: (typeof HUMAN_DECISIONS)[number] }
+  readonly abort: { readonly runId: string }
+  readonly switchMode: { readonly mode: SessionMode }
+  readonly configureModel: {
+    readonly providerId: string
+    readonly modelId: string
+    readonly api: string
+    readonly baseUrl?: string
+    readonly apiKey?: string
+    readonly displayName?: string
+  }
+  readonly createSession: { readonly name?: string }
+  readonly switchSession: { readonly sessionId: string }
+  readonly renameSession: { readonly sessionId: string; readonly name: string }
+  readonly removeSession: { readonly sessionId: string }
+  readonly listFiles: { readonly path?: string }
+  readonly readFile: { readonly path: string }
+  readonly revertChanges: undefined
+  readonly compactContext: { readonly instructions?: string }
+  readonly terminalOpen: undefined
+  readonly terminalInput: { readonly data: string }
+  readonly terminalResize: { readonly cols: number; readonly rows: number }
+  readonly terminalClose: undefined
+  readonly gitStatus: undefined
+  readonly searchFiles: { readonly query: string; readonly path?: string }
+  readonly readCommandOutput: { readonly toolCallId: string }
+  readonly listModels: undefined
+  readonly activeTasks: undefined
+  readonly buildLog: { readonly runId: string; readonly executionId: string }
+  readonly shutdown: undefined
+}
+
+export interface MethodResults {
+  readonly snapshot: { readonly seq: number; readonly snapshot: SnapshotV1 }
+  readonly prompt: { readonly accepted: true; readonly runId: string }
+  readonly codingAction: CodingActionResult
+  readonly codingAttachment: CodingAttachmentResult
+  readonly workspaceFiles: WorkspaceFileResult
+  readonly decide: boolean
+  readonly human: boolean
+  readonly abort: boolean
+  readonly switchMode: boolean
+  readonly configureModel: boolean
+  readonly createSession: { readonly sessionId: string }
+  readonly switchSession: boolean
+  readonly renameSession: boolean
+  readonly removeSession: boolean
+  readonly listFiles: { readonly entries: readonly FileEntryView[] }
+  readonly readFile: { readonly path: string; readonly text: string; readonly truncated: boolean }
+  readonly revertChanges: { readonly reverted: readonly string[]; readonly conflicts: readonly string[] }
+  readonly compactContext: boolean
+  readonly terminalOpen: { readonly id: string }
+  readonly terminalInput: boolean
+  readonly terminalResize: boolean
+  readonly terminalClose: boolean
+  readonly gitStatus: { readonly status: string; readonly diff: string }
+  readonly searchFiles: { readonly matches: readonly string[]; readonly truncated: boolean }
+  readonly readCommandOutput: {
+    readonly command: string
+    readonly exitCode: number | null
+    readonly stdout: string
+    readonly stderr: string
+  }
+  readonly listModels: { readonly models: readonly ModelEntryView[] }
+  readonly activeTasks: readonly ActiveTaskView[]
+  readonly buildLog: { readonly stdout: string; readonly stderr: string; readonly truncated: boolean }
+  readonly shutdown: { readonly disposed: true }
+}
+
+/** main → host：握手、调用。目录选择与 Host 重启只由 main 处理，不进入协议。 */
+export interface HelloFrame {
+  readonly t: 'hello'
+  readonly protocol: typeof PROTOCOL_VERSION
+  readonly hostInstanceId: string
+  readonly workspaceRoot: string
+  readonly mode: SessionMode
+  readonly sessionId: string
+}
+
+export interface CallFrame {
+  readonly t: 'call'
+  readonly hostInstanceId: string
+  readonly id: string
+  readonly method: HostMethod
+  readonly params: unknown
+}
+
+export type MainFrame = HelloFrame | CallFrame
+
+/** host → main：就绪、调用结果、快照推送。 */
+export interface ReadyFrame {
+  readonly t: 'ready'
+  readonly protocol: typeof PROTOCOL_VERSION
+  readonly hostInstanceId: string
+  readonly pid: number
+  readonly hostVersion: string
+}
+
+export type ResultFrame =
+  | {
+      readonly t: 'result'
+      readonly hostInstanceId: string
+      readonly id: string
+      readonly ok: true
+      readonly value: unknown
+    }
+  | {
+      readonly t: 'result'
+      readonly hostInstanceId: string
+      readonly id: string
+      readonly ok: false
+      readonly error: WireError
+    }
+
+export interface EventFrame {
+  readonly t: 'event'
+  readonly hostInstanceId: string
+  readonly seq: number
+  readonly snapshot: SnapshotV1
+}
+
+export type HostFrame = ReadyFrame | ResultFrame | EventFrame
+
+const WIRE_ERROR_CODES: readonly WireErrorCode[] = [
+  'protocol-mismatch',
+  'bad-params',
+  'not-ready',
+  'busy',
+  'unknown-method',
+  'not-found',
+  'host-exit',
+  'timeout',
+]
+
+function protocolAt(record: Record<string, unknown>, path: string): typeof PROTOCOL_VERSION {
+  if (!('protocol' in record)) fail(child(path, 'protocol'), 'required')
+  if (record['protocol'] !== PROTOCOL_VERSION) {
+    protocolFail(child(path, 'protocol'), `expected protocol ${PROTOCOL_VERSION}`)
+  }
+  return PROTOCOL_VERSION
+}
+
+function errorAt(value: unknown, path: string): WireError {
+  const record = recordAt(value, path)
+  return {
+    code: enumAt(presentAt(record, 'code', path), child(path, 'code'), WIRE_ERROR_CODES),
+    message: textAt(presentAt(record, 'message', path), child(path, 'message')),
+  }
+}
+
+function promptTextAt(value: unknown, path: string): string {
+  const text = stringAt(value, path, { min: 1, max: MAX_PROMPT_CHARS })
+  if (text.trim().length === 0) fail(path, 'expected non-blank text')
+  return text
+}
+
+function methodAt(value: unknown, path: string): HostMethod {
+  return enumAt(value, path, HOST_METHODS)
+}
+
+function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod] {
+  switch (method) {
+    case 'snapshot':
+    case 'activeTasks':
+    case 'revertChanges':
+    case 'shutdown':
+      if (params !== undefined) fail('params', 'expected no params')
+      return undefined
+    case 'prompt': {
+      const record = recordAt(params, 'params')
+      const attachments = optionalAt(record['attachments'], 'params.attachments', (entry, path) =>
+        stringArrayAt(entry, path),
+      )
+      return {
+        text: promptTextAt(presentAt(record, 'text', 'params'), 'params.text'),
+        ...(attachments === undefined ? {} : { attachments }),
+      }
+    }
+    case 'codingAction': return codingActionAt(params, 'params')
+    case 'codingAttachment': {
+      const input = recordAt(params, 'params')
+      const kind = enumAt(input['kind'], 'params.kind', ['stage', 'readImage'])
+      const context = codingContextAt(input['context'], 'params.context')
+      return kind === 'stage' ? { kind, context, upload: codingAttachmentUploadAt(input['upload'], 'params.upload') }
+        : { kind, context, attachmentId: idAt(input['attachmentId'], 'params.attachmentId') }
+    }
+    case 'workspaceFiles': return workspaceFileRequestAt(params)
+    case 'decide': {
+      const record = recordAt(params, 'params')
+      return {
+        runId: idAt(presentAt(record, 'runId', 'params'), 'params.runId'),
+        approvalId: idAt(presentAt(record, 'approvalId', 'params'), 'params.approvalId'),
+        decision: enumAt(presentAt(record, 'decision', 'params'), 'params.decision', DECISIONS),
+      }
+    }
+    case 'human': {
+      const record = recordAt(params, 'params')
+      return {
+        runId: idAt(presentAt(record, 'runId', 'params'), 'params.runId'),
+        decision: enumAt(
+          presentAt(record, 'decision', 'params'),
+          'params.decision',
+          HUMAN_DECISIONS,
+        ),
+      }
+    }
+    case 'abort': {
+      const record = recordAt(params, 'params')
+      return { runId: idAt(presentAt(record, 'runId', 'params'), 'params.runId') }
+    }
+    case 'switchMode': {
+      const record = recordAt(params, 'params')
+      return { mode: enumAt(presentAt(record, 'mode', 'params'), 'params.mode', SESSION_MODES) }
+    }
+    case 'configureModel': {
+      const record = recordAt(params, 'params')
+      const baseUrl = optionalAt(record['baseUrl'], 'params.baseUrl', (entry, path) => textAt(entry, path))
+      const apiKey = optionalAt(record['apiKey'], 'params.apiKey', (entry, path) => textAt(entry, path))
+      const displayName = optionalAt(record['displayName'], 'params.displayName', (entry, path) => textAt(entry, path))
+      return {
+        providerId: idAt(presentAt(record, 'providerId', 'params'), 'params.providerId'),
+        modelId: idAt(presentAt(record, 'modelId', 'params'), 'params.modelId'),
+        api: stringAt(presentAt(record, 'api', 'params'), 'params.api', { min: 1, max: 64 }),
+        ...(baseUrl === undefined ? {} : { baseUrl }),
+        ...(apiKey === undefined ? {} : { apiKey }),
+        ...(displayName === undefined ? {} : { displayName }),
+      }
+    }
+    case 'createSession': {
+      const record = recordAt(params, 'params')
+      const name = optionalAt(record['name'], 'params.name', (entry, path) => textAt(entry, path))
+      return name === undefined ? {} : { name }
+    }
+    case 'switchSession': {
+      const record = recordAt(params, 'params')
+      return { sessionId: idAt(presentAt(record, 'sessionId', 'params'), 'params.sessionId') }
+    }
+    case 'renameSession': {
+      const record = recordAt(params, 'params')
+      return {
+        sessionId: idAt(presentAt(record, 'sessionId', 'params'), 'params.sessionId'),
+        name: stringAt(presentAt(record, 'name', 'params'), 'params.name', { min: 1, max: 256 }),
+      }
+    }
+    case 'removeSession': {
+      const record = recordAt(params, 'params')
+      return { sessionId: idAt(presentAt(record, 'sessionId', 'params'), 'params.sessionId') }
+    }
+    case 'listFiles': {
+      const record = recordAt(params, 'params')
+      const path = optionalAt(record['path'], 'params.path', (entry, valuePath) => pathAt(entry, valuePath))
+      return path === undefined ? {} : { path }
+    }
+    case 'compactContext': {
+      const record = params === undefined || params === null ? {} : recordAt(params, 'params')
+      const instructions = optionalAt(record['instructions'], 'params.instructions', (entry, valuePath) => textAt(entry, valuePath))
+      return instructions === undefined ? {} : { instructions }
+    }
+    case 'terminalOpen':
+    case 'terminalClose':
+    case 'gitStatus':
+    case 'listModels':
+      if (params !== undefined) fail('params', 'expected no params')
+      return undefined
+    case 'terminalInput': {
+      const record = recordAt(params, 'params')
+      return { data: textAt(presentAt(record, 'data', 'params'), 'params.data') }
+    }
+    case 'terminalResize': {
+      const record = recordAt(params, 'params')
+      return {
+        cols: intAt(presentAt(record, 'cols', 'params'), 'params.cols', { min: 1, max: 500 }),
+        rows: intAt(presentAt(record, 'rows', 'params'), 'params.rows', { min: 1, max: 200 }),
+      }
+    }
+    case 'readFile': {
+      const record = recordAt(params, 'params')
+      return { path: pathAt(presentAt(record, 'path', 'params'), 'params.path') }
+    }
+    case 'searchFiles': {
+      const record = recordAt(params, 'params')
+      const path = optionalAt(record['path'], 'params.path', (entry, valuePath) => pathAt(entry, valuePath))
+      return {
+        query: stringAt(presentAt(record, 'query', 'params'), 'params.query', { min: 1, max: 256 }),
+        ...(path === undefined ? {} : { path }),
+      }
+    }
+    case 'readCommandOutput': {
+      const record = recordAt(params, 'params')
+      return { toolCallId: idAt(presentAt(record, 'toolCallId', 'params'), 'params.toolCallId') }
+    }
+    case 'buildLog': {
+      const record = recordAt(params, 'params')
+      return {
+        runId: idAt(presentAt(record, 'runId', 'params'), 'params.runId'),
+        executionId: idAt(presentAt(record, 'executionId', 'params'), 'params.executionId'),
+      }
+    }
+  }
+}
+
+export function parseHostParams<M extends HostMethod>(
+  method: M,
+  params: unknown,
+): Result<MethodParams[M]> {
+  return guard(() => paramsOf(method, params) as MethodParams[M])
+}
+
+function activeTaskAt(value: unknown, path: string): ActiveTaskView {
+  const record = recordAt(value, path)
+  return {
+    sessionId: idAt(presentAt(record, 'sessionId', path), child(path, 'sessionId')),
+    runId: idAt(presentAt(record, 'runId', path), child(path, 'runId')),
+    state: stringAt(presentAt(record, 'state', path), child(path, 'state'), { min: 1, max: 64 }),
+  }
+}
+
+function logBytes(text: string): number {
+  return new TextEncoder().encode(text).byteLength
+}
+
+function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod] {
+  switch (method) {
+    case 'snapshot': {
+      const record = recordAt(value, 'result')
+      return {
+        seq: intAt(presentAt(record, 'seq', 'result'), 'result.seq', { min: 0 }),
+        snapshot: unwrap(parseSnapshot(record['snapshot'], 'result.snapshot')),
+      }
+    }
+    case 'prompt': {
+      const record = recordAt(value, 'result')
+      literalAt(presentAt(record, 'accepted', 'result'), 'result.accepted', true)
+      return { accepted: true, runId: idAt(presentAt(record, 'runId', 'result'), 'result.runId') }
+    }
+    case 'workspaceFiles': return workspaceFileResultAt(value)
+    case 'codingAttachment': return codingAttachmentResultAt(value)
+    case 'codingAction': {
+      const record = recordAt(value, 'result')
+      const attachmentError = optionalAt(record['attachmentError'], 'result.attachmentError', codingAttachmentErrorAt)
+      const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
+      return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }), ...(feedback === undefined ? {} : { feedback }) }
+    }
+    case 'decide':
+    case 'human':
+    case 'abort':
+    case 'switchMode':
+    case 'configureModel':
+    case 'switchSession':
+    case 'renameSession':
+    case 'removeSession':
+      return boolAt(value, 'result')
+    case 'createSession': {
+      const record = recordAt(value, 'result')
+      return { sessionId: idAt(presentAt(record, 'sessionId', 'result'), 'result.sessionId') }
+    }
+    case 'listFiles': {
+      const record = recordAt(value, 'result')
+      return {
+        entries: arrayAt(presentAt(record, 'entries', 'result'), 'result.entries', (entry, path) => {
+          const view = recordAt(entry, path)
+          return {
+            name: stringAt(presentAt(view, 'name', path), child(path, 'name'), { min: 1, max: 256 }),
+            path: pathAt(presentAt(view, 'path', path), child(path, 'path')),
+            type: enumAt(presentAt(view, 'type', path), child(path, 'type'), ['file', 'directory']),
+          }
+        }),
+      }
+    }
+    case 'readFile': {
+      const record = recordAt(value, 'result')
+      return {
+        path: pathAt(presentAt(record, 'path', 'result'), 'result.path'),
+        text: textAt(presentAt(record, 'text', 'result'), 'result.text'),
+        truncated: boolAt(presentAt(record, 'truncated', 'result'), 'result.truncated'),
+      }
+    }
+    case 'revertChanges': {
+      const record = recordAt(value, 'result')
+      return {
+        reverted: stringArrayAt(presentAt(record, 'reverted', 'result'), 'result.reverted'),
+        conflicts: stringArrayAt(presentAt(record, 'conflicts', 'result'), 'result.conflicts'),
+      }
+    }
+    case 'compactContext':
+    case 'terminalInput':
+    case 'terminalResize':
+    case 'terminalClose':
+      return boolAt(value, 'result')
+    case 'terminalOpen': {
+      const record = recordAt(value, 'result')
+      return { id: idAt(presentAt(record, 'id', 'result'), 'result.id') }
+    }
+    case 'gitStatus': {
+      const record = recordAt(value, 'result')
+      return {
+        status: textAt(presentAt(record, 'status', 'result'), 'result.status'),
+        diff: textAt(presentAt(record, 'diff', 'result'), 'result.diff'),
+      }
+    }
+    case 'searchFiles': {
+      const record = recordAt(value, 'result')
+      return {
+        matches: stringArrayAt(presentAt(record, 'matches', 'result'), 'result.matches'),
+        truncated: boolAt(presentAt(record, 'truncated', 'result'), 'result.truncated'),
+      }
+    }
+    case 'listModels': {
+      const record = recordAt(value, 'result')
+      return {
+        models: arrayAt(presentAt(record, 'models', 'result'), 'result.models', (entry, path) => {
+          const view = recordAt(entry, path)
+          return {
+            providerId: idAt(presentAt(view, 'providerId', path), child(path, 'providerId')),
+            modelId: idAt(presentAt(view, 'modelId', path), child(path, 'modelId')),
+            name: stringAt(presentAt(view, 'name', path), child(path, 'name'), { min: 1, max: 256 }),
+          }
+        }),
+      }
+    }
+    case 'readCommandOutput': {
+      const record = recordAt(value, 'result')
+      const exitCode = optionalAt(record['exitCode'], 'result.exitCode', (entry, path) =>
+        intAt(entry, path, { min: -1_000_000, max: 1_000_000 }),
+      )
+      return {
+        command: textAt(presentAt(record, 'command', 'result'), 'result.command'),
+        exitCode: exitCode ?? null,
+        stdout: textAt(presentAt(record, 'stdout', 'result'), 'result.stdout'),
+        stderr: textAt(presentAt(record, 'stderr', 'result'), 'result.stderr'),
+      }
+    }
+    case 'activeTasks':
+      return arrayAt(value, 'result', activeTaskAt)
+    case 'buildLog': {
+      const record = recordAt(value, 'result')
+      const stdout = textAt(presentAt(record, 'stdout', 'result'), 'result.stdout')
+      const stderr = textAt(presentAt(record, 'stderr', 'result'), 'result.stderr')
+      if (logBytes(stdout) + logBytes(stderr) > MAX_LOG_BYTES) {
+        fail('result', `build log exceeds ${MAX_LOG_BYTES} bytes`)
+      }
+      return {
+        stdout,
+        stderr,
+        truncated: boolAt(presentAt(record, 'truncated', 'result'), 'result.truncated'),
+      }
+    }
+    case 'shutdown': {
+      const record = recordAt(value, 'result')
+      literalAt(presentAt(record, 'disposed', 'result'), 'result.disposed', true)
+      return { disposed: true }
+    }
+  }
+}
+
+export function parseHostResult<M extends HostMethod>(
+  method: M,
+  value: unknown,
+): Result<MethodResults[M]> {
+  return guard(() => resultOf(method, value) as MethodResults[M])
+}
+
+export function parseMainFrame(value: unknown): Result<MainFrame> {
+  return guard(() => {
+    const record = recordAt(value, 'frame')
+    const kind = record['t']
+    if (kind === 'hello') {
+      return {
+        t: 'hello',
+        protocol: protocolAt(record, 'frame'),
+        hostInstanceId: idAt(presentAt(record, 'hostInstanceId', 'frame'), 'frame.hostInstanceId'),
+        workspaceRoot: pathAt(presentAt(record, 'workspaceRoot', 'frame'), 'frame.workspaceRoot'),
+        mode: enumAt(presentAt(record, 'mode', 'frame'), 'frame.mode', SESSION_MODES),
+        sessionId: idAt(presentAt(record, 'sessionId', 'frame'), 'frame.sessionId'),
+      }
+    }
+    if (kind === 'call') {
+      const method = methodAt(presentAt(record, 'method', 'frame'), 'frame.method')
+      return {
+        t: 'call',
+        hostInstanceId: idAt(presentAt(record, 'hostInstanceId', 'frame'), 'frame.hostInstanceId'),
+        id: idAt(presentAt(record, 'id', 'frame'), 'frame.id'),
+        method,
+        params: unwrap(parseHostParams(method, record['params'])),
+      }
+    }
+    fail('frame.t', `unknown frame type: ${String(kind)}`)
+  })
+}
+
+export function parseHostFrame(value: unknown): Result<HostFrame> {
+  return guard(() => {
+    const record = recordAt(value, 'frame')
+    const kind = record['t']
+    if (kind === 'ready') {
+      return {
+        t: 'ready',
+        protocol: protocolAt(record, 'frame'),
+        hostInstanceId: idAt(presentAt(record, 'hostInstanceId', 'frame'), 'frame.hostInstanceId'),
+        pid: intAt(presentAt(record, 'pid', 'frame'), 'frame.pid', { min: 1 }),
+        hostVersion: stringAt(presentAt(record, 'hostVersion', 'frame'), 'frame.hostVersion', {
+          min: 1,
+          max: 64,
+        }),
+      }
+    }
+    if (kind === 'result') {
+      const hostInstanceId = idAt(
+        presentAt(record, 'hostInstanceId', 'frame'),
+        'frame.hostInstanceId',
+      )
+      const id = idAt(presentAt(record, 'id', 'frame'), 'frame.id')
+      if (boolAt(presentAt(record, 'ok', 'frame'), 'frame.ok')) {
+        return {
+          t: 'result',
+          hostInstanceId,
+          id,
+          ok: true,
+          value: presentAt(record, 'value', 'frame'),
+        }
+      }
+      return {
+        t: 'result',
+        hostInstanceId,
+        id,
+        ok: false,
+        error: errorAt(presentAt(record, 'error', 'frame'), 'frame.error'),
+      }
+    }
+    if (kind === 'event') {
+      return {
+        t: 'event',
+        hostInstanceId: idAt(presentAt(record, 'hostInstanceId', 'frame'), 'frame.hostInstanceId'),
+        seq: intAt(presentAt(record, 'seq', 'frame'), 'frame.seq', { min: 0 }),
+        snapshot: unwrap(parseSnapshot(record['snapshot'], 'frame.snapshot')),
+      }
+    }
+    fail('frame.t', `unknown frame type: ${String(kind)}`)
+  })
+}
+
+export function isHostMethod(value: unknown): value is HostMethod {
+  return typeof value === 'string' && (HOST_METHODS as readonly string[]).includes(value)
+}
+
+/** 传输层用来挡跑飞的大对象；解析器本身只做字段级上限。 */
+export function frameBytes(value: unknown): number {
+  try {
+    const json = JSON.stringify(value)
+    if (json === undefined) return Number.POSITIVE_INFINITY
+    return new TextEncoder().encode(json).byteLength
+  } catch {
+    return Number.POSITIVE_INFINITY
+  }
+}

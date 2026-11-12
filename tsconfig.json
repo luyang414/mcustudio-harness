@@ -2,10 +2,10 @@
   "files": [],
   "references": [
     {
-      "path": "./packages/domain"
+      "path": "./packages/runtime-contracts"
     },
     {
-      "path": "./packages/runtime-contracts"
+      "path": "./packages/desktop-protocol"
     },
     {
       "path": "./packages/runtime-pi"
@@ -39,6 +39,9 @@
     },
     {
       "path": "./packages/mcp-client"
+    },
+    {
+      "path": "./apps/agent-host"
     },
     {
       "path": "./apps/desktop"

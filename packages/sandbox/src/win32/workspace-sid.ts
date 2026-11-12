@@ -1,5 +1,5 @@
 /**
- * 能力 SID 派生。移植自 DSH `sandbox-windows-acl/src/workspace-sid.ts`（MIT，DSH-003）。
+ * 能力 SID 派生。移植自 DSH `sandbox-windows-acl/src/workspace-sid.ts`（MIT，DSH-005）。
  *
  * 工作区 SID 由规范化路径确定性派生（S-1-4-x-y）：同一工作区跨会话/重启使用同一 SID，
  * 工作区根的 ACE 只物化一次，后续命中精确 ACE 跳过。临时目录用独立的三段 SID 域隔离，

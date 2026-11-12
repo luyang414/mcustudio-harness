@@ -4,23 +4,29 @@
   "private": true,
   "type": "module",
   "main": "./lib/main.js",
+  "files": [
+    "lib",
+    "renderer-dist"
+  ],
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build": "vite build && node -e \"require('node:fs').copyFileSync('renderer/index.html','renderer-dist/index.html')\""
   },
   "dependencies": {
     "@agent-desktop/agent-host": "workspace:*",
-    "@agent-desktop/event-store": "workspace:*",
-    "@agent-desktop/policy-engine": "workspace:*",
-    "@agent-desktop/proposal-store": "workspace:*",
-    "@agent-desktop/runtime-contracts": "workspace:*",
-    "@agent-desktop/tool-registry": "workspace:*",
-    "@agent-desktop/verifier": "workspace:*",
-    "@agent-desktop/context-engine": "workspace:*",
-    "@agent-desktop/mcp-client": "workspace:*",
-    "@agent-desktop/runtime-pi": "workspace:*",
-    "@agent-desktop/sandbox": "workspace:*"
+    "@agent-desktop/desktop-host": "workspace:*",
+    "@agent-desktop/desktop-protocol": "workspace:*",
+    "@xterm/addon-serialize": "0.14.0",
+    "@xterm/headless": "6.0.0",
+    "clsx": "2.1.1",
+    "diff": "8.0.4",
+    "koffi": "3.1.1",
+    "node-pty": "1.2.0-beta.15",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
   },
   "devDependencies": {
-    "electron": "44.7.0"
+    "@types/react": "18.3.31",
+    "@types/react-dom": "18.3.7"
   }
 }

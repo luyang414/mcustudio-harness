@@ -1,4 +1,6 @@
-export const packageName = '@agent-desktop/runtime-pi'
+export { ModelRuntime } from '@earendil-works/pi-coding-agent'
+export { forkHostSession } from './session.js'
+export type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 
 export type {
   ApplyToolInput,
@@ -51,7 +53,9 @@ export {
 export {
   buildStaticSystemPrompt,
   openHostSession,
+  repairDanglingToolResults,
   resumeHostSession,
+  type HostMessageEntry,
   type HostSessionHandle,
   type HostSessionSpec,
 } from './session.js'
@@ -61,6 +65,8 @@ export {
   type ModelBinding,
   type ModelProviderConfig,
 } from './model.js'
+export { normalizeCodingImage } from './prompt-image.js'
+export { listHostSessionSummaries } from './session-catalog.js'
 export {
   formatSkillIndex,
   loadSkillIndex,

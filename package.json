@@ -5,43 +5,52 @@
   "type": "module",
   "packageManager": "pnpm@11.1.3",
   "engines": {
-    "node": ">=22.19.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "lint": "oxlint .",
-    "typecheck": "tsc -b && tsc -p tsconfig.tests.json && tsc -p tsconfig.scripts.json --noEmit",
+    "typecheck": "tsc -b && tsc -p tsconfig.tests.json && tsc -p tsconfig.scripts.json --noEmit && tsc -p apps/desktop/tsconfig.renderer.json && tsc -p apps/desktop/tsconfig.renderer-tests.json",
     "typecheck:scripts": "tsc -p tsconfig.scripts.json --noEmit",
     "test": "vitest run",
-    "build": "tsc -b && esbuild packages/domain/src/index.ts packages/runtime-contracts/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/agent-host/src/index.ts packages/context-engine/src/index.ts packages/mcp-client/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name]",
+    "test:e2e": "pnpm build && pnpm desktop:dsh:build && playwright test --config apps/desktop/e2e/playwright.config.ts",
+    "test:e2e:packaged": "playwright test --config apps/desktop/e2e/packaged.config.ts",
+    "desktop:pack:win": "pnpm build && pnpm desktop:dsh:build && node scripts/desktop-pack.mjs",
+    "desktop:reference:preview": "node scripts/dsh-reference-preview.mjs",
+    "desktop:reference:smoke": "node scripts/dsh-reference-preview-smoke.mjs",
+    "desktop:reference:electron": "node scripts/dsh-reference-preview.mjs --electron",
+    "desktop:reference:electron:smoke": "node scripts/dsh-reference-preview-smoke.mjs --electron",
+    "desktop:dsh:build": "node vendor/dsh-frontend/build.mjs",
+    "desktop:dsh:preview": "pnpm desktop:dsh:build && node scripts/dsh-reference-preview.mjs --electron --local",
+    "desktop:dsh:host": "pnpm build && pnpm desktop:dsh:build && electron apps/desktop --dsh-local-host",
+    "desktop:dsh:command-go": "pnpm build && pnpm desktop:dsh:build && node scripts/desktop-command-go.mjs",
+    "desktop:dsh:smoke": "pnpm desktop:dsh:build && node scripts/dsh-reference-preview-smoke.mjs --electron --local",
+    "build": "tsc -b && esbuild packages/runtime-contracts/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/agent-host/src/index.ts packages/context-engine/src/index.ts packages/mcp-client/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name] && pnpm --filter @agent-desktop/desktop build",
     "verify:boundaries": "tsx scripts/verify-boundaries.ts",
-    "verify:agent-notes": "tsx scripts/verify-agent-notes.ts",
     "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",
     "verify:docs": "tsx scripts/verify-docs.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
     "test:coverage": "vitest run --coverage",
-    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts",
-    "verify:build-warnings": "tsx scripts/verify-build-warnings.ts"
+    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",
+    "@playwright/test": "^1.65.0",
     "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
     "@types/node": "^24.0.0",
-    "@vitejs/plugin-vue": "6.0.1",
     "@vitest/coverage-v8": "4.1.12",
     "dependency-cruiser": "^18.7.2",
     "electron": "44.7.0",
     "electron-builder": "26.17.0",
-    "electron-updater": "6.6.2",
     "esbuild": "^0.28.2",
     "koffi": "3.1.1",
     "lefthook": "^2.1.12",
     "oxlint": "^1.81.0",
+    "playwright": "1.65.0",
     "secretlint": "^13.1.0",
     "tsx": "^4.20.0",
     "typescript": "^6.0.3",
     "vite": "7.1.3",
-    "vitest": "^4.1.11",
-    "vue": "3.5.13"
+    "vitest": "^4.1.11"
   }
 }

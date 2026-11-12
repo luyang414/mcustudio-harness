@@ -6,9 +6,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 /** 测试直接跑 packages 源码，不依赖先执行 tsc -b。 */
 const workspaceAliases = [
-  'domain',
   'runtime-contracts',
-  'runtime-contracts',
+  'desktop-protocol',
   'runtime-pi',
   'verifier',
   'event-store',
@@ -26,9 +25,18 @@ const workspaceAliases = [
 }))
 
 export default defineConfig({
-  resolve: { alias: workspaceAliases },
+  resolve: { alias: [{ find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') }, ...workspaceAliases] },
+  // renderer components use the automatic JSX runtime (same as vite.config.ts).
+  esbuild: { jsx: 'automatic' },
   test: {
-    include: ['tests/**/*.test.ts', 'packages/*/tests/**/*.test.ts', 'apps/*/tests/**/*.test.ts'],
+    include: [
+      'tests/**/*.test.ts',
+      'packages/*/tests/**/*.test.ts',
+      'apps/*/tests/**/*.test.ts',
+      'apps/*/renderer/src/**/*.test.ts',
+      'apps/*/renderer/tests/**/*.test.{ts,tsx}',
+    ],
+    environment: 'node',
     passWithNoTests: false,
     // 真实 Pi 会话/受限子进程测试在 16 核并发下会触发 worker 启动超时；限制并发并放宽单测超时。
     maxWorkers: 6,

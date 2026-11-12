@@ -1,0 +1,52 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "composite": true,
+    "rootDir": "src",
+    "outDir": "lib",
+    "types": [
+      "node"
+    ]
+  },
+  "include": [
+    "src/**/*.ts"
+  ],
+  "references": [
+    {
+      "path": "../../packages/agent-host"
+    },
+    {
+      "path": "../../packages/context-engine"
+    },
+    {
+      "path": "../../packages/desktop-protocol"
+    },
+    {
+      "path": "../../packages/event-store"
+    },
+    {
+      "path": "../../packages/mcp-client"
+    },
+    {
+      "path": "../../packages/policy-engine"
+    },
+    {
+      "path": "../../packages/proposal-store"
+    },
+    {
+      "path": "../../packages/runtime-contracts"
+    },
+    {
+      "path": "../../packages/runtime-pi"
+    },
+    {
+      "path": "../../packages/sandbox"
+    },
+    {
+      "path": "../../packages/tool-registry"
+    },
+    {
+      "path": "../../packages/verifier"
+    }
+  ]
+}

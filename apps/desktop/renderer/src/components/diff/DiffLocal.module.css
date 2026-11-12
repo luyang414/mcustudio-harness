@@ -1,0 +1,48 @@
+/* Local companion styles for the ported DiffBlock. Row colors are local; the
+   horizontal-scroll and wrap rules come from the vendored DiffBlock.module.css. */
+
+.add {
+  color: var(--ok, #067647);
+  background: #ecfdf3;
+  box-shadow: inset 3px 0 0 var(--ok, #067647);
+}
+
+.del {
+  color: var(--danger, #b42318);
+  background: #fef3f2;
+  box-shadow: inset 3px 0 0 var(--danger, #b42318);
+}
+
+.context,
+.meta,
+.hunk,
+.gap {
+  color: var(--muted, #6b7280);
+}
+
+.path {
+  color: var(--text, #1c2024);
+  font-weight: 600;
+}
+
+.hunk {
+  background: #f3f4f6;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--border, #e3e6ea);
+  font-size: 12px;
+}
+
+.toolbarButton {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.totals { color: var(--muted, #6b7280); }
+.hash { font-family: Consolas, monospace; word-break: break-all; }

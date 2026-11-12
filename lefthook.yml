@@ -1,9 +1,8 @@
 # Fast local checkpoints. CI owns the exhaustive matrix.
 pre-commit:
   jobs:
-    - name: lint staged
-      glob: '*.{ts,tsx,mts,cts}'
-      run: pnpm exec oxlint {staged_files}
+    - name: lint
+      run: pnpm lint
     - name: secrets
       run: pnpm verify:secrets
     - name: whitespace

@@ -1,8 +1,0 @@
-{
-  "installer": "D:\\WorkSpace\\mcu\\mcustudio-harness\\poc\\m0\\A2\\out\\McuStudioHarness-Setup-0.0.1.exe",
-  "dir": "C:\\Users\\zgy\\AppData\\Local\\Programs\\mcustudio-harness-poc",
-  "exe": "C:\\Users\\zgy\\AppData\\Local\\Programs\\mcustudio-harness-poc\\McuStudio Harness.exe",
-  "uninstaller": "C:\\Users\\zgy\\AppData\\Local\\Programs\\mcustudio-harness-poc\\Uninstall McuStudio Harness.exe",
-  "shortcut": "C:\\Users\\zgy\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\McuStudio Harness.lnk",
-  "code": 0
-}

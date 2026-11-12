@@ -1,0 +1,589 @@
+/** Coding 会话的文件、搜索、编辑与项目命令工具；全部在 Host 侧执行。 */
+
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import {
+  ApprovalLedger,
+  type HostToolResult,
+  type ToolDefinition,
+} from '@agent-desktop/runtime-pi'
+import { CommandAbortedError, CommandExecutor, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
+import type { CommandOutputStore } from './output-store.js'
+import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
+
+export interface CodingToolsOptions {
+  workspaceRoot: string
+  ledger: ApprovalLedger
+  /** 项目命令白名单；空数组默认使用常见构建/测试工具。 */
+  commandAllowlist?: readonly string[]
+  trustedPath?: string
+  /** 命令超时与输出上限；默认值与现有执行器一致。 */
+  timeoutMs?: number
+  outputCapBytes?: number
+  /** 只读模式只注册读取/搜索工具，不注册写、移动、删除或命令。 */
+  mode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /** 文件改动回调：用于 UI 的 changedFiles 与后续撤回。 */
+  onFileChanged?: (path: string) => void
+  /** 首次改动前的内容快照；null 表示新建文件。 */
+  onFileBeforeChange?: (path: string, before: Buffer | null) => void
+  /** 已批准命令的冻结可执行文件路径；执行端必须使用该路径。 */
+  ticketFor?: (toolCallId: string) => string | undefined
+  /** 执行器真实隔离能力变化时回传，供 UI 显示而非猜测。 */
+  onEnforcement?: (enforcement: SandboxEnforcement) => void
+  /** 保存执行器保留的输出；超出执行器上限的部分无法取回。 */
+  outputs?: CommandOutputStore
+}
+
+const READ_OUTPUT_LIMIT = 1024 * 1024
+
+export const DEFAULT_CODING_COMMANDS = [
+  'node',
+  'pnpm',
+  'npm',
+  'yarn',
+  'python',
+  'python3',
+  'cmake',
+  'make',
+  'ninja',
+  'git',
+  'tsc',
+  'cmd.exe',
+] as const
+
+const READ_LIMIT_BYTES = 512 * 1024
+const SEARCH_LIMIT = 200
+const LIST_LIMIT = 1000
+
+/** The same validated access request is displayed and consumed by Host execution. */
+export function codingCommandAccess(params: Record<string, unknown>, mode = 'workspace-write'): { sandboxMode: 'workspace-write' | 'danger-full-access'; justification?: string } {
+  const sandboxMode = params['sandboxMode'] ?? (mode === 'danger-full-access' ? 'danger-full-access' : 'workspace-write')
+  if (sandboxMode !== 'workspace-write' && sandboxMode !== 'danger-full-access') throw new Error('invalid sandboxMode')
+  const justification = typeof params['justification'] === 'string' ? params['justification'].trim() : mode === 'danger-full-access' ? '用户选择了完全权限；本次命令仍需确认。' : ''
+  if (sandboxMode === 'danger-full-access' && justification === '') throw new Error('danger-full-access requires justification')
+  return { sandboxMode, ...(justification === '' ? {} : { justification }) }
+}
+
+function schema(value: Record<string, unknown>): never {
+  return value as never
+}
+
+function textResult(text: string, details: HostToolResult = {}) {
+  return { content: [{ type: 'text' as const, text }], details }
+}
+
+function displayPath(root: string, absolute: string): string {
+  const rel = relative(root, absolute)
+  return rel === '' ? '.' : rel.replaceAll('\\', '/')
+}
+
+function atomicWrite(absolute: string, content: string): void {
+  mkdirSync(dirname(absolute), { recursive: true })
+  const temporary = `${absolute}.mcu-${randomUUID()}.tmp`
+  try {
+    writeFileSync(temporary, content, 'utf8')
+    renameSync(temporary, absolute)
+  } catch (error) {
+    try {
+      rmSync(temporary, { force: true })
+    } catch {
+      // 清理失败不覆盖原始错误
+    }
+    throw error
+  }
+}
+
+function lineWindow(text: string, offset: number | undefined, limit: number | undefined): { text: string; truncated: boolean } {
+  const lines = text.split('\n')
+  const start = Math.max(0, (offset ?? 1) - 1)
+  const end = limit === undefined ? lines.length : Math.min(lines.length, start + Math.max(1, limit))
+  return { text: lines.slice(start, end).join('\n'), truncated: end < lines.length }
+}
+
+function simpleDiff(root: string, absolute: string, before: string, after: string): string {
+  const path = displayPath(root, absolute)
+  const beforeLines = before.split('\n')
+  const afterLines = after.split('\n')
+  const lines = [
+    `--- a/${path}`,
+    `+++ b/${path}`,
+    `@@ -1,${beforeLines.length} +1,${afterLines.length} @@`,
+    ...beforeLines.map((line) => `-${line}`),
+    ...afterLines.map((line) => `+${line}`),
+  ]
+  return lines.join('\n').slice(0, 64 * 1024)
+}
+
+/** Complete snapshots only: a clipped file must never appear as the actual diff. */
+function fileDiffDetails(path: string, before: Buffer | null, after: string): HostToolResult {
+  const oldText = before?.toString('utf8') ?? null
+  if ((oldText?.length ?? 0) + after.length > 256 * 1024 || oldText?.includes('\0') || after.includes('\0')
+    || (before !== null && !Buffer.from(oldText!, 'utf8').equals(before))) {
+    return { truncated: true, diffOmitted: 'File diff is too large or binary; inspect the workspace file.' }
+  }
+  return { fileDiffs: [{ path, oldText, newText: after }] }
+}
+
+function quoteWindowsArgument(value: string): string {
+  return /[\s"]/.test(value) ? `"${value.replaceAll('"', '\\"')}"` : value
+}
+
+/**
+ * Windows 的 pnpm/npm 是 .cmd 包装器，Node spawn 不能直接执行；
+ * 只有显式项目命令经 cmd.exe 一行执行，命令与参数仍来自受控工具调用。
+ */
+function runProjectCommand(
+  executor: CommandExecutor,
+  command: string,
+  args: readonly string[],
+  signal: AbortSignal | undefined,
+  executable: string | undefined,
+  cwd: string | undefined,
+  onOutput?: CommandOutputListener,
+  mode: 'workspace-write' | 'danger-full-access' = 'workspace-write',
+): Promise<Awaited<ReturnType<CommandExecutor['run']>>> {
+  if (process.platform === 'win32') {
+    const resolved = executor.resolveExecutable(command)
+    if (resolved !== undefined && !/\.(?:exe|com)$/i.test(resolved)) {
+      // 固定包装器绝对路径，避免 cmd.exe 在当前目录命中同名 pnpm.cmd。
+      const wrapper = existsSync(`${resolved}.cmd`) ? `${resolved}.cmd` : resolved
+      const line = [quoteWindowsArgument(wrapper), ...args.map(quoteWindowsArgument)].join(' ')
+      return executor.run('cmd.exe', ['/d', '/s', '/c', line], signal, {
+        mode,
+        ...(executable === undefined ? {} : { executable }),
+        ...(cwd === undefined ? {} : { cwd }),
+        ...(onOutput === undefined ? {} : { onOutput }),
+      })
+    }
+  }
+  return executor.run(command, args, signal, {
+    mode,
+    ...(executable === undefined ? {} : { executable }),
+    ...(cwd === undefined ? {} : { cwd }),
+    ...(onOutput === undefined ? {} : { onOutput }),
+  })
+}
+
+function applyEdits(content: string, edits: readonly { oldText: string; newText: string }[]): string {
+  let next = content
+  for (const edit of edits) {
+    if (edit.oldText === '') throw new Error('edit oldText must not be empty')
+    const first = next.indexOf(edit.oldText)
+    if (first === -1) throw new Error(`edit oldText not found: ${edit.oldText.slice(0, 80)}`)
+    const second = next.indexOf(edit.oldText, first + edit.oldText.length)
+    if (second !== -1) throw new Error(`edit oldText is not unique: ${edit.oldText.slice(0, 80)}`)
+    next = `${next.slice(0, first)}${edit.newText}${next.slice(first + edit.oldText.length)}`
+  }
+  return next
+}
+
+interface SearchFile {
+  path: string
+  text: string
+}
+
+function collectSearchFiles(root: string, start: string, files: SearchFile[], limit = 4000): void {
+  if (files.length >= limit) return
+  const absolute = pathInside(root, start)
+  let info
+  try {
+    info = statSync(absolute)
+  } catch {
+    return
+  }
+  if (info.isFile()) {
+    try {
+      files.push({ path: displayPath(root, absolute), text: readFileSync(absolute, 'utf8') })
+    } catch {
+      // 二进制/无权限文件跳过
+    }
+    return
+  }
+  if (!info.isDirectory()) return
+  for (const entry of readdirSync(absolute, { withFileTypes: true })) {
+    if (files.length >= limit) return
+    if (entry.name === 'node_modules' || protectedWorkspaceName(entry.name) || entry.isSymbolicLink()) continue
+    try { collectSearchFiles(root, join(start, entry.name), files, limit) }
+    catch { /* Unsafe aliases and unreadable entries do not cancel the whole search. */ }
+  }
+}
+
+/**
+ * Coding 工具集：名称稳定，参数是纯 JSON Schema，执行全部经过 Host 路径边界与命令执行器。
+ */
+export function createCodingTools(options: CodingToolsOptions): ToolDefinition[] {
+  const root = resolve(options.workspaceRoot)
+  const readOnly = options.mode === 'read-only'
+  const ledger = options.ledger
+  const allowlist = options.commandAllowlist === undefined || options.commandAllowlist.length === 0
+    ? [...DEFAULT_CODING_COMMANDS]
+    : [...options.commandAllowlist]
+  let executor: CommandExecutor | undefined
+  const usedApprovals = new Set<string>()
+  const makeExecutor = (dangerApproval?: CommandPolicy['dangerApproval']): CommandExecutor => new CommandExecutor(root, {
+    allowlist,
+    mode: 'workspace-write',
+    allowWrapperArgs: true,
+    ...(dangerApproval === undefined ? {} : { allowUnrestricted: true, dangerApproval }),
+    ...(options.trustedPath === undefined ? {} : { trustedPath: options.trustedPath }),
+    ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+    ...(options.outputCapBytes === undefined ? {} : { outputCapBytes: options.outputCapBytes }),
+  })
+  const commandExecutor = (): CommandExecutor => {
+    if (executor === undefined) {
+      executor = makeExecutor()
+      options.onEnforcement?.(executor.enforcement())
+    }
+    return executor
+  }
+
+  const requireApproval = (toolCallId: string, params: unknown): void => {
+    if (!ledger.matches(toolCallId, params)) {
+      throw new Error('command requires a matching one-time approval')
+    }
+  }
+
+  const tools: ToolDefinition[] = [
+    {
+      name: 'read_file',
+      label: 'Read File',
+      description: '读取工作区内文件的内容；支持 offset/limit 按行读取。',
+      promptSnippet: 'read_file(path, offset?, limit?) - read a workspace file',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          offset: { type: 'number' },
+          limit: { type: 'number' },
+        },
+        required: ['path'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const absolute = pathInside(root, String(p['path'] ?? ''))
+        const content = readFileSync(absolute, 'utf8')
+        if (Buffer.byteLength(content, 'utf8') > READ_LIMIT_BYTES) {
+          throw new Error(`file too large to read (${Buffer.byteLength(content, 'utf8')} bytes)`)
+        }
+        const window = lineWindow(
+          content,
+          typeof p['offset'] === 'number' ? p['offset'] : undefined,
+          typeof p['limit'] === 'number' ? p['limit'] : undefined,
+        )
+        return textResult(window.text, { path: displayPath(root, absolute), truncated: window.truncated })
+      },
+    },
+    {
+      name: 'list_files',
+      label: 'List Files',
+      description: '列出工作区内目录的文件与子目录。',
+      promptSnippet: 'list_files(path?) - list workspace files',
+      parameters: schema({
+        type: 'object',
+        properties: { path: { type: 'string' } },
+        required: [],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const start = typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.'
+        const absolute = pathInside(root, start)
+        const entries = readdirSync(absolute, { withFileTypes: true })
+          .filter(entry => !protectedWorkspaceName(entry.name) && !entry.isSymbolicLink())
+          .slice(0, LIST_LIMIT)
+          .map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`)
+        return textResult(entries.join('\n'), { path: displayPath(root, absolute), count: entries.length })
+      },
+    },
+    {
+      name: 'search_files',
+      label: 'Search Files',
+      description: '在工作区内按正则搜索文件内容，返回路径、行号和匹配行。',
+      promptSnippet: 'search_files(pattern, path?) - search text in workspace files',
+      parameters: schema({
+        type: 'object',
+        properties: { pattern: { type: 'string' }, path: { type: 'string' } },
+        required: ['pattern'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const pattern = String(p['pattern'] ?? '')
+        let expression: RegExp
+        try {
+          expression = new RegExp(pattern, 'i')
+        } catch (error) {
+          throw new Error(`invalid search pattern: ${error instanceof Error ? error.message : String(error)}`)
+        }
+        const files: SearchFile[] = []
+        collectSearchFiles(root, typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.', files)
+        const results: string[] = []
+        for (const file of files) {
+          const lines = file.text.split('\n')
+          for (let index = 0; index < lines.length; index += 1) {
+            if (!expression.test(lines[index] ?? '')) continue
+            results.push(`${file.path}:${index + 1}: ${lines[index]}`)
+            if (results.length >= SEARCH_LIMIT) break
+          }
+          if (results.length >= SEARCH_LIMIT) break
+        }
+        return textResult(results.join('\n'), { matches: results.length, truncated: results.length >= SEARCH_LIMIT })
+      },
+    },
+    {
+      name: 'write_file',
+      label: 'Write File',
+      description: '创建或覆盖工作区内的文件；写入使用临时文件 + rename。',
+      promptSnippet: 'write_file(path, content) - create or replace a workspace file',
+      parameters: schema({
+        type: 'object',
+        properties: { path: { type: 'string' }, content: { type: 'string' } },
+        required: ['path', 'content'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const absolute = pathInside(root, String(p['path'] ?? ''))
+        const content = String(p['content'] ?? '')
+        const before = existsSync(absolute) ? readFileSync(absolute) : null
+        options.onFileBeforeChange?.(displayPath(root, absolute), before)
+        atomicWrite(absolute, content)
+        options.onFileChanged?.(displayPath(root, absolute))
+        return textResult(`wrote ${displayPath(root, absolute)} (${Buffer.byteLength(content, 'utf8')} bytes)`, {
+          path: displayPath(root, absolute),
+          bytes: Buffer.byteLength(content, 'utf8'),
+          ...fileDiffDetails(displayPath(root, absolute), before, content),
+        })
+      },
+    },
+    {
+      name: 'edit_file',
+      label: 'Edit File',
+      description: '用精确文本替换修改工作区文件；oldText 必须在原文件中唯一匹配。',
+      promptSnippet: 'edit_file(path, edits) - apply exact text replacements',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          path: { type: 'string' },
+          edits: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { oldText: { type: 'string' }, newText: { type: 'string' } },
+              required: ['oldText', 'newText'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['path', 'edits'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const absolute = pathInside(root, String(p['path'] ?? ''))
+        const beforeBuffer = readFileSync(absolute)
+        options.onFileBeforeChange?.(displayPath(root, absolute), beforeBuffer)
+        const before = beforeBuffer.toString('utf8')
+        const edits = Array.isArray(p['edits'])
+          ? p['edits'].map((entry) => {
+              const record = entry as Record<string, unknown>
+              return { oldText: String(record['oldText'] ?? ''), newText: String(record['newText'] ?? '') }
+            })
+          : []
+        if (edits.length === 0) throw new Error('edit_file requires at least one edit')
+        const after = applyEdits(before, edits)
+        atomicWrite(absolute, after)
+        options.onFileChanged?.(displayPath(root, absolute))
+        return textResult(`edited ${displayPath(root, absolute)}`, {
+          path: displayPath(root, absolute),
+          diff: simpleDiff(root, absolute, before, after),
+          ...fileDiffDetails(displayPath(root, absolute), beforeBuffer, after),
+        })
+      },
+    },
+    {
+      name: 'move_file',
+      label: 'Move File',
+      description: '在工作区内移动或重命名文件。',
+      promptSnippet: 'move_file(from, to) - move or rename a workspace file',
+      parameters: schema({
+        type: 'object',
+        properties: { from: { type: 'string' }, to: { type: 'string' } },
+        required: ['from', 'to'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const from = pathInside(root, String(p['from'] ?? ''))
+        const to = pathInside(root, String(p['to'] ?? ''))
+        options.onFileBeforeChange?.(displayPath(root, from), readFileSync(from))
+        options.onFileBeforeChange?.(
+          displayPath(root, to),
+          existsSync(to) ? readFileSync(to) : null,
+        )
+        mkdirSync(dirname(to), { recursive: true })
+        renameSync(from, to)
+        options.onFileChanged?.(displayPath(root, from))
+        options.onFileChanged?.(displayPath(root, to))
+        return textResult(`moved ${displayPath(root, from)} -> ${displayPath(root, to)}`, {
+          from: displayPath(root, from),
+          to: displayPath(root, to),
+        })
+      },
+    },
+    {
+      name: 'delete_file',
+      label: 'Delete File',
+      description: '删除工作区内的文件或空目录。',
+      promptSnippet: 'delete_file(path) - delete a workspace file',
+      parameters: schema({
+        type: 'object',
+        properties: { path: { type: 'string' } },
+        required: ['path'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const absolute = pathInside(root, String(p['path'] ?? ''))
+        options.onFileBeforeChange?.(displayPath(root, absolute), readFileSync(absolute))
+        rmSync(absolute)
+        options.onFileChanged?.(displayPath(root, absolute))
+        return textResult(`deleted ${displayPath(root, absolute)}`, { path: displayPath(root, absolute) })
+      },
+    },
+    {
+      name: 'exec_command',
+      label: 'Exec Command',
+      description: '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
+      promptSnippet: 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - confirm each command; full access requires a reason and a new approval',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          command: { type: 'string' },
+          args: { type: 'array', items: { type: 'string' } },
+          cwd: { type: 'string' },
+          sandboxMode: { type: 'string', enum: ['workspace-write', 'danger-full-access'] },
+          justification: { type: 'string' },
+        },
+        required: ['command'],
+        additionalProperties: false,
+      }),
+      async execute(toolCallId: string, params: unknown, signal: AbortSignal | undefined, onUpdate: Parameters<ToolDefinition['execute']>[3]) {
+        const p = params as Record<string, unknown>
+        requireApproval(toolCallId, params)
+        const access = codingCommandAccess(p, options.mode)
+        if (usedApprovals.has(toolCallId)) throw new Error('command approval already consumed')
+        usedApprovals.add(toolCallId)
+        const executable = options.ticketFor?.(toolCallId)
+        let authorized = false
+        const activeExecutor = access.sandboxMode === 'danger-full-access' ? makeExecutor({
+          authorize: (request, abort) => {
+            if (authorized || abort?.aborted || executable === undefined || request.executable !== executable || !ledger.matches(toolCallId, params)) return 'denied'
+            authorized = true
+            options.onEnforcement?.({ mode: 'danger-full-access', level: 'unrestricted', reasons: ['danger-full-access: 单次批准，无 OS 隔离'] })
+            return 'approved'
+          },
+        }) : commandExecutor()
+        if (access.sandboxMode === 'workspace-write') options.onEnforcement?.(activeExecutor.enforcement())
+        const command = String(p['command'] ?? '')
+        const args = Array.isArray(p['args']) ? p['args'].map(String) : []
+        const cwd = typeof p['cwd'] === 'string' && p['cwd'] !== '' ? pathInside(root, p['cwd']) : undefined
+        let progress: CommandOutput = { stdout: '', stderr: '', truncated: false }
+        let updateTimer: ReturnType<typeof setTimeout> | undefined
+        let lastUpdate = 0
+        const publish = (): void => {
+          updateTimer = undefined
+          if (signal?.aborted) return
+          lastUpdate = Date.now()
+          onUpdate?.(textResult('', { ...progress, cwd: cwd ?? root, timedOut: false, enforcement: activeExecutor.enforcement() }))
+        }
+        let result
+        try {
+          result = await runProjectCommand(
+            activeExecutor,
+            command,
+            args,
+            signal,
+            executable,
+            cwd,
+            output => {
+              progress = output
+              options.onEnforcement?.(activeExecutor.enforcement())
+              if (Date.now() - lastUpdate >= 50 && updateTimer === undefined) publish()
+              else if (updateTimer === undefined) updateTimer = setTimeout(publish, 50)
+            },
+            access.sandboxMode,
+          )
+        } catch (error) {
+          if (!(error instanceof CommandAbortedError)) throw error
+          options.outputs?.put({ toolCallId, command: [command, ...args].join(' '), ...progress, exitCode: null })
+          return { ...textResult(JSON.stringify({ ...progress, exitCode: null, aborted: true, hint: '命令已停止' }), { ...progress, exitCode: null, cwd: cwd ?? root, timedOut: false, aborted: true, enforcement: activeExecutor.enforcement() }), isError: true }
+        } finally {
+          if (updateTimer !== undefined) clearTimeout(updateTimer)
+          options.onEnforcement?.(activeExecutor.enforcement())
+          if (access.sandboxMode === 'danger-full-access') activeExecutor.dispose()
+        }
+        const enforcement: SandboxEnforcement = activeExecutor.enforcement()
+        options.outputs?.put({
+          toolCallId,
+          command: [command, ...args].join(' '),
+          stdout: result.stdout,
+          stderr: result.stderr,
+          exitCode: result.exitCode,
+          truncated: result.truncated,
+        })
+        return textResult(
+          JSON.stringify({
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            timedOut: result.timedOut,
+            truncated: result.truncated,
+            enforcement,
+            ...(result.truncated ? { hint: `输出已截断；超出执行器上限的内容未保留，无法恢复。${options.outputs === undefined ? '' : `用 read_output({"toolCallId":"${toolCallId}"}) 读取已保留的输出。`}` } : {}),
+          }),
+          {
+            exitCode: result.exitCode,
+            stdout: result.stdout,
+            stderr: result.stderr,
+            timedOut: result.timedOut,
+            truncated: result.truncated,
+            enforcement,
+            toolCallId,
+            cwd: cwd ?? root,
+          },
+        )
+      },
+    },
+    {
+      name: 'read_output',
+      label: 'Read Output',
+      description: '按 toolCallId 读取本次会话中命令已保留的输出；超出执行器上限的内容无法恢复。',
+      promptSnippet: 'read_output(toolCallId) - retrieve retained command output; executor overflow cannot be recovered',
+      parameters: schema({
+        type: 'object',
+        properties: { toolCallId: { type: 'string' } },
+        required: ['toolCallId'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const id = String(p['toolCallId'] ?? '')
+        const entry = options.outputs?.get(id)
+        if (entry === undefined) throw new Error(`no stored output for toolCallId: ${id}`)
+        const warning = entry.truncated ? '[输出已截断；超出执行器上限的内容未保留，无法恢复]\n' : ''
+        const text = `${warning}command: ${entry.command}\nexitCode: ${entry.exitCode}\n--- stdout ---\n${entry.stdout}\n--- stderr ---\n${entry.stderr}`
+        return textResult(text.slice(0, READ_OUTPUT_LIMIT), {
+          toolCallId: id,
+          exitCode: entry.exitCode,
+          truncated: entry.truncated || text.length > READ_OUTPUT_LIMIT,
+        })
+      },
+    },
+  ]
+  if (!readOnly) return tools
+  const readOnlyNames = new Set(['read_file', 'list_files', 'search_files', 'read_output'])
+  return tools.filter((tool) => readOnlyNames.has(tool.name))
+}

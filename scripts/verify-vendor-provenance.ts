@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 
 type Entry = Record<string, unknown> & {
@@ -29,12 +29,29 @@ for (const [index, entry] of entries.entries()) {
   }
   if (!Array.isArray(entry.sourcePath) || entry.sourcePath.length === 0) errors.push(`${where}: sourcePath must be a non-empty array`)
   if (!Array.isArray(entry.targetPath) || entry.targetPath.length === 0) errors.push(`${where}: targetPath must be a non-empty array`)
+  if (Array.isArray(entry.targetPath)) {
+    for (const target of entry.targetPath) {
+      if (typeof target !== 'string' || /[<*>]/.test(target)) continue
+      if (!existsSync(target)) { errors.push(`${where}: missing target ${target}`); continue }
+      // Locally written Host glue and E2E files share ledger entries with the source port.
+      if (entry.kind === 'port' && target.startsWith('apps/desktop/renderer/src/components/') && /\.(ts|tsx|css)$/.test(target)) {
+        const source = readFileSync(target, 'utf8')
+        if (!source.includes(`sourceCommit: ${entry.sourceCommit}`) || !source.includes('sourcePath:') || !source.includes('Copyright (c) 2026 DeepSeek')) {
+          errors.push(`${where}: missing source attribution ${target}`)
+        }
+      }
+    }
+  }
   if (typeof entry.kind === 'string' && !allowedKinds.has(entry.kind)) errors.push(`${where}: invalid kind ${entry.kind}`)
   if (typeof entry.status === 'string' && !allowedStatuses.has(entry.status)) errors.push(`${where}: invalid status ${entry.status}`)
   if ((entry.status === 'ported' || entry.status === 'verified') && (!entry.worktreeDiff || !entry.changeSummary || !entry.license || !entry.maintainer || !entry.verification || !entry.date)) {
     errors.push(`${where}: ported/verified entry missing provenance fields`)
   }
 }
+
+const notices = readFileSync('THIRD_PARTY_NOTICES.md', 'utf8')
+if (!notices.includes('MIT License') || !notices.includes('Copyright (c) 2026 DeepSeek') || !notices.includes('THE SOFTWARE IS PROVIDED "AS IS"')) errors.push('missing DSH MIT notice')
+if (!readFileSync('apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt', 'utf8').includes('SIL OPEN FONT LICENSE')) errors.push('missing font OFL notice')
 
 if (errors.length > 0) {
   console.error('vendor provenance verification failed:')

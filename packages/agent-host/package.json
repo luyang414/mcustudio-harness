@@ -6,11 +6,18 @@
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
+    "./workspace-path": {
+      "types": "./lib/workspace-path.d.ts",
+      "import": "./lib/workspace-path.js"
+    },
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
     }
   },
+  "files": [
+    "lib"
+  ],
   "dependencies": {
     "@agent-desktop/verifier": "workspace:*",
     "@agent-desktop/event-store": "workspace:*",

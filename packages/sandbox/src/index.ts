@@ -36,3 +36,4 @@ export {
   type AclUnavailableReason,
   type IntegrityLevel,
 } from './win32/index.js'
+export type { CommandOutput, CommandOutputListener } from './command-output.js'

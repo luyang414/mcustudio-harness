@@ -23,6 +23,7 @@ export interface ModelProviderConfig {
   displayName?: string
   contextWindow?: number
   maxTokens?: number
+  supportsImages?: boolean
   /** 价目；缺省表示“成本未知”，配置了成本预算的契约会因此拒绝装配。 */
   price?: ModelPrice
   /** 进入 AgentRevision 的模型参数快照。 */
@@ -71,6 +72,10 @@ export function readModelConfig(env: NodeJS.ProcessEnv): ModelProviderConfig | u
   }
   const contextWindow = optionalInt(env.MCU_MODEL_CONTEXT_WINDOW, 'MCU_MODEL_CONTEXT_WINDOW', 1_024, 4_000_000)
   const maxTokens = optionalInt(env.MCU_MODEL_MAX_TOKENS, 'MCU_MODEL_MAX_TOKENS', 128, 1_000_000)
+  const supportsImages = env.MCU_MODEL_SUPPORTS_IMAGES?.trim()
+  if (supportsImages !== undefined && supportsImages !== '' && supportsImages !== '0' && supportsImages !== '1') {
+    throw new Error('MCU_MODEL_SUPPORTS_IMAGES must be 0 or 1')
+  }
   const baseUrl = env.MCU_MODEL_BASE_URL?.trim()
   const apiKey = env.MCU_MODEL_API_KEY?.trim()
   const displayName = env.MCU_MODEL_NAME?.trim()
@@ -102,6 +107,7 @@ export function readModelConfig(env: NodeJS.ProcessEnv): ModelProviderConfig | u
     ...(displayName === undefined || displayName === '' ? {} : { displayName }),
     ...(contextWindow === undefined ? {} : { contextWindow }),
     ...(maxTokens === undefined ? {} : { maxTokens }),
+    ...(supportsImages === undefined || supportsImages === '' ? {} : { supportsImages: supportsImages === '1' }),
     ...(price === undefined ? {} : { price }),
   }
 }
@@ -127,7 +133,7 @@ export async function createModelBinding(config: ModelProviderConfig): Promise<M
       name,
       api: config.api,
       reasoning: false,
-      input: ['text'],
+      input: config.supportsImages === true ? ['text', 'image'] : ['text'],
       cost: config.price === undefined
         ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
         : { ...config.price },

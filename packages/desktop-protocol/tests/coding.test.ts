@@ -1,0 +1,74 @@
+import { describe, expect, it } from 'vitest'
+import { MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
+import { expectErr, expectOk, snapshotRecord } from './fixture.js'
+
+const text = { type: 'text', id: 'block-1', text: '检查文件' }
+const call = { type: 'tool-call', id: 'block-2', toolCallId: 'call-1', name: 'read_file', args: '{}', status: 'completed' }
+const message = { role: 'assistant', id: 'assistant-1', sourceId: 'pi-1', turnId: 'user-1', state: 'complete', timestamp: 1, blocks: [text, call] }
+
+function snapshot(messages: unknown) {
+  return {
+    ...snapshotRecord(),
+    session: { status: 'ready', mode: 'coding' },
+    coding: { workspaceRoot: 'C:\\work', workspaceId: 'workspace-1', sessionId: 'session-1', permissionMode: 'read-only', toolCalls: [], messages },
+  }
+}
+
+describe('Coding message projection', () => {
+  it('preserves unknown usage after compaction while retaining model capacity', () => {
+    const base = snapshot([])
+    const contextUsage = { tokens: null, percent: null, contextWindow: 8192 }
+    expect(expectOk(parseSnapshot({ ...base, coding: { ...base.coding, contextUsage } })).coding?.contextUsage).toEqual(contextUsage)
+  })
+  it('preserves long file paths and unsigned Windows process exit codes', () => {
+    const block = { ...call, exitCode: 0xC0000005, fileDiffs: [{ path: 'segment/'.repeat(30) + 'file.ts', oldText: 'old', newText: 'new' }], commandOutput: { stdout: '', stderr: 'crashed', cwd: 'C:/work', timedOut: false } }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [block] }]))).coding?.messages[0]?.blocks[0]).toEqual(block)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...block, fileDiffs: [{ ...block.fileDiffs[0], newText: 'x'.repeat(256 * 1024 + 1) }] }] }])).ok).toBe(false)
+  })
+  it('keeps ordered content and stable IDs across the wire', () => {
+    expect(expectOk(parseSnapshot(snapshot([message]))).coding?.messages).toEqual([message])
+  })
+
+  it.each([
+    ['messages', undefined],
+    ['messages[0].id', [{ ...message, id: '' }]],
+    ['messages[0].sourceId', [{ ...message, sourceId: undefined }]],
+    ['messages[1].id', [message, { ...message, sourceId: 'pi-2' }]],
+    ['messages[1].sourceId', [message, { ...message, id: 'assistant-2' }]],
+    ['messages[0].blocks[1].id', [{ ...message, blocks: [text, text] }]],
+    ['messages[0].blocks[0].type', [{ ...message, blocks: [{ ...text, type: 'unknown' }] }]],
+    ['messages[0].blocks[0].text', [{ ...message, blocks: [{ ...text, text: 'x'.repeat(MAX_TEXT_CHARS + 1) }] }]],
+  ])('rejects invalid %s', (field, value) => {
+    expect(expectErr(parseSnapshot(snapshot(value))).path).toBe(`snapshot.coding.${field}`)
+  })
+})
+
+describe('scoped Coding actions', () => {
+  const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+
+  it('admits compaction only with a complete session scope', () => {
+    expect(expectOk(parseHostParams('codingAction', { kind: 'compact', context }))).toEqual({ kind: 'compact', context })
+    expect(expectErr(parseHostParams('codingAction', { kind: 'compact', context: { ...context, sessionId: '' } })).path).toBe('params.context.sessionId')
+  })
+
+  it('preserves the action scope and accepts text-only prompts', () => {
+    const action = { kind: 'prompt', context, text: 'check the file' }
+    expect(expectOk(parseHostParams('codingAction', action))).toEqual(action)
+    expect(expectErr(parseHostParams('codingAction', { ...action, attachments: ['secret.txt'] })).path).toBe('params.attachments')
+  })
+
+  it('requires a run, turn and approval identity for a Coding decision', () => {
+    const action = { kind: 'decide', context, runId: 'run-1', turnId: 'turn-1', approvalId: 'approval-1', decision: 'approved' }
+    expect(expectOk(parseHostParams('codingAction', action))).toEqual(action)
+    for (const field of ['runId', 'turnId', 'approvalId', 'decision']) {
+      expect(parseHostParams('codingAction', { ...action, [field]: undefined }).ok).toBe(false)
+    }
+    expect(parseHostParams('codingAction', { ...action, decision: 'always' }).ok).toBe(false)
+    expect(parseHostParams('codingAction', { ...action, executable: 'other' }).ok).toBe(false)
+  })
+
+  it('requires the current turn for stop and rejects empty scope IDs', () => {
+    expect(expectErr(parseHostParams('codingAction', { kind: 'abort', context })).path).toBe('params.turnId')
+    expect(expectErr(parseHostParams('codingAction', { kind: 'abort', context: { ...context, sessionId: '' }, turnId: 'turn-1' })).path).toBe('params.context.sessionId')
+  })
+})

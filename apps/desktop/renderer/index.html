@@ -1,112 +1,17 @@
 <!doctype html>
 <html lang="zh-CN">
   <head>
-    <meta charset="utf-8" />
+    <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>McuStudio Harness · 审批台</title>
-    <link rel="stylesheet" href="./style.css" />
+    <title>McuStudio Harness</title>
+    <link rel="stylesheet" href="./app.css" />
   </head>
   <body>
-    <header class="topbar">
-      <div>
-        <h1>McuStudio Harness</h1>
-        <p class="subtitle">审批台 · 验证结果 · 隔离状态</p>
-      </div>
-      <div class="mode-switch">
-        <select id="mode-select" aria-label="会话模式">
-          <option value="task">任务 · 审批 + 验证</option>
-          <option value="chat">对话 · 只读</option>
-        </select>
-        <button id="mode-apply" type="button">新会话</button>
-        <span id="mode-badge" class="badge badge-neutral">连接中</span>
-      </div>
-    </header>
-
-    <main class="layout">
-      <section class="grid" aria-label="运行概览">
-        <article class="card">
-          <h2>运行状态</h2>
-          <div class="state-row">
-            <span class="label">Run</span>
-            <span id="run-state" class="value">—</span>
-          </div>
-          <div class="state-row">
-            <span class="label">会话</span>
-            <span id="session-status" class="badge badge-neutral">—</span>
-          </div>
-          <div class="state-row">
-            <span class="label">隔离</span>
-            <span id="enforcement" class="badge badge-neutral">—</span>
-          </div>
-          <ul id="enforcement-reasons" class="reasons"></ul>
-          <div class="state-row">
-            <span class="label">MCP</span>
-            <span id="mcp-summary" class="value">未配置</span>
-          </div>
-          <ul id="mcp-servers" class="reasons muted"></ul>
-          <ul id="recovery" class="reasons"></ul>
-        </article>
-
-        <article class="card">
-          <h2>验证结果</h2>
-          <div id="verification" class="verification muted">尚未验证</div>
-        </article>
-
-        <article class="card">
-          <h2>工作区变更</h2>
-          <ul id="changed-files" class="file-list muted"><li>暂无</li></ul>
-        </article>
-      </section>
-
-      <section class="card transcript" aria-label="对话">
-        <div class="section-head">
-          <h2 id="transcript-title">对话</h2>
-          <span id="transcript-mode" class="muted">task</span>
-        </div>
-        <div id="transcript" class="transcript-list">
-          <p class="muted">还没有对话。</p>
-        </div>
-      </section>
-
-      <section class="card human-gate hidden" id="human-gate" aria-label="人工验收">
-        <div class="section-head">
-          <h2>人工验收</h2>
-          <span class="muted">Verifier 已通过，需要你确认</span>
-        </div>
-        <div class="actions">
-          <button id="human-reject" type="button">拒绝</button>
-          <button id="human-approve" type="button" class="primary">确认通过</button>
-        </div>
-      </section>
-
-      <section class="card task" aria-label="任务输入">
-        <div class="section-head">
-          <h2 id="task-title">任务</h2>
-          <span class="muted" id="task-hint">交给当前会话执行；工具调用仍需审批</span>
-        </div>
-        <textarea id="task-input" rows="3" placeholder="描述要完成的任务，例如：把 src/main.c 里的 delay(100) 改成 delay_ms(100) 并跑一次构建"></textarea>
-        <div class="actions">
-          <button id="task-abort" type="button">停止</button>
-          <button id="task-submit" type="button" class="primary">发送</button>
-        </div>
-      </section>
-
-      <section class="card approvals" aria-label="待审批">
-        <div class="section-head">
-          <h2>待审批</h2>
-          <span id="pending-count" class="badge badge-neutral">0</span>
-        </div>
-        <div id="approvals" class="approval-list">
-          <p class="muted">当前没有待审批项。</p>
-        </div>
-      </section>
-    </main>
-
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
-    <script src="./renderer.js"></script>
+    <div id="root"></div>
+    <script defer src="./app.js"></script>
   </body>
 </html>

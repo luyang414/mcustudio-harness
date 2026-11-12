@@ -19,7 +19,7 @@ for (const dir of readdirSync(group)) {
   for (const file of files) {
     const source = readFileSync(join(srcDir, file), 'utf8')
     for (const match of source.matchAll(/from\s+['"](@agent-desktop\/[^'"]+)['"]/g)) {
-      const dep = match[1]
+      const dep = match[1]?.split('/').slice(0, 2).join('/')
       if (!dep) continue
       if (dep === `@agent-desktop/${dir}`) continue
       if (!deps.has(dep)) missing.push(`${group}/${dir}: ${dep} imported by src/${file} but not declared`)

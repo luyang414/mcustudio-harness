@@ -1,0 +1,500 @@
+/** Host 进程入口：只负责帧循环与调用分派，装配在 service 侧。 */
+
+import { existsSync } from 'node:fs'
+import { join } from 'node:path'
+import {
+  PROTOCOL_VERSION,
+  matchesCodingContext,
+  parseHostParams,
+  parseMainFrame,
+  type HelloFrame,
+  type HostFrame,
+  type HostMethod,
+  type MethodParams,
+  type CodingAction,
+  type WireErrorCode,
+} from '@agent-desktop/desktop-protocol'
+import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
+import { createCodingService } from './coding-service.js'
+import { workspaceFiles } from './workspace-files.js'
+
+/** 与 Electron `MessagePortMain` 同形的最小接口，便于用假端口测帧循环。 */
+export interface HostPort {
+  postMessage(message: unknown): void
+  onMessage(listener: (message: unknown) => void): () => void
+  /** MessagePortMain 必须显式 start 才会投递消息；假端口可省略。 */
+  start?(): void
+  close(): void
+}
+
+export interface HostProcessOptions {
+  port: HostPort
+  env?: NodeJS.ProcessEnv
+  hostVersion?: string
+  pid?: number
+  /** 测试注入点：默认按 hello 解析工作区根下的 `harness.contract.json`。 */
+  createService?(hello: HelloFrame): HostService
+}
+
+export interface HostProcessHandle {
+  /** 收到合法 `ready` 后兑现；协议不符或首帧非法时拒绝。 */
+  readonly ready: Promise<void>
+  /** `shutdown` 完成且端口关闭后兑现。 */
+  readonly done: Promise<void>
+  dispose(): Promise<void>
+}
+
+class RpcError extends Error {
+  constructor(
+    readonly code: WireErrorCode,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'RpcError'
+  }
+}
+
+function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv): HostService {
+  // 演示模式仍跑在同一个 Host 进程里：main 不需要为了 demo 保留第二条装配路径。
+  if (env.MCU_DESKTOP_DEMO === '1') return createDemoService()
+  if (hello.mode === 'coding') {
+    return createCodingService({
+      workspaceRoot: hello.workspaceRoot,
+      sessionId: hello.sessionId,
+      runId: `run-${Date.now().toString(36)}`,
+      ...(env.MCU_TASK_PROMPT?.trim() === undefined || env.MCU_TASK_PROMPT?.trim() === ''
+        ? {}
+        : { prompt: env.MCU_TASK_PROMPT.trim() }),
+    }, env)
+  }
+  // task 模式必须有契约：缺失时让 start() 以可读错误收敛为 session.status='failed'。
+  const contractPath = join(hello.workspaceRoot, 'harness.contract.json')
+  const chosen = hello.mode === 'task' || existsSync(contractPath) ? contractPath : undefined
+  return createHostService(
+    {
+      workspaceRoot: hello.workspaceRoot,
+      ...(chosen === undefined ? {} : { contractPath: chosen }),
+      sessionId: hello.sessionId,
+      runId: `run-${Date.now().toString(36)}`,
+      mode: hello.mode,
+    },
+    env,
+  )
+}
+
+export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
+  const { port } = options
+  const env = options.env ?? process.env
+  const hostVersion = options.hostVersion ?? '0.0.0'
+
+  let hello: HelloFrame | undefined
+  let service: HostService | undefined
+  let unsubscribe: (() => void) | undefined
+  let seq = 0
+  let closing = false
+  let codingActionInFlight = false
+
+  let resolveReady!: () => void
+  let rejectReady!: (error: Error) => void
+  const ready = new Promise<void>((resolve, reject) => {
+    resolveReady = resolve
+    rejectReady = reject
+  })
+  let resolveDone!: () => void
+  const done = new Promise<void>((resolve) => {
+    resolveDone = resolve
+  })
+
+  const send = (frame: HostFrame): void => {
+    if (closing) return
+    port.postMessage(frame)
+  }
+
+  const fail = (id: string, error: unknown): void => {
+    if (hello === undefined) return
+    const code: WireErrorCode = error instanceof RpcError ? error.code : 'bad-params'
+    const message = error instanceof Error ? error.message : String(error)
+    send({ t: 'result', hostInstanceId: hello.hostInstanceId, id, ok: false, error: { code, message } })
+  }
+
+  const emit = (snapshot: HostSnapshot): void => {
+    if (hello === undefined || closing) return
+    seq += 1
+    send({ t: 'event', hostInstanceId: hello.hostInstanceId, seq, snapshot })
+  }
+
+  const bind = (next: HostService): void => {
+    unsubscribe?.()
+    service = next
+    unsubscribe = next.subscribe(emit)
+  }
+
+  const dispatch = async (method: HostMethod, params: unknown): Promise<unknown> => {
+    const parsed = parseHostParams(method, params)
+    if (!parsed.ok) throw new RpcError(parsed.error.code, parsed.error.message)
+    if (service === undefined) throw new RpcError('not-ready', 'host is not ready')
+    const current = service
+    switch (method) {
+      case 'snapshot':
+        return { seq, snapshot: current.snapshot() }
+      case 'workspaceFiles': {
+        const input = parsed.value as MethodParams['workspaceFiles']
+        const snapshot = current.snapshot()
+        if (hello === undefined || !matchesCodingContext(hello.hostInstanceId, snapshot.coding, input.context)) {
+          throw new RpcError('not-found', 'Workspace file request belongs to an inactive context')
+        }
+        if (snapshot.session.status !== 'ready' || snapshot.coding === undefined) {
+          throw new RpcError('not-ready', 'Workspace files require a ready Coding session')
+        }
+        try { return workspaceFiles(hello.workspaceRoot, input) }
+        catch { throw new RpcError('not-found', 'Workspace path cannot be previewed') }
+      }
+      case 'codingAttachment': {
+        const input = parsed.value as MethodParams['codingAttachment']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context)) throw new RpcError('not-found', 'Inactive attachment context')
+        if (snapshot.session.status !== 'ready' || codingActionInFlight) throw new RpcError('busy', 'Attachment context is not ready')
+        const result = input.kind === 'stage' ? await current.stageAttachment?.(input.upload) : current.readImageAttachment?.(input.attachmentId)
+        if (result === undefined) throw new RpcError('not-found', 'Attachment not available in this session')
+        return result
+      }
+      case 'codingAction': {
+        const input = parsed.value as CodingAction
+        const snapshot = current.snapshot()
+        const coding = snapshot.coding
+        if (!matchesCodingContext(hello?.hostInstanceId, coding, input.context)) {
+          throw new RpcError('not-found', 'Coding action belongs to an inactive Host, workspace, or session')
+        }
+        if (coding === undefined || snapshot.session.status !== 'ready') {
+          throw new RpcError('not-ready', 'The local DSH session requires a ready Coding Host')
+        }
+        if (codingActionInFlight) throw new RpcError('busy', 'Another Coding action is in progress')
+        codingActionInFlight = true
+        try {
+          switch (input.kind) {
+            case 'decide': {
+              const pending = snapshot.pending.find(item => item.id === input.approvalId && item.runId === input.runId)
+              if (input.turnId !== coding.activeTurnId || pending === undefined) throw new RpcError('not-found', 'The Coding approval has ended')
+              if (current.decide(input.approvalId, input.decision)) return { sessionId: coding.sessionId }
+              break
+            }
+            case 'prompt': {
+              if (input.receipts !== undefined) {
+                const result = await current.submitAttachments?.(input.text, input.receipts)
+                if (result?.attachmentError !== undefined) return { sessionId: coding.sessionId, attachmentError: result.attachmentError }
+                if (result?.accepted === true) return { sessionId: coding.sessionId }
+                break
+              }
+              if ((await current.submit(input.text)).accepted) return { sessionId: coding.sessionId }
+              break
+            }
+            case 'compact':
+              if (await current.compactContext?.()) return { sessionId: coding.sessionId }
+              break
+            case 'setPermissionMode':
+              if (await current.setPermissionMode?.(input.mode)) return { sessionId: coding.sessionId }
+              break
+            case 'selectModel':
+              if (await current.selectModel?.(input.providerId, input.modelId, input.reasoningEffort)) return { sessionId: coding.sessionId }
+              break
+            case 'forkSession': {
+              const sessionId = await current.forkSession?.(input.sourceMessageId)
+              if (sessionId !== undefined) return { sessionId }
+              break
+            }
+            case 'feedback': {
+              if (current.feedback !== undefined) return { sessionId: coding.sessionId, feedback: await current.feedback(input.request) }
+              break
+            }
+            case 'renameSession':
+              if (await current.renameSession?.(coding.sessionId, input.name)) return { sessionId: coding.sessionId }
+              break
+            case 'abort':
+              if (input.turnId !== coding.activeTurnId) throw new RpcError('not-found', 'The Coding turn has ended')
+              if (await current.abort()) return { sessionId: coding.sessionId }
+              break
+            case 'createSession': {
+              const sessionId = await current.createSession?.()
+              if (sessionId !== undefined) return { sessionId }
+              break
+            }
+            case 'switchSession':
+              if (input.targetSessionId === coding.sessionId || await current.switchSession?.(input.targetSessionId)) {
+                return { sessionId: input.targetSessionId }
+              }
+              break
+          }
+          throw new RpcError('busy', 'The Coding Host cannot accept this action now')
+        } finally {
+          codingActionInFlight = false
+        }
+      }
+      case 'prompt': {
+        const input = parsed.value as { text: string; attachments?: readonly string[] }
+        const started = await current.submit(input.text, input.attachments)
+        if (!started.accepted || started.runId === undefined) {
+          throw new RpcError('busy', 'a run is already active')
+        }
+        return { accepted: true, runId: started.runId }
+      }
+      case 'decide': {
+        const input = parsed.value as { runId: string; approvalId: string; decision: 'approved' | 'denied' }
+        const pending = current.snapshot().pending.find((item) => item.id === input.approvalId)
+        if (pending === undefined || pending.runId !== input.runId) return false
+        return current.decide(input.approvalId, input.decision)
+      }
+      case 'human': {
+        const input = parsed.value as { runId: string; decision: 'approved' | 'rejected' }
+        if (current.snapshot().humanVerification?.runId !== input.runId) {
+          return false
+        }
+        return current.human(input.decision)
+      }
+      case 'abort': {
+        const input = parsed.value as { runId: string }
+        const active = current.snapshot().session.runId
+        if (active === undefined || active !== input.runId) return false
+        return await current.abort()
+      }
+      case 'configureModel': {
+        const input = parsed.value as {
+          providerId: string
+          modelId: string
+          api: string
+          baseUrl?: string
+          apiKey?: string
+          displayName?: string
+        }
+        if (current.configureModel === undefined) return false
+        return current.configureModel({
+          providerId: input.providerId,
+          modelId: input.modelId,
+          api: input.api,
+          ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }),
+          ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
+          ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+        })
+      }
+      case 'createSession': {
+        const input = parsed.value as { name?: string }
+        if (current.createSession === undefined) throw new RpcError('unknown-method', 'coding sessions only')
+        const sessionId = await current.createSession(input.name)
+        if (sessionId === undefined) throw new RpcError('busy', 'a run is still active')
+        return { sessionId }
+      }
+      case 'switchSession': {
+        const input = parsed.value as { sessionId: string }
+        if (current.switchSession === undefined) return false
+        return current.switchSession(input.sessionId)
+      }
+      case 'renameSession': {
+        const input = parsed.value as { sessionId: string; name: string }
+        if (current.renameSession === undefined) return false
+        return current.renameSession(input.sessionId, input.name)
+      }
+      case 'removeSession': {
+        const input = parsed.value as { sessionId: string }
+        if (current.removeSession === undefined) return false
+        return current.removeSession(input.sessionId)
+      }
+      case 'listFiles': {
+        const input = parsed.value as { path?: string }
+        if (current.listFiles === undefined) throw new RpcError('unknown-method', 'listFiles is only available for coding sessions')
+        return { entries: await current.listFiles(input.path) }
+      }
+      case 'readFile': {
+        const input = parsed.value as { path: string }
+        if (current.readFile === undefined) throw new RpcError('unknown-method', 'readFile is only available for coding sessions')
+        const file = await current.readFile(input.path)
+        if (file === undefined) throw new RpcError('not-found', 'file is not readable')
+        return file
+      }
+      case 'revertChanges': {
+        if (current.revertChanges === undefined) throw new RpcError('unknown-method', 'revertChanges is only available for coding sessions')
+        return current.revertChanges()
+      }
+      case 'compactContext': {
+        const input = parsed.value as { instructions?: string }
+        if (current.compactContext === undefined) throw new RpcError('unknown-method', 'compactContext is only available for coding sessions')
+        return current.compactContext(input.instructions)
+      }
+      case 'terminalOpen': {
+        if (current.terminalOpen === undefined) throw new RpcError('unknown-method', 'terminal is only available for coding sessions')
+        return current.terminalOpen()
+      }
+      case 'terminalInput': {
+        const input = parsed.value as { data: string }
+        if (current.terminalInput === undefined) throw new RpcError('unknown-method', 'terminal is only available for coding sessions')
+        return current.terminalInput(input.data)
+      }
+      case 'terminalResize': {
+        const input = parsed.value as { cols: number; rows: number }
+        if (current.terminalResize === undefined) throw new RpcError('unknown-method', 'terminal is only available for coding sessions')
+        return current.terminalResize(input.cols, input.rows)
+      }
+      case 'terminalClose': {
+        if (current.terminalClose === undefined) throw new RpcError('unknown-method', 'terminal is only available for coding sessions')
+        return current.terminalClose()
+      }
+      case 'gitStatus': {
+        if (current.gitStatus === undefined) throw new RpcError('unknown-method', 'gitStatus is only available for coding sessions')
+        return current.gitStatus()
+      }
+      case 'searchFiles': {
+        const input = parsed.value as { query: string; path?: string }
+        if (current.searchFiles === undefined) throw new RpcError('unknown-method', 'searchFiles is only available for coding sessions')
+        return current.searchFiles(input.query, input.path)
+      }
+      case 'listModels': {
+        if (current.listModels === undefined) throw new RpcError('unknown-method', 'listModels is only available for coding sessions')
+        return { models: await current.listModels() }
+      }
+      case 'readCommandOutput': {
+        const input = parsed.value as { toolCallId: string }
+        if (current.readCommandOutput === undefined) throw new RpcError('unknown-method', 'readCommandOutput is only available for coding sessions')
+        const output = await current.readCommandOutput(input.toolCallId)
+        if (output === undefined) throw new RpcError('not-found', 'command output is not stored for this tool call')
+        return output
+      }
+      case 'switchMode': {
+        const input = parsed.value as { mode: 'chat' | 'task' | 'coding' }
+        if (current.activeTasks().length > 0) throw new RpcError('busy', 'a run is still active')
+        if (hello === undefined) throw new RpcError('not-ready', 'host is not ready')
+        await current.dispose()
+        const nextHello: HelloFrame = { ...hello, mode: input.mode }
+        const next = (options.createService ?? ((frame: HelloFrame) => defaultService(frame, env)))(nextHello)
+        hello = nextHello
+        bind(next)
+        void next.start()
+        return true
+      }
+      case 'activeTasks':
+        return current.activeTasks()
+      case 'buildLog': {
+        const input = parsed.value as { runId: string; executionId: string }
+        const log = current.buildLog(input.runId, input.executionId)
+        if (log === undefined) throw new RpcError('not-found', 'build log is not available')
+        return log
+      }
+      case 'shutdown': {
+        await current.dispose()
+        return { disposed: true }
+      }
+    }
+  }
+
+  const handleCall = (frame: { hostInstanceId: string; id: string; method: HostMethod; params: unknown }): void => {
+    if (hello === undefined || frame.hostInstanceId !== hello.hostInstanceId) {
+      fail(frame.id, new RpcError('host-exit', 'frame belongs to a different host instance'))
+      return
+    }
+    void dispatch(frame.method, frame.params)
+      .then((value) => {
+        if (closing) return
+        if (hello === undefined) return
+        send({ t: 'result', hostInstanceId: hello.hostInstanceId, id: frame.id, ok: true, value })
+        if (frame.method === 'shutdown') {
+          closing = true
+          off()
+          port.close()
+          resolveDone()
+        }
+      })
+      .catch((error: unknown) => {
+        fail(frame.id, error)
+        if (frame.method === 'shutdown') {
+          closing = true
+          off()
+          port.close()
+          resolveDone()
+        }
+      })
+  }
+
+  const onFrame = (raw: unknown): void => {
+    const parsed = parseMainFrame(raw)
+    if (!parsed.ok) {
+      // 还没有实例标识时无法回包，只能拒绝就绪；有实例则按 bad-params 回。
+      if (hello === undefined) {
+        rejectReady(new Error(`${parsed.error.path}: ${parsed.error.message}`))
+        port.close()
+        resolveDone()
+        return
+      }
+      // 帧非法时仍要按原 id 回执，否则调用方会一直等结果。
+      const rawId =
+        typeof raw === 'object' && raw !== null && typeof (raw as { id?: unknown }).id === 'string'
+          ? (raw as { id: string }).id
+          : ''
+      fail(rawId, new RpcError(parsed.error.code, `${parsed.error.path}: ${parsed.error.message}`))
+      return
+    }
+    const frame = parsed.value
+    if (frame.t === 'hello') {
+      if (hello !== undefined) return
+      hello = frame
+      send({
+        t: 'ready',
+        protocol: PROTOCOL_VERSION,
+        hostInstanceId: frame.hostInstanceId,
+        pid: options.pid ?? process.pid,
+        hostVersion,
+      })
+      const next = (options.createService ?? ((value: HelloFrame) => defaultService(value, env)))(frame)
+      bind(next)
+      resolveReady()
+      void next.start()
+      return
+    }
+    handleCall(frame)
+  }
+
+  const off = port.onMessage(onFrame)
+
+  return {
+    ready,
+    done,
+    async dispose() {
+      if (!closing) {
+        closing = true
+        off()
+        await service?.dispose()
+        port.close()
+        resolveDone()
+      }
+    },
+  }
+}
+
+interface ParentPort {
+  postMessage(message: unknown): void
+  on(event: 'message', listener: (event: { data: unknown }) => void): void
+  off(event: 'message', listener: (event: { data: unknown }) => void): void
+}
+
+/**
+ * Electron utilityProcess 入口：直接用 parentPort 收发帧。
+ * parentPort 这一对连接只有父子两端可达，不需要再转一层 MessageChannel。
+ */
+export function serveHostProcess(
+  options: { env?: NodeJS.ProcessEnv; hostVersion?: string } = {},
+): void {
+  const parent = (process as unknown as { parentPort?: ParentPort }).parentPort
+  if (parent === undefined) {
+    throw new Error('host process must be started by Electron utilityProcess')
+  }
+  const port: HostPort = {
+    postMessage: (message) => parent.postMessage(message),
+    onMessage: (listener) => {
+      const handler = (event: { data: unknown }): void => listener(event.data)
+      parent.on('message', handler)
+      return () => parent.off('message', handler)
+    },
+    close: () => undefined,
+  }
+  runHostProcess({
+    port,
+    ...(options.env === undefined ? {} : { env: options.env }),
+    ...(options.hostVersion === undefined ? {} : { hostVersion: options.hostVersion }),
+  })
+}

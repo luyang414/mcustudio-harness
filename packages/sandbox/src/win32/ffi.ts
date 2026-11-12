@@ -1,7 +1,7 @@
 /**
  * Win32 FFI 绑定表：ACL / 受限令牌 / 进程创建。
  *
- * 移植自 DSH `sandbox-windows-acl/src/ffi.ts` 与 `win32-process/src/{ffi,abi}.ts`（MIT，DSH-003），
+ * 移植自 DSH `sandbox-windows-acl/src/ffi.ts` 与 `win32-process/src/{ffi,abi}.ts`（MIT，DSH-005），
  * 调用顺序与结构体布局未改动；差异只有两点，均在本文件显式登记：
  *  1. koffi 只是**可选**后端：懒加载，不在 package.json 声明依赖。缺失时抛
  *     `AclUnavailableError('ffi-missing')`，由 CommandExecutor 走显式降级，而不是静默无隔离执行。

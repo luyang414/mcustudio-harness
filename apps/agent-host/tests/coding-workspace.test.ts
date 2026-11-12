@@ -1,0 +1,87 @@
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { codingFixture } from './coding-fixture.ts'
+
+const fixture = codingFixture()
+
+describe('Coding 工程上下文', () => {
+  it('列出文件、读取预览并在工作区搜索内容', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, 'src'), { recursive: true })
+    writeFileSync(join(root, 'src', 'app.js'), 'export const needle = 42\n', 'utf8')
+    writeFileSync(join(root, '.ENV.synthetic'), 'needle synthetic-private-content\n', 'utf8')
+    const service = await fixture.open(root, [{ text: 'ok' }])
+    await service.start()
+    const files = await service.listFiles()
+    expect(files.some((entry) => entry.name === 'src' && entry.type === 'directory')).toBe(true)
+    const preview = await service.readFile('src/app.js')
+    expect(preview?.text).toContain('needle = 42')
+    const search = await service.searchFiles('needle', '.')
+    expect(search.matches.some((match) => match.includes('src/app.js'))).toBe(true)
+    expect(search.matches.some(match => match.includes('synthetic-private-content'))).toBe(false)
+    expect(files.some(entry => entry.name === '.ENV.synthetic')).toBe(false)
+    await expect(service.readFile('.ENV.synthetic')).rejects.toThrow()
+    await service.dispose()
+  })
+})
+
+describe('Coding 改动检查', () => {
+  it('records actual creation and overwrite snapshots and leaves a rejected edit untouched', async () => {
+    const root = fixture.temp()
+    const path = 'new/deep/file.txt'
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'create', name: 'write_file', arguments: { path, content: 'created\n' } }] },
+      { toolCalls: [{ id: 'overwrite', name: 'write_file', arguments: { path, content: 'overwritten\n' } }] },
+      { toolCalls: [{ id: 'reject-edit', name: 'edit_file', arguments: { path, edits: [{ oldText: 'missing', newText: 'bad' }] } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    await service.prompt('create then overwrite')
+    const calls = service.snapshot().coding!.toolCalls
+    expect(calls.find(call => call.id === 'create')?.fileDiffs).toEqual([{ path, oldText: null, newText: 'created\n' }])
+    expect(calls.find(call => call.id === 'overwrite')?.fileDiffs).toEqual([{ path, oldText: 'created\n', newText: 'overwritten\n' }])
+    expect(calls.find(call => call.id === 'reject-edit')).toMatchObject({ status: 'failed' })
+    expect(readFileSync(join(root, path), 'utf8')).toBe('overwritten\n')
+    await service.dispose()
+    const reopened = await fixture.open(root)
+    await reopened.start()
+    expect(reopened.snapshot().coding!.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call' && block.toolCallId === 'overwrite')).toMatchObject({ fileDiffs: [{ oldText: 'created\n', newText: 'overwritten\n' }] })
+  })
+  it('记录本轮改动并撤回', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, 'src'), { recursive: true })
+    const file = join(root, 'src', 'app.js')
+    writeFileSync(file, 'value = 1\n', 'utf8')
+    const service = await fixture.open(root, [{
+      toolCalls: [{ id: 'edit', name: 'edit_file', arguments: { path: 'src/app.js', edits: [{ oldText: 'value = 1', newText: 'value = 2' }] } }],
+    }, { text: 'done' }])
+    await service.start()
+    expect(await service.prompt('修改文件')).toBe(true)
+    expect(readFileSync(file, 'utf8')).toContain('value = 2')
+    expect(service.snapshot().changedFiles).toContain('src/app.js')
+    expect(service.snapshot().coding?.toolCalls[0]).toMatchObject({ fileDiffs: [{ path: 'src/app.js', oldText: 'value = 1\n', newText: 'value = 2\n' }] })
+    expect(service.snapshot().coding?.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call')).toMatchObject({ fileDiffs: [{ oldText: 'value = 1\n', newText: 'value = 2\n' }] })
+    const revert = await service.revertChanges()
+    expect(revert.reverted).toContain('src/app.js')
+    expect(readFileSync(file, 'utf8')).toContain('value = 1')
+    await service.dispose()
+  })
+
+  it('用户改动后撤回报告冲突且不覆盖', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, 'src'), { recursive: true })
+    const file = join(root, 'src', 'app.js')
+    writeFileSync(file, 'value = 1\n', 'utf8')
+    const service = await fixture.open(root, [{
+      toolCalls: [{ id: 'edit', name: 'edit_file', arguments: { path: 'src/app.js', edits: [{ oldText: 'value = 1', newText: 'value = 2' }] } }],
+    }, { text: 'done' }])
+    await service.start()
+    await service.prompt('修改文件')
+    writeFileSync(file, 'value = user\n', 'utf8')
+    const revert = await service.revertChanges()
+    expect(revert.conflicts).toContain('src/app.js')
+    expect(readFileSync(file, 'utf8')).toContain('value = user')
+    await service.dispose()
+  })
+})

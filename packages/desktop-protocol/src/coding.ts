@@ -1,0 +1,243 @@
+import { MAX_PROMPT_CHARS } from './constants.js'
+import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
+import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
+import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
+
+export interface CodingActionContext {
+  readonly hostInstanceId: string
+  readonly workspaceId: string
+  readonly sessionId: string
+}
+
+export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+
+export type CodingAction = { readonly context: CodingActionContext } & (
+  | { readonly kind: 'prompt'; readonly text: string; readonly receipts?: readonly string[] }
+  | { readonly kind: 'abort'; readonly turnId: string }
+  | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: 'approved' | 'denied' }
+  | { readonly kind: 'createSession' }
+  | { readonly kind: 'compact' }
+  | { readonly kind: 'setPermissionMode'; readonly mode: CodingPermissionMode }
+  | { readonly kind: 'renameSession'; readonly name: string }
+  | { readonly kind: 'selectModel'; readonly providerId: string; readonly modelId: string; readonly reasoningEffort?: string }
+  | { readonly kind: 'forkSession'; readonly sourceMessageId: string }
+  | { readonly kind: 'feedback'; readonly request: CodingFeedbackRequest }
+  | { readonly kind: 'switchSession'; readonly targetSessionId: string }
+)
+
+export function matchesCodingContext(
+  hostInstanceId: string | undefined,
+  coding: Omit<CodingActionContext, 'hostInstanceId'> | undefined,
+  context: CodingActionContext,
+): boolean {
+  return hostInstanceId === context.hostInstanceId && coding?.workspaceId === context.workspaceId && coding.sessionId === context.sessionId
+}
+
+export function codingContextAt(value: unknown, path: string): CodingActionContext {
+  const scope = recordAt(value, path)
+  return {
+    hostInstanceId: idAt(scope['hostInstanceId'], child(path, 'hostInstanceId')),
+    workspaceId: idAt(scope['workspaceId'], child(path, 'workspaceId')),
+    sessionId: idAt(scope['sessionId'], child(path, 'sessionId')),
+  }
+}
+
+export function codingActionAt(value: unknown, path: string): CodingAction {
+  const record = recordAt(value, path)
+  const kind = enumAt(record['kind'], child(path, 'kind'), ['prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'feedback'])
+  const context = codingContextAt(record['context'], child(path, 'context'))
+  const fields: readonly string[] = { prompt: ['text', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], feedback: ['request'] }[kind]
+  for (const key of Object.keys(record)) {
+    if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
+  }
+  switch (kind) {
+    case 'feedback': return { kind, context, request: codingFeedbackAt(record['request'], child(path, 'request')) }
+    case 'forkSession': return { kind, context, sourceMessageId: idAt(record['sourceMessageId'], child(path, 'sourceMessageId')) }
+    case 'selectModel': return { kind, context, providerId: idAt(record['providerId'], child(path, 'providerId')), modelId: idAt(record['modelId'], child(path, 'modelId')),
+      ...(record['reasoningEffort'] === undefined ? {} : { reasoningEffort: idAt(record['reasoningEffort'], child(path, 'reasoningEffort')) }) }
+    case 'setPermissionMode': return { kind, context, mode: enumAt(record['mode'], child(path, 'mode'), ['read-only', 'workspace-write', 'danger-full-access']) }
+    case 'renameSession': return { kind, context, name: stringAt(record['name'], child(path, 'name'), { min: 1, max: 256 }) }
+    case 'prompt': {
+      const text = stringAt(record['text'], child(path, 'text'), { min: 0, max: MAX_PROMPT_CHARS })
+      const receipts = optionalAt(record['receipts'], child(path, 'receipts'), (value, field) => {
+        if (!Array.isArray(value) || value.length === 0 || value.length > ATTACHMENT_LIMITS.maxFiles) fail(field, 'invalid receipt count')
+        const parsed = arrayAt(value, field, idAt)
+        if (new Set(parsed).size !== parsed.length) fail(field, 'duplicate receipts')
+        return parsed
+      })
+      if (text.trim() === '' && receipts === undefined) fail(child(path, 'text'), 'expected non-blank text or attachments')
+      return { kind, context, text, ...(receipts === undefined ? {} : { receipts }) }
+    }
+    case 'abort': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')) }
+    case 'decide': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')), runId: idAt(record['runId'], child(path, 'runId')),
+      approvalId: idAt(record['approvalId'], child(path, 'approvalId')), decision: enumAt(record['decision'], child(path, 'decision'), ['approved', 'denied']) }
+    case 'createSession':
+    case 'compact': return { kind, context }
+    case 'switchSession': return { kind, context, targetSessionId: idAt(record['targetSessionId'], child(path, 'targetSessionId')) }
+  }
+}
+
+const TOOL_STATES = ['running', 'completed', 'failed', 'cancelled'] as const
+export type CodingToolStatus = typeof TOOL_STATES[number]
+
+interface ToolFields {
+  readonly name: string
+  readonly args: string
+  readonly result?: string
+  readonly exitCode?: number
+  readonly diff?: string
+  readonly truncated?: boolean
+  readonly fileDiffs?: readonly { readonly path: string; readonly oldText: string | null; readonly newText: string }[]
+  readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
+}
+
+export interface CodingToolCallView extends ToolFields {
+  readonly id: string
+  readonly status: CodingToolStatus
+}
+
+export type CodingMessageBlock =
+  | { readonly id: string; readonly type: 'text'; readonly text: string }
+  | { readonly id: string; readonly type: 'thinking'; readonly text: string }
+  | { readonly id: string; readonly type: 'attachment'; readonly attachmentId: string }
+  | { readonly id: string; readonly type: 'file-attachment'; readonly attachment: CodingFileAttachment }
+  | { readonly id: string; readonly type: 'image-attachment'; readonly attachment: CodingImageAttachment }
+  | (ToolFields & {
+    readonly id: string
+    readonly type: 'tool-call'
+    readonly toolCallId: string
+    readonly status: CodingToolStatus | 'queued'
+  })
+
+export interface CodingMessageView {
+  readonly id: string
+  readonly sourceId?: string
+  readonly turnId: string
+  readonly timestamp: number
+  readonly role: 'user' | 'assistant'
+  readonly state: 'streaming' | 'complete' | 'interrupted' | 'error'
+  readonly blocks: readonly CodingMessageBlock[]
+  readonly provider?: string
+  readonly model?: string
+  readonly usage?: CodingTokenUsage
+}
+
+/** Exact provider accounting; input excludes the separately reported cache buckets. */
+export interface CodingTokenUsage {
+  readonly inputTokens: number
+  readonly outputTokens: number
+  readonly cacheReadTokens: number
+  readonly cacheWriteTokens: number
+  readonly totalTokens: number
+}
+
+function usageAt(value: unknown, path: string): CodingTokenUsage {
+  const row = recordAt(value, path)
+  const count = (name: string) => intAt(row[name], child(path, name), { min: 0 })
+  const usage = { inputTokens: count('inputTokens'), outputTokens: count('outputTokens'), cacheReadTokens: count('cacheReadTokens'), cacheWriteTokens: count('cacheWriteTokens'), totalTokens: count('totalTokens') }
+  if (usage.inputTokens + usage.outputTokens + usage.cacheReadTokens + usage.cacheWriteTokens !== usage.totalTokens) fail(path, 'inconsistent token total')
+  return usage
+}
+
+function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields {
+  const result = optionalAt(record['result'], child(path, 'result'), textAt)
+  const exitCode = optionalAt(record['exitCode'], child(path, 'exitCode'), (entry, entryPath) =>
+    intAt(entry, entryPath, { min: -0x8000_0000, max: 0xffff_ffff }),
+  )
+  const diff = optionalAt(record['diff'], child(path, 'diff'), textAt)
+  const truncated = optionalAt(record['truncated'], child(path, 'truncated'), boolAt)
+  const fileDiffs = optionalAt(record['fileDiffs'], child(path, 'fileDiffs'), (value, valuePath) => {
+    const diffs = arrayAt(value, valuePath, (entry, entryPath) => {
+      const diff = recordAt(entry, entryPath)
+      return { path: pathAt(diff['path'], child(entryPath, 'path')), oldText: diff['oldText'] === null ? null : textAt(diff['oldText'], child(entryPath, 'oldText')), newText: textAt(diff['newText'], child(entryPath, 'newText')) }
+    })
+    if (diffs.length > 2 || diffs.reduce((size, diff) => size + (diff.oldText?.length ?? 0) + diff.newText.length, 0) > 256 * 1024) fail(valuePath, 'file diff exceeds display limit')
+    return diffs
+  })
+  const commandOutput = optionalAt(record['commandOutput'], child(path, 'commandOutput'), (value, valuePath) => {
+    const output = recordAt(value, valuePath)
+    return { stdout: textAt(output['stdout'], child(valuePath, 'stdout')), stderr: textAt(output['stderr'], child(valuePath, 'stderr')),
+      cwd: textAt(output['cwd'], child(valuePath, 'cwd')), timedOut: boolAt(output['timedOut'], child(valuePath, 'timedOut')),
+      ...(output['executionBoundary'] === undefined ? {} : { executionBoundary: stringAt(output['executionBoundary'], child(valuePath, 'executionBoundary'), { min: 1, max: 2048 }) }) }
+  })
+  return {
+    name: idAt(presentAt(record, 'name', path), child(path, 'name')),
+    args: textAt(presentAt(record, 'args', path), child(path, 'args')),
+    ...(result === undefined ? {} : { result }),
+    ...(exitCode === undefined ? {} : { exitCode }),
+    ...(diff === undefined ? {} : { diff }),
+    ...(truncated === undefined ? {} : { truncated }),
+    ...(fileDiffs === undefined ? {} : { fileDiffs }),
+    ...(commandOutput === undefined ? {} : { commandOutput }),
+  }
+}
+
+export function codingToolCallAt(value: unknown, path: string): CodingToolCallView {
+  const record = recordAt(value, path)
+  return {
+    id: idAt(presentAt(record, 'id', path), child(path, 'id')),
+    status: enumAt(presentAt(record, 'status', path), child(path, 'status'), TOOL_STATES),
+    ...toolFieldsAt(record, path),
+  }
+}
+
+function uniqueId(seen: Set<string>, value: unknown, path: string): string {
+  const id = idAt(value, path)
+  if (seen.has(id)) fail(path, 'duplicate ID')
+  seen.add(id)
+  return id
+}
+
+function blockAt(value: unknown, path: string, blockIds: Set<string>): CodingMessageBlock {
+  const record = recordAt(value, path)
+  const id = uniqueId(blockIds, record['id'], child(path, 'id'))
+  const type = enumAt(record['type'], child(path, 'type'), ['text', 'thinking', 'attachment', 'file-attachment', 'image-attachment', 'tool-call'])
+  switch (type) {
+    case 'text':
+    case 'thinking':
+      return { id, type, text: textAt(record['text'], child(path, 'text')) }
+    case 'attachment':
+      return { id, type, attachmentId: idAt(record['attachmentId'], child(path, 'attachmentId')) }
+    case 'file-attachment':
+      return { id, type, attachment: codingFileAttachmentAt(record['attachment'], child(path, 'attachment')) }
+    case 'image-attachment':
+      return { id, type, attachment: codingImageAttachmentAt(record['attachment'], child(path, 'attachment')) }
+    case 'tool-call':
+      return {
+        id,
+        type,
+        toolCallId: idAt(record['toolCallId'], child(path, 'toolCallId')),
+        status: enumAt(record['status'], child(path, 'status'), [...TOOL_STATES, 'queued']),
+        ...toolFieldsAt(record, path),
+      }
+  }
+}
+
+export function codingMessagesAt(value: unknown, path: string): readonly CodingMessageView[] {
+  const ids = new Set<string>()
+  const sourceIds = new Set<string>()
+  const blockIds = new Set<string>()
+  return arrayAt(value, path, (entry, entryPath) => {
+    const record = recordAt(entry, entryPath)
+    const id = uniqueId(ids, record['id'], child(entryPath, 'id'))
+    const state = enumAt(record['state'], child(entryPath, 'state'), ['streaming', 'complete', 'interrupted', 'error'])
+    const role = enumAt(record['role'], child(entryPath, 'role'), ['user', 'assistant'])
+    const sourcePath = child(entryPath, 'sourceId')
+    if (state === 'streaming' && (role !== 'assistant' || record['sourceId'] !== undefined)) {
+      fail(entryPath, 'only an uncommitted assistant message can be streaming')
+    }
+    const sourceId = state === 'streaming' ? undefined : uniqueId(sourceIds, record['sourceId'], sourcePath)
+    return {
+      id,
+      ...(sourceId === undefined ? {} : { sourceId }),
+      state,
+      role,
+      turnId: idAt(record['turnId'], child(entryPath, 'turnId')),
+      timestamp: intAt(record['timestamp'], child(entryPath, 'timestamp'), { min: 0 }),
+      blocks: arrayAt(record['blocks'], child(entryPath, 'blocks'), (block, blockPath) => blockAt(block, blockPath, blockIds)),
+      ...(record['provider'] === undefined ? {} : { provider: idAt(record['provider'], child(entryPath, 'provider')) }),
+      ...(record['model'] === undefined ? {} : { model: idAt(record['model'], child(entryPath, 'model')) }),
+      ...(record['usage'] === undefined ? {} : { usage: usageAt(record['usage'], child(entryPath, 'usage')) }),
+    }
+  })
+}

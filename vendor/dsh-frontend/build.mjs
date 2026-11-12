@@ -1,0 +1,293 @@
+import { createHash } from 'node:crypto'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { isBuiltin } from 'node:module'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { Rolldown } from 'tsdown'
+import { build } from 'vite'
+import { build as bundleBrowser } from 'esbuild'
+import { prepareLocalReferenceAssets, fixtureBundle, removeUpstreamIcons, replaceOnce, selectModules, shellRegistration } from '../../scripts/dsh-reference-preview.mjs'
+import { katexWoff2Fonts } from './source/apps/web/katex-fonts.ts'
+import { PLATFORM_MODULES } from './source/packages/client/web/src/platform.ts'
+
+const root = import.meta.dirname
+const source = join(root, 'source')
+const output = resolve(root, '../../.dsh-reference/local-dist')
+const json = path => JSON.parse(readFileSync(path, 'utf8'))
+const manifest = json(join(root, 'manifest.json'))
+const aliases = Object.fromEntries(Object.entries(manifest.aliases).map(([name, path]) => [name, join(source, path)]))
+const modules = selectModules(manifest)
+const sourcePaths = new Set(manifest.files.map(({ path }) => path))
+const normalize = path => path.replaceAll('\\', '/')
+const liveCommandHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-command-output.ts')
+const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-context-pressure.ts')
+const firstPartyInputs = new Set([liveCommandHook, liveContextHook,
+  resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
+const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
+const defines = {
+  'process.versions.node': '"0.0.0"', 'process.execArgv': '[]', 'process.env.CORDIS_SHARED': 'undefined',
+  'process.env.DSH_CLIENT_TITLE': '"Agent Desktop"',
+  'process.env.DSH_CLIENT_COMMIT_HASH': JSON.stringify(manifest.commit.slice(0, 7)),
+}
+
+function browserInputs({ shell = false } = {}) {
+  return {
+    name: 'local-dsh-browser-inputs',
+    resolveId(id, importer) {
+      if (id.startsWith('@deepseek-ai/')) {
+        if (!Object.hasOwn(aliases, id)) throw new Error(`No local browser source for ${id} (${importer})`)
+        return aliases[id]
+      }
+      if (!isBuiltin(id)) return null
+      if (shell && nodeSeams.has(id) && normalize(importer ?? '').includes('/source/vendor/loader/src/')) return `\0dsh-browser-stub:${id}`
+      throw new Error(`Node module ${id} is not available to DSH browser code (${importer})`)
+    },
+    load(id) {
+      if (id.startsWith('\0dsh-browser-stub:')) {
+        if (id.endsWith(':module')) return 'export function createRequire() { throw new Error("Browser has no Node loader") }'
+        return 'export default new Proxy({}, { get() { throw new Error("Browser has no Node loader") } })'
+      }
+      const file = normalize(relative(source, id))
+      if (file === 'vendor/loader/src/config/utils.ts') {
+        // The product graph contains data only; keep executable config out of the shell.
+        const text = readFileSync(id, 'utf8').replaceAll('\r\n', '\n')
+        return replaceOnce(text, "new Function('ctx', 'expr', `\n  with (ctx) {\n    return eval(expr)\n  }\n`) as ((ctx: object, expr: string) => any)",
+          '(() => { throw new Error("Config expressions are disabled") }) as ((ctx: object, expr: string) => never)')
+      }
+      if (file === 'packages/client/ui-settings-shell/src/client/index.ts') return shellRegistration(readFileSync(id, 'utf8'))
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
+          `<div className={css.headline} {...('localDshHost' in globalThis ? { 'data-local-hero-placeholder': '', 'aria-hidden': true, style: { visibility: 'hidden', pointerEvents: 'none' } } : {})}>`)
+      }
+      if (file === 'packages/client/ui-conversation/src/client/apply.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
+          "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
+      }
+      if (file === 'packages/client/ui-entry-customization/src/client/EntryMenuContent.tsx') {
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text, '<MenuItemButton icon={<IconPlusOutlineRegular size={16} />} separatorBefore={!browsable && moreEntries.length > 0}',
+          "{!('localDshHost' in globalThis) && <MenuItemButton icon={<IconPlusOutlineRegular size={16} />} separatorBefore={!browsable && moreEntries.length > 0}")
+        return replaceOnce(text, "{t('create')}\n    </MenuItemButton>", "{t('create')}\n    </MenuItemButton>}")
+      }
+      if (file === 'packages/client/ui-message-feedback/src/client/locales.ts') {
+        const hints = [
+          '反馈仅保存在本机当前会话，不发送至任何服务商。',
+          'Feedback stays in this conversation on this device. It is not sent to any provider.',
+          'フィードバックはこの端末の会話にのみ保存され、プロバイダーには送信されません。',
+          'Los comentarios se guardan en esta conversación en este dispositivo y no se envían a ningún proveedor.',
+          'Les commentaires restent dans cette conversation sur cet appareil et ne sont envoyés à aucun fournisseur.',
+          'Feedback bleibt in diesem Gespräch auf diesem Gerät und wird an keinen Anbieter gesendet.',
+          'Отзывы сохраняются в этом разговоре на этом устройстве и не отправляются провайдерам.',
+          'O feedback fica nesta conversa neste dispositivo e não é enviado a nenhum provedor.',
+        ]
+        let index = 0
+        const text = readFileSync(id, 'utf8').replace(/^  'dialog.hint':.*$/gm, () => `  'dialog.hint': ${JSON.stringify(hints[index++])},`)
+        if (index !== hints.length) throw new Error('Feedback locale overlay no longer matches')
+        return text
+      }
+      if (file === 'packages/client/ui-primitives/src/clipboard.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), 'export async function writeClipboard(text: string): Promise<boolean> {', `export async function writeClipboard(text: string): Promise<boolean> {
+  const local = (globalThis as any).localDshHost
+  if (local?.writeClipboard !== undefined) return await local.writeClipboard(text)`)
+      }
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationSession.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), 'entries={moreTabs.map(viewTab => ({', "entries={('localDshHost' in globalThis && moreTabs.length === 0 ? tabs : moreTabs).map(viewTab => ({")
+      }
+      if (file === 'packages/client/ui-permission-presets/src/client/PermissionSelect.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限运行，无 OS 文件隔离，可修改工作区外文件。每条命令仍需单独确认；文件编辑工具仍限制在当前工作区。' : t('confirm.description')")
+      }
+      if (file === 'packages/experimental/client-ui-stats/src/client/StatsView.tsx') {
+        const text = replaceOnce(readFileSync(id, 'utf8'), '  const turns = snapshot.turns', `  // Pi history currently carries token buckets and message timestamps, but no measured step/tool spans.
+  const unknownTiming = { ttft: null, model: null, decode: null, tps: null, tool: null, toolWall: null, wall: null }
+  const turns = 'localDshHost' in globalThis ? snapshot.turns.map(turn => ({ ...turn, ...unknownTiming,
+    steps: turn.steps.map(step => ({ ...step, ...unknownTiming, calls: step.calls.map(call => ({ ...call, ms: null, startedAt: null, endedAt: null })) })),
+  })) : snapshot.turns`)
+        // Keep the upstream table and CSS module; reserve readable columns in the existing scrollport.
+        return replaceOnce(text, '<div className={css.root} data-conversation-composer-overlay="">', `<div className={css.root} data-conversation-composer-overlay="">
+      {'localDshHost' in globalThis && <style>{[
+        '.' + css.scroll + '{overflow:auto;min-width:0}',
+        '.' + css.table + '{min-width:1160px}',
+        ...[145,150,165,78,70,80,72,72,82,72,144].map((width, index) =>
+          '.' + css.table + ' col:nth-child(' + (index + 1) + '){width:' + width + 'px}'),
+        '.' + css.thLeft + ',.' + css.th + '{white-space:nowrap}',
+        '.' + css.stepCell + '{overflow:hidden;white-space:normal;overflow-wrap:anywhere}',
+        '.' + css.numDelta + '{display:block;min-width:0}',
+        '.' + css.toolbar + '{flex-wrap:wrap}',
+        '.' + css.summary + '{flex:none;white-space:nowrap}',
+        '.' + css.controls + '{flex:1 1 380px}',
+      ].join('\\n')}</style>}`)
+      }
+      if (file === 'packages/client/ui-agent-preset/src/client/index.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), 'export function apply(ctx: ClientContext): void {', `export function apply(ctx: ClientContext): void {
+  if ('localDshHost' in globalThis) {
+    ctx.effect(() => ctx.locale.register('settings.agentPreset', { zh, en, ja, es, fr, de, ru, pt }), 'local Coding preset locale')
+    const controller = new AgentPresetSettingsController(ctx)
+    ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+      name: 'conversation.session.header.actions', id: 'agent-preset', order: -10, locale: 'settings.agentPreset',
+      inject: () => ({ hooks: { agentPresets: controller.store }, load: () => controller.load() }),
+    }, AgentPresetLabel))
+    return
+  }`)
+      }
+      if (file === 'packages/client/ui-open-in-app/src/client/controller.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',
+          "=> (globalThis as any).__DSH_NATIVE_OPEN__?.fetch(input, init) ?? fetch(input, init)")
+      }
+      if (file === 'packages/client/ui-open-in-app/src/client/session-open-with.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), 'src: `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`', 'src: (globalThis as any).__DSH_NATIVE_OPEN__?.icon(id) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`')
+      }
+      if (file === 'packages/client/ui-open-in-app/src/client/index.ts') {
+        const text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
+          'iconUrl: appId => (globalThis as any).__DSH_NATIVE_OPEN__?.icon(appId) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`')
+        return replaceOnce(text, "  ctx.slots.inject('sidebar.right.tab.files.actions'", `  if ('localDshHost' in globalThis) ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+    name: 'conversation.session.header.utilities', id: 'open-in-app', order: -10, locale: NS,
+    inject: (sessionId) => ({ ...directoryInjected(), absolutePath: ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd ?? '' }),
+  }, OpenInAppAction))
+  ctx.slots.inject('sidebar.right.tab.files.actions'`)
+      }
+      if (file === 'packages/client/ui-workspace/src/client/rows/Rows.tsx') {
+        let text = readFileSync(id, 'utf8')
+        for (const name of ['timeLabel', 'hoverTimeLabel']) text = replaceOnce(text,
+          `function ${name}(updatedAt: number, now: number, t: RowTranslate): string {`,
+          `function ${name}(updatedAt: number, now: number, t: RowTranslate): string {\n  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return ''`)
+        return replaceOnce(text, 'function createdLabel(createdAt: number, t: RowTranslate): string {',
+          "function createdLabel(createdAt: number, t: RowTranslate): string {\n  if (!Number.isFinite(createdAt) || createdAt <= 0) return ''")
+      }
+      if (file === 'packages/client/ui-tool/src/client/tool/toolviews/bash-sample.tsx') {
+        const text = replaceOnce(readFileSync(id, 'utf8'),
+          'const terminalModel = useMemo(() => terminalCardModel(block, cwd), [block, cwd])',
+          `const liveOutput = useLiveCommandOutput(sessionId, block.callId)
+  const terminalModel = useMemo(() => {
+    const model = terminalCardModel(block, cwd)
+    return liveOutput === undefined || model === null || 'kind' in block ? model
+      : { ...model, card: { ...model.card, output: liveOutput.output, cwd: liveOutput.cwd } }
+  }, [block, cwd, liveOutput])`)
+        return `import { useLiveCommandOutput } from ${JSON.stringify(liveCommandHook)}\n${text}`
+      }
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />', '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
+      }
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/ContextMeter.tsx') {
+        const text = replaceOnce(readFileSync(id, 'utf8'), 'export function ContextMeter({ useProjection, t }: ContextMeterProps) {\n  const pressure = useProjection(\'contextPressure\')',
+          'export function ContextMeter({ useProjection, t, localSessionId }: ContextMeterProps & { localSessionId?: string }) {\n  const pressure = useLiveContextPressure(localSessionId, useProjection(\'contextPressure\'))')
+        return `import { useLiveContextPressure } from ${JSON.stringify(liveContextHook)}\n${text}`
+      }
+      if (file === 'packages/client/ui-commands/src/client/service.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), '    this.notifyExecuted(session.sessionId, submittedCommandName(line), result.value.result)',
+          `    this.notifyExecuted(session.sessionId, submittedCommandName(line), result.value.result)
+    if ('localDshHost' in globalThis && line === '/compact' && result.value.result.kind === 'success' && result.value.result.text !== undefined) {
+      this.noticeFor(session.sessionId, 'info', result.value.result.text)
+    }`)
+      }
+      if (file === 'packages/client/ui-settings-models/src/client/index.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), "if (!('dshDesktop' in globalThis)) ctx.slots.inject('settings.onboarding'",
+          "if (!('dshDesktop' in globalThis) && !('localDshHost' in globalThis)) ctx.slots.inject('settings.onboarding'")
+      }
+      if (file === 'packages/client/modules/src/client/system.ts') {
+        // Shared CJS chunks are registered before their owner executes. Resolve them within that owner.
+        return replaceOnce(readFileSync(id, 'utf8'), '      edges.add(spec)\n      if (this.seed.has(spec))',
+          "      if (spec.startsWith('./') && CLIENT_CHUNK.test(spec.slice(2))) {\n        const id = chunkId(ownerId, spec.slice(2))\n        edges.add(id)\n        return this.materialize(id, ownerId).exports\n      }\n      edges.add(spec)\n      if (this.seed.has(spec))")
+      }
+      if (file === 'packages/client/shortcuts/src/client/dom.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), "runtime: desktop === undefined ? 'web' : 'desktop',", "runtime: 'web',")
+      }
+      return null
+    },
+    generateBundle() {
+      for (const id of this.getModuleIds()) {
+        if (!isAbsolute(id) || !existsSync(id)) continue
+        const path = normalize(relative(source, realpathSync(id)))
+        if (!sourcePaths.has(path) && !path.includes('/node_modules/') && !firstPartyInputs.has(normalize(id))) throw new Error(`Unlisted DSH build input ${path}`)
+      }
+    },
+  }
+}
+
+function verifySources() {
+  for (const { path, sha256, localSha256 = sha256 } of manifest.files) {
+    const bytes = readFileSync(join(source, path))
+    if (createHash('sha256').update(bytes).digest('hex') !== localSha256) throw new Error(`DSH source hash mismatch: ${path}`)
+  }
+}
+
+async function buildShell() {
+  await build({
+    root: join(source, 'apps/web'), configFile: false, base: './', publicDir: false,
+    plugins: [katexWoff2Fonts(), { ...browserInputs({ shell: true }), enforce: 'pre' }, {
+      name: 'desktop-html',
+      transformIndexHtml: { order: 'pre', handler: html => removeUpstreamIcons(html.replaceAll('\r\n', '\n'), '/') },
+    }],
+    esbuild: { jsx: 'automatic' }, resolve: { dedupe: ['react', 'react-dom'] }, define: defines,
+    build: {
+      target: 'es2022', outDir: join(output, 'web'), emptyOutDir: true, reportCompressedSize: false,
+      chunkSizeWarningLimit: 1100,
+      rollupOptions: { output: {
+        assetFileNames: asset => /\.(woff2|woff|ttf)$/.test(asset.names[0] ?? '') ? 'assets/fonts/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]',
+        manualChunks(id) {
+          const pkg = id.split('/node_modules/').at(-1)
+          if (pkg !== id && /^(?:katex|shiki|@shikijs\/core|mdast-[^/]+|micromark[^/]*)\//.test(pkg)) return 'formatting'
+          if (/^@shikijs\/langs\/dist\/(?:typescript|shellscript|json)\.mjs$/.test(pkg)) return 'formatting'
+        },
+      } },
+    },
+  })
+}
+
+async function buildModule({ id, package: dir, external = [] }) {
+  const cwd = join(source, dir)
+  const { default: configure } = await import(pathToFileURL(join(cwd, 'tsdown.config.ts')).href)
+  const config = configure({}).find(row => row.name === `${id}/client`)
+  if (!config) throw new Error(`Missing DSH browser build for ${id}`)
+  const bundle = await Rolldown.rolldown({
+    cwd, input: config.entry, platform: 'browser', resolve: config.inputOptions.resolve,
+    external: [...PLATFORM_MODULES, ...external],
+    transform: { define: { ...config.define, ...defines }, jsx: { runtime: 'automatic' } },
+    plugins: [...config.plugins, browserInputs()],
+    onwarn(warning, report) {
+      if (warning.code === 'UNRESOLVED_IMPORT') throw new Error(warning.message)
+      report(warning)
+    },
+  })
+  try {
+    const { output: files } = await bundle.write({ ...config.outputOptions, dir: join(output, 'plugins', id), format: 'cjs', dynamicImportInCjs: false })
+    const entry = files.find(row => row.type === 'chunk' && row.isEntry)
+    if (!entry) throw new Error(`No entry emitted for ${id}`)
+    if (id.endsWith('-client-modules') && entry.imports.length) throw new Error('Bootstrap must not require other modules')
+    const chunks = new Set(files.filter(row => row.type === 'chunk' && !row.isEntry).map(row => row.fileName))
+    const shared = [...new Set(files.flatMap(row => row.type === 'chunk' ? row.imports : [])
+      .map(path => path.replace(/^\.\//, '')).filter(path => chunks.has(path)))].sort()
+    return [id, { entry: entry.fileName, shared }]
+  } finally { await bundle.close() }
+}
+
+if (process.argv.includes('--verify')) {
+  verifySources()
+  console.log(`Verified ${manifest.files.length} local DSH inputs at ${manifest.commit}`)
+} else {
+  // Only explicit product metadata may reach compiled browser code.
+  for (const key of Object.keys(process.env)) if (key.startsWith('DSH_CLIENT_')) delete process.env[key]
+  process.env.NODE_ENV = 'production'
+  mkdirSync(output, { recursive: true })
+  rmSync(join(output, 'build.json'), { force: true })
+  const fixture = await fixtureBundle(source, source, aliases)
+  await bundleBrowser({
+    entryPoints: [resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/boot.ts')],
+    outfile: join(output, 'host-transport.js'), bundle: true, format: 'iife', platform: 'browser', target: 'chrome120',
+    alias: { '@agent-desktop/desktop-protocol': resolve(root, '../../packages/desktop-protocol/src/index.ts') },
+  })
+  await buildShell()
+  const entries = []
+  for (const module of modules) entries.push(await buildModule(module))
+  const licenseDir = join(output, 'licenses')
+  mkdirSync(licenseDir, { recursive: true })
+  for (const [from, to] of [
+    ['LICENSE', 'DSH.txt'], ['THIRD_PARTY_NOTICES.md', 'DSH-THIRD-PARTY-NOTICES.md'],
+    ['packages/client/ui-theme/src/styles/Montserrat-OFL.txt', 'Montserrat-OFL.txt'],
+    ...['cordis', 'cosmokit', 'loader', 'schemastery', 'timer'].map(name => [`vendor/${name}/LICENSE`, `${name}.txt`]),
+  ]) copyFileSync(join(source, from), join(licenseDir, to))
+  writeFileSync(join(output, 'fixture.js'), fixture)
+  writeFileSync(join(output, 'build.json'), `${JSON.stringify({ commit: manifest.commit, modules: Object.fromEntries(entries) }, null, 2)}\n`)
+  const desktop = await prepareLocalReferenceAssets({ localHost: true })
+  await desktop.writeDesktopAssets(join(output, 'desktop'))
+  console.log(`Built ${entries.length} DSH modules from repository sources → ${output}`)
+}

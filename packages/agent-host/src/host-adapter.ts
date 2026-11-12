@@ -32,6 +32,7 @@ import type {
 } from '@agent-desktop/runtime-contracts'
 import { AgentHost } from './host.js'
 import { ChatRunController, type ChatCompletionPolicy } from './chat.js'
+import { CommandNotFoundError } from './errors.js'
 import type { McpServerHealthView, McpToolSource } from './types.js'
 
 /**
@@ -66,6 +67,11 @@ function isInside(root: string, target: string): boolean {
 export class WorkspaceObservation implements VerificationContext {
   private readonly baseline = new Map<string, string>()
   private readonly commands = new Map<string, CommandObservation>()
+  /** 按 toolCallId 留存的执行输出：命令行会被后续调用覆盖，日志不能。 */
+  private readonly executions = new Map<
+    string,
+    { observation: CommandObservation; truncated: boolean }
+  >()
   private readonly startedAt: number
   private tokens = 0
   private cost = 0
@@ -190,6 +196,17 @@ export class WorkspaceObservation implements VerificationContext {
     if (full !== command) this.commands.set(full, result)
   }
 
+  /** 按执行 ID 留存输出：同一命令行跑两次时，旧日志不能被覆盖。 */
+  recordExecution(toolCallId: string, observation: CommandObservation, truncated = false): void {
+    this.executions.set(toolCallId, { observation, truncated })
+  }
+
+  executionResult(
+    toolCallId: string,
+  ): { observation: CommandObservation; truncated: boolean } | undefined {
+    return this.executions.get(toolCallId)
+  }
+
   /** 供测试观察真实快照，不参与 Verifier 判定。 */
   get baselineSize(): number {
     return this.baseline.size
@@ -237,6 +254,8 @@ export interface ApprovalBrokerOptions {
   mcpRoute?: (toolName: string) => { serverId: string; tool: string } | undefined
   /** 审批超时 = 拒绝；abort 同样拒绝，迟到批准不得写入凭证。 */
   approvalTimeoutMs?: number
+  /** 审批前解析不到可执行文件：先记账再抛出，快照据此显示 unavailable。 */
+  onCommandNotFound?: (detail: { command: string; args: readonly string[] }) => void
 }
 
 /**
@@ -291,7 +310,8 @@ export function createApprovalBroker(options: ApprovalBrokerOptions): ApprovalBr
         if (!command) throw new Error('exec_command approval requires command')
         const executable = options.resolveExecutable?.(command) ?? null
         if (options.resolveExecutable !== undefined && executable === null) {
-          throw new Error(`command not found in trusted PATH: ${command}`)
+          options.onCommandNotFound?.({ command, args })
+          throw new CommandNotFoundError({ command, args })
         }
         return {
           ...base,
@@ -480,6 +500,21 @@ export interface HostCompositionOptions {
   hostStatePaths?: readonly string[]
   approvalTimeoutMs?: number
   now?: () => number
+  /** 审批前解析不到可执行文件：先记账再抛出，快照据此显示 unavailable。 */
+  onCommandNotFound?: (detail: { command: string; args: readonly string[] }) => void
+  /** 命令真正派发前通知（事件已落盘）；快照据此把构建置为 running。 */
+  onToolDispatched?: (call: {
+    toolCallId: string
+    command: string
+    args: readonly string[]
+  }) => void
+  /** 命令结束后通知；`observation` 来自真实子进程，不是模型自述。 */
+  onToolCompleted?: (call: {
+    toolCallId: string
+    command: string
+    args: readonly string[]
+    observation: CommandObservation
+  }) => void
 }
 
 export interface VerificationView {
@@ -711,6 +746,7 @@ export function createHostComposition(options: HostCompositionOptions): HostComp
     resolveExecutable: (command) => commandExecutor.resolveExecutable(command),
     mcpRoute: (toolName) => mcpRoutes.get(toolName),
     ...(options.approvalTimeoutMs === undefined ? {} : { approvalTimeoutMs: options.approvalTimeoutMs }),
+    ...(options.onCommandNotFound === undefined ? {} : { onCommandNotFound: options.onCommandNotFound }),
   })
 
   const host = new AgentHost({
@@ -872,6 +908,7 @@ export function createHostComposition(options: HostCompositionOptions): HostComp
         ...lifecycle, command, mode: execMode,
       })
       executions.set(ctx.toolCallId, { status: 'running', inputHash: currentHash })
+      options.onToolDispatched?.({ toolCallId: ctx.toolCallId, command, args: [...args] })
       const settle = (result: HostToolResult, payload: Record<string, unknown>): HostToolResult => {
         options.events.append(options.sessionId, 'tool.completed', { ...lifecycle, ...payload })
         executions.set(ctx.toolCallId, { status: 'completed', inputHash: currentHash, result })
@@ -890,6 +927,13 @@ export function createHostComposition(options: HostCompositionOptions): HostComp
           stderr: result.stderr,
         }
         observation.recordCommand(command, args, observed)
+        observation.recordExecution(ctx.toolCallId, observed, result.truncated)
+        options.onToolCompleted?.({
+          toolCallId: ctx.toolCallId,
+          command,
+          args: [...args],
+          observation: observed,
+        })
         return settle({
           denied: false,
           exitCode: observed.exitCode,

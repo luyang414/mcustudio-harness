@@ -1,25 +1,5 @@
 # Security Policy
 
-## Supported versions
+项目为 pre-alpha，当前无受支持的发行版本。具体威胁边界与隔离限制统一见[工程手册](docs/engineering.md#安全)。
 
-The project is pre-alpha; no released version currently receives security support. Once releases exist, this file will list supported versions.
-
-## Reporting a vulnerability
-
-Do **not** report vulnerabilities in public Issues.
-
-Send a private report to the repository maintainers (or the security contact configured in the GitHub repository settings) with:
-
-- affected version/commit,
-- reproduction steps or proof of concept,
-- impact and affected components,
-- any suggested mitigation.
-
-Do not include real credentials, customer data, or third-party confidential material.
-
-## Security model and non-goals
-
-- The first version is **not a security sandbox**. Windows ACL enforcement is `partial`; UI and docs must state this.
-- The model can propose commands and file edits; execution goes through Proposal + approval + a restricted executor. Approval is fail-closed and times out to rejection.
-- Third-party MCP servers and Extensions are outside the trusted core. Do not load untrusted Extensions into the Host process.
-- Secret material is stored in the OS credential store; logs and exported events use hashes or external encrypted references.
+漏洞请通过仓库安全报告入口或私下联系维护者，不在公开 Issue 披露。报告包括受影响提交、复现步骤、影响与建议修复，不包含真实凭据、客户数据或第三方机密。

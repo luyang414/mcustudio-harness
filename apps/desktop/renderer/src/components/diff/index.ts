@@ -1,0 +1,6 @@
+export { DiffBlock, DEFAULT_DIFF_LABELS } from './DiffBlock'
+export type { DiffBlockProps, DiffBlockLabels } from './DiffBlock'
+export { FoldToggle } from './FoldToggle'
+export { writeClipboard } from './clipboard'
+export { parseFrozenDiff, rowsToFrozenText, foldRows, diffTotals, longestLineLength } from './diff-rows'
+export type { DiffRow, DiffRowKind, ParsedDiff, FoldedRows } from './diff-rows'

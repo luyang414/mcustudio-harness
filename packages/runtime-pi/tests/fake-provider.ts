@@ -118,7 +118,7 @@ export interface FakeModelHandle {
 }
 
 /** 离线可控 provider：不发网络请求，模型响应由 turns 精确控制。 */
-export async function createFakeModel(turns: readonly FakeTurn[]): Promise<FakeModelHandle> {
+export async function createFakeModel(turns: readonly FakeTurn[], options: { vision?: boolean; reasoning?: boolean } = {}): Promise<FakeModelHandle> {
   const root = mkdtempSync(join(tmpdir(), 'mcu-fake-model-'))
   const agentDir = join(root, 'agent')
   mkdirSync(agentDir, { recursive: true })
@@ -139,8 +139,8 @@ export async function createFakeModel(turns: readonly FakeTurn[]): Promise<FakeM
       id: 'fake-model',
       name: 'Fake Model',
       api: 'anthropic-messages',
-      reasoning: false,
-      input: ['text'],
+      reasoning: options.reasoning === true,
+      input: options.vision === true ? ['text', 'image'] : ['text'],
       cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
       contextWindow: 8192,
       maxTokens: 1024,

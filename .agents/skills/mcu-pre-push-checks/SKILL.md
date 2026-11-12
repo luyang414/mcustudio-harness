@@ -1,48 +1,12 @@
 ---
 name: mcu-pre-push-checks
-description: Use when preparing to commit, push, open a pull request, or claim checks pass in mcustudio-harness — selects the smallest checks that cover the changed surface and records the evidence.
+description: Use before committing, pushing, opening a PR, or claiming checks pass in mcustudio-harness.
 ---
 
-# MCU Pre-Push Checks
+# Checks before completion
 
-## 何时使用
-
-在提交、push、开 PR、更新 PR 描述，或向人类声称「检查通过」之前使用。目标是跑**与改动相关的最小证据**，不是无脑跑全量。
-
-## 输入
-
-- `git status --short --branch`
-- `git diff --stat`（或与目标 base 的完整 diff）
-- 改动涉及的路径与行为面
-
-## 步骤
-
-1. 确认工作区与分支：`git status --short --branch`。
-2. 按改动面选择检查：
-   - 任意 TypeScript / 构建配置：`pnpm lint`、`pnpm typecheck`、`pnpm test`。
-   - 构建入口或包结构：`pnpm build`。
-   - 依赖方向、package.json：`pnpm verify:boundaries`。
-   - `vendor-provenance.json` / 移植资产：`pnpm verify:vendor`（P0-b 起）。
-   - `.agents/notes/`：`pnpm verify:agent-notes`（P0-b 起）。
-   - `docs/` 或公开文件：`pnpm verify:docs`（P0-b 起）。
-   - 密钥/凭据相关：`pnpm verify:secrets`（P0-b 起）。
-3. 只运行选中的命令；不要默认跑全量套件或重复已通过的命令。
-4. 记录每条命令、退出码与关键输出；失败时先修复，不要 push 后指望 CI 掩盖。
-
-## 检查清单
-
-- [ ] 工作区/分支已确认
-- [ ] 检查范围覆盖改动的行为面
-- [ ] 每条命令都有实际输出与退出码
-- [ ] 负向证据（如本次改动涉及 gate）已记录到 `docs/testing.md`
-- [ ] 未提交密钥、构建产物或 private 归档
-
-## 输出 / 证据
-
-给出一张「命令 → 结果」表，并把需要长期保留的证据写入 `docs/testing.md` 的对应小节。
-
-## 参考
-
-- `docs/testing.md`
-- `docs/development.md`
-- `docs/plans/P0-development-plan.md`
+1. 读取 `git status --short --branch` 与改动，保护既有未提交工作。
+2. 按[检查矩阵](../../../docs/engineering.md#测试与检查)选择覆盖改动面的最小检查；包结构需构建，DSH 入口需源码构建和桌面冒烟，门禁需负向控制。
+3. 每条命令读取退出码与关键输出。失败先修复；已通过且未受后续变更影响的检查不重复。
+4. 检查 `git diff --check`，不提交密钥、私有归档、依赖或构建产物。
+5. 输出实际命令与结果；需要长期维护的负向验证方法写入工程手册，不再新建阶段证据台账。

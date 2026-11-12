@@ -1,4 +1,6 @@
 export { AgentHost, type AgentHostOptions } from './host.js'
+export { CommandNotFoundError, type CommandNotFoundDetail } from './errors.js'
+export { workspacePath, protectedWorkspaceName } from './workspace-path.js'
 export {
   ChatPolicyError,
   ChatRunController,
@@ -46,3 +48,16 @@ export {
   type DesktopControllerOptions,
   type DesktopSnapshot,
 } from './approval-console.js'
+
+export {
+  createCodingTools,
+  codingCommandAccess,
+  DEFAULT_CODING_COMMANDS,
+  type CodingToolsOptions,
+} from './coding-tools.js'
+
+export {
+  createCommandOutputStore,
+  type CommandOutputEntry,
+  type CommandOutputStore,
+} from './output-store.js'

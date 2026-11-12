@@ -15,6 +15,7 @@ import type { McpServerHealthView } from './types.js'
 /** 一次待审批的完整内容：人类看到的必须就是将被执行的内容。 */
 export interface ApprovalView {
   id: string
+  toolCallId?: string
   proposalId: string
   toolName: string
   diff: string
@@ -23,6 +24,9 @@ export interface ApprovalView {
   command: string | null
   args: readonly string[]
   executable: string | null
+  cwd?: string
+  sandboxMode?: 'workspace-write' | 'danger-full-access'
+  justification?: string
   /** MCP 外部工具的真实调用目标；内置工具为 null。 */
   external: { server: string; tool: string; arguments: string } | null
   expiresAt: string
@@ -60,6 +64,7 @@ function viewOf(prompt: ApprovalPrompt): ApprovalView {
     command: prompt.command ?? null,
     args: [...(prompt.args ?? [])],
     executable: prompt.executable ?? null,
+    ...(prompt.cwd === undefined || prompt.cwd === null ? {} : { cwd: prompt.cwd }),
     external: prompt.external === undefined || prompt.external === null
       ? null
       : { server: prompt.external.server, tool: prompt.external.tool, arguments: prompt.external.arguments },

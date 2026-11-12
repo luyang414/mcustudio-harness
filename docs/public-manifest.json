@@ -1,0 +1,28 @@
+{
+  "schemaVersion": "1.0",
+  "description": "Public documentation and workflow entry points. Private archives and runtime data are excluded.",
+  "files": [
+    "README.md",
+    "AGENTS.md",
+    "CLAUDE.md",
+    "LICENSE",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
+    "SECURITY.md",
+    "THIRD_PARTY_NOTICES.md",
+    "vendor-provenance.json",
+    "vendor-provenance.md",
+    "docs/product.md",
+    "docs/engineering.md",
+    "docs/public-manifest.json",
+    ".github/AGENTS.md",
+    ".github/pull_request_template.md",
+    ".agents/skills/mcu-code-review/SKILL.md",
+    ".agents/skills/mcu-doc/SKILL.md",
+    ".agents/skills/mcu-pr-description/SKILL.md",
+    ".agents/skills/mcu-pre-push-checks/SKILL.md",
+    ".agents/skills/mcu-verifier-change/SKILL.md",
+    "tests/fixtures/mcu-blink/README.md",
+    "tests/fixtures/mcu-blink/fixtures/README.md"
+  ]
+}

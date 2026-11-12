@@ -1,45 +1,7 @@
 # Contributing
 
-Thank you for contributing to Agent Desktop.
+开发环境、命令和验证要求统一见[工程手册](docs/engineering.md#开发运行)，需求见[产品与验收](docs/product.md)。常驻 Agent 规则见 [AGENTS.md](AGENTS.md)。
 
-## Before you start
+重大变更先开 Issue。使用 `feat/`、`fix/`、`docs/`、`chore/` 分支，PR 引用同仓库 Issue（`Fixes #N` 或 `Refs #N`），填写仓库 PR 模板，记录实际检查和 AI 参与情况，同步受影响文档与来源台账。不要提交密钥、私有归档、构建产物或依赖目录。
 
-- Use Node.js >= 22.19 and pnpm 11.
-- For substantial changes, open an Issue first. Small fixes and docs can go straight to a PR.
-- Read `AGENTS.md` and `docs/AGENTS.md`.
-
-## Development
-
-```sh
-pnpm install
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm build
-```
-
-Run the smallest checks that cover your change; CI owns the exhaustive matrix.
-
-## Pull requests
-
-- Reference a same-repository Issue (`Fixes #N` or `Refs #N`).
-- Fill the PR template, including Testing and AI Usage.
-- Include docs, skills, and Agent Notes updates in the same PR.
-- Add negative evidence for any changed acceptance rule.
-- Do not commit secrets, private archives, build artifacts, or `node_modules`.
-
-## DCO
-
-All commits must be signed off:
-
-```sh
-git commit -s -m "feat: ..."
-```
-
-The sign-off certifies that you have the right to submit the change under the project's MIT license.
-
-## Review
-
-- At least one human approval is required; agents may not approve their own work.
-- Review focuses on correctness, lifecycle, security, contract compatibility, and test strength.
-- Be respectful; see `CODE_OF_CONDUCT.md`.
+提交使用 `git commit -s` 签署 DCO，确认有权按项目 MIT 许可贡献。远端启用后禁止直推 main，至少一名 human approval；Agent 不得批准自己的工作。社区行为见 [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)。

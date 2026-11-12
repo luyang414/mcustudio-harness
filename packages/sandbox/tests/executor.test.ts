@@ -26,6 +26,24 @@ afterEach(() => {
 
 const DIFF = '--- a/src/main.c\n+++ b/src/main.c\n@@ -1,2 +1,2 @@\n void main(void) {\n-  delay(100);\n+  delay_ms(100);\n'
 
+describe('CommandExecutor policy output', () => {
+  it('streams before exit and marks capped stderr as truncated', async () => {
+    const workspace = temp('mcu-policy-stream-')
+    writeFileSync(join(workspace, 'stream.cjs'), "const fs = require('node:fs'); console.error('diagnostic-over-limit'); const timer = setInterval(() => { if (fs.existsSync('release.txt')) { clearInterval(timer); console.log('done') } }, 20)\n")
+    const command = new CommandExecutor(workspace, { allowlist: ['node'], outputCapBytes: 8, capability: { available: false, platform: process.platform, ffi: false, reason: 'test policy fallback' } })
+    const updates: Array<{ stdout: string; stderr: string; truncated: boolean }> = []
+    const abort = new AbortController()
+    let settled = false
+    const running = command.run('node', ['stream.cjs'], abort.signal, { onOutput: output => { updates.push(output) } }).finally(() => { settled = true })
+    try {
+      await expect.poll(() => updates.at(-1)).toMatchObject({ stderr: 'diagnost', truncated: true })
+      expect(settled).toBe(false)
+      writeFileSync(join(workspace, 'release.txt'), 'continue')
+      expect(await running).toMatchObject({ exitCode: 0, stdout: 'done\n', stderr: 'diagnost', truncated: true })
+    } finally { abort.abort(); await running.catch(() => undefined); command.dispose() }
+  })
+})
+
 function makeProposal(workspace: string): Proposal {
   mkdirSync(join(workspace, 'src'), { recursive: true })
   const store = ProposalStore.open(temp('mcu-prop-'))
@@ -37,6 +55,29 @@ function makeProposal(workspace: string): Proposal {
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
   })
 }
+
+describe.runIf(process.platform === 'win32')('当前用户权限命令的 Job 进程树', () => {
+  it.each(['abort', 'timeout', 'exit'] as const)('%s 清理独立孙进程，禁止迟到写盘', async ending => {
+    const workspace = temp('mcu-unrestricted-tree-')
+    writeFileSync(join(workspace, 'child.cjs'), "const fs = require('node:fs'); fs.writeFileSync('ready.txt','ready'); setTimeout(() => fs.writeFileSync('late.txt','bad'), 1600)\n")
+    writeFileSync(join(workspace, 'parent.cjs'), `const { spawn } = require('node:child_process'); const fs = require('node:fs'); const child = spawn(process.execPath, ['child.cjs'], {detached:true,stdio:'ignore'}); child.unref(); const timer = setInterval(() => { if(fs.existsSync('ready.txt')) { clearInterval(timer); console.log('child-ready'); ${ending === 'exit' ? 'process.exit(0)' : 'setInterval(() => {}, 1000)'} } }, 10); child.on('error', error => {console.error(error); process.exit(1)})\n`)
+    const executor = new CommandExecutor(workspace, { allowlist: ['node'], timeoutMs: ending === 'timeout' ? 700 : 5000, allowUnrestricted: true, dangerApproval: { authorize: () => 'approved' } })
+    const controller = new AbortController()
+    let output = ''
+    const running = executor.run('node', ['parent.cjs'], controller.signal, { mode: 'danger-full-access', onOutput: update => { output = update.stdout } })
+    // Attach the rejection handler before triggering cancellation.
+    const settled = running.then(result => ({ result }), error => ({ error }))
+    try {
+      await expect.poll(() => output).toContain('child-ready')
+      if (ending === 'abort') controller.abort()
+      const outcome = await settled
+      if (ending === 'abort') expect(outcome).toMatchObject({ error: { name: 'CommandAbortedError' } })
+      else expect(outcome).toMatchObject({ result: { timedOut: ending === 'timeout', exitCode: ending === 'timeout' ? null : 0 } })
+      await new Promise(done => setTimeout(done, 1800))
+      expect(existsSync(join(workspace, 'late.txt'))).toBe(false)
+    } finally { controller.abort(); await settled; executor.dispose() }
+  })
+})
 
 describe('FileExecutor: 受控写盘', () => {
   it('应用 diff 并原子替换，不残留临时文件', () => {

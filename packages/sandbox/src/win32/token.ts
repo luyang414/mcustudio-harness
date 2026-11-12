@@ -1,6 +1,6 @@
 /**
  * 受限令牌构造：打开当前进程令牌、提取 logon SID、创建能力 SID、`CreateRestrictedToken`。
- * 移植自 DSH `sandbox-windows-acl/src/token.ts`（MIT，DSH-003）；每次调用都检查返回值，
+ * 移植自 DSH `sandbox-windows-acl/src/token.ts`（MIT，DSH-005）；每次调用都检查返回值，
  * 任何失败都带 API 名与 Win32 码抛出——绝不静默用完整令牌启动子进程。
  */
 
@@ -102,8 +102,8 @@ export function makeWellKnownSid(api: Win32Bindings, type: number): NativePtr {
 
 /**
  * 在令牌的默认 DACL 中补一条 restricting SID 的完全访问 ACE。
- * 受限子进程新建对象（匿名管道、同步对象）时沿用该默认 DACL；若其中没有 restricting SID，
- * WRITE_RESTRICTED 的 pass-2 检查会拒绝建对象，导致孙进程 spawn 失败（EPERM）。
+ * 供采用令牌默认 DACL 的进程、线程和同步对象通过 WRITE_RESTRICTED 的第二次检查。
+ * Windows 命名管道另用自己的默认描述符；libuv 传 NULL 时不采用此 DACL，仍可能 EPERM。
  */
 export function setTokenDefaultDaclGrant(api: Win32Bindings, token: NativePtr, sidPtr: NativePtr): void {
   const neededSlot = allocUint32()

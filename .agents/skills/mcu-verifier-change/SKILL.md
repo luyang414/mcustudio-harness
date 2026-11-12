@@ -1,44 +1,14 @@
 ---
 name: mcu-verifier-change
-description: Use when changing SuccessContract, Verifier, the completion state machine, or RegressionSet in mcustudio-harness — enforces L0 invariants and negative-control evidence.
+description: Use when changing the retained task SuccessContract, Verifier, completion state machine, or RegressionSet.
 ---
 
-# Changing the L0 Contract Layer
+# Compatibility task contract
 
-## 何时使用
+仅修改兼容 task 的契约、Verifier、状态机、RegressionSet 或 `report_completion` 时使用；不把这套流程设为基础 Coding 的前置。
 
-修改 `SuccessContract` / `Verifier` / 完成状态机 / `RegressionSet` / `report_completion` 时使用。L0 是 S0 第一批，**不得后移**。
-
-## 输入
-
-- 变更的契约/状态机字段
-- 受影响的 `packages/verifier`、`packages/domain`、事件 schema
-- 现有负向测试与 `docs/testing.md`
-
-## 步骤
-
-1. 明确三态：`passed` / `partial` / `failed`，以及 `retryable`、`unmetItems`、`vetoes`、预算。
-2. 检查完成路径：模型调用 `report_completion` 只置 `awaiting_verification`；Verifier 挂 `agent_before_settle`；`agent_settled` 只作通知。
-3. 检查人工门禁：`passed` + `humanGate` → `awaiting_human_verification` → `done`；人工不能把 `failed` / `partial` 翻成 `done`。
-4. 检查状态机边界：`partial` 终态、一票否决不重试、预算耗尽 `failed`、自然停止未 `report_completion` → `awaiting_user`、崩溃 → `interrupted`。
-5. 写/更新负向测试：假成功必须失败；三态与 veto 可独立复判。
-6. 同步更新 `docs/testing.md` 的契约测试小节与相关事件/文档。
-
-## 检查清单
-
-- [ ] 三态与 `retryable` 语义正确
-- [ ] `report_completion` 不直接 `done`
-- [ ] `agent_before_settle` 挂载正确
-- [ ] 假成功负向用例存在且会红
-- [ ] 事件 `verifier.completed` / `verifier.retried` 与状态一致
-- [ ] 文档与测试同 PR 更新
-
-## 输出 / 证据
-
-变更说明 + 负向测试命令/退出码 + 状态迁移证据。
-
-## 参考
-
-- `docs/architecture.md`（完成判定）
-- `docs/testing.md`（L0 契约测试）
-- `.agents/notes/implemented/architecture/2026-11-10-l0-first.md`
+1. 对照[完成语义](../../../docs/product.md#完成语义)和[测试规则](../../../docs/engineering.md#测试与检查)。
+2. 保持 `passed` / `partial` / `failed`、retryable、unmetItems、vetoes 与预算语义；`partial` 终态，一票否决不重试，预算耗尽失败。
+3. `report_completion` 只置 `awaiting_verification`，Verifier 是唯一完成裁决；humanGate 只能在 passed 后允许人工确认，自然停止不自动通过。
+4. 保留或补充假成功、三态、人工门禁、取消和恢复的负向测试，核验真实状态与事件。
+5. 同步受影响的主文档，报告实际测试命令、退出码及状态迁移证据。

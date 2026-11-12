@@ -1,93 +1,23 @@
-# 移植来源台账（vendor-provenance.md）
+# 移植来源台账
 
-> 建立原因：v0.5 评审指出「只记录 DSH Git Commit 不足以复现实际参考版本」。本台账从第一版移植开始记录，作为 §4.14 / §4.15 的可追溯依据。
-> 状态：**已建立，条目为计划态**（尚未执行任何移植）。任何移植代码合入前必须先在本文件登记。
-> **v0.7 事实更正（2026-11-10）**：此前「DSH 工作区有未提交修改」的表述**不成立于主工作区**。复核结果见 §1；**移植基线仅取 `D:\WorkSpace\deepseek-harness`**。历史版本稿（v0.5 / v0.6）与旧评审稿保留原文、不原地改写，其过期表述以本文件与 v0.7 §4.14 为准。
+机器真源为 [vendor-provenance.json](vendor-provenance.json)，本视图由 `pnpm vendor:render` 生成。当前前端固定为 DSH `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`，完整输入与 SHA-256 见 `vendor/dsh-frontend/manifest.json`。Pi npm 依赖版本由锁文件管理。
 
----
-
-## 1. 基线与适用范围
-
-| 项 | 值 |
-|---|---|
-| Pi 官方仓库 | `D:\WorkSpace\pi`，remote `https://github.com/earendil-works/pi.git` |
-| Pi 基线 | commit `2a32a605a9f18a5f0191f65358a2e764b2f69fc7`（2026-11-05），`git status` 干净 |
-| DSH 仓库（**唯一移植基线**） | `D:\WorkSpace\deepseek-harness`，remote `https://github.com/deepseek-ai/deepseek-harness.git` |
-| DSH 基线 | commit `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1，2026-11-04） |
-| **DSH 主工作区状态** | **干净**（2026-11-10 复核：`git status --porcelain` = 0 条；HEAD `fcc0ad462` 未变；`git reflog` 仅 1 条 2026-11-06 clone 记录；无 stash、无 diff）→ 各条目默认 `worktreeDiff = none` |
-| **其他本地工作区（不作为来源）** | 另有独立 worktree `D:\WorkSpace\deepseek-harness-brand`（分支 `mcustudio-brand-pack`，含 1 个未提交的 `productName` 覆盖）。**不纳入移植基线、不作为任何条目的来源**；`productName` 薄入口由本项目基于上游 `createElectronBuilderConfig()` 在 M0-A1 自行实现（v0.7 §9.1 / R21） |
-| 适用 | 从 DSH / Pi 借鉴或移植的**代码、样式资产、构建脚本、设计**；纯"读文档学思路"不在此列，但需在架构稿标注依据 |
-| 不适用 | 作为 npm 依赖引入的官方包（如 `@earendil-works/pi-coding-agent`），其版本由 `package.json` pin 管理 |
-
-**基线的可复现规则**：
-- 每次移植前重新执行 `git -C D:\WorkSpace\deepseek-harness status --porcelain` 并记录时间戳；
-- 结果为空 → 填 `baselineCommit` + `sourcePath@commit`，`worktreeDiff = none`；
-- 结果非空 → 除填 commit 外，把相关差异快照保存到 `vendor-snapshots/<date>-<name>.patch`（或把差异逐条写进"修改摘要"），并把该条改为 `worktreeDiff = included`、指向该快照；
-- 任何条目都不允许只写 commit 而不说明工作区状态；**当前无 diff 可快照，`vendor-snapshots/` 目录无需建立**。
-
-> **统计口径备注**：v0.6 的「370 个包引用 Cordis」作废。2026-11-10 实测 **383 / 410** 个 `package.json` 命中 `@deepseek-ai/cordis`（命令 `rg -l '@deepseek-ai/cordis' -g package.json | wc -l`；其他口径：依赖字段声明 381、任意 `cordis` 子串 390）。引用任何数字时须同时给出统计口径与日期。
-
----
-
-## 2. 记录模板（每条移植必填）
-
-| 字段 | 含义 |
-|---|---|
-| `id` | 唯一编号，如 `DSH-001` |
-| `sourceCommit` | 源仓库 commit |
-| `worktreeDiff` | `none` / `included（附快照路径）` |
-| `sourcePath` | 源文件相对仓库根的路径 |
-| `targetPath` | 落地到本项目的路径（或 `设计借鉴：无代码`） |
-| `changeSummary` | 改了什么、为什么改（去 Cordis 依赖、改 Vue、去品牌等） |
-| `license` | MIT / OFL / 自研；保留声明的位置 |
-| `maintainer` | 后续维护责任人（**每条必须有**） |
-| `verification` | 对应 M0 / S0 / S1 的验证项 |
-| `date` / `status` | 日期；`planned` / `ported` / `verified` |
-
----
-
-## 3. 首批条目（**全部为 planned，尚未移植**）
+范围与维护规则见[复用边界](docs/engineering.md#dsh-复用边界)，许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。台账只保留仍使用的移植与设计参考，不保留已删除的 PoC 或计划占位。
 
 <!-- vendor-entries:start -->
 | id | sourceRepo | sourceCommit | worktreeDiff | sourcePath | targetPath | kind | changeSummary | license | maintainer | verification | date | status |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
-| DSH-001 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-theme/src/styles/base.css<br>packages/client/ui-theme/src/styles/design-platform.css<br>packages/client/ui-theme/src/styles/focus.css<br>packages/client/ui-theme/src/styles/scrollbar.css<br>packages/client/ui-theme/src/styles/shiki.css<br>packages/client/ui-theme/src/styles/corner-shape.css<br>packages/client/ui-theme/src/styles/onboarding.css<br>packages/client/ui-theme/src/styles/brand-font.css<br>packages/client/ui-theme/src/styles/Montserrat-*.woff2<br>packages/client/ui-theme/src/styles/Montserrat-OFL.txt | poc/m0/C/src/styles/vendor/<br>（后续）apps/desktop/src/styles/vendor/ | style-asset | 复用 DSH 纯 CSS token、字体与 OFL；为避免参考品牌残留，把 --dsw-static-deepseek-* 全部重命名为 --dsw-static-brand-*，并清理注释中的参考品牌字样；组件层 Vue 自研。 | MIT + OFL | project-maintainer | M0-C（poc/m0/C/verify.ts，51 个 CSS / 415 token / Electron 计算样式） | 2026-11-10 | ported |
-| DSH-002 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-primitives/src/*.module.css | poc/m0/C/src/styles/vendor/primitives/<br>（后续）apps/desktop/src/styles/vendor/primitives/ | style-asset | 复用 42 个 CSS Modules；Vue 侧 import 默认导出取类名，构建期哈希生效；token 命名随 DSH-001 一并去品牌化。 | MIT | project-maintainer | M0-C（Vite 构建后类名哈希 _button_*, Electron 计算样式） | 2026-11-10 | ported |
-| DSH-004 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/desktop/electron-builder.config.mjs<br>apps/desktop/scripts/package-target.ts<br>apps/desktop/installer/*.nsh<br>apps/desktop/windows-signing/<br>apps/desktop/publishing/ | apps/desktop/build/ | build-script | 裁剪 DSH 打包/签名/更新链路；productName 薄入口由本项目实现。 | MIT | project-maintainer | M0-A1/M0-A2/M0-A3 | 2026-11-10 | planned |
-| DSH-005 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/sandbox/sandbox-windows-acl/src/acl-skill.ts<br>packages/sandbox/sandbox-windows-acl/src/acl.ts<br>packages/sandbox/sandbox-windows-acl/src/ffi.ts<br>packages/sandbox/sandbox-windows-acl/src/grant.ts<br>packages/sandbox/sandbox-windows-acl/src/index.ts<br>packages/sandbox/sandbox-windows-acl/src/path-boundary.ts<br>packages/sandbox/sandbox-windows-acl/src/runner.ts<br>packages/sandbox/sandbox-windows-acl/src/spawn.ts<br>packages/sandbox/sandbox-windows-acl/src/token.ts<br>packages/sandbox/sandbox-windows-acl/src/win32-abi.ts<br>packages/sandbox/sandbox-windows-acl/src/workspace-sid.ts<br>packages/subprocess/win32-process/src/abi.ts<br>packages/subprocess/win32-process/src/ffi.ts<br>packages/subprocess/win32-process/src/process.ts | packages/sandbox/src/win32/ | port | 移植 WRITE_RESTRICTED 受限令牌 + 能力 SID + Low 完整性 + DACL + KILL_ON_JOB_CLOSE 的 FFI 调用序列；排除 acl-skill.ts（cordis/dsh-skill 依赖）与 runner/control-stdio（本项目不继承调用方 stdio）。koffi 仅作可选 FFI 后端懒加载，不声明包依赖；子进程环境改为显式 UTF-16 环境块，不再改宿主环境；管道子进程同样挂 Job；等待改为非阻塞轮询；目录不允许设置 Low 标签时显式降级为 DACL-only（acl-partial）。 | MIT | project-maintainer | S2a（packages/sandbox/tests/{acl,bypass,acl-enforcement}.test.ts；11 类绕过/负向用例，8 类有明确结果） | 2026-11-10 | ported |
-| DSH-006 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/session/session-persistence-jsonl/src/storage.ts<br>packages/session/session-persistence-jsonl/src/format.ts<br>packages/session/session-persistence-jsonl/src/generation.ts<br>packages/session/session-format-v*/ | packages/event-store/ | design-reference | 借鉴 JSONL 持久化、单写者锁、版本迁移链；不搬代码。 | MIT | project-maintainer | S1 | 2026-11-10 | planned |
-| DSH-007 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/core/tools/<br>packages/guard/timeout-policy/<br>packages/spill/ | packages/tool-registry/ | design-reference | 借鉴 AbortSignal、ABORTED_BEFORE_DISPATCH、SpillLocator 与 pre-execute 门禁契约。 | MIT | project-maintainer | S1 | 2026-11-10 | planned |
-| DSH-008 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/interaction/user-approval/<br>packages/interaction/permission-presets/ | packages/approval-service/ | design-reference | 借鉴审批 waterfall、双事件审计与 fail-closed；第一版只接一个审批服务。 | MIT | project-maintainer | S1 | 2026-11-10 | planned |
-| DSH-009 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/desktop/src/main.ts<br>apps/desktop/src/ipc.ts<br>apps/desktop/src/host-process.ts<br>apps/desktop/src/windows-layout.ts | apps/desktop/ | design-reference | 借鉴 Electron 生命周期、最小 preload、单实例锁、退出前任务查询。 | MIT | project-maintainer | M0-A | 2026-11-10 | planned |
-| DSH-010 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/bundle/<br>.agents/notes/implemented/architecture/2026-08-05-profile-plugin-bundles.zh.md | docs/architecture.md | design-reference | 借鉴 profile/bundle 有序 patch 层与 manifest 纯数据范式；不引入 Cordis。 | MIT | project-maintainer | S2a | 2026-11-10 | planned |
-| DSH-003 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/sandbox/sandbox-windows-acl/src/{acl,ffi,grant,index,path-boundary,runner,spawn,token,win32-abi,workspace-sid}.ts<br>packages/subprocess/win32-process/src/{abi,control-stdio,errors,ffi,index,koffi,process}.ts | poc/m0/B/port/acl/<br>poc/m0/B/port/win32-process/ | port | 仅移植 Win32 ACL/受限令牌 FFI 序列：重写 @deepseek-ai/* 导入为相对路径，省略 acl-skill.ts（依赖 cordis/dsh-skill），用本地 lazy-require.ts 与 control.ts 常量替代宿主包；未修改 FFI 结构体与调用顺序。 | MIT | project-maintainer | M0-B（poc/m0/B/acl-minimal.ts，6 用例） | 2026-11-10 | ported |
+| DSH-001 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-theme/src/styles/base.css<br>packages/client/ui-theme/src/styles/design-platform.css<br>packages/client/ui-theme/src/styles/focus.css<br>packages/client/ui-theme/src/styles/scrollbar.css<br>packages/client/ui-theme/src/styles/shiki.css<br>packages/client/ui-theme/src/styles/corner-shape.css<br>packages/client/ui-theme/src/styles/onboarding.css<br>packages/client/ui-theme/src/styles/brand-font.css<br>packages/client/ui-theme/src/styles/Montserrat-*.woff2<br>packages/client/ui-theme/src/styles/Montserrat-OFL.txt | apps/desktop/renderer/src/styles/vendor/base.css<br>apps/desktop/renderer/src/styles/vendor/design-platform.css<br>apps/desktop/renderer/src/styles/vendor/focus.css<br>apps/desktop/renderer/src/styles/vendor/scrollbar.css<br>apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt | style-asset | 默认 renderer 保留实际引用的 CSS token、基础样式与 OFL 文本；完整前端样式由 DSH-024 保存。品牌 token 本地化。 | MIT + OFL | project-maintainer | pnpm build；pnpm test:e2e；pnpm verify:vendor | 2026-11-10 | ported |
+| DSH-002 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-primitives/src/*.module.css | apps/desktop/renderer/src/styles/vendor/primitives/DiffBlock.module.css<br>apps/desktop/renderer/src/styles/vendor/primitives/CodeCard.module.css | style-asset | 默认 renderer 的冻结差异组件引用 DiffBlock.module.css 和 CodeCard.module.css；完整原样式由 DSH-024 保存。 | MIT | project-maintainer | pnpm build；pnpm test:e2e；pnpm verify:vendor | 2026-11-10 | ported |
+| DSH-005 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/sandbox/sandbox-windows-acl/src/acl-skill.ts<br>packages/sandbox/sandbox-windows-acl/src/acl.ts<br>packages/sandbox/sandbox-windows-acl/src/ffi.ts<br>packages/sandbox/sandbox-windows-acl/src/grant.ts<br>packages/sandbox/sandbox-windows-acl/src/index.ts<br>packages/sandbox/sandbox-windows-acl/src/path-boundary.ts<br>packages/sandbox/sandbox-windows-acl/src/runner.ts<br>packages/sandbox/sandbox-windows-acl/src/spawn.ts<br>packages/sandbox/sandbox-windows-acl/src/token.ts<br>packages/sandbox/sandbox-windows-acl/src/win32-abi.ts<br>packages/sandbox/sandbox-windows-acl/src/workspace-sid.ts<br>packages/subprocess/win32-process/src/abi.ts<br>packages/subprocess/win32-process/src/ffi.ts<br>packages/subprocess/win32-process/src/process.ts | packages/sandbox/src/win32/ | port | 移植 WRITE_RESTRICTED 受限令牌 + 能力 SID + Low 完整性 + DACL + KILL_ON_JOB_CLOSE 的 FFI 调用序列；排除 acl-skill.ts（cordis/dsh-skill 依赖）与 runner/control-stdio（本项目不继承调用方 stdio）。koffi 仅作可选 FFI 后端懒加载，不声明包依赖；子进程环境改为显式 UTF-16 环境块，不再改宿主环境；管道子进程同样挂 Job；等待改为非阻塞轮询；目录不允许设置 Low 标签时显式降级为 DACL-only（acl-partial）。管道读出可回传有界的实时输出，增量 UTF-8 解码保留跨分片字符；不放宽受限 SID，普通 libuv 命名管道权限限制仍明确保留。 提取共用令牌进程执行器；显式逐命令批准的当前用户通道不改受限 SID/目录授权，使用普通当前令牌但仍保留最小环境、有界输出及 Job 整树清理。 | MIT | project-maintainer | pnpm exec vitest run packages/sandbox/tests | 2026-11-12 | ported |
+| DSH-006 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/session/session-persistence-jsonl/src/storage.ts<br>packages/session/session-persistence-jsonl/src/format.ts<br>packages/session/session-persistence-jsonl/src/generation.ts<br>packages/session/session-format-v*/ | packages/event-store/ | design-reference | 借鉴 JSONL 持久化、单写者锁、版本迁移链；不搬代码。 | MIT | project-maintainer | pnpm exec vitest run packages/event-store/tests | 2026-11-12 | verified |
+| DSH-007 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/core/tools/<br>packages/guard/timeout-policy/<br>packages/spill/ | packages/tool-registry/ | design-reference | 借鉴 AbortSignal、ABORTED_BEFORE_DISPATCH、SpillLocator 与 pre-execute 门禁契约。 | MIT | project-maintainer | pnpm exec vitest run packages/tool-registry/tests | 2026-11-12 | verified |
+| DSH-008 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/interaction/user-approval/<br>packages/interaction/permission-presets/ | packages/approval-service/ | design-reference | 借鉴审批 waterfall、双事件审计与 fail-closed；第一版只接一个审批服务。 | MIT | project-maintainer | pnpm exec vitest run packages/approval-service/tests | 2026-11-12 | verified |
+| DSH-009 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/desktop/src/main.ts<br>apps/desktop/src/ipc.ts<br>apps/desktop/src/host-process.ts<br>apps/desktop/src/windows-layout.ts | apps/desktop/ | design-reference | 借鉴 Electron 生命周期、最小 preload、单实例锁、退出前任务查询。 | MIT | project-maintainer | pnpm test:e2e | 2026-11-12 | verified |
+| DSH-012 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-approval/src/client/ApprovalCard.tsx<br>packages/client/ui-approval/src/client/ApprovalWarning.tsx<br>packages/client/ui-approval/src/client/ApprovalPanel.module.css<br>packages/client/ui-primitives/src/keyboard-composition.ts | apps/desktop/renderer/src/components/approval/ApprovalCard.tsx<br>apps/desktop/renderer/src/components/approval/ApprovalWarning.tsx<br>apps/desktop/renderer/src/components/approval/ApprovalPanel.module.css<br>apps/desktop/renderer/src/components/approval/approval-keys.ts<br>apps/desktop/renderer/src/components/approval/decision-gate.ts<br>apps/desktop/renderer/src/components/approval/warning-keys.ts | port | 移植单次审批键盘与焦点语义：作用域内 Enter/Esc、repeat / isComposing / keyCode 229 / composition 结束守卫、按钮聚焦跳过、单次在途决策与失败重武装；风险提示保留捕获阶段 Esc（忽略修饰键/IME/repeat）、portal 焦点归还与外部点击关闭。裁剪 cordis slots、t()、Button/StateDot/MenuSurface/Tag、pointer-grace 与 modal 分层，改用本地 ApprovalView 与中文文案；CSS 只留实际使用的类，去掉 anchor positioning 与 @position-try，未登记 token 加 fallback。守卫与提交闸门抽成纯函数以便组件级回归。 | MIT | project-maintainer | pnpm test；pnpm test:e2e（审批键盘、焦点、迟到动作） | 2026-11-11 | ported |
+| DSH-013 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | packages/client/ui-primitives/src/DiffBlock.tsx<br>packages/client/ui-primitives/src/FoldToggle.tsx<br>packages/client/ui-primitives/src/clipboard.ts | apps/desktop/renderer/src/components/diff/DiffBlock.tsx<br>apps/desktop/renderer/src/components/diff/FoldToggle.tsx<br>apps/desktop/renderer/src/components/diff/clipboard.ts<br>apps/desktop/renderer/src/components/diff/diff-rows.ts | port | 移植 hunk 头尾折叠算术、gap 行、复制与折叠控件、剪贴板写入的 async/execCommand 回退。按批次 1 约束去掉 structuredPatch 重算、languageForPath、CodeToolbar 与 shiki（D-4）：输入改为 Host 冻结的 unified diff，逐行原文展示并可无损还原，复制文本即冻结文本；长行横滚与自动换行沿用 DSH-002 已登记的 DiffBlock.module.css / CodeCard.module.css，行颜色由本地 DiffLocal.module.css 提供（不引入 ::before 前缀，避免与冻结标记重复）。 | MIT | project-maintainer | pnpm test；pnpm test:e2e（冻结差异、折叠、复制、滚动） | 2026-11-11 | ported |
+| DSH-021 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/web/<br>apps/desktop/renderer/<br>apps/desktop/src/ (窗口入口与平台参考文件)<br>packages/client/<br>packages/bundle/{base,web-app}/ (Web profile 补丁)<br>packages/*/*/ (跨目录 Web 模块与浏览器 bundle 共享依赖)<br>vendor/ (浏览器 bundle 所用 Cordis 及依赖)<br>LICENSE<br>THIRD_PARTY_NOTICES.md | .dsh-reference/<sourceCommit>/source/<br>.dsh-reference/<sourceCommit>/manifest.json | design-reference | 从 Git 对象原样导出完整 Web 客户端参考基线。用上游 patch 合成与模块排序函数获得原装配，沿浏览器 sourcemap 纳入跨包运行时来源；所有参考副本只在本地，独立于本项目生产依赖、构建与打包。 | MIT；独立资产与依赖许可见快照内 LICENSE、THIRD_PARTY_NOTICES.md 和随包许可 | project-maintainer | node scripts/dsh-whole-reference.mjs --verify | 2026-11-12 | verified |
+| DSH-022 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/web/index.html<br>apps/web/src/<br>apps/web/tests/assembled-remote.ts<br>apps/web/tests/fixtures/assembled-remote.fixture.json<br>packages/client/modules/src/<br>packages/client/ui-settings-shell/src/client/<br>packages/client/ui-settings-models/src/onboarding-copy.ts<br>packages/test-support/{remote-mock,client-runtime}/<br>vendor/schemastery/ | scripts/dsh-reference-preview.mjs<br>scripts/dsh-reference-preview-fixture.mjs<br>scripts/dsh-reference-preview-smoke.mjs | design-reference | 用隔离构建产物启动裁剪后的真实 HTML，适配原启动注入、Shell 设置插槽及内存传输。只用于本地参考，不接入生产或分发。 | MIT；独立资产与依赖许可见固定参考副本内 LICENSE 和 THIRD_PARTY_NOTICES.md | project-maintainer | pnpm desktop:reference:smoke：Chromium 从真实 HTML 启动并验证会话、工具、文件、Shell 设置及无外部请求 | 2026-11-12 | verified |
+| DSH-023 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | none | apps/desktop/src/main.ts<br>apps/desktop/src/web-document.ts<br>apps/desktop/src/windows-layout.ts<br>apps/desktop/src/preload-platform.ts<br>apps/desktop/src/preload-windows.ts<br>packages/client/ui-layout/src/client/{AppFrame,DocumentTitle}.tsx<br>packages/client/shortcuts/src/client/dom.ts | scripts/dsh-reference-electron.mjs<br>scripts/dsh-reference-caption.cjs<br>scripts/dsh-reference-preview.mjs | design-reference | 参考上游本地协议和 Windows 窗口几何，在开发窗口复用完整裁剪装配。只在 Electron 参考预览选择原页面快捷键适配，不加载原生键盘 IPC 或生产 Host。 | MIT | project-maintainer | pnpm desktop:reference:electron:smoke 验证窗口、快捷键、同入口交互及预览隔离 | 2026-11-12 | verified |
+| DSH-024 | DSH | fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159 | 上游源码基线干净；本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。 | apps/web/index.html<br>packages/client/<br>vendor/<br>patches/<br>packages/experimental/client-ui-stats/<br>packages/host/open-in-app/src/shared.ts<br>packages/util/native-command/src/types.ts | vendor/dsh-frontend/<br>scripts/dsh-reference-preview.mjs<br>scripts/dsh-reference-preview-fixture.mjs<br>scripts/dsh-reference-preview-smoke.mjs<br>apps/desktop/src/local-dsh.ts<br>apps/desktop/renderer/src/adapters/desktop-client/<br>apps/desktop/e2e/dsh-desktop-ui.spec.ts<br>apps/desktop/src/user-terminals.ts<br>apps/desktop/src/terminal-job.ts<br>apps/desktop/e2e/dsh-terminal.spec.ts<br>apps/desktop/e2e/packaged.spec.ts<br>apps/desktop/src/native-open.ts<br>apps/desktop/e2e/dsh-alignment-controls.spec.ts | port | 从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 | MIT + OFL；Cordis 与独立资产许可、上游第三方通知见 vendor/dsh-frontend/source/。 | project-maintainer | node vendor/dsh-frontend/build.mjs --verify；pnpm desktop:dsh:smoke；按工程手册运行新版 dsh-*.spec.ts；打包验收独立执行 | 2026-11-12 | ported |
 <!-- vendor-entries:end -->
-
-> 每条 `planned → ported` 时补齐模板全部字段；`ported → verified` 需附对应验证项证据路径。
-
-**DSH-005 清单说明（C3，2026-11-10 实测 `packages/sandbox/sandbox-windows-acl/src/` 共 11 个文件）**：
-- **`ffi.ts`（koffi FFI 声明）、`win32-abi.ts`（Win32 ABI 结构 / 常量）** —— 移植核心，缺任一则受限令牌序列无法建立；
-- **`path-boundary.ts`（路径边界判定）** —— 绕过面测试的依据（§4.10.4 / M0-B）；
-- `acl-skill.ts` 为诊断 Skill，须在移植时明确「随策略层一起移植」或「明确排除」；
-- 旧台账只列 `acl/token/grant/runner/spawn/workspace-sid.ts` 6 个文件，**只按旧清单搬，ACL PoC 必然跑不起来**；
-- 该包 `tests/` 另有 17 个 spec 可作绕过测试参考，但第一版不搬测试框架。
-
----
-
-## 4. 合规与维护规则
-
-1. **许可**：DSH / Pi 均为 MIT。移植代码必须保留原 `LICENSE` 版权声明与 `THIRD_PARTY_NOTICES.md`（见架构稿 §9.1）；`Montserrat-*.woff2` 另受 **SIL OFL** 约束，须随附 `Montserrat-OFL.txt`。
-2. **品牌**：`packages/client/ui-brand-official/` **禁止移植**（其 `README.md:44` 明确自有身份部署不组合该包）。品牌名、鲸鱼插画、官方 logo、安装器多语言文案、`protocols[0].name`、图标等必须替换为自有资源（§9.1）。**当前开发期暂用名为 `McuStudio Harness`（§7-2，最终名待定）；其中 "Harness" 与 DSH（DeepSeek Harness）无关联，不得暗示官方背书；正式发布前须完成商标检索与全量替换（R22）**。
-3. **依赖红线**：移植后代码中**不得出现 `import ... from '@deepseek-ai/*'`**；`vendor/cordis` 第一版不引入（§4.14）。合入前跑一次依赖扫描。
-4. **版本锁定**：`sourceCommit` 固定 `fcc0ad462`，不跟随上游自动升级；如需同步，单独评审、跑 S0 回归、并新增一条记录（不覆盖旧条目）。
-5. **维护责任**：每个条目指定 `maintainer`；无人认领的条目不允许进入 `ported` 状态。
-6. **与架构稿同步**：新增/变更条目后，同步更新架构稿 §4.14 / §4.15 的借鉴索引与 §8 风险台账。
-
----
-
-## 5. 待办
-
-- [ ] 首次移植前重跑 `git -C D:\WorkSpace\deepseek-harness status --porcelain` 并记录时间戳；**仅当非空时**才把 `git diff` 快照落到 `vendor-snapshots/`（当前为空，无需建立该目录）。
-- [ ] DSH-005 移植前确认 `ffi.ts` / `win32-abi.ts` / `path-boundary.ts` 三件齐备，并裁定 `acl-skill.ts` 移植或排除；M0-B 按 §4.10.4 的 **8 类绕过测试至少 6 类有结果**验收。
-- [ ] DSH-001/002 落地前做 **CSS 变量引用完整性扫描**（§4.15 / M0-C）：`base.css` 注释声明部分基础变量来自上游 deepsuite 主题，需确认所有 `var(--dsw-*)` 在本项目中有定义。
-- [ ] 为 DSH-004 的 `:dir` / NSIS / EV 签名 + 差分更新分别建立验收记录（§5 M0-A1/A2/A3）；`productName` 覆盖由本项目自行实现，不引用其他工作区的未提交改动。

@@ -1,6 +1,6 @@
 /**
  * 受限令牌子进程：匿名管道 stdio + kill-on-close Job + 最小环境。
- * 移植自 DSH `win32-process/src/process.ts`（MIT，DSH-003），差异均在此登记：
+ * 移植自 DSH `win32-process/src/process.ts`（MIT，DSH-005），差异均在此登记：
  *  - 显式构造 UTF-16 环境块（`lpEnvironment` + `CREATE_UNICODE_ENVIRONMENT`），
  *    不再像 DSH 那样改宿主进程环境；子进程只拿到最小变量，不继承宿主密钥；
  *  - 管道子进程也放入 `KILL_ON_JOB_CLOSE` Job（DSH 只在继承 stdio 模式使用 Job），
@@ -254,6 +254,7 @@ export async function drainPipe(
   handle: NativePtr,
   capBytes: number,
   stop?: AbortSignal,
+  onChunk?: (chunk: Buffer, truncated: boolean) => void,
 ): Promise<DrainResult> {
   const chunks: Buffer[] = []
   let total = 0
@@ -275,14 +276,18 @@ export async function drainPipe(
           throwLastError(api, 'ReadFile', `读取 ${chunks.length} 个分片后失败`)
         }
         const read = chunk.subarray(0, decodeUint32(countSlot))
+        const wasTruncated: boolean = truncated
+        let kept = Buffer.alloc(0)
         if (total < capBytes) {
           const keep = Math.min(read.length, capBytes - total)
-          chunks.push(read.subarray(0, keep))
+          kept = read.subarray(0, keep)
+          chunks.push(kept)
           total += keep
           if (keep < read.length) truncated = true
         } else {
           truncated = true
         }
+        if (kept.length > 0 || truncated !== wasTruncated) onChunk?.(kept, truncated)
       }
       await new Promise<void>((resolve) => setTimeout(resolve, PIPE_POLL_MS))
     }

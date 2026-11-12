@@ -1,0 +1,181 @@
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { codingFixture } from './coding-fixture.ts'
+
+const fixture = codingFixture()
+
+describe('Coding 项目命令', () => {
+  it('逐次批准当前用户权限，普通 node --test 失败、编辑后通过，后续默认命令恢复隔离', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'sum.mjs'), 'export const sum = (a,b) => a-b\n')
+    writeFileSync(join(root, 'sum.test.mjs'), "import { test } from 'node:test'; import assert from 'node:assert/strict'; import { sum } from './sum.mjs'; test('adds', () => assert.equal(sum(2,3),5))\n")
+    const elevated = { command: 'node', args: ['--test', 'sum.test.mjs'], sandboxMode: 'danger-full-access', justification: '普通 Node 测试需要创建子进程管道' }
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'fail', name: 'exec_command', arguments: elevated }] },
+      { toolCalls: [{ id: 'edit', name: 'edit_file', arguments: { path: 'sum.mjs', edits: [{ oldText: 'a-b', newText: 'a+b' }] } }] },
+      { toolCalls: [{ id: 'pass', name: 'exec_command', arguments: elevated }] },
+      { toolCalls: [{ id: 'default', name: 'exec_command', arguments: { command: 'node', args: ['--version'] } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    const running = service.prompt('run normal node tests')
+    try {
+      for (const id of ['fail', 'pass', 'default']) {
+        await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe(id)
+        expect(service.snapshot().pending[0]).toMatchObject(id === 'default'
+          ? { sandboxMode: 'workspace-write' }
+          : { sandboxMode: 'danger-full-access', justification: elevated.justification })
+        service.decide(service.snapshot().pending[0]!.id, 'approved')
+      }
+      await running
+      const calls = service.snapshot().coding!.toolCalls
+      expect(calls.find(call => call.id === 'fail')).toMatchObject({ exitCode: 1 })
+      expect(calls.find(call => call.id === 'fail')?.result).toContain('ERR_ASSERTION')
+      expect(calls.find(call => call.id === 'pass')).toMatchObject({ exitCode: 0 })
+      expect(service.snapshot().enforcement.mode).toBe('workspace-write')
+    } finally { await service.abort(); await running }
+  })
+
+  it.each([undefined, '', '   '])('拒绝缺少理由的当前用户权限请求 (%s)，不执行命令', async justification => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','bad')")
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'invalid-access', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'], sandboxMode: 'danger-full-access', ...(justification === undefined ? {} : { justification }) } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    await service.prompt('invalid access')
+    expect(service.snapshot().pending).toHaveLength(0)
+    expect(existsSync(join(root, 'ran.txt'))).toBe(false)
+    expect(service.snapshot().coding!.toolCalls.find(call => call.id === 'invalid-access')?.result).toMatch(/justification/u)
+  })
+
+  it('当前用户权限拒绝后不执行，也不自动回退到其他权限', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','bad')")
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'denied-access', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'], sandboxMode: 'danger-full-access', justification: '需要子进程管道' } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    const running = service.prompt('deny access')
+    await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+    service.decide(service.snapshot().pending[0]!.id, 'denied')
+    await running
+    expect(existsSync(join(root, 'ran.txt'))).toBe(false)
+    expect(service.snapshot().enforcement.mode).toBe('workspace-write')
+    expect(service.snapshot().coding!.toolCalls.find(call => call.id === 'denied-access')?.exitCode).toBeUndefined()
+  })
+
+  it('通过 Windows cmd 包装器执行 pnpm 并读取真实退出码', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, 'src'), { recursive: true })
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'pnpm-1', name: 'exec_command', arguments: { command: 'pnpm', args: ['--version'] } }] },
+      { text: 'done' },
+    ], { env: { MCU_COMMAND_ALLOWLIST: 'pnpm,cmd.exe,node' } })
+    await service.start()
+    const running = service.prompt('验证 pnpm 入口')
+    for (let index = 0; index < 100; index += 1) {
+      if (service.snapshot().pending.length > 0) break
+      await new Promise((done) => setTimeout(done, 10))
+    }
+    const pending = service.snapshot().pending[0]
+    expect(pending?.command).toBe('pnpm')
+    expect(service.decide(pending!.id, 'approved')).toBe(true)
+    expect(await running).toBe(true)
+    const call = service.snapshot().coding?.toolCalls.find((item) => item.id === 'pnpm-1')
+    expect(call?.exitCode).toBe(0)
+    expect(call?.result ?? '').toMatch(/\d+\.\d+\.\d+/)
+    await service.dispose()
+  })
+})
+
+describe('Coding 命令输出', () => {
+  it.each([
+    { ending: 'finish', sandboxMode: 'workspace-write' },
+    { ending: 'abort', sandboxMode: 'workspace-write' },
+    { ending: 'finish', sandboxMode: 'danger-full-access' },
+    { ending: 'abort', sandboxMode: 'danger-full-access' },
+  ] as const)('在 $sandboxMode 命令退出前展示实际权限和输出，$ending 后保留并恢复真实内容', async ({ ending, sandboxMode }) => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'stream.mjs'), "import { existsSync } from 'node:fs'; console.log('stream-start'); console.error('stream-diagnostic'); const timer = setInterval(() => { if (existsSync('release.txt')) { clearInterval(timer); console.log('stream-end') } }, 20)\n")
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'stream', name: 'exec_command', arguments: { command: 'node', args: ['stream.mjs'], sandboxMode, justification: '验证运行中权限与输出' } }] },
+      { text: 'done' },
+    ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
+    await service.start()
+    const running = service.prompt('stream command')
+    await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+    expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+    const call = () => service.snapshot().coding?.toolCalls.find(item => item.id === 'stream')
+    try {
+      await expect.poll(() => call()?.commandOutput?.stdout, { timeout: 2500 }).toContain('stream-start')
+      await expect.poll(call).toMatchObject({ status: 'running', commandOutput: { stdout: 'stream-start\n', stderr: 'stream-diagnostic\n' } })
+      expect(service.snapshot().enforcement).toMatchObject({ mode: sandboxMode, level: sandboxMode === 'danger-full-access' ? 'unrestricted' : process.platform === 'win32' ? 'acl' : 'degraded' })
+      expect(call()?.exitCode).toBeUndefined()
+      if (ending === 'finish') writeFileSync(join(root, 'release.txt'), 'continue')
+      else await service.abort()
+      await running
+      expect(call()).toMatchObject({ status: ending === 'finish' ? 'completed' : 'cancelled', commandOutput: { stdout: ending === 'finish' ? 'stream-start\nstream-end\n' : 'stream-start\n' } })
+      await service.dispose()
+      const reopened = await fixture.open(root)
+      await reopened.start()
+      expect(reopened.snapshot().coding?.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call' && block.toolCallId === 'stream')).toMatchObject({ status: ending === 'finish' ? 'completed' : 'cancelled', commandOutput: { stderr: 'stream-diagnostic\n' } })
+    } finally { await service.abort(); await running }
+  })
+
+  it('取回超限输出时保留截断状态并明确超限部分无法恢复', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'large.mjs'), "process.stdout.write('x'.repeat(96 * 1024) + 'lost-tail')\n", 'utf8')
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'large-output', name: 'exec_command', arguments: { command: 'node', args: ['large.mjs'] } }] },
+      { toolCalls: [{ id: 'retained-output', name: 'read_output', arguments: { toolCallId: 'large-output' } }] },
+      { text: 'done' },
+    ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
+    await service.start()
+    const running = service.prompt('读取超限命令输出')
+    for (let index = 0; index < 100; index += 1) {
+      if (service.snapshot().pending.length > 0) break
+      await new Promise((done) => setTimeout(done, 10))
+    }
+    const pending = service.snapshot().pending[0]
+    expect(pending).toBeDefined()
+    expect(service.decide(pending!.id, 'approved')).toBe(true)
+    await running
+    const retained = await service.readCommandOutput('large-output')
+    expect(retained).toMatchObject({ exitCode: 0 })
+    expect(Buffer.byteLength(retained!.stdout)).toBeLessThanOrEqual(64 * 1024)
+    expect(retained!.stdout).not.toContain('lost-tail')
+    const read = service.snapshot().coding?.toolCalls.find(call => call.id === 'retained-output')
+    expect(read).toMatchObject({ status: 'completed', truncated: true })
+    expect(read?.result).toContain('超出执行器上限的内容未保留，无法恢复')
+    await service.dispose()
+  })
+
+  it('记录完整输出并按 toolCallId 取回', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, 'src'), { recursive: true })
+    writeFileSync(join(root, 'print.mjs'), "console.log('output-ok')\n", 'utf8')
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'exec-out', name: 'exec_command', arguments: { command: 'node', args: ['print.mjs'] } }] },
+      { text: 'done' },
+    ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
+    await service.start()
+    const running = service.prompt('运行一条命令')
+    for (let index = 0; index < 100; index += 1) {
+      if (service.snapshot().pending.length > 0) break
+      await new Promise((done) => setTimeout(done, 10))
+    }
+    const pending = service.snapshot().pending[0]
+    expect(pending).toBeDefined()
+    expect(service.decide(pending!.id, 'approved')).toBe(true)
+    await running
+    const output = await service.readCommandOutput('exec-out')
+    expect(output?.command).toContain('node')
+    expect(output?.exitCode).toBe(0)
+    expect(service.snapshot().coding?.toolCalls[0]).toMatchObject({ commandOutput: { stdout: 'output-ok\n', stderr: '', cwd: root, timedOut: false } })
+    await service.dispose()
+  })
+})

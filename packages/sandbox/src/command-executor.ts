@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
+import type { CommandOutputListener } from './command-output.js'
 import { existsSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
 import { resolveExecutable } from './executable.js'
+import { runAsCurrentUser } from './win32/current-user.js'
 import { AclUnavailableError, AclSandbox, detectAclCapability, type AclCapability, type AclEnforcement, type AclMode, type AclRunResult, type IntegrityLevel } from './win32/index.js'
 
 /** 三模式逐调用传策略：只读 / 工作区写 / 完全放开（需显式批准）。 */
@@ -56,6 +59,8 @@ export interface CommandPolicy {
   trustedPath?: string
   /** 测试注入点：覆盖能力探测结果。 */
   capability?: AclCapability
+  /** Windows 包装器（cmd.exe）参数允许 `/d`、`/c` 等根路径形式；仅对显式 cmd.exe 生效。 */
+  allowWrapperArgs?: boolean
   /** 测试注入点；不传时用真实 AclSandbox。 */
   aclFactory?: (options: {
     workspaceRoot: string
@@ -77,7 +82,7 @@ export interface CommandResult {
 /** CommandExecutor 需要的 ACL 后端最小面。 */
 export interface AclRunner {
   readonly enforcement: AclEnforcement
-  run(command: string, args: readonly string[], options: { timeoutMs: number; outputCapBytes: number; signal?: AbortSignal; executable?: string }): Promise<AclRunResult>
+  run(command: string, args: readonly string[], options: { timeoutMs: number; outputCapBytes: number; signal?: AbortSignal; executable?: string; cwd?: string; onOutput?: CommandOutputListener }): Promise<AclRunResult>
   dispose(): void
 }
 
@@ -124,6 +129,7 @@ export class CommandExecutor {
   private readonly allowDegraded: boolean
   private readonly allowUnrestricted: boolean
   private readonly dangerApproval: DangerApproval | undefined
+  private readonly allowWrapperArgs: boolean
   private readonly integrity: IntegrityLevel | 'auto'
   private readonly aclFactory: NonNullable<CommandPolicy['aclFactory']>
   private readonly capability: AclCapability
@@ -145,6 +151,7 @@ export class CommandExecutor {
     this.allowDegraded = policy.allowDegraded ?? true
     this.allowUnrestricted = policy.allowUnrestricted ?? false
     this.dangerApproval = policy.dangerApproval
+    this.allowWrapperArgs = policy.allowWrapperArgs === true
     this.integrity = policy.integrity ?? 'auto'
     this.aclFactory = policy.aclFactory ?? defaultAclFactory
     this.capability = policy.capability ?? detectAclCapability()
@@ -181,11 +188,12 @@ export class CommandExecutor {
 
   private validate(command: string, args: readonly string[]): void {
     if (!this.allowlist.has(command)) throw new CommandDeniedError(`command not in allowlist: ${command}`)
+    const wrapperCommand = this.allowWrapperArgs && command.toLowerCase() === 'cmd.exe'
     for (const arg of args) {
       if (arg.includes('..')) throw new CommandDeniedError(`path traversal rejected: ${arg}`)
       if (METACHARS.test(arg)) throw new CommandDeniedError(`shell metacharacter rejected: ${arg}`)
       if (FORBIDDEN_FLAGS.includes(arg)) throw new CommandDeniedError(`inline eval rejected: ${arg}`)
-      if (isAbsolute(arg)) {
+      if (!wrapperCommand && isAbsolute(arg)) {
         const rel = relative(this.root, resolve(arg))
         if (rel.startsWith('..') || isAbsolute(rel)) throw new CommandDeniedError(`path outside workspace: ${arg}`)
       }
@@ -229,9 +237,16 @@ export class CommandExecutor {
     command: string,
     args: readonly string[] = [],
     signal?: AbortSignal,
-    options: { mode?: SandboxMode; executable?: string } = {},
+    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener } = {},
   ): Promise<CommandResult> {
     this.validate(command, args)
+    if (options.cwd !== undefined) {
+      const cwd = resolve(options.cwd)
+      const rel = relative(this.root, cwd)
+      if (rel.startsWith('..') || isAbsolute(rel)) {
+        throw new CommandDeniedError(`cwd outside workspace: ${options.cwd}`)
+      }
+    }
     if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
     const mode = options.mode ?? this.defaultMode
     // 审批票据可冻结绝对路径：传入时不再重新解析，避免审批后 PATH/cwd 变化改变执行目标。
@@ -259,7 +274,19 @@ export class CommandExecutor {
       }
       if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
       this.status = { mode, level: 'unrestricted', reasons: ['danger-full-access: 单次批准，无 OS 隔离'] }
-      return this.runPolicyOnly(command, args, signal, executable)
+      if (process.platform === 'win32') {
+        const result = await runAsCurrentUser(command, args, executable, {
+          cwd: options.cwd ?? this.root,
+          trustedPath: this.trustedPath,
+          timeoutMs: this.timeoutMs,
+          outputCapBytes: this.outputCapBytes,
+          ...(signal === undefined ? {} : { signal }),
+          ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
+        })
+        if (result.aborted) throw new CommandAbortedError('ABORTED')
+        return { ...result, exitCode: result.timedOut ? null : result.exitCode }
+      }
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
     }
 
     if (!this.capability.available) {
@@ -270,7 +297,7 @@ export class CommandExecutor {
         throw new CommandDeniedError(`sandbox unavailable: ${reason}`)
       }
       this.status = { mode, level: 'degraded', reasons: [reason] }
-      return this.runPolicyOnly(command, args, signal, executable)
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
     }
 
     let runner: AclRunner
@@ -284,7 +311,7 @@ export class CommandExecutor {
         throw new CommandDeniedError(`sandbox unavailable: ${reason}`)
       }
       this.status = { mode, level: 'degraded', reasons: [reason] }
-      return this.runPolicyOnly(command, args, signal, executable)
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
     }
     this.markFrom(runner)
     let result: AclRunResult
@@ -294,6 +321,8 @@ export class CommandExecutor {
         outputCapBytes: this.outputCapBytes,
         executable,
         ...signal === undefined ? {} : { signal },
+        ...options.cwd === undefined ? {} : { cwd: options.cwd },
+        ...options.onOutput === undefined ? {} : { onOutput: options.onOutput },
       })
     } catch (error) {
       // 运行期能力失效（例如权限被回收）：按策略降级或拒绝，不伪装成功。
@@ -301,7 +330,7 @@ export class CommandExecutor {
         if (mode === 'read-only') this.denyReadOnly(error.message)
         if (this.allowDegraded) {
           this.status = { mode, level: 'degraded', reasons: [error.message] }
-          return this.runPolicyOnly(command, args, signal, executable)
+          return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
         }
         this.status = { mode, level: 'denied', reasons: [error.message] }
       }
@@ -323,10 +352,12 @@ export class CommandExecutor {
     args: readonly string[],
     signal: AbortSignal | undefined,
     executable: string,
+    cwd?: string,
+    onOutput?: CommandOutputListener,
   ): Promise<CommandResult> {
     return new Promise((done, fail) => {
       const child = spawn(executable, [...args], {
-        cwd: this.root,
+        cwd: cwd ?? this.root,
         shell: false,
         env: {
           // 用构造时的 PATH 快照；跨平台只注入运行所需的最小变量。
@@ -342,11 +373,14 @@ export class CommandExecutor {
       let stdout = ''
       let stderr = ''
       let truncated = false
+      const decoders = { stdout: new StringDecoder('utf8'), stderr: new StringDecoder('utf8') }
       const collect = (chunk: Buffer, target: 'stdout' | 'stderr') => {
-        const text = chunk.toString('utf8')
+        if (finished) return
+        const text = decoders[target].write(chunk)
         if (target === 'stdout') {
           const remaining = this.outputCapBytes - stdout.length
           if (remaining <= 0) {
+            if (!truncated && !signal?.aborted) onOutput?.({ stdout, stderr, truncated: true })
             truncated = true
             return
           }
@@ -355,7 +389,9 @@ export class CommandExecutor {
         } else {
           const remaining = this.outputCapBytes - stderr.length
           if (remaining > 0) stderr += text.slice(0, remaining)
+          if (text.length > Math.max(0, remaining)) truncated = true
         }
+        if (!signal?.aborted) onOutput?.({ stdout, stderr, truncated })
       }
       child.stdout.on('data', (chunk: Buffer) => collect(chunk, 'stdout'))
       child.stderr.on('data', (chunk: Buffer) => collect(chunk, 'stderr'))
@@ -391,6 +427,9 @@ export class CommandExecutor {
         finished = true
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
+        stdout += decoders.stdout.end().slice(0, Math.max(0, this.outputCapBytes - stdout.length))
+        stderr += decoders.stderr.end().slice(0, Math.max(0, this.outputCapBytes - stderr.length))
+        onOutput?.({ stdout, stderr, truncated })
         done({ exitCode: code, stdout, stderr, timedOut: false, truncated })
       })
     })
