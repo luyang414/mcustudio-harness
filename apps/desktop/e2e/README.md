@@ -133,7 +133,7 @@ pnpm test:cdp:full      # 设置/提供方页、权限三档、模型=command-go
 pnpm test:cdp:advanced  # 命令审批：批准→真实执行 exit0、拒绝→不执行
 pnpm test:cdp:more      # 斜杠命令菜单、/compact 历史短时明确提示、附件入口、工作区列表
 pnpm test:cdp:queue-ui  # 长任务运行中展开排队条，真实点击删除按钮并验证队列变化
-pnpm test:cdp:settings  # 本地设置页：模型可见性、输入框大小、终端、Pi 配置目录、MCP 服务器、Prompt 模板
+pnpm test:cdp:settings  # 设置分区：通知、模型设置（可见性/上下文）、会话、终端、环境、MCP 服务器、Prompt 模板
 pnpm test:cdp:all       # 依次跑上面七套
 ```
 公共连接逻辑在 `scripts/lib/cdp-driver.mjs`（`launchApp` 起 Electron+CDP、`view` 读快照、`waitReady`、`sendMessage`）。所有脚本统一用**真实** Command Code Go 模型 `deepseek/deepseek-v4.1-flash`（`TEST_MODEL`，经进程环境 `MCU_MODEL_*` 覆盖，凭据读 `~/.pi/agent/auth.json`，不改工作区配置）。新增功能照此加断言即可，无需 Playwright、也无需人工点击。注意：此路径接**本机真实模型**（有网络与费用），适合 UI/状态/链路验证；依赖可控 provider 的确定性回归仍用 `dsh-*.spec.ts` 在正常终端跑。

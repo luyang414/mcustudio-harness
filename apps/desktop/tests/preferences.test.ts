@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { DEFAULT_THEME, preferencesFileFor, readPreferences, themePreferencesOf, writePreferences } from '../src/preferences.js'
+import { DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_THEME, preferencesFileFor, readPreferences, themePreferencesOf, writePreferences } from '../src/preferences.js'
 
 it('缺失偏好文件时回退默认值并启用完整界面', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-default-'))
@@ -138,6 +138,24 @@ it('模型可见性、终端与会话外观偏好解析并清洗非法值', () =
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('模型上下文窗口覆盖只接受 1024–4,000,000 的整数并去重', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-model-context-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, uiModels: {
+      hidden: [],
+      contextOverrides: [
+        { providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash', contextWindow: 500_000 },
+        { providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash', contextWindow: 700_000 },
+        { providerId: 'bad', modelId: 'small', contextWindow: 100 },
+      ],
+    } })
+    expect(readPreferences(root).uiModels).toEqual({
+      hidden: [],
+      contextOverrides: [{ providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash', contextWindow: 500_000 }],
+    })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-environment-'))
   try {
@@ -146,6 +164,18 @@ it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () =
     expect(readPreferences(root).uiEnvironment).toEqual({ agentDir })
     writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, uiEnvironment: { agentDir: 'relative/path' } }), 'utf8')
     expect(readPreferences(root).uiEnvironment).toBeUndefined()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('通知偏好默认开启并逐字段解析，非法类型拒绝', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-notifications-'))
+  try {
+    expect(DEFAULT_NOTIFICATION_PREFERENCES).toEqual({ enabled: true, turnComplete: true, approval: true })
+    writePreferences(root, { developerToolsEnabled: true, uiNotifications: { ...DEFAULT_NOTIFICATION_PREFERENCES, enabled: false, approval: false } })
+    expect(readPreferences(root).uiNotifications).toEqual({ enabled: false, turnComplete: true, approval: false })
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, uiNotifications: { enabled: 'yes' } }), 'utf8')
+    expect(readPreferences(root).uiNotifications).toBeUndefined()
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

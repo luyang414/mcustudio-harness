@@ -3,6 +3,44 @@
   "updatedAt": "2026-11-13",
   "entries": [
     {
+      "id": "DSH-026",
+      "sourceRepo": "DSH",
+      "sourceCommit": "e8f7b93a344964de3dca1ace9e72b6e4d6de87cb",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/desktop/src/preload-menu.ts",
+        "apps/desktop/src/preload-windows.ts",
+        "apps/desktop/src/windows-layout.ts"
+      ],
+      "targetPath": [
+        "apps/desktop/src/windows-layout.ts",
+        "apps/desktop/src/preload.cts",
+        "apps/desktop/src/main.ts"
+      ],
+      "kind": "port",
+      "changeSummary": "移植 DSH Windows 40 DIP 自绘标题栏与本地化「应用 / 编辑」菜单：titleBarOverlay、shell overlay 挂载后显示的原生菜单、编辑命令按键转发和标题栏颜色同步；按 McuStudio 的本地菜单与窗口生命周期适配，不引入上游运行时依赖。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/windows-layout.test.ts；pnpm typecheck；pnpm build",
+      "date": "2026-11-13",
+      "status": "ported"
+    },
+    {
+      "id": "DSH-025",
+      "sourceRepo": "DSH",
+      "sourceCommit": "e8f7b93a344964de3dca1ace9e72b6e4d6de87cb",
+      "worktreeDiff": "none",
+      "sourcePath": ["snapshots/web/fresh-round-trip/system-prompt.expected.md"],
+      "targetPath": ["apps/agent-host/src/coding-system-prompt.ts"],
+      "kind": "design-reference",
+      "changeSummary": "沿用 DSH 系统提示词的空行分段结构与读取、编辑、退出码、非可信内容指引，按 McuStudio 实际工具重写；按只读/计划模式省略写入执行指引，并以本轮生效权限追加运行上下文，补充继续指令的范围、长任务进度、逐次超时与失败检查如实报告约束；不引入 DSH Agent Loop 或运行时依赖。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/agent-host/tests/coding-system-prompt.test.ts；pnpm verify:vendor",
+      "date": "2026-11-13",
+      "status": "ported"
+    },
+    {
       "id": "DSH-001",
       "sourceRepo": "DSH",
       "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
@@ -339,7 +377,7 @@
         "tests/dsh-stats.test.ts"
       ],
       "kind": "port",
-      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。",
+      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；从 Pi 真实重试事件恢复原版重试卡和统计，历史未知退避时长保持未知，统计通过本地失败元数据计入非零命令退出而保留终端正文；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。",
       "license": "MIT + OFL；Cordis 与独立资产许可、上游第三方通知见 vendor/dsh-frontend/source/。",
       "maintainer": "project-maintainer",
       "verification": "node vendor/dsh-frontend/build.mjs --verify；pnpm desktop:dsh:smoke；按工程手册运行新版 dsh-*.spec.ts；打包验收独立执行",
@@ -411,7 +449,7 @@
         "apps/desktop/src/user-terminals.ts"
       ],
       "kind": "design-reference",
-      "changeSummary": "借 Apache-2.0 的设置信息架构与交互模式：左侧分区导航、标题+说明+控件行、Radio Cards、草稿输入（失焦/Enter 提交、Esc 只撤销输入）、危险操作确认与重启生效提示；据此新增 McuStudio「本地设置」页，包含模型可见性、输入框大小、终端 shell/回滚、Pi 配置目录与工作区 MCP 服务器管理。在 McuStudio 内用 DSH slots 与 React 重写 UI，模型目录过滤、偏好持久化、MCP 配置读写均基于本仓库协议与 packages/mcp-client，Pi 配置目录由 Main 经 MCU_PI_AGENT_DIR 注入 Host，不引入 @thinkrail/* 运行时依赖。",
+      "changeSummary": "借 Apache-2.0 的设置信息架构与交互模式：左侧分区导航、标题+说明+控件行、Radio Cards、草稿输入（失焦/Enter 提交、Esc 只撤销输入）、危险操作确认与重启生效提示；据此把 McuStudio 设置拆分为模型可见性、会话、终端、环境与 MCP 服务器等独立分区。在 McuStudio 内用 DSH slots 与 React 重写 UI，模型目录过滤、偏好持久化、MCP 配置读写均基于本仓库协议与 packages/mcp-client，Pi 配置目录由 Main 经 MCU_PI_AGENT_DIR 注入 Host，不引入 @thinkrail/* 运行时依赖。",
       "license": "Apache-2.0",
       "maintainer": "project-maintainer",
       "verification": "pnpm exec vitest run apps/desktop/tests/preferences.test.ts apps/desktop/tests/mcp-settings.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",
@@ -438,6 +476,57 @@
       "license": "Apache-2.0",
       "maintainer": "project-maintainer",
       "verification": "pnpm exec vitest run apps/desktop/tests/prompt-templates.test.ts packages/runtime-pi/tests/prompt-templates.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",
+      "date": "2026-11-13",
+      "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-005",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/panels/ModelContextSettings.tsx"
+      ],
+      "targetPath": [
+        "packages/runtime-pi/src/model.ts",
+        "packages/runtime-pi/src/providers.ts",
+        "apps/agent-host/src/coding-service.ts",
+        "apps/desktop/src/preferences.ts",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/McuLocalSettings.tsx"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的按模型上下文窗口覆盖交互（模型目录默认值 / 1M 预设 / 自定义 token，按 provider+model 去重）；在 McuStudio 内以 ModelBinding 的运行时 contextWindow 覆盖实现，只影响本应用新会话/新绑定，不修改 Pi 的 models.json，也不引入 @thinkrail/* 运行时依赖。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/preferences.test.ts packages/runtime-pi/tests/model.test.ts；pnpm lint；pnpm build",
+      "date": "2026-11-13",
+      "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-006",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/panels/NotificationsSettings.tsx",
+        "apps/web/src/notifications/attentionNotificationEngine.ts",
+        "apps/web/src/notifications/attentionObserver.ts",
+        "apps/web/src/notifications/formatNotification.ts",
+        "apps/web/src/notifications/desktopNotifications.ts"
+      ],
+      "targetPath": [
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",
+        "apps/desktop/src/notifications.ts",
+        "apps/desktop/renderer/src/adapters/desktop-client/notifications.ts",
+        "apps/desktop/src/main.ts",
+        "apps/desktop/src/preload.cts",
+        "apps/desktop/renderer/src/adapters/desktop-client/boot.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的注意力通知设计：轮次/审批状态上升沿、窗口前台抑制、事件合并与原生通知设置入口；在 McuStudio 内用 renderer 观察当前活动会话的 runState 与 pending，由 Electron Main 以原生 Notification 展示，点击恢复并聚焦窗口，不引入 @thinkrail/* 运行时依赖。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/notifications.test.ts apps/desktop/tests/preferences.test.ts apps/desktop/renderer/tests/desktop-notifications.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",
       "date": "2026-11-13",
       "status": "verified"
     }

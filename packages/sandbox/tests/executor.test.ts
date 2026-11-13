@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { filePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
 import type { Proposal } from '@agent-desktop/proposal-store'
-import { CommandDeniedError, CommandExecutor, ExecutorError, FileExecutor } from '../src/index.ts'
+import { CommandDeniedError, CommandExecutor, ExecutorError, FileExecutor, resolveExecutable } from '../src/index.ts'
 
 const roots: string[] = []
 
@@ -27,6 +27,57 @@ afterEach(() => {
 const DIFF = '--- a/src/main.c\n+++ b/src/main.c\n@@ -1,2 +1,2 @@\n void main(void) {\n-  delay(100);\n+  delay_ms(100);\n'
 
 describe('CommandExecutor policy output', () => {
+  it.each(['policy', 'acl', 'full'] as const)('单次超时覆盖传入 %s 后端，后续调用恢复默认，长时限仍能取消', async backend => {
+    const workspace = temp('mcu-command-timeout-')
+    writeFileSync(join(workspace, 'slow.cjs'), "setTimeout(() => console.log('finished'), 100)")
+    const executor = new CommandExecutor(workspace, { allowlist: ['node'], timeoutMs: 1,
+      allowUnrestricted: true, dangerApproval: { authorize: () => 'approved' },
+      ...(backend === 'policy' ? { capability: { available: false, platform: process.platform, ffi: false, reason: 'test fallback' } } : {}),
+    })
+    const mode = backend === 'full' ? 'danger-full-access' : 'workspace-write'
+    try {
+      expect(await executor.run('node', ['slow.cjs'], undefined, { mode, timeoutMs: 5000 })).toMatchObject({ exitCode: 0, timedOut: false, stdout: 'finished\n' })
+      expect(await executor.run('node', ['slow.cjs'], undefined, { mode })).toMatchObject({ exitCode: null, timedOut: true })
+      const abort = new AbortController()
+      const running = executor.run('node', ['slow.cjs'], abort.signal, { mode, timeoutMs: 5000 })
+      abort.abort()
+      await expect(running).rejects.toThrow(/ABORTED/)
+      for (const timeoutMs of [0, -1, 1.5, NaN, 600001]) {
+        await expect(executor.run('node', ['--version'], undefined, { mode, timeoutMs })).rejects.toThrow(/timeoutMs/)
+      }
+    } finally { executor.dispose() }
+  })
+  it('放开 Coding 无隔离语法不影响工作区命令或兼容 task 预检', async () => {
+    const workspace = temp('mcu-command-scope-')
+    const executor = new CommandExecutor(workspace, { allowlist: ['node'], allowUnrestrictedCommands: true,
+      allowUnrestricted: true, dangerApproval: { authorize: () => 'approved' } })
+    try {
+      expect(() => executor.assertAllowed('node', ['-e', 'console.log(1)'])).toThrow(/inline eval/)
+      await expect(executor.run('node', ['-e', 'console.log(1)'], undefined, { mode: 'workspace-write' })).rejects.toThrow(/inline eval/)
+      await expect(executor.run('powershell', [], undefined, { mode: 'workspace-write' })).rejects.toThrow(/allowlist/)
+    } finally { executor.dispose() }
+  })
+
+  const python = ['python', 'python3'].find(command => resolveExecutable(command, process.env.PATH ?? '') !== undefined)
+  it.skipIf(python === undefined || process.platform !== 'win32').each(['policy', 'acl', 'full'] as const)('Python 中文输出在 %s 执行与流式回传中保持 UTF-8', async backend => {
+    const workspace = temp('mcu-python-utf8-')
+    const expected = '需要 jsonschema：pip install jsonschema'
+    writeFileSync(join(workspace, 'output.py'), `import sys\nprint(${JSON.stringify(expected)})\nprint(${JSON.stringify(expected)}, file=sys.stderr)\n`, 'utf8')
+    const executor = new CommandExecutor(workspace, {
+      allowlist: [python!], allowUnrestricted: true, dangerApproval: { authorize: () => 'approved' },
+      ...(backend === 'policy' ? { capability: { available: false, platform: process.platform, ffi: false, reason: 'test fallback' } } : {}),
+    })
+    const updates: Array<{ stdout: string; stderr: string }> = []
+    try {
+      const result = await executor.run(python!, ['output.py'], undefined, {
+        mode: backend === 'full' ? 'danger-full-access' : 'workspace-write', onOutput: output => updates.push(output),
+      })
+      expect(result).toMatchObject({ exitCode: 0, stdout: expected + '\r\n', stderr: expected + '\r\n' })
+      expect(updates.at(-1)).toMatchObject({ stdout: result.stdout, stderr: result.stderr })
+      expect(updates.some(output => (output.stdout + output.stderr).includes('\uFFFD'))).toBe(false)
+    } finally { executor.dispose() }
+  })
+
   it('streams before exit and marks capped stderr as truncated', async () => {
     const workspace = temp('mcu-policy-stream-')
     writeFileSync(join(workspace, 'stream.cjs'), "const fs = require('node:fs'); console.error('diagnostic-over-limit'); const timer = setInterval(() => { if (fs.existsSync('release.txt')) { clearInterval(timer); console.log('done') } }, 20)\n")

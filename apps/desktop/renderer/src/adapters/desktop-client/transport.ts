@@ -51,6 +51,13 @@ export interface ChatPreferences {
   composerSize: 'compact' | 'roomy' | 'half-chat'
 }
 
+/** 单个模型的上下文窗口覆盖。 */
+export interface ModelContextOverride {
+  providerId: string
+  modelId: string
+  contextWindow: number
+}
+
 /** Pi 环境偏好；agentDir 为空表示跟随 Pi 默认目录。 */
 export interface EnvironmentPreferences {
   agentDir?: string
@@ -74,10 +81,11 @@ export interface LocalDshPreferences {
   locale?: { preference?: string }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: { busyEnter: BusyEnterBehavior }
-  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiModels?: { hidden: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[] }
   uiTerminal?: Partial<TerminalPreferences>
   uiChat?: Partial<ChatPreferences>
   uiEnvironment?: Partial<EnvironmentPreferences>
+  uiNotifications?: Partial<{ enabled: boolean; turnComplete: boolean; approval: boolean }>
 }
 
 /** `setPreferences` 白名单补丁；`locale.preference = null` 表示清除回跟随系统。 */
@@ -85,10 +93,11 @@ export interface LocalDshPreferencesPatch {
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: Partial<{ busyEnter: BusyEnterBehavior }>
-  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[] }
   uiTerminal?: Partial<TerminalPreferences>
   uiChat?: Partial<ChatPreferences>
   uiEnvironment?: Partial<EnvironmentPreferences>
+  uiNotifications?: Partial<{ enabled: boolean; turnComplete: boolean; approval: boolean }>
 }
 
 export interface LocalDshBridge {
@@ -102,6 +111,7 @@ export interface LocalDshBridge {
   providers?(request: unknown): Promise<unknown>
   mcp?(request: unknown): Promise<unknown>
   promptTemplates?(request: unknown): Promise<unknown>
+  notifications?(request: unknown): Promise<unknown>
   restartHost?(): Promise<boolean>
   userTerminal?(request: Record<string, unknown>): Promise<unknown>
   getView(): Promise<DesktopView>
@@ -123,6 +133,10 @@ type LiveView = { view: DesktopView; coding: CodingView; context: CodingActionCo
 const record = (value: unknown): RecordValue | undefined => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as RecordValue : undefined
 const success = (value: unknown) => ({ ok: true as const, value })
 const failure = (message: string) => ({ ok: false as const, error: { code: 'gateway/internal', message, details: {} } })
+/** DSH 通用设置写入后通知产品层刷新外观/字体预览。 */
+const notifyPreferencesChanged = (): void => {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
+}
 const codedFailure = (code: string, message: string, details: RecordValue) => ({ ok: false as const, error: { code, message, details } })
 const unavailable = () => failure('此功能尚未接入本地 Host。')
 const attachmentFailure = (reason: CodingAttachmentError) => {
@@ -188,6 +202,25 @@ function workspace(coding: CodingView) {
 
 interface CatalogEntry { providerId: string; providerName: string; modelId: string; modelName: string; api?: string; baseUrl?: string; reasoningEfforts: readonly string[]; defaultEffort?: string }
 
+const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  default: 'Default',
+  off: 'Off',
+  minimal: 'Minimal',
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  max: 'Max',
+  xhigh: 'Max',
+}
+
+/** 把 Pi 的推理等级 id 转为 DSH 选择器展示名；未知值只首字母大写，保留原 id 给 Host。 */
+export function reasoningEffortLabel(id: string): string {
+  const normalized = id.trim().toLowerCase()
+  const known = REASONING_EFFORT_LABELS[normalized]
+  if (known !== undefined) return known
+  return id.length === 0 ? id : `${id.charAt(0).toUpperCase()}${id.slice(1)}`
+}
+
 /** 用 Pi 真实目录（credentials 覆盖的 provider+模型）构建 DSH 会话模型目录。 */
 function buildCatalogView(entries: readonly CatalogEntry[], coding: CodingView) {
   const current = coding.model
@@ -202,7 +235,7 @@ function buildCatalogView(entries: readonly CatalogEntry[], coding: CodingView) 
       groupsById.set(entry.providerId, group)
     }
     group.models.push({ id: entry.modelId, name: entry.modelName, reasoning: {
-      efforts: entry.reasoningEfforts.map((id) => ({ id, name: id })),
+      efforts: entry.reasoningEfforts.map((id) => ({ id, name: reasoningEffortLabel(id) })),
       ...(entry.defaultEffort === undefined ? {} : { defaultEffort: entry.defaultEffort }),
     } })
   }
@@ -211,7 +244,7 @@ function buildCatalogView(entries: readonly CatalogEntry[], coding: CodingView) 
   if (current?.configured === true && !groups.some((g) => g.id === current.providerId && g.models.some((m) => m.id === current.modelId))) {
     const existing = groupsById.get(current.providerId)
     const entry = { id: current.modelId, name: current.displayName ?? current.modelId, reasoning: {
-      efforts: (current.reasoningEfforts ?? []).map((id) => ({ id, name: id })),
+      efforts: (current.reasoningEfforts ?? []).map((id) => ({ id, name: reasoningEffortLabel(id) })),
     } }
     if (existing !== undefined) existing.models.unshift(entry)
     else groups.push({ id: current.providerId, name: current.providerId, models: [entry] })
@@ -225,7 +258,7 @@ function modelCatalog(coding: CodingView) {
   return { default: { provider: model.providerId, model: model.modelId }, routableProviders: [model.providerId],
     groups: [{ id: model.providerId, name: model.providerId === commandGoModel.providerId ? commandGoModel.displayName : model.providerId,
       models: [{ id: model.modelId, name: model.displayName ?? model.modelId,
-        reasoning: { efforts: (model.reasoningEfforts ?? []).map(id => ({ id, name: id })) } }] }], failures: [] }
+        reasoning: { efforts: (model.reasoningEfforts ?? []).map(id => ({ id, name: reasoningEffortLabel(id) })) } }] }], failures: [] }
 }
 
 async function liveCatalog(api: LocalDshBridge, coding: CodingView) {
@@ -600,6 +633,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const tool = live.coding.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call' && block.toolCallId === pending.toolCallId)
           const reason = [`Host 工具：${pending.toolName}`, `命令：${commandLabel(pending.command ?? '', pending.args)}`,
             `参数：${JSON.stringify(pending.args)}`, `可执行文件：${pending.executable ?? '未解析'}`, `工作目录：${pending.cwd ?? live.coding.workspaceRoot}`,
+            ...(pending.timeoutMs === undefined ? [] : [`执行时限：${pending.timeoutMs / 1000} 秒`]),
             pending.sandboxMode === 'danger-full-access'
               ? '本次权限：当前用户权限；无 OS 文件隔离，可修改工作区外文件。仅允许本次命令。'
               : '本次权限：工作区写隔离（partial）；执行后报告实际隔离等级。',
@@ -881,11 +915,13 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             if (op === undefined || path?.length !== 1 || path[0] !== 'preference') return failure('语言设置写入无效。')
             if (op['op'] === 'unset') {
               const ok = await api.setPreferences({ locale: { preference: null } })
+              if (ok) notifyPreferencesChanged()
               return ok ? success(localeNamespace(undefined)) : failure('无法保存语言设置。')
             }
             const preference = op['value']
             if (op['op'] !== 'set' || typeof preference !== 'string' || !LOCALE_ID_PATTERN.test(preference)) return failure('语言设置写入无效。')
             const ok = await api.setPreferences({ locale: { preference } })
+            if (ok) notifyPreferencesChanged()
             return ok ? success(localeNamespace(preference)) : failure('无法保存语言设置。')
           }
           if (ns === THEME_SETTINGS_NAMESPACE) {
@@ -925,6 +961,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             const before = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
             const value = { ...themePreferencesOf(before?.uiTheme), ...patch }
             const ok = await api.setPreferences({ uiTheme: patch })
+            if (ok) notifyPreferencesChanged()
             return ok ? success(themeNamespace(value)) : failure('无法保存主题设置。')
           }
           if (ns === CONVERSATION_SETTINGS_NAMESPACE) {
@@ -935,12 +972,14 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             if (op === undefined || path?.length !== 1 || path[0] !== 'busyEnter') return failure('会话输入设置写入无效。')
             if (op['op'] === 'unset') {
               const ok = await api.setPreferences({ uiConversation: { busyEnter: 'queue' } })
+              if (ok) notifyPreferencesChanged()
               return ok ? success(conversationNamespace('queue')) : failure('无法保存会话输入设置。')
             }
             if (op['op'] !== 'set') return failure('会话输入设置写入无效。')
             const busyEnter = op['value']
             if (busyEnter !== 'queue' && busyEnter !== 'steer') return failure('会话输入设置写入无效。')
             const ok = await api.setPreferences({ uiConversation: { busyEnter } })
+            if (ok) notifyPreferencesChanged()
             return ok ? success(conversationNamespace(busyEnter)) : failure('无法保存会话输入设置。')
           }
           return unavailable()

@@ -3,6 +3,16 @@ import { MAX_TEXT_CHARS, parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 describe('parseSnapshot', () => {
+  it('保留实际命令时限并拒绝无效审批时限', () => {
+    const record = snapshotRecord()
+    const pending = record['pending'] as Record<string, unknown>[]
+    pending[0]!['timeoutMs'] = 120000
+    expect(expectOk(parseSnapshot(record)).pending[0]?.timeoutMs).toBe(120000)
+    for (const timeoutMs of [0, 1.5, 600001]) {
+      pending[0]!['timeoutMs'] = timeoutMs
+      expect(expectErr(parseSnapshot(record)).path).toBe('snapshot.pending[0].timeoutMs')
+    }
+  })
   it('accepts the fixture and keeps approval identity per run', () => {
     const snapshot = expectOk(parseSnapshot(snapshotRecord()))
     expect(snapshot.runState).toBe('awaiting_approval')

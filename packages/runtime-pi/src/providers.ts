@@ -255,6 +255,8 @@ export interface ModelCatalogEntryView {
   modelName: string
   api?: string
   baseUrl?: string
+  /** Pi 目录中的上下文窗口；用于设置页显示与覆盖提示。 */
+  contextWindow?: number
   /** 真实推理等级（来自 thinkingLevelMap）；无推理能力时为空。 */
   reasoningEfforts: readonly string[]
   /** 默认推理等级（若该模型支持推理）。 */
@@ -283,6 +285,7 @@ export async function listModelCatalog(runtime: ModelRuntime): Promise<ModelCata
         modelName: model.name ?? model.id,
         ...((model as { api?: string }).api === undefined ? {} : { api: (model as { api?: string }).api }),
         ...((model as { baseUrl?: string }).baseUrl === undefined ? {} : { baseUrl: (model as { baseUrl?: string }).baseUrl }),
+        ...(typeof (model as { contextWindow?: unknown }).contextWindow === 'number' ? { contextWindow: (model as { contextWindow: number }).contextWindow } : {}),
         reasoningEfforts: efforts,
         ...(defaultEffortOf(efforts) === undefined ? {} : { defaultEffort: defaultEffortOf(efforts)! }),
       })

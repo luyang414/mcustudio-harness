@@ -21,12 +21,21 @@ export interface ModelSelectionPreference {
   readonly reasoningEffort?: string
 }
 
+/** 单个模型的上下文窗口覆盖。 */
+export interface HostModelContextOverride {
+  readonly providerId: string
+  readonly modelId: string
+  readonly contextWindow: number
+}
+
 /** Host 关心的用户级偏好子集。 */
 export interface HostPreferences {
   /** 新会话的默认权限；缺省时 New session 回落到 workspace-write。 */
   readonly defaultPermissionMode?: CodingPermissionMode
   /** 全局默认模型选择（最近一次 selectModel 即默认）；缺省时使用旧工作区 model.json 或自动挑选。 */
   readonly defaultModelSelection?: ModelSelectionPreference
+  /** 模型上下文窗口覆盖；只影响本应用新绑定。 */
+  readonly uiModels?: { readonly contextOverrides?: readonly HostModelContextOverride[] }
 }
 
 const PERMISSION_MODES: readonly CodingPermissionMode[] = ['read-only', 'workspace-write', 'danger-full-access']
@@ -75,9 +84,28 @@ export function readHostPreferences(env: NodeJS.ProcessEnv = process.env): HostP
     const record = raw as Record<string, unknown>
     const mode = record['defaultPermissionMode']
     const selection = modelSelectionOf(record['defaultModelSelection'])
+    const uiModels = record['uiModels']
+    const contextOverrides: HostModelContextOverride[] = []
+    if (typeof uiModels === 'object' && uiModels !== null && !Array.isArray(uiModels)) {
+      const rawOverrides = (uiModels as Record<string, unknown>)['contextOverrides']
+      if (Array.isArray(rawOverrides)) {
+        for (const entry of rawOverrides.slice(0, 2000)) {
+          if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+          const row = entry as Record<string, unknown>
+          const providerId = row['providerId']
+          const modelId = row['modelId']
+          const contextWindow = row['contextWindow']
+          if (typeof providerId !== 'string' || providerId.trim() === '') continue
+          if (typeof modelId !== 'string' || modelId.trim() === '') continue
+          if (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) continue
+          contextOverrides.push({ providerId, modelId, contextWindow })
+        }
+      }
+    }
     return {
       ...(isPermissionMode(mode) ? { defaultPermissionMode: mode } : {}),
       ...(selection === undefined ? {} : { defaultModelSelection: selection }),
+      ...(contextOverrides.length === 0 ? {} : { uiModels: { contextOverrides } }),
     }
   } catch {
     return {}

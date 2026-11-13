@@ -46,6 +46,7 @@ export function toolResultPresentation(block: ToolBlock) {
     content: text === undefined ? [] : [{ type: 'text', text }],
     isError: commandResult ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
     meta: { localToolName: block.name, localToolCallId: block.toolCallId,
+      localFailed: block.status === 'failed' || block.status === 'cancelled',
       ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }),
       ...(output === undefined ? {} : { cwd: output.cwd }),
     },

@@ -1,16 +1,20 @@
 /**
  * McuStudio 本地设置（ThinkRail 设置页设计参考，Apache-2.0）：
- * 模型可见性、会话输入、终端与工作区 MCP 服务器（stdio）。
- * 该组件只通过 `window.localDshHost` 访问受控桥，不直接接触 Node/FS。
+ * 模型可见性/上下文、会话输入、终端、环境、Prompt 模板与工作区 MCP 服务器（stdio）。
+ * 版式复用 DSH 通用设置的 SettingsRow 节奏；该组件只通过 `window.localDshHost`
+ * 访问受控桥，不直接接触 Node/FS。
  */
-import { type CSSProperties, useEffect, useMemo, useState } from 'react'
+import { type ReactNode, useEffect, useMemo, useState } from 'react'
+import { Button, SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import css from './McuSettings.module.css'
 
 type TerminalShell = 'auto' | 'pwsh' | 'powershell' | 'cmd'
 type ComposerSize = 'compact' | 'roomy' | 'half-chat'
 
 interface HiddenModelRef { providerId: string; modelId: string }
+interface ModelContextOverride { providerId: string; modelId: string; contextWindow: number }
 interface LocalPreferences {
-  uiModels?: { hidden?: readonly HiddenModelRef[] }
+  uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[] }
   uiTerminal?: { shell?: TerminalShell; scrollbackLines?: number }
   uiChat?: { composerSize?: ComposerSize }
   uiEnvironment?: { agentDir?: string }
@@ -20,6 +24,7 @@ interface ModelEntry {
   providerName: string
   modelId: string
   modelName: string
+  contextWindow?: number
   reasoningEfforts?: readonly string[]
 }
 interface McpServer {
@@ -79,19 +84,6 @@ const COMPOSER_OPTIONS: readonly { value: ComposerSize; label: string }[] = [
   { value: 'half-chat', label: '半屏（默认）' },
 ]
 
-const group: CSSProperties = { display: 'flex', flexDirection: 'column', gap: 8, padding: '16px 0', borderBottom: '0.5px solid var(--dsw-alias-border-l2)' }
-const title: CSSProperties = { margin: 0, fontSize: 14, fontWeight: 500, lineHeight: '22px', color: 'var(--dsw-alias-label-primary)' }
-const description: CSSProperties = { margin: 0, fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' }
-const row: CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '8px 0' }
-const label: CSSProperties = { fontSize: 14, lineHeight: '22px', color: 'var(--dsw-alias-label-primary)' }
-const meta: CSSProperties = { fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' }
-const input: CSSProperties = { boxSizing: 'border-box', width: '100%', height: 32, padding: '0 8px', borderRadius: 4, border: '0.5px solid var(--dsw-alias-border-l4)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 13 }
-const select: CSSProperties = { height: 32, minWidth: 180, padding: '0 8px', borderRadius: 4, border: '0.5px solid var(--dsw-alias-border-l4)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 13 }
-const button: CSSProperties = { height: 32, padding: '0 12px', borderRadius: 4, border: '0.5px solid var(--dsw-alias-border-l4)', background: 'transparent', color: 'var(--dsw-alias-label-primary)', font: 'inherit', fontSize: 13, cursor: 'pointer' }
-const primaryButton: CSSProperties = { ...button, background: 'var(--dsw-alias-bg-module-platform)', borderColor: 'var(--dsw-static-neutral-bluish-400)' }
-const notice: CSSProperties = { margin: '8px 0 0', padding: '8px 10px', borderRadius: 4, background: 'var(--dsw-alias-bg-module-platform)', fontSize: 12, lineHeight: '18px', color: 'var(--dsw-alias-label-secondary)' }
-const errorText: CSSProperties = { ...notice, color: 'var(--dsw-alias-feedback-error, #c53030)' }
-
 function mergePreferences(current: LocalPreferences, patch: LocalPreferences): LocalPreferences {
   return {
     ...current,
@@ -102,47 +94,53 @@ function mergePreferences(current: LocalPreferences, patch: LocalPreferences): L
   }
 }
 
-function SectionTitle({ text, hint }: { text: string; hint: string }) {
+function SectionHeading({ title, hint }: { title: string; hint: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-      <h3 style={title}>{text}</h3>
-      <p style={description}>{hint}</p>
+    <div className={css.heading}>
+      <h3 className={css.title}>{title}</h3>
+      <p className={css.description}>{hint}</p>
     </div>
   )
 }
 
-function RadioRow<T extends string>({ labelText, hint, value, options, onChange }: {
+function SettingsRow({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className={css.row}>
+      <div className={css.rowText}>
+        <span className={css.title}>{title}</span>
+        {hint === undefined ? null : <span className={css.description}>{hint}</span>}
+      </div>
+      <div className={css.control}>{children}</div>
+    </div>
+  )
+}
+
+function SegmentedRow<T extends string>({ id, labelText, hint, value, options, onChange, disabled = false }: {
+  id: string
   labelText: string
   hint?: string
   value: T
   options: readonly { value: T; label: string }[]
   onChange: (value: T) => void
+  disabled?: boolean
 }) {
   return (
-    <div style={row}>
-      <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-        <span style={label}>{labelText}</span>
-        {hint === undefined ? null : <span style={meta}>{hint}</span>}
-      </span>
-      <span role="radiogroup" aria-label={labelText} style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}>
-        {options.map(option => (
-          <label key={option.value} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--dsw-alias-label-primary)' }}>
-            <input type="radio" name={labelText} checked={value === option.value} onChange={() => { onChange(option.value) }} />
-            {option.label}
-          </label>
-        ))}
-      </span>
-    </div>
+    <SettingsRow title={labelText} hint={hint}>
+      <SegmentedControl id={id} label={labelText} value={value} options={options} onChange={onChange} disabled={disabled} />
+    </SettingsRow>
   )
 }
 
-export function McuLocalSettings() {
+export type McuLocalSection = 'models' | 'chat' | 'terminal' | 'environment' | 'templates' | 'mcp'
+
+export function McuLocalSettings({ section }: { section: McuLocalSection }) {
   const [preferences, setPreferences] = useState<LocalPreferences>({})
   const [models, setModels] = useState<readonly ModelEntry[]>([])
   const [query, setQuery] = useState('')
   const [mcp, setMcp] = useState<McpStatus | undefined>(undefined)
   const [templates, setTemplates] = useState<PromptTemplatesStatus | undefined>(undefined)
   const [environmentDir, setEnvironmentDir] = useState('')
+  const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | undefined>(undefined)
   const [failure, setFailure] = useState<string | undefined>(undefined)
@@ -165,6 +163,12 @@ export function McuLocalSettings() {
       setEnvironmentDir(nextPreferences.uiEnvironment?.agentDir ?? '')
       const entries = (catalog as { models?: readonly ModelEntry[] }).models ?? []
       setModels(entries)
+      const overrides = nextPreferences.uiModels?.contextOverrides ?? []
+      setContextDrafts(Object.fromEntries(entries.map(entry => {
+        const key = `${entry.providerId}\u0000${entry.modelId}`
+        const override = overrides.find(item => item.providerId === entry.providerId && item.modelId === entry.modelId)
+        return [key, override === undefined ? '' : String(override.contextWindow)]
+      })))
       if (nextMcp !== undefined) setMcp(nextMcp as McpStatus)
       if (nextTemplates !== undefined) setTemplates(nextTemplates as PromptTemplatesStatus)
       setFailure(undefined)
@@ -191,9 +195,7 @@ export function McuLocalSettings() {
       const ok = await host.setPreferences(patch)
       if (!ok) throw new Error('保存失败。')
       setPreferences(current => mergePreferences(current, patch))
-      setMessage('已保存')
       window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
-      window.setTimeout(() => { setMessage(undefined) }, 1500)
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -208,6 +210,25 @@ export function McuLocalSettings() {
       ? current.filter(ref => `${ref.providerId}\u0000${ref.modelId}` !== key)
       : [...current, { providerId: entry.providerId, modelId: entry.modelId }]
     void persist({ uiModels: { hidden: next } })
+  }
+
+  const applyContext = (entry: ModelEntry): void => {
+    const key = `${entry.providerId}\u0000${entry.modelId}`
+    const raw = (contextDrafts[key] ?? '').trim()
+    const current = preferences.uiModels?.contextOverrides ?? []
+    const without = current.filter(item => !(item.providerId === entry.providerId && item.modelId === entry.modelId))
+    if (raw === '') {
+      void persist({ uiModels: { hidden: preferences.uiModels?.hidden ?? [], contextOverrides: without } })
+      return
+    }
+    const contextWindow = Number(raw)
+    if (!Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) {
+      setFailure('上下文窗口必须是 1,024–4,000,000 之间的整数。')
+      return
+    }
+    void persist({ uiModels: { hidden: preferences.uiModels?.hidden ?? [], contextOverrides: [...without, {
+      providerId: entry.providerId, modelId: entry.modelId, contextWindow,
+    }] } })
   }
 
   const setComposerSize = (composerSize: ComposerSize): void => {
@@ -254,9 +275,7 @@ export function McuLocalSettings() {
         description: templateForm.description, argumentHint: templateForm.argumentHint, body: templateForm.body,
       })
       if (next !== undefined) setTemplates(next as PromptTemplatesStatus)
-      setMessage('提示词模板已保存')
       setTemplateEditing(null)
-      window.setTimeout(() => { setMessage(undefined) }, 1500)
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -270,7 +289,6 @@ export function McuLocalSettings() {
     try {
       const next = await window.localDshHost?.promptTemplates?.({ op: 'delete', scope: template.scope, name: template.name })
       if (next !== undefined) setTemplates(next as PromptTemplatesStatus)
-      setMessage('提示词模板已删除')
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -283,7 +301,6 @@ export function McuLocalSettings() {
     try {
       const next = await window.localDshHost?.promptTemplates?.({ op: 'install-starters', scope })
       if (next !== undefined) setTemplates(next as PromptTemplatesStatus)
-      setMessage('已导入起始模板')
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -331,9 +348,7 @@ export function McuLocalSettings() {
     try {
       const next = await window.localDshHost?.mcp?.({ op: 'save', server })
       if (next !== undefined) setMcp(next as McpStatus)
-      setMessage('MCP 配置已保存；重启 Host 后生效')
       resetForm()
-      window.setTimeout(() => { setMessage(undefined) }, 2500)
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -347,7 +362,6 @@ export function McuLocalSettings() {
     try {
       const next = await window.localDshHost?.mcp?.({ op: 'remove', id: server.id })
       if (next !== undefined) setMcp(next as McpStatus)
-      setMessage('MCP 配置已更新；重启 Host 后生效')
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
     } finally {
@@ -373,154 +387,199 @@ export function McuLocalSettings() {
     (templates?.templates ?? []).filter(template => template.scope === scope)
 
   return (
-    <div data-testid="mcu-local-settings" style={{ display: 'flex', flexDirection: 'column' }}>
-      {failure === undefined ? null : <p style={errorText} role="alert">{failure}</p>}
-      {message === undefined ? null : <p style={notice}>{message}</p>}
+    <div className={css.page}>
+      {failure === undefined ? null : <p className={css.error} role="alert">{failure}</p>}
+      {message === undefined ? null : <p className={css.notice}>{message}</p>}
 
-      <section style={group} data-testid="mcu-model-visibility">
-        <SectionTitle text="模型可见性" hint="只影响模型选择器；隐藏的模型仍保留在真实目录中，新模型会自动显示。" />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input value={query} onChange={event => { setQuery(event.currentTarget.value) }} placeholder="搜索模型、provider 或 id…" aria-label="搜索模型" style={input} />
-          <span style={{ ...meta, flexShrink: 0 }}>已隐藏 {hidden.size} 个</span>
-        </div>
-        <div style={{ maxHeight: 300, overflowY: 'auto', border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 4 }}>
-          {filteredModels.length === 0 ? <p style={{ ...meta, padding: 12 }}>没有匹配的模型。</p> : filteredModels.map(entry => {
-            const key = `${entry.providerId}\u0000${entry.modelId}`
-            const visible = !hidden.has(key)
-            return (
-              <label key={key} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', borderBottom: '0.5px solid var(--dsw-alias-border-l2)', cursor: 'pointer' }}>
-                <input type="checkbox" checked={visible} onChange={() => { toggleModel(entry) }} aria-label={`显示模型 ${entry.modelName}`} />
-                <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0, flex: 1 }}>
-                  <span style={{ ...label, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.modelName}</span>
-                  <span style={{ ...meta, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.providerName} · {entry.modelId}</span>
-                </span>
-              </label>
-            )
-          })}
-        </div>
-      </section>
-
-      <section style={group} data-testid="mcu-chat-settings">
-        <SectionTitle text="会话输入" hint="输入框在开始滚动前最多能增长到多高。" />
-        <RadioRow labelText="输入框大小" value={preferences.uiChat?.composerSize ?? 'half-chat'} options={COMPOSER_OPTIONS}
-          onChange={setComposerSize} />
-      </section>
-
-      <section style={group} data-testid="mcu-terminal-settings">
-        <SectionTitle text="终端" hint="仅影响新打开的终端标签页。" />
-        <div style={row}>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={label}>默认 shell</span>
-            <span style={meta}>{TERMINAL_SHELLS.find(item => item.value === (preferences.uiTerminal?.shell ?? 'auto'))?.hint ?? ''}</span>
-          </span>
-          <select aria-label="默认 shell" value={preferences.uiTerminal?.shell ?? 'auto'} style={select}
-            onChange={event => { void persist({ uiTerminal: { shell: event.currentTarget.value as TerminalShell } }) }}>
-            {TERMINAL_SHELLS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-        </div>
-        <div style={row}>
-          <span style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <span style={label}>回滚缓冲</span>
-            <span style={meta}>重新接入终端时恢复的历史行数。</span>
-          </span>
-          <select aria-label="回滚缓冲" value={String(preferences.uiTerminal?.scrollbackLines ?? 1000)} style={select}
-            onChange={event => { void persist({ uiTerminal: { scrollbackLines: Number(event.currentTarget.value) } }) }}>
-            {SCROLLBACK_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-          </select>
-        </div>
-      </section>
-
-      <section style={group} data-testid="mcu-environment">
-        <SectionTitle text="环境" hint="Pi 的配置目录包含 auth.json、models.json 与全局 prompts；留空使用 ~/.pi/agent。保存后重启 Host 生效。" />
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-          <input style={input} placeholder="例如 C:\Users\you\.pi\agent" value={environmentDir} aria-label="Pi 配置目录"
-            onChange={event => { setEnvironmentDir(event.currentTarget.value) }} />
-          <button type="button" style={primaryButton} disabled={busy} onClick={() => {
-            void persist({ uiEnvironment: { agentDir: environmentDir.trim() === '' ? undefined : environmentDir.trim() } })
-              .then(() => refreshTemplates())
-          }}>保存</button>
-        </div>
-      </section>
-
-      <section style={group} data-testid="mcu-prompt-templates">
-        <SectionTitle text="Prompt 模板" hint="把 Markdown 模板变成 /name 命令；项目模板在工作区 .pi/prompts，全局模板在 Pi agent 目录的 prompts。" />
-        {(['project', 'global'] as const).map(scope => (
-          <div key={scope} data-testid={`mcu-prompt-scope-${scope}`} style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '6px 0' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={label}>{scope === 'project' ? '项目模板' : '全局模板'}</span>
-              <span style={meta}>{scope === 'project' ? templates?.projectDir : templates?.globalDir}</span>
-              <span style={{ flex: 1 }} />
-              <button type="button" style={button} disabled={busy} onClick={() => { newTemplate(scope) }}>新建</button>
-              <button type="button" style={button} disabled={busy} onClick={() => { void installStarters(scope) }}>导入起始模板</button>
+      {section === 'models' ? (
+        <>
+          <section className={css.group} data-testid="mcu-model-visibility">
+            <SectionHeading title="模型可见性" hint="只影响模型选择器；隐藏的模型仍保留在真实目录中，新模型会自动显示。" />
+            <div className={css.row}>
+              <input className={`${css.input} ${css.searchInput}`} value={query} onChange={event => { setQuery(event.currentTarget.value) }} placeholder="搜索模型、provider 或 id…" aria-label="搜索模型" />
+              <span className={css.meta}>已隐藏 {hidden.size} 个</span>
             </div>
-            {templatesFor(scope).length === 0 ? <span style={meta}>还没有模板。</span> : templatesFor(scope).map(template => (
-              <div key={`${scope}:${template.name}`} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 4 }} data-testid={`mcu-prompt-template-${scope}-${template.name}`}>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-                  <span style={label}>/{template.name}</span>
-                  <span style={{ ...meta, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{template.description || template.argumentHint || '无描述'}</span>
+            <div className={css.list}>
+              {filteredModels.length === 0 ? <p className={css.empty}>没有匹配的模型。</p> : filteredModels.map(entry => {
+                const key = `${entry.providerId}\u0000${entry.modelId}`
+                const visible = !hidden.has(key)
+                return (
+                  <div key={key} className={css.listRow}>
+                    <span className={css.listText}>
+                      <span className={css.title}>{entry.modelName}</span>
+                      <span className={css.path}>{entry.providerName} · {entry.modelId}</span>
+                    </span>
+                    <Switch checked={visible} label={`显示模型 ${entry.modelName}`} onChange={() => { toggleModel(entry) }} />
+                  </div>
+                )
+              })}
+            </div>
+            <SectionHeading title="上下文窗口" hint="只影响本应用的新会话/新绑定，不修改 Pi 的 models.json；留空表示使用模型目录默认值。" />
+            <div className={css.list}>
+              {filteredModels.map(entry => {
+                const key = `${entry.providerId}\u0000${entry.modelId}`
+                const override = (preferences.uiModels?.contextOverrides ?? []).find(item => item.providerId === entry.providerId && item.modelId === entry.modelId)
+                return (
+                  <div key={`context:${key}`} className={css.listRow}>
+                    <span className={css.listText}>
+                      <span className={css.title}>{entry.modelName}</span>
+                      <span className={css.path}>
+                        {entry.providerName} · 目录默认 {entry.contextWindow === undefined ? '未知' : entry.contextWindow.toLocaleString()}
+                        {override === undefined ? '' : ` · 已覆盖 ${override.contextWindow.toLocaleString()}`}
+                      </span>
+                    </span>
+                    <input className={`${css.input} ${css.shortInput}`} inputMode="numeric" placeholder={entry.contextWindow === undefined ? '目录默认' : String(entry.contextWindow)}
+                      aria-label={`上下文窗口 ${entry.modelName}`} value={contextDrafts[key] ?? ''}
+                      onChange={event => { setContextDrafts(current => ({ ...current, [key]: event.currentTarget.value })) }} />
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { applyContext(entry) }}>应用</Button>
+                  </div>
+                )
+              })}
+            </div>
+          </section>
+        </>
+      ) : null}
+
+      {section === 'chat' ? (
+        <section className={css.group} data-testid="mcu-chat-settings">
+          <SectionHeading title="会话输入" hint="输入框在开始滚动前最多能增长到多高。" />
+          <SegmentedRow id="mcu-composer-size" labelText="输入框大小" value={preferences.uiChat?.composerSize ?? 'half-chat'} options={COMPOSER_OPTIONS}
+            onChange={setComposerSize} disabled={busy} />
+        </section>
+      ) : null}
+
+      {section === 'terminal' ? (
+        <section className={css.group} data-testid="mcu-terminal-settings">
+          <SectionHeading title="终端" hint="仅影响新打开的终端标签页。" />
+          <SettingsRow title="默认 shell" hint={TERMINAL_SHELLS.find(item => item.value === (preferences.uiTerminal?.shell ?? 'auto'))?.hint ?? ''}>
+            <select aria-label="默认 shell" className={css.select} value={preferences.uiTerminal?.shell ?? 'auto'}
+              onChange={event => { void persist({ uiTerminal: { shell: event.currentTarget.value as TerminalShell } }) }}>
+              {TERMINAL_SHELLS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}
+            </select>
+          </SettingsRow>
+          <SettingsRow title="回滚缓冲" hint="重新接入终端时恢复的历史行数。">
+            <select aria-label="回滚缓冲" className={css.select} value={String(preferences.uiTerminal?.scrollbackLines ?? 1000)}
+              onChange={event => { void persist({ uiTerminal: { scrollbackLines: Number(event.currentTarget.value) } }) }}>
+              {SCROLLBACK_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+            </select>
+          </SettingsRow>
+        </section>
+      ) : null}
+
+      {section === 'environment' ? (
+        <section className={css.group} data-testid="mcu-environment">
+          <SectionHeading title="环境" hint="Pi 的配置目录包含 auth.json、models.json 与全局 prompts；留空使用 ~/.pi/agent。保存后重启 Host 生效。" />
+          <SettingsRow title="Pi 配置目录" hint="例如 C:\Users\you\.pi\agent">
+            <input className={`${css.input} ${css.mediumInput}`} placeholder="例如 C:\Users\you\.pi\agent" value={environmentDir} aria-label="Pi 配置目录"
+              onChange={event => { setEnvironmentDir(event.currentTarget.value) }} />
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => {
+              void persist({ uiEnvironment: { agentDir: environmentDir.trim() === '' ? undefined : environmentDir.trim() } })
+                .then(() => refreshTemplates())
+            }}>保存</Button>
+          </SettingsRow>
+        </section>
+      ) : null}
+
+      {section === 'templates' ? (
+        <section className={css.group} data-testid="mcu-prompt-templates">
+          <SectionHeading title="Prompt 模板" hint="把 Markdown 模板变成 /name 命令；项目模板在工作区 .pi/prompts，全局模板在 Pi agent 目录的 prompts。" />
+          {(['project', 'global'] as const).map(scope => (
+            <div key={scope} data-testid={`mcu-prompt-scope-${scope}`} className={css.scopeBlock}>
+              <div className={css.scopeHeader}>
+                <span className={css.scopeTitle}>{scope === 'project' ? '项目模板' : '全局模板'}</span>
+                <span className={css.scopePath}>{scope === 'project' ? templates?.projectDir : templates?.globalDir}</span>
+                <span className={css.actions}>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => { newTemplate(scope) }}>新建</Button>
+                  <Button variant="outline" size="sm" disabled={busy} onClick={() => { void installStarters(scope) }}>导入起始模板</Button>
                 </span>
-                <button type="button" style={button} disabled={busy} onClick={() => { editTemplate(template) }}>编辑</button>
-                <button type="button" style={button} disabled={busy} onClick={() => { void deleteTemplate(template) }}>删除</button>
               </div>
-            ))}
+              {templatesFor(scope).length === 0 ? <p className={css.empty}>还没有模板。</p> : (
+                <div className={css.list}>
+                  {templatesFor(scope).map(template => (
+                    <div key={`${scope}:${template.name}`} className={css.listRow} data-testid={`mcu-prompt-template-${scope}-${template.name}`}>
+                      <span className={css.listText}>
+                        <span className={css.title}>/{template.name}</span>
+                        <span className={css.path}>{template.description || template.argumentHint || '无描述'}</span>
+                      </span>
+                      <span className={css.actions}>
+                        <Button variant="outline" size="sm" disabled={busy} onClick={() => { editTemplate(template) }}>编辑</Button>
+                        <Button variant="outline" size="sm" disabled={busy} onClick={() => { void deleteTemplate(template) }}>删除</Button>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+          {templateEditing === null ? null : (
+            <div className={css.form}>
+              <span className={css.formTitle}>{templateEditing.name === '' ? `新建${templateEditing.scope === 'project' ? '项目' : '全局'}模板` : `编辑 /${templateEditing.name}`}</span>
+              <input className={css.input} placeholder="模板名，例如 review" value={templateForm.name} disabled={templateEditing.name !== ''} aria-label="模板名" onChange={event => { setTemplateForm({ ...templateForm, name: event.currentTarget.value }) }} />
+              <input className={css.input} placeholder="描述（可选）" value={templateForm.description} aria-label="模板描述" onChange={event => { setTemplateForm({ ...templateForm, description: event.currentTarget.value }) }} />
+              <input className={css.input} placeholder="参数提示，例如 [path] [focus]" value={templateForm.argumentHint} aria-label="模板参数提示" onChange={event => { setTemplateForm({ ...templateForm, argumentHint: event.currentTarget.value }) }} />
+              <textarea className={css.textarea} placeholder="模板正文，支持 $1 / ${1:-默认值} / $ARGUMENTS" value={templateForm.body} aria-label="模板正文" onChange={event => { setTemplateForm({ ...templateForm, body: event.currentTarget.value }) }} />
+              <div className={css.actions}>
+                <Button variant="primary" size="sm" disabled={busy} onClick={() => { void saveTemplate() }}>保存</Button>
+                <Button variant="outline" size="sm" disabled={busy} onClick={() => { setTemplateEditing(null) }}>取消</Button>
+              </div>
+            </div>
+          )}
+          {templates?.error === undefined ? null : <p className={css.error}>模板目录读取失败：{templates.error}</p>}
+        </section>
+      ) : null}
+
+      {section === 'mcp' ? (
+        <section className={css.group} data-testid="mcu-mcp-settings">
+          <SectionHeading title="MCP 服务器" hint="工作区级 stdio 服务器；保存后需重启 Host 生效。项目级文件为 .mcu-desktop/mcp.json。" />
+          <div className={css.actionsWrap}>
+            <Button variant="primary" size="sm" disabled={busy} onClick={resetForm}>新建服务器</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void refreshMcp() }}>刷新</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void restartHost() }}>重启 Host 应用</Button>
           </div>
-        ))}
-        {templateEditing === null ? null : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 4 }}>
-            <span style={label}>{templateEditing.name === '' ? `新建${templateEditing.scope === 'project' ? '项目' : '全局'}模板` : `编辑 /${templateEditing.name}`}</span>
-            <input style={input} placeholder="模板名，例如 review" value={templateForm.name} disabled={templateEditing.name !== ''} aria-label="模板名" onChange={event => { setTemplateForm({ ...templateForm, name: event.currentTarget.value }) }} />
-            <input style={input} placeholder="描述（可选）" value={templateForm.description} aria-label="模板描述" onChange={event => { setTemplateForm({ ...templateForm, description: event.currentTarget.value }) }} />
-            <input style={input} placeholder="参数提示，例如 [path] [focus]" value={templateForm.argumentHint} aria-label="模板参数提示" onChange={event => { setTemplateForm({ ...templateForm, argumentHint: event.currentTarget.value }) }} />
-            <textarea style={{ ...input, height: 110, padding: 8, resize: 'vertical' } as CSSProperties} placeholder="模板正文，支持 $1 / ${1:-默认值} / $ARGUMENTS" value={templateForm.body} aria-label="模板正文" onChange={event => { setTemplateForm({ ...templateForm, body: event.currentTarget.value }) }} />
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" style={primaryButton} disabled={busy} onClick={() => { void saveTemplate() }}>保存</button>
-              <button type="button" style={button} disabled={busy} onClick={() => { setTemplateEditing(null) }}>取消</button>
+          <p className={css.meta}>{mcp?.path ?? ''}</p>
+          {mcp?.error === undefined ? null : <p className={css.error}>配置文件解析失败：{mcp.error}</p>}
+          <div className={css.list}>
+            {(mcp?.servers ?? []).length === 0 ? <p className={css.empty}>还没有 MCP 服务器。</p> : (mcp?.servers ?? []).map(server => {
+              const health = healthById.get(server.id)
+              return (
+                <div key={server.id} className={css.listRow} data-testid={`mcu-mcp-server-${server.id}`}>
+                  <span className={css.listText}>
+                    <span className={css.title}>{server.id} <span className={css.meta}>{server.trusted === true ? '已信任' : '未信任'} · {server.enabled === false ? '已停用' : '已启用'}</span></span>
+                    <span className={css.path}>{server.command} {(server.args ?? []).join(' ')}</span>
+                    {health === undefined ? null : <span className={css.meta}>运行状态：{health.status} · {health.toolCount} 个工具{health.reason === undefined ? '' : ` · ${health.reason}`}</span>}
+                  </span>
+                  <span className={css.actions}>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { editServer(server) }}>编辑</Button>
+                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { void removeServer(server) }}>删除</Button>
+                  </span>
+                </div>
+              )
+            })}
+          </div>
+          <div className={css.form}>
+            <span className={css.formTitle}>{editing === null ? '添加服务器' : `编辑 ${editing}`}</span>
+            <input className={css.input} placeholder="id（小写字母开头，可含 - _）" value={form.id} aria-label="MCP 服务器 id" onChange={event => { setForm({ ...form, id: event.currentTarget.value }) }} />
+            <input className={css.input} placeholder="命令，例如 npx" value={form.command} aria-label="MCP 服务器命令" onChange={event => { setForm({ ...form, command: event.currentTarget.value }) }} />
+            <textarea className={css.textarea} placeholder="参数，每行一个" value={form.args} aria-label="MCP 服务器参数" onChange={event => { setForm({ ...form, args: event.currentTarget.value }) }} />
+            <input className={css.input} placeholder="工作目录（可选，相对工作区）" value={form.cwd} aria-label="MCP 服务器工作目录" onChange={event => { setForm({ ...form, cwd: event.currentTarget.value }) }} />
+            <textarea className={css.textarea} placeholder="环境变量，每行 KEY=VALUE" value={form.env} aria-label="MCP 服务器环境变量" onChange={event => { setForm({ ...form, env: event.currentTarget.value }) }} />
+            <label className={css.checkRow}><input type="checkbox" checked={form.trusted} onChange={event => { setForm({ ...form, trusted: event.currentTarget.checked }) }} />我确认信任此服务器（缺失/false 不会启动）</label>
+            <label className={css.checkRow}><input type="checkbox" checked={form.enabled} onChange={event => { setForm({ ...form, enabled: event.currentTarget.checked }) }} />启用</label>
+            <div className={css.actions}>
+              <Button variant="primary" size="sm" disabled={busy || form.id.trim() === '' || form.command.trim() === ''} onClick={() => { void saveServer() }}>{editing === null ? '添加' : '保存'}</Button>
+              {editing === null ? null : <Button variant="outline" size="sm" disabled={busy} onClick={resetForm}>取消编辑</Button>}
             </div>
           </div>
-        )}
-        {templates?.error === undefined ? null : <p style={errorText}>模板目录读取失败：{templates.error}</p>}
-      </section>
-
-      <section style={{ ...group, borderBottom: 'none' }} data-testid="mcu-mcp-settings">
-        <SectionTitle text="MCP 服务器" hint="工作区级 stdio 服务器；保存后需重启 Host 生效。项目级文件为 .mcu-desktop/mcp.json。" />
-        <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-          <button type="button" style={primaryButton} disabled={busy} onClick={resetForm}>新建服务器</button>
-          <button type="button" style={button} disabled={busy} onClick={() => { void refreshMcp() }}>刷新</button>
-          <button type="button" style={button} disabled={busy} onClick={() => { void restartHost() }}>重启 Host 应用</button>
-          <span style={meta}>{mcp?.path ?? ''}</span>
-        </div>
-        {mcp?.error === undefined ? null : <p style={errorText}>配置文件解析失败：{mcp.error}</p>}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          {(mcp?.servers ?? []).length === 0 ? <p style={meta}>还没有 MCP 服务器。</p> : (mcp?.servers ?? []).map(server => {
-            const health = healthById.get(server.id)
-            return (
-              <div key={server.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 10px', border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 4 }} data-testid={`mcu-mcp-server-${server.id}`}>
-                <span style={{ display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, flex: 1 }}>
-                  <span style={label}>{server.id} <span style={meta}>{server.trusted === true ? '已信任' : '未信任'} · {server.enabled === false ? '已停用' : '已启用'}</span></span>
-                  <span style={{ ...meta, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{server.command} {(server.args ?? []).join(' ')}</span>
-                  {health === undefined ? null : <span style={meta}>运行状态：{health.status} · {health.toolCount} 个工具{health.reason === undefined ? '' : ` · ${health.reason}`}</span>}
-                </span>
-                <button type="button" style={button} disabled={busy} onClick={() => { editServer(server) }}>编辑</button>
-                <button type="button" style={button} disabled={busy} onClick={() => { void removeServer(server) }}>删除</button>
-              </div>
-            )
-          })}
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: 10, border: '0.5px solid var(--dsw-alias-border-l2)', borderRadius: 4 }}>
-          <span style={label}>{editing === null ? '添加服务器' : `编辑 ${editing}`}</span>
-          <input style={input} placeholder="id（小写字母开头，可含 - _）" value={form.id} aria-label="MCP 服务器 id" onChange={event => { setForm({ ...form, id: event.currentTarget.value }) }} />
-          <input style={input} placeholder="命令，例如 npx" value={form.command} aria-label="MCP 服务器命令" onChange={event => { setForm({ ...form, command: event.currentTarget.value }) }} />
-          <textarea style={{ ...input, height: 64, padding: 8, resize: 'vertical' } as CSSProperties} placeholder="参数，每行一个" value={form.args} aria-label="MCP 服务器参数" onChange={event => { setForm({ ...form, args: event.currentTarget.value }) }} />
-          <input style={input} placeholder="工作目录（可选，相对工作区）" value={form.cwd} aria-label="MCP 服务器工作目录" onChange={event => { setForm({ ...form, cwd: event.currentTarget.value }) }} />
-          <textarea style={{ ...input, height: 48, padding: 8, resize: 'vertical' } as CSSProperties} placeholder="环境变量，每行 KEY=VALUE" value={form.env} aria-label="MCP 服务器环境变量" onChange={event => { setForm({ ...form, env: event.currentTarget.value }) }} />
-          <label style={{ ...meta, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={form.trusted} onChange={event => { setForm({ ...form, trusted: event.currentTarget.checked }) }} />我确认信任此服务器（缺失/false 不会启动）</label>
-          <label style={{ ...meta, display: 'flex', gap: 6, alignItems: 'center' }}><input type="checkbox" checked={form.enabled} onChange={event => { setForm({ ...form, enabled: event.currentTarget.checked }) }} />启用</label>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" style={primaryButton} disabled={busy || form.id.trim() === '' || form.command.trim() === ''} onClick={() => { void saveServer() }}>{editing === null ? '添加' : '保存'}</button>
-            {editing === null ? null : <button type="button" style={button} disabled={busy} onClick={resetForm}>取消编辑</button>}
-          </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </div>
   )
 }
+
+/** 各设置分区：每个模块独立注册，避免所有能力挤在单一「本地设置」页。 */
+export function McuModelsSettings() { return <McuLocalSettings section="models" /> }
+export function McuChatSettings() { return <McuLocalSettings section="chat" /> }
+export function McuTerminalSettings() { return <McuLocalSettings section="terminal" /> }
+export function McuEnvironmentSettings() { return <McuLocalSettings section="environment" /> }
+export function McuPromptTemplatesSettings() { return <McuLocalSettings section="templates" /> }
+export function McuMcpSettings() { return <McuLocalSettings section="mcp" /> }

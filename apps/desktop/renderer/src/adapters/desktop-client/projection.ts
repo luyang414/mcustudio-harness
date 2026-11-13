@@ -104,7 +104,7 @@ function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
         : latest.role === 'user' ? { kind: 'interrupted' } : { kind: 'completed' }
     append('turn/end', completedTime(latest), { turn, reason })
   }
-  for (const message of coding.messages) {
+  for (const [index, message] of coding.messages.entries()) {
     const time = message.timestamp
     if (message.turnId !== turnId) {
       closeTurn()
@@ -153,7 +153,23 @@ function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
         ...result,
       } }, true)
     }
-    if (!pending) append('step/end', completedTime(message), position)
+    const next = coding.messages[index + 1]
+    if (message.retry !== undefined) {
+      const retry = message.retry
+      const failure = message.blocks.filter(block => block.type === 'text').at(-1)?.text ?? '模型请求失败。'
+      // Pi persists each failed response as its own step. Its retry card belongs
+      // to that step even when the retry budget's attempt number is greater than one.
+      const data = { ...position, retryId: `retry:${message.id}`, localIndependentRetry: true, provider: message.provider ?? '', model: message.model ?? '',
+        retry: retry.attempt, maxRetries: retry.maxAttempts, mode: 'normal', delayMs: retry.delayMs ?? 0,
+        ...(retry.delayMs === undefined ? { localDelayUnknown: true } : {}),
+        failure: { code: 'UNKNOWN', message: failure + (retry.delayMs === undefined ? '历史记录未包含退避时长。' : '') } }
+      append('llm/retry', retry.timestamp, data)
+      if (next?.role === 'assistant' && next.turnId === message.turnId) append('llm/retry-started', next.timestamp, data)
+    }
+    // Retry evidence arrives after message_end. Keep the failed step open until
+    // Pi schedules its retry or settles, so incremental records never move.
+    const awaitingRetry = message.state === 'error' && next === undefined && coding.activeTurnId !== undefined
+    if (!pending && !awaitingRetry) append('step/end', Math.max(completedTime(message), message.retry?.timestamp ?? 0), position)
     step += 1
   }
   if (turnId !== coding.activeMessageTurnId && live === undefined) closeTurn()

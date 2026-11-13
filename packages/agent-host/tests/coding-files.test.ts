@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { ApprovalLedger } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger, wrapUntrusted } from '@agent-desktop/runtime-pi'
 import { createCodingTools } from '../src/coding-tools.ts'
 
 const roots: string[] = []
@@ -14,6 +14,35 @@ function fixture() {
   const execute = (name: string, params: unknown, signal?: AbortSignal) => tools.find(tool => tool.name === name)!.execute(name, params, signal, undefined, {} as never)
   return { root, execute }
 }
+
+it.each(['\r\n', '\n'])('读取后多行编辑兼容换行并保留文件原有换行 (%j)', async eol => {
+  const { root, execute } = fixture()
+  const before = ['头部', 'first', 'second', '尾部', ''].join(eol)
+  writeFileSync(join(root, 'lines.txt'), before)
+  const read = await execute('read_file', { path: 'lines.txt' })
+  const visible = wrapUntrusted('tool:read_file', read.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'))
+  expect(visible).toContain('first\nsecond\n')
+  const result = await execute('edit_file', { path: 'lines.txt', edits: [{ oldText: 'first\nsecond\n', newText: 'new\nlines\n' }] })
+  const after = ['头部', 'new', 'lines', '尾部', ''].join(eol)
+  expect(readFileSync(join(root, 'lines.txt'), 'utf8')).toBe(after)
+  expect(result.details).toMatchObject({ fileDiffs: [{ oldText: before, newText: after }] })
+})
+
+it('换行归一化后的重复仍拒绝，空格差异不模糊匹配，失败不写盘', async () => {
+  const { root, execute } = fixture()
+  const before = 'a\r\nb\r\n---\na\nb\n'
+  writeFileSync(join(root, 'mixed.txt'), before)
+  await expect(execute('edit_file', { path: 'mixed.txt', edits: [{ oldText: 'a\nb\n', newText: 'c\n' }] })).rejects.toThrow(/not unique/)
+  await expect(execute('edit_file', { path: 'mixed.txt', edits: [{ oldText: 'a \nb', newText: 'c' }] })).rejects.toThrow(/not found/)
+  expect(readFileSync(join(root, 'mixed.txt'), 'utf8')).toBe(before)
+})
+
+it('编辑混合换行文件只改变匹配区域，新增行采用该区域换行', async () => {
+  const { root, execute } = fixture()
+  writeFileSync(join(root, 'mixed.txt'), 'prefix\nfirst\r\nsecond\r\nsuffix\n')
+  await execute('edit_file', { path: 'mixed.txt', edits: [{ oldText: 'first\nsecond', newText: 'new\nlines' }] })
+  expect(readFileSync(join(root, 'mixed.txt'), 'utf8')).toBe('prefix\nnew\r\nlines\r\nsuffix\n')
+})
 
 it('缺少目录时说明同名 ZIP 尚未解压，不伪造目录内容或自动解压', async () => {
   const { root, execute } = fixture()
@@ -48,7 +77,8 @@ it('搜索跳过超大文件和二进制，保留其他匹配并报告遗漏', a
   writeFileSync(join(root, 'binary.bin'), 'needle\0binary')
   writeFileSync(join(root, 'small.txt'), 'other\nneedle\n')
   const result = await execute('search_files', { pattern: 'needle' })
-  expect(result.content).toEqual([{ type: 'text', text: 'small.txt:2: needle' }])
+  expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('small.txt:2: needle') }])
+  expect(JSON.stringify(result.content)).toMatch(/incomplete.*2.*narrow/i)
   expect(result.details).toMatchObject({ matches: 1, truncated: true, skippedFiles: 2 })
 })
 
@@ -83,8 +113,19 @@ it('扫描预算耗尽与匹配输出截短显式标记不完整', async () => {
   for (let i = 0; i < 17; i++) writeFileSync(join(root, `part-${i}.txt`), bulk)
   const limited = await execute('search_files', { pattern: 'needle' })
   expect(limited.details).toMatchObject({ matches: 0, truncated: true })
+  expect(JSON.stringify(limited.content)).toMatch(/incomplete.*narrow/i)
+  expect(JSON.stringify(limited.content)).toMatch(/absence/i)
   writeFileSync(join(root, 'match.txt'), 'needle' + 'x'.repeat(3000))
   const clipped = await execute('search_files', { pattern: 'needle', path: 'match.txt' })
   expect(clipped.details).toMatchObject({ matches: 1, truncated: true })
-  expect(JSON.stringify(clipped.content).length).toBeLessThan(2100)
+  expect(JSON.stringify(clipped.content).length).toBeLessThan(2300)
+})
+
+it('完整零匹配搜索也向模型返回可读结果', async () => {
+  const { root, execute } = fixture()
+  writeFileSync(join(root, 'small.txt'), 'other')
+  const result = await execute('search_files', { pattern: 'needle' })
+  expect(result.details).toMatchObject({ matches: 0, truncated: false, skippedFiles: 0 })
+  expect(JSON.stringify(result.content)).toMatch(/no matches/i)
+  expect(JSON.stringify(result.content)).not.toMatch(/incomplete/i)
 })

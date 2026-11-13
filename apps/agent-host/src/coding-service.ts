@@ -55,11 +55,12 @@ import {
 import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences } from './preferences.js'
+import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import { CodingTerminalManager } from './coding-terminal.js'
-import { projectCodingMessages, toolResultFields, toolViewArgs } from './coding-messages.js'
+import { projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
@@ -292,6 +293,7 @@ class CodingApprovalGate implements ApprovalGate {
           ...(request.cwd === undefined || request.cwd === null ? {} : { cwd: request.cwd }),
           ...(request.sandboxMode === undefined ? {} : { sandboxMode: request.sandboxMode }),
           ...(request.justification === undefined ? {} : { justification: request.justification }),
+          ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
           external: request.external === undefined || request.external === null
             ? null
             : { server: request.external.server, tool: request.external.tool, arguments: request.external.arguments },
@@ -483,6 +485,7 @@ export function createCodingService(
   let disposed = false
   let streamingAssistant = ''
   let history: readonly HostMessageEntry[] = []
+  let modelRetries = restoreModelRetries([])
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
   const supportsImages = () => session?.session.model?.input.includes('image') === true
@@ -625,7 +628,7 @@ export function createCodingService(
         permissionSource,
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
         toolCalls: toolCalls.map((call) => ({ ...call })),
-        messages: projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata),
+        messages: projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries),
         sessions: [...sessions.values()],
         ...(contextUsage === undefined ? {} : { contextUsage: {
           ...contextUsage,
@@ -698,8 +701,11 @@ export function createCodingService(
     binding = undefined
     bindingConfigured = false
     modelConfig = next
+    const contextOverride = readHostPreferences(env).uiModels?.contextOverrides?.find(item =>
+      item.providerId === next.providerId && item.modelId === next.modelId)
+    const effective = contextOverride === undefined ? next : { ...next, contextWindow: contextOverride.contextWindow }
     const created = await (deps.createModel ?? (model => createModelBinding(model,
-      env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(next)
+      env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(effective)
     const hasCredential = next.apiKey !== undefined
       || config.model !== undefined
       || (env.MCU_MODEL_API_KEY?.trim() ?? '') !== ''
@@ -752,7 +758,7 @@ export function createCodingService(
       if (executable !== null && process.platform === 'win32' && !/\.(?:exe|com)$/i.test(executable)) {
         executable = resolveExecutable('cmd.exe', trustedPath) ?? executable
       }
-      if (executable === null) throw new Error(`command not found in trusted PATH: ${command}`)
+      if (executable === null) throw new Error(`command not found in trusted PATH: ${command}. exec_command.command must be a single executable, with arguments in args; for example {"command":"python","args":["script.py"]}. Do not put a shell command line in command.`)
       const cwdRaw = typeof raw['cwd'] === 'string' && raw['cwd'] !== '' ? raw['cwd'] : null
       const cwd = cwdRaw === null ? null : workspacePath(workspaceRoot, cwdRaw)
       const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
@@ -768,6 +774,7 @@ export function createCodingService(
         args,
         executable,
         ...access,
+        timeoutMs: access.timeoutMs ?? 30_000,
         ...(cwd === null ? {} : { cwd }),
         expiresAt: new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
         evidenceRef: 'coding:exec_command',
@@ -777,6 +784,16 @@ export function createCodingService(
   })
 
   const eventText = (event: SessionEvent): void => {
+    if (event.type === 'auto_retry_start') {
+      const handle = session
+      queueMicrotask(() => {
+        if (session !== handle || handle === undefined) return
+        history = handle.messageHistory()
+        modelRetries = restoreModelRetries(eventStore?.read(activeSessionId) ?? [])
+        notify()
+      })
+      return
+    }
     if (event.type === 'tool_execution_start') {
       const { toolCallId: id, toolName: name } = event
       const args = toolViewArgs(name, event.args ?? {})
@@ -870,6 +887,7 @@ export function createCodingService(
     if (binding === undefined) return
     loadPermission(activeSessionId)
     const executionMode = permissionMode
+    const executionModelId = binding.model.id
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
@@ -879,12 +897,13 @@ export function createCodingService(
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
-      systemPrompt: 'You are a coding agent. Work only inside the selected workspace and use the available tools to understand and change real code.',
+      systemPrompt: buildCodingSystemPrompt(executionMode, planMode),
+      dynamicSuffix: codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
         return [
-          ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind. Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.`] : []),
+          ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${planMode ? '' : ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.'}`] : []),
           ...(planMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
         ]
       },
@@ -1002,6 +1021,7 @@ export function createCodingService(
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
     history = handle.messageHistory()
     updateSessionSummary()
+    modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
     attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
     const restored = handle.session.messages as readonly unknown[]
     if (restored.length > 0) transcript = transcriptOf(restored)
@@ -1026,6 +1046,7 @@ export function createCodingService(
     liveToolCalls.clear()
     streamingAssistant = ''
     history = []
+    modelRetries = restoreModelRetries([])
     attachmentDrafts.clear()
     attachmentMetadata.clear()
     streamingMessage = undefined

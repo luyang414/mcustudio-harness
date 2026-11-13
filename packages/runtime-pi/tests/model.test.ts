@@ -1,5 +1,24 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createModelBinding, defaultEffortOf, readModelConfig } from '../src/model.ts'
+
+describe('模型上下文窗口覆盖', () => {
+  it('已存在的 models.json 模型可按配置覆盖 contextWindow，不修改文件', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-model-context-'))
+    try {
+      writeFileSync(join(root, 'models.json'), JSON.stringify({ providers: { 'context-provider': {
+        name: 'Context Provider', baseUrl: 'http://127.0.0.1:9', api: 'openai-completions',
+        models: [{ id: 'context-model', name: 'Context Model', contextWindow: 100_000, maxTokens: 2_048, reasoning: false, input: ['text'] }],
+      } } }), 'utf8')
+      const binding = await createModelBinding({ providerId: 'context-provider', modelId: 'context-model',
+        api: 'openai-completions', contextWindow: 500_000 }, { agentDir: root })
+      expect(binding.model.contextWindow).toBe(500_000)
+      binding.dispose()
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+})
 
 describe('目录默认推理等级', () => {
   it('优先 medium，否则第一个真实等级，无等级时 undefined', () => {

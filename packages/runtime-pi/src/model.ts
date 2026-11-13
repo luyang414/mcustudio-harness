@@ -201,10 +201,12 @@ export async function createModelBinding(config: ModelProviderConfig, opts: { ag
   if (model === undefined) {
     throw new Error(`model not registered: ${config.providerId}/${config.modelId}`)
   }
-  const thinkingLevels = thinkingLevelsOf(model)
+  // 设置页的上下文窗口覆盖只作用于本次绑定，不修改 Pi 的 models.json；新会话/新绑定重新读取。
+  const effectiveModel = config.contextWindow === undefined ? model : { ...model, contextWindow: config.contextWindow }
+  const thinkingLevels = thinkingLevelsOf(effectiveModel)
   return {
     runtime,
-    model,
+    model: effectiveModel,
     config,
     costKnown: config.price !== undefined,
     thinkingLevels,

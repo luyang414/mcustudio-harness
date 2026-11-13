@@ -53,9 +53,17 @@ export interface HiddenModelRef {
   modelId: string
 }
 
-/** DSH `local-models` 命名空间对应的模型可见性偏好。 */
+/** 单个模型的上下文窗口覆盖；只作用于本应用新会话，不修改 Pi models.json。 */
+export interface ModelContextOverride {
+  providerId: string
+  modelId: string
+  contextWindow: number
+}
+
+/** DSH `local-models` 命名空间对应的模型可见性与上下文偏好。 */
 export interface ModelVisibilityPreferences {
   hidden: readonly HiddenModelRef[]
+  contextOverrides?: readonly ModelContextOverride[]
 }
 
 /** Windows 新终端默认 shell：auto 按 pwsh → powershell → cmd 探测。 */
@@ -80,6 +88,23 @@ export interface ChatPreferences {
 export interface EnvironmentPreferences {
   /** Pi 配置目录（auth.json / models.json / prompts）；空值表示使用 Pi 默认目录。 */
   agentDir?: string
+}
+
+/** 系统通知偏好；通知只在窗口不在前台时显示。 */
+export interface NotificationPreferences {
+  /** 总开关。 */
+  enabled: boolean
+  /** 轮次完成时通知。 */
+  turnComplete: boolean
+  /** 等待权限确认时通知。 */
+  approval: boolean
+}
+
+/** 通知默认值：开启，但只在窗口失焦时发送。 */
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  enabled: true,
+  turnComplete: true,
+  approval: true,
 }
 
 /** 终端偏好默认值：Windows 自动探测 shell，保留 1000 行回滚。 */
@@ -124,6 +149,8 @@ export interface DesktopPreferences {
   uiChat?: ChatPreferences
   /** Pi 配置目录偏好。 */
   uiEnvironment?: EnvironmentPreferences
+  /** 系统通知：总开关、完成提醒与权限确认提醒。 */
+  uiNotifications?: NotificationPreferences
 }
 
 /** 新装与缺失值默认开启完整界面（与 DSH 默认一致）。 */
@@ -192,23 +219,44 @@ function sanitizeConversation(raw: unknown): ConversationPreferences | undefined
 /** 模型可见性：最多保留 2000 条非空 ref，同 provider/model 去重，避免偏好文件无限膨胀。 */
 function sanitizeModelVisibility(raw: unknown): ModelVisibilityPreferences | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
-  const hidden = (raw as Record<string, unknown>)['hidden']
-  if (!Array.isArray(hidden)) return { hidden: [] }
+  const record = raw as Record<string, unknown>
+  const hidden = record['hidden']
   const seen = new Set<string>()
   const result: HiddenModelRef[] = []
-  for (const entry of hidden.slice(0, 2000)) {
-    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
-    const record = entry as Record<string, unknown>
-    const providerId = record['providerId']
-    const modelId = record['modelId']
-    if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) continue
-    if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) continue
-    const key = `${providerId}\u0000${modelId}`
-    if (seen.has(key)) continue
-    seen.add(key)
-    result.push({ providerId, modelId })
+  if (Array.isArray(hidden)) {
+    for (const entry of hidden.slice(0, 2000)) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+      const ref = entry as Record<string, unknown>
+      const providerId = ref['providerId']
+      const modelId = ref['modelId']
+      if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) continue
+      if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) continue
+      const key = `${providerId}\u0000${modelId}`
+      if (seen.has(key)) continue
+      seen.add(key)
+      result.push({ providerId, modelId })
+    }
   }
-  return { hidden: result }
+  const overrides: ModelContextOverride[] = []
+  const rawOverrides = record['contextOverrides']
+  if (Array.isArray(rawOverrides)) {
+    const seenOverrides = new Set<string>()
+    for (const entry of rawOverrides.slice(0, 2000)) {
+      if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+      const row = entry as Record<string, unknown>
+      const providerId = row['providerId']
+      const modelId = row['modelId']
+      const contextWindow = row['contextWindow']
+      if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) continue
+      if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) continue
+      if (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) continue
+      const key = `${providerId}\u0000${modelId}`
+      if (seenOverrides.has(key)) continue
+      seenOverrides.add(key)
+      overrides.push({ providerId, modelId, contextWindow })
+    }
+  }
+  return { hidden: result, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
 }
 
 /** 终端偏好：shell 只接受四个枚举；回滚行数限制在 0–200000 的整数。 */
@@ -245,6 +293,22 @@ function sanitizeChat(raw: unknown): ChatPreferences | undefined {
   return { composerSize }
 }
 
+/** 通知设置：逐字段清洗；对象没有任何已知字段时视为未设置。 */
+function sanitizeNotifications(raw: unknown): NotificationPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const result = { ...DEFAULT_NOTIFICATION_PREFERENCES }
+  let touched = false
+  for (const field of ['enabled', 'turnComplete', 'approval'] as const) {
+    const value = record[field]
+    if (value === undefined) continue
+    if (typeof value !== 'boolean') return undefined
+    result[field] = value
+    touched = true
+  }
+  return touched ? result : undefined
+}
+
 /** 默认模型选择必须同时具备非空 providerId/modelId，可选字段仅接受非空字符串。 */
 function sanitizeModelSelection(raw: unknown): DefaultModelSelection | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
@@ -275,6 +339,7 @@ function sanitize(raw: unknown): DesktopPreferences {
   const uiTerminal = sanitizeTerminal(record['uiTerminal'])
   const uiChat = sanitizeChat(record['uiChat'])
   const uiEnvironment = sanitizeEnvironment(record['uiEnvironment'])
+  const uiNotifications = sanitizeNotifications(record['uiNotifications'])
   return {
     developerToolsEnabled: typeof record['developerToolsEnabled'] === 'boolean'
       ? record['developerToolsEnabled']
@@ -290,6 +355,7 @@ function sanitize(raw: unknown): DesktopPreferences {
     ...(uiTerminal === undefined ? {} : { uiTerminal }),
     ...(uiChat === undefined ? {} : { uiChat }),
     ...(uiEnvironment === undefined ? {} : { uiEnvironment }),
+    ...(uiNotifications === undefined ? {} : { uiNotifications }),
   }
 }
 
@@ -331,7 +397,7 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
   if (typeof previousTheme === 'object' && previousTheme !== null && !Array.isArray(previousTheme)) {
     merged['uiTheme'] = { ...previousTheme, ...sanitized.uiTheme }
   }
-  for (const namespace of ['uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment'] as const) {
+  for (const namespace of ['uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const) {
     const previous = raw[namespace]
     const next = sanitized[namespace]
     if (typeof previous === 'object' && previous !== null && !Array.isArray(previous) && next !== undefined) {

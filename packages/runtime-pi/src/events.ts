@@ -303,6 +303,7 @@ export function mapSessionEvent(
           code: 'auto-retry-start',
           attempt: typeof raw.attempt === 'number' ? raw.attempt : 0,
           maxAttempts: typeof raw.maxAttempts === 'number' ? raw.maxAttempts : 0,
+          ...(typeof raw.delayMs === 'number' ? { delayMs: raw.delayMs } : {}),
         },
       }
     case 'compaction_end': {

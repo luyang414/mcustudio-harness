@@ -46,7 +46,15 @@ import { SettingsDocumentAction } from './SettingsDocumentAction.tsx'
 import type { SettingsDocumentActionInjected } from './SettingsDocumentAction.tsx'
 import { SettingsDocumentStore } from './settings-document-store.ts'
 import { HostReleasePrompt, type HostReleasePromptInjected } from './HostReleasePrompt.tsx'
-import { McuLocalSettings } from './McuLocalSettings.tsx'
+import {
+  McuChatSettings,
+  McuEnvironmentSettings,
+  McuMcpSettings,
+  McuModelsSettings,
+  McuPromptTemplatesSettings,
+  McuTerminalSettings,
+} from './McuLocalSettings.tsx'
+import { McuNotificationsSettings } from './McuNotificationsSettings.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type SettingsKey } from './locales.ts'
 
 export type {
@@ -272,14 +280,24 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     children: { 'settings.general.item': { kind: 'list', scope: 'root' } },
   }, GeneralSection))
-  // McuStudio 本地设置：模型可见性、会话输入、终端与工作区 MCP 服务器。
-  // 只注册固定中文标签，避免改动 DSH 的八语言词典；文案由产品层维护。
-  ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section',
-    id: 'mcu-local',
-    order: 40,
-    label: () => '本地设置',
-  }, McuLocalSettings))
+  // McuStudio 本地设置按模块拆分为独立分区；只注册固定中文标签，文案由产品层维护。
+  const localSections = [
+    { id: 'mcu-models', order: 30, label: '模型设置', component: McuModelsSettings },
+    { id: 'mcu-chat', order: 40, label: '会话', component: McuChatSettings },
+    { id: 'mcu-terminal', order: 50, label: '终端', component: McuTerminalSettings },
+    { id: 'mcu-environment', order: 60, label: '环境', component: McuEnvironmentSettings },
+    { id: 'mcu-templates', order: 70, label: 'Prompt 模板', component: McuPromptTemplatesSettings },
+    { id: 'mcu-mcp', order: 80, label: 'MCP 服务器', component: McuMcpSettings },
+    { id: 'mcu-notifications', order: 90, label: '通知', component: McuNotificationsSettings },
+  ] as const
+  for (const entry of localSections) {
+    ctx.slots.inject('settings.section', () => ctx.slots.register({
+      name: 'settings.section',
+      id: entry.id,
+      order: entry.order,
+      label: () => entry.label,
+    }, entry.component))
+  }
   // The page's module system applies no plugin update from another Host release; this dialog offers the reload.
   const releasePromptInjected = (): HostReleasePromptInjected => ({
     dismissRelease: () => { ctx.modules.entries.dismissRelease() },

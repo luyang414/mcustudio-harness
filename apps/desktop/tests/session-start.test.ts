@@ -1,0 +1,55 @@
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { bestHistoricalSessionId, lastSessionIdFor } from '../src/session-start.js'
+
+it('选择最近更新的非空历史会话，跳过空会话', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-'))
+  try {
+    const config = join(root, '.mcu-desktop', 'config')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'sessions.json'), JSON.stringify([
+      { id: 'old-chat', name: '旧对话', updatedAt: 100, blank: false },
+      { id: 'new-blank', name: '新空会话', updatedAt: 300, blank: true },
+      { id: 'new-chat', name: '新对话', updatedAt: 200, blank: false },
+    ]), 'utf8')
+    expect(lastSessionIdFor(root)).toBe('new-chat')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('跨工作区选择最近的非空历史会话并返回 DSH 复合 id', () => {
+  const rootA = mkdtempSync(join(tmpdir(), 'mcu-session-start-a-'))
+  const rootB = mkdtempSync(join(tmpdir(), 'mcu-session-start-b-'))
+  try {
+    mkdirSync(join(rootA, '.mcu-desktop', 'config'), { recursive: true })
+    mkdirSync(join(rootB, '.mcu-desktop', 'config'), { recursive: true })
+    writeFileSync(join(rootA, '.mcu-desktop', 'config', 'sessions.json'), JSON.stringify([
+      { id: 'a-old', name: 'A 旧', updatedAt: 100, blank: false },
+      { id: 'a-blank', name: 'A 空', updatedAt: 500, blank: true },
+    ]), 'utf8')
+    writeFileSync(join(rootB, '.mcu-desktop', 'config', 'sessions.json'), JSON.stringify([
+      { id: 'b-new', name: 'B 新', updatedAt: 300, blank: false },
+    ]), 'utf8')
+    expect(bestHistoricalSessionId([{ workspaceId: 'workspace-a', path: rootA }, { workspaceId: 'workspace-b', path: rootB }]))
+      .toBe('workspace-b:b-new')
+  } finally {
+    rmSync(rootA, { recursive: true, force: true })
+    rmSync(rootB, { recursive: true, force: true })
+  }
+})
+
+it('无会话索引或只有空会话时返回 undefined', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-empty-'))
+  try {
+    expect(lastSessionIdFor(root)).toBeUndefined()
+    const config = join(root, '.mcu-desktop', 'config')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'sessions.json'), JSON.stringify([{ id: 'blank', name: '空', updatedAt: 1, blank: true }]), 'utf8')
+    expect(lastSessionIdFor(root)).toBeUndefined()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

@@ -98,6 +98,7 @@ export interface ApprovalView {
   readonly cwd?: string
   readonly sandboxMode?: 'workspace-write' | 'danger-full-access'
   readonly justification?: string
+  readonly timeoutMs?: number
   readonly external: ExternalCallView | null
   readonly expiresAt: string
   readonly requestedAt: string
@@ -396,6 +397,7 @@ function approvalAt(value: unknown, path: string): ApprovalView {
     ...(cwd === undefined ? {} : { cwd }),
     ...(record['sandboxMode'] === undefined ? {} : { sandboxMode: enumAt(record['sandboxMode'], child(path, 'sandboxMode'), ['workspace-write', 'danger-full-access'] as const) }),
     ...(record['justification'] === undefined ? {} : { justification: textAt(record['justification'], child(path, 'justification')) }),
+    ...(record['timeoutMs'] === undefined ? {} : { timeoutMs: intAt(record['timeoutMs'], child(path, 'timeoutMs'), { min: 1, max: 600_000 }) }),
     external: external ?? null,
     expiresAt: isoAt(presentAt(record, 'expiresAt', path), child(path, 'expiresAt')),
     requestedAt: isoAt(presentAt(record, 'requestedAt', path), child(path, 'requestedAt')),

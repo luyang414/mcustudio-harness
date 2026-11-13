@@ -2948,7 +2948,9 @@
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx",
       "sourcePath": "packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx",
-      "sha256": "d632a3d6b90bbbe91c663da86791103e137baeec13100d8281aab3aa76742fc0"
+      "sha256": "d632a3d6b90bbbe91c663da86791103e137baeec13100d8281aab3aa76742fc0",
+      "change": "Remove upstream preview hero headline and badge from the product landing state.",
+      "localSha256": "bd32c4d46a13bc92acddbc19b44f962caccfd67bee6c9af274c20c34d3d038f8"
     },
     {
       "path": "packages/client/ui-conversation/src/client/skeleton/HeroShell.module.css",
@@ -4900,8 +4902,8 @@
       "path": "packages/client/ui-settings-general/src/client/index.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/index.ts",
       "sha256": "28ccc2a7a8227b5feb9bd8e67c3e573a6a85d9e4f3941cf07ccd851b3db1aaf5",
-      "localSha256": "71f34b95dc92c2a8f5b1c41fe167725fc21b95fe2e1961708081479c806f2175",
-      "change": "Register the McuStudio local settings section (model visibility, chat, terminal, MCP)."
+      "localSha256": "617852764a21398c734309188d6672860d8e7e562919bdb3a848577aa2afe189",
+      "change": "Register McuStudio local settings sections: models, chat, terminal, environment, prompt templates, MCP and notifications."
     },
     {
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
@@ -6807,7 +6809,9 @@
     {
       "path": "packages/client/ui-workspace/src/client/navigation.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/navigation.ts",
-      "sha256": "f9a65b9e80b892219faf1be20631199f9be4f2348a31251167f309e3abcb7018"
+      "sha256": "f9a65b9e80b892219faf1be20631199f9be4f2348a31251167f309e3abcb7018",
+      "change": "Prefer the most recent non-blank Session when a persisted blank selection would otherwise hide history on restart.",
+      "localSha256": "04bdb570ac7e09862b968c81a86a03eb751f0e4193e88849e2a37ffc059c2556"
     },
     {
       "path": "packages/client/ui-workspace/src/client/path-suffix.ts",
@@ -7721,9 +7725,23 @@
     {
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
-      "sha256": "95a7e98a87cbc0e1a35dcc31a9cc1a1265f17bdb47a8d9999c9a594835968106",
+      "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
       "change": "McuStudio local settings section (product-specific addition).",
-      "localSha256": "95a7e98a87cbc0e1a35dcc31a9cc1a1265f17bdb47a8d9999c9a594835968106"
+      "localSha256": "4c8dd5e4d4ef0a744f16b508040414a840e6b17ed06a8fb8beb7067e256caaf1"
+    },
+    {
+      "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",
+      "sourcePath": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",
+      "sha256": "5fa6ce3b2d7a0135b8171c3e2c8f06831131ff37bdab7bb0313d7476d21e145c",
+      "change": "McuStudio notification settings section (product-specific addition).",
+      "localSha256": "59ed5032b31dd30b02aa2068416db4653c1813e6521481b3cb713b799c2f83b8"
+    },
+    {
+      "path": "packages/client/ui-settings-general/src/client/McuSettings.module.css",
+      "sourcePath": "packages/client/ui-settings-general/src/client/McuSettings.module.css",
+      "sha256": "b81d2ed14fdc69dedb3f401783d59ec6ba64472675fb4c6b6258d66fd8130cd5",
+      "change": "Shared McuStudio settings row styling aligned with DSH General.",
+      "localSha256": "b81d2ed14fdc69dedb3f401783d59ec6ba64472675fb4c6b6258d66fd8130cd5"
     }
   ]
 }

@@ -2,6 +2,7 @@ import { createDshTransport, type LocalDshBridge } from './transport'
 import { createLiveCommandOutputSource, type LiveCommandOutputSource } from './live-command-output'
 import { createLiveContextPressure, type LiveContextPressure } from './live-context-pressure'
 import { nativeOpenTransport } from './native-open'
+import { createNotificationObserver } from './notifications'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -69,17 +70,20 @@ const COMPOSER_HEIGHT: Record<'compact' | 'roomy' | 'half-chat', string> = {
 }
 
 async function applyLocalPreferences(): Promise<void> {
+  let preferences: Awaited<ReturnType<NonNullable<LocalDshBridge['getPreferences']>>> | undefined
   try {
-    const preferences = await page.localDshHost?.getPreferences?.()
-    const size = preferences?.uiChat?.composerSize ?? 'half-chat'
-    document.documentElement.style.setProperty('--dsh-composer-text-max-height', COMPOSER_HEIGHT[size])
+    preferences = await page.localDshHost?.getPreferences?.()
   } catch {
-    document.documentElement.style.setProperty('--dsh-composer-text-max-height', COMPOSER_HEIGHT['half-chat'])
+    preferences = undefined
   }
+  const size = preferences?.uiChat?.composerSize ?? 'half-chat'
+  document.documentElement.style.setProperty('--dsh-composer-text-max-height', COMPOSER_HEIGHT[size])
 }
 
 void applyLocalPreferences()
 window.addEventListener('mcu:preferences-changed', () => { void applyLocalPreferences() })
+
+const notificationObserver = createNotificationObserver()
 
 const transport = createDshTransport(page.localDshHost, (view) => {
   const coding = view.snapshot?.coding
@@ -88,6 +92,9 @@ const transport = createDshTransport(page.localDshHost, (view) => {
   commandOutput.accept(view)
   contextPressure.accept(view)
   updatePermissionNotice(view)
+  for (const event of notificationObserver.observe(view)) {
+    void page.localDshHost?.notifications?.({ op: 'event', event })?.catch(() => undefined)
+  }
 })
 page.__DSH_TRANSPORT__ = { ownsHost: true, rpc: transport.rpc }
 page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch }

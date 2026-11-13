@@ -11,6 +11,7 @@ export interface FakeToolCall {
 
 export interface FakeTurn {
   text?: string
+  errorMessage?: string
   waitForAbort?: boolean
   toolCalls?: readonly FakeToolCall[]
   /** 可选的 provider 用量：用于验证 token/cost 预算在运行中生效。 */
@@ -39,6 +40,7 @@ interface FakeMessage {
     cost: { input: number; output: number; cacheRead: number; cacheWrite: number; total: number }
   }
   stopReason: string
+  errorMessage?: string
   timestamp: number
 }
 
@@ -67,7 +69,8 @@ function fakeStream(turns: readonly FakeTurn[]) {
         totalTokens: turn?.usage?.totalTokens ?? 0,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: turn?.usage?.costTotal ?? 0 },
       },
-      stopReason: turn?.toolCalls?.length ? 'toolUse' : 'stop',
+      stopReason: turn?.errorMessage ? 'error' : turn?.toolCalls?.length ? 'toolUse' : 'stop',
+      ...(turn?.errorMessage === undefined ? {} : { errorMessage: turn.errorMessage }),
       timestamp: Date.now(),
     }
     const events: unknown[] = [{ type: 'start', partial: { ...message, content: [] } }]
@@ -89,11 +92,11 @@ function fakeStream(turns: readonly FakeTurn[]) {
       )
       index += 1
     }
-    events.push({
+    events.push(turn?.errorMessage === undefined ? {
       type: 'done',
       reason: turn?.toolCalls?.length ? 'toolUse' : 'stop',
       message,
-    })
+    } : { type: 'error', reason: 'error', error: message })
     let cursor = 0
     return {
       [Symbol.asyncIterator]() {

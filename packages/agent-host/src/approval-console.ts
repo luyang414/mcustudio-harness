@@ -27,6 +27,7 @@ export interface ApprovalView {
   cwd?: string
   sandboxMode?: 'workspace-write' | 'danger-full-access'
   justification?: string
+  timeoutMs?: number
   /** MCP 外部工具的真实调用目标；内置工具为 null。 */
   external: { server: string; tool: string; arguments: string } | null
   expiresAt: string

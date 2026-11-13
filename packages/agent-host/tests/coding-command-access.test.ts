@@ -6,6 +6,20 @@ import { ApprovalLedger } from '@agent-desktop/runtime-pi'
 import { resolveExecutable } from '@agent-desktop/sandbox'
 import { codingCommandAccess, createCodingTools } from '../src/coding-tools.ts'
 
+it('逐次命令超时有界，并且不能修改已授权的时限', async () => {
+  for (const timeoutMs of [0, -1, 1.5, '30000', null, 600001]) expect(() => codingCommandAccess({ timeoutMs })).toThrow(/timeoutMs/)
+  expect(codingCommandAccess({ timeoutMs: 600000 })).toMatchObject({ timeoutMs: 600000 })
+  const root = mkdtempSync(join(tmpdir(), 'coding-command-timeout-'))
+  try {
+    const params = { command: 'node', args: ['--version'], timeoutMs: 5000 }
+    const ledger = new ApprovalLedger()
+    ledger.approve('c', ApprovalLedger.hash(params))
+    const tool = createCodingTools({ workspaceRoot: root, ledger, mode: 'danger-full-access', ticketFor: () => process.execPath }).find(tool => tool.name === 'exec_command')!
+    await expect(tool.execute('c', { ...params, timeoutMs: 600000 }, undefined, undefined, {} as never)).rejects.toThrow(/matching one-time approval/)
+    expect((await tool.execute('c', params, undefined, undefined, {} as never)).details).toMatchObject({ exitCode: 0 })
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
+})
+
 it.skipIf(process.platform !== 'win32')('Windows 批处理包装入口拒绝双引号参数，拒绝时不启动命令', async () => {
   const root = mkdtempSync(join(tmpdir(), 'quoted-wrapper-'))
   try {
@@ -35,6 +49,22 @@ it('完全权限命令实际使用当前用户权限，执行端仍校验只能�
     expect(result.details).toMatchObject({ exitCode: 0, enforcement: { mode: 'danger-full-access', level: 'unrestricted' } })
     expect(readFileSync(join(root, 'executed.txt'), 'utf8')).toBe('full')
     await expect(command.execute('full', params, undefined, undefined, {} as never)).rejects.toThrow()
+  } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
+})
+
+it('完全权限支持绝对可执行路径和含分号的内联程序，仍需匹配的一次性授权', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'full-command-syntax-'))
+  try {
+    const executable = resolveExecutable('node', process.env.PATH ?? '')!
+    const params = { command: executable, args: ['-e', "const fs = require('node:fs'); fs.writeFileSync('executed.txt', 'inline')"] }
+    const ledger = new ApprovalLedger()
+    const command = createCodingTools({ workspaceRoot: root, ledger, mode: 'danger-full-access', ticketFor: () => executable }).find(tool => tool.name === 'exec_command')!
+    await expect(command.execute('inline', params, undefined, undefined, {} as never)).rejects.toThrow(/matching one-time approval/)
+    ledger.approve('inline', ApprovalLedger.hash(params))
+    const result = await command.execute('inline', params, undefined, undefined, {} as never)
+    expect(result.details).toMatchObject({ exitCode: 0 })
+    expect(readFileSync(join(root, 'executed.txt'), 'utf8')).toBe('inline')
+    await expect(command.execute('inline', params, undefined, undefined, {} as never)).rejects.toThrow(/already consumed/)
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
 })
 

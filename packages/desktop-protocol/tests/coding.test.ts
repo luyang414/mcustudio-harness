@@ -15,6 +15,16 @@ function snapshot(messages: unknown) {
 }
 
 describe('Coding message projection', () => {
+  it('模型重试证据往返保留并拒绝无效、越界或非错误消息的重试', () => {
+    const retry = { timestamp: 2, attempt: 1, maxAttempts: 3, delayMs: 2000 }
+    const row = { ...message, state: 'error', retry }
+    expect(expectOk(parseSnapshot(snapshot([row]))).coding?.messages[0]).toEqual(row)
+    for (const invalid of [{ ...retry, attempt: 0 }, { ...retry, attempt: 4 }, { ...retry, timestamp: -1 }, { ...retry, delayMs: -1 }, { ...retry, maxAttempts: 1.5 }]) {
+      expect(parseSnapshot(snapshot([{ ...row, retry: invalid }])).ok).toBe(false)
+    }
+    expect(parseSnapshot(snapshot([{ ...row, state: 'complete' }])).ok).toBe(false)
+    expect(parseSnapshot(snapshot([{ ...row, role: 'user' }])).ok).toBe(false)
+  })
   it('保留上下文估算明细并拒绝不完整或负数的分类计数', () => {
     const base = snapshot([])
     const contextUsage = { tokens: 1500, percent: 0, contextWindow: 1_000_000, breakdown: { systemTokens: 200, toolsTokens: 300, messageTokens: 1000 } }

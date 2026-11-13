@@ -1,10 +1,45 @@
 import { MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
+import type { SemanticEvent } from '@agent-desktop/event-store'
 
 type Message = HostMessageEntry['message']
 type Assistant = Extract<Message, { role: 'assistant' }>
 type ToolResult = Extract<Message, { role: 'toolResult' }>
 type ToolBlock = Extract<CodingMessageBlock, { type: 'tool-call' }>
+type ModelRetry = NonNullable<CodingMessageView['retry']>
+
+/** Recover actual Pi retry events, including older sessions; never infer retry from stopReason. */
+export function restoreModelRetries(events: readonly SemanticEvent[]): ReadonlyMap<string, ModelRetry> {
+  const retries = new Map<string, ModelRetry>()
+  let response: { messageId: string; runId: unknown } | undefined
+  for (const event of events) {
+    const payload = event.payload as Record<string, unknown>
+    if (event.type === 'model.requested' || event.type === 'run.started') response = undefined
+    if (event.type === 'model.responded') {
+      response = typeof payload['messageId'] === 'string' ? { messageId: payload['messageId'], runId: payload['runId'] } : undefined
+    }
+    if (event.type !== 'error' || payload['code'] !== 'auto-retry-start' || response === undefined || response.runId !== payload['runId']) continue
+    const { attempt, maxAttempts, delayMs } = payload
+    const timestamp = Date.parse(event.ts)
+    if (typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt < 1
+      || typeof maxAttempts !== 'number' || !Number.isSafeInteger(maxAttempts) || maxAttempts < attempt || !Number.isSafeInteger(timestamp) || timestamp < 0) continue
+    retries.set(response.messageId, { timestamp, attempt, maxAttempts,
+      ...(typeof delayMs === 'number' && Number.isSafeInteger(delayMs) && delayMs >= 0 ? { delayMs } : {}) })
+    response = undefined
+  }
+  return retries
+}
+
+/** Provider errors may include request headers or credentials. Expose bounded categories only. */
+function modelFailure(message: Assistant): string {
+  if (message.stopReason === 'length') return '模型响应达到输出上限，未完整完成。'
+  const error = message.errorMessage ?? ''
+  if (/connection|network|fetch failed|ECONN/iu.test(error)) return '模型连接失败。'
+  if (/timeout|timed out/iu.test(error)) return '模型请求超时。'
+  if (/rate.?limit|429/iu.test(error)) return '模型服务限流。'
+  if (/unauthorized|authentication|401|403/iu.test(error)) return '模型服务认证或权限失败。'
+  return '模型响应失败，未完成本次请求。'
+}
 
 function executionBoundary(value: unknown): string | undefined {
   if (value === null || typeof value !== 'object') return undefined
@@ -42,7 +77,7 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
       ...(boundary === undefined ? {} : { executionBoundary: boundary }) } : undefined
   const truncated = details?.['truncated'] === true || (typeof stdout === 'string' && stdout.length > 16 * 1024) || (typeof stderr === 'string' && stderr.length > 16 * 1024)
   return {
-    status: details?.['aborted'] === true ? 'cancelled' : isError || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed',
+    status: details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed',
     result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : '')),
     ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode >= -0x8000_0000 && exitCode <= 0xffff_ffff ? { exitCode } : {}),
     ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff']) } : {}),
@@ -58,6 +93,7 @@ export function projectCodingMessages(
   active: boolean,
   liveCalls: Iterable<CodingToolCallView>,
   metadata?: ReadonlyMap<string, CodingPromptAttachments>,
+  retries?: ReadonlyMap<string, ModelRetry>,
 ): readonly CodingMessageView[] {
   const messages: CodingMessageView[] = []
   const unresolved = new Map<string, { turnId: string; block: ToolBlock }>()
@@ -93,12 +129,15 @@ export function projectCodingMessages(
     const state = sourceId === undefined ? 'streaming' : message.role === 'assistant' && message.stopReason === 'aborted'
       ? 'interrupted' : message.role === 'assistant' && (message.stopReason === 'error' || message.stopReason === 'length')
         ? 'error' : 'complete'
+    if (message.role === 'assistant' && state === 'error') blocks.push({ id: `${id}:error`, type: 'text', text: modelFailure(message) })
+    const retry = message.role === 'assistant' && state === 'error' ? retries?.get(`assistant:${message.timestamp}`) : undefined
     const usage = message.role === 'assistant' ? message.usage : undefined
     // Pi also uses an all-zero bucket as its missing-provider-usage placeholder.
     const exactUsage = usage !== undefined && usage.totalTokens > 0 && [usage.input, usage.output, usage.cacheRead, usage.cacheWrite, usage.totalTokens].every(value => Number.isSafeInteger(value) && value >= 0)
       && usage.input + usage.output + usage.cacheRead + usage.cacheWrite === usage.totalTokens
       ? { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, totalTokens: usage.totalTokens } : undefined
     messages.push({ id, ...(sourceId === undefined ? {} : { sourceId }), turnId, timestamp: message.timestamp, role: message.role, state, blocks,
+      ...(retry === undefined ? {} : { retry }),
       ...(completedAt === undefined || !Number.isSafeInteger(completedAt) || completedAt < message.timestamp ? {} : { completedAt }),
       ...(message.role === 'assistant' ? { provider: message.provider, model: message.model } : {}),
       ...(exactUsage === undefined || sourceId === undefined ? {} : { usage: exactUsage }),

@@ -1,6 +1,7 @@
 /** Adapt metrics to the timing evidence provided by the local Host. */
 export function localStatsSource(text) {
   const replacements = [
+    ['      const failed = message.isError === true', '      const failed = message.isError === true || (event.data as any).meta?.localFailed === true'],
     ['startSeq: event.seq, startTime: event.time }', 'startSeq: event.seq, startTime: (event.data as any).timingRecorded === false ? null : event.time }'],
     ['  const first = state.firstTokenTime', "  const first = 'localDshHost' in globalThis ? null : state.firstTokenTime"],
     ['          startedAt: event.time,', '          startedAt: (event.data as any).timingRecorded === false ? null : event.time,'],

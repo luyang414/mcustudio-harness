@@ -270,6 +270,8 @@ export class AclSandbox {
         SystemDrive: process.env.SystemDrive ?? 'C:',
         TEMP: this.tempDir,
         TMP: this.tempDir,
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
         COMSPEC: process.env.COMSPEC ?? 'C:\\Windows\\System32\\cmd.exe',
       },
       timeoutMs: options.timeoutMs ?? this.timeoutMs,

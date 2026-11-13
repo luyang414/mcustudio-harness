@@ -51,6 +51,8 @@ export interface CommandPolicy {
   allowDegraded?: boolean
   /** danger-full-access 必须显式开启，并提供一次性批准通道。 */
   allowUnrestricted?: boolean
+  /** Coding 显式无隔离执行可使用任意可信可执行入口和参数；仍须 danger 一次性授权。兼容 task 默认保留策略预检。 */
+  allowUnrestrictedCommands?: boolean
   /** 每次 danger 调用都重新请求；缺失时 danger 模式一律拒绝。 */
   dangerApproval?: DangerApproval
   /** Low 标签策略；默认 auto：先试 low，目录不允许时显式降级为 DACL-only。 */
@@ -88,6 +90,16 @@ export interface AclRunner {
 
 const FORBIDDEN_FLAGS = ['-e', '--eval', '-p', '--print']
 const METACHARS = /[;&|<>`$]/
+
+export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000
+export const MAX_COMMAND_TIMEOUT_MS = 600_000
+
+export function validateCommandTimeout(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > MAX_COMMAND_TIMEOUT_MS) {
+    throw new Error(`timeoutMs must be an integer between 1 and ${MAX_COMMAND_TIMEOUT_MS}`)
+  }
+  return value
+}
 
 export class CommandDeniedError extends Error {
   constructor(message: string) {
@@ -128,6 +140,7 @@ export class CommandExecutor {
   private readonly defaultMode: SandboxMode
   private readonly allowDegraded: boolean
   private readonly allowUnrestricted: boolean
+  private readonly allowUnrestrictedCommands: boolean
   private readonly dangerApproval: DangerApproval | undefined
   private readonly allowWrapperArgs: boolean
   private readonly integrity: IntegrityLevel | 'auto'
@@ -144,12 +157,13 @@ export class CommandExecutor {
   ) {
     this.root = resolve(workspaceRoot)
     this.allowlist = new Set(policy.allowlist)
-    this.timeoutMs = policy.timeoutMs ?? 30_000
+    this.timeoutMs = policy.timeoutMs ?? DEFAULT_COMMAND_TIMEOUT_MS
     this.outputCapBytes = policy.outputCapBytes ?? 64 * 1024
     if (this.allowlist.size === 0) throw new Error('allowlist must not be empty')
     this.defaultMode = policy.mode ?? 'workspace-write'
     this.allowDegraded = policy.allowDegraded ?? true
     this.allowUnrestricted = policy.allowUnrestricted ?? false
+    this.allowUnrestrictedCommands = policy.allowUnrestrictedCommands === true
     this.dangerApproval = policy.dangerApproval
     this.allowWrapperArgs = policy.allowWrapperArgs === true
     this.integrity = policy.integrity ?? 'auto'
@@ -237,9 +251,11 @@ export class CommandExecutor {
     command: string,
     args: readonly string[] = [],
     signal?: AbortSignal,
-    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener } = {},
+    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener; timeoutMs?: number } = {},
   ): Promise<CommandResult> {
-    this.validate(command, args)
+    const timeoutMs = options.timeoutMs === undefined ? this.timeoutMs : validateCommandTimeout(options.timeoutMs)
+    const mode = options.mode ?? this.defaultMode
+    if (mode !== 'danger-full-access' || !this.allowUnrestrictedCommands) this.validate(command, args)
     if (options.cwd !== undefined) {
       const cwd = resolve(options.cwd)
       const rel = relative(this.root, cwd)
@@ -248,7 +264,6 @@ export class CommandExecutor {
       }
     }
     if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
-    const mode = options.mode ?? this.defaultMode
     // 审批票据可冻结绝对路径：传入时不再重新解析，避免审批后 PATH/cwd 变化改变执行目标。
     const executable = options.executable ?? this.resolveExecutable(command)
     if (executable === undefined) {
@@ -278,7 +293,7 @@ export class CommandExecutor {
         const result = await runAsCurrentUser(command, args, executable, {
           cwd: options.cwd ?? this.root,
           trustedPath: this.trustedPath,
-          timeoutMs: this.timeoutMs,
+          timeoutMs,
           outputCapBytes: this.outputCapBytes,
           ...(signal === undefined ? {} : { signal }),
           ...(options.onOutput === undefined ? {} : { onOutput: options.onOutput }),
@@ -286,7 +301,7 @@ export class CommandExecutor {
         if (result.aborted) throw new CommandAbortedError('ABORTED')
         return { ...result, exitCode: result.timedOut ? null : result.exitCode }
       }
-      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput, timeoutMs)
     }
 
     if (!this.capability.available) {
@@ -297,7 +312,7 @@ export class CommandExecutor {
         throw new CommandDeniedError(`sandbox unavailable: ${reason}`)
       }
       this.status = { mode, level: 'degraded', reasons: [reason] }
-      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput, timeoutMs)
     }
 
     let runner: AclRunner
@@ -311,13 +326,13 @@ export class CommandExecutor {
         throw new CommandDeniedError(`sandbox unavailable: ${reason}`)
       }
       this.status = { mode, level: 'degraded', reasons: [reason] }
-      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
+      return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput, timeoutMs)
     }
     this.markFrom(runner)
     let result: AclRunResult
     try {
       result = await runner.run(command, args, {
-        timeoutMs: this.timeoutMs,
+        timeoutMs,
         outputCapBytes: this.outputCapBytes,
         executable,
         ...signal === undefined ? {} : { signal },
@@ -330,7 +345,7 @@ export class CommandExecutor {
         if (mode === 'read-only') this.denyReadOnly(error.message)
         if (this.allowDegraded) {
           this.status = { mode, level: 'degraded', reasons: [error.message] }
-          return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput)
+          return this.runPolicyOnly(command, args, signal, executable, options.cwd, options.onOutput, timeoutMs)
         }
         this.status = { mode, level: 'denied', reasons: [error.message] }
       }
@@ -354,6 +369,7 @@ export class CommandExecutor {
     executable: string,
     cwd?: string,
     onOutput?: CommandOutputListener,
+    timeoutMs = this.timeoutMs,
   ): Promise<CommandResult> {
     return new Promise((done, fail) => {
       const child = spawn(executable, [...args], {
@@ -367,6 +383,9 @@ export class CommandExecutor {
             : { HOME: process.env.HOME ?? this.root }),
           TEMP: this.root,
           TMP: this.root,
+          // Python 在 Windows 管道中默认采用本机代码页；与输出端 UTF-8 解码保持一致。
+          PYTHONUTF8: '1',
+          PYTHONIOENCODING: 'utf-8',
         },
         stdio: ['ignore', 'pipe', 'pipe'],
       })
@@ -401,7 +420,7 @@ export class CommandExecutor {
         finished = true
         child.kill('SIGKILL')
         done({ exitCode: null, stdout, stderr, timedOut: true, truncated })
-      }, this.timeoutMs)
+      }, timeoutMs)
       const onAbort = () => {
         if (finished) return
         finished = true

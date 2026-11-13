@@ -14,7 +14,7 @@ DSH React renderer → 白名单 preload → Electron main
                          受控文件 / 命令 / 会话持久化
 ```
 
-Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校验。renderer 无 Node、文件系统、任意 IPC 或直连模型网络权限。独立 Host 执行模型与工具，前端通过统一客户端适配接收状态与动作结果。
+Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校验。renderer 无 Node、文件系统、任意 IPC 或直连模型网络权限。独立 Host 执行模型与工具，前端通过统一客户端适配接收状态与动作结果。DSH 模式的 Windows 主窗口使用 40 DIP 自绘标题栏（`titleBarStyle: hidden` + `titleBarOverlay`），preload 在 DSH `data-shell-overlay` 挂载后放置本地化「应用」「编辑」入口，菜单由 main 原生 `Menu.popup` 弹出；编辑菜单向当前焦点编辑器发送撤销/重做/剪切/复制/粘贴/删除/全选按键，窗口按钮和标题栏颜色由 DSH AppFrame 与 renderer 测量结果同步。
 
 | 路径 | 职责 |
 |---|---|
@@ -67,7 +67,11 @@ Host 握手超时或取消会清理进程、监听器和实例信息，迟到 re
 
 路径先做词法校验，再做 realpath 边界核对；拒绝越界、符号链接/联接绕过、`.git` / `.mcu-desktop` / `.env*` 保护路径、Windows ADS 及尾点空格别名。编辑检查原内容，撤回只处理本轮可还原修改，用户并发编辑产生冲突时不覆盖。
 
-Coding 的 `list_files` 最多返回 1000 项并显式标记截断；`delete_file` 支持文件或空目录，拒绝工作区根目录及非空目录，空目录撤回保留类型并检查并发冲突。工具与桌面内容搜索共用有界实现：正则最多 1024 字符，单文件最多 1 MiB、总扫描最多 16 MiB 和 4000 个文件/目录，最多 200 条匹配、64 Ki 字符输出；单条匹配行最多 2000 字符。跳过超限、二进制或不可读条目及截短结果均标记不完整；正则在独立 Worker 中匹配，搜索最多 3 秒，超时或取消终止 Worker。
+Coding 的 `list_files` 最多返回 1000 项并显式标记截断；`delete_file` 支持文件或空目录，拒绝工作区根目录及非空目录，空目录撤回保留类型并检查并发冲突。工具与桌面内容搜索共用有界实现：正则最多 1024 字符，单文件最多 1 MiB、总扫描最多 16 MiB 和 4000 个文件/目录，最多 200 条匹配、64 Ki 字符输出；单条匹配行最多 2000 字符。跳过超限、二进制或不可读条目及截短结果均标记不完整；`search_files` 同时在模型可见正文中提示遗漏数量、缩小搜索范围及零匹配不能证明不存在，完整零匹配也返回可读说明。正则在独立 Worker 中匹配，搜索最多 3 秒，超时或取消终止 Worker。
+
+Coding 系统提示词由 [coding-system-prompt.ts](../apps/agent-host/src/coding-system-prompt.ts) 按 DSH 的空行分段结构组装：身份、工具操作、证据与交流要求；只读和计划模式省略写入与执行指引。Pi 继续加载 AGENTS、Skills 和模板。工具集建立时以 Pi 原生追加段记录平台、工作区、模型、会话日期与本轮实际权限，重开仍可计算上下文明细；运行中提升权限不提前改变模型看到的有效权限，下一轮重建工具集后生效。完全权限说明不再要求逐次人工确认，目标与计划按每次请求的当前状态追加；它们不替代工具端授权与取消校验。 提示词约束含糊的“继续”沿用既定目标，重大扩展先说明并在授权不清时澄清；长任务按工具返回的控制机会持续报告进度，最终结果明确列出失败门禁，不以通过子集替代整体通过。此类模型行为仍需结合实际轨迹评估，提示词不能保证每次生成都遵守。
+
+Coding 显式无隔离命令允许可信 PATH 内或绝对路径的可执行文件及内联脚本参数；仅在 `danger-full-access` 且持有匹配的一次性授权时放开命令白名单和参数策略，工作区命令与兼容 task 的预检仍保持限制，命令 cwd 仍在工作区内。Python 子进程在策略回退、Windows ACL 与当前用户三条执行路径均设置 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`，与 stdout / stderr 的增量 UTF-8 解码一致；不对任意工具的自定义编码作推断转换。
 
 DSH 文件浏览单目录最多 1000 项，UTF-8 预览最多 512 KiB、每页最多 1000 行，完整文件与字节窗口最多 2 MiB。切工作区/会话、关闭预览或取消时释放请求与轮询；只读入口不注册写工具。
 
@@ -78,6 +82,10 @@ DSH 文件浏览单目录最多 1000 项，UTF-8 预览最多 512 KiB、每页�
 兼容 Coding 入口的路径附件仅接受工作区内可见文件，图片最多 4 张、单张 5 MiB；文本只附加前 128 Ki 字符，二进制和读取失败以文字说明。此旧入口不使用 DSH 字节收据与上传限额，不作为默认附件验收路径。
 
 DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-only` 时仅注册读取工具；三档权限可在原版菜单选择，完全权限需原版风险确认；启用后命令直接以当前用户权限运行，无 OS 文件隔离且无需逐次审批，文件编辑工具仍受工作区边界限制。Coding Host 根据本轮生效的权限自动签发绑定实际参数和绝对执行路径的一次性授权；执行端仍校验授权、取消与消费状态。工作区模式及临时申请当前用户权限仍需逐次确认，兼容 task 审批不变。启动环境不自动提升为完全权限；权限按会话保存，一个会话切档不影响同工作区其它会话，新会话默认取用户偏好 `defaultPermissionMode`（设置页「默认权限」行写入，完全权限设置为一次显式风险确认，`MCU_SANDBOX_MODE=read-only` 始终是不可提升上限）。旧工作区 `permissions.json` 只做一次安全方向迁移：`read-only` 落到当时已存在的会话，`danger-full-access` 不继承并提示用户重新启用。显示名映射只用于复用原工具卡，执行仍使用 Host 原工具名与结构化参数。Diff 来自写入时的完整前后快照（合计上限 256 Ki 字符，过大或二进制时明确省略）；命令输出和退出码来自执行器，未知退出码不推断为 0。stdout / stderr 经增量 UTF-8 解码、Pi 工具更新和最多约每 50ms 一次的 Host 更新，在原版 BashRow 中实时展示；运行时没有退出码。进度只存在当前 Host、工作区、会话和轮次的暂态数据中，最终结果单次入历史；停止后保存已收到内容与取消状态，重开不重放命令。原审批卡经 Remote waterfall 回传一次性决定，绑定 Host、工作区、会话、轮次、Run 与审批 ID；通道取消、切换和过期结果不能触发执行。
+
+命令默认超时 30000 ms，`exec_command.timeoutMs` 可逐次设置为 1–600000 的整数；Host 描述与执行端共同校验，审批展示实际执行时限并绑定完整参数，覆盖只影响该次调用，ACL、当前用户与兼容执行路径均保留取消和清理。`command` 只填可执行文件，参数放在 `args` 数组；把整条 shell 命令放入 `command` 时会给出格式提示。
+
+`edit_file` 只容忍 CRLF/LF 的区别，不忽略空格或缩进；归一化后仍须唯一匹配。仅替换匹配区域，新增行沿用该区域或文件原有换行，未改区域保持原样。
 
 命令卡的 stdout / stderr 各展示最多 16 Ki 字符；`read_output` 只能读取会话内已保留的内容。执行器默认对 stdout / stderr 各保留最多 64 KiB（Windows 按字节，兼容执行路径按字符截断），超限部分直接丢弃、无法恢复；读取时仍保留截断标记并明确提示。会话输出缓存最多 100 条、总量目标为 4 MiB，按最旧记录淘汰；单条可配置大输出允许超过该总量目标。它不是持久日志，不能承诺无限输出或完整取回。
 
@@ -114,7 +122,7 @@ pnpm install --frozen-lockfile
 pnpm desktop:dsh:host
 ```
 
-首次启动若 `~/.pi/agent/auth.json` 里还没有任何可用凭据，会话显示“未配置模型”，进入“设置 → 提供方”为某个 provider（如 Command Code Go、DeepSeek）保存 API Key 即可；密钥由 Pi 写入 `auth.json`，不回填、不落 renderer 快照。**默认模型按用户级记忆**：在会话模型菜单选择模型或推理等级时，Electron Main 把完整选择写入 `userData/preferences.json` 的 `defaultModelSelection`（最近一次选择即默认，跨工作区共享）；会话自己的 v2 记录优先于全局默认。旧工作区 `.mcu-desktop/config/model.json` 作为兼容缓存：只在全局默认缺失时读取其路由，且不读取其中的 `reasoningEffort`；全局默认缺失时从 Pi 真实 provider 目录按偏好挑选（优先 DeepSeek / Command Go 家的模型）。composer 的模型菜单可随时切换 provider/模型与推理等级。仍可用进程环境显式指定单模型（`MCU_MODEL_PROVIDER`/`MCU_MODEL_ID`/`MCU_MODEL_BASE_URL`/`MCU_MODEL_API_KEY`/`MCU_MODEL_API`）。可用 `MCU_WORKSPACE_ROOT` 指定初始工程。
+首次启动若 `~/.pi/agent/auth.json` 里还没有任何可用凭据，会话显示“未配置模型”，进入“设置 → 提供方”为某个 provider（如 Command Code Go、DeepSeek）保存 API Key 即可；密钥由 Pi 写入 `auth.json`，不回填、不落 renderer 快照。**默认模型按用户级记忆**：在会话模型菜单选择模型或推理等级时，Electron Main 把完整选择写入 `userData/preferences.json` 的 `defaultModelSelection`（最近一次选择即默认，跨工作区共享）；会话自己的 v2 记录优先于全局默认。未显式指定 `MCU_SESSION_ID` 时，Main 按工作区 `.mcu-desktop/config/sessions.json` 的 `updatedAt` 恢复最近更新的历史会话；新工作区或无索引时回落到 `desktop-session`。DSH renderer 会把会话选择持久化到 `dsh.sessions.current`；preload 启动时通过同步 IPC 从 Main 取已登记工作区中最新的**非空**历史会话，并写回该 localStorage 键，避免上次遗留的空 `desktop-session` 选择遮蔽全部历史。旧工作区 `.mcu-desktop/config/model.json` 作为兼容缓存：只在全局默认缺失时读取其路由，且不读取其中的 `reasoningEffort`；全局默认缺失时从 Pi 真实 provider 目录按偏好挑选（优先 DeepSeek / Command Go 家的模型）。composer 的模型菜单可随时切换 provider/模型与推理等级。仍可用进程环境显式指定单模型（`MCU_MODEL_PROVIDER`/`MCU_MODEL_ID`/`MCU_MODEL_BASE_URL`/`MCU_MODEL_API_KEY`/`MCU_MODEL_API`）。可用 `MCU_WORKSPACE_ROOT` 指定初始工程。
 
 Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` 启动自定义模型时，只有已确认支持图片的模型才设置 `MCU_MODEL_SUPPORTS_IMAGES=1`。
 
@@ -131,7 +139,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 工作区状态在 `.mcu-desktop/`，消息由 Pi 会话文件持久化，旧版模型非敏感配置（仅迁移用）与会话索引分别保存；权限按会话记录在 `.mcu-desktop/config/coding-capabilities.json` 的 `permissionMode`，新会话默认权限在 Electron `userData/preferences.json` 的 `defaultPermissionMode`（Main 是唯一写入者，Host 只读）；语言、主题、字号/字体与 Enter 行为同样存于该 `preferences.json`，由设置页写入并即时生效。**提供方（provider）设置改用 Pi 原生目录**：凭据写入 `getAgentDir()/auth.json`（经 Pi `ModelRuntime.login`，密钥不进入 renderer 快照或日志），自定义 OpenAI 兼容服务器写入 `getAgentDir()/models.json`（`providers.<id>`），列表只暴露 `hasKey` 布尔、不回读明文；`getAgentDir()` 默认 `~/.pi/agent`，可用 `MCU_PI_AGENT_DIR` 覆盖。提供方状态读取用与会话 binding 分离的只读 `ModelRuntime`（`refreshOnCreate:false`），避免每次 UI 读取新建或发起网络。Pi 会话 ID 属于工作区；DSH 适配层用工作区 ID 与 Pi 会话 ID 共同标识界面会话，避免不同工程中已有的 `desktop-session` 共用消息、标题或草稿缓存。Host 调用仍使用原 ID，既有历史无需迁移。侧栏列出所有已登记工作区的会话摘要并保持工作区顺序；切换只改变活动会话，点击其他工程的历史会先切换 Host。名称取自 Host 索引，时间与空白状态复用 Pi 的只读摘要；旧格式索引可读取，未知时间留空。DSH 新建请求可复用同一工作区的空白会话，产品不展示 Agent preset 选择器。回复期间 queue 与 steer 分别映射为 Pi follow-up 与 steering；Host 订阅 Pi 的 `queue_update` 事件把排队文本镜像为带稳定 id 的队列（id 由通道+文本+同文本序号确定性派生，重投后不变），经 `coding.queue` 暴露给 DSH 队列条，并由 transport 投影为 `inbox.next-turn` 行、按文本对齐客户端提交 `requestId` 作为 `source.rpcId`，使“发送中…”回声在真实队列行出现时退役。队列条的编辑/删除/插话（DSH `session/updateQueue`）经 Host `updateQueue` 落到 Pi：删除/编辑用 `clearQueue` 排空后按原通道与顺序重投（编辑替换文本、插话改投 steering 且仅运行中可用），错误码 `session/queue-item-not-found`/`session/steer-unavailable` 经 `queueError` 回传前端；重建期间的中间 `queue_update` 不推送给 UI，操作完成时一次性发布目标队列，避免队列条闪现半截状态。算法借鉴 Apache-2.0 的 ThinkRail（见 vendor-provenance THINKRAIL-002），不引入其运行时依赖。权限选择立即持久化到当前会话；运行中降权会取消当前轮次并撤销待审批动作，运行中升权不会扩大当前轮次权限；空闲切换立即重建会话应用新工具集。工作区替换期间屏蔽旧 Host 通知，待新 Host 就绪后统一发布视图。注入式工作区依赖由 pnpm 硬链安装，变更源码后重新构建再启动。
 
-**本地设置页（借鉴 ThinkRail，见 vendor-provenance THINKRAIL-003）**：设置新增「本地设置」分区，包含模型可见性、输入框大小、终端与工作区 MCP 服务器。模型可见性列表来自 `providers.modelCatalog`，隐藏集合写入 `userData/preferences.json` 的 `uiModels.hidden`，只影响选择器目录，当前模型始终保留；输入框大小写入 `uiChat.composerSize`，通过 `--dsh-composer-text-max-height` 立即应用；终端偏好写入 `uiTerminal.shell` / `scrollbackLines`，Main 在创建 PTY 时按 `auto → cmd → powershell → pwsh` 探测默认 shell 并设置 xterm 回滚；环境分组写入 `uiEnvironment.agentDir`，重启 Host 后由 Main 以 `MCU_PI_AGENT_DIR` 注入，模型凭据、models.json、全局 Prompt 模板与提供方设置共用该目录。MCP 管理为工作区 `.mcu-desktop/mcp.json`（`{servers:[...]}`，仅 stdio）：Main 是唯一写入者，Host 启动时经 `MCU_MCP_CONFIG` 读取；保存/删除后需重启 Host 生效，未信任服务器不启动。Prompt 模板由 Main 管理全局 Pi `prompts/` 与项目 `.pi/prompts/` 的 Markdown 文件，DSH `commands/list` 暴露模板名；执行时原文交给 Host，由 Pi 在进入模型前展开参数，Coding 会话启用 Pi prompt templates。
+**设置分区（借鉴 ThinkRail，见 vendor-provenance THINKRAIL-003/004/005/006）**：设置按模块拆分为「模型设置」「会话」「终端」「环境」「Prompt 模板」「MCP 服务器」「通知」七个独立分区，不再把所有能力挤在一个「本地设置」页；主题、字体、语言和 Enter 行为继续由 DSH 通用设置提供，不重复产品设置页。所有产品设置页复用 DSH 通用设置的 SettingsRow 节奏（标题/说明在左、36px 输入/选择控件在右、操作按钮使用 28px 紧凑规格、整行 hairline 分隔），表单使用 DSH Button、SegmentedControl、Switch 等 primitives，不另造视觉层级。通知写入 `uiNotifications`；renderer 观察当前活动会话的 `runState` 从 running 结束及新增 `pending` 审批，只把事件发给 Main；Main 以 Electron 原生 `Notification` 展示，窗口在前台时抑制，点击通知恢复并聚焦窗口，开发与打包共用 `app.setAppUserModelId('cn.mcustudio.harness')`。通知只覆盖当前活动会话，不提供跨会话通知中心。模型设置页同时提供可见性与上下文窗口覆盖；覆盖只作用于 ModelBinding 的运行时 contextWindow，不写回 Pi 的 models.json。模型可见性列表来自 `providers.modelCatalog`，隐藏集合写入 `userData/preferences.json` 的 `uiModels.hidden`，只影响选择器目录，当前模型始终保留；输入框大小写入 `uiChat.composerSize`，通过 `--dsh-composer-text-max-height` 立即应用；终端偏好写入 `uiTerminal.shell` / `scrollbackLines`，Main 在创建 PTY 时按 `auto → cmd → powershell → pwsh` 探测默认 shell 并设置 xterm 回滚；环境分组写入 `uiEnvironment.agentDir`，重启 Host 后由 Main 以 `MCU_PI_AGENT_DIR` 注入，模型凭据、models.json、全局 Prompt 模板与提供方设置共用该目录。MCP 管理为工作区 `.mcu-desktop/mcp.json`（`{servers:[...]}`，仅 stdio）：Main 是唯一写入者，Host 启动时经 `MCU_MCP_CONFIG` 读取；保存/删除后需重启 Host 生效，未信任服务器不启动。Prompt 模板由 Main 管理全局 Pi `prompts/` 与项目 `.pi/prompts/` 的 Markdown 文件，DSH `commands/list` 暴露模板名；执行时原文交给 Host，由 Pi 在进入模型前展开参数，Coding 会话启用 Pi prompt templates。
 
 目标和计划状态按 Pi 会话 ID 存于 `.mcu-desktop/config/coding-capabilities.json`；包括尚无消息的会话，重开一律解除目标自动续跑。目标变更绑定当前实例、工作区、会话与 revision；默认最多 50 轮，可设置 1–1000 轮，达到上限转受阻。暂停只解除自动续跑，当前模型或工具轮次继续；暂停后可立即编辑、恢复或清除，无需额外点击停止。恢复重新启用当前 Pi 轮次的自动续跑，不复制正在运行的请求。状态先持久化，工具集在当前轮次结束后刷新；`update_goal` 绑定每次模型请求实际获得的目标版本，变更前的回复不能完成新版本，后续请求可完成当前目标。原版 GoalBar 读取投影与 `goal/activation-changed`。自动续跑通过 Pi 公开 `agent_before_settle` 边界追加隐藏上下文，不另建循环；动态目标约束在原 ResourceLoader 系统提示后追加。`update_goal` 只记录模型报告，兼容 task 的 Verifier 完成语义不变。
 
@@ -141,13 +149,129 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 启动和退出诊断独立保存在 Electron `userData/logs/desktop-lifecycle.jsonl`（Windows 开发入口默认为 `%APPDATA%/@agent-desktop/desktop/logs/`）。记录主进程启动/退出、关窗与退出确认、Host PID 与退出码、渲染进程退出原因，以及目标操作的受理边界；异常只记类型、代码和调用位置，不记错误正文、目标内容、消息、参数或凭据。同步写入便于追查窗口突然消失，超过 512 KiB 轮换到 `desktop-lifecycle.previous.jsonl`，只保留两份；日志写入失败不影响应用。`dsh-lifecycle.spec.ts` 覆盖重开历史后恢复暂停目标、Host 异常退出及渲染崩溃的分类证据，不能据此宣称已复现任意真实环境闪退。
 
+## Coding 能力补齐方案
+
+本节是[待补齐需求](product.md#待补齐需求)的实施安排，尚未实现的接口均为设计目标。需求与验收只在产品文档维护；实施完成后将本节对应限制更新为工程事实，历史查 Git，不另建计划、修订或验收台账。
+
+### 接入基线与边界
+
+当前 `preload.cts` 的本地运行时导入经 TypeScript 输出为相对路径 `require`，而窗口开启 `sandbox: true`；现有构建没有打包 preload，需先解决加载阻断。DSH 适配尚未处理 `session/search`、`skills/list`、`userQuestions/answer`、`userQuestions/attachWait`、`toolResults/watch`、`sessionReferenceResolver/candidates` 和 `settings/openSettingsDocument`；历史页固定 `hasMore: false`。Git 与撤回已有兼容 Host 方法，旧附件仍有占位投影，队列仍依赖清空与重投；这些都是下列任务的接入起点，不据此扩大旧 renderer。
+
+实现遵守现有架构：renderer 只使用受校验的 preload 能力；Main 解析已登记工作区、原生打开及用户设置；Host 管理 Coding 状态与副作用；Pi 日志、资源和续跑只能经 `packages/runtime-pi` 的项目接口访问。新增只读会话查询不得通过打开 Agent 或切换活动 Host 来实现，结构化提问也不得引入第二套 Agent Loop 或基础 Coding Verifier。
+
+新增 RPC 同步修改 `packages/desktop-protocol/src/frames.ts` 的白名单与解析、`apps/agent-host/src/entry.ts` 的分派以及 Main / preload 桥接；新增 DTO 不携带 Pi SDK 类型。保留兼容入口的既有协议或提供兼容投影。`transport.ts` 只负责原 Remote 分派，查询、提问、改动与订阅逻辑按职责拆分，避免继续集中到单个适配文件。
+
+| 接口边界 | 实施时固定的输入、输出与约束 |
+|---|---|
+| 会话只读查询 | 在 `packages/desktop-protocol/src/coding-query.ts` 定义并校验 `CodingQuery`，经白名单 `codingQuery` 调用。请求携带 `CodingActionContext`、查询种类及必要的会话 ID、正文、游标或上限，不接受日志路径；Main 只解析已登记且可见的资源，异步返回前再次校验调用实例与上下文。Pi 记录先转换为项目 DTO，再交给 renderer。 |
+| DSH 搜索、技能与引用 | 保持固定上游 Remote 形状：搜索接收 `{ query }`、返回 `{ items: [{ sessionId, snippet }], hasMore }`；技能按 `{ sessionId }` 返回原版 Skill 目录；引用按 `agentId` 和 `query` 返回带 canonical mention 的候选。展示 ID 继续通过现有工作区与会话 ID 映射，不能用裸 Pi ID 跨工程查找。 |
+| 历史与工具结果 | 历史继续接受 `beforeSeq` / `throughSeq`，返回 `cursor`、`records`、真实 `hasMore`；Host 内部把游标绑定会话、分支与投影代次。`toolResults/watch({ sessionId, seq })` 返回原版 `{ available: false }` 或 `{ available: true, value }` 流；按已记录调用定位，取消后释放订阅，不以缺失结果伪造成功。 |
+| 问题与答案 | `codingAction` 增加结构化回答动作，绑定实例、工作区、会话、轮次、调用 ID 与问题修订；DSH 的 `userQuestions/answer` 及 `attachWait` 只适配该状态。答案校验问题 ID、选项、单/多选基数、自由文本与长度，一次提交须覆盖该次调用的全部问题；不复用执行审批。 |
+| Git、撤回与设置 | Git 只读查询和已有撤回能力分别接入受校验的查询与动作；撤回仍由 Host 持有前后快照并重校验。设置文档由 Main 管理固定文件，新增仅含 `open` / `apply` 操作的白名单桥接，不接受 renderer 指定的任意路径；原版打开 Remote 成功时仍返回 `{ opened: true }`。 |
+
+### 实施任务与依赖
+
+执行顺序为 I0 → I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9 → I10。I0 是启动前置，I1–I3 完成 P1；I4 提供 I5、I7、I8 共用的只读历史基础，其余任务保持独立可评审。每个任务先加入能复现缺口的行为回归，再实现、运行该回归及受影响检查，最后同步两份主文档；既有脏改动与暂存状态必须保留。以下新文件均为拟新增路径，不作为当前已存在的链接。
+
+#### I0：打包 sandbox preload（DESK-01）
+
+修改 `apps/desktop/package.json` 与 `apps/desktop/src/preload.cts` 的构建接入，新增 `scripts/build-desktop-preload.mjs`；本地模块打入 `apps/desktop/lib/preload.cjs`，只保留 Electron 沙箱允许的外部模块。构建顺序保证 TypeScript 不在打包后覆盖产物，开发启动与 `scripts/desktop-pack.mjs` 消费同一文件；保留 `sandbox: true`、上下文隔离和原导航限制。
+
+新增 `apps/desktop/tests/preload-bundle.test.ts`：对实际打包产物使用 Electron 沙箱模块规则运行无窗口加载测试，分别校验默认 DSH 和兼容入口的桥接；未打包的相对 `require` 必须失败，并确认未引入 Node 文件或任意 IPC 能力。完成检查为该测试、`pnpm typecheck`、`pnpm build` 与 `pnpm desktop:dsh:build`；构建通过不等于真实窗口或安装包已验收。
+
+#### I1：结构化提问与同会话续跑（DESK-02，依赖 I0）
+
+新增 `apps/agent-host/src/coding-questions.ts`，在 `packages/agent-host/src/coding-tools.ts` 注册 `ask_user`，通过 `coding-service.ts`、`packages/desktop-protocol/src/coding.ts` 与快照承载问题状态；在 DSH `tool-presentation.ts` / `projection.ts` / `transport.ts` 映射原版提问卡和两类 Remote，外观适配不改变真实执行名。只读和计划模式也可提问，不能借此授权文件或命令。
+
+Host 持有等待中的工具调用，默认等待 5 分钟，答案只写入一次 Pi 工具结果并解除该调用的等待，再由原 Pi Loop 继续；不能同时将同一答案重投为 prompt 或 steer。问题创建、回答与关闭状态持久化后投影为原版卡；`attachWait` 只返回剩余有效时间，不延长有效期。停止、超时、切换与断开关闭等待并停止依赖该答案的轮次和目标续跑；重启只恢复可读卡，不恢复失去执行上下文的 Promise，用户需重新发起提问。
+
+新增 `apps/agent-host/tests/coding-questions.test.ts`，覆盖真实 Pi 提问→一次回答→继续、空白自定义回答拒绝、非法选项、重复/并发提交、取消、超时、重启和迟到答案；扩展 `desktop-actions.test.ts` / `desktop-projection.test.ts` 验证卡与持久化结果一致。跨会话答案必须在进入 Pi 前被拒绝，等待时不执行依赖未答问题的写入。
+
+#### I2：默认界面的 Git 与撤回（DESK-03，依赖 I0）
+
+复用 `CodingService.gitStatus()` / `revertChanges()`、Main 的既有兼容通道与文件备份逻辑，在 `coding-query.ts` / `coding.ts` 加入结构化结果和撤回动作；新增 `apps/desktop/renderer/src/adapters/desktop-client/changes.ts` 承担原 DSH 右栏/改动入口接入，不修改旧 `CodingApp` 增加能力。Git 返回可区分的可用、非仓库、缺工具与失败状态，并分别提供暂存、未暂存、未跟踪信息及截断标记；调用固定 Git 参数，不解释用户 shell 文本。
+
+撤回只允许当前空闲、具备写权限的会话，确认绑定当前改动版本；执行前再次比对 Host、轮次、每个文件的当前字节及备份。不能使用 `git reset --hard`、`git clean` 或整仓库回滚代替本轮还原，也不能改变 index；无备份时禁用并说明原因。
+
+扩展 `apps/agent-host/tests/coding-workspace.test.ts`、新增 `apps/desktop/renderer/tests/desktop-changes.test.ts`：在临时 Git 仓库分别制造已有暂存/未暂存改动、Agent 新建/改名/删除、用户并发编辑，独立读盘与读取 index 验证还原范围；另测非仓库、Git 错误、运行中、只读、重启后无备份及确认后再次变更。
+
+#### I3：队列失败恢复与真实状态（DESK-10，依赖 I0）
+
+在 `apps/agent-host/src/coding-service.ts` 的现有串行队列操作外建立恢复记录，必要时拆出 `coding-queue-recovery.ts`；协议、`transport.ts` 和队列条显示同一恢复结果。保留 Pi follow-up / steering 作为执行真源，不另起队列执行循环。
+
+清空前记录原始条目、通道、顺序及本次操作，重建结束后从 Pi 实际队列确认结果；失败时分别标识已恢复、未恢复和可能已被消费的条目，不按文本推断“尚未送达”并自动重投。恢复记录随会话保存，重开后只供用户检查、复制和显式选择重发；有状态未知条目时暂停自动目标续跑，不能报告队列操作成功。只有 Pi 提供可靠的原子替换后才能移除此恢复边界。
+
+扩展 `apps/agent-host/tests/coding-queue.test.ts` 与 `desktop-actions.test.ts`，在第 N 条重投和回滚时注入失败，并交错消费、取消、并发编辑及重启；校验实际 Pi 队列、可恢复正文和界面状态一致，且没有隐式重复送达。
+
+#### I4：只读历史与真正分页（DESK-09，依赖 I0）
+
+新增 `packages/runtime-pi/src/session-history.ts`，通过 Pi 的日志/分支读取接口输出项目记录，不恢复 Agent；`apps/agent-host/src/coding-session-queries.ts` 负责可见会话查询，Main 复用 `coding-session-catalog.ts` 与已登记工作区映射。renderer 的 `SessionJournal`、`projection.ts` 与 `transport.ts` 使用同一历史投影规则，实时初始快照只带尾页，向前按需查询。
+
+页大小默认 100 条、上限 200 条，并遵守现有协议帧容量；单条超限需保留身份及明确的省略说明，不能静默丢记录。`throughSeq` 固定读取上界，追加消息不重排既有序号；分支变化或无法保持原映射时返回游标失效并要求重载。只在确实耗尽可读历史时返回 `hasMore: false`，读取失败单独报错；压缩后的模型上下文不能替代原始历史。
+
+新增 `packages/runtime-pi/tests/session-history.test.ts`、`apps/agent-host/tests/coding-session-queries.test.ts` 和 `apps/desktop/renderer/tests/desktop-history.test.ts`，覆盖至少三页、边界重复、追加消息、压缩、分支、超大记录、坏日志、取消和重开；断言全部可读记录恰好出现一次，查询不启动模型或历史工具。滚动位置与真实窗口交互留在显式桌面验收中验证。
+
+#### I5：会话搜索（DESK-04，依赖 I4）
+
+在 `coding-session-queries.ts` 与 `session-history.ts` 加入有界普通文字搜索，Main 协调已登记工作区，`transport.ts` 实现 `session/search`。搜索标题与可见分支中的用户/助手正文，不把隐藏提示词、凭据、工具原始错误或工具输出加入搜索摘要；搜索本身不创建或切换 Host。
+
+查询去掉首尾空白、最多 256 个字符，不区分大小写、不解释正则；最多返回 100 个会话命中、每项摘要最多 500 个字符，扫描总量 32 MiB、时限 5 秒，达到任一上限时标记不完整。原版 `hasMore` 表达未扫描完或结果被限制的事实；可恢复读取错误与取消不折叠为空列表。选中命中后复用现有工程/会话激活及停止规则。
+
+扩展 `coding-session-queries.test.ts`、`desktop-actions.test.ts`，校验跨工程同名 ID、标题/正文命中、归档可见性、无结果、坏日志、容量与时间上限、切换期间的迟到响应；用模型工厂调用计数证明搜索不会装配 Agent。
+
+#### I6：当前 Pi 技能目录与显式调用（DESK-05，依赖 I0）
+
+在 `packages/runtime-pi/src/session.ts` / `skills.ts` 暴露当前 `DefaultResourceLoader` 已加载目录的项目 DTO，`coding-service.ts` 与 `codingQuery` 传递目录及诊断，`transport.ts` 实现 `skills/list`。不能用另一套默认扫描参数重新生成与当前会话不同的目录，也不从 renderer 读取文件。
+
+原版菜单选中的技能规范化为 Pi 的显式 Skill 调用；内置命令优先，其次 Prompt 模板，再匹配技能，同名技能提供明确的 `/skill:name` 调用方式。用户可显式选择 `disableModelInvocation` 技能，但它继续不进入模型自动发现索引；无效与重名诊断按 Pi 结果展示。刷新复用同一 loader，Host、工作区或资源版本变化时清理菜单缓存。
+
+扩展 `packages/runtime-pi/tests/session.test.ts`，新增 `apps/agent-host/tests/coding-skills.test.ts`，并扩展 `desktop-actions.test.ts`：同时核对菜单目录与实际模型收到的技能正文，覆盖全局/项目来源、命令同名、显式专用技能、资源删除、刷新和切换，不只断言菜单文字存在。
+
+#### I7：会话引用候选与发送解析（DESK-06，依赖 I4）
+
+复用 I4 的可见会话目录与只读记录，在 `coding-session-queries.ts` / `transport.ts` 实现 `sessionReferenceResolver/candidates`；保持上游 canonical mention、DSH 会话 ID 和工程标签。候选排除当前会话，仅限已登记且可见来源，同工程优先，再按最近更新时间排序；最多 50 项，查询最多 256 个字符。
+
+发送时由 Host 再校验引用并读取所选可见分支的标题与最近用户/助手正文，单个引用最多 8 Ki 字符、每条消息最多 4 个；上下文附来源和受信边界，截断明确标记。排除隐藏上下文、工具输出、权限和目标状态；源被移除或无法读取时保留草稿并返回具体错误，不能静默当作已注入。原文件引用仍仅发送路径，不改变其读取规则。
+
+扩展 `coding-session-queries.test.ts`、`coding-messages.test.ts`、`desktop-actions.test.ts`，核对跨工程候选与模型实际输入，并覆盖发送前移除来源、摘要截断、非法 mention、仅文件候选和旧会话迟到结果。
+
+#### I8：工具卡与结果订阅（DESK-07，依赖 I4）
+
+扩展 `apps/desktop/renderer/src/adapters/desktop-client/tool-presentation.ts`，仅在参数与结果能准确对应时使用原版卡；读/列/搜卡给出真实路径、范围和不完整信息，移动/删除、输出读取、计划及外部 MCP 保留原名和完整的状态语义。畸形或超限参数回退可读通用卡，不更改 Host 执行名称。
+
+新增 `apps/desktop/renderer/src/adapters/desktop-client/tool-results.ts` 适配 `toolResults/watch`，按 I4 的稳定记录身份读取历史结果，结合当前 Host 暂态进度发布更新；完整结果只来自仍保留的真实数据。被截断或已淘汰的输出沿用现有限制，不承诺从 `read_output` 恢复已经丢弃的字节；取消观察、切换或断开后释放监听。
+
+扩展 `desktop-projection.test.ts`，新增 `apps/desktop/renderer/tests/desktop-tool-results.test.ts`，覆盖全部内置工具、MCP 通用卡、实时→完成→重开、非零退出、空成功、拒绝/取消、截断、淘汰与订阅清理，并断言观察不增加任何工具调用。
+
+#### I9：受支持的设置文档（DESK-08，依赖 I0）
+
+新增 `apps/desktop/src/settings-document.ts`，复用 `preferences.ts` 的字段校验和写入逻辑；通过 `main.ts` / `preload.cts` 的固定 `settingsDocument` 桥接处理 `open` 与 `apply`，在 `transport.ts` 接原版打开 Remote，在本地设置页提供“应用文件更改”。不新增内置代码编辑器，也不开放任意用户路径。
+
+Main 在用户数据目录生成带 schema 版本和基准修订的可编辑文档，仅包含现有非敏感偏好白名单；凭据、未知字段、MCP 服务器环境和 Pi 原始配置不复制进去。显式应用时解析完整文件、拒绝未知/非法字段、比较当前偏好修订后原子写入，并保留现有配置中不属于本次编辑的字段；发生冲突保留编辑文件并提示重新合并。需风险确认的完全权限仍走原确认流程，环境目录等更改显示重启提示，不能因外部编辑绕过门禁。
+
+新增 `apps/desktop/tests/settings-document.test.ts`，扩展 `preferences.test.ts` 与 `desktop-actions.test.ts`，覆盖初次生成、原生打开失败、有效应用、语法/字段错误、旧修订冲突、未知偏好保留、完全权限确认、只读启动上限、凭据不落文档和不接受任意路径。
+
+#### I10：旧附件投影与兼容（DESK-11，依赖 I0）
+
+扩展 `apps/agent-host/src/coding-messages.ts`、附件读取逻辑与 renderer `projection.ts`，仅把能由原会话记录和实际数据验证的旧附件转换成当前 file/image DTO；不凭名称或 renderer 路径猜测数据。无法转换时保留原记录，只显示名称、类型与具体缺失原因，禁止自动重发或覆盖旧 Pi 日志。
+
+扩展 `apps/agent-host/tests/coding-attachments.test.ts`、`coding-messages.test.ts` 与 `desktop-projection.test.ts`，覆盖旧图片/文本有效数据、仅名称、源缺失、越界路径、错误媒体类型与模型不支持；验证当前图片收据、会话隔离和历史重开仍保持原行为。
+
+### 检查与交付顺序
+
+每项先运行其列出的定向 Vitest 测试，再按[检查矩阵](#测试与检查)补足类型、依赖、来源与构建检查；DSH 来源或覆盖变化时同步 JSON/Markdown 来源记录并执行 `pnpm verify:vendor`。文档实施仅执行 `pnpm verify:docs` 与 `git diff --check`，不把此前代码测试结果当成本次文档测试。
+
+P0/P1 代码完成后，先核对提问、撤回与队列的失败路径；全部任务完成后再对合并后的状态执行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm desktop:dsh:build` 及依赖、来源、文档与凭据门禁。通过的未受影响检查不重复，每次失败与未覆盖范围如实记录。
+
+桌面交互、真实模型和 Windows 产物验收仍遵守根 AGENTS 的显式请求规则，本计划不是运行授权。用户要求时，先验证默认/兼容入口与启动诊断，再验提问续跑、Git 撤回冲突、队列恢复，随后验搜索、技能、引用、结果订阅、设置、分页滚动与旧附件；可控 provider、真实模型 COD-18 和安装包 COD-10 的证据分别判断，单元或构建通过不能将未运行场景标为已验收。
+
 ## 测试与检查
 
 DSH 会话首次发送采用首条用户文字的确定性回退标题（最多 12 个词、48 个 Unicode 码点），附件消息可回退到文件名；这不是额外的模型摘要请求。索引记录自动/用户来源，显式改名固定标题。`session/control` 持续推送元数据变化：本地投影的版本使用 Host view revision，消息日志仍使用自己的顺序游标，所有实时投影基线采用同一版本时钟。历史侧栏缓存仍让位于已连接的实时投影。
 
 权限目录提供 Host 允许的只读、工作区写和完全权限三档模式。空闲切换会重建 Pi 工具集并持久化工作区选择，保留消息和本轮改动备份；`MCU_SANDBOX_MODE=read-only` 是不可提升的启动上限。保留原版 composer 统计栏；Host 投影累计已校验的 provider 用量桶，未知或全零占位不显示，缺少真实计时不推算速度；空会话不显示上下文占用；已有消息时，总量与容量使用 Pi 当前会话数据，容量按所选模型读取。展开面板保留系统提示词、工具定义和对话消息三项，分别按实际请求的系统内容、当前工具 schema 与 Pi 压缩后的消息估算，并保留 `~`；分类估算不替代模型用量锚定的总量。压缩后 Pi 尚未提供新用量时隐藏旧读数，切会话不沿用上一会话数据。不添加独立固定状态浮层；执行权限来自每次命令的执行器元数据，在原命令输出中以独立说明行显示，覆盖运行、停止与历史。欢迎区只隐藏原标题行，保留布局。原始 DSH 源码和 hash 不改，覆盖集中在 `build.mjs`。原版复制按钮经固定 main IPC 写入系统剪贴板，最多 256 Ki 字符，不开放读取通道；更多视图在无折叠项时仍可选择已展示视图。
 
-轨迹的模型区间采用 Pi 消息起始时间和会话条目保存时间，工具区间从模型完成到真实工具结果时间；执行结束通知先于结果落盘时，等待持久化结果再发布完成记录，重载后保持相同区间。统计只展示有时间证据的区间，缺少首 token 采样时 TTFT、解码耗时和速度留空。运行中消息入历史后关联原版提交请求 ID，清理对应的排队和引导回显。
+轨迹的模型区间采用 Pi 消息起始时间和会话条目保存时间，工具区间从模型完成到真实工具结果时间；执行结束通知先于结果落盘时，等待持久化结果再发布完成记录，重载后保持相同区间。统计只展示有时间证据的区间，缺少首 token 采样时 TTFT、解码耗时和速度留空。运行中消息入历史后关联原版提交请求 ID，清理对应的排队和引导回显。 模型失败始终投影可读错误分类，不直接暴露可能含凭据的 provider 原始错误；真实 Pi `auto_retry_start` 通过语义事件关联对应失败响应，原版重试卡和统计在重开后恢复。旧记录缺少退避时长时显示未知，不补造计时。命令非零退出、超时、取消和工具异常均计入工具失败；失败元数据与终端卡的 `isError` 呈现约定独立。
 
 测试按当前行为组织：纯逻辑与协议测试、真实 Pi + Host + 文件/进程集成、Electron E2E、独立产物冒烟。可控 provider 只代替外部模型网络，真实会话、工具、磁盘、权限和退出码仍实际执行。保留有独立故障价值的负向用例；不保留包名占位、源码字符串自检或重复演示夹具测试。兼容 task 的防假成功、权限、取消和恢复回归仍有效。
 

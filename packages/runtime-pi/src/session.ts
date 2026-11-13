@@ -122,8 +122,7 @@ export function buildStaticSystemPrompt(
     // chat 只有只读工具：不能声明写/执行/完成工具，否则提示词本身就是误导。
     lines.push('This session is read-only. No write, apply, exec, or completion tools are available.')
   } else if (mode === 'coding') {
-    lines.push('This is a coding session. File tools stay inside the workspace; commands require a per-call user confirmation.')
-    lines.push('Read before editing, make focused edits, and run the project test/build command to verify real results.')
+    lines.push('This is a coding session. Use the current tool catalog and effective permission context for available operations.')
   } else {
     lines.push('Built-in write/edit/bash tools are not available. All writes go through propose_edit -> apply_edit with approval.')
     lines.push('exec_command runs allowlisted build/test commands only. report_completion only requests verification.')

@@ -6,6 +6,40 @@ import { codingFixture } from './coding-fixture.ts'
 const fixture = codingFixture()
 
 describe('Coding 项目命令', () => {
+  it('审批显示实际命令时限，错误的 shell 整串给出结构化参数提示且不执行', async () => {
+    const root = fixture.temp()
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'bad-line', name: 'exec_command', arguments: { command: 'node --version' } }] },
+      { toolCalls: [{ id: 'timeout-request', name: 'exec_command', arguments: { command: 'node', args: ['--version'], timeoutMs: 120000 } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    const running = service.prompt('check command')
+    try {
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe('timeout-request')
+      expect(service.snapshot().pending[0]?.timeoutMs).toBe(120000)
+      const failed = service.snapshot().coding?.toolCalls.find(call => call.id === 'bad-line')
+      expect(failed).toMatchObject({ status: 'failed', result: expect.stringContaining('single executable') })
+      service.decide(service.snapshot().pending[0]!.id, 'denied')
+      await running
+    } finally { await service.abort(); await running }
+  })
+  it('完全权限在真实 Host 回路中执行绝对入口和内联程序，无待审批项', async () => {
+    const root = fixture.temp()
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'inline-full', name: 'exec_command', arguments: {
+        command: process.execPath, args: ['-e', "const fs = require('node:fs'); fs.writeFileSync('inline.txt','ok')"],
+      } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    await service.prompt('run the inline project command')
+    expect(service.snapshot().pending).toHaveLength(0)
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'inline-full')).toMatchObject({ exitCode: 0 })
+    expect(existsSync(join(root, 'inline.txt'))).toBe(true)
+  })
+
   it('启用完全权限后命令直接执行，重开保留，退回工作区权限后恢复审批', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','full')")

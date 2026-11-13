@@ -53,6 +53,8 @@ export function productLocale(file, source) {
       const words = copy[language]
       const key = ts.isPropertyAssignment(node.parent) ? node.parent.name.text : undefined
       let value = node.text
+      // The product hero is a practical composer landing, not upstream's branded preview splash.
+      if (key === 'hero.headline' || key === 'hero.preview') value = ''
       if (words) {
         if (key === 'deepSeekAccount' || key === 'provider.account') value = words[0]
         if (file.includes('/ui-settings-models/')) {

@@ -29,6 +29,8 @@ export async function runAsCurrentUser(command: string, args: readonly string[],
         COMSPEC: process.env.COMSPEC ?? 'C:\\Windows\\System32\\cmd.exe',
         TEMP: temporary,
         TMP: temporary,
+        PYTHONUTF8: '1',
+        PYTHONIOENCODING: 'utf-8',
       },
     })
   } finally {

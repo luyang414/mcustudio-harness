@@ -29,6 +29,8 @@ export interface ApprovalRequest {
   /** Explicit per-command access request; absent on legacy task approvals. */
   sandboxMode?: 'workspace-write' | 'danger-full-access'
   justification?: string
+  /** Execution time limit, separate from the approval expiry. */
+  timeoutMs?: number
   expiresAt: string | null
   evidenceRef: string | null
   /** 外部工具（MCP）的调用目标；内置工具为 null。 */

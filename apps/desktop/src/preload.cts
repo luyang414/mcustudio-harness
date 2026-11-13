@@ -3,7 +3,178 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   DesktopView, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
-import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, TerminalPreferences, ThemePreferences } from './preferences.js'
+import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
+
+/** The sandboxed preload cannot require local modules, so the Windows caption stays self-contained. */
+const WINDOWS_TITLEBAR_HEIGHT = 40
+const WINDOWS_MENU_CHANNEL = 'mcu-desktop:windows-menu'
+const WINDOWS_APPEARANCE_CHANNEL = 'mcu-desktop:windows-appearance'
+type CaptionMenuName = 'application' | 'edit'
+
+function captionLabels(language: string | undefined): { menuBar: string; application: string; edit: string } {
+  if ((language ?? '').toLowerCase().startsWith('zh')) return { menuBar: '应用菜单', application: '应用', edit: '编辑' }
+  return { menuBar: 'Application menu', application: 'Application', edit: 'Edit' }
+}
+
+function installWindowsMenu(): { update(): void; dispose(): void } {
+  const host = document.createElement('div')
+  host.dataset.windowsMenu = ''
+  const shadow = host.attachShadow({ mode: 'open' })
+  const style = document.createElement('style')
+  style.textContent = `
+    :host { position: fixed; top: 0; left: var(--dsh-windows-menu-start, 48px); z-index: 1100;
+      height: var(--dsh-windows-titlebar-height); display: flex; align-items: center;
+      font-family: var(--dsw-font-family); -webkit-app-region: no-drag; }
+    [role=menubar] { display: flex; gap: 2px; }
+    button { height: 28px; padding: 0 10px; border: 0; border-radius: 6px;
+      background: transparent; color: var(--dsw-alias-label-secondary);
+      font: inherit; font-size: 14px; cursor: default; }
+    button:hover, button[aria-expanded=true] { background: var(--dsw-alias-interactive-bg-hover);
+      color: var(--dsw-alias-label-primary); }
+    button:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); outline-offset: -2px; }
+    :host-context(html[data-input-modality='pointer']) button:focus-visible { outline-color: transparent; }
+  `
+  const bar = document.createElement('div')
+  bar.setAttribute('role', 'menubar')
+  let restoreEditor = (): void => {}
+  const rememberEditor = (event: FocusEvent): void => {
+    const target = event.composedPath()[0]
+    if (!(target instanceof HTMLElement) || target === host || shadow.contains(target)) return
+    if (!(target instanceof HTMLInputElement) && !(target instanceof HTMLTextAreaElement)
+      && !target.matches('[contenteditable="true"]')) return
+    const selection = document.getSelection()
+    const ranges = selection === null ? [] : Array.from({ length: selection.rangeCount }, (_, i) => selection.getRangeAt(i).cloneRange())
+    const input = target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement ? target : undefined
+    const start = input?.selectionStart
+    const end = input?.selectionEnd
+    const direction = input?.selectionDirection
+    restoreEditor = () => {
+      if (!target.isConnected) return
+      target.focus({ preventScroll: true })
+      if (input !== undefined && start != null && end != null) input.setSelectionRange(start, end, direction ?? undefined)
+      else if (selection !== null && ranges.length > 0) {
+        selection.removeAllRanges()
+        for (const range of ranges) selection.addRange(range)
+      }
+    }
+  }
+  document.addEventListener('focusout', rememberEditor, true)
+  const createButton = (name: CaptionMenuName, index: 0 | 1): HTMLButtonElement => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.setAttribute('role', 'menuitem')
+    button.setAttribute('aria-haspopup', 'menu')
+    button.setAttribute('aria-expanded', 'false')
+    button.tabIndex = index === 0 ? 0 : -1
+    button.addEventListener('pointerdown', (event) => { event.preventDefault() })
+    button.addEventListener('mousedown', (event) => { event.preventDefault() })
+    const open = async (): Promise<void> => {
+      if (button.getAttribute('aria-expanded') === 'true') return
+      const rect = button.getBoundingClientRect()
+      button.setAttribute('aria-expanded', 'true')
+      if (document.activeElement === host) restoreEditor()
+      try { await ipcRenderer.invoke(WINDOWS_MENU_CHANNEL, name, rect.left, rect.bottom, document.documentElement.lang) }
+      catch (error) { console.error('Desktop caption menu failed', error) }
+      finally { button.setAttribute('aria-expanded', 'false') }
+    }
+    button.addEventListener('click', () => { void open() })
+    button.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        const next = buttons[index === 0 ? 1 : 0]
+        button.tabIndex = -1
+        next.tabIndex = 0
+        next.focus()
+      } else if (event.key === 'ArrowDown') {
+        event.preventDefault()
+        void open()
+      }
+    })
+    bar.append(button)
+    return button
+  }
+  const buttons = [createButton('application', 0), createButton('edit', 1)] as const
+  shadow.append(style, bar)
+  const mount = (): void => {
+    if (document.querySelector('[data-shell-overlay]') === null) return
+    document.body.append(host)
+    observer.disconnect()
+  }
+  const observer = new MutationObserver(mount)
+  observer.observe(document.body, { childList: true, subtree: true })
+  mount()
+  const update = (): void => {
+    const labels = captionLabels(document.documentElement.lang)
+    bar.setAttribute('aria-label', labels.menuBar)
+    buttons[0].textContent = labels.application
+    buttons[1].textContent = labels.edit
+  }
+  update()
+  return {
+    update,
+    dispose: () => {
+      observer.disconnect()
+      document.removeEventListener('focusout', rememberEditor, true)
+      host.remove()
+    },
+  }
+}
+
+function syncWindowsAppearance(): void {
+  if (process.platform !== 'win32') return
+  const mark = (): void => {
+    const root = document.documentElement
+    root.dataset.platform = process.platform
+    root.dataset.windowsTitlebar = ''
+    root.style.setProperty('--dsh-windows-titlebar-height', `${WINDOWS_TITLEBAR_HEIGHT}px`)
+  }
+  if ((document.documentElement as HTMLElement | null) !== null) mark()
+  const install = (): void => {
+    mark()
+    const root = document.documentElement
+    const menu = installWindowsMenu()
+    const probe = document.createElement('span')
+    probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;background-color:var(--dsw-specific-sidebar-fill);color:var(--dsw-alias-label-primary)'
+    document.body.append(probe)
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (context === null) throw new Error('Desktop caption requires a 2D canvas context')
+    const nativeColor = (color: string): string => {
+      context.clearRect(0, 0, 1, 1)
+      context.fillStyle = color
+      context.fillRect(0, 0, 1, 1)
+      const [red, green, blue, alpha] = context.getImageData(0, 0, 1, 1).data
+      return `rgba(${red}, ${green}, ${blue}, ${Number(alpha) / 255})`
+    }
+    let previous = ''
+    const send = (): void => {
+      const style = getComputedStyle(probe)
+      const color = nativeColor(style.backgroundColor)
+      const symbolColor = nativeColor(style.color)
+      const values = [root.lang, color, symbolColor]
+      const current = JSON.stringify(values)
+      if (current === previous) return
+      previous = current
+      menu.update()
+      ipcRenderer.send(WINDOWS_APPEARANCE_CHANNEL, ...values)
+    }
+    const observer = new MutationObserver(send)
+    observer.observe(root, { attributes: true, attributeFilter: ['lang', 'data-windows-titlebar'] })
+    observer.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'style'] })
+    observer.observe(document.head, { childList: true, subtree: true, characterData: true })
+    document.head.addEventListener('load', send, true)
+    window.addEventListener('pagehide', () => {
+      observer.disconnect()
+      menu.dispose()
+      probe.remove()
+      document.head.removeEventListener('load', send, true)
+    }, { once: true })
+    send()
+  }
+  if (document.readyState === 'loading') window.addEventListener('DOMContentLoaded', install, { once: true })
+  else install()
+}
 
 export interface ApprovalAction {
   hostInstanceId?: string
@@ -40,10 +211,11 @@ export interface PreferencesPatch {
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: Partial<{ busyEnter: 'queue' | 'steer' }>
-  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[] }
   uiTerminal?: Partial<TerminalPreferences>
   uiChat?: Partial<ChatPreferences>
   uiEnvironment?: Partial<EnvironmentPreferences>
+  uiNotifications?: Partial<NotificationPreferences>
 }
 
 const api = Object.freeze({
@@ -113,6 +285,13 @@ const api = Object.freeze({
 
 if (process.argv.includes('--local-dsh-host')) {
   if (process.isMainFrame && location.protocol === 'dsh-local:' && location.host === 'app') {
+    try {
+      const initialSelection = ipcRenderer.sendSync('desktop:dsh-initial-selection') as unknown
+      if (typeof initialSelection === 'string' && initialSelection.trim() !== '') {
+        window.localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: initialSelection }))
+      }
+    } catch { /* A fresh workspace has no historical selection. */ }
+    syncWindowsAppearance()
     contextBridge.exposeInMainWorld('localDshHost', Object.freeze({
       getView: api.getView,
       onView: api.onView,
@@ -130,6 +309,7 @@ if (process.argv.includes('--local-dsh-host')) {
       providers: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:providers', request),
       mcp: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-mcp', request),
       promptTemplates: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-prompt-templates', request),
+      notifications: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-notifications', request),
       restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
       writeClipboard: (text: string): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-copy-text', text),
       getSessionStates: () => ipcRenderer.invoke('desktop:dsh-session-state'),

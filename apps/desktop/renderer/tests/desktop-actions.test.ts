@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { CodingAction, CodingAttachmentResult, CodingView, DesktopView, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
-import { createDshTransport } from '../src/adapters/desktop-client/transport'
+import { createDshTransport, reasoningEffortLabel } from '../src/adapters/desktop-client/transport'
 
 const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [] }
 const session = 'ws-a:same-session'
@@ -13,6 +13,11 @@ function view(c: CodingView, revision = 1): DesktopView {
 }
 
 describe('DSH transport actions', () => {
+  it('推理等级展示名首字母大写，未知等级保留原值语义', () => {
+    expect(['default', 'off', 'minimal', 'low', 'medium', 'high', 'max'].map(reasoningEffortLabel))
+      .toEqual(['Default', 'Off', 'Minimal', 'Low', 'Medium', 'High', 'Max'])
+    expect(reasoningEffortLabel('custom-level')).toBe('Custom-level')
+  })
   it('同一会话的 Host 重启后会话流要求重连，避免停留在旧快照', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
@@ -269,12 +274,14 @@ describe('DSH transport actions', () => {
       expect(action).toHaveBeenCalledTimes(2)
     } finally { carrier.dispose() }
   })
-  it('模型目录保留原版 Default 推理菜单，只允许 Host 提供的模型和等级', async () => {
-    const model = { configured: true, providerId: 'command-go', modelId: 'deepseek/deepseek-v4.1-flash', reasoningEfforts: [] }
+  it('模型目录将推理等级显示为首字母大写，只允许 Host 提供的模型和等级', async () => {
+    const model = { configured: true, providerId: 'command-go', modelId: 'deepseek/deepseek-v4.1-flash', reasoningEfforts: ['off', 'low', 'high', 'max'] }
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
     const carrier = createDshTransport({ getView: async () => view({ ...coding, model }), onView: () => () => {}, codingAction: action })
     try {
-      expect(await carrier.rpc.call('/api', 'session/modelCatalog', {})).toMatchObject({ ok: true, value: { groups: [{ models: [{ reasoning: { efforts: [] } }] }] } })
+      expect(await carrier.rpc.call('/api', 'session/modelCatalog', {})).toMatchObject({ ok: true, value: { groups: [{ models: [{ reasoning: { efforts: [
+        { id: 'off', name: 'Off' }, { id: 'low', name: 'Low' }, { id: 'high', name: 'High' }, { id: 'max', name: 'Max' },
+      ] } }] }] } })
       expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { sessionId: session, provider: model.providerId, model: model.modelId } })).toMatchObject({ ok: true })
       expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectModel', providerId: model.providerId, modelId: model.modelId }))
       expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { sessionId: session, provider: model.providerId, model: model.modelId, reasoningEffort: 'invented' } })).toMatchObject({ ok: false })

@@ -44,6 +44,18 @@ describe('desktop product copy over the preserved upstream dictionaries', () => 
     expect(source).toContain('$DSH_HOME/.env')
   })
 
+  it('removes upstream preview hero copy from the empty landing state', () => {
+    const file = 'packages/client/ui-conversation/src/client/locales.ts'
+    const source = readFileSync(resolve(root, 'source', file), 'utf8')
+    const transformed = productLocale(file, source)
+    expect(transformed).not.toContain('探索未至之境')
+    const code = ts.transpileModule(transformed, { compilerOptions: { module: ts.ModuleKind.CommonJS } }).outputText
+    const context = { exports: {} as Record<string, Record<string, string>> }
+    runInNewContext(code, context)
+    expect(context.exports.zh!['hero.headline']).toBe('')
+    expect(context.exports.zh!['hero.preview']).toBe('')
+  })
+
   it('removes product names from dictionary values while preserving upstream keys and imports', () => {
     for (const { path } of manifest.files.filter(({ path }) => isProductLocale(path) && !path.includes('/ui-settings-session-log/'))) {
       const original = readFileSync(resolve(root, 'source', path), 'utf8')

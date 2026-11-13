@@ -16,21 +16,36 @@ import { mcpSettingsFileFor, readMcpSettings, removeMcpServer, saveMcpServer } f
 import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
-import { DEFAULT_CHAT_PREFERENCES, DEFAULT_TERMINAL_PREFERENCES, isLocalePreference, readPreferences, themePreferencesOf, writePreferences,
-  type ChatPreferences, type DesktopPreferences, type HiddenModelRef, type TerminalPreferences, type ThemePreferences } from './preferences.js'
+import { DEFAULT_CHAT_PREFERENCES, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_TERMINAL_PREFERENCES, isLocalePreference, readPreferences, themePreferencesOf, writePreferences,
+  type ChatPreferences, type DesktopPreferences, type HiddenModelRef, type ModelContextOverride, type NotificationPreferences, type TerminalPreferences, type ThemePreferences } from './preferences.js'
+import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
+import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
+import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
 import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
+import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
-const { app, BrowserWindow, dialog, ipcMain, safeStorage } = electron
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage } = electron
 const here = dirname(fileURLToPath(import.meta.url))
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
 const e2e = process.env.MCU_DESKTOP_E2E === '1'
+// Windows 通知中心依赖稳定的 AppUserModelID；开发/打包使用同一 ID，避免通知来源显示为 electron.app。
+app.setAppUserModelId('cn.mcustudio.harness')
+
+/** Windows caption fallback before the DSH renderer reports its measured palette. */
+function windowsCaptionFill(): string {
+  return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
+}
+
+function windowsCaptionSymbol(): string {
+  return nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115'
+}
 const lifecycleDirectory = process.env.MCU_TEST_LIFECYCLE_DIR?.trim()
 const diagnosticDirectory = e2e && lifecycleDirectory !== undefined && lifecycleDirectory !== ''
   ? lifecycleDirectory
@@ -123,6 +138,29 @@ function pushView(): void {
   window.webContents.send('desktop:view', client.view())
 }
 
+/** 显示一条系统通知；点击后恢复并聚焦应用窗口。 */
+function showDesktopNotification(title: string, body: string): boolean {
+  if (!Notification.isSupported()) return false
+  const notification = new Notification({ title, body, silent: false })
+  notification.on('click', () => {
+    if (window === undefined || window.isDestroyed()) return
+    if (window.isMinimized()) window.restore()
+    window.show()
+    window.focus()
+  })
+  notification.show()
+  return true
+}
+
+/** Windows DSH 模式用 40 DIP 自绘标题栏，隐藏 Electron 默认菜单行；快捷键仍由隐藏菜单注册。 */
+function installWindowsApplicationMenu(): void {
+  if (process.platform !== 'win32') return
+  Menu.setApplicationMenu(Menu.buildFromTemplate([
+    { role: 'toggleDevTools', visible: false },
+    { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
+  ]))
+}
+
 /** MCP 配置优先环境变量；Coding 模式默认使用工作区 `.mcu-desktop/mcp.json`（文件缺失时 Host 视为未配置）。 */
 function mcpConfigPathFor(root: string, mode: SessionMode): string | undefined {
   const configured = process.env.MCU_MCP_CONFIG?.trim()
@@ -151,7 +189,7 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
       },
     }),
     workspaceRoot: root,
-    sessionId: process.env.MCU_SESSION_ID ?? 'desktop-session',
+    sessionId: process.env.MCU_SESSION_ID ?? lastSessionIdFor(root) ?? 'desktop-session',
     mode,
     nextViewRevision: () => ++viewRevision,
     onView: () => { if (client === next && !workspaceBusy) pushView() },
@@ -279,8 +317,16 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     minWidth: 860,
     minHeight: 560,
     show: false,
-    backgroundColor: '#f6f7f9',
+    backgroundColor: localDsh && process.platform === 'win32' ? windowsCaptionFill() : '#f6f7f9',
     title: 'McuStudio Harness',
+    ...(localDsh && process.platform === 'win32' ? {
+      titleBarStyle: 'hidden' as const,
+      titleBarOverlay: {
+        height: WINDOWS_TITLEBAR_HEIGHT,
+        color: windowsCaptionFill(),
+        symbolColor: windowsCaptionSymbol(),
+      },
+    } : {}),
     webPreferences: {
       preload: join(here, 'preload.cjs'),
       contextIsolation: true,
@@ -374,6 +420,17 @@ if (!gotLock) {
     })
     let workspaces: LocalWorkspaces | undefined
     const registry = () => workspaces ??= new LocalWorkspaces(join(app.getPath('userData'), 'workspaces.json'), workspaceRoot)
+    // The DSH renderer persists its selected session in localStorage; a stale blank
+    // desktop-session there must not hide every older conversation on restart.
+    ipcMain.on('desktop:dsh-initial-selection', (event) => {
+      if (window === undefined || event.sender !== window.webContents) { event.returnValue = undefined; return }
+      try {
+        const all = [...registry().list(), ...registry().listDetached()]
+        event.returnValue = bestHistoricalSessionId(all.map(entry => ({ workspaceId: entry.workspaceId, path: entry.path })))
+      } catch {
+        event.returnValue = undefined
+      }
+    })
     const fileContext = (payload: unknown) => {
       const input = parseHostParams('codingAction', { kind: 'createSession', context: payload })
       if (!input.ok || !matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive workspace context')
@@ -413,7 +470,8 @@ if (!gotLock) {
       if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return false
       const input = patch as Record<string, unknown>
       if (!Object.keys(input).every(key => key === 'locale' || key === 'uiTheme' || key === 'uiConversation'
-        || key === 'uiModels' || key === 'uiTerminal' || key === 'uiChat' || key === 'uiEnvironment')) return false
+        || key === 'uiModels' || key === 'uiTerminal' || key === 'uiChat' || key === 'uiEnvironment'
+        || key === 'uiNotifications')) return false
       try {
         const current = readPreferences(userDataPath)
         const next: DesktopPreferences = { ...current }
@@ -477,21 +535,44 @@ if (!gotLock) {
           const section = input['uiModels']
           if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
           const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'hidden')) return false
-          const hidden = record['hidden']
-          if (!Array.isArray(hidden)) return false
+          if (!Object.keys(record).every(key => key === 'hidden' || key === 'contextOverrides')) return false
           const parsed: HiddenModelRef[] = []
-          for (const entry of hidden) {
-            if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
-            const ref = entry as Record<string, unknown>
-            if (!Object.keys(ref).every(key => key === 'providerId' || key === 'modelId')) return false
-            const providerId = ref['providerId']
-            const modelId = ref['modelId']
-            if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
-            if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
-            parsed.push({ providerId, modelId })
+          if ('hidden' in record) {
+            const hidden = record['hidden']
+            if (!Array.isArray(hidden)) return false
+            for (const entry of hidden) {
+              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+              const ref = entry as Record<string, unknown>
+              if (!Object.keys(ref).every(key => key === 'providerId' || key === 'modelId')) return false
+              const providerId = ref['providerId']
+              const modelId = ref['modelId']
+              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
+              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
+              parsed.push({ providerId, modelId })
+            }
+          } else {
+            parsed.push(...(current.uiModels?.hidden ?? []))
           }
-          next.uiModels = { hidden: parsed }
+          const overrides: ModelContextOverride[] = []
+          if ('contextOverrides' in record) {
+            const rawOverrides = record['contextOverrides']
+            if (!Array.isArray(rawOverrides)) return false
+            for (const entry of rawOverrides) {
+              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+              const row = entry as Record<string, unknown>
+              if (!Object.keys(row).every(key => key === 'providerId' || key === 'modelId' || key === 'contextWindow')) return false
+              const providerId = row['providerId']
+              const modelId = row['modelId']
+              const contextWindow = row['contextWindow']
+              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
+              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
+              if (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) return false
+              overrides.push({ providerId, modelId, contextWindow })
+            }
+          } else {
+            overrides.push(...(current.uiModels?.contextOverrides ?? []))
+          }
+          next.uiModels = { hidden: parsed, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
         }
         if ('uiTerminal' in input) {
           const section = input['uiTerminal']
@@ -531,6 +612,18 @@ if (!gotLock) {
             || (agentDir.trim() !== '' && !isAbsolute(agentDir.trim())))) return false
           next.uiEnvironment = typeof agentDir === 'string' && agentDir.trim() !== '' ? { agentDir: agentDir.trim() } : {}
         }
+        if ('uiNotifications' in input) {
+          const section = input['uiNotifications']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'enabled' || key === 'turnComplete' || key === 'approval')) return false
+          const notifications: NotificationPreferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...current.uiNotifications }
+          for (const [field, value] of Object.entries(record)) {
+            if (typeof value !== 'boolean') return false
+            notifications[field as keyof NotificationPreferences] = value
+          }
+          next.uiNotifications = notifications
+        }
         writePreferences(userDataPath, next)
         return true
       } catch {
@@ -568,6 +661,77 @@ if (!gotLock) {
           throw new Error('unknown prompt template request')
       }
     })
+    ipcMain.handle('desktop:dsh-notifications', (event, request: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid notification request')
+      const input = request as Record<string, unknown>
+      const preferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...readPreferences(userDataPath).uiNotifications }
+      const supported = Notification.isSupported()
+      if (input['op'] === 'status') return notificationStatus(supported, preferences)
+      if (input['op'] === 'test') {
+        return { supported, shown: showDesktopNotification(TEST_NOTIFICATION.title, TEST_NOTIFICATION.body) }
+      }
+      if (input['op'] !== 'event') throw new Error('unknown notification request')
+      const parsed = parseNotificationEvent(input['event'])
+      if (parsed === undefined) return false
+      if (!shouldShowNotification(preferences, parsed.kind, window?.isFocused() ?? true, supported)) return false
+      return showDesktopNotification(parsed.title, parsed.body)
+    })
+    if (process.platform === 'win32') {
+      const editItem = (label: string, keyCode: string, modifiers: Array<'control'>, accelerator?: string): MenuItemConstructorOptions => ({
+        label,
+        ...(accelerator === undefined ? {} : { accelerator }),
+        click: () => {
+          const contents = window?.webContents
+          if (contents === undefined || contents.isDestroyed()) return
+          contents.sendInputEvent({ type: 'keyDown', keyCode, modifiers })
+          contents.sendInputEvent({ type: 'keyUp', keyCode, modifiers })
+        },
+      })
+      const captionMenuItems = (name: 'application' | 'edit', language: string): MenuItemConstructorOptions[] => {
+        const labels = captionLabels(language)
+        if (name === 'application') {
+          return [
+            { label: labels.about, click: () => {
+              void dialog.showMessageBox({ type: 'info', title: labels.about, message: 'McuStudio Harness', detail: `版本 ${app.getVersion()}` })
+            } },
+            { type: 'separator' },
+            { label: labels.exit, click: () => { app.quit() } },
+          ]
+        }
+        return [
+          editItem(labels.undo, 'Z', ['control'], 'Ctrl+Z'),
+          editItem(labels.redo, 'Y', ['control'], 'Ctrl+Y'),
+          { type: 'separator' },
+          editItem(labels.cut, 'X', ['control'], 'Ctrl+X'),
+          editItem(labels.copy, 'C', ['control'], 'Ctrl+C'),
+          editItem(labels.paste, 'V', ['control'], 'Ctrl+V'),
+          editItem(labels.delete, 'Delete', []),
+          { type: 'separator' },
+          editItem(labels.selectAll, 'A', ['control'], 'Ctrl+A'),
+        ]
+      }
+      ipcMain.handle(WINDOWS_MENU_CHANNEL, (event, name: unknown, x: unknown, y: unknown, language: unknown) => {
+        if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+        const owner = window
+        if (owner === undefined) throw new Error('Inactive window')
+        if ((name !== 'application' && name !== 'edit')
+          || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
+          || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('invalid caption menu request')
+        const zoom = owner.webContents.getZoomFactor()
+        const items = captionMenuItems(name, typeof language === 'string' ? language : app.getLocale())
+        return new Promise<void>((resolve) => {
+          Menu.buildFromTemplate(items).popup({ window: owner, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
+        })
+      })
+      ipcMain.on(WINDOWS_APPEARANCE_CHANNEL, (event, _language: unknown, color: unknown, symbolColor: unknown) => {
+        if (window === undefined || event.sender !== window.webContents) return
+        if (event.senderFrame === null || !event.senderFrame.url.startsWith(`${localDshScheme}://app/`)) return
+        const validColor = (value: unknown): value is string => typeof value === 'string'
+          && /^(?:#[\da-f]{3,8}|rgba?\([\d.,%\s]+\))$/iu.test(value)
+        if (validColor(color) && validColor(symbolColor)) window.setTitleBarOverlay({ color, symbolColor })
+      })
+    }
     ipcMain.handle('desktop:dsh-mcp', async (event, request: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid MCP request')
@@ -1021,6 +1185,7 @@ if (!gotLock) {
       cachedApiKey = stored
       client = createClient(sessionMode)
     }
+    if (localDsh && process.platform === 'win32') installWindowsApplicationMenu()
     window = createWindow()
     // Host 启动失败不阻塞开窗：状态只体现在视图的 connection 字段里。
     void client.start().catch((error: unknown) => {

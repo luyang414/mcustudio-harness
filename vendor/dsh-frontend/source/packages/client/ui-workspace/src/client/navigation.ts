@@ -475,6 +475,24 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.replaceMain(summary.id, this.lifetime.signal, 'preserve')
       return
     }
+    // A persisted blank selection can otherwise mask existing history after a restart.
+    // Prefer the most recently updated non-blank Session across registered workspaces.
+    let recentNonBlank: SessionId | undefined
+    let recentUpdatedAt = Number.NEGATIVE_INFINITY
+    if (summary?.blank === true) {
+      for (const item of workspaces.items) {
+        for (const id of item.sessionIds) {
+          const row = sessions.byId[id]
+          if (row === undefined || row.blank === true || row.updatedAt <= recentUpdatedAt) continue
+          recentNonBlank = id
+          recentUpdatedAt = row.updatedAt
+        }
+      }
+      if (recentNonBlank !== undefined) {
+        this.replaceMain(recentNonBlank, this.lifetime.signal, 'preserve')
+        return
+      }
+    }
     const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
     this.restorationNavigation = navigation
     let sessionId: SessionId | undefined

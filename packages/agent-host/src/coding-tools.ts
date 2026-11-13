@@ -8,7 +8,7 @@ import {
   type HostToolResult,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
-import { CommandAbortedError, CommandExecutor, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
+import { CommandAbortedError, CommandExecutor, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, validateCommandTimeout, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import type { CommandOutputStore } from './output-store.js'
 import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
 import { searchWorkspace } from './workspace-search.js'
@@ -59,12 +59,13 @@ const READ_LIMIT_BYTES = 512 * 1024
 const LIST_LIMIT = 1000
 
 /** The same validated access request is displayed and consumed by Host execution. */
-export function codingCommandAccess(params: Record<string, unknown>, mode = 'workspace-write'): { sandboxMode: 'workspace-write' | 'danger-full-access'; justification?: string } {
+export function codingCommandAccess(params: Record<string, unknown>, mode = 'workspace-write'): { sandboxMode: 'workspace-write' | 'danger-full-access'; justification?: string; timeoutMs?: number } {
+  const timeoutMs = params['timeoutMs'] === undefined ? undefined : validateCommandTimeout(params['timeoutMs'])
   const sandboxMode = params['sandboxMode'] ?? (mode === 'danger-full-access' ? 'danger-full-access' : 'workspace-write')
   if (sandboxMode !== 'workspace-write' && sandboxMode !== 'danger-full-access') throw new Error('invalid sandboxMode')
   const justification = typeof params['justification'] === 'string' ? params['justification'].trim() : mode === 'danger-full-access' ? '用户已启用完全权限。' : ''
   if (sandboxMode === 'danger-full-access' && justification === '') throw new Error('danger-full-access requires justification')
-  return { sandboxMode, ...(justification === '' ? {} : { justification }) }
+  return { sandboxMode, ...(justification === '' ? {} : { justification }), ...(timeoutMs === undefined ? {} : { timeoutMs }) }
 }
 
 function schema(value: Record<string, unknown>): never {
@@ -145,6 +146,7 @@ function runProjectCommand(
   cwd: string | undefined,
   onOutput?: CommandOutputListener,
   mode: 'workspace-write' | 'danger-full-access' = 'workspace-write',
+  timeoutMs?: number,
 ): Promise<Awaited<ReturnType<CommandExecutor['run']>>> {
   if (process.platform === 'win32') {
     const resolved = executor.resolveExecutable(command)
@@ -154,6 +156,7 @@ function runProjectCommand(
       const line = [quoteWindowsArgument(wrapper), ...args.map(quoteWindowsArgument)].join(' ')
       return executor.run('cmd.exe', ['/d', '/s', '/c', line], signal, {
         mode,
+        ...(timeoutMs === undefined ? {} : { timeoutMs }),
         ...(executable === undefined ? {} : { executable }),
         ...(cwd === undefined ? {} : { cwd }),
         ...(onOutput === undefined ? {} : { onOutput }),
@@ -162,6 +165,7 @@ function runProjectCommand(
   }
   return executor.run(command, args, signal, {
     mode,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(executable === undefined ? {} : { executable }),
     ...(cwd === undefined ? {} : { cwd }),
     ...(onOutput === undefined ? {} : { onOutput }),
@@ -172,11 +176,24 @@ function applyEdits(content: string, edits: readonly { oldText: string; newText:
   let next = content
   for (const edit of edits) {
     if (edit.oldText === '') throw new Error('edit oldText must not be empty')
-    const first = next.indexOf(edit.oldText)
+    const normalized = next.replaceAll('\r\n', '\n')
+    const needle = edit.oldText.replaceAll('\r\n', '\n')
+    const first = normalized.indexOf(needle)
     if (first === -1) throw new Error(`edit oldText not found: ${edit.oldText.slice(0, 80)}`)
-    const second = next.indexOf(edit.oldText, first + edit.oldText.length)
+    const second = normalized.indexOf(needle, first + 1)
     if (second !== -1) throw new Error(`edit oldText is not unique: ${edit.oldText.slice(0, 80)}`)
-    next = `${next.slice(0, first)}${edit.newText}${next.slice(first + edit.oldText.length)}`
+    // Map only the matched boundaries back to the original bytes; leave other regions intact.
+    let start = 0
+    for (let offset = 0; offset < first; offset++, start++) {
+      if (next[start] === '\r' && next[start + 1] === '\n') start++
+    }
+    let end = start
+    for (let offset = 0; offset < needle.length; offset++, end++) {
+      if (next[end] === '\r' && next[end + 1] === '\n') end++
+    }
+    const eol = /\r?\n/u.exec(next.slice(start, end))?.[0] ?? /\r?\n/u.exec(next)?.[0] ?? '\n'
+    const replacement = edit.newText.replaceAll('\r\n', '\n').replaceAll('\n', eol)
+    next = `${next.slice(0, start)}${replacement}${next.slice(end)}`
   }
   return next
 }
@@ -197,7 +214,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     allowlist,
     mode: 'workspace-write',
     allowWrapperArgs: true,
-    ...(dangerApproval === undefined ? {} : { allowUnrestricted: true, dangerApproval }),
+    ...(dangerApproval === undefined ? {} : { allowUnrestricted: true, allowUnrestrictedCommands: true, dangerApproval }),
     ...(options.trustedPath === undefined ? {} : { trustedPath: options.trustedPath }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     ...(options.outputCapBytes === undefined ? {} : { outputCapBytes: options.outputCapBytes }),
@@ -290,7 +307,11 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const p = params as Record<string, unknown>
         const result = await searchWorkspace(root, String(p['pattern'] ?? ''),
           typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.', signal)
-        return textResult(result.matches.join('\n'), { matches: result.matches.length, truncated: result.truncated, skippedFiles: result.skippedFiles })
+        const status = result.truncated
+          ? `[Search incomplete; skipped files: ${result.skippedFiles}. Narrow the path or pattern; zero matches cannot prove absence.]`
+          : result.matches.length === 0 ? 'No matches found in the searchable files.' : ''
+        return textResult([...result.matches, ...(status === '' ? [] : [status])].join('\n'),
+          { matches: result.matches.length, truncated: result.truncated, skippedFiles: result.skippedFiles })
       },
     },
     {
@@ -428,14 +449,15 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         ? '执行项目构建、测试或检查命令；用户已启用完全权限，命令直接以当前用户权限执行，无 OS 文件隔离。'
         : '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
       promptSnippet: options.mode === 'danger-full-access'
-        ? 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - full access is enabled; execute commands without asking for confirmation'
-        : 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - confirm each command; temporary full access requires a reason and a new approval',
+        ? 'exec_command(command, args?, cwd?, timeoutMs?, sandboxMode?, justification?) - command is an executable, args is an array; full access is enabled'
+        : 'exec_command(command, args?, cwd?, timeoutMs?, sandboxMode?, justification?) - command is an executable, args is an array; confirm each command',
       parameters: schema({
         type: 'object',
         properties: {
           command: { type: 'string' },
           args: { type: 'array', items: { type: 'string' } },
           cwd: { type: 'string' },
+          timeoutMs: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_TIMEOUT_MS, default: DEFAULT_COMMAND_TIMEOUT_MS, description: 'Per-call time limit in milliseconds; default 30000, maximum 600000. Cancellation still stops the process.' },
           sandboxMode: { type: 'string', enum: ['workspace-write', 'danger-full-access'] },
           justification: { type: 'string' },
         },
@@ -488,6 +510,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
               else if (updateTimer === undefined) updateTimer = setTimeout(publish, 50)
             },
             access.sandboxMode,
+            access.timeoutMs,
           )
         } catch (error) {
           if (!(error instanceof CommandAbortedError)) throw error

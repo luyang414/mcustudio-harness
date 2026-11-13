@@ -168,6 +168,8 @@ export interface CodingMessageView {
   readonly provider?: string
   readonly model?: string
   readonly usage?: CodingTokenUsage
+  /** Evidence of a retry scheduled by Pi, never inferred from an error alone. */
+  readonly retry?: { readonly timestamp: number; readonly attempt: number; readonly maxAttempts: number; readonly delayMs?: number }
 }
 
 /** Exact provider accounting; input excludes the separately reported cache buckets. */
@@ -276,8 +278,19 @@ export function codingMessagesAt(value: unknown, path: string): readonly CodingM
       fail(entryPath, 'only an uncommitted assistant message can be streaming')
     }
     const sourceId = state === 'streaming' ? undefined : uniqueId(sourceIds, record['sourceId'], sourcePath)
+    let retry: CodingMessageView['retry']
+    if (record['retry'] !== undefined) {
+      const retryPath = child(entryPath, 'retry')
+      if (role !== 'assistant' || state !== 'error') fail(retryPath, 'only a failed assistant response can schedule a retry')
+      const raw = recordAt(record['retry'], retryPath)
+      const maxAttempts = intAt(raw['maxAttempts'], child(retryPath, 'maxAttempts'), { min: 1 })
+      retry = { timestamp: intAt(raw['timestamp'], child(retryPath, 'timestamp'), { min: 0 }),
+        attempt: intAt(raw['attempt'], child(retryPath, 'attempt'), { min: 1, max: maxAttempts }), maxAttempts,
+        ...(raw['delayMs'] === undefined ? {} : { delayMs: intAt(raw['delayMs'], child(retryPath, 'delayMs'), { min: 0 }) }) }
+    }
     return {
       id,
+      ...(retry === undefined ? {} : { retry }),
       ...(sourceId === undefined ? {} : { sourceId }),
       state,
       role,
