@@ -9,6 +9,8 @@ import { build as bundleBrowser } from 'esbuild'
 import { prepareLocalReferenceAssets, fixtureBundle, removeUpstreamIcons, replaceOnce, selectModules, shellRegistration } from '../../scripts/dsh-reference-preview.mjs'
 import { katexWoff2Fonts } from './source/apps/web/katex-fonts.ts'
 import { PLATFORM_MODULES } from './source/packages/client/web/src/platform.ts'
+import { isProductLocale, productLocale } from './branding.mjs'
+import { localStatsSource } from './stats.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -26,7 +28,7 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook,
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
   'process.versions.node': '"0.0.0"', 'process.execArgv': '[]', 'process.env.CORDIS_SHARED': 'undefined',
-  'process.env.DSH_CLIENT_TITLE': '"Agent Desktop"',
+  'process.env.DSH_CLIENT_TITLE': '"McuStudio Harness"',
   'process.env.DSH_CLIENT_COMMIT_HASH': JSON.stringify(manifest.commit.slice(0, 7)),
 }
 
@@ -85,6 +87,11 @@ function browserInputs({ shell = false } = {}) {
         if (index !== hints.length) throw new Error('Feedback locale overlay no longer matches')
         return text
       }
+      if (isProductLocale(file)) return productLocale(file, readFileSync(id, 'utf8'))
+      if (file === 'packages/client/ui-chat/src/client/conversation-nodes/turn-error.ts') {
+        const text = replaceOnce(readFileSync(id, 'utf8'), 'Stopped because you signed out of DeepSeek.', 'Check the configured model provider and credentials.')
+        return replaceOnce(text, 'The DSH process exited before this turn finished.', 'The McuStudio Harness process exited before this turn finished.')
+      }
       if (file === 'packages/client/ui-primitives/src/clipboard.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'export async function writeClipboard(text: string): Promise<boolean> {', `export async function writeClipboard(text: string): Promise<boolean> {
   const local = (globalThis as any).localDshHost
@@ -94,14 +101,11 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), 'entries={moreTabs.map(viewTab => ({', "entries={('localDshHost' in globalThis && moreTabs.length === 0 ? tabs : moreTabs).map(viewTab => ({")
       }
       if (file === 'packages/client/ui-permission-presets/src/client/PermissionSelect.tsx') {
-        return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限运行，无 OS 文件隔离，可修改工作区外文件。每条命令仍需单独确认；文件编辑工具仍限制在当前工作区。' : t('confirm.description')")
+        return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限直接运行，无需逐次审批；无 OS 文件隔离，可修改工作区外文件。文件编辑工具仍限制在当前工作区；回复期间切换将在下一轮应用。' : t('confirm.description')")
       }
+      if (file === 'packages/experimental/client-ui-stats/src/client/stats-fold.ts') return localStatsSource(readFileSync(id, 'utf8'))
       if (file === 'packages/experimental/client-ui-stats/src/client/StatsView.tsx') {
-        const text = replaceOnce(readFileSync(id, 'utf8'), '  const turns = snapshot.turns', `  // Pi history currently carries token buckets and message timestamps, but no measured step/tool spans.
-  const unknownTiming = { ttft: null, model: null, decode: null, tps: null, tool: null, toolWall: null, wall: null }
-  const turns = 'localDshHost' in globalThis ? snapshot.turns.map(turn => ({ ...turn, ...unknownTiming,
-    steps: turn.steps.map(step => ({ ...step, ...unknownTiming, calls: step.calls.map(call => ({ ...call, ms: null, startedAt: null, endedAt: null })) })),
-  })) : snapshot.turns`)
+        const text = readFileSync(id, 'utf8')
         // Keep the upstream table and CSS module; reserve readable columns in the existing scrollport.
         return replaceOnce(text, '<div className={css.root} data-conversation-composer-overlay="">', `<div className={css.root} data-conversation-composer-overlay="">
       {'localDshHost' in globalThis && <style>{[
@@ -119,22 +123,51 @@ function browserInputs({ shell = false } = {}) {
       }
       if (file === 'packages/client/ui-agent-preset/src/client/index.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'export function apply(ctx: ClientContext): void {', `export function apply(ctx: ClientContext): void {
-  if ('localDshHost' in globalThis) {
-    ctx.effect(() => ctx.locale.register('settings.agentPreset', { zh, en, ja, es, fr, de, ru, pt }), 'local Coding preset locale')
-    const controller = new AgentPresetSettingsController(ctx)
-    ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
-      name: 'conversation.session.header.actions', id: 'agent-preset', order: -10, locale: 'settings.agentPreset',
-      inject: () => ({ hooks: { agentPresets: controller.store }, load: () => controller.load() }),
-    }, AgentPresetLabel))
-    return
-  }`)
+  if ('localDshHost' in globalThis) return`)
       }
       if (file === 'packages/client/ui-open-in-app/src/client/controller.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',
           "=> (globalThis as any).__DSH_NATIVE_OPEN__?.fetch(input, init) ?? fetch(input, init)")
       }
+      if (file === 'packages/session-query/session-log-export/src/client/controller.ts') {
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text, 'type Save = (url: string, filename: string) => void',
+          'type Save = (url: string, filename: string) => void | boolean | Promise<void | boolean>')
+        text = replaceOnce(text, '=> fetch(input, init)',
+          '=> (globalThis as any).__DSH_SESSION_EXPORT__?.fetch(input, init) ?? fetch(input, init)')
+        text = replaceOnce(text, 'private readonly save: Save = downloadUrl',
+          'private readonly save: Save = (url, filename) => (globalThis as any).__DSH_SESSION_EXPORT__?.save(url) ?? downloadUrl(url, filename)')
+        text = replaceOnce(text, 'this.save(route, sessionLogZipFilename(sessionId))',
+          `const saved = await this.save(route, sessionLogZipFilename(sessionId))
+      if (signal.aborted) return
+      if (saved === false) {
+        this.publish(sessionId, { order, open: false, status: 'success', error: null })
+        return
+      }`)
+        return replaceOnce(text, '`dsh-session-', '`mcustudio-session-')
+      }
+      if (file === 'packages/session-query/session-log-export/src/client/copy-controller.ts') {
+        let text = replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',
+          '=> (globalThis as any).__DSH_SESSION_EXPORT__?.fetch(input, init) ?? fetch(input, init)')
+        return replaceOnce(text, '  supportsDeferredWrite() {', '  supportsDeferredWrite() {\n    if (\'localDshHost\' in globalThis) return false')
+      }
       if (file === 'packages/client/ui-open-in-app/src/client/session-open-with.ts') {
-        return replaceOnce(readFileSync(id, 'utf8'), 'src: `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`', 'src: (globalThis as any).__DSH_NATIVE_OPEN__?.icon(id) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`')
+        const text = replaceOnce(readFileSync(id, 'utf8'), 'src: `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`', 'src: (globalThis as any).__DSH_NATIVE_OPEN__?.icon(id) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${id}`')
+        return replaceOnce(text, "  for (const target of ['session', 'sessionHeader'] as const) {", `  for (const target of ['session', 'sessionHeader'] as const) {
+    ctx.effect(() => ctx.contextMenus.register({
+      id: 'open-in-app.reveal', target, order: 480,
+      observe: () => [ctx.sessions.list, ctx.locale],
+      resolve: ({ sessionId }) => {
+        if (!('localDshHost' in globalThis)) return []
+        const directory = ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd
+        if (!directory) return []
+        return [{ id: 'reveal', label: t('menu.reveal'), icon: { key: 'open-in-app.reveal' }, run: () => {
+          void ctx.remote.session.openWorkspacePath({ path: directory, action: 'reveal' }).catch(() => undefined)
+        } }]
+      },
+    }), 'open-in-app: reveal menu')
+  }
+  for (const target of ['session', 'sessionHeader'] as const) {`)
       }
       if (file === 'packages/client/ui-open-in-app/src/client/index.ts') {
         const text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
@@ -168,9 +201,10 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />', '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ContextMeter.tsx') {
-        const text = replaceOnce(readFileSync(id, 'utf8'), 'export function ContextMeter({ useProjection, t }: ContextMeterProps) {\n  const pressure = useProjection(\'contextPressure\')',
+        let text = replaceOnce(readFileSync(id, 'utf8'), 'export function ContextMeter({ useProjection, t }: ContextMeterProps) {\n  const pressure = useProjection(\'contextPressure\')',
           'export function ContextMeter({ useProjection, t, localSessionId }: ContextMeterProps & { localSessionId?: string }) {\n  const pressure = useLiveContextPressure(localSessionId, useProjection(\'contextPressure\'))')
-        return `import { useLiveContextPressure } from ${JSON.stringify(liveContextHook)}\n${text}`
+        text = replaceOnce(text, "const breakdown = useProjection('contextBreakdown')", "const breakdown = useLiveContextBreakdown(localSessionId, useProjection('contextBreakdown'))")
+        return `import { useLiveContextPressure, useLiveContextBreakdown } from ${JSON.stringify(liveContextHook)}\n${text}`
       }
       if (file === 'packages/client/ui-commands/src/client/service.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), '    this.notifyExecuted(session.sessionId, submittedCommandName(line), result.value.result)',
@@ -264,6 +298,8 @@ if (process.argv.includes('--verify')) {
   verifySources()
   console.log(`Verified ${manifest.files.length} local DSH inputs at ${manifest.commit}`)
 } else {
+  // Validate before touching the last successful build, including ordinary builds.
+  verifySources()
   // Only explicit product metadata may reach compiled browser code.
   for (const key of Object.keys(process.env)) if (key.startsWith('DSH_CLIENT_')) delete process.env[key]
   process.env.NODE_ENV = 'production'

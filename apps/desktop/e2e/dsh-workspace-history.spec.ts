@@ -42,7 +42,7 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
   writeFileSync(join(profile, 'workspaces.json'), JSON.stringify([a, b]))
   const original = readFileSync(join(a, '.mcu-desktop', 'agent', 'sessions', createHash('sha256').update('older').digest('hex').slice(0, 16) + '.jsonl'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${profile}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: a, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: '[]' } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
@@ -76,6 +76,7 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
     await group(bId).hover()
     await group(bId).getByRole('button', { name: /新建会话|New session in/iu }).click()
     await expect.poll(async () => (await view()).snapshot?.coding?.workspaceRoot).toBe(b)
+    await expect.poll(async () => (await view()).snapshot?.coding?.workspaceId).toBe(bId)
     await expect(conversation).toHaveAttribute('data-conversation-session', new RegExp(`^${bId}:session-`, 'u'))
     await expect(row(aId, 'older')).toBeVisible()
     await checkCatalog()

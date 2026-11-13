@@ -1,0 +1,164 @@
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { expect, it } from 'vitest'
+import { DEFAULT_THEME, preferencesFileFor, readPreferences, themePreferencesOf, writePreferences } from '../src/preferences.js'
+
+it('缺失偏好文件时回退默认值并启用完整界面', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-default-'))
+  try {
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('写入后跨实例读取保持，且落盘为可读 JSON', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-write-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: false })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: false })
+    const raw = JSON.parse(readFileSync(preferencesFileFor(root), 'utf8')) as { developerToolsEnabled: boolean }
+    expect(raw.developerToolsEnabled).toBe(false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('损坏或类型错误的文件回退默认值而不抛错', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-corrupt-'))
+  try {
+    writeFileSync(preferencesFileFor(root), '{ not json', 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: 'yes' }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('新会话默认权限可持久化读取，非法值回退为未设置', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-permission-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, defaultPermissionMode: 'read-only' })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, defaultPermissionMode: 'read-only' })
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultPermissionMode: 'root' }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('写入时保留未知字段，避免多版本混跑互相抹字段', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-unknown-'))
+  try {
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, futureField: { keep: 1 } }), 'utf8')
+    writePreferences(root, { developerToolsEnabled: false })
+    const raw = JSON.parse(readFileSync(preferencesFileFor(root), 'utf8')) as Record<string, unknown>
+    expect(raw['futureField']).toEqual({ keep: 1 })
+    expect(raw['developerToolsEnabled']).toBe(false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('主题默认值完整合并，非法字段清洗回默认值', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-theme-'))
+  try {
+    expect(readPreferences(root).uiTheme).toBeUndefined()
+    expect(themePreferencesOf(readPreferences(root))).toEqual(DEFAULT_THEME)
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, uiTheme: {
+      preference: 'neon', fontSize: 30, codeFontSize: 11.5, terminalFontSize: '13',
+      textFontFamily: 7, codeFontFamily: ' Fira\u0000 Code ', terminalFontFamily: 'x'.repeat(1_100),
+    } }), 'utf8')
+    const theme = readPreferences(root).uiTheme
+    expect(theme).toMatchObject({ preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13, textFontFamily: '' })
+    expect(theme?.codeFontFamily).toBe('Fira Code')
+    expect(theme?.terminalFontFamily).toHaveLength(1024)
+
+    const custom = { preference: 'dark' as const, fontSize: 16, codeFontSize: 12, terminalFontSize: 14,
+      textFontFamily: '"Inter"', codeFontFamily: '"Fira Code"', terminalFontFamily: '"Cascadia Mono"' }
+    writePreferences(root, { developerToolsEnabled: true, uiTheme: custom })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, uiTheme: custom })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('locale 与 ui-conversation 解析合法值，非法值回退默认', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-locale-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, locale: { preference: 'zh-Hant-TW' }, uiConversation: { busyEnter: 'steer' } })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, locale: { preference: 'zh-Hant-TW' }, uiConversation: { busyEnter: 'steer' } })
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, locale: { preference: 'zh_CN!' }, uiConversation: { busyEnter: 'send' } }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, locale: {}, uiConversation: { busyEnter: 'queue' } })
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, locale: 'zh', uiConversation: 'steer' }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('默认模型选择解析保存，reasoningEffort 可选', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-model-selection-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, defaultModelSelection: {
+      providerId: 'provider-a', modelId: 'model-a', api: 'anthropic-messages', baseUrl: 'https://example.test', reasoningEffort: 'high',
+    } })
+    expect(readPreferences(root).defaultModelSelection).toEqual({
+      providerId: 'provider-a', modelId: 'model-a', api: 'anthropic-messages', baseUrl: 'https://example.test', reasoningEffort: 'high',
+    })
+
+    writePreferences(root, { developerToolsEnabled: true, defaultModelSelection: {
+      providerId: 'provider-b', modelId: 'model-b', api: 'openai', baseUrl: 'https://example.test/2',
+    } })
+    const stored = readPreferences(root).defaultModelSelection
+    expect(stored).toEqual({ providerId: 'provider-b', modelId: 'model-b', api: 'openai', baseUrl: 'https://example.test/2' })
+    expect(stored !== undefined && 'reasoningEffort' in stored).toBe(false)
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultModelSelection: { providerId: 'provider-c' } }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('模型可见性、终端与会话外观偏好解析并清洗非法值', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-local-ui-'))
+  try {
+    writePreferences(root, {
+      developerToolsEnabled: true,
+      uiModels: { hidden: [{ providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash' }, { providerId: '', modelId: 'x' }] },
+      uiTerminal: { shell: 'pwsh', scrollbackLines: 16000 },
+      uiChat: { composerSize: 'roomy' },
+    })
+    const parsed = readPreferences(root)
+    expect(parsed.uiModels).toEqual({ hidden: [{ providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash' }] })
+    expect(parsed.uiTerminal).toEqual({ shell: 'pwsh', scrollbackLines: 16000 })
+    expect(parsed.uiChat).toEqual({ composerSize: 'roomy' })
+
+    writeFileSync(preferencesFileFor(root), JSON.stringify({
+      developerToolsEnabled: true,
+      uiModels: { hidden: 'nope' },
+      uiTerminal: { shell: 'fish', scrollbackLines: -1 },
+      uiChat: { composerSize: 'huge' },
+    }), 'utf8')
+    const cleaned = readPreferences(root)
+    expect(cleaned.uiModels).toEqual({ hidden: [] })
+    expect(cleaned.uiTerminal).toBeUndefined()
+    expect(cleaned.uiChat).toBeUndefined()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-environment-'))
+  try {
+    const agentDir = join(root, 'pi-agent')
+    writePreferences(root, { developerToolsEnabled: true, uiEnvironment: { agentDir } })
+    expect(readPreferences(root).uiEnvironment).toEqual({ agentDir })
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, uiEnvironment: { agentDir: 'relative/path' } }), 'utf8')
+    expect(readPreferences(root).uiEnvironment).toBeUndefined()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('写入新命名空间时保留顶层未知字段', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-unknown-ns-'))
+  try {
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, futureField: { keep: 1 }, locale: { preference: 'en' },
+      uiTheme: { preference: 'dark', futureNested: 7 } }), 'utf8')
+    writePreferences(root, { ...readPreferences(root), uiConversation: { busyEnter: 'steer' } })
+    const raw = JSON.parse(readFileSync(preferencesFileFor(root), 'utf8')) as Record<string, unknown>
+    expect(raw['futureField']).toEqual({ keep: 1 })
+    expect(raw['locale']).toEqual({ preference: 'en' })
+    expect(raw['uiConversation']).toEqual({ busyEnter: 'steer' })
+    expect(raw['uiTheme']).toMatchObject({ preference: 'dark', futureNested: 7 })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

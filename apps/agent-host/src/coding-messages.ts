@@ -21,6 +21,13 @@ export function toolViewText(value: unknown): string {
   return text.length > max ? `${text.slice(0, max)}…` : text
 }
 
+/** Structured plans feed the original plan parser, so keep their JSON intact. */
+export function toolViewArgs(name: string, value: unknown): string {
+  if (name !== 'exit_plan_mode') return toolViewText(value)
+  const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '')
+  return text.length <= MAX_TEXT_CHARS ? text : toolViewText(value)
+}
+
 export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput'> {
   const details = result.details as Record<string, unknown> | undefined
   const exitCode = details?.['exitCode']
@@ -57,7 +64,7 @@ export function projectCodingMessages(
   let previous: string | undefined
   let turnId = 'root'
 
-  const append = (message: Assistant | Extract<Message, { role: 'user' }>, sourceId?: string): void => {
+  const append = (message: Assistant | Extract<Message, { role: 'user' }>, sourceId?: string, completedAt?: number): void => {
     // The previous durable message is available while streaming and stays the same after Pi appends this one.
     const id = message.role === 'user' ? sourceId! : (previous === undefined ? 'assistant:root' : `assistant:after:${previous}`)
     const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
@@ -76,7 +83,7 @@ export function projectCodingMessages(
         case 'toolCall': {
           // The provider may emit a placeholder before the tool id and name arrive.
           if (!block.id || !block.name) return []
-          const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewText(block.arguments), status: 'queued' }
+          const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewArgs(block.name, block.arguments), status: 'queued' }
           unresolved.set(block.id, { turnId, block: tool })
           return [tool]
         }
@@ -92,6 +99,7 @@ export function projectCodingMessages(
       && usage.input + usage.output + usage.cacheRead + usage.cacheWrite === usage.totalTokens
       ? { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, totalTokens: usage.totalTokens } : undefined
     messages.push({ id, ...(sourceId === undefined ? {} : { sourceId }), turnId, timestamp: message.timestamp, role: message.role, state, blocks,
+      ...(completedAt === undefined || !Number.isSafeInteger(completedAt) || completedAt < message.timestamp ? {} : { completedAt }),
       ...(message.role === 'assistant' ? { provider: message.provider, model: message.model } : {}),
       ...(exactUsage === undefined || sourceId === undefined ? {} : { usage: exactUsage }),
     })
@@ -103,11 +111,11 @@ export function projectCodingMessages(
       turnId = entry.id
       append(message, entry.id)
     } else if (message.role === 'assistant') {
-      append(message, entry.id)
+      append(message, entry.id, entry.timestamp === undefined ? undefined : Date.parse(entry.timestamp))
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError))
+        Object.assign(call.block, toolResultFields(message, message.isError), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
       }
     }

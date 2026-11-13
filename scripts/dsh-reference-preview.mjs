@@ -18,7 +18,7 @@ const bootstrapId = `${scope}modules`
 const shortcutsId = `${scope}shortcuts`
 const layoutId = `${scope}ui-layout`
 const brandId = '@agent-desktop/reference-brand'
-const brandName = 'Agent Desktop'
+const brandName = 'McuStudio Harness'
 const brandPath = '/_preview/mark.svg'
 const brandSvg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#355caa"/><text x="16" y="21" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="700" fill="white">AD</text></svg>'
 const combo = ids => `/plugins/??${ids.map(id => `${id}/client.js`).join(',')}&rev=${rev}`

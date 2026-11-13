@@ -1,6 +1,6 @@
 import { ATTACHMENT_LIMITS, type CodingMessageBlock, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
-import { toolPresentation, toolResultPresentation } from './tool-presentation'
-import { permissionOptions } from './permissions'
+import { toolPresentation, toolResultPresentation } from './tool-presentation.js'
+import { permissionOptions } from './permissions.js'
 
 type Event = { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
 type RecordFrame = { readonly type: 'event'; readonly event: Event }
@@ -21,13 +21,15 @@ export type JournalFrame = RecordFrame | AssistantFrame | SnapshotFrame
 
 const textBlock = (text: string) => ({ type: 'text', text })
 const isTool = (block: CodingMessageBlock): block is Extract<CodingMessageBlock, { type: 'tool-call' }> => block.type === 'tool-call'
+const completedTime = (message: CodingMessageView) => Math.max(message.timestamp, message.completedAt ?? message.timestamp,
+  ...message.blocks.filter(isTool).map(block => block.completedAt ?? message.timestamp))
 
 function contentBlock(block: CodingMessageBlock) {
   switch (block.type) {
     case 'text': return textBlock(block.text)
     case 'thinking': return { type: 'reasoning', text: block.text }
     case 'tool-call': return { type: 'tool-call', id: block.id, ...toolPresentation(block) }
-    case 'attachment': return textBlock('[附件未接入本地 DSH]')
+    case 'attachment': return textBlock('[此附件暂不支持本地预览]')
     case 'file-attachment': return { type: 'file', attachment: block.attachment }
     case 'image-attachment': return { type: 'image', attachment: block.attachment }
   }
@@ -52,10 +54,15 @@ function tokenUsage(coding: CodingView) {
   return measured ? totals : undefined
 }
 
-export function sessionProjection(coding: CodingView, asOfSeq = -1) {
+export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds: ReadonlyMap<string, string> = new Map()) {
   const model = coding.model?.configured === true ? { provider: coding.model.providerId, model: coding.model.modelId,
     ...(coding.model.reasoningEffort === undefined ? {} : { reasoningEffort: coding.model.reasoningEffort }) } : null
   const usage = tokenUsage(coding)
+  // DSH 队列条读取 inbox.next-turn；每行 source.rpcId 匹配对应提交的 requestId 才会让「发送中」回声退役。
+  const turnRows = (coding.queue?.items ?? []).map(item => {
+    const rpcId = queueRpcIds.get(item.text)
+    return { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
+  })
   return { asOfSeq, values: {
     title: coding.sessions?.find((row) => row.id === coding.sessionId)?.name ?? '当前会话',
     agentPreset: 'local-coding',
@@ -69,7 +76,13 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1) {
     },
     modelSelection: { next: model, lastUsed: null },
     permissions: { options: permissionOptions(coding), currentValue: coding.permissionMode },
+    goal: coding.goal == null ? null : { goal: { id: coding.goal.id, revision: coding.goal.revision, objective: coding.goal.objective,
+      phase: coding.goal.phase, maxGoalRounds: coding.goal.maxGoalRounds,
+      ...(coding.goal.blockedReason === undefined ? {} : { blockedReason: coding.goal.blockedReason }) },
+      roundsStarted: coding.goal.roundsStarted, createdAt: coding.goal.createdAt, updatedAt: coding.goal.updatedAt },
+    plan: { active: coding.planMode === true, pending: false },
     ...(usage === undefined ? {} : { tokenUsage: usage }),
+    inbox: { 'next-turn': turnRows, 'next-step': [] },
   } }
 }
 
@@ -89,7 +102,7 @@ function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
     const reason = latest.state === 'interrupted' ? { kind: 'aborted', reason: { kind: 'legacy' } }
       : latest.state === 'error' ? { kind: 'error', error: { code: 'UNKNOWN', message: '本地模型未完成这次响应。' } }
         : latest.role === 'user' ? { kind: 'interrupted' } : { kind: 'completed' }
-    append('turn/end', latest.timestamp, { turn, reason })
+    append('turn/end', completedTime(latest), { turn, reason })
   }
   for (const message of coding.messages) {
     const time = message.timestamp
@@ -107,7 +120,7 @@ function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
       continue
     }
     const position = { turn, step }
-    append('step/start', time, position)
+    append('step/start', time, { ...position, timingRecorded: message.state === 'streaming' || message.completedAt !== undefined })
     if (message.state === 'streaming') {
       live = { message, ...position }
       continue
@@ -117,26 +130,30 @@ function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
       { type: 'chunk', time, chunk: { type: 'block-start', index, blockType: block.type } },
       { type: 'chunk', time, chunk: { type: 'block-end', index, block } },
     ])
-    append('assistant/message', time, {
+    const modelEnd = message.completedAt ?? time
+    append('assistant/message', modelEnd, {
       ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
       ...(message.usage === undefined ? {} : { usage: message.usage }),
       ...(message.state === 'interrupted' ? { interrupted: true } : {}),
     }, true)
     const tools = message.blocks.filter(isTool)
     for (const block of tools) {
-      append('tool/call', time, { ...position, callId: block.id, ...toolPresentation(block) })
+      append('tool/call', modelEnd, { ...position, timingRecorded: message.completedAt !== undefined, callId: block.id, ...toolPresentation(block) })
     }
     // Append tool results in call order; later results cannot move an earlier published record.
     let pending = false
     for (const block of tools) {
       if (block.status === 'queued' || block.status === 'running') { pending = true; break }
+      // Pi's execution-end notification precedes its durable tool-result entry.
+      // Wait for that entry so the published span keeps the same time after reload.
+      if (coding.activeTurnId !== undefined && message.completedAt !== undefined && block.completedAt === undefined) { pending = true; break }
       const { meta, ...result } = toolResultPresentation(block)
-      append('tool/result', time, { ...position, meta, message: {
+      append('tool/result', block.completedAt ?? modelEnd, { ...position, timingRecorded: block.completedAt !== undefined, meta, message: {
         id: `${block.id}:result`, role: 'tool', toolCallId: block.id, source: { kind: 'tool', callId: block.id },
         ...result,
       } }, true)
     }
-    if (!pending) append('step/end', time, position)
+    if (!pending) append('step/end', completedTime(message), position)
     step += 1
   }
   if (turnId !== coding.activeMessageTurnId && live === undefined) closeTurn()
@@ -176,7 +193,7 @@ export class SessionJournal {
   private live: Live | undefined
   private chunkIndex = 0
 
-  update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number): readonly JournalFrame[] {
+  update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number, queueRpcIds: ReadonlyMap<string, string> = new Map()): readonly JournalFrame[] {
     const { records, live } = project(coding, requestIds)
     const cursor = records.length - 1
     if (this.cursor === undefined) {
@@ -185,7 +202,7 @@ export class SessionJournal {
       const stream = live === undefined ? [] : chunks(undefined, live)
       this.chunkIndex = stream.length
       return [{ type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
-        cursor, records, hasMore: false, projections: sessionProjection(coding, projectionRevision ?? cursor), assistantStream: {
+        cursor, records, hasMore: false, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds), assistantStream: {
           revision: this.revision, ...(live === undefined ? {} : { activeAttempt: {
             attemptId: live.message.id, turn: live.turn, step: live.step, startedAfterSeq: cursor, nextIndex: this.chunkIndex, stream,
           } }),

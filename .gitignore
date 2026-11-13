@@ -8,6 +8,8 @@ docs/requirements/archive/
 node_modules/
 dist/
 lib/
+!/scripts/lib/
+!/scripts/lib/cdp-driver.mjs
 coverage/
 apps/desktop/renderer-dist/
 /.dsh-reference/

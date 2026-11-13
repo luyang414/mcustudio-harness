@@ -4,17 +4,25 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { dirname, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commandGoModel, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
+import { startReplacementHost } from './workspace-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshScheme } from './local-dsh.js'
 import { UserTerminals } from './user-terminals.js'
+import { mcpSettingsFileFor, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
+import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
+import { DEFAULT_CHAT_PREFERENCES, DEFAULT_TERMINAL_PREFERENCES, isLocalePreference, readPreferences, themePreferencesOf, writePreferences,
+  type ChatPreferences, type DesktopPreferences, type HiddenModelRef, type TerminalPreferences, type ThemePreferences } from './preferences.js'
+import { readSessionExport } from './session-export.js'
+import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
+import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
@@ -23,7 +31,16 @@ const here = dirname(fileURLToPath(import.meta.url))
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
 const e2e = process.env.MCU_DESKTOP_E2E === '1'
-if (smoke || e2e) app.disableHardwareAcceleration()
+const lifecycleDirectory = process.env.MCU_TEST_LIFECYCLE_DIR?.trim()
+const diagnosticDirectory = e2e && lifecycleDirectory !== undefined && lifecycleDirectory !== ''
+  ? lifecycleDirectory
+  : join(app.getPath('userData'), 'logs')
+const diagnostic = createLifecycleDiagnostics(diagnosticDirectory)
+diagnostic('main.start')
+process.on('uncaughtExceptionMonitor', (error, origin) => diagnostic('main.fatal', { ...diagnosticError(error), reason: origin }))
+process.on('exit', exitCode => diagnostic('main.exit', { exitCode }))
+app.on('child-process-gone', (_event, details) => diagnostic('child.gone', { reason: `${details.type}:${details.reason}`, exitCode: details.exitCode }))
+if ((smoke || e2e) && process.env.MCU_DESKTOP_E2E_ENABLE_GPU !== '1') app.disableHardwareAcceleration()
 const localDsh = !smoke && !process.argv.includes('--compat-desktop') && (app.isPackaged || !e2e || process.argv.includes('--dsh-local-host'))
 if (localDsh) {
   electron.protocol.registerSchemesAsPrivileged([{ scheme: localDshScheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
@@ -58,10 +75,9 @@ const hostEntry = e2e && process.env.MCU_HOST_ENTRY !== undefined
 let client: HostClient
 let viewRevision = 0
 let window: InstanceType<typeof BrowserWindow> | undefined
-const defaultDshModel = localDsh && [process.env.MCU_MODEL_PROVIDER, process.env.MCU_MODEL_ID, process.env.MCU_MODEL_BASE_URL]
-  .every(value => value === undefined || value.trim() === '')
-const dshCredential = 'command-go/default-profile'
-let cachedApiKey = defaultDshModel ? process.env.COMMAND_GO_API_KEY?.trim() ?? '' : process.env.MCU_MODEL_API_KEY ?? ''
+// 模型配置统一走 Pi 原生目录（~/.pi/agent/auth.json / models.json）与工作区 config/model.json；
+// 不再有 Command Go 专用默认路由或加密凭据旁路。
+let cachedApiKey = process.env.MCU_MODEL_API_KEY ?? ''
 
 function credentialFile(root: string): string {
   const digest = createHash('sha256').update(root, 'utf8').digest('hex').slice(0, 32)
@@ -97,36 +113,48 @@ function saveCredential(root: string, apiKey: string): boolean {
     return false
   }
 }
-const userTerminals = new UserTerminals()
+const userTerminals = new UserTerminals(() => readPreferences(app.getPath('userData')))
 let quitConfirmed = false
 let quitting: Promise<void> | undefined
+let workspaceBusy = false
 
 function pushView(): void {
   if (window === undefined || window.isDestroyed()) return
   window.webContents.send('desktop:view', client.view())
 }
 
-function createClient(mode: SessionMode): HostClient {
+/** MCP 配置优先环境变量；Coding 模式默认使用工作区 `.mcu-desktop/mcp.json`（文件缺失时 Host 视为未配置）。 */
+function mcpConfigPathFor(root: string, mode: SessionMode): string | undefined {
+  const configured = process.env.MCU_MCP_CONFIG?.trim()
+  if (configured !== undefined && configured !== '') return configured
+  return mode === 'coding' ? join(root, '.mcu-desktop', 'mcp.json') : undefined
+}
+
+function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
+  const mcpConfigPath = mcpConfigPathFor(root, mode)
+  const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
+  const piAgentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim()
   const next = createHostClient({
     transport: createElectronHostTransport({
       entry: hostEntry,
+      diagnostic,
       env: {
         ...process.env,
         MCU_SESSION_MODE: mode,
+        // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
+        MCU_PREFERENCE_DIR: app.getPath('userData'),
+        ...(piAgentDir === undefined || piAgentDir === '' ? {} : { MCU_PI_AGENT_DIR: piAgentDir }),
+        ...(mcpConfigPath === undefined ? {} : { MCU_MCP_CONFIG: mcpConfigPath }),
         ...(cachedApiKey === '' ? {} : { MCU_MODEL_API_KEY: cachedApiKey }),
-        ...(defaultDshModel ? {
-          MCU_MODEL_PROVIDER: commandGoModel.providerId, MCU_MODEL_ID: commandGoModel.modelId,
-          MCU_MODEL_API: commandGoModel.api, MCU_MODEL_BASE_URL: commandGoModel.baseUrl, MCU_MODEL_SUPPORTS_IMAGES: '0',
-        } : {}),
         ...(demo ? { MCU_DESKTOP_DEMO: '1' } : {}),
         ...(localDsh ? { MCU_DESKTOP_DEMO: '', MCU_SANDBOX_MODE: process.env.MCU_SANDBOX_MODE === 'read-only' ? 'read-only' : 'workspace-write', MCU_MODEL_API_KEY: cachedApiKey } : {}),
       },
     }),
-    workspaceRoot,
+    workspaceRoot: root,
     sessionId: process.env.MCU_SESSION_ID ?? 'desktop-session',
     mode,
     nextViewRevision: () => ++viewRevision,
-    onView: () => { if (client === next) pushView() },
+    onView: () => { if (client === next && !workspaceBusy) pushView() },
   })
   return next
 }
@@ -157,10 +185,12 @@ async function confirmQuit(): Promise<boolean> {
     message: prompt.message,
     detail: prompt.detail,
   })
+  diagnostic('quit.confirm', { accepted: choice === 1 })
   return choice === 1
 }
 
 async function requestQuit(): Promise<boolean> {
+  diagnostic('quit.request', diagnosticError(new Error()))
   if (quitting !== undefined) {
     await quitting
     return true
@@ -258,7 +288,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
       sandbox: true,
       webviewTag: false,
       ...(localDsh ? { session: electron.session.fromPartition(localDshScheme),
-        additionalArguments: ['--local-dsh-host', ...(defaultDshModel ? ['--dsh-command-go-profile'] : [])] } : {}),
+        additionalArguments: ['--local-dsh-host'] } : {}),
     },
   })
 
@@ -269,6 +299,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     console.error('RENDERER_LOAD_FAILED', code, description, url)
   })
   created.webContents.on('render-process-gone', (_event, details) => {
+    diagnostic('renderer.gone', { reason: details.reason, exitCode: details.exitCode })
     console.error('RENDERER_GONE', details.reason, details.exitCode)
   })
   created.webContents.on('preload-error', (_event, preloadPath, error) => {
@@ -297,6 +328,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     if (!created.isDestroyed() && !created.isVisible()) created.show()
   })
   created.on('close', (event) => {
+    diagnostic('window.close', diagnosticError(new Error()))
     if (quitConfirmed) return
     event.preventDefault()
     void requestQuit().then((ok) => {
@@ -304,6 +336,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     })
   })
   created.on('closed', () => {
+    diagnostic('window.closed')
     window = undefined
   })
 
@@ -314,6 +347,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
 
 const gotLock = app.requestSingleInstanceLock()
 if (!gotLock) {
+  diagnostic('main.lock-denied')
   app.quit()
 } else {
   app.on('second-instance', () => {
@@ -330,6 +364,7 @@ if (!gotLock) {
   })
 
   if (localDsh) {
+    let configuringModel = false
     ipcMain.handle('desktop:dsh-terminal', (event, payload: unknown) => {
       if (workspaceBusy || !isLocalDshFrame(event, window?.webContents)) throw new Error('Inactive terminal frame')
       const coding = client.snapshot()?.coding
@@ -339,55 +374,316 @@ if (!gotLock) {
     })
     let workspaces: LocalWorkspaces | undefined
     const registry = () => workspaces ??= new LocalWorkspaces(join(app.getPath('userData'), 'workspaces.json'), workspaceRoot)
-    let workspaceBusy = false
-    let configuringModel = false
     const fileContext = (payload: unknown) => {
       const input = parseHostParams('codingAction', { kind: 'createSession', context: payload })
       if (!input.ok || !matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive workspace context')
       return input.value.context
     }
+    /** 原生打开只认当前登记工作区或未分组会话根：允许从其他工作区的会话行打开其目录，但路径仍由该根校验。 */
+    const nativeContext = (payload: unknown) => {
+      const input = parseHostParams('codingAction', { kind: 'createSession', context: payload })
+      if (!input.ok) throw new Error('Inactive native context')
+      const entry = registry().resolveAny(input.value.context.workspaceId)
+      return { context: input.value.context, root: entry.path }
+    }
     const nativeOpen = new NativeOpen(app, electron.shell)
-      ipcMain.handle('desktop:dsh-copy-text', (event, text: unknown) => {
-        if (!isLocalDshFrame(event, window?.webContents) || typeof text !== 'string' || text.length > 256 * 1024) return false
-        electron.clipboard.writeText(text)
+    const userDataPath = app.getPath('userData')
+    ipcMain.handle('desktop:dsh-preferences', event => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      return readPreferences(userDataPath)
+    })
+    ipcMain.handle('desktop:dsh-set-developer-tools', (event, enabled: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents) || typeof enabled !== 'boolean') return false
+      writePreferences(userDataPath, { ...readPreferences(userDataPath), developerToolsEnabled: enabled })
+      return true
+    })
+    ipcMain.handle('desktop:dsh-set-default-permission', (event, mode: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') return false
+      try {
+        writePreferences(userDataPath, { ...readPreferences(userDataPath), defaultPermissionMode: mode })
         return true
-      })
+      } catch {
+        return false
+      }
+    })
+    // 偏好命名空间补丁：只接受 locale/ui-theme/ui-conversation 的已知字段，逐字段校验后由 Main 单写者落盘。
+    ipcMain.handle('desktop:dsh-set-preferences', (event, patch: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) return false
+      if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return false
+      const input = patch as Record<string, unknown>
+      if (!Object.keys(input).every(key => key === 'locale' || key === 'uiTheme' || key === 'uiConversation'
+        || key === 'uiModels' || key === 'uiTerminal' || key === 'uiChat' || key === 'uiEnvironment')) return false
+      try {
+        const current = readPreferences(userDataPath)
+        const next: DesktopPreferences = { ...current }
+        if ('locale' in input) {
+          const section = input['locale']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'preference')) return false
+          if ('preference' in record) {
+            const preference = record['preference']
+            if (preference === null) next.locale = {}
+            else if (isLocalePreference(preference)) next.locale = { preference }
+            else return false
+          }
+        }
+        if ('uiTheme' in input) {
+          const section = input['uiTheme']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          const theme: Partial<ThemePreferences> = {}
+          for (const [field, value] of Object.entries(record)) {
+            switch (field) {
+              case 'preference':
+                if (value !== 'light' && value !== 'dark' && value !== 'system') return false
+                theme.preference = value
+                break
+              case 'fontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 22) return false
+                theme.fontSize = value
+                break
+              case 'codeFontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 16) return false
+                theme.codeFontSize = value
+                break
+              case 'terminalFontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 20) return false
+                theme.terminalFontSize = value
+                break
+              case 'textFontFamily':
+              case 'codeFontFamily':
+              case 'terminalFontFamily':
+                if (typeof value !== 'string' || value.length > 1024) return false
+                theme[field] = value
+                break
+              default:
+                return false
+            }
+          }
+          next.uiTheme = { ...themePreferencesOf(current), ...theme }
+        }
+        if ('uiConversation' in input) {
+          const section = input['uiConversation']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'busyEnter')) return false
+          const busyEnter = record['busyEnter']
+          if (busyEnter !== undefined && busyEnter !== 'queue' && busyEnter !== 'steer') return false
+          next.uiConversation = { busyEnter: busyEnter ?? current.uiConversation?.busyEnter ?? 'queue' }
+        }
+        if ('uiModels' in input) {
+          const section = input['uiModels']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'hidden')) return false
+          const hidden = record['hidden']
+          if (!Array.isArray(hidden)) return false
+          const parsed: HiddenModelRef[] = []
+          for (const entry of hidden) {
+            if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
+            const ref = entry as Record<string, unknown>
+            if (!Object.keys(ref).every(key => key === 'providerId' || key === 'modelId')) return false
+            const providerId = ref['providerId']
+            const modelId = ref['modelId']
+            if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
+            if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
+            parsed.push({ providerId, modelId })
+          }
+          next.uiModels = { hidden: parsed }
+        }
+        if ('uiTerminal' in input) {
+          const section = input['uiTerminal']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'shell' || key === 'scrollbackLines')) return false
+          const shell = record['shell']
+          const scrollbackLines = record['scrollbackLines']
+          if (shell !== undefined && shell !== 'auto' && shell !== 'pwsh' && shell !== 'powershell' && shell !== 'cmd') return false
+          if (scrollbackLines !== undefined && (typeof scrollbackLines !== 'number' || !Number.isInteger(scrollbackLines)
+            || scrollbackLines < 0 || scrollbackLines > 200_000)) return false
+          const terminal: TerminalPreferences = {
+            shell: shell ?? current.uiTerminal?.shell ?? DEFAULT_TERMINAL_PREFERENCES.shell,
+            scrollbackLines: scrollbackLines ?? current.uiTerminal?.scrollbackLines ?? DEFAULT_TERMINAL_PREFERENCES.scrollbackLines,
+          }
+          next.uiTerminal = terminal
+        }
+        if ('uiChat' in input) {
+          const section = input['uiChat']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'composerSize')) return false
+          const composerSize = record['composerSize']
+          if (composerSize !== undefined && composerSize !== 'compact' && composerSize !== 'roomy' && composerSize !== 'half-chat') return false
+          const chat: ChatPreferences = {
+            composerSize: composerSize ?? current.uiChat?.composerSize ?? DEFAULT_CHAT_PREFERENCES.composerSize,
+          }
+          next.uiChat = chat
+        }
+        if ('uiEnvironment' in input) {
+          const section = input['uiEnvironment']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'agentDir')) return false
+          const agentDir = record['agentDir']
+          if (agentDir !== undefined && agentDir !== null && (typeof agentDir !== 'string' || agentDir.length > 1024
+            || (agentDir.trim() !== '' && !isAbsolute(agentDir.trim())))) return false
+          next.uiEnvironment = typeof agentDir === 'string' && agentDir.trim() !== '' ? { agentDir: agentDir.trim() } : {}
+        }
+        writePreferences(userDataPath, next)
+        return true
+      } catch {
+        return false
+      }
+    })
+    ipcMain.handle('desktop:providers', async (event, request: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (typeof request !== 'object' || request === null) throw new Error('invalid provider request')
+      return client.call('providers', request as import('@agent-desktop/desktop-protocol').ProviderRequest)
+    })
+    ipcMain.handle('desktop:dsh-prompt-templates', async (event, request: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid prompt template request')
+      const input = request as Record<string, unknown>
+      const activeRoot = client.snapshot()?.coding?.workspaceRoot ?? workspaceRoot
+      const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
+      const agentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim() || undefined
+      const scope = input['scope'] === 'project' ? 'project' : input['scope'] === 'global' ? 'global' : undefined
+      switch (input['op']) {
+        case 'list':
+          return listPromptTemplates(activeRoot, agentDir)
+        case 'save':
+          if (scope === undefined) throw new Error('模板作用域无效。')
+          return savePromptTemplate(scope as PromptTemplateScope, activeRoot, {
+            name: input['name'], description: input['description'], argumentHint: input['argumentHint'], body: input['body'],
+          }, agentDir)
+        case 'delete':
+          if (scope === undefined) throw new Error('模板作用域无效。')
+          return deletePromptTemplate(scope as PromptTemplateScope, activeRoot, input['name'], agentDir)
+        case 'install-starters':
+          if (scope === undefined) throw new Error('模板作用域无效。')
+          return installStarterPromptTemplates(scope as PromptTemplateScope, activeRoot, agentDir)
+        default:
+          throw new Error('unknown prompt template request')
+      }
+    })
+    ipcMain.handle('desktop:dsh-mcp', async (event, request: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid MCP request')
+      const input = request as Record<string, unknown>
+      const activeRoot = client.snapshot()?.coding?.workspaceRoot ?? workspaceRoot
+      const file = process.env.MCU_MCP_CONFIG?.trim() || mcpSettingsFileFor(activeRoot)
+      switch (input['op']) {
+        case 'status': {
+          const status = readMcpSettings(file)
+          return { ...status, health: client.view().snapshot?.mcp ?? [] }
+        }
+        case 'save': return { ...saveMcpServer(file, input['server']), health: client.view().snapshot?.mcp ?? [] }
+        case 'remove': return { ...removeMcpServer(file, String(input['id'] ?? '')), health: client.view().snapshot?.mcp ?? [] }
+        default: throw new Error('unknown MCP request')
+      }
+    })
+    ipcMain.handle('desktop:dsh-copy-text', (event, text: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents) || typeof text !== 'string' || text.length > 256 * 1024) return false
+      electron.clipboard.writeText(text)
+      return true
+    })
+    let savingSessionLog = false
+    ipcMain.handle('desktop:dsh-session-export', async (event, payload: unknown) => {
+      if (workspaceBusy || !isLocalDshFrame(event, window?.webContents) || typeof payload !== 'object' || payload === null) throw new Error('Inactive export frame')
+      const request = payload as Record<string, unknown>
+      const context = fileContext(request['context'])
+      if (request['kind'] !== 'save' && request['kind'] !== 'markdown') throw new Error('Unsupported export operation')
+      if (request['kind'] === 'markdown') {
+        const result = await readSessionExport(client.snapshot()!.coding!)
+        fileContext(context)
+        if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Inactive export frame')
+        return { markdown: result.markdown }
+      }
+      if (savingSessionLog) throw new Error('Session log save is already open')
+      savingSessionLog = true
+      try {
+        const options = { title: '保存会话日志', defaultPath: `mcustudio-session-${context.sessionId.replace(/[^A-Za-z0-9_-]/gu, '_')}.zip`, filters: [{ name: 'Session ZIP', extensions: ['zip'] }] }
+        const selected = window === undefined ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(window, options)
+        if (selected.canceled || selected.filePath === undefined) return { cancelled: true }
+        fileContext(context)
+        const result = await readSessionExport(client.snapshot()!.coding!)
+        fileContext(context)
+        if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Inactive export frame')
+        await writeFile(selected.filePath, result.zip)
+        return { cancelled: false }
+      } finally { savingSessionLog = false }
+    })
     ipcMain.handle('desktop:dsh-native-open', async (event, payload: unknown) => {
       if (workspaceBusy || !isLocalDshFrame(event, window?.webContents) || typeof payload !== 'object' || payload === null) throw new Error('Inactive native frame')
       const request = payload as Record<string, unknown>
-      fileContext(request['context'])
-      const root = client.snapshot()!.coding!.workspaceRoot
+      const { root } = nativeContext(request['context'])
       if (request['kind'] === 'catalog') return nativeOpen.catalog(root)
-        if (request['kind'] === 'applications') return nativeOpen.applications(root, request['path'])
+      if (request['kind'] === 'applications') return nativeOpen.applications(root, request['path'])
       if (request['kind'] !== 'open') throw new Error('Unsupported native operation')
       return nativeOpen.open(root, request)
     })
-    if (defaultDshModel) ipcMain.handle('desktop:dsh-command-go-credential', async (event, input: unknown, context: unknown) => {
-      if (workspaceBusy || configuringModel || !isLocalDshFrame(event, window?.webContents)) return false
-      fileContext(context)
-      if (typeof input !== 'string' || input.trim() === '' || input.length > 8192 || !encryptionAvailable()) return false
-      configuringModel = true
-      try {
-        const apiKey = input.trim()
-        const { providerId, modelId, api, baseUrl } = commandGoModel
-        const configured = await client.call('configureModel', { providerId, modelId, api, baseUrl, apiKey })
-        return configured && saveCredential(dshCredential, apiKey)
-      } finally { configuringModel = false }
-    })
     ipcMain.handle('desktop:dsh-workspaces', async event => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
-      const entries = registry().list()
-      const rows = await Promise.all(entries.map(async entry => {
+      const entries = [
+        ...registry().list().map(entry => ({ entry, detached: false })),
+        ...registry().listDetached().map(entry => ({ entry, detached: true })),
+      ]
+      const rows = await Promise.all(entries.map(async ({ entry, detached }) => {
+        if (detached && (!existsSync(entry.path) || !statSync(entry.path).isDirectory())) return undefined
         try {
           const stats = statSync(entry.path)
           const sessions = await readCodingSessionCatalog(entry.path)
           const createdAt = Math.trunc(stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs)
           const updatedAt = Math.max(createdAt, ...sessions.map(row => row.updatedAt ?? createdAt))
-          return { ...entry, sessions, createdAt, updatedAt }
-        } catch { return { ...entry, sessions: [] } }
+          return { ...entry, sessions, createdAt, updatedAt, ...(detached ? { detached: true } : {}) }
+        } catch { return detached ? undefined : { ...entry, sessions: [] } }
       }))
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Inactive DSH frame')
-      return rows
+      return rows.flatMap(row => row === undefined ? [] : [row])
+    })
+    const sessionStateActions = new Set<SessionStateAction>(['pin', 'unpin', 'archive', 'unarchive'])
+    ipcMain.handle('desktop:dsh-session-state', event => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      return readSessionState(userDataPath)
+    })
+    ipcMain.handle('desktop:dsh-session-state-set', async (event, payload: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Session state is unavailable')
+      if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new Error('Invalid session state request')
+      const request = payload as Record<string, unknown>
+      const sessionId = request['sessionId']
+      const action = request['action']
+      if (typeof sessionId !== 'string' || typeof action !== 'string' || !sessionStateActions.has(action as SessionStateAction)) {
+        throw new Error('Invalid session state request')
+      }
+      const separator = sessionId.indexOf(':')
+      if (separator <= 0 || separator === sessionId.length - 1) throw new Error('Invalid session id')
+      const workspaceId = sessionId.slice(0, separator)
+      const localSessionId = sessionId.slice(separator + 1)
+      const entry = registry().resolveAny(workspaceId)
+      if (action === 'pin' || action === 'archive') {
+        const sessions = await readCodingSessionCatalog(entry.path)
+        if (!sessions.some(row => row.id === localSessionId)) throw new Error('Session is unavailable')
+      }
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Inactive DSH frame')
+      return mutateSessionState(userDataPath, action as SessionStateAction, sessionId)
+    })
+    ipcMain.handle('desktop:dsh-rename-workspace', (event, workspaceId: unknown, title: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Workspace is unavailable')
+      if (typeof workspaceId !== 'string' || typeof title !== 'string') throw new Error('Invalid workspace rename')
+      const entry = registry().rename(workspaceId, title)
+      pushView()
+      return entry
+    })
+    ipcMain.handle('desktop:dsh-delete-workspace', (event, workspaceId: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Workspace is unavailable')
+      if (typeof workspaceId !== 'string') throw new Error('Invalid workspace deletion')
+      const coding = client.snapshot()?.coding
+      if (coding === undefined) throw new Error('Workspace is unavailable')
+      const removed = registry().remove(workspaceId)
+      pushView()
+      return removed
     })
     ipcMain.handle('desktop:dsh-pick-workspace', async (event, context: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Workspace chooser is busy')
@@ -413,13 +709,12 @@ if (!gotLock) {
         fileContext(input['context'])
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
         const entry = input['path'] !== undefined && typeof input['path'] === 'string'
-          ? registry().adopt(input['path']) : typeof input['workspaceId'] === 'string' ? registry().resolve(input['workspaceId']) : undefined
+          ? registry().adopt(input['path'], workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
         if (entry === undefined) throw new Error('Unknown workspace')
         if (entry.path === workspaceRoot) return entry
-        await owner.dispose()
+        const replacement = await startReplacementHost(owner, createClient('coding', entry.path))
         workspaceRoot = entry.path
-        client = createClient('coding')
-        await client.start()
+        client = replacement
         pushView()
         return entry
       } finally { workspaceBusy = false }
@@ -434,12 +729,41 @@ if (!gotLock) {
         || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) throw new Error('Inactive file context')
       return result
     })
-    ipcMain.handle('desktop:coding-action', (event, payload: unknown) => {
+    ipcMain.handle('desktop:coding-action', async (event, payload: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Untrusted or busy DSH frame')
       const input = parseHostParams('codingAction', payload)
       if (!input.ok) throw new Error(input.error.message)
       if (!matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
-      return client.call('codingAction', input.value)
+      const owner = client
+      const details = { ...input.value.context, operation: input.value.kind === 'goal' ? input.value.operation : undefined, hostPid: owner.pid }
+      if (input.value.kind === 'goal') diagnostic('goal.request', details)
+      try {
+        const result = await owner.call('codingAction', input.value)
+        if (client !== owner) throw new Error('Inactive Coding Host')
+        // 切换即默认：Host 成功切换后把同一模型路由写入全局偏好；失败不影响本次切换。
+        if (input.value.kind === 'selectModel') {
+          try {
+            const model = owner.snapshot()?.coding?.model
+            writePreferences(userDataPath, {
+              ...readPreferences(userDataPath),
+              defaultModelSelection: {
+                providerId: input.value.providerId,
+                modelId: input.value.modelId,
+                ...(model?.api === undefined ? {} : { api: model.api }),
+                ...(model?.baseUrl === undefined ? {} : { baseUrl: model.baseUrl }),
+                ...(input.value.reasoningEffort === undefined ? {} : { reasoningEffort: input.value.reasoningEffort }),
+              },
+            })
+          } catch {
+            // 全局默认是附属记录：写入失败不影响本次模型切换，也不向 renderer 抛错。
+          }
+        }
+        if (input.value.kind === 'goal') diagnostic('goal.result', { ...details, accepted: result.sessionId !== '' })
+        return { ...result, viewRevision: owner.view().viewRevision }
+      } catch (error) {
+        if (input.value.kind === 'goal') diagnostic('goal.error', { ...details, ...diagnosticError(error) })
+        throw error
+      }
     })
     ipcMain.handle('desktop:coding-attachment', async (event, payload: unknown) => {
       const input = parseHostParams('codingAttachment', payload)
@@ -540,6 +864,9 @@ if (!gotLock) {
     const baseUrl = optional('baseUrl')
     const apiKey = optional('apiKey')
     const displayName = optional('displayName')
+    const contextWindow = record['contextWindow']
+    if (contextWindow !== undefined && (typeof contextWindow !== 'number' || !Number.isSafeInteger(contextWindow)
+      || contextWindow < 1_024 || contextWindow > 4_000_000)) throw new Error('contextWindow must be an integer in [1024, 4000000]')
     if (apiKey !== undefined) saveCredential(workspaceRoot, apiKey)
     return client.call('configureModel', {
       providerId,
@@ -548,6 +875,7 @@ if (!gotLock) {
       ...(baseUrl === undefined ? {} : { baseUrl }),
       ...(apiKey === undefined ? {} : { apiKey }),
       ...(displayName === undefined ? {} : { displayName }),
+      ...(contextWindow === undefined ? {} : { contextWindow }),
     })
   })
 
@@ -683,11 +1011,12 @@ if (!gotLock) {
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshScheme), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
     if (app.isPackaged && localDsh && !process.env.MCU_WORKSPACE_ROOT?.trim()) {
-      workspaceRoot = join(app.getPath('documents'), 'Agent Desktop')
+      workspaceRoot = join(app.getPath('documents'), 'McuStudio Harness')
       mkdirSync(workspaceRoot, { recursive: true })
       client = createClient(sessionMode)
     }
-    const stored = defaultDshModel && cachedApiKey === '' ? loadCredential(dshCredential) : localDsh ? undefined : loadCredential(workspaceRoot)
+    // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。
+    const stored = localDsh ? undefined : loadCredential(workspaceRoot)
     if (stored !== undefined) {
       cachedApiKey = stored
       client = createClient(sessionMode)
@@ -695,6 +1024,7 @@ if (!gotLock) {
     window = createWindow()
     // Host 启动失败不阻塞开窗：状态只体现在视图的 connection 字段里。
     void client.start().catch((error: unknown) => {
+      diagnostic('host.start-failed', diagnosticError(error))
       console.error('HOST_START_FAILED', error instanceof Error ? error.message : String(error))
       pushView()
     })
@@ -702,11 +1032,13 @@ if (!gotLock) {
       if (BrowserWindow.getAllWindows().length === 0) window = createWindow()
     })
   }).catch((error: unknown) => {
+    diagnostic('main.boot-failed', diagnosticError(error))
     console.error('MAIN_BOOT_FAILED', error instanceof Error ? error.message : String(error))
     if (localDsh) app.exit(1)
   })
 
   app.on('before-quit', (event) => {
+    diagnostic('main.before-quit', diagnosticError(new Error()))
     if (quitConfirmed) return
     event.preventDefault()
     void requestQuit().then((ok) => {
@@ -715,6 +1047,7 @@ if (!gotLock) {
   })
 
   app.on('window-all-closed', () => {
+    diagnostic('main.window-all-closed')
     app.quit()
   })
 }

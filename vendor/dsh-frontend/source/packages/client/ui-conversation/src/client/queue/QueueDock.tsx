@@ -1,5 +1,5 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@deepseek-ai/dsh-attachment'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -16,6 +16,7 @@ import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
 const EMPTY_QUEUE = [] as const
+const COLLAPSED_PREFIX = 'dsh.queue.collapsed.'
 const QUEUE_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {
   collapseWhitespace: true,
   trimWhitespace: true,
@@ -24,6 +25,11 @@ const QUEUE_TEXT_FACTS: Readonly<Partial<UserTextFacts>> = {
 function textOf(content: InboxState['next-turn'][number]['content']): string | null {
   if (!content.every(block => block.type === 'text')) return null
   return content.map(block => block.text).join('')
+}
+
+function initialCollapsed(sessionId: SessionId): boolean {
+  try { return window.sessionStorage.getItem(`${COLLAPSED_PREFIX}${sessionId}`) !== 'expanded' }
+  catch { return true }
 }
 
 /** Queue operations injected by the session-scoped registration. */
@@ -102,7 +108,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
  */
-export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
+export function QueueDock({ sessionId, useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
@@ -125,13 +131,18 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
   const [editing, setEditing] = useState<{ id: MessageId; text: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
-  const [collapsed, setCollapsed] = useState(true)
+  const [collapsed, setCollapsed] = useState(() => initialCollapsed(sessionId))
+  const setCollapsedForSession = useCallback((value: boolean) => {
+    setCollapsed(value)
+    try { window.sessionStorage.setItem(`${COLLAPSED_PREFIX}${sessionId}`, value ? 'collapsed' : 'expanded') }
+    catch { /* Keep the in-memory state if session storage is unavailable. */ }
+  }, [sessionId])
   const listId = useId()
 
   useEffect(() => {
-    if (rowCount === 0 && !collapsed) setCollapsed(true)
+    if (rowCount === 0 && !collapsed) setCollapsedForSession(true)
     if (editing !== null && (!queueMutable || !queue.some(row => row.id === editing.id))) setEditing(null)
-  }, [collapsed, editing, queue, queueMutable, rowCount])
+  }, [collapsed, editing, queue, queueMutable, rowCount, setCollapsedForSession])
 
   if (rowCount === 0) return null
 
@@ -166,7 +177,7 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   }
 
   return (
-    <div className={css.dock} data-queue-dock="">
+    <div className={css.dock} data-queue-dock="" data-expanded={expanded} data-collapsed={collapsed} data-steer-available={queueMutable && running}>
       <div className={css.panel}>
         {rowCount > 1 && (
           <button
@@ -175,7 +186,7 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
             aria-controls={listId}
             aria-expanded={expanded}
             disabled={interactionActive}
-            onClick={() => { setCollapsed(value => !value) }}
+            onClick={() => { setCollapsedForSession(!collapsed) }}
           >
             <span className={css.lead} aria-hidden><IconQueueOutlineRegular /></span>
             <span className={css.count}>{t('queue.count', { n: rowCount })}</span>

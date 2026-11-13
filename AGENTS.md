@@ -15,6 +15,8 @@
 
 真实目录职责见[架构地图](docs/engineering.md#架构)，启动见[开发运行](docs/engineering.md#开发运行)。常用 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`；按[检查矩阵](docs/engineering.md#测试与检查)选择验证。
 
+本地开发必须运行覆盖改动的单元测试；已通过且未受后续变更影响的检查不重复。桌面端到端测试仅在用户明确要求时运行，包括完整或定向 Electron / Playwright E2E、CDP 自测、安装包 E2E 和启动真实窗口的桌面冒烟；不得因 UI 改动、常规验收或技能要求自动运行，也不主动请求运行这些测试。
+
 编辑文档使用 `mcu-doc`；声明检查通过、提交或 PR 前使用 `mcu-pre-push-checks`；改兼容完成契约使用 `mcu-verifier-change`。根 AGENTS 保持不超过 150 行，规则修改同步门禁或评审检查点。
 
 分支与 PR 规则见 [CONTRIBUTING.md](CONTRIBUTING.md)：`feat/`、`fix/`、`docs/`、`chore/`；远端启用后不得直推 main，PR 需同仓库 Issue、required checks 和 human approval，Agent 不批准自身交付。

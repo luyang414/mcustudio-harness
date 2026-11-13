@@ -3,6 +3,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   DesktopView, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, TerminalPreferences, ThemePreferences } from './preferences.js'
 
 export interface ApprovalAction {
   hostInstanceId?: string
@@ -32,6 +33,17 @@ export interface BuildLogResult {
   stdout: string
   stderr: string
   truncated: boolean
+}
+
+/** 设置页可写偏好补丁；字段白名单与 Main 的 `desktop:dsh-set-preferences` 一致。 */
+export interface PreferencesPatch {
+  locale?: { preference?: string | null }
+  uiTheme?: Partial<ThemePreferences>
+  uiConversation?: Partial<{ busyEnter: 'queue' | 'steer' }>
+  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiTerminal?: Partial<TerminalPreferences>
+  uiChat?: Partial<ChatPreferences>
+  uiEnvironment?: Partial<EnvironmentPreferences>
 }
 
 const api = Object.freeze({
@@ -90,6 +102,8 @@ const api = Object.freeze({
     ipcRenderer.invoke('desktop:read-command-output', toolCallId, hostInstanceId) as Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>,
   listModels: (hostInstanceId?: string): Promise<readonly ModelEntryView[]> =>
     ipcRenderer.invoke('desktop:list-models', hostInstanceId) as Promise<readonly ModelEntryView[]>,
+  providers: (request: unknown, hostInstanceId?: string): Promise<unknown> =>
+    ipcRenderer.invoke('desktop:providers', request, hostInstanceId) as Promise<unknown>,
   selectWorkspace: (hostInstanceId?: string): Promise<boolean> =>
     ipcRenderer.invoke('desktop:select-workspace', hostInstanceId) as Promise<boolean>,
   restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
@@ -102,13 +116,28 @@ if (process.argv.includes('--local-dsh-host')) {
     contextBridge.exposeInMainWorld('localDshHost', Object.freeze({
       getView: api.getView,
       onView: api.onView,
-      ...(process.argv.includes('--dsh-command-go-profile') ? {
-        setCommandGoCredential: (value: string, context: unknown): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-command-go-credential', value, context),
-      } : {}),
       userTerminal: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-terminal', input),
       nativeOpen: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-native-open', input),
+      sessionExport: (input: unknown): Promise<{ cancelled?: boolean; markdown?: string }> => ipcRenderer.invoke('desktop:dsh-session-export', input),
+      getPreferences: (): Promise<DesktopPreferences> =>
+        ipcRenderer.invoke('desktop:dsh-preferences') as Promise<DesktopPreferences>,
+      setPreferences: (patch: PreferencesPatch): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:dsh-set-preferences', patch) as Promise<boolean>,
+      setDeveloperToolsEnabled: (enabled: boolean): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:dsh-set-developer-tools', enabled) as Promise<boolean>,
+      setDefaultPermissionMode: (mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:dsh-set-default-permission', mode) as Promise<boolean>,
+      providers: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:providers', request),
+      mcp: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-mcp', request),
+      promptTemplates: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-prompt-templates', request),
+      restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
       writeClipboard: (text: string): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-copy-text', text),
+      getSessionStates: () => ipcRenderer.invoke('desktop:dsh-session-state'),
+      setSessionState: (input: unknown) => ipcRenderer.invoke('desktop:dsh-session-state-set', input),
       listWorkspaces: () => ipcRenderer.invoke('desktop:dsh-workspaces'),
+      renameWorkspace: (workspaceId: string, title: string) =>
+        ipcRenderer.invoke('desktop:dsh-rename-workspace', workspaceId, title),
+      deleteWorkspace: (workspaceId: string) => ipcRenderer.invoke('desktop:dsh-delete-workspace', workspaceId),
       pickWorkspace: (context: unknown) => ipcRenderer.invoke('desktop:dsh-pick-workspace', context),
       openWorkspace: (input: unknown) => ipcRenderer.invoke('desktop:dsh-open-workspace', input),
       workspaceFiles: (input: WorkspaceFileRequest): Promise<WorkspaceFileResult> =>

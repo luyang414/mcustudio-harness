@@ -1,0 +1,343 @@
+/** 通用设置偏好：Electron 主进程是唯一写入者，Host 只读（见工程手册）。 */
+
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, isAbsolute, join } from 'node:path'
+import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
+
+/** DSH `ui-theme` 命名空间对应的主题偏好。 */
+export interface ThemePreferences {
+  /** 内置主题选择。 */
+  preference: 'light' | 'dark' | 'system'
+  /** 正文/会话字号（px）。 */
+  fontSize: number
+  /** 代码块字号（px）。 */
+  codeFontSize: number
+  /** 终端字号（px）。 */
+  terminalFontSize: number
+  /** 文本字体列表；空串表示使用内置字体栈。 */
+  textFontFamily: string
+  /** 代码字体列表；空串表示使用内置字体栈。 */
+  codeFontFamily: string
+  /** 终端字体列表；空串表示使用内置字体栈。 */
+  terminalFontFamily: string
+}
+
+/** DSH 原版主题默认值，与 `ThemeSettingsSchema` 的默认一致。 */
+export const DEFAULT_THEME: ThemePreferences = {
+  preference: 'system',
+  fontSize: 14,
+  codeFontSize: 11,
+  terminalFontSize: 13,
+  textFontFamily: '',
+  codeFontFamily: '',
+  terminalFontFamily: '',
+}
+
+/** DSH `locale` 命名空间对应的语言偏好。 */
+export interface LocalePreferences {
+  /** 显式选择的 BCP 47 语言 id；缺省时跟随系统。 */
+  preference?: string
+}
+
+/** 忙碌时按 Enter 的行为。 */
+export type BusyEnterBehavior = 'queue' | 'steer'
+
+/** DSH `ui-conversation` 命名空间对应的会话输入偏好。 */
+export interface ConversationPreferences {
+  busyEnter: BusyEnterBehavior
+}
+
+/** 模型选择器里被用户隐藏的模型；仅影响选择器，不修改真实模型目录。 */
+export interface HiddenModelRef {
+  providerId: string
+  modelId: string
+}
+
+/** DSH `local-models` 命名空间对应的模型可见性偏好。 */
+export interface ModelVisibilityPreferences {
+  hidden: readonly HiddenModelRef[]
+}
+
+/** Windows 新终端默认 shell：auto 按 pwsh → powershell → cmd 探测。 */
+export type TerminalShellPreference = 'auto' | 'pwsh' | 'powershell' | 'cmd'
+
+/** DSH `local-terminal` 命名空间对应的终端偏好。 */
+export interface TerminalPreferences {
+  shell: TerminalShellPreference
+  /** xterm 回滚缓冲行数；0 表示关闭历史。 */
+  scrollbackLines: number
+}
+
+/** 输入框增长高度：紧凑 / 适中 / 半屏。 */
+export type ComposerSizePreference = 'compact' | 'roomy' | 'half-chat'
+
+/** DSH `local-chat` 命名空间对应的会话外观偏好。 */
+export interface ChatPreferences {
+  composerSize: ComposerSizePreference
+}
+
+/** DSH `local-environment` 命名空间对应的 Pi 环境偏好。 */
+export interface EnvironmentPreferences {
+  /** Pi 配置目录（auth.json / models.json / prompts）；空值表示使用 Pi 默认目录。 */
+  agentDir?: string
+}
+
+/** 终端偏好默认值：Windows 自动探测 shell，保留 1000 行回滚。 */
+export const DEFAULT_TERMINAL_PREFERENCES: TerminalPreferences = { shell: 'auto', scrollbackLines: 1000 }
+
+/** 会话外观默认值：与 DSH 现有输入框最大高度一致。 */
+export const DEFAULT_CHAT_PREFERENCES: ChatPreferences = { composerSize: 'half-chat' }
+
+/** 全局默认模型选择；Main 侧负责解析/保存（切换即默认的写入见 main.ts）。 */
+export interface DefaultModelSelection {
+  providerId: string
+  modelId: string
+  api?: string
+  baseUrl?: string
+  reasoningEffort?: string
+}
+
+/**
+ * 用户级偏好。
+ *
+ * `defaultPermissionMode` 是**新会话**的默认权限，不是当前会话权限；当前会话权限
+ * 由 Host 按会话记录解析（切换当前会话不改写这里）。
+ */
+export interface DesktopPreferences {
+  /** 与 DSH `ui-settings` 命名空间的 `enabled` 字段一一对应。 */
+  developerToolsEnabled: boolean
+  /** 新会话默认权限；缺省时 New session 回落到 workspace-write。 */
+  defaultPermissionMode?: CodingPermissionMode
+  /** 全局默认模型选择（最近一次切换即默认）。 */
+  defaultModelSelection?: DefaultModelSelection
+  /** 显式语言选择；缺省跟随系统。 */
+  locale?: LocalePreferences
+  /** 主题设置；缺省/缺失字段使用 {@link DEFAULT_THEME}。 */
+  uiTheme?: Partial<ThemePreferences>
+  /** 会话输入行为。 */
+  uiConversation?: ConversationPreferences
+  /** 模型选择器可见性偏好。 */
+  uiModels?: ModelVisibilityPreferences
+  /** 终端偏好（shell 与回滚行数）。 */
+  uiTerminal?: TerminalPreferences
+  /** 会话外观偏好（输入框增长高度）。 */
+  uiChat?: ChatPreferences
+  /** Pi 配置目录偏好。 */
+  uiEnvironment?: EnvironmentPreferences
+}
+
+/** 新装与缺失值默认开启完整界面（与 DSH 默认一致）。 */
+const DEFAULTS: DesktopPreferences = { developerToolsEnabled: true }
+
+/** 与 DSH `LOCALE_ID_PATTERN` 一致：BCP 47 风格的语言 id。 */
+export const LOCALE_ID_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u
+
+/** 判断一个值是否为合法语言 id。 */
+export function isLocalePreference(value: unknown): value is string {
+  return typeof value === 'string' && LOCALE_ID_PATTERN.test(value)
+}
+
+/** 合并存储部分与默认值，得到完整的 `ui-theme` 视图。 */
+export function themePreferencesOf(prefs: Pick<DesktopPreferences, 'uiTheme'>): ThemePreferences {
+  return { ...DEFAULT_THEME, ...prefs.uiTheme }
+}
+
+const THEME_PREFERENCES = ['light', 'dark', 'system'] as const
+const FONT_FAMILY_FIELDS = ['textFontFamily', 'codeFontFamily', 'terminalFontFamily'] as const
+
+/**
+ * 清洗字体列表：去掉控制字符并限制最长 1024；空串保留为“使用内置字体栈”。
+ * 参照 DSH `normalizeFontFamily` 的安全边界，但这里只做存储层简化清洗。
+ */
+function sanitizeFontFamily(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  // oxlint-disable-next-line no-control-regex -- 控制字符不能进入持久化字体列表
+  return value.replace(/[\u0000-\u001f\u007f]/gu, '').trim().slice(0, 1024)
+}
+
+/** 主题命名空间存在时逐字段清洗，非法/缺失字段回退默认值。 */
+function sanitizeTheme(raw: unknown): ThemePreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const theme: ThemePreferences = { ...DEFAULT_THEME }
+  const preference = record['preference']
+  if (THEME_PREFERENCES.some(candidate => candidate === preference)) theme.preference = preference as ThemePreferences['preference']
+  const fontSize = record['fontSize']
+  if (typeof fontSize === 'number' && Number.isInteger(fontSize) && fontSize >= 10 && fontSize <= 22) theme.fontSize = fontSize
+  const codeFontSize = record['codeFontSize']
+  if (typeof codeFontSize === 'number' && Number.isInteger(codeFontSize) && codeFontSize >= 10 && codeFontSize <= 16) theme.codeFontSize = codeFontSize
+  const terminalFontSize = record['terminalFontSize']
+  if (typeof terminalFontSize === 'number' && Number.isInteger(terminalFontSize) && terminalFontSize >= 10 && terminalFontSize <= 20) theme.terminalFontSize = terminalFontSize
+  for (const field of FONT_FAMILY_FIELDS) {
+    const value = sanitizeFontFamily(record[field])
+    if (value !== undefined) theme[field] = value
+  }
+  return theme
+}
+
+/** 语言命名空间存在但值非法时回退为“跟随系统”（空对象）。 */
+function sanitizeLocale(raw: unknown): LocalePreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const preference = (raw as Record<string, unknown>)['preference']
+  return isLocalePreference(preference) ? { preference } : {}
+}
+
+/** 会话输入命名空间存在但值非法时回退默认 `queue`。 */
+function sanitizeConversation(raw: unknown): ConversationPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const busyEnter = (raw as Record<string, unknown>)['busyEnter']
+  return { busyEnter: busyEnter === 'steer' ? 'steer' : 'queue' }
+}
+
+/** 模型可见性：最多保留 2000 条非空 ref，同 provider/model 去重，避免偏好文件无限膨胀。 */
+function sanitizeModelVisibility(raw: unknown): ModelVisibilityPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const hidden = (raw as Record<string, unknown>)['hidden']
+  if (!Array.isArray(hidden)) return { hidden: [] }
+  const seen = new Set<string>()
+  const result: HiddenModelRef[] = []
+  for (const entry of hidden.slice(0, 2000)) {
+    if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) continue
+    const record = entry as Record<string, unknown>
+    const providerId = record['providerId']
+    const modelId = record['modelId']
+    if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) continue
+    if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) continue
+    const key = `${providerId}\u0000${modelId}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    result.push({ providerId, modelId })
+  }
+  return { hidden: result }
+}
+
+/** 终端偏好：shell 只接受四个枚举；回滚行数限制在 0–200000 的整数。 */
+function sanitizeTerminal(raw: unknown): TerminalPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const shell = record['shell']
+  const scrollback = record['scrollbackLines']
+  const validShell = shell === 'auto' || shell === 'pwsh' || shell === 'powershell' || shell === 'cmd'
+  const validScrollback = typeof scrollback === 'number' && Number.isInteger(scrollback) && scrollback >= 0 && scrollback <= 200_000
+  if (!validShell && !validScrollback) return undefined
+  return {
+    shell: validShell ? shell : DEFAULT_TERMINAL_PREFERENCES.shell,
+    scrollbackLines: validScrollback ? scrollback : DEFAULT_TERMINAL_PREFERENCES.scrollbackLines,
+  }
+}
+
+/** Pi 环境：agentDir 只接受绝对路径；空串/缺省表示跟随 Pi 默认目录。 */
+function sanitizeEnvironment(raw: unknown): EnvironmentPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  if (!Object.keys(record).every(key => key === 'agentDir')) return undefined
+  const agentDir = record['agentDir']
+  if (agentDir === undefined || agentDir === null || agentDir === '') return {}
+  if (typeof agentDir !== 'string' || agentDir.length > 1024 || !isAbsolute(agentDir.trim())) return undefined
+  return { agentDir: agentDir.trim() }
+}
+
+/** 会话外观：目前只有输入框增长高度一个枚举。 */
+function sanitizeChat(raw: unknown): ChatPreferences | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const composerSize = (raw as Record<string, unknown>)['composerSize']
+  if (composerSize !== 'compact' && composerSize !== 'roomy' && composerSize !== 'half-chat') return undefined
+  return { composerSize }
+}
+
+/** 默认模型选择必须同时具备非空 providerId/modelId，可选字段仅接受非空字符串。 */
+function sanitizeModelSelection(raw: unknown): DefaultModelSelection | undefined {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
+  const record = raw as Record<string, unknown>
+  const providerId = record['providerId']
+  const modelId = record['modelId']
+  if (typeof providerId !== 'string' || providerId.trim() === '' || typeof modelId !== 'string' || modelId.trim() === '') return undefined
+  const api = record['api']
+  const baseUrl = record['baseUrl']
+  const reasoningEffort = record['reasoningEffort']
+  return {
+    providerId,
+    modelId,
+    ...(typeof api === 'string' && api.trim() !== '' ? { api } : {}),
+    ...(typeof baseUrl === 'string' && baseUrl.trim() !== '' ? { baseUrl } : {}),
+    ...(typeof reasoningEffort === 'string' && reasoningEffort.trim() !== '' ? { reasoningEffort } : {}),
+  }
+}
+
+function sanitize(raw: unknown): DesktopPreferences {
+  const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
+  const mode = record['defaultPermissionMode']
+  const modelSelection = sanitizeModelSelection(record['defaultModelSelection'])
+  const locale = sanitizeLocale(record['locale'])
+  const uiTheme = sanitizeTheme(record['uiTheme'])
+  const uiConversation = sanitizeConversation(record['uiConversation'])
+  const uiModels = sanitizeModelVisibility(record['uiModels'])
+  const uiTerminal = sanitizeTerminal(record['uiTerminal'])
+  const uiChat = sanitizeChat(record['uiChat'])
+  const uiEnvironment = sanitizeEnvironment(record['uiEnvironment'])
+  return {
+    developerToolsEnabled: typeof record['developerToolsEnabled'] === 'boolean'
+      ? record['developerToolsEnabled']
+      : DEFAULTS.developerToolsEnabled,
+    ...(mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access'
+      ? { defaultPermissionMode: mode }
+      : {}),
+    ...(modelSelection === undefined ? {} : { defaultModelSelection: modelSelection }),
+    ...(locale === undefined ? {} : { locale }),
+    ...(uiTheme === undefined ? {} : { uiTheme }),
+    ...(uiConversation === undefined ? {} : { uiConversation }),
+    ...(uiModels === undefined ? {} : { uiModels }),
+    ...(uiTerminal === undefined ? {} : { uiTerminal }),
+    ...(uiChat === undefined ? {} : { uiChat }),
+    ...(uiEnvironment === undefined ? {} : { uiEnvironment }),
+  }
+}
+
+/** 读取原始对象；用于写入时保留未知字段，避免多版本混跑时互相抹字段。 */
+function readRaw(file: string): Record<string, unknown> {
+  try {
+    const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    return typeof parsed === 'object' && parsed !== null && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {}
+  } catch {
+    return {}
+  }
+}
+
+export function preferencesFileFor(userDataPath: string): string {
+  return join(userDataPath, 'preferences.json')
+}
+
+/** 读取偏好；缺失或损坏时回退默认值，不抛错。 */
+export function readPreferences(userDataPath: string): DesktopPreferences {
+  const file = preferencesFileFor(userDataPath)
+  if (!existsSync(file)) return { ...DEFAULTS }
+  try {
+    return sanitize(JSON.parse(readFileSync(file, 'utf8')))
+  } catch {
+    return { ...DEFAULTS }
+  }
+}
+
+/** 原子写入偏好，避免半截文件；未知字段（含已知命名空间内的未来字段）原样保留。 */
+export function writePreferences(userDataPath: string, next: DesktopPreferences): void {
+  const file = preferencesFileFor(userDataPath)
+  mkdirSync(dirname(file), { recursive: true })
+  const temporary = `${file}.tmp`
+  const raw = readRaw(file)
+  const sanitized = sanitize(next)
+  const merged: Record<string, unknown> = { ...raw, ...sanitized }
+  // 主题命名空间可能承载未来版本字段；保留未知的嵌套字段（已知字段仍以 sanitized 为准）。
+  const previousTheme = raw['uiTheme']
+  if (typeof previousTheme === 'object' && previousTheme !== null && !Array.isArray(previousTheme)) {
+    merged['uiTheme'] = { ...previousTheme, ...sanitized.uiTheme }
+  }
+  for (const namespace of ['uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment'] as const) {
+    const previous = raw[namespace]
+    const next = sanitized[namespace]
+    if (typeof previous === 'object' && previous !== null && !Array.isArray(previous) && next !== undefined) {
+      merged[namespace] = { ...previous, ...next }
+    }
+  }
+  writeFileSync(temporary, `${JSON.stringify(merged, null, 2)}\n`, 'utf8')
+  renameSync(temporary, file)
+}

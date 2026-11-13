@@ -1,6 +1,7 @@
 export { AgentHost, type AgentHostOptions } from './host.js'
 export { CommandNotFoundError, type CommandNotFoundDetail } from './errors.js'
 export { workspacePath, protectedWorkspaceName } from './workspace-path.js'
+export { searchWorkspace, type WorkspaceSearchResult } from './workspace-search.js'
 export {
   ChatPolicyError,
   ChatRunController,

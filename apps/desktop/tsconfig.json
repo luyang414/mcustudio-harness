@@ -18,6 +18,9 @@
     },
     {
       "path": "../../packages/desktop-protocol"
+    },
+    {
+      "path": "../../packages/mcp-client"
     }
   ]
 }

@@ -36,7 +36,7 @@ app.whenReady().then(async () => {
   previewSession.protocol.handle(scheme, request => isPreviewUrl(request.url) ? assets.handle(request) : new Response(null, { status: 404 }))
 
   const win = new BrowserWindow({
-    title: 'Agent Desktop · DSH 参考预览',
+    title: 'McuStudio Harness · DSH 参考预览',
     width: 1440, height: 900, useContentSize: true, minWidth: 520, minHeight: 600,
     show: false, autoHideMenuBar: true,
     ...(windows ? {

@@ -5,6 +5,7 @@ import { codingActionAt, codingContextAt, type CodingAction, type CodingActionCo
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
+import type { ProviderRequest, ProviderResponse } from './provider.js'
 import {
   parseSnapshot,
   SESSION_MODES,
@@ -66,6 +67,7 @@ export const HOST_METHODS = [
   'listModels',
   'activeTasks',
   'buildLog',
+  'providers',
   'shutdown',
 ] as const
 
@@ -85,7 +87,7 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }
 
 export interface MethodParams {
   readonly snapshot: undefined
@@ -108,6 +110,7 @@ export interface MethodParams {
     readonly baseUrl?: string
     readonly apiKey?: string
     readonly displayName?: string
+    readonly contextWindow?: number
   }
   readonly createSession: { readonly name?: string }
   readonly switchSession: { readonly sessionId: string }
@@ -125,6 +128,7 @@ export interface MethodParams {
   readonly searchFiles: { readonly query: string; readonly path?: string }
   readonly readCommandOutput: { readonly toolCallId: string }
   readonly listModels: undefined
+  readonly providers: ProviderRequest
   readonly activeTasks: undefined
   readonly buildLog: { readonly runId: string; readonly executionId: string }
   readonly shutdown: undefined
@@ -162,6 +166,7 @@ export interface MethodResults {
     readonly stderr: string
   }
   readonly listModels: { readonly models: readonly ModelEntryView[] }
+  readonly providers: ProviderResponse
   readonly activeTasks: readonly ActiveTaskView[]
   readonly buildLog: { readonly stdout: string; readonly stderr: string; readonly truncated: boolean }
   readonly shutdown: { readonly disposed: true }
@@ -317,6 +322,7 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
       const baseUrl = optionalAt(record['baseUrl'], 'params.baseUrl', (entry, path) => textAt(entry, path))
       const apiKey = optionalAt(record['apiKey'], 'params.apiKey', (entry, path) => textAt(entry, path))
       const displayName = optionalAt(record['displayName'], 'params.displayName', (entry, path) => textAt(entry, path))
+      const contextWindow = optionalAt(record['contextWindow'], 'params.contextWindow', (entry, path) => intAt(entry, path, { min: 1_024, max: 4_000_000 }))
       return {
         providerId: idAt(presentAt(record, 'providerId', 'params'), 'params.providerId'),
         modelId: idAt(presentAt(record, 'modelId', 'params'), 'params.modelId'),
@@ -324,6 +330,7 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
         ...(baseUrl === undefined ? {} : { baseUrl }),
         ...(apiKey === undefined ? {} : { apiKey }),
         ...(displayName === undefined ? {} : { displayName }),
+        ...(contextWindow === undefined ? {} : { contextWindow }),
       }
     }
     case 'createSession': {
@@ -362,6 +369,8 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
     case 'listModels':
       if (params !== undefined) fail('params', 'expected no params')
       return undefined
+    case 'providers':
+      return providerRequestAt(params, 'params')
     case 'terminalInput': {
       const record = recordAt(params, 'params')
       return { data: textAt(presentAt(record, 'data', 'params'), 'params.data') }
@@ -439,7 +448,10 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       const record = recordAt(value, 'result')
       const attachmentError = optionalAt(record['attachmentError'], 'result.attachmentError', codingAttachmentErrorAt)
       const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
-      return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }), ...(feedback === undefined ? {} : { feedback }) }
+      const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
+        ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
+      return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }),
+        ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }) }
     }
     case 'decide':
     case 'human':
@@ -518,6 +530,8 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
         }),
       }
     }
+    case 'providers':
+      return providerResponseAt(value, 'result')
     case 'readCommandOutput': {
       const record = recordAt(value, 'result')
       const exitCode = optionalAt(record['exitCode'], 'result.exitCode', (entry, path) =>
@@ -641,6 +655,147 @@ export function parseHostFrame(value: unknown): Result<HostFrame> {
 
 export function isHostMethod(value: unknown): value is HostMethod {
   return typeof value === 'string' && (HOST_METHODS as readonly string[]).includes(value)
+}
+
+const PROVIDER_OPS = ['status', 'setApiKey', 'clearCredential', 'listEndpoints', 'saveEndpoint', 'removeEndpoint', 'probeEndpoint', 'modelCatalog'] as const
+
+function endpointModelAt(entry: unknown, path: string): { id: string; name?: string; contextWindow?: number | null; reasoning?: boolean; vision?: boolean } {
+  const view = recordAt(entry, path)
+  return {
+    id: textAt(presentAt(view, 'id', path), child(path, 'id')),
+    ...(view['name'] === undefined ? {} : { name: textAt(view['name'], child(path, 'name')) }),
+    ...(view['contextWindow'] === undefined ? {} : { contextWindow: view['contextWindow'] === null ? null : intAt(view['contextWindow'], child(path, 'contextWindow'), { min: 0 }) }),
+    ...(view['reasoning'] === undefined ? {} : { reasoning: boolAt(view['reasoning'], child(path, 'reasoning')) }),
+    ...(view['vision'] === undefined ? {} : { vision: boolAt(view['vision'], child(path, 'vision')) }),
+  }
+}
+
+function providerRequestAt(params: unknown, path: string): ProviderRequest {
+  const record = recordAt(params, path)
+  const op = enumAt(presentAt(record, 'op', path), child(path, 'op'), PROVIDER_OPS)
+  switch (op) {
+    case 'status':
+    case 'listEndpoints':
+    case 'modelCatalog':
+      return { op }
+    case 'setApiKey':
+      return {
+        op,
+        providerId: textAt(presentAt(record, 'providerId', path), child(path, 'providerId')),
+        apiKey: textAt(presentAt(record, 'apiKey', path), child(path, 'apiKey')),
+      }
+    case 'clearCredential':
+      return { op, providerId: textAt(presentAt(record, 'providerId', path), child(path, 'providerId')) }
+    case 'removeEndpoint':
+      return { op, id: textAt(presentAt(record, 'id', path), child(path, 'id')) }
+    case 'probeEndpoint':
+      return {
+        op,
+        baseUrl: textAt(presentAt(record, 'baseUrl', path), child(path, 'baseUrl')),
+        ...(record['apiKey'] === undefined ? {} : { apiKey: textAt(record['apiKey'], child(path, 'apiKey')) }),
+      }
+    case 'saveEndpoint': {
+      const endpoint = recordAt(presentAt(record, 'endpoint', path), child(path, 'endpoint'))
+      return {
+        op,
+        endpoint: {
+          ...(endpoint['id'] === undefined ? {} : { id: textAt(endpoint['id'], child(path, 'endpoint.id')) }),
+          name: textAt(presentAt(endpoint, 'name', path), child(path, 'endpoint.name')),
+          baseUrl: textAt(presentAt(endpoint, 'baseUrl', path), child(path, 'endpoint.baseUrl')),
+          ...(endpoint['apiKey'] === undefined ? {} : { apiKey: textAt(endpoint['apiKey'], child(path, 'endpoint.apiKey')) }),
+          models: arrayAt(presentAt(endpoint, 'models', path), child(path, 'endpoint.models'), (entry, p) => endpointModelAt(entry, p)),
+        },
+      }
+    }
+  }
+}
+
+function providerStatusViewAt(value: unknown, path: string) {
+  const view = recordAt(value, path)
+  const kind = view['kind']
+  return {
+    id: textAt(presentAt(view, 'id', path), child(path, 'id')),
+    name: textAt(presentAt(view, 'name', path), child(path, 'name')),
+    configured: boolAt(presentAt(view, 'configured', path), child(path, 'configured')),
+    ...(kind === undefined ? {} : { kind: enumAt(kind, child(path, 'kind'), ['api-key', 'oauth', 'env', 'models-json', 'other'] as const) }),
+    ...(view['detail'] === undefined ? {} : { detail: textAt(view['detail'], child(path, 'detail')) }),
+    ...(view['canApiKey'] === undefined ? {} : { canApiKey: boolAt(view['canApiKey'], child(path, 'canApiKey')) }),
+    ...(view['canLogout'] === undefined ? {} : { canLogout: boolAt(view['canLogout'], child(path, 'canLogout')) }),
+    ...(view['modelCount'] === undefined ? {} : { modelCount: intAt(view['modelCount'], child(path, 'modelCount'), { min: 0 }) }),
+  }
+}
+
+function customEndpointViewAt(value: unknown, path: string) {
+  const view = recordAt(value, path)
+  return {
+    id: textAt(presentAt(view, 'id', path), child(path, 'id')),
+    name: textAt(presentAt(view, 'name', path), child(path, 'name')),
+    baseUrl: textAt(presentAt(view, 'baseUrl', path), child(path, 'baseUrl')),
+    models: arrayAt(presentAt(view, 'models', path), child(path, 'models'), (entry, p) => endpointModelAt(entry, p)),
+    hasKey: boolAt(presentAt(view, 'hasKey', path), child(path, 'hasKey')),
+  }
+}
+
+function endpointsAt(value: unknown, path: string) {
+  return arrayAt(value, path, (entry, p) => customEndpointViewAt(entry, p))
+}
+
+function providerResponseAt(value: unknown, path: string): ProviderResponse {
+  const record = recordAt(value, path)
+  const op = enumAt(presentAt(record, 'op', path), child(path, 'op'), PROVIDER_OPS)
+  switch (op) {
+    case 'status': {
+      const status = recordAt(presentAt(record, 'status', path), child(path, 'status'))
+      return {
+        op,
+        status: {
+          providers: arrayAt(presentAt(status, 'providers', path), child(path, 'status.providers'), (entry, p) => providerStatusViewAt(entry, p)),
+          modelsPath: textAt(presentAt(status, 'modelsPath', path), child(path, 'status.modelsPath')),
+          authPath: textAt(presentAt(status, 'authPath', path), child(path, 'status.authPath')),
+        },
+      }
+    }
+    case 'setApiKey':
+    case 'clearCredential':
+      return { op, ok: boolAt(presentAt(record, 'ok', path), child(path, 'ok')) }
+    case 'listEndpoints':
+      return { op, endpoints: endpointsAt(presentAt(record, 'endpoints', path), child(path, 'endpoints')) }
+    case 'saveEndpoint':
+      return {
+        op,
+        endpoint: customEndpointViewAt(presentAt(record, 'endpoint', path), child(path, 'endpoint')),
+        endpoints: endpointsAt(presentAt(record, 'endpoints', path), child(path, 'endpoints')),
+      }
+    case 'removeEndpoint':
+      return { op, endpoints: endpointsAt(presentAt(record, 'endpoints', path), child(path, 'endpoints')) }
+    case 'probeEndpoint': {
+      const result = recordAt(presentAt(record, 'result', path), child(path, 'result'))
+      return {
+        op,
+        result: {
+          ok: true,
+          models: arrayAt(presentAt(result, 'models', path), child(path, 'result.models'), (entry, p) => endpointModelAt(entry, p)),
+        },
+      }
+    }
+    case 'modelCatalog':
+      return {
+        op,
+        models: arrayAt(presentAt(record, 'models', path), child(path, 'models'), (entry, p) => {
+          const view = recordAt(entry, p)
+          return {
+            providerId: textAt(presentAt(view, 'providerId', p), child(p, 'providerId')),
+            providerName: textAt(presentAt(view, 'providerName', p), child(p, 'providerName')),
+            modelId: textAt(presentAt(view, 'modelId', p), child(p, 'modelId')),
+            modelName: textAt(presentAt(view, 'modelName', p), child(p, 'modelName')),
+            ...(view['api'] === undefined ? {} : { api: textAt(view['api'], child(p, 'api')) }),
+            ...(view['baseUrl'] === undefined ? {} : { baseUrl: textAt(view['baseUrl'], child(p, 'baseUrl')) }),
+            reasoningEfforts: stringArrayAt(presentAt(view, 'reasoningEfforts', p), child(p, 'reasoningEfforts')),
+            ...(view['defaultEffort'] === undefined ? {} : { defaultEffort: textAt(view['defaultEffort'], child(p, 'defaultEffort')) }),
+          }
+        }),
+      }
+  }
 }
 
 /** 传输层用来挡跑飞的大对象；解析器本身只做字段级上限。 */

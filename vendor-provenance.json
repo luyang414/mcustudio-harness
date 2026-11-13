@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-11-12",
+  "updatedAt": "2026-11-13",
   "entries": [
     {
       "id": "DSH-001",
@@ -333,15 +333,113 @@
         "apps/desktop/e2e/dsh-terminal.spec.ts",
         "apps/desktop/e2e/packaged.spec.ts",
         "apps/desktop/src/native-open.ts",
-        "apps/desktop/e2e/dsh-alignment-controls.spec.ts"
+        "apps/desktop/e2e/dsh-alignment-controls.spec.ts",
+        "apps/desktop/src/session-export.ts",
+        "apps/desktop/e2e/dsh-composer-capabilities.spec.ts",
+        "tests/dsh-stats.test.ts"
       ],
       "kind": "port",
-      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。",
+      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow 和上下文仪表注入精确登记的数据订阅，原组件源码不变；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。",
       "license": "MIT + OFL；Cordis 与独立资产许可、上游第三方通知见 vendor/dsh-frontend/source/。",
       "maintainer": "project-maintainer",
       "verification": "node vendor/dsh-frontend/build.mjs --verify；pnpm desktop:dsh:smoke；按工程手册运行新版 dsh-*.spec.ts；打包验收独立执行",
-      "date": "2026-11-12",
+      "date": "2026-11-13",
       "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-001",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/contracts/src/domain.ts",
+        "packages/server/src/auth/providerStatus.ts",
+        "packages/server/src/agent/customEndpoints.ts",
+        "apps/web/src/panels/CustomEndpointsSettings.tsx",
+        "apps/web/src/panels/customEndpointDraft.ts"
+      ],
+      "targetPath": [
+        "packages/desktop-protocol/src/provider.ts",
+        "packages/runtime-pi/src/providers.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的 ProviderStatus/ProviderStatusReport/CustomEndpoint 契约命名与 buildProviderReport 排序、customEndpointDraft 探测合并算法；在 McuStudio 内以 Pi 原生 ModelRuntime（auth.json/models.json）重新实现提供方状态、API Key 持久化与自定义 OpenAI 兼容服务器增删探测，不引入 @thinkrail/* 运行时依赖，UI 按 DSH 前端另写。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run packages/runtime-pi/tests/providers.test.ts；pnpm lint；pnpm build",
+      "date": "2026-11-13",
+      "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-002",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/server/src/agent/agentSessionManager.ts",
+        "packages/contracts/src/piProtocol.ts"
+      ],
+      "targetPath": [
+        "apps/agent-host/src/coding-service.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的 Pi 队列镜像算法：queuedMessages{steering,followUp} 按队列文本在 queue_update 事件上就近复用稳定 id（synchronizeQueuedLane），以及编辑/删除/插话用 clearQueue 排空后按原通道与顺序重投（removeQueuedSession 的 drain+rebuild）。在 McuStudio 内以 Pi AgentSession 的 steer/followUp/clearQueue 重新实现为 Host 的 updateQueue（对应 DSH 前端 session/updateQueue），不引入 @thinkrail/* 运行时依赖，UI 仍用 DSH 队列条。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec tsc -b；pnpm lint；pnpm exec vitest run apps/agent-host/tests apps/desktop/renderer/tests",
+      "date": "2026-11-13",
+      "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-003",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/panels/ModelsSettings.tsx",
+        "apps/web/src/panels/VisibleModelsSettings.tsx",
+        "apps/web/src/panels/ChatSettings.tsx",
+        "apps/web/src/panels/TerminalSettings.tsx",
+        "apps/web/src/panels/McpSettings.tsx",
+        "apps/web/src/panels/EnvironmentSettings.tsx",
+        "apps/web/src/panels/SettingsDialog.tsx"
+      ],
+      "targetPath": [
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+        "apps/desktop/src/preferences.ts",
+        "apps/desktop/src/mcp-settings.ts",
+        "apps/desktop/src/user-terminals.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的设置信息架构与交互模式：左侧分区导航、标题+说明+控件行、Radio Cards、草稿输入（失焦/Enter 提交、Esc 只撤销输入）、危险操作确认与重启生效提示；据此新增 McuStudio「本地设置」页，包含模型可见性、输入框大小、终端 shell/回滚、Pi 配置目录与工作区 MCP 服务器管理。在 McuStudio 内用 DSH slots 与 React 重写 UI，模型目录过滤、偏好持久化、MCP 配置读写均基于本仓库协议与 packages/mcp-client，Pi 配置目录由 Main 经 MCU_PI_AGENT_DIR 注入 Host，不引入 @thinkrail/* 运行时依赖。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/preferences.test.ts apps/desktop/tests/mcp-settings.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",
+      "date": "2026-11-13",
+      "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-004",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/panels/TemplatesSettings.tsx",
+        "apps/web/src/chat/TemplateEditorDialog.tsx"
+      ],
+      "targetPath": [
+        "apps/desktop/src/prompt-templates.ts",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+        "apps/desktop/renderer/src/adapters/desktop-client/transport.ts",
+        "packages/runtime-pi/src/session.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "借 Apache-2.0 的 Prompt 模板管理交互（全局/项目两种作用域、名称/描述/参数提示/正文编辑器、起始模板一键导入）；在 McuStudio 内以 Pi 原生 `<agent-dir>/prompts` 与 `.pi/prompts` Markdown 模板重新实现文件读写，斜率菜单由 DSH commands 适配层暴露模板名，执行时把原文交给 Pi 在进入模型前展开，不引入 @thinkrail/* 运行时依赖。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/prompt-templates.test.ts packages/runtime-pi/tests/prompt-templates.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",
+      "date": "2026-11-13",
+      "status": "verified"
     }
   ]
 }

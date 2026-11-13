@@ -1,3 +1,4 @@
+import { createModelBinding, defaultEffortOf, thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -23,13 +24,20 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
+      const injected = options.model !== null
       const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', model: config }, options.env ?? {}, {
-        createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, dispose: () => undefined }),
-      })
+      const dependencies = options.realModelBinding
+        ? { createModel: (modelConfig: Parameters<typeof createModelBinding>[0]) => createModelBinding(modelConfig,
+          options.env?.MCU_PI_AGENT_DIR === undefined ? {} : { agentDir: options.env.MCU_PI_AGENT_DIR }) }
+        : { createModel: async () => {
+          const thinkingLevels = thinkingLevelsOf(fake.model)
+          return { runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels,
+            ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }), dispose: () => undefined }
+        } }
+      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, options.env ?? {}, dependencies)
       services.push(service)
       return service
     },

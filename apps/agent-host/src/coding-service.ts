@@ -11,35 +11,55 @@ import {
   createCommandOutputStore,
   workspacePath,
   protectedWorkspaceName,
+  searchWorkspace,
   transcriptOf,
   type ApprovalView,
   type TranscriptMessage,
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
+import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
 import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes,
-  CodingPromptAttachments, CodingSessionSummary, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
+  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
+  defaultAgentDir,
   forkHostSession,
   openHostSession,
   readModelConfig,
+  clearProviderCredential,
+  createProviderRuntime,
+  defaultProviderPaths,
+  listCustomEndpoints,
+  listModelCatalog,
+  listProviderStatus,
+  probeCustomEndpoint,
+  removeCustomEndpoint,
+  resolveDefaultModel,
+  saveCustomEndpoint,
+  setProviderApiKey,
   type ApprovalDecision,
   type ApprovalDescriptor,
   type ApprovalGate,
   type ApprovalRequest,
+  type CustomEndpointView,
   type HostMessageEntry,
   type HostSessionHandle,
   type ModelBinding,
   type ModelProviderConfig,
+  type ModelRuntime,
+  type ProviderPaths,
+  type ProviderStatusReportView,
+  type SaveCustomEndpointInput,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
 import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
+import { isPermissionMode, readHostPreferences } from './preferences.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import { CodingTerminalManager } from './coding-terminal.js'
-import { projectCodingMessages, toolResultFields, toolViewText } from './coding-messages.js'
+import { projectCodingMessages, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
@@ -58,10 +78,15 @@ export interface CodingWorkspaceConfig {
 
 export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
+  createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
 }
 
 /** Coding 服务在通用 HostService 之上的必需能力。 */
 const execFileAsync = promisify(execFile)
+
+function permissionRank(mode: CodingPermissionMode): number {
+  return mode === 'read-only' ? 0 : mode === 'workspace-write' ? 1 : 2
+}
 
 export interface CodingService extends HostService {
   stageAttachment(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
@@ -70,6 +95,16 @@ export interface CodingService extends HostService {
   configureModel(config: ModelProviderConfig): Promise<boolean>
   setPermissionMode(mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<boolean>
   selectModel(providerId: string, modelId: string, reasoningEffort?: string): Promise<boolean>
+  goalGet(): CodingGoalView | null
+  startGoal(ref: { id: string; revision: number }): Promise<boolean>
+  goalCreate(objective: string, maxGoalRounds?: number): Promise<{ id: string; revision: number } | undefined>
+  goalEdit(ref: { id: string; revision: number }, objective: string): Promise<CodingGoalView | undefined>
+  goalPause(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
+  goalResume(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
+  goalClear(ref: { id: string; revision: number }): Promise<{ id: string; revision: number } | undefined>
+  setPlanMode(active: boolean): Promise<boolean>
+  /** 编辑/删除/插话一条运行中排队的用户消息；返回 DSH updateQueue 的错误码或 accepted。 */
+  updateQueue(itemId: string, action: CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
   forkSession(sourceMessageId: string): Promise<string | undefined>
   feedback(request: CodingFeedbackRequest): Promise<CodingFeedbackResult>
   createSession(name?: string): Promise<string | undefined>
@@ -88,6 +123,14 @@ export interface CodingService extends HostService {
   searchFiles(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
+  modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]>
+  providerStatus(): Promise<ProviderStatusReportView>
+  setProviderApiKey(providerId: string, apiKey: string): Promise<boolean>
+  clearProviderCredential(providerId: string): Promise<boolean>
+  listCustomEndpoints(): readonly CustomEndpointView[]
+  saveCustomEndpoint(input: SaveCustomEndpointInput): CustomEndpointView
+  removeCustomEndpoint(id: string): readonly CustomEndpointView[]
+  probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
 }
 
 interface PendingApproval {
@@ -95,11 +138,67 @@ interface PendingApproval {
   executable: string | null
   view: ApprovalView & { readonly toolCallId: string }
   resolve(decision: ApprovalDecision): void
-  timer: ReturnType<typeof setTimeout>
 }
 
 const APPROVAL_TIMEOUT_MS = 60_000
+const CODING_CAPABILITIES_FILE = 'coding-capabilities.json'
+const PREFERENCES_MIGRATED_FILE = 'preferences-migrated.json'
+const LEGACY_PERMISSION_FILE = 'permissions.json'
+const GOAL_ROUND_LIMIT = 1000
 type SessionEvent = Parameters<Parameters<HostSessionHandle['session']['subscribe']>[0]>[0]
+
+/** 当前会话权限的来源，用于快照与排障（不是用户可配置项）。 */
+type PermissionSource = 'env-ceiling' | 'session' | 'legacy' | 'default' | 'fallback'
+
+/** Pi 会话 `desktop.model-selection` 自定义条目：v1 只有 effort，v2 带完整路由。 */
+interface SessionModelSelection {
+  providerId?: string
+  modelId?: string
+  api?: string
+  baseUrl?: string
+  reasoningEffort?: string
+}
+
+interface CodingSessionCapabilities {
+  readonly goal: CodingGoalView | null
+  readonly planMode: boolean
+  /** 会话级权限；缺省时按全局默认 / 旧工作区文件解析。 */
+  readonly permissionMode?: CodingPermissionMode
+}
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function decodeGoal(value: unknown): CodingGoalView | null {
+  const row = recordOf(value)
+  if (row === undefined || typeof row['id'] !== 'string' || !Number.isSafeInteger(row['revision']) || (row['revision'] as number) < 1
+    || typeof row['objective'] !== 'string' || !['active', 'paused', 'blocked', 'complete'].includes(String(row['phase']))
+    || !Number.isSafeInteger(row['roundsStarted']) || !Number.isSafeInteger(row['maxGoalRounds'])
+    || (row['maxGoalRounds'] as number) < 1 || typeof row['createdAt'] !== 'number' || typeof row['updatedAt'] !== 'number') return null
+  const blocked = recordOf(row['blockedReason'])
+  const blockedReason = row['phase'] === 'blocked' && typeof blocked?.['code'] === 'string' && typeof blocked['message'] === 'string'
+    ? { code: blocked['code'], message: blocked['message'] } : undefined
+  return {
+    id: row['id'], revision: row['revision'] as number, objective: row['objective'], phase: row['phase'] as CodingGoalView['phase'],
+    activation: 'disarmed', roundsStarted: row['roundsStarted'] as number, maxGoalRounds: row['maxGoalRounds'] as number,
+    createdAt: row['createdAt'], updatedAt: row['updatedAt'], ...(blockedReason === undefined ? {} : { blockedReason }),
+  }
+}
+
+function readCodingCapabilities(stateRoot: string): Map<string, CodingSessionCapabilities> {
+  try {
+    const raw = recordOf(JSON.parse(readFileSync(join(stateRoot, 'config', CODING_CAPABILITIES_FILE), 'utf8')))
+    if (raw === undefined) return new Map()
+    return new Map(Object.entries(raw).flatMap(([id, value]) => {
+      const row = recordOf(value)
+      if (row === undefined) return []
+      const permission = row['permissionMode']
+      return [[id, { goal: row['goal'] === null ? null : decodeGoal(row['goal']), planMode: row['planMode'] === true,
+        ...(isPermissionMode(permission) ? { permissionMode: permission } : {}) } as CodingSessionCapabilities]]
+    }))
+  } catch { return new Map() }
+}
 
 function idOf(toolCallId: string): string {
   return `coding-${toolCallId}`
@@ -156,14 +255,26 @@ class CodingApprovalGate implements ApprovalGate {
   /** 快照刷新回调：pending 集合变化时由服务通知 UI。 */
   onChange: (() => void) | undefined
 
-  request(request: ApprovalRequest, signal?: AbortSignal): Promise<ApprovalDecision> {
+  request(request: ApprovalRequest, signal?: AbortSignal, fullAccess = false): Promise<ApprovalDecision> {
+    if (signal?.aborted) return Promise.resolve({ status: 'aborted', reason: 'aborted before approval' })
+    const remaining = request.expiresAt == null ? APPROVAL_TIMEOUT_MS : Date.parse(request.expiresAt) - Date.now()
+    if (!Number.isFinite(remaining) || remaining <= 0) return Promise.resolve({ status: 'timeout', reason: 'approval expired' })
+    if (fullAccess && request.toolName === 'exec_command' && request.executable !== null) {
+      this.approvedTickets.set(request.toolCallId, request.executable)
+      return Promise.resolve({ status: 'approved' })
+    }
     return new Promise<ApprovalDecision>((resolve) => {
       const id = idOf(request.toolCallId)
-      const timer = setTimeout(() => {
+      const abort = () => finish({ status: 'aborted', reason: 'aborted' })
+      const finish = (decision: ApprovalDecision) => {
+        if (!this.pending.has(id)) return
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', abort)
         this.pending.delete(id)
         this.onChange?.()
-        resolve({ status: 'timeout', reason: 'approval timed out' })
-      }, APPROVAL_TIMEOUT_MS)
+        resolve(decision)
+      }
+      const timer = setTimeout(() => finish({ status: 'timeout', reason: 'approval timed out' }), Math.min(remaining, APPROVAL_TIMEOUT_MS))
       const entry: PendingApproval = {
         toolCallId: request.toolCallId,
         executable: request.executable,
@@ -181,45 +292,31 @@ class CodingApprovalGate implements ApprovalGate {
           ...(request.cwd === undefined || request.cwd === null ? {} : { cwd: request.cwd }),
           ...(request.sandboxMode === undefined ? {} : { sandboxMode: request.sandboxMode }),
           ...(request.justification === undefined ? {} : { justification: request.justification }),
-          external: null,
+          external: request.external === undefined || request.external === null
+            ? null
+            : { server: request.external.server, tool: request.external.tool, arguments: request.external.arguments },
           expiresAt: request.expiresAt ?? new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
           requestedAt: new Date().toISOString(),
         },
-        resolve: (decision) => resolve(decision),
-        timer,
+        resolve: finish,
       }
       this.pending.set(id, entry)
+      signal?.addEventListener('abort', abort, { once: true })
       this.onChange?.()
-      if (signal !== undefined) {
-        if (signal.aborted) {
-          clearTimeout(timer)
-          this.pending.delete(id)
-          this.onChange?.()
-          resolve({ status: 'aborted', reason: 'aborted before approval' })
-          return
-        }
-        signal.addEventListener('abort', () => {
-          const current = this.pending.get(id)
-          if (current === undefined) return
-          clearTimeout(timer)
-          this.pending.delete(id)
-          this.onChange?.()
-          resolve({ status: 'aborted', reason: 'aborted' })
-        }, { once: true })
-      }
     })
   }
 
   decide(approvalId: string, decision: 'approved' | 'denied'): boolean {
     const entry = this.pending.get(approvalId)
     if (entry === undefined) return false
-    clearTimeout(entry.timer)
-    this.pending.delete(approvalId)
+    if (Date.parse(entry.view.expiresAt) <= Date.now()) {
+      entry.resolve({ status: 'timeout', reason: 'approval expired' })
+      return false
+    }
     if (decision === 'approved' && entry.executable !== null) {
       this.approvedTickets.set(entry.toolCallId, entry.executable)
     }
     entry.resolve({ status: decision })
-    this.onChange?.()
     return true
   }
 
@@ -230,10 +327,8 @@ class CodingApprovalGate implements ApprovalGate {
   }
 
   cancelAll(): void {
-    for (const [id, entry] of this.pending) {
-      clearTimeout(entry.timer)
+    for (const entry of this.pending.values()) {
       entry.resolve({ status: 'aborted', reason: 'cancelled' })
-      this.pending.delete(id)
     }
     this.approvedTickets.clear()
     this.onChange?.()
@@ -269,32 +364,112 @@ export function createCodingService(
   const workspaceId = `workspace-${createHash('sha256').update(process.platform === 'win32' ? workspaceRoot.toLowerCase() : workspaceRoot).digest('hex')}`
   const stateRoot = join(workspaceRoot, '.mcu-desktop')
   const agentDir = join(stateRoot, 'agent')
+  const globalPromptDir = join(env.MCU_PI_AGENT_DIR?.trim() || defaultAgentDir(), 'prompts')
+  const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const initialSessions = readCodingSessionEntries(stateRoot, config.sessionId)
   const sessions = new Map<string, CodingSessionSummary>(initialSessions.map((entry) => [entry.id, entry]))
   let activeSessionId = sessions.has(config.sessionId) ? config.sessionId : (initialSessions[0]?.id ?? config.sessionId)
+  const sessionCapabilities = readCodingCapabilities(stateRoot)
+  let goal = sessionCapabilities.get(activeSessionId)?.goal ?? null
+  let planMode = sessionCapabilities.get(activeSessionId)?.planMode ?? false
+  const readOnlyLimit = env.MCU_SANDBOX_MODE === 'read-only'
+  /** 旧工作区权限文件：只读兼容，不再写入（见 PREFERENCES_MIGRATED_FILE）。 */
+  const legacyPermissionFile = join(stateRoot, 'config', LEGACY_PERMISSION_FILE)
+  const preferencesMigratedFile = join(stateRoot, 'config', PREFERENCES_MIGRATED_FILE)
+  let permissionMode: CodingPermissionMode = readOnlyLimit ? 'read-only' : 'workspace-write'
+  let permissionSource: PermissionSource = readOnlyLimit ? 'env-ceiling' : 'fallback'
+  let permissionNotice: string | undefined
+  let legacyPermissionChecked = false
+  const writeCapabilities = (): void => {
+    const file = join(stateRoot, 'config', CODING_CAPABILITIES_FILE)
+    mkdirSync(dirname(file), { recursive: true })
+    const temporary = `${file}.tmp`
+    writeFileSync(temporary, `${JSON.stringify(Object.fromEntries(sessionCapabilities), null, 2)}\n`, 'utf8')
+    renameSync(temporary, file)
+  }
+  const persistCapabilities = (): void => {
+    const current = sessionCapabilities.get(activeSessionId)
+    sessionCapabilities.set(activeSessionId, { goal: goal === null ? null : { ...goal, activation: 'disarmed' }, planMode,
+      ...(current?.permissionMode === undefined ? {} : { permissionMode: current.permissionMode }) })
+    writeCapabilities()
+  }
+  /** 只更新当前会话的权限记录，保留它的目标与计划模式。 */
+  const recordSessionPermission = (mode: CodingPermissionMode): void => {
+    const current = sessionCapabilities.get(activeSessionId)
+    sessionCapabilities.set(activeSessionId, { goal: current?.goal ?? null, planMode: current?.planMode ?? false, permissionMode: mode })
+    writeCapabilities()
+  }
+  const loadCapabilities = (sessionId: string): void => {
+    const current = sessionCapabilities.get(sessionId)
+    goal = current?.goal ?? null
+    planMode = current?.planMode ?? false
+  }
+  /**
+   * 旧工作区权限文件只按「收紧方向可继承」解释一次：
+   * `read-only` 落成当时已存在会话的会话级记录；`danger-full-access` 不继承并提示一次；
+   * 结果写 `preferences-migrated.json` 标记，之后不再读取该文件。
+   */
+  const migrateLegacyPermission = (): void => {
+    if (legacyPermissionChecked || readOnlyLimit) return
+    legacyPermissionChecked = true
+    if (existsSync(preferencesMigratedFile)) return
+    let legacy: unknown
+    try { legacy = recordOf(JSON.parse(readFileSync(legacyPermissionFile, 'utf8')))?.['mode'] } catch { return }
+    if (!isPermissionMode(legacy)) return
+    try {
+      const inherited: string[] = []
+      if (legacy === 'read-only') {
+        for (const id of sessions.keys()) {
+          const current = sessionCapabilities.get(id)
+          if (current?.permissionMode !== undefined) continue
+          sessionCapabilities.set(id, { goal: current?.goal ?? null, planMode: current?.planMode ?? false, permissionMode: 'read-only' })
+          inherited.push(id)
+        }
+        writeCapabilities()
+      } else if (legacy === 'danger-full-access') {
+        permissionNotice = '旧的工作区完全权限没有被继承；如仍需要，请在新会话里重新启用。'
+      }
+      const marker = { version: 1, permission: { migratedAt: Date.now(), legacy, inheritedReadOnly: inherited } }
+      mkdirSync(dirname(preferencesMigratedFile), { recursive: true })
+      const temporary = `${preferencesMigratedFile}.tmp`
+      writeFileSync(temporary, `${JSON.stringify(marker, null, 2)}\n`, 'utf8')
+      renameSync(temporary, preferencesMigratedFile)
+    } catch {
+      // 迁移失败不阻塞会话；下次打开会话时重试（不写标记 = 未完成）。
+      legacyPermissionChecked = false
+    }
+  }
+  const applyPermission = (mode: CodingPermissionMode, source: PermissionSource): void => {
+    permissionMode = mode
+    permissionSource = source
+  }
+  /** 解析当前会话权限：env 上限 → 会话记录 → 旧工作区（仅收紧）→ 全局默认 → 兜底。 */
+  const loadPermission = (sessionId: string): void => {
+    if (readOnlyLimit) { applyPermission('read-only', 'env-ceiling'); return }
+    migrateLegacyPermission()
+    const recorded = sessionCapabilities.get(sessionId)?.permissionMode
+    if (isPermissionMode(recorded)) { applyPermission(recorded, 'session'); return }
+    const fallback = readHostPreferences(env).defaultPermissionMode
+    if (isPermissionMode(fallback)) { applyPermission(fallback, 'default'); return }
+    applyPermission('workspace-write', 'fallback')
+  }
   let sessionFile = sessionFileFor(agentDir, activeSessionId)
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const approvals = new CodingApprovalGate()
+  let mcp: McpManager | undefined
   const commandOutputs = createCommandOutputStore()
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
   const liveToolCalls = new Map<string, typeof toolCalls[number]>()
   let transcript: TranscriptMessage[] = []
   const changedFiles = new Set<string>()
-  const fileBackups = new Map<string, Buffer | null>()
+  const fileBackups = new Map<string, Buffer | null | 'directory'>()
   const fileAfterChanges = new Map<string, Buffer | null>()
   let session: HostSessionHandle | undefined
   let unsubscribeEvents: (() => void) | undefined
   let binding: ModelBinding | undefined
+  /** 绑定成功且已确认有凭据（供快照 configured 使用；单次装配后固定）。 */
+  let bindingConfigured = false
   let terminal: CodingTerminalManager | undefined
-  const readOnlyLimit = env.MCU_SANDBOX_MODE === 'read-only'
-  const permissionFile = join(stateRoot, 'config', 'permissions.json')
-  let permissionMode: 'read-only' | 'workspace-write' | 'danger-full-access' = readOnlyLimit ? 'read-only' : 'workspace-write'
-  if (!readOnlyLimit) {
-    try {
-      const stored: unknown = JSON.parse(readFileSync(permissionFile, 'utf8')).mode
-      if (stored === 'read-only' || stored === 'danger-full-access') permissionMode = stored
-    } catch { /* Use the startup default. */ }
-  }
   let enforcementSummary: { mode: 'read-only' | 'workspace-write' | 'danger-full-access'; level: 'acl' | 'acl-partial' | 'degraded' | 'unrestricted' | 'denied'; reasons: readonly string[] } = {
     mode: permissionMode,
     level: 'denied',
@@ -314,13 +489,92 @@ export function createCodingService(
   let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
   let lastError: string | undefined
   let turn: Promise<void> | undefined
+  let capabilitiesRefreshPending = false
   let compacting = false
   let turnFailure: unknown
+  /**
+   * Pi 队列（运行中发送的 followUp / steer 消息）的镜像，供 DSH 队列条渲染与 updateQueue 定位。
+   * 来自 Pi 的 `queue_update` 事件；字符串无 id，这里以通道、同文本序号与摘要构造有界稳定 id。
+   */
+  let queueItems: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
+  let rebuildingQueue = false
+  let queueOperations: Promise<void> = Promise.resolve()
+  const serializeQueueOperation = <T>(operation: () => Promise<T>): Promise<T> => {
+    const result = queueOperations.then(operation, operation)
+    queueOperations = result.then(() => undefined, () => undefined)
+    return result
+  }
+  // 提供方设置：一个按需创建、与会话 binding 分离的 ModelRuntime，读 Pi 原生 auth/models 文件。
+  const providerPaths: ProviderPaths = defaultProviderPaths(env.MCU_PI_AGENT_DIR?.trim() || undefined)
+  let providerRuntime: Promise<ModelRuntime> | undefined
+  const getProviderRuntime = () => (providerRuntime ??= (deps.createProviderRuntime ?? createProviderRuntime)(providerPaths))
 
-  const selectedReasoning = () => {
-    const raw = session?.readMetadata('desktop.model-selection').at(-1)
-    const effort = typeof raw === 'object' && raw !== null ? (raw as { reasoningEffort?: unknown }).reasoningEffort : undefined
-    return binding?.model.reasoning === true ? session?.session.getAvailableThinkingLevels().find(value => value === effort) : undefined
+  /** 读取当前打开会话的模型选择记录；`session` 为空时返回 undefined。 */
+  const selectionOf = (handle: HostSessionHandle | undefined): SessionModelSelection | undefined => {
+    const raw = handle?.readMetadata('desktop.model-selection').at(-1)
+    const record = recordOf(raw)
+    if (record === undefined) return undefined
+    const text = (value: unknown): string | undefined => typeof value === 'string' && value.trim() !== '' ? value : undefined
+    return {
+      ...(text(record['providerId']) === undefined ? {} : { providerId: text(record['providerId'])! }),
+      ...(text(record['modelId']) === undefined ? {} : { modelId: text(record['modelId'])! }),
+      ...(text(record['api']) === undefined ? {} : { api: text(record['api'])! }),
+      ...(text(record['baseUrl']) === undefined ? {} : { baseUrl: text(record['baseUrl'])! }),
+      ...(text(record['reasoningEffort']) === undefined ? {} : { reasoningEffort: text(record['reasoningEffort'])! }),
+    }
+  }
+  /** 直接读 Pi 会话 JSONL 的最后一条 `desktop.model-selection`（切换会话时 handle 尚未创建）。 */
+  const readSessionModelSelection = (file: string): SessionModelSelection | undefined => {
+    if (!existsSync(file)) return undefined
+    try {
+      const lines = readFileSync(file, 'utf8').split(/\r?\n/u)
+      for (let index = lines.length - 1; index >= 0; index -= 1) {
+        const line = lines[index]?.trim()
+        if (line === undefined || line === '') continue
+        const entry = recordOf(JSON.parse(line))
+        if (entry?.['type'] !== 'custom' || entry['customType'] !== 'desktop.model-selection') continue
+        return recordOf(entry['data']) as SessionModelSelection | undefined
+      }
+    } catch {
+      // 损坏或缺字段的旧记录视同没有模型选择，由上层回落到全局默认。
+    }
+    return undefined
+  }
+  /** 把一条选择记录收敛为可直接装配的模型配置；旧 v1 只有 effort 时返回 undefined。 */
+  const configOfSelection = (selection: SessionModelSelection | undefined): ModelProviderConfig | undefined => {
+    if (selection?.providerId === undefined || selection.modelId === undefined) return undefined
+    return {
+      providerId: selection.providerId,
+      modelId: selection.modelId,
+      api: selection.api ?? 'openai-completions',
+      ...(selection.baseUrl === undefined ? {} : { baseUrl: selection.baseUrl }),
+      ...(selection.reasoningEffort === undefined ? {} : { reasoningEffort: selection.reasoningEffort }),
+    }
+  }
+  const sameModelRoute = (left: ModelProviderConfig, right: ModelProviderConfig): boolean =>
+    left.providerId === right.providerId && left.modelId === right.modelId
+    && (left.api ?? '') === (right.api ?? '') && (left.baseUrl ?? '') === (right.baseUrl ?? '')
+  /** 显式选择（会话记录优先；会话没有记录时才采用全局默认）；仅返回当前模型真实支持的等级。 */
+  const explicitReasoning = (handle: HostSessionHandle | undefined): string | undefined => {
+    const levels = binding?.thinkingLevels ?? []
+    if (levels.length === 0) return undefined
+    const selection = selectionOf(handle)
+    const sessionEffort = selection?.reasoningEffort
+    if (sessionEffort !== undefined && levels.includes(sessionEffort)) return sessionEffort
+    // 会话已有记录但没有 effort（v1 `{}` 或 v2 的 Default）：这是显式选择模型默认，不再看全局 effort。
+    if (selection !== undefined) return undefined
+    const global = readHostPreferences(env).defaultModelSelection
+    if (global !== undefined && modelConfig !== undefined
+      && global.providerId === modelConfig.providerId && global.modelId === modelConfig.modelId
+      && global.reasoningEffort !== undefined && levels.includes(global.reasoningEffort)) return global.reasoningEffort
+    return undefined
+  }
+  /** 实际应用到 Pi 的思考等级：显式选择 → 模型目录 defaultEffort → off。 */
+  const resolvedReasoning = (handle: HostSessionHandle | undefined): string => {
+    const explicit = explicitReasoning(handle)
+    if (explicit !== undefined) return explicit
+    const levels = binding?.thinkingLevels ?? []
+    return binding?.defaultEffort !== undefined && levels.includes(binding.defaultEffort) ? binding.defaultEffort : 'off'
   }
 
   const snapshot = (): HostSnapshot => {
@@ -342,7 +596,7 @@ export function createCodingService(
       },
       pending: approvals.views().map((view) => ({ ...view, runId: run?.runId ?? config.runId })),
       changedFiles: [...changedFiles],
-      mcp: [],
+      mcp: mcp?.health() ?? [],
       session: { ...status },
       recovery: { orphanRuns: [], unknownExecutions: [] },
       transcript: [...transcript],
@@ -358,18 +612,18 @@ export function createCodingService(
               model: {
                 providerId: modelConfig.providerId,
                 modelId: modelConfig.modelId,
-                reasoningEfforts: binding?.model.reasoning === true ? session?.session.getAvailableThinkingLevels() ?? [] : [],
-                ...(selectedReasoning() === undefined ? {} : { reasoningEffort: selectedReasoning()! }),
+                reasoningEfforts: binding?.thinkingLevels ?? [],
+                ...(explicitReasoning(session) === undefined ? {} : { reasoningEffort: explicitReasoning(session)! }),
                 api: modelConfig.api,
                 ...(modelConfig.baseUrl === undefined ? {} : { baseUrl: modelConfig.baseUrl }),
                 ...(modelConfig.displayName === undefined ? {} : { displayName: modelConfig.displayName }),
-                configured: binding !== undefined && (modelConfig.apiKey !== undefined
-                  || config.model !== undefined
-                  || (env.MCU_MODEL_API_KEY?.trim() ?? '') !== ''),
+                configured: binding !== undefined && bindingConfigured,
               },
             }),
         permissionMode,
         permissionOptions: readOnlyLimit ? ['read-only'] : ['read-only', 'workspace-write', 'danger-full-access'],
+        permissionSource,
+        ...(permissionNotice === undefined ? {} : { permissionNotice }),
         toolCalls: toolCalls.map((call) => ({ ...call })),
         messages: projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata),
         sessions: [...sessions.values()],
@@ -378,8 +632,11 @@ export function createCodingService(
           percent: contextUsage.percent === null ? null : Math.min(100, Math.max(0, Math.round(contextUsage.percent))),
         } }),
         ...(compacting ? { compacting: true } : {}),
+        goal,
+        planMode,
         ...(terminal?.view() === undefined ? {} : { terminal: terminal?.view() as CodingTerminalView }),
         ...(streamingAssistant === '' ? {} : { streamingText: streamingAssistant }),
+        ...(queueItems.length === 0 ? {} : { queue: { items: queueItems.map(item => ({ ...item })) } }),
       },
     }
   }
@@ -387,6 +644,25 @@ export function createCodingService(
   const notify = (): void => {
     const current = snapshot()
     for (const listener of Array.from(listeners)) listener(current)
+  }
+  /**
+   * Pi 队列字符串 → 稳定 id 的队列镜像（steering 先于 followUp，与 Pi 投递顺序一致）。
+   * id 由「通道 + 文本 + 同文本序号」确定性派生，使 clearQueue/重投后的 queue_update 仍得到
+   * 相同 id，前端在编辑/删除/插话期间保持稳定定位。
+   */
+  const syncQueue = (steering: readonly string[], followUp: readonly string[]): void => {
+    const next: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
+    const seen = new Map<string, number>()
+    const take = (text: string, lane: 'follow-up' | 'steer') => {
+      const key = `${lane}\u0000${text}`
+      const occurrence = seen.get(key) ?? 0
+      seen.set(key, occurrence + 1)
+      const digest = createHash('sha256').update(text).digest('hex').slice(0, 32)
+      next.push({ id: `q:${lane}:${occurrence}:${digest}`, text, lane })
+    }
+    for (const text of steering) take(text, 'steer')
+    for (const text of followUp) take(text, 'follow-up')
+    queueItems = next
   }
   const updateSessionSummary = () => {
     const entry = sessions.get(activeSessionId)
@@ -400,16 +676,77 @@ export function createCodingService(
     persistCodingSessions(stateRoot, [...sessions.values()])
   }
   approvals.onChange = notify
+  /**
+   * 计算无会话级路由时的默认模型：env 显式覆盖 → `config.model`（测试/兼容入口）
+   * → 全局 `defaultModelSelection` → 旧工作区 `model.json` → Pi 目录自动挑选。
+   * 旧 model.json 只在全局默认缺失时作为兼容路由，不读取其中的 reasoningEffort。
+   */
+  const resolveDefaultRoute = async (): Promise<ModelProviderConfig | undefined> => {
+    const envConfig = readModelConfig(env)
+    if (envConfig !== undefined) return envConfig
+    if (config.model !== undefined) return config.model
+    const global = readHostPreferences(env).defaultModelSelection
+    if (global !== undefined) return configOfSelection(global)
+    const persisted = readPersistedModel(stateRoot)
+    if (persisted !== undefined) return persisted
+    const picked = await resolveDefaultModel(await getProviderRuntime()).catch(() => undefined)
+    return picked === undefined ? undefined : { ...picked, api: picked.api ?? 'openai-completions' }
+  }
+  /** 装配模型 binding；无凭据时保留 modelConfig 供 UI 显示未配置原因，但不保留 binding。 */
+  const bindModel = async (next: ModelProviderConfig): Promise<boolean> => {
+    binding?.dispose()
+    binding = undefined
+    bindingConfigured = false
+    modelConfig = next
+    const created = await (deps.createModel ?? (model => createModelBinding(model,
+      env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(next)
+    const hasCredential = next.apiKey !== undefined
+      || config.model !== undefined
+      || (env.MCU_MODEL_API_KEY?.trim() ?? '') !== ''
+      || created.runtime.getProviderAuthStatus(next.providerId).configured
+      || (await created.runtime.listCredentials().catch(() => [])).some((row) => row.providerId === next.providerId)
+    if (!hasCredential) {
+      created.dispose()
+      return false
+    }
+    binding = created
+    bindingConfigured = true
+    return true
+  }
   terminal = new CodingTerminalManager(workspaceRoot, notify)
 
-  const descriptor: ApprovalDescriptor = {
+  const descriptor = (mode: 'read-only' | 'workspace-write' | 'danger-full-access'): ApprovalDescriptor => ({
     describe(input: unknown, toolName: string, toolCallId: string): ApprovalRequest {
       const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
+      const externalTool = mcp?.tools.find(entry => entry.name === toolName)
+      if (externalTool !== undefined) {
+        const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+        return {
+          toolCallId,
+          toolName,
+          inputHash,
+          proposalId: null,
+          diff: '',
+          diffHash: inputHash,
+          paths: [],
+          command: null,
+          args: [],
+          executable: null,
+          expiresAt: new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
+          evidenceRef: `mcp:${externalTool.serverId}/${externalTool.tool}`,
+          external: {
+            kind: 'mcp',
+            server: externalTool.serverId,
+            tool: externalTool.tool,
+            arguments: JSON.stringify(raw).slice(0, 2000),
+          },
+        }
+      }
       if (toolName !== 'exec_command') throw new Error(`coding approval unsupported tool: ${toolName}`)
       const command = typeof raw['command'] === 'string' ? raw['command'] : ''
       const args = Array.isArray(raw['args']) ? raw['args'].filter((arg): arg is string => typeof arg === 'string') : []
       if (command === '') throw new Error('exec_command approval requires command')
-      const access = codingCommandAccess(raw, permissionMode)
+      const access = codingCommandAccess(raw, mode)
       const trustedPath = trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? ''
       let executable = resolveExecutable(command, trustedPath) ?? null
       if (executable !== null && process.platform === 'win32' && !/\.(?:exe|com)$/i.test(executable)) {
@@ -437,12 +774,12 @@ export function createCodingService(
         external: null,
       }
     },
-  }
+  })
 
   const eventText = (event: SessionEvent): void => {
     if (event.type === 'tool_execution_start') {
       const { toolCallId: id, toolName: name } = event
-      const args = toolViewText(event.args ?? {})
+      const args = toolViewArgs(name, event.args ?? {})
       const index = toolCalls.findIndex((call) => call.id === id)
       const call = { id, name, status: 'running' as const, args }
       if (index === -1) toolCalls.push(call)
@@ -454,7 +791,7 @@ export function createCodingService(
     if (event.type === 'tool_execution_update') {
       const call = liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
-        call.args = toolViewText(event.args ?? call.args)
+        call.args = toolViewArgs(call.name, event.args ?? call.args)
         Object.assign(call, toolResultFields(event.partialResult, false), { status: 'running' })
       }
       notify()
@@ -517,13 +854,23 @@ export function createCodingService(
     }
     if (event.type === 'agent_settled') {
       if (run !== undefined) run.state = event.aborted ? 'cancelled' : 'idle'
+      if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       notify()
     }
     if (event.type === 'compaction_end') notify()
+    if (event.type === 'queue_update') {
+      // 重建期间的中间状态不对外发布；完成后由 updateQueue 一次性发布目标队列。
+      if (rebuildingQueue) return
+      syncQueue(event.steering, event.followUp)
+      notify()
+    }
   }
 
   const open = async (): Promise<void> => {
     if (binding === undefined) return
+    loadPermission(activeSessionId)
+    const executionMode = permissionMode
+    let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
     const handle = await openHostSession({
@@ -533,16 +880,40 @@ export function createCodingService(
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
       systemPrompt: 'You are a coding agent. Work only inside the selected workspace and use the available tools to understand and change real code.',
+      contextSuffix: () => {
+        // Bind reports to the goal this model request saw, including requests after a live resume.
+        offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
+        return [
+          ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind. Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.`] : []),
+          ...(planMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
+        ]
+      },
+      codingContinuation: () => {
+        if (disposed || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
+        if (goal.roundsStarted >= goal.maxGoalRounds) {
+          goal = { ...goal, phase: 'blocked', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
+            blockedReason: { code: 'round-limit', message: '已达到目标自动推进轮次上限，请清除后重新设置目标。' } }
+          persistCapabilities()
+          notify()
+          return undefined
+        }
+        goal = { ...goal, roundsStarted: goal.roundsStarted + 1, updatedAt: Date.now() }
+        persistCapabilities()
+        notify()
+        return `Continue working towards the user's goal: ${goal.objective}. Check the actual work and verification results. Use update_goal to mark it complete or explain a blocker; do not stop at a progress summary.`
+      },
       ...(existsSync(sessionFile) ? { resume: true } : {}),
       modelRuntime: binding.runtime,
       model: binding.model,
       mode: 'coding',
+      promptTemplatePaths: [globalPromptDir, projectPromptDir],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
-        return createCodingTools({
+        const tools: ToolDefinition[] = createCodingTools({
           workspaceRoot,
           ledger,
-          mode: permissionMode,
+          mode: executionMode,
+          planMode,
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
@@ -569,12 +940,51 @@ export function createCodingService(
           outputs: commandOutputs,
           ticketFor: (toolCallId) => approvals.ticketFor(toolCallId),
         })
+        if (mcp !== undefined && !planMode) {
+          const manager = mcp
+          for (const tool of manager.tools) {
+            tools.push({
+              name: tool.name,
+              label: `MCP ${tool.serverId}/${tool.tool}`,
+              description: tool.description,
+              parameters: tool.inputSchema as never,
+              async execute(toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
+                const request = descriptor(executionMode).describe(params, tool.name, toolCallId)
+                const decision = await approvals.request(request, signal)
+                if (decision.status !== 'approved') throw new Error(`MCP tool ${tool.name} ${decision.status}`)
+                const result = await manager.call(tool.name, (params ?? {}) as Record<string, unknown>, { signal })
+                return {
+                  content: result.content.map(text => ({ type: 'text' as const, text })),
+                  ...(result.isError ? { isError: true } : {}),
+                } as never
+              },
+            })
+          }
+        }
+        if (goal !== null && !planMode) tools.push({
+          name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
+          parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
+          async execute(_id, input) {
+            const row = recordOf(input)
+            if (offeredGoal === null || goal?.phase !== 'active' || goal.id !== offeredGoal.id || goal.revision !== offeredGoal.revision
+              || (row?.['status'] !== 'complete' && row?.['status'] !== 'blocked')) throw new Error('Goal changed or is no longer active; the previous goal report was ignored')
+            const reason = typeof row['reason'] === 'string' ? row['reason'].trim() : ''
+            if (row['status'] === 'blocked' && (reason === '' || reason.length > 2048)) throw new Error('A blocker requires a concrete reason')
+            const { blockedReason: _old, ...current } = goal
+            goal = { ...current, phase: row['status'], activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
+              ...(row['status'] === 'blocked' ? { blockedReason: { code: 'model-blocked', message: reason } } : {}) }
+            persistCapabilities()
+            notify()
+            return { content: [{ type: 'text' as const, text: `Goal ${goal.phase}.` }], details: { goal } }
+          },
+        })
+        return tools
       },
       sink: {
         append: (sessionId, type, payload) => eventStore?.append(sessionId, type, payload),
       },
-      approval: approvals,
-      descriptor,
+      approval: { request: (request, signal) => approvals.request(request, signal, executionMode === 'danger-full-access') },
+      descriptor: descriptor(executionMode),
       hooks: {
         onApprovalRequested() {
           notify()
@@ -589,7 +999,7 @@ export function createCodingService(
       },
     })
     session = handle
-    handle.session.setThinkingLevel(selectedReasoning() ?? 'off')
+    handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
     history = handle.messageHistory()
     updateSessionSummary()
     attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
@@ -622,12 +1032,27 @@ export function createCodingService(
   }
 
   const switchTo = async (sessionId: string): Promise<boolean> => {
-    if (compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId) || binding === undefined) return false
+    if (compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
     activeSessionId = sessionId
+    loadCapabilities(sessionId)
     sessionFile = sessionFileFor(agentDir, activeSessionId)
     run = { runId: run?.runId ?? config.runId, state: 'idle', startedAt: Date.now() }
     try {
+      const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
+      const target = sessionRoute ?? await resolveDefaultRoute()
+      if (target === undefined) {
+        status = { status: 'idle', mode: 'coding', reason: 'model-not-configured' }
+        notify()
+        return false
+      }
+      if (binding === undefined || modelConfig === undefined || !sameModelRoute(modelConfig, target)) {
+        if (!await bindModel(target)) {
+          status = { status: 'idle', mode: 'coding', reason: 'model-credential-missing' }
+          notify()
+          return false
+        }
+      }
       await open()
       if (session === undefined) {
         status = { status: 'idle', mode: 'coding', reason: 'model-not-configured' }
@@ -635,6 +1060,27 @@ export function createCodingService(
         return false
       }
       status = { status: 'ready', mode: 'coding', runId: run.runId }
+      notify()
+      return true
+    } catch (error) {
+      status = { status: 'failed', mode: 'coding', error: errorText(error) }
+      notify()
+      return false
+    }
+  }
+
+  const refreshCapabilities = async (): Promise<boolean> => {
+    if (turn !== undefined || run?.state === 'running') {
+      capabilitiesRefreshPending = true
+      notify()
+      return true
+    }
+    unsubscribeEvents?.()
+    unsubscribeEvents = undefined
+    session?.dispose()
+    session = undefined
+    try {
+      await open()
       notify()
       return true
     } catch (error) {
@@ -653,34 +1099,31 @@ export function createCodingService(
       const summaries = await readCodingSessionCatalog(workspaceRoot, config.sessionId)
       for (const entry of summaries) sessions.set(entry.id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
-      const persisted = readPersistedModel(stateRoot)
-      const envApiKey = env.MCU_MODEL_API_KEY?.trim()
-      modelConfig = modelConfig
-        ?? config.model
-        ?? readModelConfig(env)
-        ?? (persisted === undefined
-          ? undefined
-          : { ...persisted, ...(envApiKey === undefined || envApiKey === '' ? {} : { apiKey: envApiKey }) })
-      if (modelConfig === undefined) {
+      const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
+      const initial = sessionRoute ?? modelConfig ?? await resolveDefaultRoute()
+      if (initial === undefined) {
         status = { status: 'idle', mode: 'coding', reason: 'model-not-configured' }
         notify()
         return
       }
-      binding = await (deps.createModel ?? createModelBinding)(modelConfig)
-      if (disposed) {
-        binding.dispose()
-        binding = undefined
-        return
-      }
-      const hasCredential = modelConfig.apiKey !== undefined
-        || config.model !== undefined
-        || (env.MCU_MODEL_API_KEY?.trim() ?? '') !== ''
-      if (!hasCredential) {
-        binding.dispose()
-        binding = undefined
+      if (!await bindModel(initial)) {
         status = { status: 'idle', mode: 'coding', reason: 'model-credential-missing' }
         notify()
         return
+      }
+      if (disposed) {
+        binding?.dispose()
+        binding = undefined
+        return
+      }
+      const mcpConfigPath = env.MCU_MCP_CONFIG?.trim()
+      if (mcpConfigPath !== undefined && mcpConfigPath !== '' && existsSync(mcpConfigPath)) {
+        const mcpConfig = loadMcpConfig(mcpConfigPath)
+        mcp = await McpManager.open({
+          servers: mcpConfig.servers,
+          workspaceRoot,
+          resolveExecutable: command => resolveExecutable(command, trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '', process.platform),
+        })
       }
       run = { runId: config.runId, state: 'idle', startedAt: Date.now() }
       await open()
@@ -742,9 +1185,23 @@ export function createCodingService(
     return { text: `${text}\n\nAttached files:\n${blocks.join('\n\n')}`, images }
   }
 
-  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments): Promise<{ accepted: boolean; runId?: string }> => {
+  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string }> => {
     if (disposed || status.status !== 'ready' || session === undefined) return { accepted: false }
-    if (compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
+    const active = compacting || turn !== undefined || run?.state === 'running'
+    if (compacting || (active && delivery === undefined)) return { accepted: false }
+    if (active) {
+      return serializeQueueOperation(async () => {
+        const handle = session
+        if (disposed || status.status !== 'ready' || handle === undefined || !(turn !== undefined || run?.state === 'running')) return { accepted: false }
+        const composed = prepared ?? collectAttachments(text, attachments)
+        try {
+          await handle.session.prompt(composed.text, { ...(composed.images.length === 0 ? {} : { images: composed.images as never }),
+            streamingBehavior: delivery === 'steer' ? 'steer' : 'followUp' })
+          notify()
+          return { accepted: true, runId: run?.runId ?? config.runId }
+        } catch { return { accepted: false } }
+      })
+    }
     const entry = sessions.get(activeSessionId)
     if (history.length === 0 && entry !== undefined && entry.titleSource !== 'user'
       && (entry.titleSource === 'auto' || entry.name === '当前会话' || /^会话 \d+$/u.test(entry.name))) {
@@ -775,10 +1232,7 @@ export function createCodingService(
     liveToolCalls.clear()
     notify()
     const composed = prepared ?? collectAttachments(text, attachments)
-    const startedTurn = session.session.prompt(
-      composed.text,
-      composed.images.length === 0 ? undefined : { images: composed.images as never },
-    ).then(
+    const startedTurn = session.session.prompt(composed.text, composed.images.length === 0 ? undefined : { images: composed.images as never }).then(
       () => {
         if (run?.state === 'running') run.state = 'idle'
         notify()
@@ -790,10 +1244,20 @@ export function createCodingService(
         if (run !== undefined) run.state = 'failed'
         notify()
       },
-    )
+      )
     turn = startedTurn
-    void startedTurn.finally(() => {
-      if (turn === startedTurn) turn = undefined
+    void startedTurn.finally(async () => {
+      if (turn !== startedTurn) return
+      turn = undefined
+      if (capabilitiesRefreshPending && !disposed) {
+        capabilitiesRefreshPending = false
+        unsubscribeEvents?.()
+        session?.dispose()
+        session = undefined
+        try { await open(); status = { status: 'ready', mode: 'coding' } }
+        catch (error) { status = { status: 'failed', mode: 'coding', error: errorText(error) } }
+        notify()
+      }
     })
     return { accepted: true, runId }
   }
@@ -822,7 +1286,7 @@ export function createCodingService(
       await currentTurn?.catch(() => undefined)
       return !disposed && run?.state !== 'failed' && turnFailure === undefined
     },
-    submit,
+    submit: (text, attachments, delivery) => submit(text, attachments, undefined, delivery),
     stageAttachment(upload) {
       return attachmentDrafts.stage(upload, supportsImages())
     },
@@ -837,6 +1301,7 @@ export function createCodingService(
     },
     async abort() {
       if (session === undefined) return false
+      if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       approvals.cancelAll()
       for (const call of toolCalls) {
         if (call.status === 'running') call.status = 'cancelled'
@@ -848,14 +1313,14 @@ export function createCodingService(
     },
     activeTasks() {
       if (status.status === 'booting') return [{ sessionId: activeSessionId, runId: config.runId, state: 'booting' }]
-      if (compacting || run?.state === 'running') return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
+      if (compacting || turn !== undefined || run?.state === 'running') return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
       return []
     },
     buildLog() {
       return undefined
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
-      if (compacting || run?.state === 'running') return false
+      if (disposed || status.status === 'booting' || compacting || turn !== undefined || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
       closeCurrent()
@@ -867,10 +1332,40 @@ export function createCodingService(
       return status.status === 'ready'
     },
     async setPermissionMode(mode): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || binding === undefined || compacting || turn !== undefined || run?.state === 'running'
-        || (mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') || (readOnlyLimit && mode !== 'read-only')) return false
+      if (disposed || status.status !== 'ready' || binding === undefined || compacting
+        || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
       const previous = permissionMode
+      const previousSource = permissionSource
+      const loweringPermission = permissionRank(mode) < permissionRank(previous)
+      const revert = (): void => { permissionMode = previous; permissionSource = previousSource }
+      if (turn !== undefined || run?.state === 'running') {
+        try {
+          permissionMode = mode
+          permissionSource = 'session'
+          recordSessionPermission(mode)
+          capabilitiesRefreshPending = true
+          if (loweringPermission) {
+            const activeSession = session
+            if (activeSession === undefined) throw new Error('无法安全停止当前会话轮次。')
+            approvals.cancelAll()
+            for (const call of toolCalls) {
+              if (call.status === 'running') call.status = 'cancelled'
+            }
+            await activeSession.session.abort()
+          }
+          status = { status: 'ready', mode: 'coding' }
+          notify()
+          return true
+        } catch (error) {
+          revert()
+          capabilitiesRefreshPending = false
+          try { recordSessionPermission(previous) } catch { /* 保留失败状态即可 */ }
+          status = { status: 'ready', mode: 'coding', error: errorText(error) }
+          notify()
+          return false
+        }
+      }
       status = { status: 'booting', mode: 'coding' }
       notify()
       unsubscribeEvents?.()
@@ -878,29 +1373,62 @@ export function createCodingService(
       session = undefined
       attachmentDrafts.clear()
       permissionMode = mode
+      permissionSource = 'session'
       try {
+        recordSessionPermission(mode)
         await open()
-        mkdirSync(dirname(permissionFile), { recursive: true })
-        writeFileSync(`${permissionFile}.tmp`, JSON.stringify({ mode }), 'utf8')
-        renameSync(`${permissionFile}.tmp`, permissionFile)
         status = { status: 'ready', mode: 'coding' }
         notify()
         return true
       } catch (error) {
-        permissionMode = previous
+        revert()
+        try { recordSessionPermission(previous) } catch { /* 保留失败状态即可 */ }
         status = { status: 'failed', mode: 'coding', error: errorText(error) }
         notify()
         return false
       }
     },
     async selectModel(providerId, modelId, reasoningEffort): Promise<boolean> {
-      if (status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running'
-        || providerId !== modelConfig?.providerId || modelId !== modelConfig.modelId) return false
-      const levels = binding?.model.reasoning === true ? session.session.getAvailableThinkingLevels() : []
-      const level = reasoningEffort === undefined ? 'off' : levels.find(value => value === reasoningEffort)
-      if (level === undefined) return false
-      session.session.setThinkingLevel(level)
-      session.appendMetadata('desktop.model-selection', reasoningEffort === undefined ? {} : { reasoningEffort })
+      if (status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') return false
+      const currentConfig = modelConfig
+      if (currentConfig === undefined) return false
+      const sameModel = providerId === currentConfig.providerId && modelId === currentConfig.modelId
+      if (!sameModel) {
+        // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
+        const catalog = await listModelCatalog(await getProviderRuntime())
+        const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
+        if (entry === undefined) return false
+        const levels = entry.reasoningEfforts
+        if (reasoningEffort !== undefined && !levels.includes(reasoningEffort)) return false
+        const next: ModelProviderConfig = {
+          providerId, modelId,
+          api: entry.api ?? 'openai-completions',
+          ...(entry.baseUrl === undefined ? {} : { baseUrl: entry.baseUrl }),
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
+        }
+        // 先写会话 v2 记录，再重建；这样即使进程重开，该会话也能恢复自己的路由。
+        session.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: next.api,
+          ...(next.baseUrl === undefined ? {} : { baseUrl: next.baseUrl }),
+          ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
+        modelConfig = next
+        persistModel(stateRoot, next)
+        closeCurrent()
+        binding?.dispose()
+        binding = undefined
+        status = { status: 'idle', mode: 'coding' }
+        started = false
+        await start()
+        if (status.status !== 'ready') return false
+        notify()
+        return true
+      }
+      // 同一模型：只调整推理等级；仍然写完整 v2 路由，避免旧记录只有 effort 时无法迁移。
+      const levels = binding?.thinkingLevels ?? []
+      if (reasoningEffort !== undefined && !levels.includes(reasoningEffort)) return false
+      session.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: currentConfig.api,
+        ...(currentConfig.baseUrl === undefined ? {} : { baseUrl: currentConfig.baseUrl }),
+        ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
+      session.session.setThinkingLevel(resolvedReasoning(session) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
       notify()
       return true
     },
@@ -909,12 +1437,17 @@ export function createCodingService(
       return sessionFeedback(session, request, id => projectCodingMessages(history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
     },
     async createSession(name?: string): Promise<string | undefined> {
-      if (compacting || turn !== undefined || run?.state === 'running' || binding === undefined || status.status !== 'ready') return undefined
+      if (compacting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
       const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const now = Date.now()
       const entry: CodingSessionSummary = { id, name: name?.trim() || `会话 ${sessions.size + 1}`, titleSource: name?.trim() ? 'user' : 'auto', createdAt: now, updatedAt: now, blank: true }
       sessions.set(id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
+      // 新会话没有会话级记录，必须回到全局默认而不是沿用上一个会话刚选的模型。
+      binding?.dispose()
+      binding = undefined
+      modelConfig = undefined
+      bindingConfigured = false
       if (await switchTo(id)) return id
       return undefined
     },
@@ -950,6 +1483,7 @@ export function createCodingService(
       const wasActive = sessionId === activeSessionId
       sessions.delete(sessionId)
       persistCodingSessions(stateRoot, [...sessions.values()])
+      if (sessionCapabilities.delete(sessionId)) writeCapabilities()
       try {
         rmSync(sessionFileFor(agentDir, sessionId), { force: true })
       } catch {
@@ -984,6 +1518,121 @@ export function createCodingService(
       const text = Buffer.from(raw, 'utf8').subarray(0, max).toString('utf8')
       return { path: relative(workspaceRoot, absolute).replaceAll('\\', '/'), text, truncated: true }
     },
+    goalGet(): CodingGoalView | null {
+      return goal
+    },
+    async startGoal(ref): Promise<boolean> {
+      if (disposed || status.status !== 'ready' || session === undefined || compacting || planMode || goal?.id !== ref.id
+        || goal.revision !== ref.revision || goal.phase !== 'active' || goal.roundsStarted >= goal.maxGoalRounds) return false
+      goal = { ...goal, activation: 'armed' }
+      if (turn !== undefined || run?.state === 'running') { notify(); return true }
+      goal = { ...goal, roundsStarted: goal.roundsStarted + 1, updatedAt: Date.now() }
+      persistCapabilities()
+      const accepted = (await submit(goal.objective)).accepted
+      if (!accepted && goal !== null) { goal = { ...goal, activation: 'disarmed' }; persistCapabilities(); notify() }
+      return accepted
+    },
+    async goalCreate(objective, maxGoalRounds = 50): Promise<{ id: string; revision: number } | undefined> {
+      const text = objective.trim()
+      if (disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running'
+        || text === '' || text.length > 8192 || !Number.isSafeInteger(maxGoalRounds) || maxGoalRounds < 1 || maxGoalRounds > GOAL_ROUND_LIMIT
+        || (goal !== null && goal.phase !== 'complete')) return undefined
+      const now = Date.now()
+      goal = { id: `goal-${randomUUID()}`, revision: 1, objective: text, phase: 'active', activation: 'disarmed',
+        roundsStarted: 0, maxGoalRounds, createdAt: now, updatedAt: now }
+      persistCapabilities()
+      if (!await refreshCapabilities() || goal === null) return undefined
+      return { id: goal.id, revision: goal.revision }
+    },
+    async goalEdit(ref, objective): Promise<CodingGoalView | undefined> {
+      const text = objective.trim()
+      if (disposed || status.status !== 'ready' || session === undefined || compacting
+        || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || text === '' || text.length > 8192
+        || goal.phase === 'complete') return undefined
+      goal = { ...goal, objective: text, revision: goal.revision + 1, updatedAt: Date.now(), activation: 'disarmed' }
+      persistCapabilities()
+      if (!await refreshCapabilities()) return undefined
+      return goal ?? undefined
+    },
+    async goalPause(ref): Promise<CodingGoalView | undefined> {
+      if (disposed || status.status !== 'ready' || session === undefined || compacting
+        || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || goal.phase !== 'active') return undefined
+      goal = { ...goal, phase: 'paused', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now() }
+      persistCapabilities()
+      notify()
+      return goal ?? undefined
+    },
+    async goalResume(ref): Promise<CodingGoalView | undefined> {
+      if (disposed || status.status !== 'ready' || session === undefined || compacting
+        || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || goal.phase === 'complete') return undefined
+      if (goal.roundsStarted >= goal.maxGoalRounds) return undefined
+      const { blockedReason: _old, ...current } = goal
+      goal = { ...current, phase: 'active', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now() }
+      persistCapabilities()
+      if (!await refreshCapabilities()) return undefined
+      return goal ?? undefined
+    },
+    async goalClear(ref): Promise<{ id: string; revision: number } | undefined> {
+      if (disposed || status.status !== 'ready' || session === undefined || compacting
+        || goal === null || goal.id !== ref.id || goal.revision !== ref.revision) return undefined
+      const cleared = { id: goal.id, revision: goal.revision + 1 }
+      goal = null
+      persistCapabilities()
+      if (!await refreshCapabilities()) return undefined
+      return cleared
+    },
+    async setPlanMode(active): Promise<boolean> {
+      if (disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') return false
+      if (planMode === active) return true
+      planMode = active
+      persistCapabilities()
+      return refreshCapabilities()
+    },
+    updateQueue(itemId, action): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }> {
+      return serializeQueueOperation(async () => {
+      const handle = session
+      if (disposed || status.status !== 'ready' || handle === undefined) return { code: 'session/update-queue-failed' }
+      const index = queueItems.findIndex(item => item.id === itemId)
+      if (index === -1) return { code: 'session/queue-item-not-found' }
+      const target = queueItems[index]!
+      // 插话（steer）只在运行中可用：Pi 会把它投递到 steering 通道、先于下一轮 LLM。
+      if (action.type === 'steer' && !(run?.state === 'running' || turn !== undefined)) return { code: 'session/steer-unavailable' }
+      // 与 ThinkRail 一致的“排空 + 重建”算法：Pi 队列是纯文本、无 id，逐条 clearQueue 后按原顺序重投。
+      const original = queueItems.map(item => ({ ...item }))
+      const remaining = original.filter(item => item.id !== itemId)
+      const restore = async (): Promise<void> => {
+        handle.session.clearQueue()
+        for (const item of original) {
+          if (item.lane === 'steer') await handle.session.steer(item.text)
+          else await handle.session.followUp(item.text)
+        }
+      }
+      rebuildingQueue = true
+      try {
+        handle.session.clearQueue()
+        for (const item of remaining) {
+          if (item.lane === 'steer') await handle.session.steer(item.text)
+          else await handle.session.followUp(item.text)
+        }
+        if (action.type === 'edit') {
+          // 编辑：把该条以新文本、原通道重新排队。
+          if (target.lane === 'steer') await handle.session.steer(action.text)
+          else await handle.session.followUp(action.text)
+        } else if (action.type === 'steer') {
+          // 插话：把该 followUp 消息改投 steering 通道，提前送达。
+          await handle.session.steer(target.text)
+        }
+      } catch {
+        try { await restore() } catch { /* 最终从 Pi 读取实际恢复结果，不伪造已恢复。 */ }
+        return { code: 'session/update-queue-failed' }
+      } finally {
+        rebuildingQueue = false
+        syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
+        notify()
+      }
+      return { accepted: true }
+      })
+    },
     async compactContext(instructions?: string): Promise<boolean> {
       const handle = session
       if (disposed || status.status !== 'ready' || handle === undefined || compacting || turn !== undefined || run?.state === 'running') return false
@@ -1011,43 +1660,7 @@ export function createCodingService(
       return terminal?.close() ?? false
     },
     async searchFiles(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }> {
-      const matches: string[] = []
-      let expression: RegExp
-      try {
-        expression = new RegExp(query, 'i')
-      } catch {
-        return { matches: [], truncated: false }
-      }
-      const walk = (start: string): void => {
-        if (matches.length >= 200) return
-        const absolute = visiblePath(start)
-        const info = statSync(absolute)
-        if (info.isFile()) {
-          try {
-            const text = readFileSync(absolute, 'utf8')
-            const lines = text.split('\n')
-            for (let index = 0; index < lines.length && matches.length < 200; index += 1) {
-              if (expression.test(lines[index] ?? '')) {
-                matches.push(`${relative(workspaceRoot, absolute).replaceAll('\\', '/')}:${index + 1}: ${lines[index]}`)
-              }
-            }
-          } catch {
-            // 二进制/不可读文件跳过
-          }
-          return
-        }
-        for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-          if (matches.length >= 200) return
-          if (entry.name === 'node_modules' || protectedWorkspaceName(entry.name) || entry.isSymbolicLink()) continue
-          try { walk(join(start, entry.name)) } catch { /* Skip unreadable or unsafe aliases. */ }
-        }
-      }
-      try {
-        walk(path ?? '.')
-      } catch {
-        return { matches: [], truncated: false }
-      }
-      return { matches, truncated: matches.length >= 200 }
+      return searchWorkspace(workspaceRoot, query, path ?? '.')
     },
     async listModels(): Promise<readonly { providerId: string; modelId: string; name: string }[]> {
       const runtime = binding?.runtime
@@ -1065,6 +1678,39 @@ export function createCodingService(
       return modelConfig === undefined
         ? []
         : [{ providerId: modelConfig.providerId, modelId: modelConfig.modelId, name: modelConfig.displayName ?? modelConfig.modelId }]
+    },
+    async providerStatus(): Promise<ProviderStatusReportView> {
+      return listProviderStatus(await getProviderRuntime(), providerPaths)
+    },
+    async modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]> {
+      return listModelCatalog(await getProviderRuntime())
+    },
+    async setProviderApiKey(providerId: string, apiKey: string): Promise<boolean> {
+      const saved = await setProviderApiKey(await getProviderRuntime(), providerId, apiKey)
+      if (saved && status.status === 'idle' && session === undefined && activeSessionId !== '') {
+        await switchTo(activeSessionId)
+      }
+      return saved
+    },
+    async clearProviderCredential(providerId: string): Promise<boolean> {
+      return clearProviderCredential(await getProviderRuntime(), providerId)
+    },
+    listCustomEndpoints(): readonly CustomEndpointView[] {
+      return listCustomEndpoints(providerPaths)
+    },
+    saveCustomEndpoint(input: SaveCustomEndpointInput): CustomEndpointView {
+      const saved = saveCustomEndpoint(providerPaths, input)
+      // models.json 变了：让缓存的 provider runtime 下次读取前重建目录。
+      providerRuntime = undefined
+      return saved
+    },
+    removeCustomEndpoint(id: string): readonly CustomEndpointView[] {
+      const next = removeCustomEndpoint(providerPaths, id)
+      providerRuntime = undefined
+      return next
+    },
+    async probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]> {
+      return probeCustomEndpoint({ baseUrl, ...(apiKey === undefined ? {} : { apiKey }) })
     },
     async readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined> {
       const entry = commandOutputs.get(toolCallId)
@@ -1103,7 +1749,10 @@ export function createCodingService(
             conflicts.push(path)
             continue
           }
-          if (before === null) {
+          if (before === 'directory') {
+            if (current !== null) { conflicts.push(path); continue }
+            mkdirSync(absolute)
+          } else if (before === null) {
             if (existsSync(absolute)) rmSync(absolute)
           } else {
             atomicWriteFile(absolute, before)
@@ -1138,6 +1787,8 @@ export function createCodingService(
       session = undefined
       binding?.dispose()
       binding = undefined
+      await mcp?.close()
+      mcp = undefined
       listeners.clear()
     },
   }

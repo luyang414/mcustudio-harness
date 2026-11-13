@@ -4,6 +4,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
+import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -12,7 +13,7 @@ test('原版终端使用真实 PTY，重载保留进程与屏幕，关闭后停�
   test.skip(process.platform !== 'win32', 'Windows ConPTY 验收')
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-terminal-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       COMMAND_GO_API_KEY: 'terminal-isolation-test-value' } })
   const page = await app.firstWindow()
@@ -55,6 +56,20 @@ test('原版终端使用真实 PTY，重载保留进程与屏幕，关闭后停�
     await expect(input).toHaveCount(0)
     await new Promise(resolve => setTimeout(resolve, 4500))
     expect(existsSync(join(root, 'late.txt'))).toBe(false)
+    // Fill one session's visible terminal list, then use another session in the
+    // same workspace. Invisible terminals must not exhaust its capacity.
+    await page.evaluate(async () => {
+      const api = (window as unknown as { localDshHost: LocalDshBridge }).localDshHost
+      const original = await api.getView()
+      const first = original.snapshot!.coding!
+      const context = { hostInstanceId: original.hostInstanceId!, workspaceId: first.workspaceId, sessionId: first.sessionId }
+      const create = (sessionId: string, id: string) => api.userTerminal!({ kind: 'create', workspaceId: first.workspaceId, sessionId, id, request: { cols: 80, rows: 24 } })
+      for (let i = 0; i < 12; i++) await create(first.sessionId, `filled-${i}`)
+      const second = await api.codingAction({ kind: 'createSession', context })
+      await create(second.sessionId, 'independent')
+      const listed = await api.userTerminal!({ kind: 'list', workspaceId: first.workspaceId, sessionId: second.sessionId }) as { id: string }[]
+      if (listed.length !== 1 || listed[0]?.id !== 'independent') throw new Error('terminal scope leaked')
+    })
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

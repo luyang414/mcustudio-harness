@@ -41,6 +41,7 @@ export interface HostClientOptions {
   hostVersion?: string
   readyTimeoutMs?: number
   callTimeoutMs?: number
+  shutdownTimeoutMs?: number
   nextViewRevision?(): number
   onView?(view: DesktopView): void
 }
@@ -81,6 +82,7 @@ interface PendingCall {
 export function createHostClient(options: HostClientOptions): HostClient {
   const callTimeoutMs = options.callTimeoutMs ?? 30_000
   const readyTimeoutMs = options.readyTimeoutMs ?? 15_000
+  const shutdownTimeoutMs = options.shutdownTimeoutMs ?? 3_000
 
   let process: HostProcessLike | undefined
   let offMessage: (() => void) | undefined
@@ -221,6 +223,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
     })
 
   const start = async (): Promise<void> => {
+    if (connected) return
     if (starting !== undefined) return starting
     starting = (async () => {
       const nextInstanceId = randomUUID()
@@ -229,6 +232,15 @@ export function createHostClient(options: HostClientOptions): HostClient {
     })()
     try {
       await starting
+    } catch (error) {
+      rejectHandshake?.(error instanceof Error ? error : new Error(String(error)))
+      teardown()
+      connected = false
+      instanceId = undefined
+      pid = undefined
+      snapshot = undefined
+      notify()
+      throw error
     } finally {
       starting = undefined
     }
@@ -243,7 +255,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
       const timer = setTimeout(() => {
         pending.delete(id)
         reject(new HostRpcError('timeout', `${method} timed out`))
-      }, callTimeoutMs)
+      }, method === 'shutdown' ? shutdownTimeoutMs : callTimeoutMs)
       pending.set(id, {
         method,
         resolve: (value) => resolve(value as MethodResults[M]),
@@ -264,6 +276,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
   }
 
   const dispose = async (): Promise<void> => {
+    rejectHandshake?.(new HostRpcError('host-exit', 'host client disposed'))
     if (process !== undefined && connected) {
       try {
         await call('shutdown', undefined)

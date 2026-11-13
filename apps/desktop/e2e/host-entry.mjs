@@ -11,6 +11,7 @@
  */
 
 import { join } from 'node:path'
+import { existsSync, mkdirSync } from 'node:fs'
 import { ModelRuntime } from '../../../packages/runtime-pi/lib/index.js'
 import { runHostProcess } from '../../agent-host/lib/entry.js'
 import { createHostService } from '../../agent-host/lib/service.js'
@@ -109,7 +110,11 @@ function fakeStream(turn, signal) {
   events.push({ type: 'done', reason: turn?.toolCalls?.length ? 'toolUse' : 'stop', message })
   let cursor = 0
   async function next() {
-    if (turn?.waitForAbort && cursor === events.length - 1 && signal !== undefined) {
+    if (cursor === events.length - 1 && turn?.delayMs > 0) await new Promise(resolve => setTimeout(resolve, turn.delayMs))
+    if (cursor === events.length - 1 && typeof turn?.waitForFile === 'string') {
+      while (!existsSync(turn.waitForFile) && !signal?.aborted) await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    if ((turn?.waitForAbort || signal?.aborted) && cursor === events.length - 1 && signal !== undefined) {
       if (!signal.aborted) await new Promise(resolve => signal.addEventListener('abort', resolve, { once: true }))
       message.stopReason = 'aborted'
       message.errorMessage = 'aborted by E2E user'
@@ -126,7 +131,10 @@ function fakeStream(turn, signal) {
   }
 }
 
-const runtime = await ModelRuntime.create({ refreshOnCreate: false })
+const fixtureAgentDir = join(process.env.MCU_WORKSPACE_ROOT, '.mcu-desktop', 'e2e-pi-agent')
+mkdirSync(fixtureAgentDir, { recursive: true })
+const runtime = await ModelRuntime.create({ refreshOnCreate: false,
+  authPath: join(fixtureAgentDir, 'auth.json'), modelsPath: join(fixtureAgentDir, 'models.json') })
 runtime.registerProvider('e2e-provider', {
   name: 'E2E Provider',
   baseUrl: 'http://127.0.0.1:9',
@@ -146,6 +154,10 @@ runtime.registerProvider('e2e-provider', {
       const input = collectTexts(args[1])
       if (!raw.expectInput.every(marker => input.some(value => value.includes(marker)))) throw new Error('Expected attachment missing at Pi provider boundary')
     }
+    if (Array.isArray(raw.expectAbsentInput)) {
+      const input = collectTexts(args[1])
+      if (raw.expectAbsentInput.some(marker => input.some(value => value.includes(marker)))) throw new Error('Unexpected queued message at Pi provider boundary')
+    }
     turnIndex += 1
     console.error(`E2E_TURN ${turnIndex} proposal=${proposal.proposalId ?? 'none'} ${JSON.stringify(raw).slice(0, 120)}`)
     return fakeStream(materialize(raw, context), args[2]?.signal)
@@ -157,7 +169,7 @@ runtime.registerProvider('e2e-provider', {
     reasoning: false,
     input: process.env.MCU_E2E_VISION === '1' ? ['text', 'image'] : ['text'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 8192,
+    contextWindow: process.env.MCU_E2E_USE_LAUNCH_CONTEXT === '1' ? Number(process.env.MCU_MODEL_CONTEXT_WINDOW) : 8192,
     maxTokens: 1024,
   }],
 })
@@ -182,6 +194,7 @@ function createModel() {
     model,
     config: { providerId: 'e2e-provider', modelId: 'e2e-model', api: 'anthropic-messages' },
     costKnown: false,
+    thinkingLevels: [],
     dispose: () => undefined,
   }
 }
@@ -196,8 +209,8 @@ runHostProcess({
           runId: `run-${Date.now().toString(36)}`,
           model: { providerId: 'e2e-provider', modelId: 'e2e-model', api: 'anthropic-messages' },
         },
-        process.env,
-        { createModel: async () => createModel() },
+        { ...process.env, MCU_PI_AGENT_DIR: fixtureAgentDir },
+        { createModel: async () => createModel(), createProviderRuntime: async () => runtime },
       )
     : createHostService(
         {

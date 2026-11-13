@@ -3,7 +3,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { replaySession, SemanticEventStore } from '@agent-desktop/event-store'
-import { READ_ONLY_TOOL_NAMES } from '@agent-desktop/tool-registry'
 import {
   ChatPolicyError,
   ChatRunController,
@@ -47,14 +46,6 @@ describe('ChatCompletionPolicy 轻量完成判据', () => {
     expect(types.some((type) => type.startsWith('verifier.'))).toBe(false)
     expect(replaySession(events, 's1').summary.finalState).toBe('done')
     expect(events.verify('s1').ok).toBe(true)
-  })
-
-  it('chat 只读白名单：写/执行工具一律拒绝', () => {
-    const chat = new ChatRunController({ sessionId: 's1', runId: 'chat-2', events: SemanticEventStore.open(temp('mcu-chat2-')) })
-    for (const name of READ_ONLY_TOOL_NAMES) expect(() => chat.assertToolAllowed(name)).not.toThrow()
-    for (const forbidden of ['apply_edit', 'propose_edit', 'exec_command', 'report_completion', 'write', 'edit', 'bash']) {
-      expect(() => chat.assertToolAllowed(forbidden)).toThrow(ChatPolicyError)
-    }
   })
 
   it('负向：policy 含写工具时拒绝创建', () => {

@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, runHostProcess, type HostPort, type HostService, type HostSnapshot } from '../src/index.js'
 
@@ -105,6 +108,21 @@ async function waitForResult(port: FakePort, id: string): Promise<Record<string,
 }
 
 describe('runHostProcess', () => {
+  it.each(['chat', 'task'] as const)('%s 按模式决定是否读取磁盘成功契约', async (mode) => {
+    const root = mkdtempSync(join(tmpdir(), 'host-contract-mode-'))
+    writeFileSync(join(root, 'harness.contract.json'), 'malformed fixture')
+    const port = fakePort()
+    const host = runHostProcess({ port, env: {} })
+    try {
+      port.send({ ...HELLO, workspaceRoot: root, mode })
+      await host.ready
+      port.send(call('contract-snapshot', 'snapshot'))
+      const result = await waitForResult(port, 'contract-snapshot')
+      expect(result).toMatchObject({ ok: true, value: { snapshot: { session: mode === 'chat'
+        ? { status: 'idle', mode: 'chat', reason: 'model-not-configured' }
+        : { status: 'failed', mode: 'task' } } } })
+    } finally { await host.dispose(); rmSync(root, { recursive: true, force: true }) }
+  })
   it('dispatches a writable Coding decision only for the active run, turn and approval', async () => {
     const port = fakePort()
     const { service } = stubService()
@@ -303,5 +321,44 @@ describe('runHostProcess', () => {
     await host.done
     expect(port.closed).toBe(true)
     expect(stub.disposed()).toBe(1)
+  })
+
+  it('providers 方法按 op 路由到服务并以带 op 的结果回执', async () => {
+    const port = fakePort()
+    const stub = stubService()
+    stub.service.providerStatus = async () => ({
+      providers: [{ id: 'anthropic', name: 'Anthropic', configured: true, kind: 'api-key', canApiKey: true }],
+      modelsPath: 'C:/agent/models.json',
+      authPath: 'C:/agent/auth.json',
+    })
+    const saveEndpoint = { id: 'mcu-custom-x', name: 'X', baseUrl: 'http://x', models: [], hasKey: false }
+    stub.service.saveCustomEndpoint = () => saveEndpoint
+    stub.service.listCustomEndpoints = () => [saveEndpoint]
+    stub.service.probeCustomEndpoint = async () => [{ id: 'm1' }]
+    const host = runHostProcess({ port, createService: () => stub.service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+
+      port.send(call('p-status', 'providers', { op: 'status' }))
+      expect(await waitForResult(port, 'p-status')).toMatchObject({
+        ok: true, value: { op: 'status', status: { providers: [{ id: 'anthropic', configured: true }] } },
+      })
+
+      port.send(call('p-save', 'providers', {
+        op: 'saveEndpoint',
+        endpoint: { name: 'X', baseUrl: 'http://x', models: [] },
+      }))
+      expect(await waitForResult(port, 'p-save')).toMatchObject({
+        ok: true, value: { op: 'saveEndpoint', endpoint: { id: 'mcu-custom-x' }, endpoints: [{ id: 'mcu-custom-x' }] },
+      })
+
+      port.send(call('p-probe', 'providers', { op: 'probeEndpoint', baseUrl: 'http://x' }))
+      expect(await waitForResult(port, 'p-probe')).toMatchObject({
+        ok: true, value: { op: 'probeEndpoint', result: { ok: true, models: [{ id: 'm1' }] } },
+      })
+    } finally {
+      await host.dispose()
+    }
   })
 })

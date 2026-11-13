@@ -401,16 +401,6 @@
       ]
     },
     {
-      "id": "@deepseek-ai/dsh-client-ui-settings-models",
-      "package": "packages/client/ui-settings-models",
-      "bundle": "packages/client/ui-settings-models/lib/client.js",
-      "inject": [
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-locale",
-        "@deepseek-ai/dsh-api-remotes"
-      ]
-    },
-    {
       "id": "@deepseek-ai/dsh-client-ui-plugin-manager",
       "package": "packages/client/ui-plugin-manager",
       "bundle": "packages/client/ui-plugin-manager/lib/client.js",
@@ -924,6 +914,17 @@
         "@deepseek-ai/dsh-client-locale",
         "@deepseek-ai/dsh-client-ui-conversation",
         "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    },
+    {
+      "id": "@deepseek-ai/dsh-client-ui-settings-providers",
+      "package": "packages/client/ui-settings-providers",
+      "bundle": "packages/client/ui-settings-providers/lib/client.js",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-connection",
+        "@deepseek-ai/dsh-client-ui-primitives"
       ]
     }
   ],
@@ -2865,7 +2866,9 @@
     {
       "path": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
-      "sha256": "cad2bf1e58d07408f425f276e4eec69a48b4e92bfd4b33cc9711d37079fa6506"
+      "sha256": "cad2bf1e58d07408f425f276e4eec69a48b4e92bfd4b33cc9711d37079fa6506",
+      "localSha256": "fc4383815270d64c6590b18a9b2641c696fb4f30b6bde90be226855ff03d10b2",
+      "change": "Persist the queue dock expanded/collapsed state per session."
     },
     {
       "path": "packages/client/ui-conversation/src/client/service.ts",
@@ -4896,7 +4899,9 @@
     {
       "path": "packages/client/ui-settings-general/src/client/index.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/index.ts",
-      "sha256": "28ccc2a7a8227b5feb9bd8e67c3e573a6a85d9e4f3941cf07ccd851b3db1aaf5"
+      "sha256": "28ccc2a7a8227b5feb9bd8e67c3e573a6a85d9e4f3941cf07ccd851b3db1aaf5",
+      "localSha256": "71f34b95dc92c2a8f5b1c41fe167725fc21b95fe2e1961708081479c806f2175",
+      "change": "Register the McuStudio local settings section (model visibility, chat, terminal, MCP)."
     },
     {
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
@@ -7685,6 +7690,40 @@
       "path": "vendor/timer/LICENSE",
       "sourcePath": "vendor/timer/LICENSE",
       "sha256": "034fb52b1d57360ecbae6cb1632a88f86fd7c3d3f5631a5f082710203dda0be7"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/package.json",
+      "sourcePath": "packages/client/ui-settings-providers/package.json",
+      "sha256": "93777bc90c5049c37f34a544bae6de0fee91d4bbf7fc941d72dec6aa59032fee"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/tsdown.config.ts",
+      "sourcePath": "packages/client/ui-settings-providers/tsdown.config.ts",
+      "sha256": "c91c9bf731f1ab5e640dd8c40df1b6eeada805eef7f713bc1d09f832f6be395a"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/src/client/index.ts",
+      "sourcePath": "packages/client/ui-settings-providers/src/client/index.ts",
+      "sha256": "423e7b0357a824ac668d5c695d6c16d393ff9cd409bde9b182a5d1f8e2054863"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
+      "sourcePath": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
+      "sha256": "cfa626e86ca6562415a88dc95ade0087a9393680ba5db2680dd6b674dd2a4ae1"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/src/client/locales.ts",
+      "sourcePath": "packages/client/ui-settings-providers/src/client/locales.ts",
+      "sha256": "be995c397ccd95e53e1fa9911f51f7a92fd32b7eb0ef71437a612f4958173aea",
+      "localSha256": "165baa28ab40aea4a60d1139d3c6dc3074ae0e41bbe8d5f8520b78894091ec80",
+      "change": "Warn that HTTP endpoint probes send API keys in cleartext."
+    },
+    {
+      "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+      "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+      "sha256": "95a7e98a87cbc0e1a35dcc31a9cc1a1265f17bdb47a8d9999c9a594835968106",
+      "change": "McuStudio local settings section (product-specific addition).",
+      "localSha256": "95a7e98a87cbc0e1a35dcc31a9cc1a1265f17bdb47a8d9999c9a594835968106"
     }
   ]
 }

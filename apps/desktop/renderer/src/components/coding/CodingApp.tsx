@@ -13,6 +13,7 @@ import type {
 import { ApprovalPanel } from '../approval'
 import { writeClipboard } from '../diff'
 import type { ModelConfigInput } from '../../api'
+import { permissionOptions } from '../../adapters/desktop-client/permissions'
 
 export interface CodingAppProps {
   snapshot: SnapshotV1 | undefined
@@ -340,7 +341,7 @@ export function CodingApp({ snapshot, connected, instanceId, onDecide }: CodingA
       <header className="topbar">
         <div className="brand">McuStudio Harness</div>
         <span className="badge">{connected ? 'Host 已连接' : 'Host 未连接'}</span>
-        <span className="badge">{coding?.permissionMode === 'read-only' ? '只读' : '工作区写'}</span>
+        <span className="badge">{coding === undefined ? '权限未知' : permissionOptions(coding).find(option => option.value === coding.permissionMode)?.name ?? '权限未知'}</span>
         <span className={`badge coding-run-${runState}`}>{RUN_STATE_TEXT[runState] ?? runState}</span>
         <span className="muted">{coding?.workspaceRoot ?? '未选择工作区'}</span>
         <span className="spacer" />

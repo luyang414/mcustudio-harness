@@ -1,3 +1,4 @@
+import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 /**
  * 批次 1 Host 层快速回归（计划 §9）：用 mcu-blink 夹具 + 离线 provider 的固定工具调用，
  * 走真实的「审批 → tool.dispatched → spawn → tool.completed → 构建投影 → Verifier」链。
@@ -68,7 +69,7 @@ async function harness(options: {
         runtime: fake.runtime,
         model: fake.model,
         config: FAKE_MODEL,
-        costKnown: false,
+        costKnown: false, thinkingLevels: thinkingLevelsOf(fake.model),
         dispose: () => fake.dispose(),
       }),
     },

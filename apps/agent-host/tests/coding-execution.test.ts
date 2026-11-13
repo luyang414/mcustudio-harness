@@ -1,11 +1,67 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
 
 describe('Coding 项目命令', () => {
+  it('启用完全权限后命令直接执行，重开保留，退回工作区权限后恢复审批', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','full')")
+    const command = (id: string) => ({ toolCalls: [{ id, name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] })
+    const service = await fixture.open(root, [command('full'), { text: 'done' }])
+    await service.start()
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    const running = service.prompt('execute with full access')
+    try {
+      await expect.poll(() => service.snapshot().pending.length > 0 || service.snapshot().coding?.toolCalls.some(call => call.exitCode !== undefined)).toBe(true)
+      expect(service.snapshot().pending).toHaveLength(0)
+      await running
+      expect(existsSync(join(root, 'ran.txt'))).toBe(true)
+      expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'full')).toMatchObject({ exitCode: 0 })
+      expect(service.snapshot().enforcement).toMatchObject({ mode: 'danger-full-access', level: 'unrestricted' })
+    } finally { await service.abort(); await running; await service.dispose() }
+    const reopened = await fixture.open(root, [command('restored-full'), { text: 'done' }, command('workspace'), { text: 'done' }])
+    await reopened.start()
+    expect(reopened.snapshot().coding?.permissionMode).toBe('danger-full-access')
+    const restored = reopened.prompt('restored full access')
+    try {
+      await expect.poll(() => reopened.snapshot().pending.length > 0 || reopened.snapshot().coding?.toolCalls.some(call => call.id === 'restored-full' && call.exitCode !== undefined)).toBe(true)
+      expect(reopened.snapshot().pending).toHaveLength(0)
+      await restored
+    } finally { await reopened.abort(); await restored }
+    expect(await reopened.setPermissionMode('workspace-write')).toBe(true)
+    const restricted = reopened.prompt('workspace access')
+    try {
+      await expect.poll(() => reopened.snapshot().pending[0]?.toolCallId).toBe('workspace')
+      expect(reopened.decide(reopened.snapshot().pending[0]!.id, 'denied')).toBe(true)
+      await restricted
+      expect(reopened.snapshot().coding?.toolCalls.find(call => call.id === 'workspace')?.exitCode).toBeUndefined()
+    } finally { await reopened.abort(); await restricted }
+  })
+  it('过期批准清理待确认项，不生成执行票据或产生磁盘副作用', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','bad')")
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'expired', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    const running = service.prompt('wait for approval')
+    try {
+      await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+      const pending = service.snapshot().pending[0]!
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.parse(pending.expiresAt) + 1)
+      try { expect(service.decide(pending.id, 'approved')).toBe(false) }
+      finally { clock.mockRestore() }
+      await running
+      expect(service.snapshot().pending).toHaveLength(0)
+      expect(existsSync(join(root, 'ran.txt'))).toBe(false)
+      expect(service.snapshot().coding!.toolCalls.find(call => call.id === 'expired')?.exitCode).toBeUndefined()
+    } finally { await service.abort(); await running }
+  })
+
   it('逐次批准当前用户权限，普通 node --test 失败、编辑后通过，后续默认命令恢复隔离', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'sum.mjs'), 'export const sum = (a,b) => a-b\n')

@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -26,9 +26,9 @@ test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding�
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
   mkdirSync(workspace)
-  const exe = join(installed, 'Agent Desktop.exe')
+  const exe = join(installed, 'McuStudio Harness.exe')
   const resources = join(installed, 'resources')
-  const uninstall = join(installed, 'Uninstall Agent Desktop.exe')
+  const uninstall = join(installed, 'Uninstall McuStudio Harness.exe')
   const sample = 'packaged-local-test-placeholder'
   const start = (overrides: Record<string, string> = {}) => electron.launch({
     executablePath: exe,
@@ -46,22 +46,15 @@ test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding�
     const app = await start()
     try {
       const page = await app.firstWindow()
-      const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
       await expect(page).toHaveURL('dsh-local://app/index.html')
       expect(await app.evaluate(({ app: electronApp }) => electronApp.isPackaged)).toBe(true)
       expect(await page.evaluate(() => 'mcuDesktop' in window)).toBe(false)
-      await expect.poll(async () => (await view()).snapshot?.coding?.model?.configured).toBe(false)
+      // 设置里“模型”分区已移除，剩“通用设置 / 提供方”；提供方页承载 provider 与密钥配置。
       await page.getByRole('button', { name: /^(设置|Settings)$/u }).click()
       const settings = page.getByRole('dialog', { name: /^(设置|Settings)$/u })
-      await settings.getByRole('button', { name: /^(模型|Models)$/u }).click()
-      const password = settings.locator('input[type=password]')
-      await expect(password).toBeVisible()
-      await password.fill(sample)
-      await settings.getByRole('button', { name: /^(保存|Apply)$/u }).click()
-      await expect.poll(async () => (await view()).snapshot?.coding?.model).toMatchObject({
-        configured: true, modelId: 'deepseek/deepseek-v4.1-flash', providerId: 'command-go',
-      })
-      expect(JSON.stringify(await view())).not.toContain(sample)
+      await expect(settings.getByRole('button', { name: /^(模型|Models)$/u })).toHaveCount(0)
+      await settings.getByRole('button', { name: /^(提供方|Providers)$/u }).click()
+      await expect(settings.getByText(/^(提供方|Providers)$/u).first()).toBeVisible()
       await settings.getByRole('button', { name: /^(关闭|Close)$/u }).click()
 
       await page.getByRole('button', { name: /^(打开右侧边栏|Open right sidebar)$/u }).click()
@@ -75,15 +68,17 @@ test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding�
       await page.keyboard.press('Enter')
       await expect(terminal.locator('.xterm-rows')).toContainText('PTY_INSTALLED')
     } finally { await app.close() }
-    const credentials = join(profile, 'credentials')
-    const entries = readdirSync(credentials)
-    expect(entries).toHaveLength(1)
-    expect(readFileSync(join(credentials, entries[0]!)).includes(Buffer.from(sample))).toBe(false)
+    // 已移除 Command Go 专用加密凭据：不再于 userData 下写 credentials 目录；
+    // 凭据由 Pi auth.json 管理（在本测试的临时 profile 中不产生明文残留）。
+    expect(existsSync(join(profile, 'credentials'))).toBe(false)
+    // 安装包重开仍能正常启动（无模型配置时进入“未配置模型”，不崩溃）。
     const reopened = await start()
     try {
       const page = await reopened.firstWindow()
-      await expect.poll(() => page.evaluate(async () =>
-        (await (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView()).snapshot?.coding?.model?.configured)).toBe(true)
+      await expect(page).toHaveURL('dsh-local://app/index.html')
+      const status = await page.evaluate(async () =>
+        (await (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView()).snapshot?.session.status)
+      expect(['idle', 'ready']).toContain(status)
     } finally { await reopened.close() }
 
     // Exercise the installed utility process and the real HTTP, tool and file paths.
@@ -128,6 +123,7 @@ test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding�
         const page = await codingApp.firstWindow()
         const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
         await expect.poll(async () => (await view()).snapshot?.session.status).toBe('ready')
+        expect(JSON.stringify(await view())).not.toContain(sample)
         const composer = page.locator('[data-composer-input][contenteditable=true]:visible')
         const approval = page.locator('[data-approval-key]')
         const approve = () => approval.getByRole('button', { name: /^(允许一次|Allow once)$/u }).click()
@@ -144,6 +140,7 @@ test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding�
         expect(requests).toBe(4)
         expect(readFileSync(join(workspace, 'sum.mjs'), 'utf8')).toBe('export const sum = (a, b) => a + b\n')
         expect(spawnSync(process.execPath, nodeArgs, { cwd: workspace }).status).toBe(0)
+        expect(JSON.stringify(await view())).not.toContain(sample)
 
         const first = (await view()).snapshot!.coding!
         const emptyWorkspace = join(root, 'empty-project')

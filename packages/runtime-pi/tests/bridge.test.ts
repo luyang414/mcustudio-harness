@@ -8,6 +8,7 @@ interface Captured {
   events: Array<{ type: string; payload: Record<string, unknown> }>
   hooks: HostStateHooks
   seenRequests: ApprovalRequest[]
+  approvalSignals: Array<AbortSignal | undefined>
   hookCalls: string[]
 }
 
@@ -20,7 +21,7 @@ function capture(options: {
   maxAttempts?: number
 } = {}) {
   const state: Captured = {
-    handlers: new Map(), events: [], seenRequests: [], hookCalls: [],
+    handlers: new Map(), events: [], seenRequests: [], approvalSignals: [], hookCalls: [],
     hooks: {
       onApprovalRequested: () => { state.hookCalls.push('requested') },
       onApprovalDecided: () => { state.hookCalls.push('decided') },
@@ -47,8 +48,9 @@ function capture(options: {
     ledger,
     ...(options.noDescriptor === true ? {} : { descriptor: descriptor() }),
     approval: {
-      request: async (request: ApprovalRequest) => {
+      request: async (request: ApprovalRequest, signal?: AbortSignal) => {
         state.seenRequests.push(request)
+        state.approvalSignals.push(signal)
         if (options.delayMs) await new Promise((done) => setTimeout(done, options.delayMs))
         return options.decision ?? { status: 'approved' }
       },
@@ -100,6 +102,7 @@ describe('审批内容真实与 fail-closed（阻断 2）', () => {
     expect(result).toMatchObject({ block: true })
     expect(String((result as { reason: string }).reason)).toContain('timeout')
     expect(state.ledger.size).toBe(0)
+    expect(state.approvalSignals[0]?.aborted).toBe(true)
     expect(state.events.some((entry) => entry.type === 'error')).toBe(false)
   })
 

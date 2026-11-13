@@ -149,6 +149,8 @@ export interface CodingWorkspaceSummary {
   readonly sessions?: readonly CodingSessionSummary[]
   readonly createdAt?: number
   readonly updatedAt?: number
+  /** 已从工作区列表删除、但会话仍以“未分组”展示的根；不是可重命名/删除的登记工作区。 */
+  readonly detached?: boolean
 }
 
 /** 本地模型目录条目：来自已注册 provider 的静态快照，不等待远端刷新。 */
@@ -162,12 +164,27 @@ export interface ContextUsageView {
   readonly tokens: number | null
   readonly contextWindow: number
   readonly percent: number | null
+  /** Heuristic composition; independent of the provider-anchored total. */
+  readonly breakdown?: { readonly systemTokens: number; readonly toolsTokens: number; readonly messageTokens: number }
 }
 
 export interface CodingTerminalView {
   readonly id: string
   readonly output: string
   readonly running: boolean
+}
+
+export interface CodingGoalView {
+  readonly id: string
+  readonly revision: number
+  readonly objective: string
+  readonly phase: 'active' | 'paused' | 'blocked' | 'complete'
+  readonly activation: 'armed' | 'disarmed'
+  readonly roundsStarted: number
+  readonly maxGoalRounds: number
+  readonly createdAt: number
+  readonly updatedAt: number
+  readonly blockedReason?: { readonly code: string; readonly message: string }
 }
 
 export interface FileEntryView {
@@ -186,14 +203,33 @@ export interface CodingView {
   readonly model?: CodingModelView
   readonly permissionMode: CodingPermissionMode
   readonly permissionOptions?: readonly CodingPermissionMode[]
+  /** 当前会话权限的来源：env 上限 / 会话记录 / 旧工作区文件 / 全局默认 / 兜底。 */
+  readonly permissionSource?: 'env-ceiling' | 'session' | 'legacy' | 'default' | 'fallback'
+  /** 一次性提示（例如旧工作区的完全权限未被继承）；只在当前 Host 进程内展示。 */
+  readonly permissionNotice?: string
   readonly toolCalls: readonly CodingToolCallView[]
   readonly messages: readonly CodingMessageView[]
   readonly sessions?: readonly CodingSessionSummary[]
   readonly contextUsage?: ContextUsageView
   readonly compacting?: boolean
+  readonly goal?: CodingGoalView | null
+  readonly planMode?: boolean
   readonly terminal?: CodingTerminalView
   /** 当前 assistant 流式正文；落库前只存在于本快照。 */
   readonly streamingText?: string
+  /** 运行中发送、尚在 Pi 队列中等待处理的用户消息（DSH 队列条的数据源）。 */
+  readonly queue?: CodingQueueView
+}
+
+/** 一条排队中的用户消息；id 在投递前保持稳定，lane 区分 followUp / steer。 */
+export interface CodingQueueItemView {
+  readonly id: string
+  readonly text: string
+  readonly lane: 'follow-up' | 'steer'
+}
+
+export interface CodingQueueView {
+  readonly items: readonly CodingQueueItemView[]
 }
 
 export interface SnapshotV1 {
@@ -445,6 +481,18 @@ function codingAt(value: unknown, path: string): CodingView {
     arrayAt(entry, entryPath, codingSessionSummaryAt),
   )
   const streamingText = optionalAt(record['streamingText'], child(path, 'streamingText'), textAt)
+  const queue = optionalAt(record['queue'], child(path, 'queue'), (entry, entryPath) => {
+    const view = recordAt(entry, entryPath)
+    const items = arrayAt(presentAt(view, 'items', entryPath), child(entryPath, 'items'), (item, itemPath) => {
+      const row = recordAt(item, itemPath)
+      return {
+        id: idAt(presentAt(row, 'id', itemPath), child(itemPath, 'id')),
+        text: textAt(presentAt(row, 'text', itemPath), child(itemPath, 'text')),
+        lane: enumAt(presentAt(row, 'lane', itemPath), child(itemPath, 'lane'), ['follow-up', 'steer'] as const),
+      }
+    })
+    return { items }
+  })
   const activeTurnId = optionalAt(record['activeTurnId'], child(path, 'activeTurnId'), idAt)
   const activeMessageTurnId = optionalAt(record['activeMessageTurnId'], child(path, 'activeMessageTurnId'), idAt)
   const terminal = optionalAt(record['terminal'], child(path, 'terminal'), (entry, entryPath) => {
@@ -457,12 +505,38 @@ function codingAt(value: unknown, path: string): CodingView {
   })
   const contextUsage = optionalAt(record['contextUsage'], child(path, 'contextUsage'), (entry, entryPath) => {
     const view = recordAt(entry, entryPath)
+    const breakdown = optionalAt(view['breakdown'], child(entryPath, 'breakdown'), (value, valuePath) => {
+      const counts = recordAt(value, valuePath)
+      const count = (key: string) => intAt(presentAt(counts, key, valuePath), child(valuePath, key), { min: 0 })
+      return { systemTokens: count('systemTokens'), toolsTokens: count('toolsTokens'), messageTokens: count('messageTokens') }
+    })
     return {
       tokens: nullableAt(view['tokens'] ?? null, child(entryPath, 'tokens'), (value, valuePath) => intAt(value, valuePath, { min: 0 })),
       contextWindow: intAt(presentAt(view, 'contextWindow', entryPath), child(entryPath, 'contextWindow'), { min: 1 }),
       percent: nullableAt(view['percent'] ?? null, child(entryPath, 'percent'), (value, valuePath) => intAt(value, valuePath, { min: 0, max: 100 })),
+      ...(breakdown === undefined ? {} : { breakdown }),
     }
   })
+  const goal = optionalAt(record['goal'], child(path, 'goal'), (entry, entryPath) => nullableAt(entry, entryPath, (value, valuePath): CodingGoalView => {
+    const view = recordAt(value, valuePath)
+    const blockedReason = optionalAt(view['blockedReason'], child(valuePath, 'blockedReason'), (reason, reasonPath) => {
+      const item = recordAt(reason, reasonPath)
+      return { code: stringAt(presentAt(item, 'code', reasonPath), child(reasonPath, 'code'), { min: 1, max: 128 }),
+        message: textAt(presentAt(item, 'message', reasonPath), child(reasonPath, 'message')) }
+    })
+    return {
+      id: idAt(presentAt(view, 'id', valuePath), child(valuePath, 'id')),
+      revision: intAt(presentAt(view, 'revision', valuePath), child(valuePath, 'revision'), { min: 1 }),
+      objective: textAt(presentAt(view, 'objective', valuePath), child(valuePath, 'objective')),
+      phase: enumAt(presentAt(view, 'phase', valuePath), child(valuePath, 'phase'), ['active', 'paused', 'blocked', 'complete']),
+      activation: enumAt(presentAt(view, 'activation', valuePath), child(valuePath, 'activation'), ['armed', 'disarmed']),
+      roundsStarted: intAt(presentAt(view, 'roundsStarted', valuePath), child(valuePath, 'roundsStarted'), { min: 0 }),
+      maxGoalRounds: intAt(presentAt(view, 'maxGoalRounds', valuePath), child(valuePath, 'maxGoalRounds'), { min: 1, max: 1000 }),
+      createdAt: intAt(presentAt(view, 'createdAt', valuePath), child(valuePath, 'createdAt'), { min: 0 }),
+      updatedAt: intAt(presentAt(view, 'updatedAt', valuePath), child(valuePath, 'updatedAt'), { min: 0 }),
+      ...(blockedReason === undefined ? {} : { blockedReason }),
+    }
+  }))
   return {
     workspaceRoot: pathAt(presentAt(record, 'workspaceRoot', path), child(path, 'workspaceRoot')),
     workspaceId: idAt(record['workspaceId'], child(path, 'workspaceId')),
@@ -477,13 +551,19 @@ function codingAt(value: unknown, path: string): CodingView {
     ]),
     ...(record['permissionOptions'] === undefined ? {} : { permissionOptions: arrayAt(record['permissionOptions'], child(path, 'permissionOptions'),
       (value, field) => enumAt(value, field, ['read-only', 'workspace-write', 'danger-full-access'])) }),
+    ...(record['permissionSource'] === undefined ? {} : { permissionSource: enumAt(record['permissionSource'], child(path, 'permissionSource'),
+      ['env-ceiling', 'session', 'legacy', 'default', 'fallback']) }),
+    ...(record['permissionNotice'] === undefined ? {} : { permissionNotice: textAt(record['permissionNotice'], child(path, 'permissionNotice')) }),
     toolCalls: arrayAt(presentAt(record, 'toolCalls', path), child(path, 'toolCalls'), codingToolCallAt),
     messages: codingMessagesAt(record['messages'], child(path, 'messages')),
     ...(sessions === undefined ? {} : { sessions }),
     ...(contextUsage === undefined ? {} : { contextUsage }),
     ...(record['compacting'] === undefined ? {} : { compacting: boolAt(record['compacting'], child(path, 'compacting')) }),
+    ...(goal === undefined ? {} : { goal }),
+    ...(record['planMode'] === undefined ? {} : { planMode: boolAt(record['planMode'], child(path, 'planMode')) }),
     ...(terminal === undefined ? {} : { terminal }),
     ...(streamingText === undefined ? {} : { streamingText }),
+    ...(queue === undefined ? {} : { queue }),
   }
 }
 

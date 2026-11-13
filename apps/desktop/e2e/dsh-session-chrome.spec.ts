@@ -13,7 +13,7 @@ test('DSH 会话自动命名、权限菜单与原布局在重开和小窗口中�
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-chrome-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
     entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
-  const launch = () => electron.launch({ args: [join(repo, 'apps/desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const launch = () => electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify([{ text: '已经检查项目' }, { text: '继续检查完成' }]) } })
   let app = await launch()
@@ -41,7 +41,7 @@ test('DSH 会话自动命名、权限菜单与原布局在重开和小窗口中�
     const model = composer.getByRole('button', { name: /模型|Model/u })
     await expect(model).toBeVisible()
     await model.click()
-    await expect(page.getByRole('menu')).toContainText('e2e-model')
+    await expect(page.getByRole('menu')).toContainText('E2E Model')
     await page.keyboard.press('Escape')
     await composer.locator('[data-composer-input][contenteditable="true"]').fill('修复项目中的登录错误')
     await composer.getByRole('button', { name: /^(发送消息|Send message)$/u }).click()

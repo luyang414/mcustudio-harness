@@ -3,6 +3,7 @@ import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@agent-desktop/eve
 import type {
   AgentBeforeSettleEvent,
   AgentSessionEvent,
+  ContextWithSystemEvent,
   InlineExtension,
   SessionBoundaryDraft,
   ToolCallEvent,
@@ -186,6 +187,9 @@ export interface BridgeContext {
   revisionRef?: string
   /** 上下文提供者：每次模型请求前刷新系统提示词，并在工具结果进入模型前包裹外部内容。 */
   context?: HostContextProvider
+  contextSuffix?: () => readonly string[]
+  contextPrepared?: (messages: ContextWithSystemEvent['messages']) => void
+  codingContinuation?: () => string | undefined
   /** 调用方静态追加段（`HostSessionSpec.dynamicSuffix`）；与 context 同时存在时不得丢失。 */
   extraSuffix?: readonly string[]
   /** 整个会话的取消信号；审批与工具执行都据此收敛。 */
@@ -374,19 +378,22 @@ async function decide(
   request: Parameters<ApprovalGate['request']>[0],
 ): Promise<ApprovalDecision> {
   const timeoutMs = ctx.approvalTimeoutMs ?? 60_000
+  const stop = new AbortController()
+  const signal = ctx.signal === undefined ? stop.signal : AbortSignal.any([ctx.signal, stop.signal])
   let timer: ReturnType<typeof setTimeout> | undefined
   const timeout = new Promise<ApprovalDecision>((done) => {
     timer = setTimeout(() => done({ status: 'timeout', reason: `approval timed out after ${timeoutMs}ms` }), timeoutMs)
   })
   try {
     // 同步抛错也必须走 fail-closed：把调用包进 async 函数体，再 catch。
-    const pending = (async () => ctx.approval.request(request, ctx.signal))()
+    const pending = (async () => ctx.approval.request(request, signal))()
     return await Promise.race([
       pending.catch(() => ({ status: 'unavailable' as const, reason: 'channel-error' })),
       timeout,
     ])
   } finally {
     if (timer) clearTimeout(timer)
+    stop.abort()
   }
 }
 
@@ -400,13 +407,17 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
   return (pi) => {
     // 每次模型请求前重建系统提示词：同一次 prompt 内工具执行后的状态变化必须进入下一轮请求。
     pi.on('context_with_system', (event) => {
-      if (ctx.context === undefined) return undefined
+      if (ctx.context === undefined && ctx.contextSuffix === undefined) { ctx.contextPrepared?.(event.messages); return undefined }
       const head = event.messages[0]
-      if (head === undefined || head.role !== 'system') return undefined
-      const prompt = composeContextPrompt(ctx.context, ctx.extraSuffix ?? [])
+      if (head === undefined || head.role !== 'system') { ctx.contextPrepared?.(event.messages); return undefined }
+      const base = ctx.context === undefined ? head.content : composeContextPrompt(ctx.context, ctx.extraSuffix ?? [])
+      const suffix = ctx.contextSuffix?.().filter(block => block.trim() !== '').join('\n\n') ?? ''
+      const prompt = suffix === '' ? base : `${base}\n\n${suffix}`
+      const messages = head.content === prompt ? event.messages : [{ ...head, content: prompt }, ...event.messages.slice(1)]
+      ctx.contextPrepared?.(messages)
       if (head.content === prompt) return undefined
       // 只替换提示词正文，保留 Pi 写入的工具声明与时间戳。
-      return { messages: [{ ...head, content: prompt }, ...event.messages.slice(1)] }
+      return { messages }
     })
 
     pi.on('message_end', (event, extensionCtx) => {
@@ -470,6 +481,12 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
     })
 
     pi.on('agent_before_settle', async (event: AgentBeforeSettleEvent) => {
+      if (ctx.mode === 'coding') {
+        const continuation = event.outcome === 'completed' ? ctx.codingContinuation?.() : undefined
+        return continuation === undefined ? undefined : { entries: [...event.entries, {
+          type: 'custom_message' as const, customType: 'coding-goal-continuation', content: continuation, display: false,
+        }], continue: true }
+      }
       if (
         decided ||
         ctx.verifier === undefined ||

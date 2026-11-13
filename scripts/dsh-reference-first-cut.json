@@ -2,6 +2,7 @@
   "官方品牌、账号、遥测与反馈": [
     "ui-brand-official",
     "ui-settings-account",
+    "ui-settings-session-log",
     "product-analytics"
   ],
   "暂停的浏览器、团队、后台和自动化入口": [

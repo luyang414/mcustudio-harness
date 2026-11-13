@@ -14,7 +14,7 @@ test('DSH 原版权限、模型、反馈、用量、分支及顶部视图连接�
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-alignment-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
     entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
-  const launch = () => electron.launch({ args: [join(repo, 'apps/desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const launch = () => electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify([{ text: '第一轮已完成', usage: { input: 100, output: 20, cacheRead: 40, cacheWrite: 0, totalTokens: 160 } }, { text: '第二轮已完成' }, { text: '分支继续完成' }]) } })
   let app = await launch()
@@ -35,7 +35,7 @@ test('DSH 原版权限、模型、反馈、用量、分支及顶部视图连接�
     await expect(page.getByRole('menuitem', { name: '完全权限', exact: true })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('permissions.png') })
     await page.getByRole('menuitem', { name: '完全权限', exact: true }).click()
-    await expect(page.getByRole('dialog')).toContainText('每条命令仍需单独确认')
+    await expect(page.getByRole('dialog')).toContainText('无 OS 文件隔离')
     await page.getByRole('button', { name: '取消', exact: true }).click()
     expect((await view()).snapshot?.coding?.permissionMode).toBe('workspace-write')
     await composer.getByRole('button', { name: /工作区内修改/u }).click()
@@ -57,7 +57,8 @@ test('DSH 原版权限、模型、反馈、用量、分支及顶部视图连接�
     await expect(page.getByRole('button', { name: /上下文已用 2%/u })).toBeVisible()
     await page.screenshot({ path: testInfo.outputPath('composer-stats.png') })
     const parent = (await view()).snapshot!.coding!.sessionId
-    await expect(page.getByText('标准模式', { exact: true })).toBeVisible()
+    await expect(page.getByText('标准模式', { exact: true })).toHaveCount(0)
+    await expect(page.getByText('local-coding', { exact: true })).toHaveCount(0)
     await page.locator('[data-clock="end"]').getByRole('button', { name: '复制', exact: true }).click()
     await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('第一轮已完成')
     await expect(page.locator('[data-clock="end"]')).toContainText(/\d{2}:\d{2}/u)

@@ -1,6 +1,5 @@
 /** Host 进程入口：只负责帧循环与调用分派，装配在 service 侧。 */
 
-import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import {
   PROTOCOL_VERSION,
@@ -12,6 +11,7 @@ import {
   type HostMethod,
   type MethodParams,
   type CodingAction,
+  type ProviderRequest,
   type WireErrorCode,
 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
@@ -69,7 +69,7 @@ function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv): HostService 
   }
   // task 模式必须有契约：缺失时让 start() 以可读错误收敛为 session.status='failed'。
   const contractPath = join(hello.workspaceRoot, 'harness.contract.json')
-  const chosen = hello.mode === 'task' || existsSync(contractPath) ? contractPath : undefined
+  const chosen = hello.mode === 'task' ? contractPath : undefined
   return createHostService(
     {
       workspaceRoot: hello.workspaceRoot,
@@ -185,7 +185,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
                 if (result?.accepted === true) return { sessionId: coding.sessionId }
                 break
               }
-              if ((await current.submit(input.text)).accepted) return { sessionId: coding.sessionId }
+              if ((await current.submit(input.text, undefined, input.delivery)).accepted) return { sessionId: coding.sessionId }
               break
             }
             case 'compact':
@@ -197,6 +197,33 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
             case 'selectModel':
               if (await current.selectModel?.(input.providerId, input.modelId, input.reasoningEffort)) return { sessionId: coding.sessionId }
               break
+            case 'goal': {
+              const changed = input.operation === 'create'
+                ? await current.goalCreate?.(input.objective, input.maxGoalRounds)
+                : input.operation === 'edit'
+                  ? await current.goalEdit?.({ id: input.id, revision: input.revision }, input.objective)
+                  : input.operation === 'pause'
+                    ? await current.goalPause?.({ id: input.id, revision: input.revision })
+                    : input.operation === 'resume'
+                      ? await current.goalResume?.({ id: input.id, revision: input.revision })
+                      : await current.goalClear?.({ id: input.id, revision: input.revision })
+              if (changed !== undefined) {
+                if ((input.operation === 'create' || input.operation === 'resume') && coding.planMode !== true) {
+                  await current.startGoal?.({ id: changed.id, revision: changed.revision })
+                }
+                return { sessionId: coding.sessionId }
+              }
+              break
+            }
+            case 'setPlanMode':
+              if (await current.setPlanMode?.(input.active)) return { sessionId: coding.sessionId }
+              break
+            case 'updateQueue': {
+              const result = await current.updateQueue?.(input.itemId, input.action)
+              if (result === undefined) break
+              if ('accepted' in result) return { sessionId: coding.sessionId }
+              return { sessionId: coding.sessionId, queueError: result.code }
+            }
             case 'forkSession': {
               const sessionId = await current.forkSession?.(input.sourceMessageId)
               if (sessionId !== undefined) return { sessionId }
@@ -264,6 +291,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
           baseUrl?: string
           apiKey?: string
           displayName?: string
+          contextWindow?: number
         }
         if (current.configureModel === undefined) return false
         return current.configureModel({
@@ -273,6 +301,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
           ...(input.baseUrl === undefined ? {} : { baseUrl: input.baseUrl }),
           ...(input.apiKey === undefined ? {} : { apiKey: input.apiKey }),
           ...(input.displayName === undefined ? {} : { displayName: input.displayName }),
+          ...(input.contextWindow === undefined ? {} : { contextWindow: input.contextWindow }),
         })
       }
       case 'createSession': {
@@ -348,6 +377,37 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
       case 'listModels': {
         if (current.listModels === undefined) throw new RpcError('unknown-method', 'listModels is only available for coding sessions')
         return { models: await current.listModels() }
+      }
+      case 'providers': {
+        const input = parsed.value as ProviderRequest
+        switch (input.op) {
+          case 'status':
+            if (current.providerStatus === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'status', status: await current.providerStatus() }
+          case 'setApiKey':
+            if (current.setProviderApiKey === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'setApiKey', ok: await current.setProviderApiKey(input.providerId, input.apiKey) }
+          case 'clearCredential':
+            if (current.clearProviderCredential === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'clearCredential', ok: await current.clearProviderCredential(input.providerId) }
+          case 'listEndpoints':
+            if (current.listCustomEndpoints === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'listEndpoints', endpoints: current.listCustomEndpoints() }
+          case 'saveEndpoint': {
+            if (current.saveCustomEndpoint === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            const saved = current.saveCustomEndpoint(input.endpoint)
+            return { op: 'saveEndpoint', endpoint: saved, endpoints: current.listCustomEndpoints?.() ?? [] }
+          }
+          case 'removeEndpoint':
+            if (current.removeCustomEndpoint === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'removeEndpoint', endpoints: current.removeCustomEndpoint(input.id) }
+          case 'probeEndpoint':
+            if (current.probeCustomEndpoint === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'probeEndpoint', result: { ok: true, models: await current.probeCustomEndpoint(input.baseUrl, input.apiKey) } }
+          case 'modelCatalog':
+            if (current.modelCatalog === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            return { op: 'modelCatalog', models: await current.modelCatalog() }
+        }
       }
       case 'readCommandOutput': {
         const input = parsed.value as { toolCallId: string }

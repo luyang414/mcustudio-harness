@@ -57,9 +57,12 @@ export {
   type BuildStatus,
   type BuildView,
   type CodingModelView,
+  type CodingGoalView,
   type CodingSessionSummary,
   type CodingWorkspaceSummary,
   type CodingView,
+  type CodingQueueView,
+  type CodingQueueItemView,
   type CodingTerminalView,
   type ContextUsageView,
   type EnforcementLevel,
@@ -98,6 +101,18 @@ export {
   type WireErrorCode,
 } from './validation.js'
 
-export { matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingToolCallView, type CodingToolStatus } from './coding.js'
+export { matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction } from './coding.js'
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
+export type {
+  CustomEndpointModelView,
+  CustomEndpointProbeResultView,
+  CustomEndpointSaveInput,
+  CustomEndpointView,
+  ModelCatalogEntryView,
+  ProviderAuthKind,
+  ProviderRequest,
+  ProviderResponse,
+  ProviderStatusReportView,
+  ProviderStatusView,
+} from './provider.js'

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import {
   createAgentSession,
   DefaultResourceLoader,
+  estimateTokens,
   SessionManager,
   SettingsManager,
   type AgentSession,
@@ -41,6 +42,12 @@ export interface HostSessionSpec {
   systemPrompt: string
   /** 动态片段只追加到末尾（缓存边界之后）。 */
   dynamicSuffix?: readonly string[]
+  /** Live Coding state appended to Pi's resource-loaded system prompt on each request. */
+  contextSuffix?: () => readonly string[]
+  /** Coding continuation admitted at Pi's public settlement boundary. */
+  codingContinuation?: () => string | undefined
+  /** 额外提示词模板目录（全局 Pi prompts）；项目 `.pi/prompts` 由 Pi 按 cwd 自动发现。 */
+  promptTemplatePaths?: readonly string[]
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
   model: NonNullable<CreateAgentSessionOptions['model']>
   /** Coding 模式使用独立工具集；task 模式必须提供 handlers。 */
@@ -73,7 +80,7 @@ export interface HostSessionSpec {
   resume?: boolean
 }
 
-export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'>
+export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'> & Partial<Pick<SessionMessageEntry, 'timestamp'>>
 
 /** Reuse Pi's branch serialization without moving the live parent's leaf or file. */
 export function forkHostSession(sourceFile: string, targetFile: string, leafId: string, cwd: string): void {
@@ -97,7 +104,8 @@ export interface HostSessionHandle {
   messageHistory(): readonly HostMessageEntry[]
   appendMetadata(type: string, data: unknown): void
   readMetadata(type: string): readonly unknown[]
-  contextUsage(): { tokens: number | null; contextWindow: number; percent: number | null } | undefined
+  contextUsage(): { tokens: number | null; contextWindow: number; percent: number | null;
+    breakdown?: { systemTokens: number; toolsTokens: number; messageTokens: number } } | undefined
   compact(instructions?: string): Promise<unknown>
   activeToolNames(): readonly string[]
   dispose(): void
@@ -194,6 +202,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   const dynamicSuffix = [...(spec.dynamicSuffix ?? [])]
   const ledger = new ApprovalLedger()
   const codingTools = mode === 'coding' ? (spec.codingTools?.(ledger) ?? []) : []
+  let requestSystems: AgentSession['messages'] | undefined
   if (mode === 'coding' && codingTools.length === 0) {
     throw new Error('coding mode requires at least one coding tool')
   }
@@ -206,7 +215,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     descriptor: spec.descriptor,
     mode,
     sessionFile: spec.sessionFile,
+    contextPrepared: messages => { requestSystems = messages.filter(message => message.role === 'system') },
     ...(spec.context === undefined ? {} : { context: spec.context }),
+    ...(spec.contextSuffix === undefined ? {} : { contextSuffix: spec.contextSuffix }),
+    ...(spec.codingContinuation === undefined ? {} : { codingContinuation: spec.codingContinuation }),
     ...(spec.dynamicSuffix === undefined ? {} : { extraSuffix: spec.dynamicSuffix }),
     ...(revisionRef === undefined ? {} : { revisionRef }),
     ...(spec.hooks === undefined ? {} : { hooks: spec.hooks }),
@@ -255,9 +267,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     agentDir: spec.agentDir,
     settingsManager,
     noExtensions: true,
-    // Coding 会话加载工程规则与本地 Skill；旧 task/chat 仍保持最小资源面。
+    // Coding 会话加载工程规则、本地 Skill 与提示词模板；旧 task/chat 仍保持最小资源面。
     noSkills: mode !== 'coding',
-    noPromptTemplates: true,
+    noPromptTemplates: mode !== 'coding',
+    ...(spec.promptTemplatePaths === undefined ? {} : { additionalPromptTemplatePaths: [...spec.promptTemplatePaths] }),
     noThemes: true,
     noContextFiles: mode !== 'coding',
     systemPrompt,
@@ -292,7 +305,23 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     messageHistory: () => sessionManager.getBranch().filter((entry) => entry.type === 'message'),
     appendMetadata(type, data) { sessionManager.appendCustomEntry(type, data) },
     readMetadata: type => sessionManager.getBranch().flatMap(entry => entry.type === 'custom' && entry.customType === type ? [entry.data] : []),
-    contextUsage: () => session.getContextUsage(),
+    contextUsage: () => {
+      const usage = session.getContextUsage()
+      if (usage === undefined || usage.tokens === null || session.messages.length === 0) return usage
+      const systems = requestSystems ?? session.messages.filter(message => message.role === 'system')
+      const systemTokens = systems.reduce((sum, message) => {
+        if (message.role !== 'system') return sum
+        const { toolsAdded: _toolsAdded, ...prompt } = message
+        return sum + estimateTokens(prompt)
+      }, 0)
+      const tools = session.getActiveToolNames().flatMap(name => {
+        const tool = session.getToolDefinition(name)
+        return tool === undefined ? [] : [{ name: tool.name, description: tool.description, parameters: tool.parameters }]
+      })
+      const toolsTokens = tools.length === 0 ? 0 : estimateTokens({ role: 'system', content: '', timestamp: 0, toolsAdded: tools })
+      const messageTokens = session.messages.reduce((sum, message) => sum + (message.role === 'system' ? 0 : estimateTokens(message)), 0)
+      return { ...usage, breakdown: { systemTokens, toolsTokens, messageTokens } }
+    },
     compact: (instructions?: string) => session.compact(instructions),
     activeToolNames: () => session.getActiveToolNames(),
     dispose: () => {

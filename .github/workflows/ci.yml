@@ -69,3 +69,10 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm desktop:dsh:build
+      # Windows runner 带交互桌面，Electron 可开窗：增量跑队列条 CDP e2e（Ubuntu 无图形会话跳过）。
+      - name: Desktop CDP e2e (queue dock)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction SilentlyContinue
+          pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/dsh-queue-dock.spec.ts

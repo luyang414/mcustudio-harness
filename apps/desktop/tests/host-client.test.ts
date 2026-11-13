@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
 import { createHostClient, type HostProcessLike, type HostTransport } from '../src/host-client.ts'
 
@@ -20,9 +20,10 @@ interface FakeHost {
   toClient(message: unknown): void
   exit(code?: number): void
   readonly killed: number
+  readonly listeners: number
 }
 
-function fakeHost(): FakeHost {
+function fakeHost(postError?: Error): FakeHost {
   const sent: Record<string, unknown>[] = []
   const messageListeners = new Set<(message: unknown) => void>()
   const exitListeners = new Set<(code: number) => void>()
@@ -30,6 +31,7 @@ function fakeHost(): FakeHost {
   const process: HostProcessLike = {
     pid: 100,
     postMessage(message) {
+      if (postError !== undefined) throw postError
       sent.push(message as Record<string, unknown>)
     },
     onMessage(listener) {
@@ -50,6 +52,7 @@ function fakeHost(): FakeHost {
     get killed() {
       return killed
     },
+    get listeners() { return messageListeners.size + exitListeners.size },
     toClient(message) {
       for (const listener of Array.from(messageListeners)) listener(message)
     },
@@ -67,6 +70,7 @@ function client(host: FakeHost, overrides: Record<string, unknown> = {}) {
     mode: 'task',
     readyTimeoutMs: 500,
     callTimeoutMs: 500,
+    shutdownTimeoutMs: 500,
     ...overrides,
   })
 }
@@ -89,6 +93,69 @@ async function started(host: FakeHost, options?: Record<string, unknown>) {
 }
 
 describe('createHostClient', () => {
+  it('hello 发送失败也释放握手监听器和计时器', async () => {
+    vi.useFakeTimers()
+    const host = fakeHost(new Error('closed port'))
+    const created = client(host)
+    try {
+      await expect(created.start()).rejects.toThrow('closed port')
+      expect(host.killed).toBe(1)
+      expect(host.listeners).toBe(0)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { await created.dispose(); vi.useRealTimers() }
+  })
+  it('握手超时清理进程及监听器，迟到 ready 无效且可以重新启动', async () => {
+    vi.useFakeTimers()
+    const host = fakeHost()
+    const created = client(host, { readyTimeoutMs: 100 })
+    try {
+      const opening = expect(created.start()).rejects.toThrow(/did not become ready/)
+      const staleId = host.sent[0]!['hostInstanceId'] as string
+      await vi.advanceTimersByTimeAsync(100)
+      await opening
+      expect(host.killed).toBe(1)
+      expect(host.listeners).toBe(0)
+      expect(created.pid).toBeUndefined()
+      expect(created.instanceId).toBeUndefined()
+      host.toClient(readyFrame(staleId))
+      expect(created.connected).toBe(false)
+      const retry = created.start()
+      const id = host.sent.at(-1)!['hostInstanceId'] as string
+      host.toClient(readyFrame(staleId))
+      expect(created.connected).toBe(false)
+      host.toClient(readyFrame(id))
+      await retry
+      expect(created.connected).toBe(true)
+      host.exit()
+    } finally { await created.dispose(); vi.useRealTimers() }
+  })
+
+  it('停止未就绪的 Host 时立即取消握手并清理，迟到 ready 不复活', async () => {
+    const host = fakeHost()
+    const created = client(host)
+    const opening = expect(created.start()).rejects.toThrow(/disposed/)
+    const id = host.sent[0]!['hostInstanceId'] as string
+    await created.dispose()
+    await opening
+    expect(host.listeners).toBe(0)
+    expect(host.killed).toBe(1)
+    host.toClient(readyFrame(id))
+    expect(created.connected).toBe(false)
+  })
+
+  it('shutdown 卡住时使用独立短超时清理，不等待普通 RPC 超时', async () => {
+    vi.useFakeTimers()
+    const host = fakeHost()
+    const { created } = await started(host, { callTimeoutMs: 30_000, shutdownTimeoutMs: 100 })
+    try {
+      const closing = created.dispose()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(host.killed).toBe(1)
+      expect(host.listeners).toBe(0)
+      await closing
+    } finally { host.exit(); vi.useRealTimers() }
+  })
+
   it('keeps renderer revisions increasing when main replaces the client', async () => {
     let revision = 0
     const options = { nextViewRevision: () => ++revision }

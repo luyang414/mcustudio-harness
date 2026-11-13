@@ -1,12 +1,27 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { expect, it } from 'vitest'
 import { ApprovalLedger } from '@agent-desktop/runtime-pi'
 import { resolveExecutable } from '@agent-desktop/sandbox'
 import { codingCommandAccess, createCodingTools } from '../src/coding-tools.ts'
 
-it('完全权限菜单的默认命令实际使用当前用户权限，仍需绑定且只能消费一次的确认', async () => {
+it.skipIf(process.platform !== 'win32')('Windows 批处理包装入口拒绝双引号参数，拒绝时不启动命令', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'quoted-wrapper-'))
+  try {
+    writeFileSync(join(root, 'test-wrapper.cmd'), '@echo executed>executed.txt\r\n')
+    const params = { command: 'test-wrapper.cmd', args: ['say"hello'], sandboxMode: 'danger-full-access', justification: 'wrapper regression' }
+    const ledger = new ApprovalLedger()
+    ledger.approve('quoted', ApprovalLedger.hash(params))
+    const command = createCodingTools({ workspaceRoot: root, ledger, commandAllowlist: ['test-wrapper.cmd', 'cmd.exe'],
+      trustedPath: root + delimiter + (process.env.PATH ?? ''), ticketFor: () => resolveExecutable('cmd.exe', process.env.PATH ?? ''),
+    }).find(tool => tool.name === 'exec_command')!
+    await expect(command.execute('quoted', params, undefined, undefined, {} as never)).rejects.toThrow(/double quotes/i)
+    expect(existsSync(join(root, 'executed.txt'))).toBe(false)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('完全权限命令实际使用当前用户权限，执行端仍校验只能消费一次的 Host 授权', async () => {
   const root = mkdtempSync(join(tmpdir(), 'full-command-'))
   try {
     writeFileSync(join(root, 'run.cjs'), "require('node:fs').writeFileSync('executed.txt','full')")
@@ -21,6 +36,25 @@ it('完全权限菜单的默认命令实际使用当前用户权限，仍需绑�
     expect(readFileSync(join(root, 'executed.txt'), 'utf8')).toBe('full')
     await expect(command.execute('full', params, undefined, undefined, {} as never)).rejects.toThrow()
   } finally { rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
+})
+
+it('计划模式只暴露读取工具和原版 exit_plan_mode 提交入口', () => {
+  const root = mkdtempSync(join(tmpdir(), 'plan-tools-'))
+  try {
+    const names = createCodingTools({ workspaceRoot: root, ledger: new ApprovalLedger(), mode: 'workspace-write', planMode: true })
+      .map(tool => tool.name)
+    expect(names).toEqual(['read_file', 'list_files', 'search_files', 'exit_plan_mode'])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('计划提交要求一级标题，确保原版计划卡能解析且可预览', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'plan-title-'))
+  try {
+    const tool = createCodingTools({ workspaceRoot: root, ledger: new ApprovalLedger(), planMode: true }).find(tool => tool.name === 'exit_plan_mode')!
+    await expect(tool.execute('missing-title', { plan: '1. Read the code' }, undefined, undefined, {} as never)).rejects.toThrow(/heading/i)
+    expect(await tool.execute('with-title', { plan: '# Repair plan\n\n1. Read the code' }, undefined, undefined, {} as never))
+      .toMatchObject({ details: { plan: '# Repair plan\n\n1. Read the code' } })
+  } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
 it('授权绑定权限和理由，冻结可执行文件，同一个命令批准只消费一次', async () => {

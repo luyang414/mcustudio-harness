@@ -8,17 +8,112 @@ import { terminalCall, terminalGrants, terminalStream } from './terminal'
 import { commandLabel } from './tool-presentation'
 import { permissionOptions } from './permissions'
 
+/** DSH `ui-theme` 命名空间的完整主题设置。 */
+export interface ThemePreferences {
+  preference: 'light' | 'dark' | 'system'
+  fontSize: number
+  codeFontSize: number
+  terminalFontSize: number
+  textFontFamily: string
+  codeFontFamily: string
+  terminalFontFamily: string
+}
+
+/** 忙碌时按 Enter 的行为。 */
+export type BusyEnterBehavior = 'queue' | 'steer'
+
+/** Main 进程维护的全局会话置顶/归档集合。 */
+export interface SessionStateSnapshot {
+  readonly pinnedSessionIds: readonly string[]
+  readonly archivedSessionIds: readonly string[]
+}
+
+/** 单个会话的置顶/归档变更。 */
+export interface SessionStateMutation {
+  readonly sessionId: string
+  readonly action: 'pin' | 'unpin' | 'archive' | 'unarchive'
+}
+
+/** 模型选择器里被隐藏的模型。 */
+export interface HiddenModelRef {
+  providerId: string
+  modelId: string
+}
+
+/** 本地 Main 维护的终端偏好。 */
+export interface TerminalPreferences {
+  shell: 'auto' | 'pwsh' | 'powershell' | 'cmd'
+  scrollbackLines: number
+}
+
+/** 本地 Main 维护的会话外观偏好。 */
+export interface ChatPreferences {
+  composerSize: 'compact' | 'roomy' | 'half-chat'
+}
+
+/** Pi 环境偏好；agentDir 为空表示跟随 Pi 默认目录。 */
+export interface EnvironmentPreferences {
+  agentDir?: string
+}
+
+/** Pi 提示词模板视图；项目模板来自 `.pi/prompts`，全局模板来自 Pi agent 目录。 */
+export interface PromptTemplateView {
+  name: string
+  description: string
+  argumentHint: string
+  body: string
+  scope: 'global' | 'project'
+  path: string
+}
+
+/** 本地 Main 返回的偏好；缺失的命名空间由设置页按 DSH 默认值展示。 */
+export interface LocalDshPreferences {
+  developerToolsEnabled: boolean
+  defaultPermissionMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  defaultModelSelection?: { providerId: string; modelId: string; api?: string; baseUrl?: string; reasoningEffort?: string }
+  locale?: { preference?: string }
+  uiTheme?: Partial<ThemePreferences>
+  uiConversation?: { busyEnter: BusyEnterBehavior }
+  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiTerminal?: Partial<TerminalPreferences>
+  uiChat?: Partial<ChatPreferences>
+  uiEnvironment?: Partial<EnvironmentPreferences>
+}
+
+/** `setPreferences` 白名单补丁；`locale.preference = null` 表示清除回跟随系统。 */
+export interface LocalDshPreferencesPatch {
+  locale?: { preference?: string | null }
+  uiTheme?: Partial<ThemePreferences>
+  uiConversation?: Partial<{ busyEnter: BusyEnterBehavior }>
+  uiModels?: { hidden: readonly HiddenModelRef[] }
+  uiTerminal?: Partial<TerminalPreferences>
+  uiChat?: Partial<ChatPreferences>
+  uiEnvironment?: Partial<EnvironmentPreferences>
+}
+
 export interface LocalDshBridge {
   writeClipboard?(text: string): Promise<boolean>
   nativeOpen?(input: Record<string, unknown>): Promise<unknown>
-  setCommandGoCredential?(value: string, context: CodingActionContext): Promise<boolean>
+  sessionExport?(input: { context: CodingActionContext; kind: 'save' | 'markdown' }): Promise<{ cancelled?: boolean; markdown?: string }>
+  getPreferences?(): Promise<LocalDshPreferences>
+  setPreferences?(patch: LocalDshPreferencesPatch): Promise<boolean>
+  setDeveloperToolsEnabled?(enabled: boolean): Promise<boolean>
+  setDefaultPermissionMode?(mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<boolean>
+  providers?(request: unknown): Promise<unknown>
+  mcp?(request: unknown): Promise<unknown>
+  promptTemplates?(request: unknown): Promise<unknown>
+  restartHost?(): Promise<boolean>
   userTerminal?(request: Record<string, unknown>): Promise<unknown>
   getView(): Promise<DesktopView>
   onView(listener: (view: DesktopView) => void): () => void
-  codingAction(action: CodingAction): Promise<CodingActionResult>
+  codingAction(action: CodingAction): Promise<CodingActionResult & { viewRevision?: number }>
   codingAttachment?(input: CodingAttachmentRequest): Promise<CodingAttachmentResult>
   workspaceFiles?(input: WorkspaceFileRequest): Promise<WorkspaceFileResult>
+  getSessionStates?(): Promise<SessionStateSnapshot>
+  setSessionState?(input: SessionStateMutation): Promise<SessionStateSnapshot>
   listWorkspaces?(): Promise<readonly CodingWorkspaceSummary[]>
+  renameWorkspace?(workspaceId: string, title: string): Promise<unknown>
+  deleteWorkspace?(workspaceId: string): Promise<boolean>
   pickWorkspace?(context: CodingActionContext): Promise<string | null>
   openWorkspace?(input: { context: CodingActionContext; path?: string; workspaceId?: string }): Promise<{ workspaceId: string }>
 }
@@ -28,6 +123,7 @@ type LiveView = { view: DesktopView; coding: CodingView; context: CodingActionCo
 const record = (value: unknown): RecordValue | undefined => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as RecordValue : undefined
 const success = (value: unknown) => ({ ok: true as const, value })
 const failure = (message: string) => ({ ok: false as const, error: { code: 'gateway/internal', message, details: {} } })
+const codedFailure = (code: string, message: string, details: RecordValue) => ({ ok: false as const, error: { code, message, details } })
 const unavailable = () => failure('此功能尚未接入本地 Host。')
 const attachmentFailure = (reason: CodingAttachmentError) => {
   if (reason === 'TEXT_ATTACHMENT_INVALID') return failure('仅支持有效的 UTF-8 文本文件。')
@@ -38,11 +134,11 @@ const attachmentFailure = (reason: CodingAttachmentError) => {
 const streamLost = () => Object.assign(new Error('本地 Host 已断开。'), { dshRemoteStreamFailure: { kind: 'carrier' } })
 const streamDenied = () => Object.assign(new Error('当前会话不可用。'), { dshRemoteStreamFailure: { kind: 'remote', code: 'gateway/internal', details: {} } })
 
-function pollDelay(signal: AbortSignal): Promise<void> {
+function pollDelay(signal: AbortSignal, delayMs = 1_000): Promise<void> {
   return new Promise(resolve => {
     if (signal.aborted) { resolve(); return }
     const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
-    const timer = setTimeout(done, 1_000)
+    const timer = setTimeout(done, delayMs)
     signal.addEventListener('abort', done, { once: true })
   })
 }
@@ -59,6 +155,13 @@ function liveView(view: DesktopView | undefined): LiveView | undefined {
   if (view?.connection !== 'connected' || coding === undefined || hostInstanceId === undefined) return undefined
   return { view, coding, context: { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId },
     sessionId: dshSessionId(coding.workspaceId, coding.sessionId) }
+}
+
+/** DSH 全局会话 ID 由 workspaceId 与 Pi 会话 ID 组成，workspaceId 自身不含冒号。 */
+function splitDshSessionId(value: string): { workspaceId: string; sessionId: string } | undefined {
+  const separator = value.indexOf(':')
+  if (separator <= 0 || separator >= value.length - 1) return undefined
+  return { workspaceId: value.slice(0, separator), sessionId: value.slice(separator + 1) }
 }
 
 function sessionRows(coding: CodingView) {
@@ -83,6 +186,39 @@ function workspace(coding: CodingView) {
     createdAt: new Date(Number.isFinite(createdAt) ? createdAt : updatedAt).toISOString(), updatedAt: new Date(updatedAt).toISOString() }
 }
 
+interface CatalogEntry { providerId: string; providerName: string; modelId: string; modelName: string; api?: string; baseUrl?: string; reasoningEfforts: readonly string[]; defaultEffort?: string }
+
+/** 用 Pi 真实目录（credentials 覆盖的 provider+模型）构建 DSH 会话模型目录。 */
+function buildCatalogView(entries: readonly CatalogEntry[], coding: CodingView) {
+  const current = coding.model
+  const defaultModel = current?.configured === true
+    ? { provider: current.providerId, model: current.modelId }
+    : (entries[0] === undefined ? { provider: 'local-unconfigured', model: 'unconfigured' } : { provider: entries[0].providerId, model: entries[0].modelId })
+  const groupsById = new Map<string, { id: string; name: string; models: { id: string; name: string; reasoning: { efforts: { id: string; name: string }[]; defaultEffort?: string } }[] }>()
+  for (const entry of entries) {
+    let group = groupsById.get(entry.providerId)
+    if (group === undefined) {
+      group = { id: entry.providerId, name: entry.providerName, models: [] }
+      groupsById.set(entry.providerId, group)
+    }
+    group.models.push({ id: entry.modelId, name: entry.modelName, reasoning: {
+      efforts: entry.reasoningEfforts.map((id) => ({ id, name: id })),
+      ...(entry.defaultEffort === undefined ? {} : { defaultEffort: entry.defaultEffort }),
+    } })
+  }
+  const groups = [...groupsById.values()]
+  // 当前模型可能不在目录里（如临时/自定义单模型）：仍保留它，供选择器显示当前值。
+  if (current?.configured === true && !groups.some((g) => g.id === current.providerId && g.models.some((m) => m.id === current.modelId))) {
+    const existing = groupsById.get(current.providerId)
+    const entry = { id: current.modelId, name: current.displayName ?? current.modelId, reasoning: {
+      efforts: (current.reasoningEfforts ?? []).map((id) => ({ id, name: id })),
+    } }
+    if (existing !== undefined) existing.models.unshift(entry)
+    else groups.push({ id: current.providerId, name: current.providerId, models: [entry] })
+  }
+  return { default: defaultModel, routableProviders: groups.map((g) => g.id), groups, failures: [] }
+}
+
 function modelCatalog(coding: CodingView) {
   const model = coding.model
   if (model?.configured !== true) return { default: { provider: 'local-unconfigured', model: 'unconfigured' }, routableProviders: [], groups: [], failures: [] }
@@ -92,44 +228,188 @@ function modelCatalog(coding: CodingView) {
         reasoning: { efforts: (model.reasoningEfforts ?? []).map(id => ({ id, name: id })) } }] }], failures: [] }
 }
 
-const modelSettingsNamespace = 'local-coding-model'
-
-function canEditDefaultModel(coding: CodingView, api: LocalDshBridge): boolean {
-  const model = coding.model
-  return api.setCommandGoCredential !== undefined && (model === undefined || (model.providerId === commandGoModel.providerId
-    && model.modelId === commandGoModel.modelId && model.baseUrl === commandGoModel.baseUrl))
+async function liveCatalog(api: LocalDshBridge, coding: CodingView) {
+  if (api.providers === undefined) return modelCatalog(coding)
+  try {
+    const [res, preferences] = await Promise.all([
+      api.providers({ op: 'modelCatalog' }) as Promise<{ models?: readonly CatalogEntry[] }>,
+      api.getPreferences?.().catch(() => undefined) ?? Promise.resolve(undefined),
+    ])
+    const hidden = new Set((preferences?.uiModels?.hidden ?? []).map(ref => `${ref.providerId}\u0000${ref.modelId}`))
+    const entries = [...res.models ?? []].filter(entry => !hidden.has(`${entry.providerId}\u0000${entry.modelId}`))
+    const current = coding.model
+    if (current?.configured === true && !entries.some(entry => entry.providerId === current.providerId && entry.modelId === current.modelId)) {
+      entries.push({ providerId: current.providerId, providerName: current.providerId, modelId: current.modelId,
+        modelName: current.displayName ?? current.modelId, reasoningEfforts: current.reasoningEfforts ?? [] })
+    }
+    return entries.length === 0 ? modelCatalog(coding) : buildCatalogView(entries, coding)
+  } catch { return modelCatalog(coding) }
 }
 
-function modelSettings(coding: CodingView, writable: boolean) {
-  const value = writable ? { apiKeyEnv: commandGoModel.credentialRef, baseURL: commandGoModel.baseUrl } : {}
-  return { writable, hasDocument: false, namespaces: !writable && coding.model?.configured !== true ? [] : [{
+async function promptTemplatesOf(api: LocalDshBridge): Promise<readonly PromptTemplateView[]> {
+  try {
+    const response = await api.promptTemplates?.({ op: 'list' }) as { templates?: readonly PromptTemplateView[] } | undefined
+    return response?.templates ?? []
+  } catch { return [] }
+}
+
+const modelSettingsNamespace = 'local-coding-model'
+/** DSH 通用设置命名空间：共享的显示代码工作视图开关。 */
+const DEVELOPER_TOOLS_NAMESPACE = 'ui-settings'
+/** DSH 权限设置命名空间：保存「新会话默认权限」，不改当前会话。 */
+const PERMISSION_SETTINGS_NAMESPACE = 'permission'
+const PERMISSION_MODES = ['read-only', 'workspace-write', 'danger-full-access'] as const
+type PermissionMode = typeof PERMISSION_MODES[number]
+
+/** DSH 主题设置命名空间。 */
+const THEME_SETTINGS_NAMESPACE = 'ui-theme'
+/** DSH 语言设置命名空间。 */
+const LOCALE_SETTINGS_NAMESPACE = 'locale'
+/** DSH 会话输入设置命名空间。 */
+const CONVERSATION_SETTINGS_NAMESPACE = 'ui-conversation'
+const THEME_PREFERENCES = ['light', 'dark', 'system'] as const
+const DEFAULT_THEME: ThemePreferences = {
+  preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
+  textFontFamily: '', codeFontFamily: '', terminalFontFamily: '',
+}
+const THEME_FONT_SIZE_RANGES = { fontSize: [10, 22], codeFontSize: [10, 16], terminalFontSize: [10, 20] } as const
+const THEME_FONT_FAMILY_FIELDS = ['textFontFamily', 'codeFontFamily', 'terminalFontFamily'] as const
+const LOCALE_ID_PATTERN = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u
+
+/** 合并存储的主题字段与 DSH 默认值，得到设置页需要的完整值。 */
+function themePreferencesOf(stored: Partial<ThemePreferences> | undefined): ThemePreferences {
+  return { ...DEFAULT_THEME, ...stored }
+}
+
+/** 三个偏好命名空间共用的设置视图外壳：空 dict schema、live 生效、本地 revision 恒为 0。 */
+function preferencesNamespace<T extends object>(ns: string, value: T) {
+  return {
     autoGenerate: false,
-    ns: writable ? 'llm-pi-ai' : modelSettingsNamespace,
+    ns,
     schema: { type: 'object', dict: {} },
     value,
     base: value,
-    applies: 'live',
+    applies: 'live' as const,
     secrets: [],
     revision: 0,
-  }] }
+  }
+}
+
+function localeNamespace(preference: string | undefined) {
+  return preferencesNamespace(LOCALE_SETTINGS_NAMESPACE, preference === undefined ? {} : { preference })
+}
+
+function themeNamespace(value: ThemePreferences) {
+  return preferencesNamespace(THEME_SETTINGS_NAMESPACE, value)
+}
+
+function conversationNamespace(busyEnter: BusyEnterBehavior) {
+  return preferencesNamespace(CONVERSATION_SETTINGS_NAMESPACE, { busyEnter })
+}
+
+/**
+ * 通用设置 `ui-settings` 命名空间视图。空 dict schema 与模型命名空间同一做法：
+ * 客户端 rehydrate 后接受任意对象，`enabled` 原样保留，无需构造 schemastery 序列化图。
+ * revision 固定为 0：本地偏好无并发写者，mutate 不依赖 revision 冲突检测。
+ */
+function developerToolsNamespace(enabled: boolean) {
+  const value = { enabled }
+  return {
+    autoGenerate: false,
+    ns: DEVELOPER_TOOLS_NAMESPACE,
+    schema: { type: 'object', dict: {} },
+    value,
+    base: value,
+    applies: 'live' as const,
+    secrets: [],
+    revision: 0,
+  }
+}
+
+/**
+ * 权限设置 `permission` 命名空间视图：只承载「新会话默认权限」。
+ * 当前会话权限由 `permissions` 投影从 Host 快照读取，切换不会改写这里。
+ * revision 固定为 0：本地偏好单写者，mutate 不依赖 revision 冲突检测。
+ */
+function permissionNamespace(defaultPreset: string) {
+  const value = { defaultPreset }
+  return {
+    autoGenerate: false,
+    ns: PERMISSION_SETTINGS_NAMESPACE,
+    schema: { type: 'object', dict: {} },
+    value,
+    base: value,
+    applies: 'live' as const,
+    secrets: [],
+    revision: 0,
+  }
+}
+
+/**
+ * 生效的默认权限：优先用户已存的默认值，其次 Host 的兜底（`workspace-write`），
+ * 只读上限会收起其它档位并回落到唯一可用的 `read-only`。
+ */
+function effectiveDefaultPermission(coding: CodingView, stored: PermissionMode | undefined): string {
+  const options = permissionOptions(coding)
+  if (stored !== undefined && options.some(option => option.value === stored)) return stored
+  return options.some(option => option.value === 'workspace-write')
+    ? 'workspace-write'
+    : (options[0]?.value ?? 'workspace-write')
+}
+
+function modelSettings(coding: CodingView, prefs: LocalDshPreferences | undefined, writable: boolean) {
+  // 模型设置页只读：模型选择与推理等级走会话菜单；API Key 走“提供方”页（Pi auth.json）。
+  const modelNamespaces = coding.model?.configured !== true ? [] : [{
+    autoGenerate: false,
+    ns: modelSettingsNamespace,
+    schema: { type: 'object', dict: {} },
+    value: {},
+    base: {},
+    applies: 'live' as const,
+    secrets: [],
+    revision: 0,
+  }]
+  const busyEnter = prefs?.uiConversation?.busyEnter === 'steer' ? 'steer' : 'queue'
+  return { writable, hasDocument: false,
+    namespaces: [...modelNamespaces, developerToolsNamespace(prefs?.developerToolsEnabled ?? true),
+      permissionNamespace(effectiveDefaultPermission(coding, prefs?.defaultPermissionMode)),
+      localeNamespace(prefs?.locale?.preference), themeNamespace(themePreferencesOf(prefs?.uiTheme)),
+      conversationNamespace(busyEnter)] }
 }
 
 function actionsOf(live: LiveView | undefined): readonly string[] {
   if (live === undefined || live.view.snapshot?.session.status !== 'ready') return []
   return ['session/prompt', 'session/cancel', 'session/rename', 'session/selectModel', 'session/fork', 'session/attachment', 'fileUploads/upload',
-    'messageFeedback/list', 'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record']
+    'commands/list', 'commands/execute', 'goals/get', 'goals/create', 'goals/edit', 'goals/pause', 'goals/resume', 'goals/clear',
+    'messageFeedback/list', 'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record', 'session/updateQueue']
 }
 
 export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopView) => void) {
   let current: DesktopView | undefined
   let initialError = false
+  let sessionState: SessionStateSnapshot | undefined
+  const sessionStateOf = async (): Promise<SessionStateSnapshot> => {
+    if (sessionState === undefined) {
+      sessionState = api.getSessionStates === undefined
+        ? { pinnedSessionIds: [], archivedSessionIds: [] }
+        : await api.getSessionStates()
+    }
+    return sessionState
+  }
   const lifetime = new AbortController()
   const listeners = new Set<() => void>()
   const requestIds = new Map<string, string>()
+  const runningPrompts: { requestId: string; text: string; mode: 'queue' | 'steer' }[] = []
+  /** 运行中提交的排队消息文本 → 客户端 requestId，用于让 DSH 队列行的 source.rpcId 匹配并退役「发送中」回声。 */
+  const queueRpcIds = (): Map<string, string> => {
+    const map = new Map<string, string>()
+    for (const prompt of runningPrompts) if (!map.has(prompt.text)) map.set(prompt.text, prompt.requestId)
+    return map
+  }
   const sent = new Set<string>()
   let attachmentScope = 0
   let eventClientId: string | undefined
-  const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal }>()
+  const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal; sending?: boolean }>()
   let pendingPrompt: { scope: CodingActionContext; requestId: string; priorUser: string | undefined; started: boolean } | undefined
   const lastUser = (coding: CodingView) => coding.messages.filter((message) => message.role === 'user').at(-1)?.id
   const notify = () => { for (const listener of listeners) listener() }
@@ -141,8 +421,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       if (before === undefined ? after !== undefined : after === undefined
         || !matchesCodingContext(after.context.hostInstanceId, after.coding, before.context)) attachmentScope += 1
       if (before !== undefined && (after === undefined || before.context.hostInstanceId !== after.context.hostInstanceId
-        || before.context.workspaceId !== after.context.workspaceId)) {
+        || before.context.workspaceId !== after.context.workspaceId || before.context.sessionId !== after.context.sessionId)) {
         requestIds.clear()
+        runningPrompts.length = 0
         sent.clear()
       }
       if (pendingPrompt !== undefined) {
@@ -158,6 +439,17 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           } else if (pendingPrompt.started || next.snapshot?.runState === 'failed' || next.snapshot?.session.status !== 'ready') {
             pendingPrompt = undefined
           }
+        }
+      }
+      if (after !== undefined && runningPrompts.length > 0) {
+        const known = new Set(before?.coding.messages.map(message => message.id))
+        for (const message of after.coding.messages) {
+          if (message.role !== 'user' || known.has(message.id) || requestIds.has(message.id)) continue
+          const text = message.blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+          // Pi admits steering before follow-ups; each lane itself remains FIFO.
+          let index = runningPrompts.findIndex(prompt => prompt.mode === 'steer' && prompt.text === text)
+          if (index === -1) index = runningPrompts.findIndex(prompt => prompt.text === text)
+          if (index !== -1) requestIds.set(message.id, runningPrompts.splice(index, 1)[0]!.requestId)
         }
       }
       onView?.(next)
@@ -215,10 +507,40 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     for await (const view of views(visible)) {
       const now = liveView(view)
       if (now === undefined || now.context.hostInstanceId !== input.context.hostInstanceId || now.context.workspaceId !== input.context.workspaceId) break
-      if (now.context.sessionId === result.sessionId) return result
+      if (now.context.sessionId === result.sessionId && view.viewRevision >= (result.viewRevision ?? 0)) return result
       if (now.context.sessionId !== input.context.sessionId) break
     }
     throw streamLost()
+  }
+
+  function exportTarget(input: string | URL, path: string) {
+    const route = new URL(String(input), 'dsh-local://app/')
+    const live = liveView(current)
+    if (route.origin !== new URL('dsh-local://app/').origin || route.protocol !== 'dsh-local:' || route.host !== 'app'
+      || route.username !== '' || route.password !== '' || route.pathname !== path || route.hash !== ''
+      || live === undefined || route.searchParams.get('sessionId') !== live.sessionId || api.sessionExport === undefined) return undefined
+    return live
+  }
+
+  async function exportFetch(input: string | URL, init?: RequestInit): Promise<Response> {
+    const signal = init?.signal == null ? lifetime.signal : AbortSignal.any([lifetime.signal, init.signal])
+    signal.throwIfAborted()
+    const method = init?.method ?? 'GET'
+    if (method === 'HEAD' && exportTarget(input, '/api/session.export') !== undefined) return new Response(null, { status: 200 })
+    const live = method === 'GET' ? exportTarget(input, '/api/session.markdown') : undefined
+    if (live === undefined) return new Response(null, { status: 404 })
+    const result = await api.sessionExport!({ kind: 'markdown', context: live.context })
+    signal.throwIfAborted()
+    if (!active(live.context) || result.markdown === undefined) return new Response(null, { status: 409 })
+    return new Response(result.markdown, { headers: { 'Content-Type': 'text/markdown; charset=utf-8' } })
+  }
+
+  async function saveExport(input: string | URL): Promise<boolean> {
+    const live = exportTarget(input, '/api/session.export')
+    if (live === undefined) throw new Error('当前会话日志不可导出。')
+    const result = await api.sessionExport!({ kind: 'save', context: live.context })
+    if (!active(live.context)) throw new Error('会话已切换，导出已取消。')
+    return result.cancelled !== true
   }
 
   const active = (context: CodingActionContext) => {
@@ -240,14 +562,22 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     const emitted = new Set<string>()
     const known = new Map(sessionRows(start.coding).map(row => [row.sessionId, { running: row.running, updatedAt: row.updatedAt }]))
     let modelReady = start.coding.model?.configured === true
+    let goalActivation = ''
     const cleanup = () => { for (const [id, entry] of approvalEvents) if (entry.clientId === clientId) approvalEvents.delete(id) }
     signal.addEventListener('abort', cleanup, { once: true })
     try {
       yield { type: 'ready', clientId, host: { home: '' } }
       for await (const view of views(signal)) {
         const live = liveView(view)
-        if (eventClientId !== clientId || live === undefined || live.context.hostInstanceId !== start.context.hostInstanceId
-          || live.context.workspaceId !== start.context.workspaceId) throw streamLost()
+        if (eventClientId !== clientId || view.connection === 'disconnected') throw streamLost()
+        if (live === undefined) continue
+        const goal = live.coding.goal
+        const activation = { sessionId: live.sessionId, ...(goal == null ? {} : { goal: { id: goal.id, revision: goal.revision, activation: goal.activation } }) }
+        const activationKey = JSON.stringify(activation)
+        if (activationKey !== goalActivation && (goal != null || goalActivation !== '')) {
+          goalActivation = activationKey
+          yield { type: 'emit', event: 'goal/activation-changed', args: [activation] }
+        }
         const nextModelReady = live.coding.model?.configured === true
         if (modelReady !== nextModelReady) {
           modelReady = nextModelReady
@@ -366,8 +696,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       ? sessionRows(activeCoding(coding, item)) : cachedRows(item))
   }
 
-  async function workspaceList(coding: CodingView) {
-    return (await workspaceCatalog(coding)).map(item => {
+  async function workspaceList(coding: CodingView, catalog?: readonly CodingWorkspaceSummary[]) {
+    return (catalog ?? await workspaceCatalog(coding)).filter(item => item.detached !== true).map(item => {
       if (item.workspaceId === coding.workspaceId) return { ...workspace(activeCoding(coding, item)), title: item.title }
       const rows = cachedRows(item)
       const createdAt = item.createdAt ?? Math.min(...(item.sessions ?? []).flatMap(row => row.createdAt === undefined ? [] : [row.createdAt]))
@@ -381,11 +711,16 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     const live = liveView(current)
     if (live === undefined || api.openWorkspace === undefined) throw streamDenied()
     const result = await api.openWorkspace({ context: live.context, ...input })
-    for await (const view of views(signal)) {
+    while (!signal.aborted) {
+      const view = await api.getView()
       const next = liveView(view)
       if (next?.coding.workspaceId === result.workspaceId && (view.snapshot?.session.status === 'ready'
-        || view.snapshot?.session.status === 'failed' || (view.snapshot?.session.status === 'idle' && view.snapshot.session.reason !== undefined))) return next
+        || view.snapshot?.session.status === 'failed' || (view.snapshot?.session.status === 'idle' && view.snapshot.session.reason !== undefined))) {
+        return next
+      }
+      await pollDelay(signal, 50)
     }
+    signal.throwIfAborted()
     throw streamLost()
   }
 
@@ -403,19 +738,22 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     signal.throwIfAborted()
     if (channel !== '/api') return unavailable()
     if (endpoint.startsWith('terminal/')) return terminalCall(terminalInvoke(), endpoint, payload)
-    const request = requestOf(payload)
+    const request = endpoint.startsWith('goals/') ? record(record(payload)?.['args']) ?? {} : requestOf(payload)
     try {
       switch (endpoint) {
         case '$events/result': {
           const id = request['eventId']
           const entry = typeof id === 'string' ? approvalEvents.get(id) : undefined
           const outcome = record(request['outcome'])
-          if (entry === undefined || entry.clientId !== eventClientId || request['clientId'] !== entry.clientId || !approvalActive(entry)) return failure('确认已过期。')
+          if (entry === undefined || entry.sending || entry.clientId !== eventClientId || request['clientId'] !== entry.clientId || !approvalActive(entry)) return failure('确认已过期或正在提交。')
           const kind = outcome?.['kind']
           if (kind !== 'result' && kind !== 'next' && kind !== 'rejected') return failure('确认结果无效。')
           if (kind === 'result' && outcome?.['value'] !== 'allowed-once' && outcome?.['value'] !== 'rejected') return failure('确认结果无效。')
-          approvalEvents.delete(id as string)
-          await action({ ...entry.action, decision: kind === 'result' && outcome?.['value'] === 'allowed-once' ? 'approved' : 'denied' }, signal)
+          entry.sending = true
+          try {
+            await action({ ...entry.action, decision: kind === 'result' && outcome?.['value'] === 'allowed-once' ? 'approved' : 'denied' }, signal)
+            approvalEvents.delete(id as string)
+          } finally { entry.sending = false }
           return success(undefined)
         }
         case 'directoryPicker/pick': {
@@ -428,6 +766,28 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (typeof request['path'] !== 'string') return unavailable()
           const next = await changeWorkspace({ path: request['path'] }, signal)
           return success({ workspace: workspace(next.coding), created: true })
+        }
+        case 'workspace/rename': {
+          const live = liveView(current)
+          const workspaceId = request['workspaceId']
+          const title = request['title']
+          if (live === undefined || api.renameWorkspace === undefined || typeof workspaceId !== 'string' || typeof title !== 'string') return unavailable()
+          const target = (await workspaceCatalog(live.coding)).find(item => item.workspaceId === workspaceId)
+          if (target === undefined || target.detached === true) return failure('工作区不存在。')
+          await api.renameWorkspace(workspaceId, title)
+          if (!active(live.context)) return unavailable()
+          const renamed = (await workspaceList(live.coding)).find(item => item.workspaceId === workspaceId)
+          return renamed === undefined ? failure('工作区不存在。') : success({ workspace: renamed })
+        }
+        case 'workspace/delete': {
+          const live = liveView(current)
+          const workspaceId = request['workspaceId']
+          if (live === undefined || api.deleteWorkspace === undefined || typeof workspaceId !== 'string') return unavailable()
+          const target = (await workspaceCatalog(live.coding)).find(item => item.workspaceId === workspaceId)
+          if (target === undefined || target.detached === true) return failure('工作区不存在。')
+          if (!(await api.deleteWorkspace(workspaceId))) return failure('工作区不存在。')
+          if (!active(live.context)) return unavailable()
+          return success({ deleted: true })
         }
         case 'fileReferences/list': {
           const live = liveView(current)
@@ -484,22 +844,123 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'settings/describe': {
           const { coding } = await opening(signal)
-          return success(modelSettings(coding, canEditDefaultModel(coding, api)))
+          const prefs = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
+          return success(modelSettings(coding, prefs,
+            api.setDeveloperToolsEnabled !== undefined || api.setDefaultPermissionMode !== undefined || api.setPreferences !== undefined))
+        }
+        case 'settings/mutate': {
+          const args = record(record(payload)?.['args'])
+          const ns = typeof args?.['ns'] === 'string' ? args['ns'] : undefined
+          const ops = Array.isArray(args?.['ops']) ? args['ops'] as unknown[] : undefined
+          await opening(signal)
+          if (ns === DEVELOPER_TOOLS_NAMESPACE) {
+            if (api.setDeveloperToolsEnabled === undefined || ops === undefined) return unavailable()
+            const setOp = ops.find(op => record(op)?.['op'] === 'set' && Array.isArray(record(op)?.['path'])
+              && (record(op)!['path'] as unknown[]).length === 1 && (record(op)!['path'] as unknown[])[0] === 'enabled')
+            const enabled = record(setOp)?.['value']
+            if (typeof enabled !== 'boolean') return failure('通用设置写入无效。')
+            const ok = await api.setDeveloperToolsEnabled(enabled)
+            return ok ? success(developerToolsNamespace(enabled)) : failure('无法保存通用设置。')
+          }
+          if (ns === PERMISSION_SETTINGS_NAMESPACE) {
+            if (api.setDefaultPermissionMode === undefined || ops === undefined) return unavailable()
+            const setOp = ops.find(op => record(op)?.['op'] === 'set' && Array.isArray(record(op)?.['path'])
+              && (record(op)!['path'] as unknown[]).length === 1 && (record(op)!['path'] as unknown[])[0] === 'defaultPreset')
+            const mode = record(setOp)?.['value']
+            if (!PERMISSION_MODES.some(value => value === mode)) return failure('默认权限写入无效。')
+            const { coding } = await opening(signal)
+            if (!permissionOptions(coding).some(option => option.value === mode)) return failure('该权限模式在当前环境不可用。')
+            const ok = await api.setDefaultPermissionMode(mode as PermissionMode)
+            return ok ? success(permissionNamespace(mode as string)) : failure('无法保存默认权限。')
+          }
+          if (ns === LOCALE_SETTINGS_NAMESPACE) {
+            if (api.setPreferences === undefined) return unavailable()
+            if (ops === undefined || ops.length !== 1) return failure('语言设置写入无效。')
+            const op = record(ops[0])
+            const path = Array.isArray(op?.['path']) ? op['path'] as unknown[] : undefined
+            if (op === undefined || path?.length !== 1 || path[0] !== 'preference') return failure('语言设置写入无效。')
+            if (op['op'] === 'unset') {
+              const ok = await api.setPreferences({ locale: { preference: null } })
+              return ok ? success(localeNamespace(undefined)) : failure('无法保存语言设置。')
+            }
+            const preference = op['value']
+            if (op['op'] !== 'set' || typeof preference !== 'string' || !LOCALE_ID_PATTERN.test(preference)) return failure('语言设置写入无效。')
+            const ok = await api.setPreferences({ locale: { preference } })
+            return ok ? success(localeNamespace(preference)) : failure('无法保存语言设置。')
+          }
+          if (ns === THEME_SETTINGS_NAMESPACE) {
+            if (api.setPreferences === undefined) return unavailable()
+            if (ops === undefined || ops.length === 0) return failure('主题设置写入无效。')
+            const patch: Partial<ThemePreferences> = {}
+            for (const rawOp of ops) {
+              const op = record(rawOp)
+              const path = Array.isArray(op?.['path']) ? op['path'] as unknown[] : undefined
+              if (op === undefined || path?.length !== 1) return failure('主题设置写入无效。')
+              const field = path[0]
+              if (op['op'] === 'unset') {
+                if (field === 'preference') patch.preference = DEFAULT_THEME.preference
+                else if (field === 'fontSize') patch.fontSize = DEFAULT_THEME.fontSize
+                else if (field === 'codeFontSize') patch.codeFontSize = DEFAULT_THEME.codeFontSize
+                else if (field === 'terminalFontSize') patch.terminalFontSize = DEFAULT_THEME.terminalFontSize
+                else if (field === 'textFontFamily') patch.textFontFamily = DEFAULT_THEME.textFontFamily
+                else if (field === 'codeFontFamily') patch.codeFontFamily = DEFAULT_THEME.codeFontFamily
+                else if (field === 'terminalFontFamily') patch.terminalFontFamily = DEFAULT_THEME.terminalFontFamily
+                else return failure('主题设置写入无效。')
+                continue
+              }
+              if (op['op'] !== 'set') return failure('主题设置写入无效。')
+              const value = op['value']
+              if (field === 'preference') {
+                if (!THEME_PREFERENCES.some(candidate => candidate === value)) return failure('主题设置写入无效。')
+                patch.preference = value as ThemePreferences['preference']
+              } else if (field === 'fontSize' || field === 'codeFontSize' || field === 'terminalFontSize') {
+                const limits = THEME_FONT_SIZE_RANGES[field]
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < limits[0] || value > limits[1]) return failure('主题设置写入无效。')
+                patch[field] = value
+              } else if ((THEME_FONT_FAMILY_FIELDS as readonly string[]).includes(String(field))) {
+                if (typeof value !== 'string' || value.length > 1024) return failure('主题设置写入无效。')
+                patch[field as typeof THEME_FONT_FAMILY_FIELDS[number]] = value
+              } else return failure('主题设置写入无效。')
+            }
+            const before = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
+            const value = { ...themePreferencesOf(before?.uiTheme), ...patch }
+            const ok = await api.setPreferences({ uiTheme: patch })
+            return ok ? success(themeNamespace(value)) : failure('无法保存主题设置。')
+          }
+          if (ns === CONVERSATION_SETTINGS_NAMESPACE) {
+            if (api.setPreferences === undefined) return unavailable()
+            if (ops === undefined || ops.length !== 1) return failure('会话输入设置写入无效。')
+            const op = record(ops[0])
+            const path = Array.isArray(op?.['path']) ? op['path'] as unknown[] : undefined
+            if (op === undefined || path?.length !== 1 || path[0] !== 'busyEnter') return failure('会话输入设置写入无效。')
+            if (op['op'] === 'unset') {
+              const ok = await api.setPreferences({ uiConversation: { busyEnter: 'queue' } })
+              return ok ? success(conversationNamespace('queue')) : failure('无法保存会话输入设置。')
+            }
+            if (op['op'] !== 'set') return failure('会话输入设置写入无效。')
+            const busyEnter = op['value']
+            if (busyEnter !== 'queue' && busyEnter !== 'steer') return failure('会话输入设置写入无效。')
+            const ok = await api.setPreferences({ uiConversation: { busyEnter } })
+            return ok ? success(conversationNamespace(busyEnter)) : failure('无法保存会话输入设置。')
+          }
+          return unavailable()
+        }
+        case 'providers/call': {
+          if (api.providers === undefined) return unavailable()
+          const req = request
+          try {
+            return success(await api.providers(req))
+          } catch (error) {
+            return failure(error instanceof Error ? error.message : String(error))
+          }
         }
         case 'credentials/describe': {
-          const { coding } = await opening(signal)
-          const refs = record(record(payload)?.['args'])?.['refs']
-          return success(canEditDefaultModel(coding, api) && Array.isArray(refs) && refs.includes(commandGoModel.credentialRef)
-            ? { [commandGoModel.credentialRef]: { configured: coding.model?.configured === true, writable: true } } : {})
+          // 模型设置页已只读；API Key 由“提供方”页管理（Pi auth.json），此处不暴露任何可写凭据。
+          await opening(signal)
+          return success({})
         }
-        case 'credentials/set': {
-          const { context, coding } = await opening(signal)
-          const args = record(record(payload)?.['args'])
-          if (api.setCommandGoCredential === undefined || !canEditDefaultModel(coding, api)
-            || args?.['ref'] !== commandGoModel.credentialRef || typeof args['value'] !== 'string') return unavailable()
-          const ok = await api.setCommandGoCredential(args['value'], context)
-          return ok && active(context) ? success(undefined) : failure('无法保存 Command Go 密钥，请确认系统加密存储可用且当前会话空闲。')
-        }
+        case 'credentials/set':
+          return unavailable()
         case 'messageFeedback/list':
         case 'messageFeedback/put':
         case 'messageFeedback/delete':
@@ -516,42 +977,171 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const value = kind === 'list' ? { items: result.feedback.items ?? [] } : kind === 'put' ? result.feedback.item : kind === 'delete' ? { absent: true } : { recorded: true }
           return success({ ok: true, value })
         }
-        case 'agentPresets/list': return success({ presets: [{ id: 'local-coding', name: '标准模式', description: '单 Agent Coding：使用当前模型和工作区工具。' }] })
+        case 'agentPresets/list': return success({ presets: [] })
         case 'session/canOpenWorkspacePath': await opening(signal); return success(api.nativeOpen !== undefined)
         case 'session/workspacePathApplications':
         case 'session/openWorkspacePath': {
           const live = await opening(signal)
           if (api.nativeOpen === undefined || typeof request['path'] !== 'string') return unavailable()
-          const value = await api.nativeOpen({ kind: endpoint === 'session/workspacePathApplications' ? 'applications' : 'open', context: live.context,
-            path: request['path'], ...(request['action'] === undefined ? {} : { action: request['action'] }),
+          const requested = request['path']
+          const normalized = requested.replaceAll('\\', '/').replace(/\/+$/u, '')
+          const owner = (await workspaceCatalog(live.coding)).find(item => {
+            const root = item.path.replaceAll('\\', '/').replace(/\/+$/u, '')
+            return normalized === root || normalized.startsWith(`${root}/`)
+          })
+          const context = owner === undefined ? live.context : { ...live.context, workspaceId: owner.workspaceId }
+          const value = await api.nativeOpen({ kind: endpoint === 'session/workspacePathApplications' ? 'applications' : 'open', context,
+            path: requested, ...(request['action'] === undefined ? {} : { action: request['action'] }),
             ...(request['application'] === undefined ? {} : { app: request['application'] }) })
           signal.throwIfAborted()
           if (!active(live.context)) return failure('工作区已切换。')
           return success(endpoint === 'session/workspacePathApplications' ? value : { opened: true })
         }
-        case 'permissionPresets/catalog': return success({ options: permissionOptions((await opening(signal)).coding) })
+        case 'permissionPresets/catalog': {
+          const { coding } = await opening(signal)
+          const prefs = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
+          const options = permissionOptions(coding)
+          return success({ options, defaultOptions: options,
+            defaultPreset: effectiveDefaultPermission(coding, prefs?.defaultPermissionMode) })
+        }
         case 'commands/list': {
           const live = await opening(signal)
+          const templates = await promptTemplatesOf(api)
+          const builtins = new Set(['goal', 'plan', 'compact', 'permission', 'export'])
           return success(request['agentId'] === live.sessionId && actionsOf(live).length !== 0
-            ? [{ name: 'compact', description: '压缩较早的上下文，保留原始会话历史。' }, { name: 'permission', description: '切换当前工作区的工具权限。' }] : [])
+            ? [
+              { name: 'goal', definitionId: '@deepseek-ai/dsh-command-goal', description: '设置持续开发目标。', input: { hint: '描述要完成的目标' } },
+              { name: 'plan', definitionId: '@deepseek-ai/dsh-plan-mode', description: '先分析并提交计划，不修改工程。', input: { hint: '描述需要规划的任务' } },
+              { name: 'compact', definitionId: '@deepseek-ai/dsh-command-compact', description: '压缩较早的上下文，保留原始会话历史。' },
+              { name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets', description: '切换当前会话的工具权限。' },
+              { name: 'export', definitionId: '@deepseek-ai/dsh-session-log-export', description: '下载当前会话日志。' },
+              ...templates.filter(template => !builtins.has(template.name)).map(template => ({
+                name: template.name, definitionId: '@agent-desktop/dsh-prompt-template',
+                description: template.description || `运行模板 ${template.name}`,
+                input: { hint: template.argumentHint || '模板参数' },
+              })),
+            ] : [])
+        }
+        case 'goals/get': {
+          const live = await opening(signal)
+          return request['agentId'] === live.sessionId ? success(live.coding.goal ?? undefined) : failure('目标不属于当前会话。')
+        }
+        case 'goals/create':
+        case 'goals/edit':
+        case 'goals/pause':
+        case 'goals/resume':
+        case 'goals/clear': {
+          const live = liveView(current)
+          if (live === undefined || request['agentId'] !== live.sessionId) return failure('目标不属于当前会话。')
+          const operation = endpoint.slice('goals/'.length)
+          const ref = record(request['ref'])
+          const patch = record(request['request'])
+          const goal = live.coding.goal
+          if (operation !== 'create' && (goal == null || ref?.['id'] !== goal.id || ref['revision'] !== goal.revision)) return failure('目标已改变，请重试当前目标操作。')
+          const input = parseHostParams('codingAction', { kind: 'goal', context: live.context, operation,
+            ...(operation === 'create' ? { objective: patch?.['objective'], ...(patch?.['maxGoalRounds'] === undefined ? {} : { maxGoalRounds: patch['maxGoalRounds'] }) }
+              : { id: ref?.['id'], revision: ref?.['revision'], ...(operation === 'edit' ? { objective: patch?.['objective'] } : {}) }) })
+          if (!input.ok) return failure('目标参数无效。')
+          await action(input.value, signal)
+          const next = liveView(current)?.coding.goal
+          return success(operation === 'clear' ? { id: goal!.id, revision: goal!.revision + 1 }
+            : operation === 'create' ? { ref: { id: next?.id, revision: next?.revision } } : next)
         }
         case 'commands/execute': {
           const live = liveView(current)
           if (live === undefined || actionsOf(live).length === 0 || request['agentId'] !== live.sessionId
             || !Array.isArray(request['submittedAttachments']) || request['submittedAttachments'].length !== 0) return unavailable()
+          const line = typeof request['line'] === 'string' ? request['line'].trim() : ''
+          if (line === '/export') return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
+          const goalCommand = /^\/goal\s+([\s\S]+)$/u.exec(line)
+          const planCommand = /^\/plan(?:\s+([\s\S]+))?$/u.exec(line)
+          if (goalCommand !== null || planCommand !== null) {
+            if (live.coding.activeTurnId !== undefined || live.coding.compacting === true || pendingPrompt !== undefined) return failure('会话正忙，请停止当前轮次后再操作。')
+            if (goalCommand !== null) {
+              const input = parseHostParams('codingAction', { kind: 'goal', operation: 'create', context: live.context, objective: goalCommand[1] })
+              if (!input.ok) return failure('目标不能为空且最多 8192 个字符。')
+              await action(input.value, signal)
+              return success({ commandId: crypto.randomUUID(), result: { kind: 'success', text: '已设置会话目标。' } })
+            }
+            const argument = planCommand?.[1]
+            await action({ kind: 'setPlanMode', context: live.context, active: argument !== 'off' && (argument !== undefined || live.coding.planMode !== true) }, signal)
+            if (argument !== undefined && argument !== 'on' && argument !== 'off') {
+              await action({ kind: 'prompt', context: live.context, text: argument }, signal)
+            }
+            return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
+          }
           const mode = typeof request['line'] === 'string' ? /^\/permission (read-only|workspace-write|danger-full-access)$/u.exec(request['line'])?.[1] : undefined
           if (mode !== undefined) {
-            if (!permissionOptions(live.coding).some(option => option.value === mode) || live.coding.activeTurnId !== undefined || live.coding.compacting === true || pendingPrompt !== undefined) return failure('当前无法切换此权限。')
+            if (!permissionOptions(live.coding).some(option => option.value === mode) || live.coding.compacting === true) return failure('当前无法切换此权限。')
             await action({ kind: 'setPermissionMode', context: live.context, mode: mode as 'read-only' | 'workspace-write' | 'danger-full-access' }, signal)
             return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
           }
-          if (request['line'] !== '/compact') return unavailable()
+          // Pi 提示词模板：命令文本原样交给 Host，由 Pi 在进入模型前展开模板参数。
+          const template = (await promptTemplatesOf(api)).find(candidate =>
+            line === `/${candidate.name}` || line.startsWith(`/${candidate.name} `))
+          if (template !== undefined) {
+            await action({ kind: 'prompt', context: live.context, text: line }, signal)
+            return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
+          }
+          // DSH 前端 slash claim 提交时 line 带尾随空格（`/compact `）；line 已在上面 trim，这里直接比较。
+          if (line !== '/compact') return unavailable()
           if (live.coding.activeTurnId !== undefined || live.coding.compacting === true || pendingPrompt !== undefined) return failure('会话正忙，空闲后才能压缩上下文。')
           try { await action({ kind: 'compact', context: live.context }, signal) }
           catch { return failure('未能确认压缩完成。历史太短、会话切换或模型请求失败时，可以稍后查看用量。') }
           return success({ commandId: crypto.randomUUID(), result: { kind: 'success', text: '已压缩上下文，原始会话历史保留。' } })
         }
+        case 'session/events':
+        case 'session/page': {
+          const live = await opening(signal)
+          const address = record(request['address'])
+          if (address?.['kind'] !== 'session' || address['sessionId'] !== live.sessionId) return failure('历史请求不属于当前会话。')
+          const snapshot = new SessionJournal().update(live.coding, requestIds, live.sessionId, undefined, queueRpcIds())[0]
+          if (snapshot?.type !== 'snapshot') return unavailable()
+          const through = request['throughSeq'] ?? snapshot.cursor
+          const before = request['beforeSeq'] ?? snapshot.cursor + 1
+          if (typeof through !== 'number' || !Number.isSafeInteger(through) || through < -1 || typeof before !== 'number'
+            || !Number.isSafeInteger(before) || before < 0) return failure('历史游标无效。')
+          return success({ cursor: Math.min(through, snapshot.cursor), hasMore: false,
+            records: snapshot.records.filter(row => row.event.seq <= through && row.event.seq < before) })
+        }
         case 'session/list': return success({ items: await sessionList((await opening(signal)).coding) })
+        case 'workspace/pinSession':
+        case 'workspace/unpinSession':
+        case 'workspace/archiveSession':
+        case 'workspace/unarchiveSession': {
+          const live = await opening(signal)
+          const dshId = typeof request['sessionId'] === 'string' ? request['sessionId'] : ''
+          const target = splitDshSessionId(dshId)
+          if (live === undefined || target === undefined || api.setSessionState === undefined || api.getSessionStates === undefined) return unavailable()
+          const catalog = await workspaceCatalog(live.coding)
+          const exists = catalog.some(item => item.workspaceId === target.workspaceId && (item.sessions ?? []).some(row => row.id === target.sessionId))
+          if (!exists) return failure('会话不存在或已被移除。')
+          const verb = endpoint.slice('workspace/'.length)
+          const stateAction = verb === 'pinSession' ? 'pin' as const
+            : verb === 'unpinSession' ? 'unpin' as const
+              : verb === 'archiveSession' ? 'archive' as const : 'unarchive' as const
+          const before = await sessionStateOf()
+          if (stateAction === 'pin' && before.archivedSessionIds.includes(dshId)) return failure('已归档的会话不能置顶，请先取消归档。')
+          if (stateAction === 'archive') {
+            if (before.archivedSessionIds.includes(dshId)) return success({ archivedSessionIds: before.archivedSessionIds })
+            const running = live.coding.sessionId === target.sessionId && live.coding.activeTurnId !== undefined
+            if (running && request['stopActivity'] !== true) {
+              return codedFailure('workspace/session-active', '会话仍有进行中的工作。', { sessionId: dshId, activity: [{ kind: 'turn' }] })
+            }
+            if (running) {
+              await action({ kind: 'abort', context: live.context, turnId: live.coding.activeTurnId! }, signal)
+              for (let attempt = 0; attempt < 200 && liveView(current)?.coding.activeTurnId !== undefined; attempt += 1) {
+                await pollDelay(signal, 25)
+              }
+              if (liveView(current)?.coding.activeTurnId !== undefined) return failure('未能停止当前轮次，未归档。')
+            }
+          }
+          const next = await api.setSessionState({ sessionId: dshId, action: stateAction })
+          sessionState = next
+          return success(stateAction === 'archive' || stateAction === 'unarchive'
+            ? { archivedSessionIds: next.archivedSessionIds }
+            : { pinnedSessionIds: next.pinnedSessionIds })
+        }
         case 'session/rename': {
           const live = liveView(current)
           if (live === undefined || request['sessionId'] !== live.sessionId || typeof request['title'] !== 'string') return failure('只能重命名当前打开的会话。')
@@ -574,39 +1164,42 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'session/selectModel': {
           const live = liveView(current)
-          if (live === undefined || request['sessionId'] !== live.sessionId || request['provider'] !== live.coding.model?.providerId
-            || request['model'] !== live.coding.model?.modelId || live.coding.model?.configured !== true) return failure('当前仅可使用已在 Host 配置的模型，请在模型设置中配置。')
+          if (live === undefined || request['sessionId'] !== live.sessionId || live.coding.model?.configured !== true) return failure('当前仅可使用已在 Host 配置的模型，请在模型设置中配置。')
+          const provider = request['provider']
+          const model = request['model']
+          if (typeof provider !== 'string' || typeof model !== 'string') return failure('模型选择无效。')
           const effort = request['reasoningEffort']
-          if (effort !== undefined && (typeof effort !== 'string' || !live.coding.model.reasoningEfforts?.includes(effort))) return failure('当前模型未提供此推理等级。')
-          await action({ kind: 'selectModel', context: live.context, providerId: live.coding.model.providerId, modelId: live.coding.model.modelId,
+          if (effort !== undefined && typeof effort !== 'string') return failure('当前模型未提供此推理等级。')
+          const catalog = await liveCatalog(api, live.coding)
+          const selected = catalog.groups.find(group => group.id === provider)?.models.find(entry => entry.id === model)
+          if (selected === undefined || (typeof effort === 'string' && !selected.reasoning.efforts.some(entry => entry.id === effort))) return failure('模型或推理等级不在 Host 目录中。')
+          // Host repeats this check before changing the actual model binding.
+          await action({ kind: 'selectModel', context: live.context, providerId: provider, modelId: model,
             ...(typeof effort === 'string' ? { reasoningEffort: effort } : {}) }, signal)
-          return success({ selected: { provider: request['provider'], model: request['model'], ...(effort === undefined ? {} : { reasoningEffort: effort }) } })
+          return success({ selected: { provider, model, ...(effort === undefined ? {} : { reasoningEffort: effort }) } })
         }
-        case 'session/modelCatalog': return success(modelCatalog((await opening(signal)).coding))
+        case 'session/modelCatalog': return success(await liveCatalog(api, (await opening(signal)).coding))
         case 'llm/listProviders': {
-          const catalog = modelCatalog((await opening(signal)).coding)
+          const catalog = await liveCatalog(api, (await opening(signal)).coding)
           return success(catalog.groups.map(({ id, name }) => ({ id, name })))
         }
         case 'llm/listConfigurableProviders': {
           const { coding } = await opening(signal)
-          if (canEditDefaultModel(coding, api)) return success([{
-            provider: commandGoModel.providerId, displayName: commandGoModel.displayName, settingsNs: 'llm-pi-ai',
-            settingsPath: [], defaultBaseURL: commandGoModel.baseUrl,
-          }])
-          const catalog = modelCatalog(coding)
+          const catalog = await liveCatalog(api, coding)
           return success(catalog.groups.map(({ id, name }) => ({
             provider: id, displayName: name, settingsNs: modelSettingsNamespace, settingsPath: [],
           })))
         }
         case 'session/projections': {
           const { coding, sessionId, view } = await opening(signal)
-          if (request['sessionId'] === sessionId) return success({ kind: 'sequenced', ...sessionProjection(coding, view.viewRevision) })
+          if (request['sessionId'] === sessionId) return success({ kind: 'sequenced', ...sessionProjection(coding, view.viewRevision, queueRpcIds()) })
           const row = (await sessionList(coding)).find(row => row.sessionId === request['sessionId'])
           return success(row === undefined ? null : { kind: 'sequenced', asOfSeq: -1, values: row.projections.values })
         }
         case 'session/create': {
           let live = await opening(signal)
           if (request['cwd'] !== undefined || (request['agentPreset'] !== undefined && request['agentPreset'] !== 'local-coding')) return unavailable()
+          const previousWorkspaceId = live.coding.workspaceId
           if (request['workspaceId'] !== live.coding.workspaceId) {
             if (typeof request['workspaceId'] !== 'string') return unavailable()
             live = await changeWorkspace({ workspaceId: request['workspaceId'] }, signal)
@@ -614,25 +1207,30 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const target = request['sessionId']
           if (target !== undefined && target !== live.sessionId) {
             const member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
-            if (member === undefined) return failure('该会话不属于所选工作区或已不存在。')
-            await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
-            live = await opening(signal)
-            if (live.sessionId !== target) throw streamLost()
+            if (member === undefined) {
+              if (previousWorkspaceId === live.coding.workspaceId) return failure('该会话不属于所选工作区或已不存在。')
+            } else {
+              await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
+              live = await opening(signal)
+              if (live.sessionId !== target) throw streamLost()
+            }
           }
           // The Host opens its first blank before the DSH list has caught up.
           if (live.coding.messages.length === 0 && live.coding.activeTurnId === undefined && live.coding.compacting !== true) {
-            return success({ sessionId: live.sessionId })
+            const value = { sessionId: live.sessionId }
+            return success(value)
           }
           const created = await action({ kind: 'createSession', context: live.context }, signal)
-          return success({ sessionId: dshSessionId(live.coding.workspaceId, created.sessionId) })
+          const value = { sessionId: dshSessionId(live.coding.workspaceId, created.sessionId) }
+          return success(value)
         }
         case 'session/prompt': {
           const live = liveView(current)
           if (live === undefined || !actionsOf(live).includes(endpoint) || request['sessionId'] !== live.sessionId) return failure('本地会话尚未就绪。')
           const content = request['content']
           const id = request['requestId']
-          if (typeof id !== 'string' || id === '' || id.length > 200 || request['mode'] !== 'queue' || !Array.isArray(content)) return unavailable()
-          if (pendingPrompt !== undefined || sent.has(id) || live.coding.activeTurnId !== undefined || live.coding.compacting === true) return failure('会话正忙。')
+          if (typeof id !== 'string' || id === '' || id.length > 200 || !['queue', 'steer'].includes(String(request['mode'])) || !Array.isArray(content)) return unavailable()
+          if (sent.has(id) || live.coding.compacting === true || (pendingPrompt !== undefined && live.coding.activeTurnId === undefined)) return failure('会话正忙。')
           if (content.length > ATTACHMENT_LIMITS.maxFiles + 1) return attachmentFailure('TOO_MANY_ATTACHMENTS')
           const texts: string[] = []
           const receipts: string[] = []
@@ -642,27 +1240,62 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             else if (part?.['type'] === 'file' && typeof part['receiptId'] === 'string') receipts.push(part['receiptId'])
             else return failure('附件必须先通过本地上传入口。')
           }
-          const input = parseHostParams('codingAction', { kind: 'prompt', context: live.context, text: texts.join('\n'),
+          const input = parseHostParams('codingAction', { kind: 'prompt', context: live.context, text: texts.join('\n'), delivery: request['mode'],
             ...(receipts.length === 0 ? {} : { receipts }) })
           if (!input.ok) return failure('消息为空、过长或包含无效的附件。')
           sent.add(id)
           if (sent.size > 4096) sent.delete(sent.values().next().value!)
-          const pending = { scope: live.context, requestId: id, priorUser: lastUser(live.coding), started: false }
-          pendingPrompt = pending
+          const pending = live.coding.activeTurnId === undefined
+            ? { scope: live.context, requestId: id, priorUser: lastUser(live.coding), started: false } : undefined
+          if (pending !== undefined) pendingPrompt = pending
+          const running = pending === undefined ? { requestId: id, text: texts.join('\n'), mode: request['mode'] as 'queue' | 'steer' } : undefined
+          if (running !== undefined) runningPrompts.push(running)
           try {
             const result = await action(input.value, signal)
             if (result.attachmentError !== undefined) {
-              if (pendingPrompt === pending) pendingPrompt = undefined
+              if (pending !== undefined && pendingPrompt === pending) pendingPrompt = undefined
+              if (running !== undefined) {
+                const index = runningPrompts.indexOf(running)
+                if (index !== -1) runningPrompts.splice(index, 1)
+              }
               return attachmentFailure(result.attachmentError)
             }
           }
-          catch (error) { if (pendingPrompt === pending) pendingPrompt = undefined; throw error }
+          catch (error) {
+            if (pending !== undefined && pendingPrompt === pending) pendingPrompt = undefined
+            if (running !== undefined) {
+              const index = runningPrompts.indexOf(running)
+              if (index !== -1) runningPrompts.splice(index, 1)
+            }
+            throw error
+          }
           return success({ accepted: true })
         }
         case 'session/cancel': {
           const live = liveView(current)
           if (live === undefined || request['sessionId'] !== live.sessionId || live.coding.activeTurnId === undefined) return failure('此轮已结束。')
           await action({ kind: 'abort', context: live.context, turnId: live.coding.activeTurnId }, signal)
+          return success({ accepted: true })
+        }
+        case 'session/updateQueue': {
+          const live = liveView(current)
+          const itemId = request['itemId']
+          if (live === undefined || !actionsOf(live).includes(endpoint) || request['sessionId'] !== live.sessionId
+            || typeof itemId !== 'string' || itemId === '') return unavailable()
+          const raw = record(request['action'])
+          const kind = raw?.['kind']
+          let queueAction: { type: 'edit'; text: string } | { type: 'remove' } | { type: 'steer' }
+          if (kind === 'edit') {
+            const content = raw?.['content']
+            if (!Array.isArray(content)) return unavailable()
+            const text = content.map(part => (record(part)?.['type'] === 'text' && typeof record(part)?.['text'] === 'string') ? record(part)!['text'] as string : '').join('')
+            if (text.trim() === '') return failure('排队消息内容为空。')
+            queueAction = { type: 'edit', text }
+          } else if (kind === 'remove') queueAction = { type: 'remove' }
+          else if (kind === 'steer') queueAction = { type: 'steer' }
+          else return unavailable()
+          const result = await action({ kind: 'updateQueue', context: live.context, itemId, action: queueAction }, signal)
+          if (result.queueError !== undefined) return failure(result.queueError === 'session/steer-unavailable' ? '仅运行中可插话发送。' : '这条消息可能已经开始发送。')
           return success({ accepted: true })
         }
         default: return unavailable()
@@ -719,8 +1352,11 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       }
     }
     const journal = new SessionJournal()
-    const allowedWorkspaces = await workspaceList(start.coding)
+    const initialCatalog = await workspaceCatalog(start.coding)
+    let allowedWorkspaces = await workspaceList(start.coding, initialCatalog)
+    let grantSessions = initialCatalog.flatMap(item => (item.sessions ?? []).map(row => ({ workspaceId: item.workspaceId, id: row.id })))
     let workspaceKey = JSON.stringify(workspace(start.coding).sessionIds)
+    let workspaceStateKey = ''
     let accessKey = ''
     let accessSession = start.sessionId
     let prior = start.coding
@@ -728,19 +1364,43 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     const grants = (c: CodingView, live: LiveView | undefined) => {
       const actions = actionsOf(live)
       const create = actions.length === 0 ? [] : ['session/create']
+      const stateActions = api.getSessionStates === undefined || api.setSessionState === undefined ? [] : [
+        'workspace/pinSession', 'workspace/unpinSession', 'workspace/archiveSession', 'workspace/unarchiveSession',
+      ]
+      const activeSession = dshSessionId(c.workspaceId, c.sessionId)
+      const sessionGrants = new Map<string, string[]>()
+      for (const row of grantSessions) {
+        const id = dshSessionId(row.workspaceId, row.id)
+        sessionGrants.set(id, id === activeSession
+          ? [...actions, ...stateActions, ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)]
+          : [...stateActions])
+      }
+      if (!sessionGrants.has(activeSession)) {
+        sessionGrants.set(activeSession, [...actions, ...stateActions, ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)])
+      }
+      const workspaceActions = () => [
+        ...(api.renameWorkspace === undefined ? [] : ['workspace/rename']),
+        ...(api.deleteWorkspace === undefined ? [] : ['workspace/delete']),
+        ...create,
+      ]
       return [
-        { resource: { kind: 'global' }, actions: live === undefined ? [] : ['settings/describe', 'credentials/describe',
-          ...(api.setCommandGoCredential === undefined ? [] : ['credentials/set']),
+        { resource: { kind: 'global' }, actions: live === undefined ? [] : ['settings/describe',
+          ...(api.setDeveloperToolsEnabled === undefined && api.setDefaultPermissionMode === undefined && api.setPreferences === undefined ? [] : ['settings/mutate']), 'credentials/describe',
           ...(api.pickWorkspace === undefined ? [] : ['directoryPicker/pick', 'workspace/create']), ...create] },
-        { resource: { kind: 'session', id: dshSessionId(c.workspaceId, c.sessionId) }, actions: [...actions, ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)] },
-        { resource: { kind: 'workspace', id: c.workspaceId }, actions: create },
+        ...[...sessionGrants].map(([id, sessionActions]) => ({ resource: { kind: 'session' as const, id }, actions: sessionActions })),
+        { resource: { kind: 'workspace', id: c.workspaceId }, actions: workspaceActions() },
         ...allowedWorkspaces.filter(item => item.workspaceId !== c.workspaceId)
-          .map(item => ({ resource: { kind: 'workspace', id: item.workspaceId }, actions: create })),
+          .map(item => ({ resource: { kind: 'workspace', id: item.workspaceId }, actions: workspaceActions() })),
       ]
     }
     switch (endpoint) {
-      case 'workspace/follow': yield { type: 'baseline', value: { items: await workspaceList(start.coding), archivedSessionIds: [], pinnedSessionIds: [] } }; break
-      case 'session/control': yield { type: 'baseline', value: { projections: { [start.sessionId]: sessionProjection(start.coding, start.view.viewRevision) } } }; break
+      case 'workspace/follow': {
+        const state = await sessionStateOf()
+        workspaceStateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+        yield { type: 'baseline', value: { items: await workspaceList(start.coding, initialCatalog), archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
+        break
+      }
+      case 'session/control': yield { type: 'baseline', value: { projections: { [start.sessionId]: sessionProjection(start.coding, start.view.viewRevision, queueRpcIds()) } } }; break
       case 'remoteAccess/follow':
         accessKey = JSON.stringify(grants(start.coding, start))
         yield { type: 'baseline', owner: false, grants: grants(start.coding, start) }
@@ -752,6 +1412,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       const live = liveView(view)
       if (endpoint === 'remoteAccess/follow') {
         const next = live?.coding ?? prior
+        const catalog = await workspaceCatalog(next)
+        allowedWorkspaces = await workspaceList(next, catalog)
+        grantSessions = catalog.flatMap(item => (item.sessions ?? []).map(row => ({ workspaceId: item.workspaceId, id: row.id })))
         const nextSession = dshSessionId(next.workspaceId, next.sessionId)
         if (nextSession !== accessSession) yield { type: 'remove', resource: { kind: 'session', id: accessSession } }
         accessSession = nextSession
@@ -763,13 +1426,17 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         prior = next
       }
-      if (live === undefined || live.context.hostInstanceId !== start.context.hostInstanceId || live.context.workspaceId !== start.context.workspaceId) throw streamLost()
+      if (view.connection === 'disconnected') throw streamLost()
+      if (live === undefined) continue
       const { coding } = live
       switch (endpoint) {
         case 'session/follow': {
-          if (coding.sessionId !== start.coding.sessionId) throw streamDenied()
+          // A retained old selection must not reconnect with activate=true while
+          // workspace navigation is still resolving its replacement Session.
+          if (live.sessionId !== start.sessionId) continue
+          if (live.context.hostInstanceId !== start.context.hostInstanceId) throw streamLost()
           let frames
-          try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision) }
+          try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision, queueRpcIds()) }
           catch { throw streamLost() }
           yield* frames
           break
@@ -777,7 +1444,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         case 'session/control': {
           // Local metadata uses the Host view revision; message records retain
           // their own synthetic journal cursor. Every baseline uses this same clock.
-          const values = sessionProjection(coding).values
+          const values = sessionProjection(coding, -1, queueRpcIds()).values
           const key = JSON.stringify([live.sessionId, values])
           if (key !== projected) {
             projected = key
@@ -787,14 +1454,24 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           break
         }
         case 'workspace/follow': {
+          // 未分组根不是登记工作区：其会话始终留在 Ungrouped，不能把激活的
+          // 已删除工作区重新投影成侧栏分组。
+          if (!allowedWorkspaces.some(item => item.workspaceId === coding.workspaceId)) break
           const next = workspace(coding)
           const key = JSON.stringify(next.sessionIds)
           if (key !== workspaceKey) { workspaceKey = key; yield { type: 'upsert', workspace: next } }
+          const state = await sessionStateOf()
+          const stateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+          if (stateKey !== workspaceStateKey) {
+            workspaceStateKey = stateKey
+            yield { type: 'archived', archivedSessionIds: state.archivedSessionIds }
+            yield { type: 'pinned', pinnedSessionIds: state.pinnedSessionIds }
+          }
           break
         }
       }
     }
   }
 
-  return { rpc: { call, open }, uploadFetch, ready: binding.ready, dispose() { lifetime.abort(); binding.dispose() } }
+  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, ready: binding.ready, dispose() { lifetime.abort(); binding.dispose() } }
 }

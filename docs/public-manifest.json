@@ -14,6 +14,7 @@
     "vendor-provenance.md",
     "docs/product.md",
     "docs/engineering.md",
+    "docs/reviews/2026-11-13-fix-preference-scope.md",
     "docs/public-manifest.json",
     ".github/AGENTS.md",
     ".github/pull_request_template.md",

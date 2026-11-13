@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { createModelBinding, readModelConfig } from '../src/model.ts'
+import { createModelBinding, defaultEffortOf, readModelConfig } from '../src/model.ts'
+
+describe('目录默认推理等级', () => {
+  it('优先 medium，否则第一个真实等级，无等级时 undefined', () => {
+    expect(defaultEffortOf(['minimal', 'low', 'medium', 'high'])).toBe('medium')
+    expect(defaultEffortOf(['low', 'high'])).toBe('low')
+    expect(defaultEffortOf([])).toBeUndefined()
+  })
+})
 
 describe('模型配置解析', () => {
   it('未配置模型时返回 undefined，桌面进入无会话模式', () => {
@@ -31,6 +39,13 @@ describe('模型配置解析', () => {
       contextWindow: 64_000,
       maxTokens: 2_048,
     })
+  })
+
+  it('Parses the one-million-token context advertised by Command Go', () => {
+    const config = readModelConfig({ MCU_MODEL_PROVIDER: 'command-go', MCU_MODEL_ID: 'deepseek/deepseek-v4.1-flash',
+      MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'https://api.commandcode.ai/provider/v1',
+      MCU_MODEL_CONTEXT_WINDOW: '1000000' })
+    expect(config?.contextWindow).toBe(1_000_000)
   })
 
   it('缺省 api 用 anthropic-messages，空白可选值不进入配置', () => {
@@ -87,6 +102,15 @@ describe('模型配置解析', () => {
 })
 
 describe('模型绑定装配', () => {
+  it('registers the full one-million-token context on the Pi model', async () => {
+    const config = readModelConfig({ MCU_MODEL_PROVIDER: 'command-go', MCU_MODEL_ID: 'deepseek/deepseek-v4.1-flash',
+      MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'https://api.commandcode.ai/provider/v1',
+      MCU_MODEL_CONTEXT_WINDOW: '1000000' })!
+    const binding = await createModelBinding(config)
+    expect(binding.model.contextWindow).toBe(1_000_000)
+    binding.dispose()
+  })
+
   it('按配置注册 provider 并取回 model，装配过程不发网络请求', async () => {
     const binding = await createModelBinding({
       providerId: 'offline-binding',
@@ -114,12 +138,12 @@ describe('模型绑定装配', () => {
     binding.dispose()
   })
 
-  it('缺少 baseUrl 时给出明确错误，而不是 provider 组合里的内部报错', async () => {
+  it('未知自定义 provider 缺少 baseUrl 时拒绝装配（由 Pi 给出明确错误）', async () => {
     await expect(createModelBinding({
       providerId: 'no-base',
       modelId: 'm',
       api: 'anthropic-messages',
-    })).rejects.toThrow('model baseUrl is required')
+    })).rejects.toThrow(/baseUrl/u)
   })
 
   it('配置价目后注册到 Model.cost，成本不再恒为零', async () => {

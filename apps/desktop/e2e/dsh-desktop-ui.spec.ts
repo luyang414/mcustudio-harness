@@ -17,7 +17,7 @@ test('原版附件把文本与图片交给 Pi，重载后仍显示真实文件�
   const source = '独立的文本附件内容 6148'
   const script = [{ text: '已收到两种附件', expectInput: [source, pixel] }]
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_VISION: '1', MCU_E2E_SCRIPT: JSON.stringify(script) } })
   const page = await app.firstWindow()
@@ -54,7 +54,7 @@ test('原版附件把文本与图片交给 Pi，重载后仍显示真实文件�
 test('原版附件卡说明当前模型不接受图片且不会静默发送', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-text-only-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_VISION: '0' } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
@@ -80,12 +80,12 @@ test('原版附件卡说明当前模型不接受图片且不会静默发送', as
 test('原版文件与选区引用进入 Pi，重载后可打开历史中的文件', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-references-'))
   mkdirSync(join(root, 'src'))
-  writeFileSync(join(root, 'src', 'build notes.txt'), 'real-reference-file\n')
+  writeFileSync(join(root, 'src', 'build notes.txt'), 'real-reference-file\n' + 'q'.repeat(4001) + '\n')
   writeFileSync(join(root, '.env'), 'not-for-reference\n')
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
-      MCU_E2E_SCRIPT: JSON.stringify([{ text: '已收到文件引用' }, { text: '已收到选中内容', expectInput: ['real-reference-file'] }]) } })
+      MCU_E2E_SCRIPT: JSON.stringify([{ text: '已收到文件引用' }, { text: '已收到选中内容', expectInput: ['real-reference-file'] }, { text: '已收到边界引用' }]) } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
   const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
@@ -128,6 +128,32 @@ test('原版文件与选区引用进入 Pi，重载后可打开历史中的文�
     await expect(page.getByText('已收到选中内容', { exact: true })).toBeVisible()
     await expect.poll(async () => (await view()).snapshot?.coding?.messages.filter(message => message.role === 'user').at(-1)?.blocks)
       .toEqual([expect.objectContaining({ type: 'text', text: expect.stringContaining('> real-reference-file') })])
+    const selectBoundary = async (length: number) => preview.evaluate((element, count) => {
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+      let node: Node | null
+      while ((node = walker.nextNode()) !== null) {
+        const offset = node.textContent?.indexOf('q'.repeat(4001)) ?? -1
+        if (offset < 0) continue
+        const range = document.createRange()
+        range.setStart(node, offset)
+        range.setEnd(node, offset + count)
+        document.getSelection()!.removeAllRanges()
+        document.getSelection()!.addRange(range)
+        return
+      }
+      throw new Error('missing long preview line')
+    }, length)
+    const quote = page.getByRole('button', { name: /^(引用选中内容|Quote selection)$/u })
+    await selectBoundary(4001)
+    await expect(quote).toBeDisabled()
+    await expect(input.locator('[data-quote-preview]')).toHaveCount(0)
+    await selectBoundary(4000)
+    await expect(quote).toBeEnabled()
+    await quote.click()
+    await input.press('Enter')
+    await expect(page.getByText('已收到边界引用', { exact: true })).toBeVisible()
+    await expect.poll(async () => (await view()).snapshot?.coding?.messages.filter(message => message.role === 'user').at(-1)?.blocks)
+      .toEqual([expect.objectContaining({ type: 'text', text: '> ' + 'q'.repeat(4000) })])
   } finally {
     await app.close()
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
@@ -142,7 +168,7 @@ test('原版上下文仪表和 /compact 走真实 Pi 会话并继续对话', asy
   const usage = { input: 1500, output: 30, totalTokens: 1530 }
   const script = [{ text: '第一条回复', usage }, { text: '第二条回复', usage }, { text: '可在磁盘核对的压缩摘要' }, { text: '压缩后继续', usage }]
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: JSON.stringify(script) } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
@@ -197,7 +223,7 @@ test('原版 DSH 确认真实命令、展示失败与 Diff，再运行通过并�
     { text: 'stopped' },
   ]
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_SANDBOX_MODE: 'danger-full-access',
       MCU_COMMAND_ALLOWLIST: 'node', MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: JSON.stringify(script) } })
   const page = await app.firstWindow()
@@ -240,6 +266,7 @@ test('原版 DSH 确认真实命令、展示失败与 Diff，再运行通过并�
     const groups = page.locator('button[data-process-activity][aria-expanded="false"]:visible')
     while (await groups.count() > 0) await groups.first().click()
     const firstCommand = terminal.filter({ hasText: 'sum.test.mjs' }).first()
+    await expect(firstCommand).toHaveAttribute('data-state', 'error')
     await firstCommand.click()
     await expect(firstCommand.locator('..')).toContainText('执行权限：当前用户权限（无 OS 隔离）')
     await expect(page.getByText(/Expected values to be strictly equal/u).first()).toBeVisible()
@@ -296,7 +323,7 @@ test('原版 DSH 入口经隔离的 Host 收发、停止、切换并恢复会话
   ))
   writeFileSync(join(root, 'example.txt'), 'real-workspace-file\n')
   const app = await electron.launch({
-    args: [join(repo, 'apps', 'desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
+    args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root,
       MCU_SESSION_MODE: 'task', MCU_SANDBOX_MODE: 'read-only', MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify(script) },
@@ -307,7 +334,7 @@ test('原版 DSH 入口经隔离的 Host 收发、停止、切换并恢复会话
     await expect(page).toHaveURL(/^dsh-local:\/\/app\/index\.html/u)
     const external: string[] = []
     page.on('request', request => { if (/^https?:/u.test(request.url())) external.push(request.url()) })
-    await expect(page.locator('[data-slot="sidebar.brand.name"]')).toHaveText('Agent Desktop')
+    await expect(page.locator('[data-slot="sidebar.brand.name"]')).toHaveText('McuStudio Harness')
     await expect(page.locator('script[src="/_desktop/transport.js"]')).toHaveCount(1)
     await expect(page.locator('script[src="/_preview/fixture.js"]')).toHaveCount(0)
     expect(await page.evaluate(() => 'mcuDesktop' in window)).toBe(false)
@@ -321,9 +348,22 @@ test('原版 DSH 入口经隔离的 Host 收发、停止、切换并恢复会话
     await expect(page.locator('button [data-provider-id="e2e-provider"][data-model-id="e2e-model"]')).toBeVisible()
     await page.getByRole('button', { name: /^(设置|Settings)$/u }).click({ timeout: 5_000 })
     const settings = page.getByRole('dialog', { name: /^(设置|Settings)$/u })
-    await settings.getByRole('button', { name: /^(模型|Models)$/u }).click()
-    await expect(settings.getByText('e2e-provider', { exact: true })).toBeVisible({ timeout: 5_000 })
-    await expect(settings.getByText(/设置文档为只读|settings document is read-only/u)).toBeVisible()
+    await expect(settings).not.toContainText(/DSH|DeepSeek|Session Log/u)
+    await expect(settings.getByRole('checkbox', { name: /Session Log|Session Log 上传/u })).toHaveCount(0)
+    // 原版通用设置行：语言、外观（字号/字体）与运行中 Enter 行为接到本地偏好。
+    await expect(settings.getByText(/^(语言|Language)$/u).first()).toBeVisible()
+    await expect(settings.getByText(/^(外观|Appearance)$/u).first()).toBeVisible()
+    await expect(settings.getByText(/^(繁忙时的发送行为|Send behavior while busy)$/u).first()).toBeVisible()
+    // “模型”设置分区已移除：模型选择/推理等级走 composer 菜单，密钥在“提供方”页。
+    await expect(settings.getByRole('button', { name: /^(模型|Models)$/u })).toHaveCount(0)
+    await expect(settings).not.toContainText(/DSH|DeepSeek|\$DSH_HOME/u)
+    // 提供方 section：真实从本地 Host 读取 Pi 提供方列表（不是仅渲染静态标题）。
+    await settings.getByRole('button', { name: /^(提供方|Providers)$/u }).click()
+    await expect(settings.getByText(/已连接|Connected/u)).toBeVisible()
+    await expect(settings.getByText(/自定义服务器|Custom servers/u)).toBeVisible()
+    // 至少要出现真实提供方行与「设置密钥」按钮——这要求 providers/call 真正拿到状态。
+    await expect(settings.getByRole('button', { name: /^(设置密钥|Set key)$/u }).first()).toBeVisible({ timeout: 8_000 })
+    await expect(settings).not.toContainText(/无法读取提供方状态|Could not read provider status/u)
     await settings.getByRole('button', { name: /^(关闭|Close)$/u }).click()
     const session = page.locator('[data-row-key="session:' + dshSessionId(current.workspaceId, current.sessionId) + '"]')
     const input = page.locator('[data-composer-input][contenteditable="true"]:visible')

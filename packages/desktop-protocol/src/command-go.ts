@@ -2,6 +2,7 @@
 export const commandGoModel = {
   providerId: 'command-go',
   modelId: 'deepseek/deepseek-v4.1-flash',
+  contextWindow: 1_000_000,
   displayName: 'Command Go',
   api: 'openai-completions',
   baseUrl: 'https://api.commandcode.ai/provider/v1',

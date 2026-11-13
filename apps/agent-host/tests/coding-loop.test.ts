@@ -1,3 +1,4 @@
+import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 /** 真实 Coding 开发闭环：读 → 改 → 跑 → 诊断 → 修复。 */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -60,7 +61,7 @@ describe('Coding 开发闭环', () => {
     models.push(fake)
     const model = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
     const open = () => createCodingService({ workspaceRoot: root, sessionId: 'order', runId: 'run-order', model }, {}, {
-      createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, dispose: () => undefined }),
+      createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     const service = open()
     await service.start()
@@ -110,7 +111,7 @@ describe('Coding 开发闭环', () => {
     models.push(fake)
     const model = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
     const service = createCodingService({ workspaceRoot: root, sessionId: 'reuse', runId: 'run-reuse', model }, {}, {
-      createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, dispose: () => undefined }),
+      createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     const secondResults: (string | undefined)[] = []
     try {
@@ -163,7 +164,7 @@ describe('Coding 开发闭环', () => {
         runtime: fake.runtime,
         model: fake.model,
         config: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-        costKnown: true,
+        costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model),
         dispose: () => undefined,
       }),
     })
@@ -215,7 +216,7 @@ describe('Coding 开发闭环', () => {
         runtime: fake.runtime,
         model: fake.model,
         config: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-        costKnown: true,
+        costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model),
         dispose: () => undefined,
       }),
     })
@@ -245,7 +246,7 @@ describe('Coding 开发闭环', () => {
         runtime: fake.runtime,
         model: fake.model,
         config: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-        costKnown: true,
+        costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model),
         dispose: () => undefined,
       }),
     })

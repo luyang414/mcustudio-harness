@@ -1,3 +1,4 @@
+import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 /**
  * 生产入口回归：提交任务 → 审批 → 执行 → 验证 → 终态 → 再次提交。
  * 用离线 provider 装配真实 Pi 会话；断言全部来自事件日志 / 会话文件 / 请求内容。
@@ -111,7 +112,7 @@ async function harness(
       runtime: fake.runtime,
       model: fake.model,
       config: FAKE_MODEL,
-      costKnown: options.model?.price !== undefined,
+      costKnown: options.model?.price !== undefined, thinkingLevels: thinkingLevelsOf(fake.model),
       dispose: () => fake.dispose(),
     }),
   })

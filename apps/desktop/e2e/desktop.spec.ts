@@ -45,7 +45,7 @@ function baseEnv(extra: Record<string, string>): Record<string, string> {
 
 async function launch(extra: Record<string, string>): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
-    args: [join(repoRoot, 'apps', 'desktop'), '--compat-desktop', `--user-data-dir=${test.info().outputPath('profile')}`],
+    args: [`--user-data-dir=${test.info().outputPath('profile')}`, join(repoRoot, 'apps', 'desktop'), '--compat-desktop'],
     cwd: repoRoot,
     env: baseEnv(extra),
   })

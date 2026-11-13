@@ -1,3 +1,4 @@
+import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -50,7 +51,7 @@ function fakeModel(turns: Parameters<typeof createFakeModel>[0] = [{ text: 'DONE
       runtime: fake.runtime,
       model: fake.model,
       config: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-      costKnown: true,
+      costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model),
       dispose: () => fake.dispose(),
     }
   }

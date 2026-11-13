@@ -38,6 +38,7 @@ export async function* terminalStream(invoke: Invoke | undefined, endpoint: stri
   const scope = request(endpoint, payload)
   let failed = false
   let attachment: string | undefined
+  let sending: Promise<void> | undefined
   try {
     if (endpoint === 'terminal/retain') {
       await invoke(scope)
@@ -53,18 +54,27 @@ export async function* terminalStream(invoke: Invoke | undefined, endpoint: stri
     const acks: unknown[] = []
     const send = async () => {
       if (uplink === undefined) return
+      const iterator = uplink[Symbol.asyncIterator]()
+      const cancelled = wait(signal).then(() => undefined)
       try {
-        for await (const input of uplink) {
+        while (!signal.aborted) {
+          const next = await Promise.race([iterator.next(), cancelled])
+          if (next === undefined || next.done || signal.aborted) return
+          const ack = await Promise.race([invoke({ ...scope, kind: 'input', lease, input: next.value }), cancelled])
           if (signal.aborted) return
-          acks.push(await invoke({ ...scope, kind: 'input', lease, input }))
+          acks.push(ack)
           if (acks.length > 512) throw invalid()
         }
       } catch {
         failed = !signal.aborted
         stop.abort()
+      } finally {
+        // AsyncGenerator.return may queue behind an unresolved next; do not let
+        // a non-cooperative producer keep the terminal attachment alive.
+        void iterator.return?.().catch(() => {})
       }
     }
-    void send()
+    sending = send()
     yield frame
     let priorState = ''
     while (!signal.aborted) {
@@ -88,6 +98,7 @@ export async function* terminalStream(invoke: Invoke | undefined, endpoint: stri
     if (!caller.aborted) throw error === replay ? replay : invalid()
   } finally {
     stop.abort()
-    if (attachment !== undefined) void invoke({ ...scope, kind: 'detach', lease: attachment }).catch(() => {})
+    await sending
+    if (attachment !== undefined) await invoke({ ...scope, kind: 'detach', lease: attachment }).catch(() => {})
   }
 }

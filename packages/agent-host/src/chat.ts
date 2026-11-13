@@ -39,7 +39,8 @@ export interface ChatRunOptions {
 }
 
 /**
- * chat Run 控制器：轮次/空闲预算、只读工具守卫、轻量完成（正常结束即 done）。
+ * chat Run 控制器：轮次/空闲预算、只读策略校验、轻量完成（正常结束即 done）。
+ * 实际工具限制由只读注册表与 Host handlers 承担。
  * 不产生 verifier.* 事件，模式在创建时固定，运行中不可由模型切换。
  */
 export class ChatRunController {
@@ -86,12 +87,6 @@ export class ChatRunController {
   assertMode(requested: SessionMode): void {
     if (requested !== this.mode) {
       throw new ChatPolicyError(`session mode is immutable: ${this.mode} cannot become ${requested}`)
-    }
-  }
-
-  assertToolAllowed(toolName: string): void {
-    if (!this.policy.toolAllowlist.includes(toolName)) {
-      throw new ChatPolicyError(`chat mode forbids tool ${toolName}`)
     }
   }
 

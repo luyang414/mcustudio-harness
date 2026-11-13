@@ -15,6 +15,14 @@ function snapshot(messages: unknown) {
 }
 
 describe('Coding message projection', () => {
+  it('保留上下文估算明细并拒绝不完整或负数的分类计数', () => {
+    const base = snapshot([])
+    const contextUsage = { tokens: 1500, percent: 0, contextWindow: 1_000_000, breakdown: { systemTokens: 200, toolsTokens: 300, messageTokens: 1000 } }
+    expect(expectOk(parseSnapshot({ ...base, coding: { ...base.coding, contextUsage } })).coding?.contextUsage).toEqual(contextUsage)
+    for (const breakdown of [{ systemTokens: 200 }, { systemTokens: 200, toolsTokens: -1, messageTokens: 1000 }]) {
+      expect(parseSnapshot({ ...base, coding: { ...base.coding, contextUsage: { ...contextUsage, breakdown } } }).ok).toBe(false)
+    }
+  })
   it('preserves unknown usage after compaction while retaining model capacity', () => {
     const base = snapshot([])
     const contextUsage = { tokens: null, percent: null, contextWindow: 8192 }
@@ -43,6 +51,23 @@ describe('Coding message projection', () => {
   })
 })
 
+describe('DSH 目标与计划动作', () => {
+  const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+
+  it('只接收完整且有界的目标变更参数和计划状态', () => {
+    expect(expectOk(parseHostParams('codingAction', { kind: 'goal', operation: 'create', context, objective: '修复登录', maxGoalRounds: 12 })))
+      .toEqual({ kind: 'goal', operation: 'create', context, objective: '修复登录', maxGoalRounds: 12 })
+    expect(expectOk(parseHostParams('codingAction', { kind: 'goal', operation: 'pause', context, id: 'goal-1', revision: 2 })))
+      .toEqual({ kind: 'goal', operation: 'pause', context, id: 'goal-1', revision: 2 })
+    expect(expectOk(parseHostParams('codingAction', { kind: 'setPlanMode', context, active: true })))
+      .toEqual({ kind: 'setPlanMode', context, active: true })
+    expect(expectErr(parseHostParams('codingAction', { kind: 'goal', operation: 'create', context, objective: ' ', maxGoalRounds: 12 })).path)
+      .toBe('params.objective')
+    expect(expectErr(parseHostParams('codingAction', { kind: 'setPlanMode', context, active: 'true' })).path)
+      .toBe('params.active')
+  })
+})
+
 describe('scoped Coding actions', () => {
   const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
 
@@ -55,6 +80,26 @@ describe('scoped Coding actions', () => {
     const action = { kind: 'prompt', context, text: 'check the file' }
     expect(expectOk(parseHostParams('codingAction', action))).toEqual(action)
     expect(expectErr(parseHostParams('codingAction', { ...action, attachments: ['secret.txt'] })).path).toBe('params.attachments')
+  })
+
+  it('validates queue and steer delivery plus every queue update operation', () => {
+    const prompt = { kind: 'prompt', context, text: 'follow up', delivery: 'queue' }
+    expect(expectOk(parseHostParams('codingAction', prompt))).toEqual(prompt)
+    expect(expectOk(parseHostParams('codingAction', { ...prompt, delivery: 'steer' })))
+      .toEqual({ ...prompt, delivery: 'steer' })
+    expect(parseHostParams('codingAction', { ...prompt, delivery: 'immediate' }).ok).toBe(false)
+
+    for (const action of [
+      { type: 'edit', text: 'edited follow up' },
+      { type: 'remove' },
+      { type: 'steer' },
+    ]) {
+      expect(expectOk(parseHostParams('codingAction', { kind: 'updateQueue', context, itemId: 'queue-1', action })))
+        .toEqual({ kind: 'updateQueue', context, itemId: 'queue-1', action })
+    }
+    expect(parseHostParams('codingAction', {
+      kind: 'updateQueue', context, itemId: 'queue-1', action: { type: 'remove', text: 'unexpected' },
+    }).ok).toBe(false)
   })
 
   it('requires a run, turn and approval identity for a Coding decision', () => {

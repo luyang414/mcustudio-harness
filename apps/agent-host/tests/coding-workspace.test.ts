@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
@@ -27,6 +27,25 @@ describe('Coding 工程上下文', () => {
 })
 
 describe('Coding 改动检查', () => {
+  it('删除空目录后撤回恢复目录，用户后来创建的内容保持不变', async () => {
+    const root = fixture.temp()
+    for (const name of ['restore', 'conflict']) mkdirSync(join(root, name))
+    const service = await fixture.open(root, [{ toolCalls: [
+      { id: 'delete-restore', name: 'delete_file', arguments: { path: 'restore' } },
+      { id: 'delete-conflict', name: 'delete_file', arguments: { path: 'conflict' } },
+    ] }, { text: 'done' }])
+    try {
+      await service.start()
+      await service.prompt('删除空目录')
+      expect(existsSync(join(root, 'restore'))).toBe(false)
+      expect(existsSync(join(root, 'conflict'))).toBe(false)
+      mkdirSync(join(root, 'conflict'))
+      writeFileSync(join(root, 'conflict/user.txt'), 'keep')
+      expect(await service.revertChanges()).toEqual({ reverted: ['restore'], conflicts: ['conflict'] })
+      expect(statSync(join(root, 'restore')).isDirectory()).toBe(true)
+      expect(readFileSync(join(root, 'conflict/user.txt'), 'utf8')).toBe('keep')
+    } finally { await service.dispose() }
+  })
   it('records actual creation and overwrite snapshots and leaves a rejected edit untouched', async () => {
     const root = fixture.temp()
     const path = 'new/deep/file.txt'

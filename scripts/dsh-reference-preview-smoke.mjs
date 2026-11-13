@@ -95,7 +95,7 @@ try {
     }))
     assert.deepEqual(geometry, { padding: '40px', drag: 'drag' })
   }
-  assert.equal(await page.locator('[data-slot="sidebar.brand.name"]').innerText(), 'Agent Desktop')
+  assert.equal(await page.locator('[data-slot="sidebar.brand.name"]').innerText(), 'McuStudio Harness')
   const mark = page.locator('[data-slot="sidebar.brand.mark"] img').first()
   await mark.waitFor()
   assert(await mark.evaluate(node => node.complete && node.naturalWidth > 0))
@@ -114,7 +114,7 @@ try {
   await history.click()
   const tool = page.locator('[data-tool="web_search"]').first()
   await tool.waitFor({ state: 'attached' })
-  assert.equal(await page.title(), 'Fixture 历史会话 — Agent Desktop')
+  assert.equal(await page.title(), 'Fixture 历史会话 — McuStudio Harness')
   if (desktop && process.platform === 'win32') await page.keyboard.press('Control+Alt+n')
   else await page.getByRole('button', { name: 'New session', exact: true }).filter({ hasText: 'New Session' }).click()
   const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
@@ -166,7 +166,7 @@ try {
   assert.deepEqual(remote, [])
   console.log(`Reference ${desktop ? 'Electron' : 'Chromium'} smoke passed: real index, local brand, composer, session tools, file preview${local ? ', lazy PDF render' : ''}, shell settings, no backend or external requests`)
 } catch (error) {
-  console.error(JSON.stringify({ errors, remote, visible: (await page?.locator('body').innerText())?.slice(-600) }, null, 2))
+  console.error(JSON.stringify({ errors, remote, visible: (await page?.locator('body').innerText().catch(() => undefined))?.slice(-600) }, null, 2))
   throw error
 } finally {
   await browser?.close()

@@ -11,14 +11,75 @@ const page = window as unknown as {
   __DSH_CONTEXT_PRESSURE__?: LiveContextPressure
   __DSH_FILE_UPLOAD__?: { fetch: ReturnType<typeof createDshTransport>['uploadFetch'] }
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
+  __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
 }
-if (page.localDshHost === undefined) throw new Error('本地 DSH Host 桥未加载。')
+if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
 const commandOutput = createLiveCommandOutputSource()
 page.__DSH_COMMAND_OUTPUT__ = commandOutput
 const contextPressure = createLiveContextPressure()
 page.__DSH_CONTEXT_PRESSURE__ = contextPressure
 let latestContext: import('@agent-desktop/desktop-protocol').CodingActionContext | undefined
+let permissionNoticeKey: string | undefined
+let dismissedPermissionNoticeKey: string | undefined
+let permissionNoticeElement: HTMLElement | undefined
+
+function updatePermissionNotice(view: import('@agent-desktop/desktop-protocol').DesktopView): void {
+  const coding = view.snapshot?.coding
+  const text = view.connection === 'connected' ? coding?.permissionNotice : undefined
+  const hostInstanceId = view.hostInstanceId
+  if (text === undefined || coding === undefined || hostInstanceId === undefined) {
+    permissionNoticeElement?.remove()
+    permissionNoticeElement = undefined
+    permissionNoticeKey = undefined
+    return
+  }
+  const key = `${hostInstanceId}:${coding.workspaceId}:${coding.sessionId}:${text}`
+  if (key === permissionNoticeKey || key === dismissedPermissionNoticeKey) return
+  permissionNoticeElement?.remove()
+  const notice = document.createElement('section')
+  notice.dataset.permissionMigrationNotice = ''
+  notice.setAttribute('role', 'status')
+  notice.setAttribute('aria-live', 'polite')
+  notice.style.cssText = 'position:fixed;z-index:10000;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;max-width:calc(100vw - 24px);padding:12px 14px;background:#fff8e8;color:#563b13;border:1px solid #d8b266;border-left:4px solid #b36a00;border-radius:4px;box-shadow:0 4px 16px #0002;font:13px/1.45 system-ui,sans-serif'
+  const message = document.createElement('span')
+  message.textContent = text
+  const close = document.createElement('button')
+  close.type = 'button'
+  close.setAttribute('aria-label', '关闭权限迁移提示')
+  close.textContent = '关闭'
+  close.style.cssText = 'flex:none;border:0;background:transparent;color:inherit;padding:4px 6px;cursor:pointer;font:inherit'
+  close.addEventListener('click', () => {
+    dismissedPermissionNoticeKey = key
+    notice.remove()
+    permissionNoticeElement = undefined
+  })
+  notice.append(message, close)
+  document.body.append(notice)
+  permissionNoticeElement = notice
+  permissionNoticeKey = key
+}
+
 page.__DSH_NATIVE_OPEN__ = nativeOpenTransport(page.localDshHost, () => latestContext)
+
+/** 输入框增长高度与 DSH 的 --dsh-composer-text-max-height 对齐。 */
+const COMPOSER_HEIGHT: Record<'compact' | 'roomy' | 'half-chat', string> = {
+  compact: '120px',
+  roomy: '224px',
+  'half-chat': '336px',
+}
+
+async function applyLocalPreferences(): Promise<void> {
+  try {
+    const preferences = await page.localDshHost?.getPreferences?.()
+    const size = preferences?.uiChat?.composerSize ?? 'half-chat'
+    document.documentElement.style.setProperty('--dsh-composer-text-max-height', COMPOSER_HEIGHT[size])
+  } catch {
+    document.documentElement.style.setProperty('--dsh-composer-text-max-height', COMPOSER_HEIGHT['half-chat'])
+  }
+}
+
+void applyLocalPreferences()
+window.addEventListener('mcu:preferences-changed', () => { void applyLocalPreferences() })
 
 const transport = createDshTransport(page.localDshHost, (view) => {
   const coding = view.snapshot?.coding
@@ -26,8 +87,10 @@ const transport = createDshTransport(page.localDshHost, (view) => {
     ? { hostInstanceId: view.hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId } : undefined
   commandOutput.accept(view)
   contextPressure.accept(view)
+  updatePermissionNotice(view)
 })
 page.__DSH_TRANSPORT__ = { ownsHost: true, rpc: transport.rpc }
 page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch }
+page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.saveExport }
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
 window.addEventListener('pagehide', () => transport.dispose(), { once: true })

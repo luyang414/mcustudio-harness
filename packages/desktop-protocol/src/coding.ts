@@ -12,7 +12,7 @@ export interface CodingActionContext {
 export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
 export type CodingAction = { readonly context: CodingActionContext } & (
-  | { readonly kind: 'prompt'; readonly text: string; readonly receipts?: readonly string[] }
+  | { readonly kind: 'prompt'; readonly text: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[] }
   | { readonly kind: 'abort'; readonly turnId: string }
   | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: 'approved' | 'denied' }
   | { readonly kind: 'createSession' }
@@ -21,9 +21,20 @@ export type CodingAction = { readonly context: CodingActionContext } & (
   | { readonly kind: 'renameSession'; readonly name: string }
   | { readonly kind: 'selectModel'; readonly providerId: string; readonly modelId: string; readonly reasoningEffort?: string }
   | { readonly kind: 'forkSession'; readonly sourceMessageId: string }
+  | { readonly kind: 'goal'; readonly operation: 'create'; readonly objective: string; readonly maxGoalRounds?: number }
+  | { readonly kind: 'goal'; readonly operation: 'edit'; readonly id: string; readonly revision: number; readonly objective: string }
+  | { readonly kind: 'goal'; readonly operation: 'pause' | 'resume' | 'clear'; readonly id: string; readonly revision: number }
+  | { readonly kind: 'setPlanMode'; readonly active: boolean }
   | { readonly kind: 'feedback'; readonly request: CodingFeedbackRequest }
   | { readonly kind: 'switchSession'; readonly targetSessionId: string }
+  | { readonly kind: 'updateQueue'; readonly itemId: string; readonly action: CodingQueueAction }
 )
+
+/** DSH 队列条目的编辑/删除/插话操作；对应 session/updateQueue 的 action。 */
+export type CodingQueueAction =
+  | { readonly type: 'edit'; readonly text: string }
+  | { readonly type: 'remove' }
+  | { readonly type: 'steer' }
 
 export function matchesCodingContext(
   hostInstanceId: string | undefined,
@@ -44,14 +55,35 @@ export function codingContextAt(value: unknown, path: string): CodingActionConte
 
 export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
-  const kind = enumAt(record['kind'], child(path, 'kind'), ['prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'feedback'])
+  const kind = enumAt(record['kind'], child(path, 'kind'), ['prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { prompt: ['text', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], feedback: ['request'] }[kind]
+  const fields: readonly string[] = { prompt: ['text', 'delivery', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
   switch (kind) {
     case 'feedback': return { kind, context, request: codingFeedbackAt(record['request'], child(path, 'request')) }
+    case 'goal': {
+      const operation = enumAt(record['operation'], child(path, 'operation'), ['create', 'edit', 'pause', 'resume', 'clear'])
+      if (operation === 'create') {
+        if (record['id'] !== undefined || record['revision'] !== undefined) fail(child(path, 'id'), 'unexpected goal reference')
+        const objective = stringAt(record['objective'], child(path, 'objective'), { min: 1, max: 8192 })
+        if (objective.trim() === '') fail(child(path, 'objective'), 'expected non-blank objective')
+        return { kind, operation, context,
+          objective,
+          ...(record['maxGoalRounds'] === undefined ? {} : { maxGoalRounds: intAt(record['maxGoalRounds'], child(path, 'maxGoalRounds'), { min: 1, max: 1000 }) }) }
+      }
+      const id = idAt(record['id'], child(path, 'id'))
+      const revision = intAt(record['revision'], child(path, 'revision'), { min: 1 })
+      if (operation === 'edit') {
+        const objective = stringAt(record['objective'], child(path, 'objective'), { min: 1, max: 8192 })
+        if (objective.trim() === '') fail(child(path, 'objective'), 'expected non-blank objective')
+        return { kind, operation, context, id, revision, objective }
+      }
+      if (record['objective'] !== undefined || record['maxGoalRounds'] !== undefined) fail(child(path, 'objective'), 'unexpected goal edit')
+      return { kind, operation, context, id, revision }
+    }
+    case 'setPlanMode': return { kind, context, active: boolAt(record['active'], child(path, 'active')) }
     case 'forkSession': return { kind, context, sourceMessageId: idAt(record['sourceMessageId'], child(path, 'sourceMessageId')) }
     case 'selectModel': return { kind, context, providerId: idAt(record['providerId'], child(path, 'providerId')), modelId: idAt(record['modelId'], child(path, 'modelId')),
       ...(record['reasoningEffort'] === undefined ? {} : { reasoningEffort: idAt(record['reasoningEffort'], child(path, 'reasoningEffort')) }) }
@@ -66,7 +98,7 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
         return parsed
       })
       if (text.trim() === '' && receipts === undefined) fail(child(path, 'text'), 'expected non-blank text or attachments')
-      return { kind, context, text, ...(receipts === undefined ? {} : { receipts }) }
+      return { kind, context, text, ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }) }
     }
     case 'abort': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')) }
     case 'decide': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')), runId: idAt(record['runId'], child(path, 'runId')),
@@ -74,6 +106,20 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
     case 'createSession':
     case 'compact': return { kind, context }
     case 'switchSession': return { kind, context, targetSessionId: idAt(record['targetSessionId'], child(path, 'targetSessionId')) }
+    case 'updateQueue': {
+      const itemId = idAt(record['itemId'], child(path, 'itemId'))
+      const actionPath = child(path, 'action')
+      const actionRecord = recordAt(record['action'], actionPath)
+      const type = enumAt(actionRecord['type'], child(actionPath, 'type'), ['edit', 'remove', 'steer'])
+      if (type === 'edit') {
+        if (actionRecord['text'] === undefined) fail(child(actionPath, 'text'), 'expected edit text')
+        const text = stringAt(actionRecord['text'], child(actionPath, 'text'), { min: 1, max: MAX_PROMPT_CHARS })
+        if (text.trim() === '') fail(child(actionPath, 'text'), 'expected non-blank text')
+        return { kind, context, itemId, action: { type, text } }
+      }
+      if (actionRecord['text'] !== undefined) fail(child(actionPath, 'text'), 'unexpected action field')
+      return { kind, context, itemId, action: { type } }
+    }
   }
 }
 
@@ -81,6 +127,7 @@ const TOOL_STATES = ['running', 'completed', 'failed', 'cancelled'] as const
 export type CodingToolStatus = typeof TOOL_STATES[number]
 
 interface ToolFields {
+  readonly completedAt?: number
   readonly name: string
   readonly args: string
   readonly result?: string
@@ -114,6 +161,7 @@ export interface CodingMessageView {
   readonly sourceId?: string
   readonly turnId: string
   readonly timestamp: number
+  readonly completedAt?: number
   readonly role: 'user' | 'assistant'
   readonly state: 'streaming' | 'complete' | 'interrupted' | 'error'
   readonly blocks: readonly CodingMessageBlock[]
@@ -163,6 +211,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
   return {
     name: idAt(presentAt(record, 'name', path), child(path, 'name')),
     args: textAt(presentAt(record, 'args', path), child(path, 'args')),
+    ...(record['completedAt'] === undefined ? {} : { completedAt: intAt(record['completedAt'], child(path, 'completedAt'), { min: 0 }) }),
     ...(result === undefined ? {} : { result }),
     ...(exitCode === undefined ? {} : { exitCode }),
     ...(diff === undefined ? {} : { diff }),
@@ -234,6 +283,7 @@ export function codingMessagesAt(value: unknown, path: string): readonly CodingM
       role,
       turnId: idAt(record['turnId'], child(entryPath, 'turnId')),
       timestamp: intAt(record['timestamp'], child(entryPath, 'timestamp'), { min: 0 }),
+      ...(record['completedAt'] === undefined ? {} : { completedAt: intAt(record['completedAt'], child(entryPath, 'completedAt'), { min: 0 }) }),
       blocks: arrayAt(record['blocks'], child(entryPath, 'blocks'), (block, blockPath) => blockAt(block, blockPath, blockIds)),
       ...(record['provider'] === undefined ? {} : { provider: idAt(record['provider'], child(entryPath, 'provider')) }),
       ...(record['model'] === undefined ? {} : { model: idAt(record['model'], child(entryPath, 'model')) }),

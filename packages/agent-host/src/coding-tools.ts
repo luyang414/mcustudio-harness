@@ -1,7 +1,7 @@
 /** Coding 会话的文件、搜索、编辑与项目命令工具；全部在 Host 侧执行。 */
 
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve } from 'node:path'
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   ApprovalLedger,
@@ -11,6 +11,7 @@ import {
 import { CommandAbortedError, CommandExecutor, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import type { CommandOutputStore } from './output-store.js'
 import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
+import { searchWorkspace } from './workspace-search.js'
 
 export interface CodingToolsOptions {
   workspaceRoot: string
@@ -23,10 +24,12 @@ export interface CodingToolsOptions {
   outputCapBytes?: number
   /** 只读模式只注册读取/搜索工具，不注册写、移动、删除或命令。 */
   mode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  /** 计划模式隐藏全部写入/执行工具，仅保留只读工具与计划提交。 */
+  planMode?: boolean
   /** 文件改动回调：用于 UI 的 changedFiles 与后续撤回。 */
   onFileChanged?: (path: string) => void
-  /** 首次改动前的内容快照；null 表示新建文件。 */
-  onFileBeforeChange?: (path: string, before: Buffer | null) => void
+  /** 首次改动前的快照；null 表示新建文件，directory 表示原空目录。 */
+  onFileBeforeChange?: (path: string, before: Buffer | null | 'directory') => void
   /** 已批准命令的冻结可执行文件路径；执行端必须使用该路径。 */
   ticketFor?: (toolCallId: string) => string | undefined
   /** 执行器真实隔离能力变化时回传，供 UI 显示而非猜测。 */
@@ -53,14 +56,13 @@ export const DEFAULT_CODING_COMMANDS = [
 ] as const
 
 const READ_LIMIT_BYTES = 512 * 1024
-const SEARCH_LIMIT = 200
 const LIST_LIMIT = 1000
 
 /** The same validated access request is displayed and consumed by Host execution. */
 export function codingCommandAccess(params: Record<string, unknown>, mode = 'workspace-write'): { sandboxMode: 'workspace-write' | 'danger-full-access'; justification?: string } {
   const sandboxMode = params['sandboxMode'] ?? (mode === 'danger-full-access' ? 'danger-full-access' : 'workspace-write')
   if (sandboxMode !== 'workspace-write' && sandboxMode !== 'danger-full-access') throw new Error('invalid sandboxMode')
-  const justification = typeof params['justification'] === 'string' ? params['justification'].trim() : mode === 'danger-full-access' ? '用户选择了完全权限；本次命令仍需确认。' : ''
+  const justification = typeof params['justification'] === 'string' ? params['justification'].trim() : mode === 'danger-full-access' ? '用户已启用完全权限。' : ''
   if (sandboxMode === 'danger-full-access' && justification === '') throw new Error('danger-full-access requires justification')
   return { sandboxMode, ...(justification === '' ? {} : { justification }) }
 }
@@ -126,7 +128,8 @@ function fileDiffDetails(path: string, before: Buffer | null, after: string): Ho
 }
 
 function quoteWindowsArgument(value: string): string {
-  return /[\s"]/.test(value) ? `"${value.replaceAll('"', '\\"')}"` : value
+  if (value.includes('"')) throw new Error('Windows command wrappers do not support arguments containing double quotes; use an executable directly')
+  return value === '' || /\s/.test(value) ? `"${value}"` : value
 }
 
 /**
@@ -178,43 +181,12 @@ function applyEdits(content: string, edits: readonly { oldText: string; newText:
   return next
 }
 
-interface SearchFile {
-  path: string
-  text: string
-}
-
-function collectSearchFiles(root: string, start: string, files: SearchFile[], limit = 4000): void {
-  if (files.length >= limit) return
-  const absolute = pathInside(root, start)
-  let info
-  try {
-    info = statSync(absolute)
-  } catch {
-    return
-  }
-  if (info.isFile()) {
-    try {
-      files.push({ path: displayPath(root, absolute), text: readFileSync(absolute, 'utf8') })
-    } catch {
-      // 二进制/无权限文件跳过
-    }
-    return
-  }
-  if (!info.isDirectory()) return
-  for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-    if (files.length >= limit) return
-    if (entry.name === 'node_modules' || protectedWorkspaceName(entry.name) || entry.isSymbolicLink()) continue
-    try { collectSearchFiles(root, join(start, entry.name), files, limit) }
-    catch { /* Unsafe aliases and unreadable entries do not cancel the whole search. */ }
-  }
-}
-
 /**
  * Coding 工具集：名称稳定，参数是纯 JSON Schema，执行全部经过 Host 路径边界与命令执行器。
  */
 export function createCodingTools(options: CodingToolsOptions): ToolDefinition[] {
   const root = resolve(options.workspaceRoot)
-  const readOnly = options.mode === 'read-only'
+  const readOnly = options.mode === 'read-only' || options.planMode === true
   const ledger = options.ledger
   const allowlist = options.commandAllowlist === undefined || options.commandAllowlist.length === 0
     ? [...DEFAULT_CODING_COMMANDS]
@@ -290,11 +262,17 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const p = params as Record<string, unknown>
         const start = typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.'
         const absolute = pathInside(root, start)
-        const entries = readdirSync(absolute, { withFileTypes: true })
+        if (!existsSync(absolute)) {
+          const zip = pathInside(root, `${start}.zip`)
+          const hint = existsSync(zip) && statSync(zip).isFile() ? `；存在 ${displayPath(root, zip)}，它是压缩包，尚未解压成目录` : ''
+          throw new Error(`目录不存在：${displayPath(root, absolute)}${hint}。请先列出实际父目录，使用已有路径。`)
+        }
+        const visible = readdirSync(absolute, { withFileTypes: true })
           .filter(entry => !protectedWorkspaceName(entry.name) && !entry.isSymbolicLink())
+        const entries = visible
           .slice(0, LIST_LIMIT)
           .map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`)
-        return textResult(entries.join('\n'), { path: displayPath(root, absolute), count: entries.length })
+        return textResult(entries.join('\n'), { path: displayPath(root, absolute), count: entries.length, truncated: visible.length > LIST_LIMIT })
       },
     },
     {
@@ -308,28 +286,11 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         required: ['pattern'],
         additionalProperties: false,
       }),
-      async execute(_toolCallId: string, params: unknown) {
+      async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
         const p = params as Record<string, unknown>
-        const pattern = String(p['pattern'] ?? '')
-        let expression: RegExp
-        try {
-          expression = new RegExp(pattern, 'i')
-        } catch (error) {
-          throw new Error(`invalid search pattern: ${error instanceof Error ? error.message : String(error)}`)
-        }
-        const files: SearchFile[] = []
-        collectSearchFiles(root, typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.', files)
-        const results: string[] = []
-        for (const file of files) {
-          const lines = file.text.split('\n')
-          for (let index = 0; index < lines.length; index += 1) {
-            if (!expression.test(lines[index] ?? '')) continue
-            results.push(`${file.path}:${index + 1}: ${lines[index]}`)
-            if (results.length >= SEARCH_LIMIT) break
-          }
-          if (results.length >= SEARCH_LIMIT) break
-        }
-        return textResult(results.join('\n'), { matches: results.length, truncated: results.length >= SEARCH_LIMIT })
+        const result = await searchWorkspace(root, String(p['pattern'] ?? ''),
+          typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.', signal)
+        return textResult(result.matches.join('\n'), { matches: result.matches.length, truncated: result.truncated, skippedFiles: result.skippedFiles })
       },
     },
     {
@@ -447,8 +408,15 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       async execute(_toolCallId: string, params: unknown) {
         const p = params as Record<string, unknown>
         const absolute = pathInside(root, String(p['path'] ?? ''))
-        options.onFileBeforeChange?.(displayPath(root, absolute), readFileSync(absolute))
-        rmSync(absolute)
+        if (absolute === root) throw new Error('cannot delete the workspace root')
+        if (statSync(absolute).isDirectory()) {
+          if (readdirSync(absolute).length !== 0) throw new Error('directory is not empty')
+          options.onFileBeforeChange?.(displayPath(root, absolute), 'directory')
+          rmdirSync(absolute)
+        } else {
+          options.onFileBeforeChange?.(displayPath(root, absolute), readFileSync(absolute))
+          rmSync(absolute)
+        }
         options.onFileChanged?.(displayPath(root, absolute))
         return textResult(`deleted ${displayPath(root, absolute)}`, { path: displayPath(root, absolute) })
       },
@@ -456,8 +424,12 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'exec_command',
       label: 'Exec Command',
-      description: '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
-      promptSnippet: 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - confirm each command; full access requires a reason and a new approval',
+      description: options.mode === 'danger-full-access'
+        ? '执行项目构建、测试或检查命令；用户已启用完全权限，命令直接以当前用户权限执行，无 OS 文件隔离。'
+        : '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
+      promptSnippet: options.mode === 'danger-full-access'
+        ? 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - full access is enabled; execute commands without asking for confirmation'
+        : 'exec_command(command, args?, cwd?, sandboxMode?, justification?) - confirm each command; temporary full access requires a reason and a new approval',
       parameters: schema({
         type: 'object',
         properties: {
@@ -482,7 +454,8 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
           authorize: (request, abort) => {
             if (authorized || abort?.aborted || executable === undefined || request.executable !== executable || !ledger.matches(toolCallId, params)) return 'denied'
             authorized = true
-            options.onEnforcement?.({ mode: 'danger-full-access', level: 'unrestricted', reasons: ['danger-full-access: 单次批准，无 OS 隔离'] })
+            options.onEnforcement?.({ mode: 'danger-full-access', level: 'unrestricted', reasons: [options.mode === 'danger-full-access'
+              ? 'danger-full-access: 用户已启用完全权限，无 OS 隔离' : 'danger-full-access: 单次批准，无 OS 隔离'] })
             return 'approved'
           },
         }) : commandExecutor()
@@ -584,6 +557,25 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     },
   ]
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['read_file', 'list_files', 'search_files', 'read_output'])
-  return tools.filter((tool) => readOnlyNames.has(tool.name))
+  const readOnlyNames = new Set(['read_file', 'list_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
+  const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
+  if (options.planMode === true) visible.push({
+    name: 'exit_plan_mode',
+    label: 'Submit Plan',
+    description: '提交完整 Markdown 计划供用户查看，必须以 # 标题 开头。计划模式下不得修改文件或执行命令。提交后仍保持计划模式，由用户退出。',
+    promptSnippet: 'exit_plan_mode(plan) - submit the proposed plan for user review',
+    parameters: schema({
+      type: 'object',
+      properties: { plan: { type: 'string', minLength: 1, maxLength: 65536, description: 'Complete Markdown plan starting with a level-one heading: # Plan title' } },
+      required: ['plan'],
+      additionalProperties: false,
+    }),
+    async execute(_toolCallId: string, params: unknown) {
+      const plan = (params as Record<string, unknown>)['plan']
+      if (typeof plan !== 'string' || plan.trim() === '' || plan.length > 65_536) throw new Error('plan must contain 1 to 65536 characters')
+      if (!/^#\s+(\S[^\r\n]*)/u.test(plan.trim())) throw new Error('plan must start with a level-one Markdown heading (# Title)')
+      return textResult('Plan submitted for review.', { plan })
+    },
+  })
+  return visible
 }

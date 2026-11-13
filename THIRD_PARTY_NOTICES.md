@@ -47,3 +47,10 @@ SOFTWARE.
 
 `react`、`react-dom`、`diff`、`clsx` 等生产依赖的许可文本由各自 npm 包内的 LICENSE 文件提供；
 打包时由 electron-builder 随 `node_modules` 一并收集，不在此重复。
+
+## ThinkRail（JetBrains/thinkrail）— Apache License 2.0（设计参考）
+
+- 上游仓库：`https://github.com/JetBrains/thinkrail`
+- 参考基线：commit `883affb98416fddd2d8c4f7f18fba92cc435cb4b`
+- 用途：仅作**设计参考**——借其提供方设置的契约命名（`ProviderStatus` / `ProviderStatusReport` / `CustomEndpoint`）与状态合并、端点探测的算法思路（`THINKRAIL-001`）、Pi 队列镜像与编辑/删除/插话算法（`THINKRAIL-002`），设置信息架构与交互模式（模型可见性、输入框大小、终端、MCP 服务器，`THINKRAIL-003`），以及 Prompt 模板管理（全局/项目作用域与编辑器，`THINKRAIL-004`）；McuStudio 内部以 Pi 原生 `ModelRuntime`（`auth.json` / `models.json`）、`packages/mcp-client`、Pi prompt templates 与 DSH 前端重新实现，**不引入 `@thinkrail/*` 运行时依赖**，也不复制其源码。
+- 完整许可文本：`https://www.apache.org/licenses/LICENSE-2.0`（Apache-2.0 允许商业使用、修改与再分发，须保留版权与许可声明并标注修改）。

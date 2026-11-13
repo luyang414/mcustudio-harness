@@ -1,0 +1,124 @@
+/**
+ * CDP 驱动公共库：起真实 Electron（远程调试端口）→ 连页面 target → Runtime.evaluate。
+ * 供 cdp-smoke.mjs / cdp-explore.mjs 共用。见 apps/desktop/e2e/README.md「CDP 直连」。
+ */
+import { spawn } from 'node:child_process'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
+export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
+/** CDP 测试统一使用的真实模型：Command Code Go 的 DeepSeek V4.1 Flash。 */
+export const TEST_MODEL = { provider: 'commandcode', id: 'deepseek/deepseek-v4.1-flash', baseUrl: 'https://api.commandcode.ai/provider/v1', api: 'openai-completions' }
+
+export function preflight() {
+  const electronBin = process.platform === 'win32'
+    ? join(repo, 'node_modules', 'electron', 'dist', 'electron.exe')
+    : join(repo, 'node_modules', '.bin', 'electron')
+  if (!existsSync(electronBin)) throw new Error('未找到 Electron，请先 pnpm install')
+  if (!existsSync(join(repo, 'apps', 'desktop', 'lib', 'main.js')) || !existsSync(join(repo, '.dsh-reference', 'local-dist'))) {
+    throw new Error('缺少构建产物：请先 pnpm build && pnpm desktop:dsh:build')
+  }
+  return electronBin
+}
+
+/** 启动真实 Electron + 本地 Host，返回 { app, userData, cdp, close }。
+ * model 可选：{ provider, id, baseUrl, api } 经进程环境覆盖默认模型（不影响工作区 config），
+ * 凭据仍从 ~/.pi/agent/auth.json 读取。 */
+export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model } = {}) {
+  const electronBin = preflight()
+  const userData = mkdtempSync(join(tmpdir(), 'mcu-cdp-'))
+  const env = { ...process.env, ...extraEnv }
+  delete env.ELECTRON_RUN_AS_NODE
+  delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
+  if (model) {
+    env.MCU_MODEL_PROVIDER = model.provider
+    env.MCU_MODEL_ID = model.id
+    if (model.baseUrl) env.MCU_MODEL_BASE_URL = model.baseUrl
+    if (model.api) env.MCU_MODEL_API = model.api
+  }
+  const app = spawn(electronBin, ['apps/desktop', '--dsh-local-host', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, ...extraArgs],
+    { cwd: repo, env, stdio: 'ignore' })
+  const page = await listPage(port)
+  const cdp = await connect(page.webSocketDebuggerUrl)
+  const close = () => {
+    try { cdp.close() } catch { /* ignore */ }
+    try { app.kill() } catch { /* ignore */ }
+    try { rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* 沙箱删除保护 */ }
+  }
+  return { app, userData, cdp, close }
+}
+
+async function listPage(port) {
+  for (let i = 0; i < 60; i++) {
+    try {
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      const page = list.find((t) => t.type === 'page')
+      if (page?.webSocketDebuggerUrl) return page
+    } catch { /* 端口还没起来 */ }
+    await sleep(300)
+  }
+  throw new Error('CDP 页面 target 未就绪')
+}
+
+function connect(url) {
+  return new Promise((res, rej) => {
+    const ws = new WebSocket(url)
+    const pending = new Map()
+    let id = 0
+    ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id) } }
+    ws.onerror = rej
+    ws.onopen = () => res({
+      send: (method, params = {}) => new Promise((r) => { const i = ++id; pending.set(i, r); ws.send(JSON.stringify({ id: i, method, params })) }),
+      close: () => ws.close(),
+    })
+  })
+}
+
+/** 页面内求值；返回 {value} 或 {err}。 */
+export async function evalIn(cdp, expression) {
+  const r = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+  if (r.result?.exceptionDetails) return { err: r.result.exceptionDetails.exception?.description ?? r.result.exceptionDetails.text ?? 'eval error' }
+  return { value: r.result?.result?.value }
+}
+
+/** 轮询直到 expression 返回真值或超时。 */
+export async function waitFor(cdp, expression, timeoutMs = 15000, stepMs = 300) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    const { value } = await evalIn(cdp, expression)
+    if (value) return value
+    await sleep(stepMs)
+  }
+  return undefined
+}
+
+/** 读取当前 Host 快照（JSON）。 */
+export async function view(cdp) {
+  const { value } = await evalIn(cdp, 'window.localDshHost.getView().then(v=>JSON.stringify(v))')
+  try { return value ? JSON.parse(value) : undefined } catch { return undefined }
+}
+
+/** 等会话进入 ready/idle/failed。 */
+export async function waitReady(cdp, timeoutMs = 30000) {
+  return waitFor(cdp, '(async()=>{const v=await window.localDshHost.getView();return v.snapshot&&["ready","idle","failed"].includes(v.snapshot.session.status)?v.snapshot.session.status:null})()', timeoutMs)
+}
+
+/** 在 composer 输入框填入文本并发送（Enter=follow-up/普通发送，Ctrl+Enter=插话）。 */
+export async function sendMessage(cdp, text, { steer = false } = {}) {
+  const expr = `(async()=>{
+    const input = document.querySelector('[data-composer-card] [data-composer-input][contenteditable="true"]')
+    if (!input) return 'NOINPUT'
+    input.focus()
+    // 用 execCommand 写入文本，触发受控编辑器更新
+    document.execCommand('insertText', false, ${JSON.stringify(text)})
+    await new Promise(r=>setTimeout(r,120))
+    input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true,cancelable:true,${steer ? "ctrlKey:true," : ''}composed:true}))
+    await new Promise(r=>setTimeout(r,120))
+    return 'SENT'
+  })()`
+  return evalIn(cdp, expr)
+}

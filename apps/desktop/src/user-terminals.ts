@@ -7,27 +7,40 @@ import type { IPty } from 'node-pty'
 import type { Terminal } from '@xterm/headless'
 import type { SerializeAddon } from '@xterm/addon-serialize'
 import { bindWindowsTerminal } from './terminal-job.js'
+import type { DesktopPreferences, TerminalShellPreference } from './preferences.js'
 
 const require = createRequire(import.meta.url)
-const scrollback = 1000
 const maxInputBytes = 64 * 1024
 const maxBufferedBytes = 512 * 1024
 const maxCols = 300
 const maxRows = 150
-const maxHistory = 256 * 1024
+const defaultScrollbackLines = 1000
 const isWindows = process.platform === 'win32'
 const integer = (value: unknown, max: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= max
 const identity = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9_-]{1,160}$/iu.test(value)
 const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
 
-function shellProfiles() {
+function shellProfiles(preferred: TerminalShellPreference = 'auto') {
+  if (!isWindows) {
+    return ([['/bin/bash', ['--noprofile', '--norc', '-i']], ['/bin/sh', ['-i']]] as const)
+      .filter(([path]) => isAbsolute(path) && existsSync(path))
+      .map(([path, args]) => ({ path, args: [...args], name: basename(path) }))
+  }
   const system = process.env.SystemRoot ?? String.raw`C:\Windows`
-  const paths = isWindows ? [
-    [join(system, 'System32', 'cmd.exe'), ['/D', '/Q']],
-    [join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile']],
-  ] as const : [['/bin/bash', ['--noprofile', '--norc', '-i']], ['/bin/sh', ['-i']]] as const
-  return paths.filter(([path]) => isAbsolute(path) && existsSync(path))
-    .map(([path, args]) => ({ path, args: [...args], name: basename(path).replace(/\.exe$/iu, '') }))
+  const candidates = {
+    cmd: [join(system, 'System32', 'cmd.exe'), ['/D', '/Q']],
+    powershell: [join(system, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'), ['-NoLogo', '-NoProfile']],
+    pwsh: [join(process.env.ProgramFiles ?? String.raw`C:\Program Files`, 'PowerShell', '7', 'pwsh.exe'), ['-NoLogo', '-NoProfile']],
+  } as const
+  const order: readonly Exclude<TerminalShellPreference, 'auto'>[] = preferred === 'pwsh'
+    ? ['pwsh', 'powershell', 'cmd']
+    : preferred === 'powershell' ? ['powershell', 'cmd', 'pwsh'] : ['cmd', 'powershell', 'pwsh']
+  return order.flatMap((id) => {
+    const [path, args] = candidates[id]
+    return isAbsolute(path) && existsSync(path)
+      ? [{ path, args: [...args], name: basename(path).replace(/\.exe$/iu, '') }]
+      : []
+  })
 }
 
 function shellEnv() {
@@ -37,7 +50,7 @@ function shellEnv() {
     'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'USERNAME', 'USER', 'LOGNAME', 'LANG', 'LC_ALL',
     'PROCESSOR_ARCHITECTURE', 'NUMBER_OF_PROCESSORS'])
   return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => names.has(key.toUpperCase()))),
-    TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'Agent Desktop' }
+    TERM: 'xterm-256color', COLORTERM: 'truecolor', TERM_PROGRAM: 'McuStudio Harness' }
 }
 
 type Shell = ReturnType<typeof shellProfiles>[number]
@@ -65,13 +78,18 @@ interface Entry {
 export class UserTerminals {
   private readonly entries = new Map<string, Entry>()
 
+  constructor(private readonly getPreferences: () => DesktopPreferences = () => ({ developerToolsEnabled: true })) {}
+
   async invoke(cwd: string, activeSession: string, raw: unknown) {
     const { kind, sessionId, id, request, title, lease, cursor, input } = object(raw)
     if (!identity(sessionId)) throw new Error('Invalid terminal session')
     const prefix = JSON.stringify([cwd, sessionId]).slice(0, -1) + ','
+    const preferences = this.getPreferences()
+    const terminalPreferences = preferences.uiTerminal
     if (kind === 'list') return [...this.entries].filter(([key]) => key.startsWith(prefix)).map(([, value]) => value.info)
-    if (kind === 'environment') return { cwd, maxInputBytes, maxBufferedBytes, maxCols, maxRows, scrollback }
-    if (kind === 'shells') return shellProfiles()
+    if (kind === 'environment') return { cwd, maxInputBytes, maxBufferedBytes, maxCols, maxRows,
+      scrollback: terminalPreferences?.scrollbackLines ?? defaultScrollbackLines }
+    if (kind === 'shells') return shellProfiles(terminalPreferences?.shell ?? 'auto')
     if (!identity(id)) throw new Error('Invalid terminal ID')
     const key = JSON.stringify([cwd, sessionId, id])
     const entry = this.entries.get(key)
@@ -81,7 +99,7 @@ export class UserTerminals {
     }
     if (kind === 'create') {
       if (sessionId !== activeSession) throw new Error('Inactive terminal session')
-      return entry?.ready ?? entry?.info ?? this.open(key, cwd, id, request)
+      return entry?.ready ?? entry?.info ?? this.open(key, prefix, cwd, id, request, preferences)
     }
     if (entry === undefined) throw new Error('Terminal is no longer available')
     await entry.ready
@@ -116,13 +134,17 @@ export class UserTerminals {
     if (typeof lease !== 'string' || entry.lease !== lease) throw new Error('Terminal attachment is no longer active')
   }
 
-  private open(key: string, cwd: string, id: string, raw: unknown): Promise<Info> {
-    if (this.entries.size >= 12) throw new Error('Close an existing terminal before opening another')
+  private open(key: string, prefix: string, cwd: string, id: string, raw: unknown, preferences: DesktopPreferences): Promise<Info> {
+    if ([...this.entries.keys()].filter(value => value.startsWith(prefix)).length >= 12) {
+      throw new Error('Close a terminal in this conversation before opening another (limit: 12)')
+    }
     const { cols, rows, shellPath } = object(raw)
-    const shells = shellProfiles()
+    const shells = shellProfiles(preferences.uiTerminal?.shell ?? 'auto')
     const shell = shellPath === undefined ? shells[0] : shells.find(value => value.path === shellPath)
     if (!integer(cols, maxCols) || !integer(rows, maxRows) || shell === undefined) throw new Error('Invalid terminal profile or size')
 
+    const scrollback = preferences.uiTerminal?.scrollbackLines ?? defaultScrollbackLines
+    const maxHistory = scrollback >= 16_000 ? 2 * 1024 * 1024 : 256 * 1024
     const { Terminal: Headless } = require('@xterm/headless') as typeof import('@xterm/headless')
     const { SerializeAddon: Serialize } = require('@xterm/addon-serialize') as typeof import('@xterm/addon-serialize')
     const { spawn } = require('node-pty') as typeof import('node-pty')

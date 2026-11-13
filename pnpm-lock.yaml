@@ -133,6 +133,9 @@ importers:
       '@agent-desktop/desktop-protocol':
         specifier: workspace:*
         version: link:../../packages/desktop-protocol
+      '@agent-desktop/mcp-client':
+        specifier: workspace:*
+        version: link:../../packages/mcp-client
       '@xterm/addon-serialize':
         specifier: 0.14.0
         version: 0.14.0
@@ -145,6 +148,9 @@ importers:
       diff:
         specifier: 8.0.4
         version: 8.0.4
+      fflate:
+        specifier: 0.8.3
+        version: 0.8.3
       koffi:
         specifier: 3.1.1
         version: 3.1.1

@@ -61,11 +61,36 @@ export {
 } from './session.js'
 export {
   createModelBinding,
+  defaultAgentDir,
+  defaultEffortOf,
   readModelConfig,
+  thinkingLevelsOf,
   type ModelBinding,
   type ModelProviderConfig,
 } from './model.js'
 export { normalizeCodingImage } from './prompt-image.js'
+export {
+  clearProviderCredential,
+  createProviderRuntime,
+  defaultProviderPaths,
+  isCustomEndpointId,
+  listCustomEndpoints,
+  listModelCatalog,
+  listProviderStatus,
+  probeCustomEndpoint,
+  removeCustomEndpoint,
+  resolveDefaultModel,
+  saveCustomEndpoint,
+  setProviderApiKey,
+  type CustomEndpointModelView,
+  type CustomEndpointView,
+  type ModelCatalogEntryView,
+  type ProviderAuthKind,
+  type ProviderPaths,
+  type ProviderStatusReportView,
+  type ProviderStatusView,
+  type SaveCustomEndpointInput,
+} from './providers.js'
 export { listHostSessionSummaries } from './session-catalog.js'
 export {
   formatSkillIndex,

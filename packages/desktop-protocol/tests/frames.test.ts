@@ -177,6 +177,13 @@ describe('parseHostFrame', () => {
 })
 
 describe('parseHostParams', () => {
+  it('accepts and bounds a configured model context window', () => {
+    expect(expectOk(parseHostParams('configureModel', { providerId: 'command-go', modelId: 'deepseek/deepseek-v4.1-flash',
+      api: 'openai-completions', contextWindow: 1_000_000 }))).toMatchObject({ contextWindow: 1_000_000 })
+    expect(expectErr(parseHostParams('configureModel', { providerId: 'command-go', modelId: 'deepseek/deepseek-v4.1-flash',
+      api: 'openai-completions', contextWindow: 1 })).path).toBe('params.contextWindow')
+  })
+
   it('returns typed params per method', () => {
     expect(expectOk(parseHostParams('switchMode', { mode: 'chat' }))).toEqual({ mode: 'chat' })
     expect(expectOk(parseHostParams('buildLog', { runId: 'run-1', executionId: 'call-9' }))).toEqual({
@@ -197,6 +204,32 @@ describe('parseHostParams', () => {
 })
 
 describe('parseHostResult', () => {
+  it('保留队列操作失败码供 renderer 感知', () => {
+    expect(expectOk(parseHostResult('codingAction', {
+      sessionId: 'session-1',
+      queueError: 'session/queue-item-not-found',
+    }))).toEqual({ sessionId: 'session-1', queueError: 'session/queue-item-not-found' })
+    expect(expectErr(parseHostResult('codingAction', {
+      sessionId: 'session-1',
+      queueError: 'session/unknown',
+    })).path).toBe('result.queueError')
+  })
+
+  it('parses provider catalog results without forwarding unexpected credentials', () => {
+    const result = expectOk(parseHostResult('providers', {
+      op: 'modelCatalog',
+      models: [{
+        providerId: 'local', providerName: 'Local', modelId: 'test-model', modelName: 'Test model',
+        reasoningEfforts: ['low'], apiKey: 'must-not-cross-the-protocol',
+      }],
+    }))
+    expect(result).toEqual({ op: 'modelCatalog', models: [{
+      providerId: 'local', providerName: 'Local', modelId: 'test-model', modelName: 'Test model', reasoningEfforts: ['low'],
+    }] })
+    expect(JSON.stringify(result)).not.toContain('must-not-cross-the-protocol')
+    expect(parseHostResult('providers', { op: 'modelCatalog', models: [{ providerId: 'local' }] }).ok).toBe(false)
+  })
+
   it('accepts a snapshot result and its seq', () => {
     const value = expectOk(parseHostResult('snapshot', { seq: 7, snapshot: snapshotRecord() }))
     expect(value.seq).toBe(7)

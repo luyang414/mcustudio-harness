@@ -13,6 +13,241 @@ function view(c: CodingView, revision = 1): DesktopView {
 }
 
 describe('DSH transport actions', () => {
+  it('同一会话的 Host 重启后会话流要求重连，避免停留在旧快照', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: session }, activate: true } }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot' })
+      const next = follow.next()
+      const rejected = expect(next).rejects.toThrow()
+      push?.({ ...view(coding, 2), hostInstanceId: 'restarted-host' })
+      await rejected
+    } finally { stop.abort(); carrier.dispose() }
+  })
+  it('工作区切换时全局控制流保持连接并发布目标工程，旧会话流等待导航释放', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const control = carrier.rpc.open('/api', 'session/control', {}, stop.signal)
+      expect((await control.next()).value).toMatchObject({ type: 'baseline' })
+      const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: session }, activate: true } }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot' })
+      const nextControl = control.next()
+      const oldFollow = follow.next()
+      push?.({ ...view({ ...coding, workspaceId: 'ws-b' }, 2), hostInstanceId: 'host-b' })
+      expect((await nextControl).value).toMatchObject({ type: 'projection', sessionId: 'ws-b:same-session' })
+      stop.abort()
+      expect(await oldFollow).toMatchObject({ done: true })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+  it('原版计划预览从当前会话历史读取完整计划，并拒绝越界地址', async () => {
+    const plan = '# 修复计划\n\n1. 读取代码\n2. 修改并验证'
+    const current: CodingView = { ...coding, messages: [{ id: 'assistant-plan', turnId: 'turn-plan', role: 'assistant', state: 'complete', timestamp: 1,
+      blocks: [{ id: 'plan-call', type: 'tool-call', toolCallId: 'plan-call', name: 'exit_plan_mode', args: JSON.stringify({ plan }), status: 'completed', result: 'Plan submitted for review.' }] }] }
+    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: async () => { throw new Error('history read must not mutate') } })
+    try {
+      await carrier.ready
+      const events = await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: session } } }) as { ok: true; value: { cursor: number; records: { event: { seq: number; type: string; data: unknown } }[] } }
+      expect(events).toMatchObject({ ok: true, value: { hasMore: false } })
+      const call = events.value.records.find(row => row.event.type === 'tool/call')
+      expect(call?.event.data).toMatchObject({ name: 'exit_plan_mode', callId: 'plan-call', arguments: JSON.stringify({ plan }) })
+      const page = await carrier.rpc.call('/api', 'session/page', { args: { address: { kind: 'session', sessionId: session }, throughSeq: events.value.cursor, beforeSeq: call!.event.seq + 1 } })
+      expect(page).toMatchObject({ ok: true, value: { records: expect.arrayContaining([call]), hasMore: false } })
+      expect(await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: 'other' } } })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'subagent', sessionId: session } } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('目标激活变化通过原版事件推送，不依赖 running 翻转', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const goal = { id: 'goal-live', revision: 1, objective: '继续开发', phase: 'active', activation: 'disarmed', roundsStarted: 0, maxGoalRounds: 5, createdAt: 1, updatedAt: 1 } as const
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, goal }), onView: listener => { push = listener; return () => {} }, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+      expect((await stream.next()).value).toMatchObject({ event: 'goal/activation-changed', args: [{ sessionId: session, goal: { id: goal.id, revision: 1, activation: 'disarmed' } }] })
+      const next = stream.next()
+      push?.(view({ ...coding, goal: { ...goal, activation: 'armed' } }, 2))
+      expect((await next).value).toMatchObject({ event: 'goal/activation-changed', args: [{ sessionId: session, goal: { activation: 'armed' } }] })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('菜单提供目标、计划、压缩、权限与导出，并将目标和计划交给当前 Host', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = { ...coding, goal: null, planMode: false } as CodingView
+    let revision = 1
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'goal' && input.operation === 'create') current = { ...current, goal: { id: 'goal-one', revision: 1,
+        objective: input.objective, phase: 'active', activation: 'disarmed', roundsStarted: 0, maxGoalRounds: 50, createdAt: 1, updatedAt: 1 } }
+      if (input.kind === 'setPlanMode') current = { ...current, planMode: input.active }
+      revision += 1
+      push?.(view(current, revision))
+      return { sessionId: coding.sessionId, viewRevision: revision }
+    })
+    const carrier = createDshTransport({ getView: async () => view(current), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      await carrier.ready
+      const catalog = await carrier.rpc.call('/api', 'commands/list', { args: { agentId: session } })
+      expect(catalog).toMatchObject({ ok: true, value: [
+        { name: 'goal', definitionId: '@deepseek-ai/dsh-command-goal', input: { hint: expect.any(String) } },
+        { name: 'plan', definitionId: '@deepseek-ai/dsh-plan-mode' },
+        { name: 'compact' }, { name: 'permission' }, { name: 'export' },
+      ] })
+      const execute = (line: string) => carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line, submittedAttachments: [] } })
+      expect(await execute('/goal 修复登录')).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
+      expect(action).toHaveBeenCalledWith({ kind: 'goal', operation: 'create', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, objective: '修复登录' })
+      expect(await execute('/plan')).toMatchObject({ ok: true })
+      expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'setPlanMode', active: true }))
+      const projection = await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } })
+      expect(projection).toMatchObject({ ok: true, value: { values: { goal: { goal: { id: 'goal-one', objective: '修复登录' } }, plan: { active: true, pending: false } } } })
+      expect(await execute('/export')).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
+      expect(await execute('/goal ')).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('Prompt 模板出现在斜杠菜单，执行时把原文交给 Host 由 Pi 展开', async () => {
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      promptTemplates: async () => ({ templates: [
+        { name: 'review', description: '审查代码', argumentHint: '[path]', body: '审查 $1', scope: 'project', path: '/ws/.pi/prompts/review.md' },
+      ] }),
+    })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'commands/list', { args: { agentId: session } })).toMatchObject({ ok: true, value: expect.arrayContaining([
+        { name: 'review', definitionId: '@agent-desktop/dsh-prompt-template', description: '审查代码', input: { hint: '[path]' } },
+      ]) })
+      expect(await carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/review src/a.ts', submittedAttachments: [] } })).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
+      expect(action).toHaveBeenCalledWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, text: '/review src/a.ts' })
+    } finally { carrier.dispose() }
+  })
+
+  it('原版目标栏读取与编辑校验当前会话和 revision，不能覆盖旧目标', async () => {
+    const goal = { id: 'goal-one', revision: 2, objective: '修复登录', phase: 'paused', activation: 'disarmed',
+      roundsStarted: 0, maxGoalRounds: 50, createdAt: 1, updatedAt: 2 } as const
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (_input: CodingAction) => {
+      push?.(view({ ...coding, goal: { ...goal, revision: 3, objective: '补充测试' } }, 3))
+      return { sessionId: coding.sessionId, viewRevision: 3 }
+    })
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, goal }), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'goals/get', { args: { agentId: session } })).toEqual({ ok: true, value: goal })
+      expect(await carrier.rpc.call('/api', 'goals/edit', { args: { agentId: session, ref: { id: goal.id, revision: 1 }, request: { objective: '过期写入' } } })).toMatchObject({ ok: false })
+      expect(action).not.toHaveBeenCalled()
+      expect(await carrier.rpc.call('/api', 'goals/edit', { args: { agentId: session, ref: { id: goal.id, revision: 2 }, request: { objective: '补充测试' } } })).toMatchObject({ ok: true, value: { revision: 3, objective: '补充测试' } })
+      expect(await carrier.rpc.call('/api', 'goals/get', { args: { agentId: 'other' } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+  it('动作结果等待主进程确认的视图版本，不能以旧标题提前完成', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId, viewRevision: 7 }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      await carrier.ready
+      let settled = false
+      const renaming = carrier.rpc.call('/api', 'session/rename', { args: { sessionId: session, title: 'new title' } }).then(value => { settled = true; return value })
+      await vi.waitFor(() => expect(action).toHaveBeenCalledOnce())
+      await new Promise(resolve => setTimeout(resolve, 5))
+      expect(settled).toBe(false)
+      push?.(view({ ...coding, sessions: [{ id: coding.sessionId, name: 'new title' }] }, 7))
+      expect(await renaming).toMatchObject({ ok: true, value: { title: 'new title', seq: 7 } })
+    } finally { carrier.dispose() }
+  })
+
+  it('同工作区切换会话后允许新会话复用 requestId', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (input: CodingAction) => ({ sessionId: input.context.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    const prompt = (sessionId: string) => carrier.rpc.call('/api', 'session/prompt', { args: { sessionId, requestId: 'reused', mode: 'queue', content: [{ type: 'text', text: 'hello' }] } })
+    try {
+      await carrier.ready
+      expect(await prompt(session)).toMatchObject({ ok: true })
+      push?.(view({ ...coding, sessionId: 'another-session' }, 2))
+      expect(await prompt('ws-a:another-session')).toMatchObject({ ok: true })
+    } finally { carrier.dispose() }
+  })
+  it.each(['queue', 'steer'] as const)('回复期间允许 %s 消息进入本地会话', async (mode) => {
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      await carrier.ready
+      push?.(view({ ...coding, activeTurnId: 'turn-1' }, 2))
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'queued', mode, content: [{ type: 'text', text: 'follow-up' }] } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'prompt', text: 'follow-up', delivery: mode }))
+    } finally { carrier.dispose() }
+  })
+  it('排队和引导消息入历史后携带各自请求 ID，结束原版输入回显', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const running = { ...coding, activeTurnId: 'turn-1' }
+    const carrier = createDshTransport({ getView: async () => view(running), onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      await carrier.ready
+      for (const mode of ['queue', 'steer'] as const) {
+        expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: mode, mode,
+          content: [{ type: 'text', text: 'same text' }] } })).toMatchObject({ ok: true })
+      }
+      const messages = ['steer-user', 'queue-user'].map(id => ({ id, turnId: id, timestamp: 1, role: 'user' as const,
+        state: 'complete' as const, blocks: [{ id: id + '-text', type: 'text' as const, text: 'same text' }] }))
+      push?.(view({ ...coding, messages }, 2))
+      const result = await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: session } } }) as {
+        value: { records: { event: { type: string; data: { source?: { rpcId?: string } } } }[] }
+      }
+      expect(result.value.records.filter(row => row.event.type === 'user/message').map(row => row.event.data.source?.rpcId)).toEqual(['steer', 'queue'])
+    } finally { carrier.dispose() }
+  })
+  it('运行中提交的消息经 inbox 投影暴露给队列条，并可用 updateQueue 编辑/删除/插话', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const running: CodingView = { ...coding, activeTurnId: 'turn-1', permissionMode: 'read-only' }
+    const carrier = createDshTransport({ getView: async () => view(running), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      // 运行中提交两条排队消息，各自带 requestId。
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'req-a', mode: 'queue', content: [{ type: 'text', text: '排队一' }] } })).toMatchObject({ ok: true })
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'req-b', mode: 'queue', content: [{ type: 'text', text: '排队二' }] } })).toMatchObject({ ok: true })
+      // Host 快照携带队列镜像；session/projections 应把 inbox.next-turn 的 rpcId 对齐到 requestId。
+      push?.(view({ ...running, queue: { items: [{ id: 'q-a', text: '排队一', lane: 'follow-up' }, { id: 'q-b', text: '排队二', lane: 'follow-up' }] } }, 2))
+      const projections = await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } }) as {
+        ok: true; value: { values: { inbox?: { 'next-turn': readonly { id: string; source: { rpcId?: string } }[] } } }
+      }
+      expect(projections.value.values.inbox?.['next-turn'].map(row => ({ id: row.id, rpcId: row.source.rpcId }))).toEqual([
+        { id: 'q-a', rpcId: 'req-a' }, { id: 'q-b', rpcId: 'req-b' },
+      ])
+      // 编辑：DSH 的 content 文本块 → Host 的 { type:'edit', text }。
+      expect(await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q-a', action: { kind: 'edit', content: [{ type: 'text', text: '排队一改' }] } } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'updateQueue', itemId: 'q-a', action: { type: 'edit', text: '排队一改' } }))
+      // 删除 / 插话。
+      await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q-b', action: { kind: 'remove' } } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'updateQueue', itemId: 'q-b', action: { type: 'remove' } }))
+      await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q-a', action: { kind: 'steer' } } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'updateQueue', itemId: 'q-a', action: { type: 'steer' } }))
+      stop.abort()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+  it('updateQueue 的错误码映射为失败结果，且空编辑被拒绝', async () => {
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId, queueError: 'session/steer-unavailable' as const }))
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, activeTurnId: 'turn-1' }), onView: () => () => {}, codingAction: action })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q', action: { kind: 'steer' } } })).toMatchObject({ ok: false })
+      action.mockClear()
+      // 空文本编辑被 transport 拒绝，不会触发 Host 调用。
+      expect(await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q', action: { kind: 'edit', content: [{ type: 'text', text: '   ' }] } } })).toMatchObject({ ok: false })
+      expect(action).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
+  })
   it('重载空白会话可携带已记录的标准模式，不接受其他 Agent 配置', async () => {
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
     const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
@@ -45,6 +280,36 @@ describe('DSH transport actions', () => {
       expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { sessionId: session, provider: model.providerId, model: model.modelId, reasoningEffort: 'invented' } })).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
   })
+  it('模型可见性偏好会从选择器目录中隐藏模型，但当前模型始终保留', async () => {
+    const model = { configured: true, providerId: 'keep', modelId: 'current-model', reasoningEfforts: [] }
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, model }), onView: () => () => {},
+      getPreferences: async () => ({ developerToolsEnabled: true, uiModels: { hidden: [
+        { providerId: 'hide', modelId: 'hidden-model' },
+        { providerId: 'keep', modelId: 'current-model' },
+      ] } }),
+      providers: async () => ({ models: [
+        { providerId: 'hide', providerName: 'Hide', modelId: 'hidden-model', modelName: 'Hidden', reasoningEfforts: [] },
+        { providerId: 'keep', providerName: 'Keep', modelId: 'current-model', modelName: 'Current', reasoningEfforts: [] },
+      ] }),
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      const catalog = await carrier.rpc.call('/api', 'session/modelCatalog', {}) as { ok: boolean; value: { groups: { id: string; models: { id: string }[] }[] } }
+      expect(catalog.ok).toBe(true)
+      expect(catalog.value.groups.flatMap(group => group.models.map(entry => entry.id))).toEqual(['current-model'])
+    } finally { carrier.dispose() }
+  })
+
+  it('提供方目录未登记当前临时模型时仍保留当前模型和推理入口', async () => {
+    const model = { configured: true, providerId: 'temporary', modelId: 'live-model', reasoningEfforts: ['low'] }
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, model }), onView: () => () => {},
+      providers: async () => ({ models: [{ providerId: 'other', providerName: 'Other', modelId: 'another', modelName: 'Another', reasoningEfforts: [] }] }),
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      expect(await carrier.rpc.call('/api', 'session/modelCatalog', {})).toMatchObject({ ok: true, value: {
+        groups: expect.arrayContaining([expect.objectContaining({ id: 'temporary', models: [expect.objectContaining({ id: 'live-model' })] })]),
+      } })
+    } finally { carrier.dispose() }
+  })
 
   it('projects title and permissions after metadata-only changes and rejects foreign mutations', async () => {
     let push: ((next: DesktopView) => void) | undefined
@@ -72,17 +337,20 @@ describe('DSH transport actions', () => {
 
   it('keeps every registered workspace and its persisted session rows across Host switches', async () => {
     let push: ((next: DesktopView) => void) | undefined
+    let current: DesktopView
     const updatedAt = Date.UTC(2026, 10, 12, 9)
     const summaries = [{ id: 'desktop-session', name: 'A history', blank: false, createdAt: updatedAt - 1000, updatedAt }]
     const first = { ...coding, sessionId: 'desktop-session', sessions: summaries }
     const second = { ...first, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessions: [{ ...summaries[0]!, name: 'B history' }] }
+    current = view(first)
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: second.sessionId }))
-    const carrier = createDshTransport({ getView: async () => view(first), onView: listener => { push = listener; return () => {} },
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
       codingAction: action, listWorkspaces: async () => [
         { workspaceId: first.workspaceId, path: first.workspaceRoot, title: 'a', sessions: first.sessions },
         { workspaceId: second.workspaceId, path: second.workspaceRoot, title: 'b', sessions: second.sessions },
       ], openWorkspace: async () => {
-        push?.({ ...view(second, 2), hostInstanceId: 'host-b' })
+        current = { ...view(second, 2), hostInstanceId: 'host-b' }
+        push?.(current)
         return { workspaceId: second.workspaceId }
       } })
     const stop = new AbortController()
@@ -111,14 +379,64 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('publishes workspace rename and delete actions for every registered workspace', async () => {
+    type WorkspaceRow = { workspaceId: string; path: string; title: string; sessions?: { id: string; name: string }[]; detached?: boolean }
+    const workspaces: WorkspaceRow[] = [
+      { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'a' },
+      { workspaceId: 'ws-b', path: 'C:/b', title: 'b', sessions: [] },
+    ]
+    const renameWorkspace = vi.fn(async (workspaceId: string, title: string) => {
+      const index = workspaces.findIndex(item => item.workspaceId === workspaceId)
+      if (index < 0) throw new Error('Workspace is unavailable')
+      workspaces[index] = { ...workspaces[index]!, title }
+      return workspaces[index]!
+    })
+    const deleteWorkspace = vi.fn(async (workspaceId: string) => {
+      const index = workspaces.findIndex(item => item.workspaceId === workspaceId)
+      if (index < 0) return false
+      workspaces[index] = { ...workspaces[index]!, detached: true }
+      return true
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      listWorkspaces: async () => workspaces, renameWorkspace, deleteWorkspace,
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const access = carrier.rpc.open('/api', 'remoteAccess/follow', {}, stop.signal)
+      const baseline = await access.next()
+      expect(baseline.value).toMatchObject({ type: 'baseline', grants: expect.arrayContaining([
+        { resource: { kind: 'workspace', id: 'ws-a' }, actions: expect.arrayContaining(['workspace/rename', 'workspace/delete']) },
+        { resource: { kind: 'workspace', id: 'ws-b' }, actions: expect.arrayContaining(['workspace/rename', 'workspace/delete']) },
+      ]) })
+      expect(await carrier.rpc.call('/api', 'workspace/rename', { args: { workspaceId: 'ws-b', title: 'B renamed' } }))
+        .toMatchObject({ ok: true, value: { workspace: { workspaceId: 'ws-b', title: 'B renamed' } } })
+      expect(renameWorkspace).toHaveBeenCalledExactlyOnceWith('ws-b', 'B renamed')
+      expect(await carrier.rpc.call('/api', 'workspace/rename', { args: { workspaceId: 'ws-unknown', title: 'bad' } })).toMatchObject({ ok: false })
+      expect(renameWorkspace).toHaveBeenCalledOnce()
+      expect(await carrier.rpc.call('/api', 'workspace/delete', { args: { workspaceId: 'ws-a' } }))
+        .toMatchObject({ ok: true, value: { deleted: true } })
+      expect(await carrier.rpc.call('/api', 'workspace/delete', { args: { workspaceId: 'ws-b' } }))
+        .toMatchObject({ ok: true, value: { deleted: true } })
+      expect(deleteWorkspace).toHaveBeenNthCalledWith(1, 'ws-a')
+      expect(deleteWorkspace).toHaveBeenNthCalledWith(2, 'ws-b')
+      expect(await carrier.rpc.call('/api', 'workspace/delete', { args: { workspaceId: 'ws-b' } })).toMatchObject({ ok: false })
+      const updated = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      expect((await updated.next()).value).toMatchObject({ type: 'baseline', value: { items: [] } })
+      await updated.return(undefined)
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('separates the default session of two workspaces and rejects requests from the previous one', async () => {
     let push: ((next: DesktopView) => void) | undefined
+    let current: DesktopView
     const first = { ...coding, sessionId: 'desktop-session' }
     const second = { ...first, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }
+    current = view(first)
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: second.sessionId }))
-    const carrier = createDshTransport({ getView: async () => view(first), onView: listener => { push = listener; return () => {} },
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
       codingAction: action, openWorkspace: async () => {
-        push?.({ ...view(second, 2), hostInstanceId: 'host-b' })
+        current = { ...view(second, 2), hostInstanceId: 'host-b' }
+        push?.(current)
         return { workspaceId: second.workspaceId }
       } })
     try {
@@ -136,20 +454,44 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('切换工作区时忽略旧工程的空白复用 ID，并在目标工程创建会话', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = view(coding)
+    const second = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessions: [{ id: 'desktop-session', name: 'B current' }],
+      messages: [{ id: 'b-user', turnId: 'b-user', role: 'user' as const, state: 'complete' as const, timestamp: 1, blocks: [{ id: 'b-user:0', type: 'text' as const, text: 'existing' }] }] }
+    const action = vi.fn(async (input: CodingAction) => {
+      push?.({ ...view({ ...second, sessionId: 'created-session' }, 3), hostInstanceId: 'host-b' })
+      return { sessionId: input.kind === 'createSession' ? 'created-session' : second.sessionId, viewRevision: 3 }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action,
+      openWorkspace: async () => {
+        current = { ...view(second, 2), hostInstanceId: 'host-b' }
+        return { workspaceId: second.workspaceId }
+      } })
+    try {
+      const result = await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: second.workspaceId, sessionId: session } })
+      expect(result).toMatchObject({ ok: true, value: { sessionId: 'ws-b:created-session' } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'createSession', context: expect.objectContaining({ workspaceId: 'ws-b' }) }))
+    } finally { carrier.dispose() }
+  })
+
   it('activates another registered workspace before following one of its saved sessions', async () => {
     let push: ((next: DesktopView) => void) | undefined
+    let current = view(coding)
     const second = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'desktop-session',
       sessions: [{ id: 'desktop-session', name: 'B current' }, { id: 'saved', name: 'B saved' }] }
     const open = vi.fn(async () => {
-      push?.({ ...view(second, 2), hostInstanceId: 'host-b' })
+      current = { ...view(second, 2), hostInstanceId: 'host-b' }
+      push?.(current)
       return { workspaceId: second.workspaceId }
     })
     const action = vi.fn(async (input: CodingAction) => {
       if (input.kind !== 'switchSession') throw new Error('no mutation should be requested')
-      push?.({ ...view({ ...second, sessionId: input.targetSessionId }, 3), hostInstanceId: 'host-b' })
+      current = { ...view({ ...second, sessionId: input.targetSessionId }, 3), hostInstanceId: 'host-b' }
+      push?.(current)
       return { sessionId: input.targetSessionId }
     })
-    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
       codingAction: action, openWorkspace: open,
       listWorkspaces: async () => [{ workspaceId: second.workspaceId, path: second.workspaceRoot, title: 'b', sessions: second.sessions }] })
     const stop = new AbortController()
@@ -162,6 +504,47 @@ describe('DSH transport actions', () => {
       expect(frame).toMatchObject({ type: 'snapshot', header: { id: 'ws-b:saved', cwd: second.workspaceRoot } })
       expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId }, workspaceId: second.workspaceId })
       expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'switchSession', context: { hostInstanceId: 'host-b', workspaceId: second.workspaceId, sessionId: second.sessionId }, targetSessionId: 'saved' })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('lists deleted workspace sessions under ungrouped and opens them without re-registering', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = view({ ...coding, sessions: [{ id: coding.sessionId, name: 'A current' }] })
+    const detachedSessions = [{ id: 'desktop-session', name: 'B current', createdAt: 1, updatedAt: 2 },
+      { id: 'older', name: 'B history', createdAt: 1, updatedAt: 2 }]
+    const open = vi.fn(async () => {
+      current = view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'desktop-session', sessions: detachedSessions }, 2)
+      push?.(current)
+      return { workspaceId: 'ws-b' }
+    })
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'switchSession') throw new Error('no mutation should be requested')
+      current = view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: input.targetSessionId, sessions: detachedSessions }, 3)
+      push?.(current)
+      return { sessionId: input.targetSessionId, viewRevision: 3 }
+    })
+    const workspaces = [
+      { workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [{ id: coding.sessionId, name: 'A current' }] },
+      { workspaceId: 'ws-b', path: 'C:/b', title: 'b', detached: true, sessions: detachedSessions },
+    ]
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
+      codingAction: action, openWorkspace: open, listWorkspaces: async () => workspaces })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const list = await carrier.rpc.call('/api', 'session/list', {}) as { ok: true; value: { items: { sessionId: string }[] } }
+      expect(list.value.items.map(row => row.sessionId)).toEqual(['ws-a:same-session', 'ws-b:desktop-session', 'ws-b:older'])
+      const workspaceStream = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      expect((await workspaceStream.next()).value).toMatchObject({ type: 'baseline',
+        value: { items: [{ workspaceId: 'ws-a' }] } })
+      expect(await carrier.rpc.call('/api', 'workspace/rename', { args: { workspaceId: 'ws-b', title: 'bad' } })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'workspace/delete', { args: { workspaceId: 'ws-b' } })).toMatchObject({ ok: false })
+      const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: 'ws-b:older' }, activate: true } }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', header: { id: 'ws-b:older', cwd: 'C:/b' } })
+      expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, workspaceId: 'ws-b' })
+      expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'switchSession',
+        context: { hostInstanceId: 'host', workspaceId: 'ws-b', sessionId: 'desktop-session' }, targetSessionId: 'older' })
+      await workspaceStream.return(undefined)
     } finally { stop.abort(); carrier.dispose() }
   })
 
@@ -213,7 +596,7 @@ describe('DSH transport actions', () => {
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
     try {
       await carrier.ready
-      expect(await carrier.rpc.call('/api', 'commands/list', { args: { agentId: session } })).toMatchObject({ ok: true, value: [{ name: 'compact' }, { name: 'permission' }] })
+      expect(await carrier.rpc.call('/api', 'commands/list', { args: { agentId: session } })).toMatchObject({ ok: true, value: expect.arrayContaining([{ name: 'compact', definitionId: '@deepseek-ai/dsh-command-compact', description: expect.any(String) }, { name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets', description: expect.any(String) }]) })
       const execute = (sessionId: string, attachments: readonly unknown[] = []) => carrier.rpc.call('/api', 'commands/execute', { args: { agentId: sessionId, line: '/compact', submittedAttachments: attachments } })
       expect(await execute('inactive')).toMatchObject({ ok: false })
       expect(await execute(session, [{}])).toMatchObject({ ok: false })
@@ -248,6 +631,31 @@ describe('DSH transport actions', () => {
       }
       expect(await carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId, outcome: { kind: 'result', value: 'allowed-once' } } })).toMatchObject({ ok: false })
       expect(action).not.toHaveBeenCalled()
+    } finally { cancel.abort(); carrier.dispose() }
+  })
+
+  it('retains failed approval replies for retry and prevents concurrent duplicate submission', async () => {
+    const base = view({ ...coding, permissionMode: 'workspace-write', activeTurnId: 'turn-1' })
+    const initial: DesktopView = { ...base, snapshot: { ...base.snapshot!, pending: [approval] } }
+    let complete!: () => void
+    const action = vi.fn().mockRejectedValueOnce(new Error('channel unavailable'))
+      .mockImplementationOnce(() => new Promise(resolve => { complete = () => resolve({ sessionId: coding.sessionId }) }))
+    const carrier = createDshTransport({ getView: async () => initial, onView: () => () => {}, codingAction: action })
+    const cancel = new AbortController()
+    try {
+      await carrier.ready
+      const events = carrier.rpc.open('/api', '$events', {}, cancel.signal)
+      const ready = (await events.next()).value as { clientId: string }
+      const request = (await events.next()).value as { eventId: string }
+      const answer = () => carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId, outcome: { kind: 'result', value: 'allowed-once' } } })
+      expect(await answer()).toMatchObject({ ok: false })
+      const retry = answer()
+      await vi.waitFor(() => expect(action).toHaveBeenCalledTimes(2))
+      expect(await answer()).toMatchObject({ ok: false })
+      expect(action).toHaveBeenCalledTimes(2)
+      complete()
+      expect(await retry).toMatchObject({ ok: true })
+      expect(await answer()).toMatchObject({ ok: false })
     } finally { cancel.abort(); carrier.dispose() }
   })
 
@@ -371,7 +779,7 @@ describe('DSH transport actions', () => {
     try {
       await carrier.ready
       const pending = carrier.rpc.call('/api', 'session/prompt', { args: [{ sessionId: session, requestId: 'p', mode: 'queue', content: [{ type: 'text', text: 'hello' }] }] })
-      await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, text: 'hello' }))
+      await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, text: 'hello', delivery: 'queue' }))
       push?.(view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }, 2))
       complete({ sessionId: coding.sessionId })
       expect(await pending).toMatchObject({ ok: false })
@@ -407,5 +815,331 @@ describe('DSH transport actions', () => {
       push?.(view({ ...coding, sessionId: created }, 2))
       expect(await pending).toMatchObject({ ok: true, value: { sessionId: 'ws-a:' + created } })
     } finally { carrier.dispose() }
+  })
+
+  it('通用设置 describe 暴露 ui-settings 命名空间并反映持久化值', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: false }),
+    })
+    try {
+      await carrier.ready
+      const described = await carrier.rpc.call('/api', 'settings/describe', {}) as { ok: boolean; value: { namespaces: { ns: string; value?: { enabled?: boolean }; revision?: number }[] } }
+      expect(described.ok).toBe(true)
+      const uiSettings = described.value.namespaces.find(row => row.ns === 'ui-settings')
+      expect(uiSettings?.value).toMatchObject({ enabled: false })
+      expect(uiSettings?.revision).toBe(0)
+    } finally { carrier.dispose() }
+  })
+
+  it('通用设置 mutate 写入持久化并回填命名空间视图', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setDeveloperToolsEnabled = vi.fn(async (_enabled: boolean) => true)
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true }), setDeveloperToolsEnabled,
+    })
+    try {
+      await carrier.ready
+      const written = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-settings', ops: [{ op: 'set', path: ['enabled'], value: true }], expectedRevision: 0 },
+      }) as { ok: boolean; value?: { ns: string; value?: { enabled?: boolean } } }
+      expect(written.ok).toBe(true)
+      expect(written.value?.ns).toBe('ui-settings')
+      expect(written.value?.value).toMatchObject({ enabled: true })
+      expect(setDeveloperToolsEnabled).toHaveBeenCalledWith(true)
+    } finally { carrier.dispose() }
+  })
+
+  it('通用设置 mutate 拒绝未接入命名空间与无写入能力的桥', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await carrier.ready
+      // 桥未提供 setDeveloperToolsEnabled：写入被拒绝，不能假装保存成功。
+      expect(await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'ui-settings', ops: [{ op: 'set', path: ['enabled'], value: true }] } })).toMatchObject({ ok: false })
+      // 其他命名空间未接入。
+      expect(await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'llm-pi-ai', ops: [] } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('权限设置 describe 暴露新会话默认权限，mutate 写入并回填', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setDefaultPermissionMode = vi.fn(async (_mode: 'read-only' | 'workspace-write' | 'danger-full-access') => true)
+    const selectable = { ...coding, permissionMode: 'read-only' as const,
+      permissionOptions: ['read-only', 'workspace-write', 'danger-full-access'] as const }
+    const carrier = createDshTransport({
+      getView: async () => view(selectable), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true, defaultPermissionMode: 'read-only' }), setDefaultPermissionMode,
+    })
+    try {
+      await carrier.ready
+      const described = await carrier.rpc.call('/api', 'settings/describe', {}) as { ok: boolean; value: { writable: boolean; namespaces: { ns: string; value?: Record<string, unknown> }[] } }
+      expect(described.value.writable).toBe(true)
+      expect(described.value.namespaces.find(row => row.ns === 'permission')?.value).toEqual({ defaultPreset: 'read-only' })
+
+      const written = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }], expectedRevision: 0 },
+      }) as { ok: boolean; value?: { ns: string; value?: Record<string, unknown> } }
+      expect(written.ok).toBe(true)
+      expect(written.value?.ns).toBe('permission')
+      expect(written.value?.value).toEqual({ defaultPreset: 'workspace-write' })
+      expect(setDefaultPermissionMode).toHaveBeenCalledWith('workspace-write')
+    } finally { carrier.dispose() }
+  })
+
+  it('权限设置拒绝未接入的桥与当前环境不可用的档位', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const bare = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await bare.ready
+      expect(await bare.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }] },
+      })).toMatchObject({ ok: false })
+    } finally { bare.dispose() }
+
+    // 只读启动上限下可选档位只剩 read-only：即便已存默认是完全权限，也不能写回其它档位。
+    const limited = createDshTransport({
+      getView: async () => view({ ...coding, permissionMode: 'read-only', permissionOptions: ['read-only'] }),
+      onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true, defaultPermissionMode: 'danger-full-access' }),
+      setDefaultPermissionMode: async () => true,
+    })
+    try {
+      await limited.ready
+      const described = await limited.rpc.call('/api', 'settings/describe', {}) as { value: { namespaces: { ns: string; value?: Record<string, unknown> }[] } }
+      expect(described.value.namespaces.find(row => row.ns === 'permission')?.value).toEqual({ defaultPreset: 'read-only' })
+      expect(await limited.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'permission', ops: [{ op: 'set', path: ['defaultPreset'], value: 'workspace-write' }] },
+      })).toMatchObject({ ok: false })
+    } finally { limited.dispose() }
+  })
+
+  it('权限目录带上默认档位与可选默认集合', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view({ ...coding, permissionMode: 'workspace-write',
+        permissionOptions: ['read-only', 'workspace-write', 'danger-full-access'] }),
+      onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true, defaultPermissionMode: 'read-only' }),
+    })
+    try {
+      await carrier.ready
+      const catalog = await carrier.rpc.call('/api', 'permissionPresets/catalog', {}) as { ok: boolean; value: { options: unknown[]; defaultOptions: unknown[]; defaultPreset: string } }
+      expect(catalog.ok).toBe(true)
+      expect(catalog.value.defaultPreset).toBe('read-only')
+      expect(catalog.value.defaultOptions).toEqual(catalog.value.options)
+    } finally { carrier.dispose() }
+  })
+
+  it('偏好设置 describe 暴露 locale、ui-theme 与 ui-conversation 默认值', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true }),
+    })
+    try {
+      await carrier.ready
+      const described = await carrier.rpc.call('/api', 'settings/describe', {}) as { ok: boolean; value: { writable: boolean;
+        namespaces: { ns: string; value?: Record<string, unknown>; base?: Record<string, unknown>; applies?: string; revision?: number }[] } }
+      expect(described.ok).toBe(true)
+      const byNamespace = (ns: string) => described.value.namespaces.find(row => row.ns === ns)
+      expect(byNamespace('locale')?.value).toEqual({})
+      expect(byNamespace('ui-theme')?.value).toEqual({
+        preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
+        textFontFamily: '', codeFontFamily: '', terminalFontFamily: '',
+      })
+      expect(byNamespace('ui-theme')?.base).toEqual(byNamespace('ui-theme')?.value)
+      expect(byNamespace('ui-theme')?.applies).toBe('live')
+      expect(byNamespace('ui-theme')?.revision).toBe(0)
+      expect(byNamespace('ui-conversation')?.value).toEqual({ busyEnter: 'queue' })
+      expect(described.value.writable).toBe(false)
+    } finally { carrier.dispose() }
+  })
+
+  it('主题设置 mutate 调用 setPreferences 并回填完整命名空间值', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setPreferences = vi.fn(async (_patch: unknown) => true)
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true, uiTheme: { preference: 'dark' } }), setPreferences,
+    })
+    try {
+      await carrier.ready
+      const described = await carrier.rpc.call('/api', 'settings/describe', {}) as { value: { writable: boolean } }
+      expect(described.value.writable).toBe(true)
+      const written = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-theme', ops: [
+          { op: 'set', path: ['fontSize'], value: 16 },
+          { op: 'set', path: ['codeFontSize'], value: 12 },
+        ], expectedRevision: 0 },
+      }) as { ok: boolean; value?: { ns: string; value?: Record<string, unknown> } }
+      expect(written.ok).toBe(true)
+      expect(setPreferences).toHaveBeenCalledWith({ uiTheme: { fontSize: 16, codeFontSize: 12 } })
+      expect(written.value?.ns).toBe('ui-theme')
+      expect(written.value?.value).toEqual({
+        preference: 'dark', fontSize: 16, codeFontSize: 12, terminalFontSize: 13,
+        textFontFamily: '', codeFontFamily: '', terminalFontFamily: '',
+      })
+      // 非法字段在桥接层被拒绝，不能假装保存。
+      expect(await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-theme', ops: [{ op: 'set', path: ['fontSize'], value: 30 }] },
+      })).toMatchObject({ ok: false })
+      expect(setPreferences).toHaveBeenCalledTimes(1)
+    } finally { carrier.dispose() }
+  })
+
+  it('locale 设置 mutate 支持 set 与 unset 清除回跟随系统', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setPreferences = vi.fn(async (_patch: unknown) => true)
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true, locale: { preference: 'en' } }), setPreferences,
+    })
+    try {
+      await carrier.ready
+      const set = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'locale', ops: [{ op: 'set', path: ['preference'], value: 'zh-CN' }] },
+      }) as { ok: boolean; value?: { ns: string; value?: Record<string, unknown> } }
+      expect(set.ok).toBe(true)
+      expect(setPreferences).toHaveBeenCalledWith({ locale: { preference: 'zh-CN' } })
+      expect(set.value?.value).toEqual({ preference: 'zh-CN' })
+
+      const unset = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'locale', ops: [{ op: 'unset', path: ['preference'] }] },
+      }) as { ok: boolean; value?: { value?: Record<string, unknown> } }
+      expect(unset.ok).toBe(true)
+      expect(setPreferences).toHaveBeenLastCalledWith({ locale: { preference: null } })
+      expect(unset.value?.value).toEqual({})
+
+      expect(await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'locale', ops: [{ op: 'set', path: ['preference'], value: 'zh_CN!' }] },
+      })).toMatchObject({ ok: false })
+      expect(setPreferences).toHaveBeenCalledTimes(2)
+    } finally { carrier.dispose() }
+  })
+
+  it('ui-conversation mutate 写入 busyEnter 并回填', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setPreferences = vi.fn(async (_patch: unknown) => true)
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true }), setPreferences,
+    })
+    try {
+      await carrier.ready
+      const written = await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-conversation', ops: [{ op: 'set', path: ['busyEnter'], value: 'steer' }] },
+      }) as { ok: boolean; value?: { ns: string; value?: Record<string, unknown> } }
+      expect(written.ok).toBe(true)
+      expect(setPreferences).toHaveBeenCalledWith({ uiConversation: { busyEnter: 'steer' } })
+      expect(written.value?.ns).toBe('ui-conversation')
+      expect(written.value?.value).toEqual({ busyEnter: 'steer' })
+    } finally { carrier.dispose() }
+  })
+
+  it('偏好命名空间在没有 setPreferences 桥时明确失败', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => ({ developerToolsEnabled: true }),
+    })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-theme', ops: [{ op: 'set', path: ['fontSize'], value: 16 }] },
+      })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'locale', ops: [{ op: 'set', path: ['preference'], value: 'zh-CN' }] },
+      })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'settings/mutate', {
+        args: { ns: 'ui-conversation', ops: [{ op: 'set', path: ['busyEnter'], value: 'steer' }] },
+      })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('workspace/follow 基线带出置顶/归档集合，置顶与取消置顶返回完整集合', async () => {
+    const getSessionStates = vi.fn(async () => ({ pinnedSessionIds: ['ws-a:other'], archivedSessionIds: ['ws-a:archived'] }))
+    const setSessionState = vi.fn(async (input: { sessionId: string; action: string }) => ({
+      pinnedSessionIds: [input.sessionId], archivedSessionIds: ['ws-a:archived'],
+    }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }),
+      getSessionStates, setSessionState,
+      listWorkspaces: async () => [{ workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [
+        { id: 'same-session', name: '当前会话', createdAt: 1, updatedAt: 1 },
+        { id: 'other', name: '另一个会话', createdAt: 2, updatedAt: 2 },
+        { id: 'archived', name: '已归档会话', createdAt: 3, updatedAt: 3 },
+      ] }],
+    })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const stream = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', value: {
+        archivedSessionIds: ['ws-a:archived'], pinnedSessionIds: ['ws-a:other'],
+      } })
+      expect(await carrier.rpc.call('/api', 'workspace/pinSession', { args: [{ sessionId: 'ws-a:other' }] })).toEqual({
+        ok: true, value: { pinnedSessionIds: ['ws-a:other'] },
+      })
+      expect(setSessionState).toHaveBeenCalledWith({ sessionId: 'ws-a:other', action: 'pin' })
+      expect(await carrier.rpc.call('/api', 'workspace/pinSession', { args: [{ sessionId: 'ws-a:archived' }] })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'workspace/pinSession', { args: [{ sessionId: 'ws-a:missing' }] })).toMatchObject({ ok: false })
+      expect(setSessionState).toHaveBeenCalledTimes(1)
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('归档运行中的当前会话先拒绝，stopActivity 时停止后再归档', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = { ...coding, activeTurnId: 'turn-1' } as CodingView
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'abort') {
+        current = { ...coding }
+        push?.(view(current, 2))
+      }
+      return { sessionId: coding.sessionId }
+    })
+    const setSessionState = vi.fn(async (input: { sessionId: string; action: string }) => ({
+      pinnedSessionIds: [], archivedSessionIds: [input.sessionId],
+    }))
+    const carrier = createDshTransport({
+      getView: async () => view(current), onView: listener => { push = listener; return () => {} }, codingAction: action,
+      getSessionStates: async () => ({ pinnedSessionIds: [], archivedSessionIds: [] }), setSessionState,
+      listWorkspaces: async () => [{ workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [
+        { id: 'same-session', name: '当前会话', createdAt: 1, updatedAt: 1 },
+      ] }],
+    })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'workspace/archiveSession', { args: [{ sessionId: session }] })).toMatchObject({
+        ok: false, error: { code: 'workspace/session-active', details: { activity: [{ kind: 'turn' }] } },
+      })
+      expect(setSessionState).not.toHaveBeenCalled()
+      expect(await carrier.rpc.call('/api', 'workspace/archiveSession', { args: [{ sessionId: session, stopActivity: true }] })).toEqual({
+        ok: true, value: { archivedSessionIds: [session] },
+      })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'abort', turnId: 'turn-1' }))
+      expect(setSessionState).toHaveBeenCalledWith({ sessionId: session, action: 'archive' })
+    } finally { carrier.dispose() }
+  })
+
+  it('providers/call 透传到桥，桥缺失时明确拒绝', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const providers = vi.fn(async (request: unknown) => ({ op: 'status', status: { providers: [], modelsPath: 'm', authPath: 'a' }, echo: request }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, providers })
+    try {
+      await carrier.ready
+      const result = await carrier.rpc.call('/api', 'providers/call', { args: { op: 'status' } }) as { ok: boolean; value: { op: string } }
+      expect(result.ok).toBe(true)
+      expect(result.value.op).toBe('status')
+      expect(providers).toHaveBeenCalledWith({ op: 'status' })
+    } finally { carrier.dispose() }
+
+    const bare = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await bare.ready
+      expect(await bare.rpc.call('/api', 'providers/call', { args: { op: 'status' } })).toMatchObject({ ok: false })
+    } finally { bare.dispose() }
   })
 })

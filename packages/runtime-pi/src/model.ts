@@ -2,8 +2,16 @@
 
 import {
   ModelRuntime,
+  getAgentDir,
   type CreateAgentSessionOptions,
 } from '@earendil-works/pi-coding-agent'
+
+import { join } from 'node:path'
+
+/** Pi 的默认 agent 目录（`PI_AGENT_DIR` 或 `~/.pi/agent`），用于全局提示词模板。 */
+export function defaultAgentDir(): string {
+  return getAgentDir()
+}
 
 /** 每百万 token 的单价（USD），与 Pi 的 Model.cost 同口径。 */
 export interface ModelPrice {
@@ -28,6 +36,12 @@ export interface ModelProviderConfig {
   price?: ModelPrice
   /** 进入 AgentRevision 的模型参数快照。 */
   params?: Readonly<Record<string, string | number | boolean>>
+  /** 模型是否支持推理（缺省沿用 Pi 目录判定）。 */
+  reasoning?: boolean
+  /** 覆盖推理等级映射（等级 → 供应商取值；null 表示该等级不可用）。 */
+  thinkingLevels?: Record<string, string | null>
+  /** 选定的推理等级（重开会话时恢复）。 */
+  reasoningEffort?: string
 }
 
 export interface ModelBinding {
@@ -36,7 +50,32 @@ export interface ModelBinding {
   config: ModelProviderConfig
   /** 价目是否已知；未知时成本恒为 0，不能假装预算生效。 */
   costKnown: boolean
+  /** 模型真实支持的推理等级（来自 Pi 的 thinkingLevelMap）；无推理能力时为空。 */
+  thinkingLevels: readonly string[]
+  /** 目录默认推理等级：优先 medium，否则第一个真实等级；无推理能力时不出现。 */
+  defaultEffort?: string
   dispose(): void
+}
+
+/**
+ * 目录默认推理等级：模型没有显式 defaultEffort 元数据时，与模型目录展示保持一致。
+ * @param levels - 模型真实支持的推理等级。
+ * @returns `medium`（若支持）或第一个等级；无等级时 undefined。
+ */
+export function defaultEffortOf(levels: readonly string[]): string | undefined {
+  if (levels.length === 0) return undefined
+  return levels.includes('medium') ? 'medium' : levels[0]
+}
+
+/** 从 Pi 模型的 thinkingLevelMap 推导可用的推理等级（值非 null 的等级为其可选值）。 */
+export function thinkingLevelsOf(model: { reasoning?: boolean; thinkingLevelMap?: Record<string, string | null | undefined> | null } | undefined): readonly string[] {
+  if (model === undefined || model.reasoning !== true) return []
+  const map = model.thinkingLevelMap
+  if (map === null || map === undefined) {
+    // 有推理能力但未声明映射：Pi 支持标准思考等级（常见 off..high 之外的判定交给 Pi）。
+    return ['minimal', 'low', 'medium', 'high']
+  }
+  return Object.entries(map).flatMap(([level, value]) => (value === null || value === undefined ? [] : [level]))
 }
 
 const DEFAULT_API = 'anthropic-messages'
@@ -113,43 +152,63 @@ export function readModelConfig(env: NodeJS.ProcessEnv): ModelProviderConfig | u
 }
 
 /**
- * 显式注册 provider：不依赖用户级 pi 配置，模型来源完全由宿主决定。
- * `refreshOnCreate: false` 保证装配过程不发起网络请求。
+ * 装配一个模型绑定。优先使用 Pi 真实目录（内置 provider 或 models.json 的自定义项），
+ * 让 reasoning / thinkingLevelMap 等能力如实反映；仅当配置要求覆盖（自定义 baseUrl/api）
+ * 时才注册 provider。`refreshOnCreate:false` 保证装配过程不发起网络请求。
  */
-export async function createModelBinding(config: ModelProviderConfig): Promise<ModelBinding> {
-  if (config.baseUrl === undefined || config.baseUrl.trim() === '') {
-    // Pi 对自定义模型强制要求 baseUrl；提前报清楚，别让错误埋在 provider 组合里。
-    throw new Error('model baseUrl is required: set MCU_MODEL_BASE_URL')
-  }
-  const runtime = await ModelRuntime.create({ refreshOnCreate: false })
-  const name = config.displayName ?? config.modelId
-  runtime.registerProvider(config.providerId, {
-    name: config.displayName ?? config.providerId,
-    ...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
-    ...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
-    api: config.api,
-    models: [{
-      id: config.modelId,
-      name,
-      api: config.api,
-      reasoning: false,
-      input: config.supportsImages === true ? ['text', 'image'] : ['text'],
-      cost: config.price === undefined
-        ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
-        : { ...config.price },
-      contextWindow: config.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
-      maxTokens: config.maxTokens ?? DEFAULT_MAX_TOKENS,
-    }],
+export async function createModelBinding(config: ModelProviderConfig, opts: { agentDir?: string } = {}): Promise<ModelBinding> {
+  const agentDir = opts.agentDir ?? getAgentDir()
+  const runtime = await ModelRuntime.create({
+    refreshOnCreate: false,
+    authPath: join(agentDir, 'auth.json'),
+    modelsPath: join(agentDir, 'models.json'),
   })
+  const existing = runtime.getProvider(config.providerId)
+  const existingModel = existing === undefined ? undefined : runtime.getModel(config.providerId, config.modelId)
+  // 已有真实模型（内置或 models.json）且未要求改变路由（baseUrl/api 与现状一致）时，直接用真实目录，
+  // 保留其 reasoning / thinkingLevelMap 与 auth.json 凭据关联；只有真正覆盖时才重新注册。
+  const baseUrlOverride = config.baseUrl !== undefined && config.baseUrl.trim() !== ''
+    && config.baseUrl.replace(/\/+$/u, '') !== (existingModel?.baseUrl ?? existing?.baseUrl ?? '').replace(/\/+$/u, '')
+  const apiOverride = config.api !== undefined && existingModel !== undefined && config.api !== existingModel.api
+  const needsRegister = existingModel === undefined || baseUrlOverride || apiOverride
+  if (needsRegister) {
+    const name = config.displayName ?? config.modelId
+    const reasoning = config.reasoning ?? existingModel?.reasoning ?? false
+    runtime.registerProvider(config.providerId, {
+      name: config.displayName ?? existing?.name ?? config.providerId,
+      ...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
+      ...(config.api === undefined ? {} : { api: config.api }),
+      models: [{
+        id: config.modelId,
+        name,
+        ...(config.api === undefined ? {} : { api: config.api }),
+        reasoning,
+        ...(config.thinkingLevels === undefined ? {} : { thinkingLevelMap: config.thinkingLevels }),
+        input: config.supportsImages === true ? ['text', 'image'] : ['text'],
+        cost: config.price === undefined
+          ? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
+          : { ...config.price },
+        contextWindow: config.contextWindow ?? existingModel?.contextWindow ?? DEFAULT_CONTEXT_WINDOW,
+        maxTokens: config.maxTokens ?? existingModel?.maxTokens ?? DEFAULT_MAX_TOKENS,
+      }],
+    })
+  }
+  // 凭据：配置显式提供的密钥注入运行时（不落盘）；否则由 Pi 读取 auth.json / 环境。
+  if (config.apiKey !== undefined && config.apiKey.trim() !== '') {
+    await runtime.setRuntimeApiKey(config.providerId, config.apiKey.trim())
+  }
   const model = runtime.getModel(config.providerId, config.modelId)
   if (model === undefined) {
     throw new Error(`model not registered: ${config.providerId}/${config.modelId}`)
   }
+  const thinkingLevels = thinkingLevelsOf(model)
   return {
     runtime,
     model,
     config,
     costKnown: config.price !== undefined,
+    thinkingLevels,
+    ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }),
     dispose: () => {
       // ModelRuntime 没有显式关闭协议；凭据与目录由调用方管理，这里保持幂等空实现。
     },

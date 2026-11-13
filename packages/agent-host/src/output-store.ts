@@ -31,6 +31,7 @@ export function createCommandOutputStore(): CommandOutputStore {
     put(entry: CommandOutputEntry): void {
       const existing = entries.get(entry.toolCallId)
       if (existing !== undefined) bytes -= sizeOf(existing)
+      entries.delete(entry.toolCallId)
       entries.set(entry.toolCallId, entry)
       bytes += sizeOf(entry)
       while (entries.size > MAX_ENTRIES || bytes > MAX_BYTES) {

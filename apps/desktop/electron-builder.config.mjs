@@ -13,7 +13,7 @@ if (!stage || !existsSync(stage)) {
 /** 从仓库外的暂存目录构建未签名 Windows 安装包。 */
 export default {
   appId: 'cn.mcustudio.harness',
-  productName: 'Agent Desktop',
+  productName: 'McuStudio Harness',
   asar: false,
   npmRebuild: false,
   directories: {

@@ -17,7 +17,7 @@ import {
 } from '@agent-desktop/agent-host'
 import { RevisionStore } from '@agent-desktop/context-engine'
 import { MAX_LOG_BYTES, type BuildView, type CodingAttachmentError, type CodingAttachmentStage,
-  type CodingAttachmentUpload, type CodingImageBytes, type CodingView, type FileEntryView } from '@agent-desktop/desktop-protocol'
+  type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingView, type FileEntryView } from '@agent-desktop/desktop-protocol'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
 import { PolicyEngine } from '@agent-desktop/policy-engine'
@@ -94,7 +94,7 @@ export interface HostService {
   /** 提交一轮任务：每个任务是一个新 Run，沿用同一 Session 的 transcript。 */
   prompt(text: string, attachments?: readonly string[]): Promise<boolean>
   /** 只受理不等待：RPC 用它在模型运行期间仍能响应停止与审批。 */
-  submit(text: string, attachments?: readonly string[]): Promise<{ accepted: boolean; runId?: string }>
+  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string }>
   stageAttachment?(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment?(attachmentId: string): CodingImageBytes | undefined
   submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError }>
@@ -108,6 +108,15 @@ export interface HostService {
   configureModel?(config: ModelProviderConfig): Promise<boolean>
   setPermissionMode?(mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<boolean>
   selectModel?(providerId: string, modelId: string, reasoningEffort?: string): Promise<boolean>
+  goalGet?(): CodingGoalView | null
+  startGoal?(ref: { id: string; revision: number }): Promise<boolean>
+  goalCreate?(objective: string, maxGoalRounds?: number): Promise<{ id: string; revision: number } | undefined>
+  goalEdit?(ref: { id: string; revision: number }, objective: string): Promise<CodingGoalView | undefined>
+  goalPause?(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
+  goalResume?(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
+  goalClear?(ref: { id: string; revision: number }): Promise<{ id: string; revision: number } | undefined>
+  setPlanMode?(active: boolean): Promise<boolean>
+  updateQueue?(itemId: string, action: import('@agent-desktop/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
   forkSession?(sourceMessageId: string): Promise<string | undefined>
   feedback?(request: import('@agent-desktop/desktop-protocol').CodingFeedbackRequest): Promise<import('@agent-desktop/desktop-protocol').CodingFeedbackResult>
   /** Coding 模式的会话管理；旧 chat/task 不提供。 */
@@ -127,6 +136,14 @@ export interface HostService {
   searchFiles?(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput?(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels?(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
+  modelCatalog?(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]>
+  providerStatus?(): Promise<import('@agent-desktop/runtime-pi').ProviderStatusReportView>
+  setProviderApiKey?(providerId: string, apiKey: string): Promise<boolean>
+  clearProviderCredential?(providerId: string): Promise<boolean>
+  listCustomEndpoints?(): readonly import('@agent-desktop/runtime-pi').CustomEndpointView[]
+  saveCustomEndpoint?(input: import('@agent-desktop/runtime-pi').SaveCustomEndpointInput): import('@agent-desktop/runtime-pi').CustomEndpointView
+  removeCustomEndpoint?(id: string): readonly import('@agent-desktop/runtime-pi').CustomEndpointView[]
+  probeCustomEndpoint?(baseUrl: string, apiKey?: string): Promise<readonly import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
   dispose(): Promise<void>
 }
 
@@ -574,11 +591,11 @@ export function createHostService(
         return
       }
 
-      if (mode === 'chat' && config.mcpConfigPath !== undefined) {
+      if (mode === 'chat' && config.mcpConfigPath !== undefined && existsSync(config.mcpConfigPath)) {
         // chat 只读会话不得挂外部副作用；宁可装配失败也不静默忽略配置。
         throw new Error('chat mode does not support mcp tools')
       }
-      if (config.mcpConfigPath !== undefined) {
+      if (config.mcpConfigPath !== undefined && existsSync(config.mcpConfigPath)) {
         const mcpConfig = loadMcpConfig(config.mcpConfigPath)
         mcp = await McpManager.open({
           servers: mcpConfig.servers,

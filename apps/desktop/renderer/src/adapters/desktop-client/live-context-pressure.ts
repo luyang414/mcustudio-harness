@@ -5,6 +5,7 @@ import { dshSessionId } from './session-id'
 interface ContextPressure {
   readonly projectedTokens: number
   readonly contextWindow: number
+  readonly breakdown?: { readonly systemTokens: number; readonly toolsTokens: number; readonly messageTokens: number }
 }
 
 /** Pi context is a current reading, independent of the immutable conversation event cursor. */
@@ -20,8 +21,11 @@ export function createLiveContextPressure() {
       const coding = view.connection === 'connected' && view.snapshot?.session.status === 'ready' ? view.snapshot.coding : undefined
       const usage = coding?.contextUsage
       const nextScope = coding === undefined ? undefined : JSON.stringify([view.hostInstanceId, coding.workspaceId, coding.sessionId])
-      const next = usage === undefined || usage.tokens === null ? undefined : { projectedTokens: usage.tokens, contextWindow: usage.contextWindow }
-      if (nextScope === scope && pressure?.projectedTokens === next?.projectedTokens && pressure?.contextWindow === next?.contextWindow) return
+      const next = coding?.messages.length === 0 || usage === undefined || usage.tokens === null ? undefined
+        : { projectedTokens: usage.tokens, contextWindow: usage.contextWindow, ...(usage.breakdown === undefined ? {} : { breakdown: usage.breakdown }) }
+      if (nextScope === scope && pressure?.projectedTokens === next?.projectedTokens && pressure?.contextWindow === next?.contextWindow
+        && pressure?.breakdown?.systemTokens === next?.breakdown?.systemTokens && pressure?.breakdown?.toolsTokens === next?.breakdown?.toolsTokens
+        && pressure?.breakdown?.messageTokens === next?.breakdown?.messageTokens) return
       scope = nextScope
       sessionId = coding === undefined ? undefined : dshSessionId(coding.workspaceId, coding.sessionId)
       pressure = next
@@ -39,4 +43,10 @@ export function useLiveContextPressure<T>(sessionId: string | undefined, upstrea
   const source = (globalThis as { __DSH_CONTEXT_PRESSURE__?: LiveContextPressure }).__DSH_CONTEXT_PRESSURE__
   const pressure = useSyncExternalStore(source?.subscribe ?? emptySubscribe, () => source?.getSnapshot(sessionId), emptySnapshot)
   return source === undefined ? upstream : pressure
+}
+
+export function useLiveContextBreakdown<T>(sessionId: string | undefined, upstream: T) {
+  const source = (globalThis as { __DSH_CONTEXT_PRESSURE__?: LiveContextPressure }).__DSH_CONTEXT_PRESSURE__
+  const pressure = useSyncExternalStore(source?.subscribe ?? emptySubscribe, () => source?.getSnapshot(sessionId), emptySnapshot)
+  return source === undefined ? upstream : pressure?.breakdown
 }
