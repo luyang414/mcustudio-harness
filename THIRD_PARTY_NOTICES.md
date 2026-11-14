@@ -9,7 +9,8 @@
 - 移植基线：commit `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）
 - 适用文件：`apps/desktop/renderer/src/components/approval/`、`apps/desktop/renderer/src/components/diff/`
   下带来源 header 的移植文件，`apps/desktop/renderer/src/styles/vendor/` 下 DSH-001 / DSH-002 登记的 CSS，以及
-  `apps/desktop/src/preload-menu.ts`、`preload-windows.ts`、`windows-layout.ts` 的 Windows 标题栏适配（DSH-026）。
+  `apps/desktop/src/preload-menu.ts`、`preload-windows.ts`、`windows-layout.ts` 的 Windows 标题栏适配（DSH-026）；
+  `packages/runtime-pi/src/coding-resources.ts` 的上下文职责与时间刷新设计参考（DSH-027）。
 - 官方品牌、账号、遥测及暂停能力按产品装配裁剪；版本与独立许可随对应工作区依赖锁定。
 - **本地 DSH 源码预览**：`vendor/dsh-frontend/manifest.json` 记录源码和生成的浏览器契约。
   `vendor/dsh-frontend/source/` 保留上游 MIT 文本、第三方通知、Cordis 及其基础库许可、Montserrat OFL 与 FortuneSheet 许可。
@@ -55,3 +56,4 @@ SOFTWARE.
 - 参考基线：commit `883affb98416fddd2d8c4f7f18fba92cc435cb4b`
 - 用途：仅作**设计参考**——借其提供方设置的契约命名（`ProviderStatus` / `ProviderStatusReport` / `CustomEndpoint`）与状态合并、端点探测的算法思路（`THINKRAIL-001`）、Pi 队列镜像与编辑/删除/插话算法（`THINKRAIL-002`），设置信息架构与交互模式（模型可见性、输入框大小、终端、MCP 服务器，`THINKRAIL-003`），Prompt 模板管理（全局/项目作用域与编辑器，`THINKRAIL-004`），模型上下文窗口覆盖（`THINKRAIL-005`），以及系统通知（轮次/审批状态观察、前台抑制与原生通知入口，`THINKRAIL-006`）；McuStudio 内部以 Pi 原生 `ModelRuntime`（`auth.json` / `models.json`）、`packages/mcp-client`、Pi prompt templates、DSH 前端与 Electron 原生 API 重新实现，**不引入 `@thinkrail/*` 运行时依赖**，也不复制其源码。
 - 完整许可文本：`https://www.apache.org/licenses/LICENSE-2.0`（Apache-2.0 允许商业使用、修改与再分发，须保留版权与许可声明并标注修改）。
+- 技能目录及兼容目录加载参考 `packages/server/src/agent/skillCatalog.ts`、`skillSources.ts`（THINKRAIL-007）；通过 Pi 扩展点独立适配，不复制源码或引入 ThinkRail 运行时。

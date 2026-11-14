@@ -26,6 +26,7 @@ import type {
 } from './contracts.js'
 import { createEventBridge, createHostExtension, type BridgeContext } from './events.js'
 import { catalogFromResourceLoader } from './skills.js'
+import { codingResources, compatibilitySkills, mergeInstructionFiles } from './coding-resources.js'
 import { ApprovalLedger, createHostTools, HOST_TOOL_NAMES, READ_ONLY_HOST_TOOLS, type ExternalToolBinding } from './tools.js'
 
 export interface HostSessionSpec {
@@ -205,11 +206,13 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   // context 的动态段由 before_agent_start 每轮重建；这里只保留调用方静态追加段。
   const dynamicSuffix = [...(spec.dynamicSuffix ?? [])]
   const ledger = new ApprovalLedger()
-  const codingTools = mode === 'coding' ? (spec.codingTools?.(ledger) ?? []) : []
+  const codingTools = mode === 'coding' ? [...(spec.codingTools?.(ledger) ?? [])] : []
   let requestSystems: AgentSession['messages'] | undefined
   if (mode === 'coding' && codingTools.length === 0) {
     throw new Error('coding mode requires at least one coding tool')
   }
+  const resources = mode === 'coding' ? codingResources(() => loader.getSkills(), dynamicSuffix) : undefined
+  if (resources !== undefined) codingTools.push(resources.tool)
   const bridge: BridgeContext = {
     sessionId: spec.sessionId,
     runId: spec.runId,
@@ -266,7 +269,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     })
   }
   const settingsManager = SettingsManager.create(spec.cwd, spec.agentDir)
-  const loader = new DefaultResourceLoader({
+  const loader: DefaultResourceLoader = new DefaultResourceLoader({
     cwd: spec.cwd,
     agentDir: spec.agentDir,
     settingsManager,
@@ -278,8 +281,12 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     noThemes: true,
     noContextFiles: mode !== 'coding',
     systemPrompt,
-    ...(dynamicSuffix.length === 0 ? {} : { appendSystemPrompt: dynamicSuffix }),
-    extensionFactories: [createHostExtension(bridge)],
+    ...(resources === undefined && dynamicSuffix.length > 0 ? { appendSystemPrompt: dynamicSuffix } : {}),
+    ...(resources === undefined ? {} : {
+      agentsFilesOverride: base => mergeInstructionFiles(base, [spec.agentDir, spec.cwd]),
+      skillsOverride: base => compatibilitySkills(spec.cwd, spec.agentDir, base, settingsManager.isProjectTrusted()),
+    }),
+    extensionFactories: [...(resources === undefined ? [] : [resources.extension]), createHostExtension(bridge)],
   })
   await loader.reload()
 

@@ -29,7 +29,7 @@ export interface SkillCatalog extends SkillIndex {
 }
 
 export function skillCatalogVersion(result: ReturnType<ResourceLoader['getSkills']>): string {
-  return createHash('sha256').update(JSON.stringify(result.skills.map(skill => [skill.name, skill.filePath, skill.disableModelInvocation])))
+  return createHash('sha256').update(JSON.stringify(result.skills.map(skill => [skill.name, skill.description, skill.filePath, skill.disableModelInvocation])))
     .update(JSON.stringify(result.diagnostics)).digest('hex')
 }
 

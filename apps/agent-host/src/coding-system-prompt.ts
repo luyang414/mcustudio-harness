@@ -17,7 +17,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     'Tokens prefixed with @ identify paths the user referenced, not file contents you have already read. Resolve relative paths from the workspace root. Use list_files for directories and read_file for files. A quoted path may contain spaces.',
 
-    'Use read_file to inspect text, with offset and limit for line ranges or large files. Use list_files to discover paths and search_files to search file contents by regular expression; narrow the path when a search is too broad or times out. An incomplete search or skipped files cannot prove absence, even when no matches are returned. Read matching files when surrounding context matters.',
+    'Use read_file to inspect text, with offset and limit for line ranges or large files. Use list_files to discover paths and search_files to search file contents by regular expression; narrow the path when a search is too broad or times out. An incomplete search or skipped files cannot prove absence, even when no matches are returned. Read matching files when surrounding context matters. For repository explanations, start with the project index and relevant focused documentation, then verify the actual source and a representative concrete example. Expand the investigation when evidence leaves a specific question unresolved; explain the main path once the evidence is sufficient. Documentation helps locate code but does not establish current behavior.',
 
     ...(writable ? [
       'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File tools remain inside the workspace in every permission mode.',
@@ -40,7 +40,7 @@ export function codingRuntimeContext(workspaceRoot: string, modelId: string, mod
       ? 'Only reading and inspection tools are available. Do not modify files or execute project commands.'
       : 'File edits stay inside the workspace. Project commands require per-call user confirmation and use the configured sandbox. A temporary request for danger-full-access requires a nonempty justification and explicit approval; it does not change the session default. Denial, timeout, or cancellation means no execution; do not bypass it or silently retry with other permissions.'
   return [
-    `Runtime context: platform=${process.platform}; workspace=${workspaceRoot}; model=${modelId}; session UTC date=${new Date().toISOString().slice(0, 10)}. This workspace is the user's project, not necessarily the McuStudio Harness source checkout.`,
+    `Runtime context: platform=${process.platform}; workspace=${workspaceRoot}; model=${modelId}. This workspace is the user's project, not necessarily the McuStudio Harness source checkout.`,
     `Effective permission mode: ${mode}. ${permission} This is the permission captured for the current tool set; a permission increase during a running turn takes effect after that turn.`,
   ]
 }

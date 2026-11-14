@@ -1,7 +1,41 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-11-13",
+  "updatedAt": "2026-11-14",
   "entries": [
+    {
+      "id": "DSH-027",
+      "sourceRepo": "DSH",
+      "sourceCommit": "39163dd30f703a79079e2d2446545cff3c453738",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/context/agent-instructions/src/config.ts",
+        "packages/context/time-context/src/index.ts",
+        "packages/core/agent-loop/src/runtime-context.ts"
+      ],
+      "targetPath": ["packages/runtime-pi/src/coding-resources.ts", "packages/runtime-pi/tests/coding-resources.test.ts"],
+      "kind": "design-reference",
+      "changeSummary": "参考 DSH 项目指令、运行环境、技能目录和时间上下文的职责划分，在 Pi 原生资源加载、系统提示分段及轮次边界中实现；同目录规则合并、受限技能读取和长轮次时间更新，不引入 DSH 运行时。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run packages/runtime-pi/tests/coding-resources.test.ts；pnpm verify:vendor",
+      "date": "2026-11-14",
+      "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-007",
+      "sourceRepo": "ThinkRail",
+      "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
+      "worktreeDiff": "none",
+      "sourcePath": ["packages/server/src/agent/skillCatalog.ts", "packages/server/src/agent/skillSources.ts"],
+      "targetPath": ["packages/runtime-pi/src/coding-resources.ts"],
+      "kind": "design-reference",
+      "changeSummary": "参考 ThinkRail 通过 Pi before_agent_start 提供技能目录和发现其他客户端技能根目录的方式；在 Pi 原生资源优先级之后补充 Claude/Codex 兼容技能，正文通过目录限定的只读工具加载。独立实现，无 ThinkRail 运行时依赖。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run packages/runtime-pi/tests/coding-resources.test.ts；pnpm verify:vendor",
+      "date": "2026-11-14",
+      "status": "ported"
+    },
     {
       "id": "DSH-026",
       "sourceRepo": "DSH",
