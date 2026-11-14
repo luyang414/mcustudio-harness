@@ -1,6 +1,6 @@
 /** Main-owned editable settings: fixed path, explicit apply, and optimistic revision checks. */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { preferencesFileFor, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
 
@@ -8,6 +8,30 @@ export type SettingsDocumentRequest = { op: 'open' | 'apply' | 'refresh' }
 export type SettingsDocumentResult = { opened: true; backupFileName?: string } | { applied: true; restartHostRequired: boolean; warning?: string }
 const FIELDS = ['developerToolsEnabled', 'defaultPermissionMode', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const
 const UNSUPPORTED = 'Credentials, provider endpoints, MCP environments, Pi raw configuration and unknown settings are excluded. Edit them through their dedicated settings pages.'
+const MAX_DOCUMENT_BYTES = 1024 * 1024
+
+function readDocument(file: string): Buffer {
+  let fd: number
+  try { fd = openSync(file, 'r') }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new Error('请先打开设置文档，然后保存编辑并应用。')
+    throw error
+  }
+  try {
+    const stat = fstatSync(fd)
+    if (!stat.isFile()) throw new Error('Settings document must be a regular file')
+    if (stat.size > MAX_DOCUMENT_BYTES) throw new Error('Settings document exceeds 1 MiB')
+    const bytes = Buffer.allocUnsafe(MAX_DOCUMENT_BYTES + 1)
+    let offset = 0
+    while (offset < bytes.length) {
+      const count = readSync(fd, bytes, offset, bytes.length - offset, offset)
+      if (count === 0) break
+      offset += count
+    }
+    if (offset > MAX_DOCUMENT_BYTES) throw new Error('Settings document exceeds 1 MiB')
+    return bytes.subarray(0, offset)
+  } finally { closeSync(fd) }
+}
 
 export class SettingsDocument {
   private readonly file: string
@@ -23,7 +47,8 @@ export class SettingsDocument {
     return createHash('sha256').update(existsSync(file) ? readFileSync(file) : 'missing').digest('hex')
   }
 
-  async handle(request: unknown): Promise<SettingsDocumentResult> {
+  async handle(request: unknown, stillTrusted: () => boolean = () => true): Promise<SettingsDocumentResult> {
+    if (!stillTrusted()) throw new Error('Inactive settings frame')
     if (typeof request !== 'object' || request === null || Array.isArray(request)
       || Object.keys(request).length !== 1 || !('op' in request)
       || (request.op !== 'open' && request.op !== 'apply' && request.op !== 'refresh')) throw new Error('Invalid settings document request')
@@ -38,12 +63,11 @@ export class SettingsDocument {
         const next = `${JSON.stringify(document, null, 2)}\n`
         mkdirSync(this.userDataPath, { recursive: true })
         if (request.op === 'refresh' && existsSync(this.file)) {
-          if (statSync(this.file).size > 1024 * 1024) throw new Error('Settings document exceeds 1 MiB')
-          const previous = readFileSync(this.file, 'utf8')
+          const previous = readDocument(this.file)
           backupFileName = `settings-document.${randomUUID()}.backup.json`
-          writeFileSync(join(this.userDataPath, backupFileName), previous, { encoding: 'utf8', flag: 'wx' })
+          writeFileSync(join(this.userDataPath, backupFileName), previous, { flag: 'wx' })
           writeFileSync(`${this.file}.tmp`, next, 'utf8')
-          if (readFileSync(this.file, 'utf8') !== previous || this.revision() !== revision) throw new Error('Settings changed during refresh; saved edits were preserved, retry')
+          if (!readDocument(this.file).equals(previous) || this.revision() !== revision) throw new Error('Settings changed during refresh; saved edits were preserved, retry')
           renameSync(`${this.file}.tmp`, this.file)
         } else {
           try { writeFileSync(this.file, next, { encoding: 'utf8', flag: 'wx' }) }
@@ -56,12 +80,12 @@ export class SettingsDocument {
       if (error !== '') throw new Error(`Cannot open settings document: ${error}`)
       return { opened: true, ...(backupFileName === undefined ? {} : { backupFileName }) }
     }
-    if (statSync(this.file).size > 1024 * 1024) throw new Error('Settings document exceeds 1 MiB')
-    const text = readFileSync(this.file, 'utf8')
-    const document: unknown = JSON.parse(text)
+    const original = readDocument(this.file)
+    const document: unknown = JSON.parse(original.toString('utf8'))
     if (!isRecord(document) || !Object.keys(document).every(key => ['schemaVersion', 'baseRevision', 'unsupported', 'preferences'].includes(key))
       || document['schemaVersion'] !== 1 || typeof document['baseRevision'] !== 'string'
-      || document['unsupported'] !== UNSUPPORTED || !isRecord(document['preferences'])) throw new Error('Invalid settings document schema or field')
+      || (document['unsupported'] !== undefined && typeof document['unsupported'] !== 'string')
+      || !isRecord(document['preferences'])) throw new Error('Invalid settings document schema or field')
     const patch = document['preferences']
     if (!Object.keys(patch).every(key => FIELDS.some(field => field === key))) throw new Error('Unsupported settings field')
     if ('developerToolsEnabled' in patch && typeof patch['developerToolsEnabled'] !== 'boolean') throw new Error('Invalid developer tools field')
@@ -70,7 +94,7 @@ export class SettingsDocument {
     const revision = document['baseRevision']
     const assertCurrent = (): void => {
       if (this.revision() !== revision) throw new Error('Preferences changed; use “备份编辑并读取当前设置”, then merge edits from the backup')
-      if (readFileSync(this.file, 'utf8') !== text) throw new Error('Settings document changed during apply; retry')
+      if (!readDocument(this.file).equals(original)) throw new Error('Settings document changed during apply; retry')
     }
     assertCurrent()
     const current = readPreferences(this.userDataPath)
@@ -83,16 +107,17 @@ export class SettingsDocument {
       if (mode === 'danger-full-access' && current.defaultPermissionMode !== mode && !await this.confirmFullAccess()) throw new Error('Full access confirmation cancelled')
       next.defaultPermissionMode = mode
     }
+    if (!stillTrusted()) throw new Error('Inactive settings frame')
     assertCurrent()
     const restartHostRequired = JSON.stringify(next.uiEnvironment) !== JSON.stringify(current.uiEnvironment)
     writePreferences(this.userDataPath, next)
     const appliedRevision = this.revision()
     let warning: string | undefined
     try {
-      if (readFileSync(this.file, 'utf8') !== text) throw new Error('concurrent document edit')
+      if (!readDocument(this.file).equals(original)) throw new Error('concurrent document edit')
       const updated = `${JSON.stringify({ ...document, baseRevision: appliedRevision }, null, 2)}\n`
       writeFileSync(`${this.file}.tmp`, updated, 'utf8')
-      if (readFileSync(this.file, 'utf8') !== text) throw new Error('concurrent document edit')
+      if (!readDocument(this.file).equals(original)) throw new Error('concurrent document edit')
       renameSync(`${this.file}.tmp`, this.file)
     } catch {
       warning = '设置已应用，但文档基准修订未能更新。请先保存编辑器内容，再用“备份编辑并读取当前设置”生成新基准并合并备份。'

@@ -376,7 +376,7 @@ describe('DSH 目标与计划能力', () => {
     await service.goalCreate('保留改动并继续')
     await service.setPlanMode(true)
     expect(service.snapshot().changedFiles).toEqual(['keep.txt'])
-    expect(await service.revertChanges(service.previewRevert().revision)).toEqual({ reverted: ['keep.txt'], conflicts: [] })
+    expect(await service.revertChanges((await service.previewRevert()).revision)).toEqual({ reverted: ['keep.txt'], conflicts: [] })
     expect(existsSync(join(root, 'keep.txt'))).toBe(false)
   })
   it('目标支持 revision 冲突保护、全生命周期操作并在会话重开后恢复', async () => {

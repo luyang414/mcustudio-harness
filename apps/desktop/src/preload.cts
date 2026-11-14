@@ -2,12 +2,12 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 
-/** Runtime dependencies are bundled into preload.cjs before launching the sandbox. */
+/** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
 type CaptionMenuName = 'application' | 'edit'
 
 function installWindowsMenu(): { update(): void; dispose(): void } {
@@ -300,8 +300,8 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:dsh-coding-query', query) as Promise<CodingQueryResult>,
       codingChanges: (): Promise<CodingChangesView> =>
         ipcRenderer.invoke('desktop:dsh-coding-changes') as Promise<CodingChangesView>,
-      revertChanges: (revision: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }> =>
-        ipcRenderer.invoke('desktop:dsh-revert-changes', revision) as Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>,
+      revertChanges: (request: DshRevertRequest): Promise<DshRevertReceipt> =>
+        ipcRenderer.invoke('desktop:dsh-revert-changes', request) as Promise<DshRevertReceipt>,
       setPreferences: (patch: PreferencesPatch): Promise<boolean> =>
         ipcRenderer.invoke('desktop:dsh-set-preferences', patch) as Promise<boolean>,
       setDeveloperToolsEnabled: (enabled: boolean): Promise<boolean> =>

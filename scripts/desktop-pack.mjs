@@ -24,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
 const builderConfig = 'apps/desktop/electron-builder.config.mjs'
+const desktopPreload = 'lib/preload.bundle.cjs'
 const shell = process.platform === 'win32'
 
 const fail = (message, stage) => {
@@ -37,7 +38,7 @@ const run = (command, args, env) =>
 
 for (const artifact of [
   'apps/desktop/lib/main.js',
-  'apps/desktop/lib/preload.cjs',
+  `apps/desktop/${desktopPreload}`,
   '.dsh-reference/local-dist/desktop/routes.json',
   'apps/agent-host/lib/entry.js',
   'apps/agent-host/lib/process.js',
@@ -204,7 +205,9 @@ if (forbidden.length > 0) {
   for (const file of forbidden.slice(0, 10)) console.error(`- ${relative(output, file)}`)
   fail(`packaged output contains ${forbidden.length} source/test file(s)`, stage)
 }
-if (!existsSync(join(output, 'resources', 'app', 'THIRD_PARTY_NOTICES.md'))) {
-  fail('packaged output is missing THIRD_PARTY_NOTICES.md', stage)
+for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
+  if (!existsSync(join(output, 'resources', 'app', required))) {
+    fail(`packaged output is missing ${required}`, stage)
+  }
 }
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

@@ -94,10 +94,10 @@ export interface HostService {
   /** 提交一轮任务：每个任务是一个新 Run，沿用同一 Session 的 transcript。 */
   prompt(text: string, attachments?: readonly string[]): Promise<boolean>
   /** 只受理不等待：RPC 用它在模型运行期间仍能响应停止与审批。 */
-  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string }>
+  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string; skillError?: 'skill-unavailable' }>
   stageAttachment?(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment?(attachmentId: string): CodingImageBytes | undefined
-  submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError }>
+  submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable' }>
   /** 取消当前 Run，并撤销挂起审批；未就绪或没有在途任务时返回 false。 */
   abort(): Promise<boolean>
   /** 退出前任务查询：没有会话或 Run 已收敛时为空。 */
@@ -131,7 +131,7 @@ export interface HostService {
   removeSession?(sessionId: string): Promise<boolean>
   listFiles?(path?: string): Promise<readonly FileEntryView[]>
   readFile?(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
-  previewRevert?(): import('../../../packages/desktop-protocol/src/coding-changes.js').CodingChangePreview
+  previewRevert?(): Promise<import('../../../packages/desktop-protocol/src/coding-changes.js').CodingChangePreview>
   revertChanges?(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
   compactContext?(instructions?: string): Promise<boolean>
   terminalOpen?(): Promise<{ id: string }>

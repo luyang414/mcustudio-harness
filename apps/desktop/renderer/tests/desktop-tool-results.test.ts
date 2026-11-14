@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import { projectJournalMessages, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
 import { observeToolResult } from '../src/adapters/desktop-client/tool-results'
 
 const coding: CodingView = { workspaceId: 'w', workspaceRoot: 'C:/w', sessionId: 's', permissionMode: 'read-only', toolCalls: [], messages: [
@@ -16,6 +16,22 @@ async function collect<T>(items: AsyncIterable<T>): Promise<T[]> {
 }
 
 describe('tool result observation', () => {
+  it('uses global Host journal sequences after the message window has been trimmed', async () => {
+    const messages = Array.from({ length: 60 }, (_, index): CodingMessageView[] => [
+      { ...coding.messages[0]!, id: `u-${index}`, turnId: `t-${index}` },
+      { ...coding.messages[1]!, id: `a-${index}`, turnId: `t-${index}`, blocks: [
+        { id: `call-${index}`, type: 'tool-call', toolCallId: `real-${index}`, name: 'read_file', args: '{}', status: 'completed', result: `result-${index}` },
+      ] },
+    ]).flat()
+    const records = projectJournalMessages(messages)
+    const view = { ...coding, messages: messages.slice(-100), journal: { cursor: records.length - 1, records: records.slice(-100), hasMore: true, createdAt: 1 } }
+    async function* views() { yield view }
+    const latest = records.filter(row => row.event.type === 'tool/result').at(-1)!
+    expect(await collect(observeToolResult(views(), latest.event.seq, new AbortController().signal)))
+      .toMatchObject([{ available: true, value: { content: [{ type: 'text', text: 'result-59' }] } }])
+    expect(await collect(observeToolResult(views(), 5, new AbortController().signal))).toEqual([{ available: false }])
+  })
+
   it('observes retained results including empty success, without executing anything', async () => {
     async function* views() { yield coding; yield coding }
     const result = await collect(observeToolResult(views(), 5, new AbortController().signal))

@@ -1,6 +1,6 @@
 /** Compact local Git status and revision-bound restore preview. No repository-wide operations. */
 import { useEffect, useState } from 'react'
-import { loadChanges, revertPreview, type ChangesBridge, type ChangesView, type RevertResult } from './git-changes.ts'
+import { loadChanges, revertPreview, revertReceiptMessage, type ChangesBridge, type ChangesView, type RevertReceipt } from './git-changes.ts'
 import css from './GitChangesPanel.module.css'
 
 function bridge(): ChangesBridge | undefined {
@@ -16,7 +16,7 @@ export function GitChangesPanel({ sessionId, onChanged }: { sessionId: string; o
   const [busy, setBusy] = useState(false)
   const [failure, setFailure] = useState<string>()
   const [preview, setPreview] = useState(false)
-  const [result, setResult] = useState<RevertResult>()
+  const [result, setResult] = useState<RevertReceipt>()
 
   const refresh = async (): Promise<void> => {
     const host = bridge()
@@ -37,10 +37,11 @@ export function GitChangesPanel({ sessionId, onChanged }: { sessionId: string; o
     if (host === undefined || view === undefined) return
     setBusy(true); setFailure(undefined); setResult(undefined)
     try {
-      const next = await revertPreview(host, sessionId, view.revert, async () => window.confirm(
-        `确认撤回下列本轮文件工具改动？\n${view.revert.files.filter(file => file.revertible).map(file => file.path).join('\n')}\n\n仅恢复可信快照；不修改暂存区，不自动撤回命令或外部工具改动。`,
-      ))
-      if (next !== undefined) { setResult(next); onChanged(); await refresh() }
+      const next = await revertPreview(host, sessionId, view.revert)
+      setResult(next)
+      if ('outcome' in next) {
+        if (next.outcome !== 'cancelled') { setView(undefined); setPreview(false) }
+      } else { onChanged(); await refresh() }
     } catch (error) { setFailure(error instanceof Error ? error.message : String(error)); setPreview(false) }
     finally { setBusy(false) }
   }
@@ -74,7 +75,7 @@ export function GitChangesPanel({ sessionId, onChanged }: { sessionId: string; o
             <button type="button" disabled={busy} onClick={() => { setPreview(false) }}>取消</button>
           </div> : null}
         </>}
-        {result === undefined ? null : <div role="status">
+        {result === undefined ? null : 'outcome' in result ? <p role="status">{revertReceiptMessage(result)}</p> : <div role="status">
           <p>{result.code ? `撤回返回：${result.code}` : '撤回处理结果'}</p>
           <p>已恢复：{result.reverted.length ? result.reverted.join('、') : '无'}</p>
           <p>冲突或未能恢复：{result.conflicts.length ? result.conflicts.join('、') : '无'}</p>

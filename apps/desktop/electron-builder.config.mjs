@@ -28,6 +28,9 @@ export default {
     'node_modules/**/*',
     'THIRD_PARTY_NOTICES.md',
     'LICENSES/**/*',
+    // Electron loads the sandbox bundle, not the TypeScript preload emit.
+    '!lib/preload.cjs',
+    '!lib/preload.d.cts',
     // 防御注入式工作区依赖把源码/测试带进产物：生产只需要编译输出。
     '!node_modules/@agent-desktop/*/src/**',
     '!node_modules/@agent-desktop/*/tests/**',

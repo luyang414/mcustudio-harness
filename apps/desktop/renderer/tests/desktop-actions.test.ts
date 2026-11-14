@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_PROMPT_CHARS, type CodingAction, type CodingAttachmentResult, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+import { build } from 'esbuild'
+import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { createDshTransport, reasoningEffortLabel } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
 
@@ -13,7 +14,111 @@ function view(c: CodingView, revision = 1): DesktopView {
   } }
 }
 
+function longHistory(firstTool?: Extract<CodingMessageView['blocks'][number], { type: 'tool-call' }>): CodingView {
+  return { ...coding, messages: Array.from({ length: 60 }, (_, index): CodingMessageView[] => [
+    { id: `user-${index}`, turnId: `turn-${index}`, role: 'user', state: 'complete', timestamp: index * 2 + 1, blocks: [] },
+    { id: `assistant-${index}`, sourceId: `pi-assistant-${index}`, turnId: `turn-${index}`, role: 'assistant', state: 'complete', timestamp: index * 2 + 2,
+      blocks: index === 0 && firstTool !== undefined ? [firstTool] : [] },
+  ]).flat() }
+}
+
+function boundedView(c: CodingView, records: readonly CodingJournalRecord[]): CodingView {
+  return { ...c, messages: c.messages.slice(-100), journal: { cursor: records.at(-1)?.event.seq ?? -1,
+    records: records.slice(-100), hasMore: records.length > 100, createdAt: 1 } }
+}
+
 describe('DSH transport actions', () => {
+  it('reconciles the first prompt echo when a Host journal already includes tool calls', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const user: CodingMessageView = { id: 'pi-user', turnId: 'pi-user', role: 'user', state: 'complete', timestamp: 1,
+      blocks: [{ id: 'input', type: 'text', text: '检查 GPIO 配置' }] }
+    const assistant: CodingMessageView = { id: 'pi-assistant', turnId: user.turnId, role: 'assistant', state: 'complete', timestamp: 2,
+      blocks: [{ id: 'list', type: 'tool-call', toolCallId: 'list', name: 'list_files', args: '{"path":"v3"}', status: 'completed', result: 'v3/ips' }] }
+    const running = { ...coding, activeTurnId: 'live-turn', activeMessageTurnId: user.turnId, messages: [user, assistant] }
+    const rows = projectJournalMessages(running.messages, undefined, { activeTurnId: running.activeTurnId, activeMessageTurnId: running.activeMessageTurnId })
+    const action = vi.fn(async () => {
+      push?.(view(boundedView(running, rows), 2))
+      return { sessionId: coding.sessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => view(boundedView(coding, [])),
+      onView: listener => { push = listener; return () => {} }, codingAction: action })
+    const stop = new AbortController()
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: session }, activate: true } }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', cursor: -1 })
+      const requestId = 'first-prompt'
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId, mode: 'queue', content: [{ type: 'text', text: '检查 GPIO 配置' }] } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledTimes(1)
+      const events: CodingJournalRecord['event'][] = []
+      for (const _ of rows) {
+        const frame = (await follow.next()).value as CodingJournalRecord
+        events.push(frame.event)
+      }
+      expect(events.filter(event => event.type === 'user/message')).toEqual([
+        expect.objectContaining({ data: expect.objectContaining({ id: user.id, source: { kind: 'user', rpcId: requestId } }) }),
+      ])
+      expect(events.findIndex(event => event.type === 'tool/call')).toBeGreaterThan(events.findIndex(event => event.type === 'user/message'))
+      expect(rows.find(row => row.event.type === 'user/message')?.event.data['source']).toEqual({ kind: 'user' })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('preserves partial search reasons across the DSH remote without returning log identities', async () => {
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }),
+      codingQuery: async () => ({ kind: 'search', items: [], hasMore: true, scanLimited: true, readErrors: true,
+        errors: [{ workspaceId: 'source', sessionId: 'failed', code: 'invalid-log' }] }) })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/search', { args: { query: 'needle' } })).toEqual({
+        ok: true, value: { items: [], hasMore: true, scanLimited: true, readErrors: true },
+      })
+    } finally { carrier.dispose() }
+  })
+
+  it('shows a specific error for a stale skill and accepts a corrected resend', async () => {
+    const action = vi.fn(async (input: CodingAction) => ({ sessionId: coding.sessionId,
+      ...(input.kind === 'prompt' && input.text === '/skill:missing' ? { skillError: 'skill-unavailable' as const } : {}),
+    }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await carrier.ready
+      const prompt = (text: string) => carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'retry-skill', mode: 'queue', content: [{ type: 'text', text }] } })
+      expect(await prompt('/skill:missing')).toMatchObject({ ok: false, error: { message: expect.stringContaining('技能不存在或已失效') } })
+      expect(await prompt('/skill:available')).toMatchObject({ ok: true, value: { accepted: true } })
+      expect(action).toHaveBeenCalledTimes(2)
+    } finally { carrier.dispose() }
+  })
+  it('observes an older tool result through a bounded read-only history query', async () => {
+    const record = { type: 'event' as const, event: { type: 'tool/result', seq: 5, time: 1,
+      data: { message: { content: [{ type: 'text', text: 'older result' }], isError: false }, meta: { localToolName: 'read_file' } } } }
+    const codingQuery = vi.fn(async (_query: CodingQuery) => ({ kind: 'history' as const, records: [record], hasMore: true, generation: 'g', cursor: 'c', throughSeq: 5 }))
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, journal: { cursor: 500, records: [], hasMore: true, createdAt: 1 } }),
+      onView: () => () => {}, codingQuery, codingAction: async () => { throw new Error('observing must not execute tools') } })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', 'toolResults/watch', { args: { sessionId: session, seq: 5 } }, stop.signal)
+      expect((await stream.next()).value).toEqual({ available: true, value: { content: [{ type: 'text', text: 'older result' }], isError: false, meta: { localToolName: 'read_file' } } })
+      expect(codingQuery).toHaveBeenCalledExactlyOnceWith({ kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, throughSeq: 5, beforeSeq: 6, limit: 1 })
+      const pending = stream.next()
+      stop.abort()
+      expect(await pending).toMatchObject({ done: true })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('forwards applied preferences to the shared DSH settings mirror', async () => {
+    const events = new EventTarget()
+    vi.stubGlobal('window', events)
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+      const pending = stream.next()
+      events.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
+      expect(await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve('missing settings invalidation'), 200))]))
+        .toMatchObject({ value: { type: 'emit', event: 'settings/document-updated', args: [] } })
+    } finally { stop.abort(); carrier.dispose(); vi.unstubAllGlobals() }
+  })
+
   it('推理等级展示名首字母大写，未知等级保留原值语义', () => {
     expect(['default', 'off', 'minimal', 'low', 'medium', 'high', 'max'].map(reasoningEffortLabel))
       .toEqual(['Default', 'Off', 'Minimal', 'Low', 'Medium', 'High', 'Max'])
@@ -78,14 +183,94 @@ describe('DSH transport actions', () => {
       } })
     try {
       await carrier.ready
-      const events = await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: session } } }) as { ok: true; value: { cursor: number; records: { event: { seq: number; type: string; data: unknown } }[] } }
+      const events = await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: session } } }) as { ok: true; value: { cursor: number; generation: string; records: CodingJournalRecord[] } }
       expect(events).toMatchObject({ ok: true, value: { hasMore: false } })
       const call = events.value.records.find(row => row.event.type === 'tool/call')
       expect(call?.event.data).toMatchObject({ name: 'exit_plan_mode', callId: 'plan-call', arguments: JSON.stringify({ plan }) })
-      const page = await carrier.rpc.call('/api', 'session/page', { args: { address: { kind: 'session', sessionId: session }, throughSeq: events.value.cursor, beforeSeq: call!.event.seq + 1 } })
+      const page = await carrier.rpc.call('/api', 'session/page', { args: { address: { kind: 'session', sessionId: session }, throughSeq: events.value.cursor, generation: events.value.generation, beforeSeq: call!.event.seq + 1 } })
       expect(page).toMatchObject({ ok: true, value: { records: expect.arrayContaining([call]), hasMore: false } })
       expect(await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: 'other' } } })).toMatchObject({ ok: false })
       expect(await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'subagent', sessionId: session } } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('pages from the same durable cut to find an older plan after the live tail has moved', async () => {
+    const markdown = '# Older plan\n\nWork one step at a time.'
+    const full = longHistory({ id: 'old-plan', type: 'tool-call', toolCallId: 'provider-plan', name: 'exit_plan_mode',
+      args: JSON.stringify({ plan: markdown }), status: 'completed', result: 'Plan submitted for review.' })
+    const all = projectJournalMessages(full.messages)
+    let durable = all
+    let generation = 'disk-generation'
+    const live = boundedView(full, all)
+    const carrier = createDshTransport({ getView: async () => view(live), onView: () => () => {}, codingAction: async () => { throw new Error('must not mutate') },
+      codingQuery: async query => {
+        if (query.kind !== 'history') throw new Error('unexpected query')
+        const throughSeq = query.throughSeq ?? durable.length - 1
+        const beforeSeq = query.beforeSeq ?? throughSeq + 1
+        if (throughSeq >= durable.length || beforeSeq > throughSeq + 1 || (query.generation !== undefined && query.generation !== generation)) {
+          return { kind: 'error', code: 'cursor-invalid', message: 'invalid cursor' }
+        }
+        const start = Math.max(0, beforeSeq - (query.limit ?? 100))
+        return { kind: 'history', records: durable.slice(start, beforeSeq), throughSeq, cursor: 'disk-cursor', generation, hasMore: start > 0 }
+      } })
+    try {
+      const address = { kind: 'session', sessionId: session }
+      const cursor = all.at(-1)!.event.seq
+      const beforeSeq = live.journal!.records[0]!.event.seq
+      const args = { address, throughSeq: cursor, beforeSeq }
+      expect(await carrier.rpc.call('/api', 'session/page', { args })).toMatchObject({ ok: false })
+      const source = (path: string) => './vendor/dsh-frontend/source/packages/' + path
+      const bundle = await build({ stdin: { contents: `export { planResourceProvider } from ${JSON.stringify(source('client/ui-plan/src/client/plan-resource.ts'))};
+        export { TYPERT_REMOTE } from ${JSON.stringify(source('api/session-controller/generated/typert.remote-client.js'))};`, resolveDir: process.cwd() },
+        bundle: true, write: false, platform: 'node', format: 'esm',
+        alias: { '@deepseek-ai/dsh-typert-protocol': source('typert/protocol/src/remote-error.ts'),
+          '@deepseek-ai/dsh-typert-protocol/remote-info': source('typert/protocol/src/remote-info.ts') } })
+      const { planResourceProvider, TYPERT_REMOTE } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+      const codecs = TYPERT_REMOTE.methods
+      let pinned: string | undefined
+      const provider = planResourceProvider({
+        events: async (request: object, signal: AbortSignal) => {
+          const first = await carrier.rpc.call('/api', 'session/events', { args: request }, signal) as { ok: true; value: unknown }
+          const value = codecs['session/events'].result.create().parse(first.value)
+          expect(value.cursor).toBe(cursor)
+          pinned = value.generation
+          durable = [...durable, { type: 'event', event: { seq: all.length, type: 'turn/start', time: 1000, data: { turn: 60 } } }]
+          return { ok: true, value }
+        },
+        page: (request: object, signal: AbortSignal) => carrier.rpc.call('/api', 'session/page',
+          { args: codecs['session/page'].parameters[0].strictCodec.create().parse(request) }, signal),
+      })
+      const result = await provider.open('dsh-resource://plan/ws-a%3Asame-session/old-plan', { signal: new AbortController().signal }).next()
+      expect(result.value).toEqual({ ok: true, value: { callId: 'old-plan', markdown, title: 'Older plan' } })
+      generation = 'changed-generation'
+      expect(pinned).toBe('disk-generation')
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { ...args, generation: pinned } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('prepends contiguous older events when the DSH stream cursor includes a provisional tail', async () => {
+    const full = longHistory()
+    const durable = projectJournalMessages(full.messages)
+    const live = boundedView(full, [...durable, { type: 'event', event: { seq: durable.length, type: 'step/start', time: 1000, data: { turn: 60 } } }])
+    const carrier = createDshTransport({ getView: async () => view(live), onView: () => () => {}, codingAction: async () => { throw new Error('must not mutate') },
+      codingQuery: async query => {
+        if (query.kind !== 'history') throw new Error('unexpected query')
+        const throughSeq = query.throughSeq ?? durable.length - 1
+        const beforeSeq = query.beforeSeq ?? throughSeq + 1
+        if (throughSeq >= durable.length || beforeSeq > throughSeq + 1 || query.generation !== undefined) return { kind: 'error', code: 'cursor-invalid', message: 'invalid cursor' }
+        const start = Math.max(0, beforeSeq - (query.limit ?? 100))
+        return { kind: 'history', records: durable.slice(start, beforeSeq), throughSeq, cursor: 'disk-cursor', generation: 'disk-generation', hasMore: start > 0 }
+      } })
+    try {
+      const args = { address: { kind: 'session', sessionId: session }, throughSeq: live.journal!.cursor, beforeSeq: live.journal!.records[0]!.event.seq,
+        maxMessages: 500, turnWindow: { minMessages: 50, minTurns: 2 } }
+      const result = await carrier.rpc.call('/api', 'session/page', { args }) as { ok: true; value: { cursor: number; records: CodingJournalRecord[] } }
+      expect(result.ok).toBe(true)
+      expect(result.value.cursor).toBe(args.throughSeq)
+      expect(result.value.records.at(-1)?.event.seq).toBe(args.beforeSeq - 1)
+      expect(result.value.records.every((row, index, rows) => index === 0 || row.event.seq === rows[index - 1]!.event.seq + 1)).toBe(true)
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { ...args, generation: 'stale' } })).toMatchObject({ ok: false })
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { ...args, throughSeq: args.throughSeq + 1 } })).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
   })
 
@@ -1208,8 +1393,13 @@ describe('DSH transport actions', () => {
       } })
       expect(await carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId,
         outcome: { kind: 'next' } } })).toEqual({ ok: true, value: undefined })
-      const projected = await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } }) as { ok: true; value: { values: { userQuestions: { active: { callId: string; state: string }[] } } } }
-      expect(projected.value.values.userQuestions.active).toEqual([{ callId: 'call-1', state: 'continued' }])
+      const { PendingQuestion } = await import(new URL('../../../../vendor/dsh-frontend/source/packages/client/ui-user-questions/src/client/contract/slots.ts', import.meta.url).href)
+      const projected = await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } }) as { ok: true; value: { values: { userQuestions: { active: { callId: string; state: string; questions: unknown }[] } } } }
+      const row = projected.value.values.userQuestions.active[0]!
+      const card = new PendingQuestion(session, row.questions, row.callId)
+      card.setState(row.state)
+      expect(card.getSnapshot()).toMatchObject({ state: 'continued' })
+      expect(card.questions).toEqual([{ id: 'choice', question: 'Choose a target', options: [{ label: 'Core' }] }])
       expect(await carrier.rpc.call('/api', 'userQuestions/answer', { args: { agentId: session, callId: 'call-1',
         answer: { answers: [{ id: 'choice', selected: ['Core'] }] } } })).toEqual({ ok: true, value: true })
       expect(answerAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'answerQuestion', callId: 'call-1', answers: [{ id: 'choice', selected: ['core'] }] }))
@@ -1299,8 +1489,10 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
-  it('loads an older turn source from the read-only journal page before forking', async () => {
-    const tail = { ...coding, journal: { cursor: 500, records: [], hasMore: true, createdAt: 1 } }
+  it('forks at an older global event when the bounded local messages reuse that sequence', async () => {
+    const full = longHistory()
+    const globalRecords = projectJournalMessages(full.messages)
+    const tail = boundedView(full, globalRecords)
     let current = view(tail)
     let push: ((next: DesktopView) => void) | undefined
     const action = vi.fn(async () => {
@@ -1310,17 +1502,18 @@ describe('DSH transport actions', () => {
     })
     const query = vi.fn(async (input: CodingQuery) => {
       if (input.kind !== 'history') throw new Error('unexpected query')
-      return { kind: 'history' as const, generation: 'branch-generation', cursor: 'cursor', throughSeq: 3, hasMore: false,
-        records: [{ type: 'event' as const, event: { seq: 3, type: 'turn/end', time: 4, data: { turn: 0, localSourceId: 'pi-assistant-0' } } }] }
+      return { kind: 'history' as const, generation: 'branch-generation', cursor: 'cursor', throughSeq: 5, hasMore: false,
+        records: [globalRecords[5]!] }
     })
     const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action, codingQuery: query })
     try {
       await carrier.ready
-      const response = await carrier.rpc.call('/api', 'session/fork', { args: { sessionId: session, atSeq: 3 } })
+      expect(projectJournalMessages(tail.messages)[5]?.event.data['localSourceId']).toBe('pi-assistant-10')
+      const response = await carrier.rpc.call('/api', 'session/fork', { args: { sessionId: session, atSeq: 5 } })
       expect(response).toEqual({
         ok: true, value: { sessionId: 'ws-a:forked-session' },
       })
-      expect(query).toHaveBeenCalledWith({ kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, throughSeq: 3, beforeSeq: 4, limit: 200 })
+      expect(query).toHaveBeenCalledWith({ kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, throughSeq: 5, beforeSeq: 6, limit: 1 })
       expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'forkSession', sourceMessageId: 'pi-assistant-0' }))
     } finally { carrier.dispose() }
   })

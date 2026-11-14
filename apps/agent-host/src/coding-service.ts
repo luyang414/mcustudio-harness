@@ -3,12 +3,14 @@ import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef
   type CodingQuestionView, type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
+import { MAX_PATH_CHARS } from '@agent-desktop/desktop-protocol'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
 
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { lstat, open } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   createCodingTools,
@@ -66,7 +68,7 @@ import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
-import { boundJournalRecords, projectJournalMessages, summarizeJournalUsage } from '@agent-desktop/desktop-protocol'
+import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
@@ -102,7 +104,7 @@ export interface CodingService extends HostService {
   codingQuery(query: CodingQuery, trustedWorkspaces: readonly CodingQueryWorkspace[], signal?: AbortSignal): Promise<CodingQueryResult>
   stageAttachment(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment(attachmentId: string): CodingImageBytes | undefined
-  submitAttachments(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError }>
+  submitAttachments(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable' }>
   configureModel(config: ModelProviderConfig): Promise<boolean>
   setPermissionMode(mode: 'read-only' | 'workspace-write' | 'danger-full-access'): Promise<boolean>
   selectModel(providerId: string, modelId: string, reasoningEffort?: string): Promise<boolean>
@@ -124,7 +126,7 @@ export interface CodingService extends HostService {
   removeSession(sessionId: string): Promise<boolean>
   listFiles(path?: string): Promise<readonly FileEntryView[]>
   readFile(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
-  previewRevert(): CodingChangePreview
+  previewRevert(): Promise<CodingChangePreview>
   revertChanges(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
   compactContext(instructions?: string): Promise<boolean>
   terminalOpen(): Promise<{ id: string }>
@@ -239,9 +241,54 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-function sameBytes(left: Buffer | null, right: Buffer | null): boolean {
-  if (left === null || right === null) return left === right
-  return left.equals(right)
+const SNAPSHOT_READ_FLAGS = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+const SNAPSHOT_CHUNK_BYTES = 64 * 1024
+
+async function matchesFileSnapshot(absolute: string, expected: Buffer | null): Promise<boolean> {
+  let current
+  try { current = await lstat(absolute) }
+  catch (error) { return expected === null && (error as NodeJS.ErrnoException).code === 'ENOENT' }
+  if (expected === null || !current.isFile() || current.size !== expected.length) return false
+  const file = await open(absolute, SNAPSHOT_READ_FLAGS)
+  try {
+    const before = await file.stat({ bigint: true })
+    if (!before.isFile() || before.size !== BigInt(expected.length)) return false
+    const chunk = Buffer.allocUnsafe(Math.min(SNAPSHOT_CHUNK_BYTES, expected.length))
+    let position = 0
+    while (position < expected.length) {
+      const { bytesRead } = await file.read(chunk, 0, Math.min(chunk.length, expected.length - position), position)
+      if (bytesRead === 0 || !chunk.subarray(0, bytesRead).equals(expected.subarray(position, position + bytesRead))) return false
+      position += bytesRead
+    }
+    const after = await lstat(absolute, { bigint: true })
+    return after.isFile() && before.dev === after.dev && before.ino === after.ino && before.size === after.size
+      && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs
+  } finally {
+    await file.close()
+  }
+}
+
+function matchesFileSnapshotForWrite(absolute: string, expected: Buffer | null): boolean {
+  const current = lstatSync(absolute, { throwIfNoEntry: false })
+  if (expected === null) return current === undefined
+  if (current?.isFile() !== true || current.size !== expected.length) return false
+  const file = openSync(absolute, SNAPSHOT_READ_FLAGS)
+  try {
+    const before = fstatSync(file, { bigint: true })
+    if (!before.isFile() || before.size !== BigInt(expected.length)) return false
+    const chunk = Buffer.allocUnsafe(Math.min(SNAPSHOT_CHUNK_BYTES, expected.length))
+    let position = 0
+    while (position < expected.length) {
+      const bytesRead = readSync(file, chunk, 0, Math.min(chunk.length, expected.length - position), position)
+      if (bytesRead === 0 || !chunk.subarray(0, bytesRead).equals(expected.subarray(position, position + bytesRead))) return false
+      position += bytesRead
+    }
+    const after = lstatSync(absolute, { bigint: true })
+    return after.isFile() && before.dev === after.dev && before.ino === after.ino && before.size === after.size
+      && before.mtimeNs === after.mtimeNs && before.ctimeNs === after.ctimeNs
+  } finally {
+    closeSync(file)
+  }
 }
 
 function atomicWriteFile(absolute: string, content: Buffer): void {
@@ -477,6 +524,12 @@ export function createCodingService(
   const changedFiles = new Set<string>()
   const fileBackups = new Map<string, Buffer | null | 'directory'>()
   const fileAfterChanges = new Map<string, Buffer | null>()
+  let fileSnapshotVersion = 0
+  const clearFileSnapshots = (): void => {
+    fileSnapshotVersion += 1
+    fileBackups.clear()
+    fileAfterChanges.clear()
+  }
   let session: HostSessionHandle | undefined
   let unsubscribeEvents: (() => void) | undefined
   let binding: ModelBinding | undefined
@@ -499,12 +552,14 @@ export function createCodingService(
   let modelRetries = restoreModelRetries([])
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
+  const projectSnapshot = createCodingSnapshotProjection()
   const supportsImages = () => session?.session.model?.input.includes('image') === true
   let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
   let lastError: string | undefined
   let turn: Promise<void> | undefined
   let capabilitiesRefreshPending = false
   let compacting = false
+  let refreshingResources = false
   let turnFailure: unknown
   /**
    * Pi 队列（运行中发送的 followUp / steer 消息）的镜像，供 DSH 队列条渲染与 updateQueue 定位。
@@ -608,14 +663,12 @@ export function createCodingService(
         : run?.state === 'failed'
           ? 'failed'
           : 'idle'
-    const codingMessages = projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages())
-    const journalRecords = projectJournalMessages(codingMessages, new Map(), {
+    const { messages, journal } = projectSnapshot([
+      history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages(),
+    ], {
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })
-    const usage = summarizeJournalUsage(codingMessages)
-    const journal = { cursor: journalRecords.length - 1, records: boundJournalRecords(journalRecords.slice(-100)), hasMore: journalRecords.length > 100,
-      createdAt: codingMessages[0]?.timestamp ?? 0, ...(usage === undefined ? {} : { usage }) }
     return {
       connected: true,
       runState,
@@ -656,7 +709,7 @@ export function createCodingService(
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
         questions: questions.views(),
         toolCalls: toolCalls.map((call) => ({ ...call })),
-        messages: codingMessages.slice(-100),
+        messages,
         journal,
         sessions: [...sessions.values()],
         ...(contextUsage === undefined ? {} : { contextUsage: {
@@ -937,7 +990,8 @@ export function createCodingService(
         ]
       },
       codingContinuation: () => {
-        if (disposed || queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding' || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
+        if (disposed || queueRecovery?.status === 'rebuilding' || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)
+          || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
         if (goal.roundsStarted >= goal.maxGoalRounds) {
           goal = { ...goal, phase: 'blocked', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
             blockedReason: { code: 'round-limit', message: '已达到目标自动推进轮次上限，请清除后重新设置目标。' } }
@@ -969,15 +1023,22 @@ export function createCodingService(
           ...(trustedPath === undefined ? {} : { trustedPath }),
           onFileChanged: (path) => {
             changedFiles.add(path)
+            fileSnapshotVersion += 1
             try {
               const absolute = visiblePath(path)
-              fileAfterChanges.set(path, existsSync(absolute) ? readFileSync(absolute) : null)
+              const current = lstatSync(absolute, { throwIfNoEntry: false })
+              if (current === undefined) fileAfterChanges.set(path, null)
+              else if (current.isFile()) fileAfterChanges.set(path, readFileSync(absolute))
+              else fileAfterChanges.delete(path)
             } catch {
-              fileAfterChanges.set(path, null)
+              fileAfterChanges.delete(path)
             }
           },
           onFileBeforeChange: (path, before) => {
-            if (!fileBackups.has(path)) fileBackups.set(path, before)
+            if (!fileBackups.has(path)) {
+              fileSnapshotVersion += 1
+              fileBackups.set(path, before)
+            }
           },
           onEnforcement: (value: SandboxEnforcement) => {
             if (enforcementSummary.mode === value.mode && enforcementSummary.level === value.level
@@ -1061,7 +1122,8 @@ export function createCodingService(
         const saved = codingQueueRecoveryAt(savedQueue, 'queueRecovery')
         const { acknowledgedAt: _acknowledged, ...savedEvidence } = saved
         queueRecovery = saved.status === 'recovered' ? saved : { ...savedEvidence, revision: saved.revision + 1, status: 'failed',
-          items: saved.items.map(item => ({ ...item, status: item.status === 'not-restored' ? 'not-restored' : 'delivery-unknown' })) }
+          // An interrupted rebuild has no durable per-item attempt receipts. Even not-restored rows may have run.
+          items: saved.items.map(item => ({ ...item, status: saved.status === 'failed' && item.status === 'not-restored' ? 'not-restored' : 'delivery-unknown' })) }
       } catch { /* An invalid journal cannot authorize replay. */ }
     }
     syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
@@ -1076,6 +1138,18 @@ export function createCodingService(
     return workspacePath(workspaceRoot, input ?? '.')
   }
 
+  const revertContext = () => ({ session, sessionId: activeSessionId, turnId: run?.turnId, permissionMode, version: fileSnapshotVersion })
+  const sameRevertContext = (context: ReturnType<typeof revertContext>): boolean =>
+    session === context.session && activeSessionId === context.sessionId && run?.turnId === context.turnId
+    && permissionMode === context.permissionMode && fileSnapshotVersion === context.version
+  const revertUnavailableReason = (): string | undefined => {
+    if (disposed || status.status !== 'ready' || session === undefined) return '当前会话不可用。'
+    if (compacting || turn !== undefined || run?.state === 'running') return '会话仍在执行。'
+    if (permissionRank(permissionMode) < 1) return '当前会话没有写入权限。'
+    if (fileBackups.size === 0) return '当前会话没有可信文件快照，重启后本轮快照不可恢复。'
+    return undefined
+  }
+
   const closeCurrent = (): void => {
     questions.closeAll('invalidated')
     queueItems = []
@@ -1087,20 +1161,19 @@ export function createCodingService(
     session = undefined
     transcript = []
     changedFiles.clear()
-    fileBackups.clear()
-    fileAfterChanges.clear()
+    clearFileSnapshots()
     toolCalls.length = 0
     liveToolCalls.clear()
     streamingAssistant = ''
     history = []
     modelRetries = restoreModelRetries([])
     attachmentDrafts.clear()
-    attachmentMetadata.clear()
+    attachmentMetadata = new Map()
     streamingMessage = undefined
   }
 
   const switchTo = async (sessionId: string): Promise<boolean> => {
-    if (compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
+    if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
     activeSessionId = sessionId
     loadCapabilities(sessionId)
@@ -1253,9 +1326,11 @@ export function createCodingService(
     return { text: `${text}\n\nAttached files:\n${blocks.join('\n\n')}`, images }
   }
 
-  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string }> => {
-    if (disposed || status.status !== 'ready' || session === undefined) return { accepted: false }
-    try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false } }
+  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer'): ReturnType<HostService['submit']> => {
+    if (disposed || status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
+    if (prepared === undefined) {
+      try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
+    }
     const active = compacting || turn !== undefined || run?.state === 'running'
     if (compacting || (active && delivery === undefined)) return { accepted: false }
     if (active) {
@@ -1289,8 +1364,7 @@ export function createCodingService(
     run = { runId, turnId: randomUUID(), state: 'running', startedAt: Date.now(),
       ...(prepared === undefined ? {} : { attachmentDisplay: prepared.display }) }
     changedFiles.clear()
-    fileBackups.clear()
-    fileAfterChanges.clear()
+    clearFileSnapshots()
     lastError = undefined
     if (status.error !== undefined) {
       const { error: _previousError, ...withoutError } = status
@@ -1363,10 +1437,12 @@ export function createCodingService(
       return committedImage(history, attachmentMetadata, attachmentId)
     },
     async submitAttachments(text, receipts) {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
-      const prepared = attachmentDrafts.consume(text, receipts, supportsImages())
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
+      const sourceText = text
+      try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
+      const prepared = attachmentDrafts.consume(sourceText, receipts, supportsImages())
       if (typeof prepared === 'string') return { accepted: false, attachmentError: prepared }
-      return submit(text, undefined, prepared)
+      return submit(sourceText, undefined, text === sourceText ? prepared : { ...prepared, text: text + prepared.text.slice(sourceText.length) })
     },
     async abort() {
       questions.closeAll('cancelled')
@@ -1390,7 +1466,7 @@ export function createCodingService(
       return undefined
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
-      if (disposed || status.status === 'booting' || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status === 'booting' || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
       closeCurrent()
@@ -1402,7 +1478,7 @@ export function createCodingService(
       return status.status === 'ready'
     },
     async setPermissionMode(mode): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || binding === undefined || compacting
+      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting
         || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
       const previous = permissionMode
@@ -1459,13 +1535,15 @@ export function createCodingService(
       }
     },
     async selectModel(providerId, modelId, reasoningEffort): Promise<boolean> {
-      if (status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') return false
+      const selectedSession = session
+      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
       const currentConfig = modelConfig
       if (currentConfig === undefined) return false
       const sameModel = providerId === currentConfig.providerId && modelId === currentConfig.modelId
       if (!sameModel) {
         // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
         const catalog = await listModelCatalog(await getProviderRuntime())
+        if (session !== selectedSession || refreshingResources || compacting || turn !== undefined || status.status !== 'ready') return false
         const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
         if (entry === undefined) return false
         const levels = entry.reasoningEfforts
@@ -1495,10 +1573,10 @@ export function createCodingService(
       // 同一模型：只调整推理等级；仍然写完整 v2 路由，避免旧记录只有 effort 时无法迁移。
       const levels = binding?.thinkingLevels ?? []
       if (reasoningEffort !== undefined && !levels.includes(reasoningEffort)) return false
-      session.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: currentConfig.api,
+      selectedSession.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: currentConfig.api,
         ...(currentConfig.baseUrl === undefined ? {} : { baseUrl: currentConfig.baseUrl }),
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
-      session.session.setThinkingLevel(resolvedReasoning(session) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
+      selectedSession.session.setThinkingLevel(resolvedReasoning(selectedSession) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
       notify()
       return true
     },
@@ -1507,7 +1585,7 @@ export function createCodingService(
       return sessionFeedback(session, request, id => projectCodingMessages(history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
     },
     async createSession(name?: string): Promise<string | undefined> {
-      if (compacting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
+      if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
       const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const now = Date.now()
       const entry: CodingSessionSummary = { id, name: name?.trim() || `会话 ${sessions.size + 1}`, titleSource: name?.trim() ? 'user' : 'auto', createdAt: now, updatedAt: now, blank: true }
@@ -1522,7 +1600,7 @@ export function createCodingService(
       return undefined
     },
     async forkSession(sourceMessageId): Promise<string | undefined> {
-      if (compacting || turn !== undefined || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
+      if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
       const messages = projectCodingMessages(history, undefined, false, [])
       const boundary = messages.find(row => row.sourceId === sourceMessageId)
       if (boundary?.role !== 'assistant' || boundary.state !== 'complete') return undefined
@@ -1549,7 +1627,7 @@ export function createCodingService(
       return true
     },
     async removeSession(sessionId: string): Promise<boolean> {
-      if (compacting || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
+      if (refreshingResources || compacting || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
       const wasActive = sessionId === activeSessionId
       sessions.delete(sessionId)
       persistCodingSessions(stateRoot, [...sessions.values()])
@@ -1592,7 +1670,7 @@ export function createCodingService(
       return goal
     },
     async startGoal(ref): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting || planMode || goal?.id !== ref.id
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || planMode || goal?.id !== ref.id
         || goal.revision !== ref.revision || goal.phase !== 'active' || goal.roundsStarted >= goal.maxGoalRounds) return false
       goal = { ...goal, activation: 'armed' }
       if (turn !== undefined || run?.state === 'running') { notify(); return true }
@@ -1604,7 +1682,7 @@ export function createCodingService(
     },
     async goalCreate(objective, maxGoalRounds = 50): Promise<{ id: string; revision: number } | undefined> {
       const text = objective.trim()
-      if (disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running'
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running'
         || text === '' || text.length > 8192 || !Number.isSafeInteger(maxGoalRounds) || maxGoalRounds < 1 || maxGoalRounds > GOAL_ROUND_LIMIT
         || (goal !== null && goal.phase !== 'complete')) return undefined
       const now = Date.now()
@@ -1616,7 +1694,7 @@ export function createCodingService(
     },
     async goalEdit(ref, objective): Promise<CodingGoalView | undefined> {
       const text = objective.trim()
-      if (disposed || status.status !== 'ready' || session === undefined || compacting
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || text === '' || text.length > 8192
         || goal.phase === 'complete') return undefined
       goal = { ...goal, objective: text, revision: goal.revision + 1, updatedAt: Date.now(), activation: 'disarmed' }
@@ -1633,7 +1711,7 @@ export function createCodingService(
       return goal ?? undefined
     },
     async goalResume(ref): Promise<CodingGoalView | undefined> {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || goal.phase === 'complete') return undefined
       if (goal.roundsStarted >= goal.maxGoalRounds) return undefined
       const { blockedReason: _old, ...current } = goal
@@ -1643,7 +1721,7 @@ export function createCodingService(
       return goal ?? undefined
     },
     async goalClear(ref): Promise<{ id: string; revision: number } | undefined> {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision) return undefined
       const cleared = { id: goal.id, revision: goal.revision + 1 }
       goal = null
@@ -1652,7 +1730,7 @@ export function createCodingService(
       return cleared
     },
     async setPlanMode(active): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
       if (planMode === active) return true
       planMode = active
       persistCapabilities()
@@ -1667,9 +1745,19 @@ export function createCodingService(
     attachQuestionWait: callId => questions.attachCall(callId),
     async codingQuery(query, trustedWorkspaces, signal) {
       if (query.kind === 'skills') {
-        if (query.refresh) await session?.refreshResources()
-        if (session === undefined) return { kind: 'error', code: 'unavailable', message: 'No active Pi session.' }
-        return { kind: 'skills', ...session.skillCatalog() }
+        const handle = session
+        if (disposed || handle === undefined) return { kind: 'error', code: 'unavailable', message: 'No active Pi session.' }
+        if (query.refresh) {
+          if (status.status !== 'ready' || refreshingResources || compacting || turn !== undefined || run?.state === 'running') {
+            return { kind: 'error', code: 'unavailable', message: '会话空闲时才能刷新技能资源。' }
+          }
+          refreshingResources = true
+          try { await handle.refreshResources() }
+          catch { return { kind: 'error', code: 'unavailable', message: '刷新技能资源失败。' } }
+          finally { refreshingResources = false }
+          if (disposed || session !== handle) return { kind: 'error', code: 'unavailable', message: '会话已切换，未更新技能目录。' }
+        }
+        return { kind: 'skills', ...handle.skillCatalog() }
       }
       return queryCodingSessions(trustedWorkspaces, query, signal === undefined ? {} : { signal })
     },
@@ -1692,6 +1780,7 @@ export function createCodingService(
           enqueue: async item => { if (item.lane === 'steer') await handle.session.steer(item.text); else await handle.session.followUp(item.text) },
           actual: () => ({ steering: handle.session.getSteeringMessages(), followUp: handle.session.getFollowUpMessages() }),
         })
+        queueRecovery = result.recovery
         if (!result.accepted) {
           if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
           return { code: 'session/update-queue-failed' }
@@ -1722,7 +1811,7 @@ export function createCodingService(
     },
     async compactContext(instructions?: string): Promise<boolean> {
       const handle = session
-      if (disposed || status.status !== 'ready' || handle === undefined || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
       compacting = true
       notify()
       try {
@@ -1807,16 +1896,21 @@ export function createCodingService(
     async gitStatus() {
       const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
       try {
-        const root = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: workspaceRoot, timeout: 5_000, windowsHide: true, maxBuffer: 16 * 1024 })
-        const cwd = root.stdout.trim() || workspaceRoot
+        const query = (args: string[], timeout: number, maxBuffer = 1024 * 1024) => execFileAsync('git', [
+          '--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'color.ui=false', ...args, '--', '.',
+        ], { cwd: workspaceRoot, timeout, windowsHide: true, maxBuffer })
+        const diffArgs = ['--relative', '--no-ext-diff', '--no-textconv', '--no-renames']
         const [status, diff, staged, untracked] = await Promise.all([
-          execFileAsync('git', ['status', '--porcelain=v1', '-uall'], { cwd, timeout: 5_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
-          execFileAsync('git', ['diff', '--no-ext-diff', '--'], { cwd, timeout: 10_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
-          execFileAsync('git', ['diff', '--cached', '--no-ext-diff', '--'], { cwd, timeout: 10_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
-          execFileAsync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd, timeout: 5_000, windowsHide: true, maxBuffer: 256 * 1024 }),
+          query(['-c', 'status.relativePaths=true', 'status', '--short', '--no-renames', '-uall'], 5_000),
+          query(['diff', ...diffArgs], 10_000),
+          query(['diff', '--cached', ...diffArgs], 10_000),
+          query(['ls-files', '--others', '--exclude-standard', '-z'], 5_000, 256 * 1024),
         ])
         const s = bounded(status.stdout, 64 * 1024), d = bounded(diff.stdout, 256 * 1024), st = bounded(staged.stdout, 256 * 1024), u = bounded(untracked.stdout, 64 * 1024)
-        return { state: 'available' as const, status: s.text, diff: d.text, stagedDiff: st.text, untracked: u.text.split('\0').filter(Boolean), truncated: s.truncated || d.truncated || st.truncated || u.truncated }
+        // Drop the final empty field (or a partial path when output was clipped).
+        const paths = u.text.split('\0').slice(0, -1)
+        const validPaths = paths.filter(path => path.length > 0 && path.length <= MAX_PATH_CHARS)
+        return { state: 'available' as const, status: s.text, diff: d.text, stagedDiff: st.text, untracked: validPaths, truncated: s.truncated || d.truncated || st.truncated || u.truncated || validPaths.length !== paths.length }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
         const message = errorText(error)
@@ -1825,37 +1919,46 @@ export function createCodingService(
         return { state: 'failed' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Unable to read Git status.' }
       }
     },
-    previewRevert(): CodingChangePreview {
-      const files = [...fileBackups].map(([path]) => {
-        const expected = fileAfterChanges.get(path)
-        let same = false
-        try { same = expected !== undefined && sameBytes(existsSync(visiblePath(path)) ? readFileSync(visiblePath(path)) : null, expected) } catch { /* reported below */ }
-        return { path, revertible: same, ...(!same ? { reason: '当前文件内容已变化或快照缺失。' } : {}) }
-      })
-      const reason = run?.state === 'running' ? '会话仍在执行。'
-        : permissionRank(permissionMode) < 1 ? '当前会话没有写入权限。'
-          : fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined
-      const revision = createHash('sha256').update(JSON.stringify({ sessionId: activeSessionId, turnId: run?.turnId ?? null, files: files.map(file => [file.path, file.revertible, fileAfterChanges.get(file.path)?.toString('base64') ?? null]) })).digest('hex')
+    async previewRevert(): Promise<CodingChangePreview> {
+      const context = revertContext()
+      let reason = revertUnavailableReason()
+      const files: CodingChangePreview['files'][number][] = []
+      for (const path of fileBackups.keys()) {
+        let revertible = false
+        if (reason === undefined) {
+          const expected = fileAfterChanges.get(path)
+          try { revertible = expected !== undefined && await matchesFileSnapshot(visiblePath(path), expected) }
+          catch { /* an unverifiable path is not revertible */ }
+          reason = revertUnavailableReason() ?? (sameRevertContext(context) ? undefined : '会话或文件快照已变化，请重新预览。')
+          if (reason !== undefined) { files.length = 0; break }
+        }
+        files.push({ path, revertible, ...(!revertible ? { reason: reason ?? '当前文件内容已变化或快照缺失。' } : {}) })
+      }
+      const { sessionId, turnId, permissionMode: mode, version } = context
+      const revision = createHash('sha256').update(JSON.stringify({ sessionId, turnId, mode, version, files })).digest('hex')
       return { revision, allowed: reason === undefined && files.some(file => file.revertible), ...(reason === undefined ? {} : { reason }), files }
     },
     async revertChanges(revision?: string) {
-      const preview = this.previewRevert()
-      if (!preview.allowed || revision === undefined || revision !== preview.revision) return { reverted: [], conflicts: preview.files.map(file => file.path), code: !preview.allowed ? 'changes/revert-unavailable' : 'changes/revision-stale' }
+      const context = revertContext()
+      const preview = await this.previewRevert()
+      const available = preview.allowed && sameRevertContext(context) && revertUnavailableReason() === undefined
+      if (!available || revision === undefined || revision !== preview.revision) return { reverted: [], conflicts: preview.files.map(file => file.path), code: !available ? 'changes/revert-unavailable' : 'changes/revision-stale' }
       const reverted: string[] = []
       const conflicts: string[] = []
-      for (const [path, before] of fileBackups) {
+      for (const { path, revertible } of preview.files) {
+        const before = fileBackups.get(path)
         try {
+          if (!revertible || before === undefined) { conflicts.push(path); continue }
           const absolute = visiblePath(path)
-          const current = existsSync(absolute) ? readFileSync(absolute) : null
           const expectedAfter = fileAfterChanges.get(path)
-          if (expectedAfter === undefined || !sameBytes(current, expectedAfter)) { conflicts.push(path); continue }
-          if (before === 'directory') { if (current !== null) { conflicts.push(path); continue }; mkdirSync(absolute) }
-          else if (before === null) { if (existsSync(absolute)) rmSync(absolute) }
+          if (expectedAfter === undefined || !matchesFileSnapshotForWrite(absolute, expectedAfter)) { conflicts.push(path); continue }
+          if (before === 'directory') { if (expectedAfter !== null) { conflicts.push(path); continue }; mkdirSync(absolute) }
+          else if (before === null) { if (expectedAfter !== null) rmSync(absolute) }
           else atomicWriteFile(absolute, before)
           reverted.push(path); changedFiles.delete(path)
         } catch { conflicts.push(path) }
       }
-      fileBackups.clear(); fileAfterChanges.clear(); notify()
+      clearFileSnapshots(); notify()
       return { reverted, conflicts }
     },
     async dispose() {
@@ -1863,7 +1966,7 @@ export function createCodingService(
       if (disposed) return
       disposed = true
       attachmentDrafts.clear()
-      attachmentMetadata.clear()
+      attachmentMetadata = new Map()
       approvals.cancelAll()
       try {
         await session?.session.abort()

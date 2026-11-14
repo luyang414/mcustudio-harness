@@ -18,6 +18,55 @@ function fixture(confirm = async () => true, readOnly = false) {
 }
 
 describe('settings document', () => {
+  it('tells the user to open the settings document before the first apply', async () => {
+    const f = fixture()
+    await expect(f.manager.handle({ op: 'apply' })).rejects.toThrow('请先打开设置文档')
+  })
+
+  it('accepts edits to explanatory text without applying it as a preference', async () => {
+    const f = fixture()
+    await f.manager.handle({ op: 'open' })
+    const doc = JSON.parse(readFileSync(f.file, 'utf8'))
+    doc.unsupported = 'Local note'
+    doc.preferences.uiTheme = { fontSize: 19 }
+    writeFileSync(f.file, JSON.stringify(doc))
+    await expect(f.manager.handle({ op: 'apply' })).resolves.toMatchObject({ applied: true })
+    expect(readPreferences(f.dir).uiTheme?.fontSize).toBe(19)
+    expect(readFileSync(preferencesFileFor(f.dir), 'utf8')).not.toContain('Local note')
+  })
+
+  it('applies model, terminal, chat and notification sections through strict validation', async () => {
+    const f = fixture()
+    await f.manager.handle({ op: 'open' })
+    const valid = { uiModels: { hidden: [{ providerId: 'local', modelId: 'default' }] },
+      uiTerminal: { shell: 'pwsh', scrollbackLines: 16000 }, uiChat: { composerSize: 'roomy' }, uiNotifications: { approval: false } }
+    for (const invalid of [{ uiModels: { hidden: [{ providerId: '', modelId: 'default' }] } },
+      { uiTerminal: { shell: 'invalid' } }, { uiChat: { composerSize: 'invalid' } }, { uiNotifications: { approval: 'no' } }]) {
+      f.edit({ ...valid, ...invalid })
+      await expect(f.manager.handle({ op: 'apply' })).rejects.toThrow('Invalid settings field')
+      expect(readPreferences(f.dir).uiChat).toBeUndefined()
+    }
+    f.edit(valid)
+    await expect(f.manager.handle({ op: 'apply' })).resolves.toMatchObject({ applied: true })
+    expect(readPreferences(f.dir)).toMatchObject(valid)
+  })
+
+  it('rejects an oversized edit made during native confirmation before applying preferences', async () => {
+    const f = fixture(async () => { writeFileSync(f.file, ' '.repeat(1024 * 1024 + 1)); return true })
+    await f.manager.handle({ op: 'open' })
+    f.edit({ defaultPermissionMode: 'danger-full-access' })
+    await expect(f.manager.handle({ op: 'apply' })).rejects.toThrow('exceeds 1 MiB')
+    expect(readPreferences(f.dir).defaultPermissionMode).toBeUndefined()
+  })
+
+  it('does not apply a confirmed permission change after the originating frame goes away', async () => {
+    let active = true
+    const f = fixture(async () => { active = false; return true })
+    await f.manager.handle({ op: 'open' })
+    f.edit({ defaultPermissionMode: 'danger-full-access' })
+    await expect(f.manager.handle({ op: 'apply' }, () => active)).rejects.toThrow('Inactive settings frame')
+    expect(readPreferences(f.dir).defaultPermissionMode).toBeUndefined()
+  })
   it('backs up saved edits and creates a current baseline after a preferences conflict', async () => {
     const f = fixture()
     await f.manager.handle({ op: 'open' })

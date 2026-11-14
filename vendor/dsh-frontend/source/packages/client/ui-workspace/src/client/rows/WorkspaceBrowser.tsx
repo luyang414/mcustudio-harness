@@ -792,6 +792,8 @@ interface RemoteSearchState {
   status: 'idle' | 'loading' | 'ready' | 'error'
   items: readonly SessionSearchResultItem[]
   hasMore: boolean
+  scanLimited?: boolean
+  readErrors?: boolean
 }
 
 /** Flat search body: local metadata matches plus the current Host result page. */
@@ -840,6 +842,9 @@ function SearchResults({
     [list, workspaces, query, archivedSessionIds, archivedFilter, statuses, currentRemote, resultLimit],
   )
   const pending = currentRemote.status === 'loading'
+  const failed = currentRemote.status === 'error'
+  const scanLimited = 'scanLimited' in currentRemote && currentRemote.scanLimited === true
+  const readErrors = 'readErrors' in currentRemote && currentRemote.readErrors === true
   const currentId = panelActive
     ? undefined
     : Object.values(list.byId).find(session => (session.retainedBy.mainView ?? 0) > 0)?.id
@@ -875,10 +880,13 @@ function SearchResults({
             ))}
           </div>
         )}
-        {!pending && results.items.length === 0 && (
+        {!pending && !failed && !scanLimited && !readErrors && results.items.length === 0 && (
           <div className={css.empty}>{t('search.noMatches')}</div>
         )}
-        {results.hasMore && (
+        {failed && <div className={css.searchStatus} role="status">{t('search.failed')}</div>}
+        {readErrors && <div className={css.searchStatus} role="status">{t('search.readErrors')}</div>}
+        {scanLimited && <div className={css.searchStatus} role="status">{t('search.scanLimited')}</div>}
+        {results.hasMore && !scanLimited && !readErrors && (
           <div className={css.searchStatus}>
             {t('search.hasMore', { n: resultLimit })}
           </div>
@@ -1195,6 +1203,8 @@ export function WorkspaceBrowser({
           status: 'ready',
           items: result.items,
           hasMore: result.hasMore,
+          scanLimited: result.scanLimited === true,
+          readErrors: result.readErrors === true,
         })
       }).catch(() => {
         if (controller.signal.aborted) return

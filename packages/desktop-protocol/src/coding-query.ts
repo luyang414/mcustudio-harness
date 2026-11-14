@@ -25,7 +25,7 @@ export interface CodingSkillCatalog {
 export type CodingQueryResult =
   | CodingQueryFailure
   | { readonly kind: 'history'; readonly generation: string; readonly cursor: string; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly throughSeq: number; readonly nextBeforeSeq?: number }
-  | { readonly kind: 'search'; readonly items: readonly (CodingQuerySource & { readonly snippet: string })[]; readonly hasMore: boolean; readonly errors: readonly (CodingSessionReference & { readonly code: CodingQueryErrorCode })[] }
+  | { readonly kind: 'search'; readonly items: readonly (CodingQuerySource & { readonly snippet: string })[]; readonly hasMore: boolean; readonly scanLimited?: boolean; readonly readErrors?: boolean; readonly errors: readonly (CodingSessionReference & { readonly code: CodingQueryErrorCode })[] }
   | ({ readonly kind: 'skills' } & CodingSkillCatalog)
   | { readonly kind: 'referenceCandidates'; readonly items: readonly (CodingQuerySource & { readonly mention: string; readonly createdAt: number; readonly updatedAt?: number })[]; readonly hasMore: boolean }
   | { readonly kind: 'resolveReferences'; readonly text: string; readonly sources: readonly (CodingQuerySource & { readonly truncated: boolean })[] }
@@ -91,7 +91,10 @@ export function codingQueryResultAt(value: unknown, path = 'result'): CodingQuer
   if (kind === 'search') {
     const items = arrayAt(row['items'], child(path, 'items'), (value, at) => ({ ...sourceAt(value, at), snippet: stringAt(recordAt(value, at)['snippet'], child(at, 'snippet'), { min: 0, max: 500 }) }))
     if (items.length > 100) fail(path, 'search result too large')
-    return { kind, items, hasMore: boolAt(row['hasMore'], child(path, 'hasMore')), errors: arrayAt(row['errors'], child(path, 'errors'), (value, at) => { const error = recordAt(value, at); return { workspaceId: idAt(error['workspaceId'], child(at, 'workspaceId')), sessionId: idAt(error['sessionId'], child(at, 'sessionId')), code: enumAt(error['code'], child(at, 'code'), errorCodes) } }) }
+    const scanLimited = optionalAt(row['scanLimited'], child(path, 'scanLimited'), boolAt)
+    const readErrors = optionalAt(row['readErrors'], child(path, 'readErrors'), boolAt)
+    return { kind, items, hasMore: boolAt(row['hasMore'], child(path, 'hasMore')), ...(scanLimited === undefined ? {} : { scanLimited }), ...(readErrors === undefined ? {} : { readErrors }),
+      errors: arrayAt(row['errors'], child(path, 'errors'), (value, at) => { const error = recordAt(value, at); return { workspaceId: idAt(error['workspaceId'], child(at, 'workspaceId')), sessionId: idAt(error['sessionId'], child(at, 'sessionId')), code: enumAt(error['code'], child(at, 'code'), errorCodes) } }) }
   }
   if (kind === 'referenceCandidates') {
     const items = arrayAt(row['items'], child(path, 'items'), (value, at) => { const item = recordAt(value, at); const createdAt = intAt(item['createdAt'], child(at, 'createdAt'), { min: 0 }); const updatedAt = optionalNumber(item, 'updatedAt', at); return { ...sourceAt(value, at), mention: stringAt(item['mention'], child(at, 'mention'), { max: 2048 }), createdAt, ...(updatedAt === undefined ? {} : { updatedAt }) } })

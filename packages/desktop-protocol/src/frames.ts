@@ -92,7 +92,7 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly questionWait?: { readonly remainingMs: number; readonly question?: import('./coding-questions.js').CodingQuestionView }; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly questionWait?: { readonly remainingMs: number; readonly question?: import('./coding-questions.js').CodingQuestionView }; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
 
 export interface MethodParams {
   readonly snapshot: undefined
@@ -458,6 +458,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     case 'codingAction': {
       const record = recordAt(value, 'result')
       const attachmentError = optionalAt(record['attachmentError'], 'result.attachmentError', codingAttachmentErrorAt)
+      const skillError = optionalAt(record['skillError'], 'result.skillError', (entry, path) => literalAt(entry, path, 'skill-unavailable'))
       const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
       const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
         ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
@@ -473,6 +474,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
           conflicts: stringArrayAt(presentAt(value, 'conflicts', path), `${path}.conflicts`), ...(code === undefined ? {} : { code }) }
       })
       return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }),
+        ...(skillError === undefined ? {} : { skillError }),
         ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }), ...(questionWait === undefined ? {} : { questionWait }),
         ...(revertChanges === undefined ? {} : { revertChanges }) }
     }

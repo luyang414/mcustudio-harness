@@ -157,7 +157,7 @@ export function restoreLegacyImageMetadata(history: readonly HostMessageEntry[],
       attachments.push({ kind: 'image', attachment: { attachmentId: `${entry.id}:legacy-image:${index}`, name: `image-${index + 1}`, bytes: bytes.byteLength,
         mediaType, width: dimensions.width, height: dimensions.height } })
     }
-    if (attachments.length > 0) metadata.set(entry.id, { text: '', attachments })
+    if (attachments.length > 0) metadata.set(entry.id, { text: entry.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n'), attachments })
   }
 }
 

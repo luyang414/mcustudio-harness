@@ -22,18 +22,41 @@ export function summarizeJournalUsage(messages: readonly CodingMessageView[]): C
 export function boundJournalRecords(records: readonly CodingJournalRecord[], maxBytes = 24 * 1024): CodingJournalRecord[] {
   return records.map(row => {
     if (new TextEncoder().encode(JSON.stringify(row)).byteLength <= maxBytes) return row
-    const identity = Object.fromEntries(Object.entries(row.event.data).filter(([key]) =>
-      ['id', 'role', 'source', 'turn', 'step', 'callId', 'retryId', 'timingRecorded'].includes(key)))
+    let notice = '内容超过显示上限，已省略；原始会话记录仍保留。'
     const nested = row.event.data['message']
+    const rawMeta = row.event.data['meta']
+    if (row.event.type === 'tool/result' && typeof rawMeta === 'object' && rawMeta !== null && 'localToolName' in rawMeta
+      && rawMeta.localToolName === 'exec_command' && typeof nested === 'object' && nested !== null && 'content' in nested) {
+      const last = Array.isArray(nested.content) ? nested.content.at(-1) as { text?: unknown } | undefined : undefined
+      // DSH assumes exit 0 if a settled shell result has no marker. Preserve our
+      // authoritative trailing marker; missing evidence must remain unknown.
+      notice += typeof last?.text === 'string' ? /\n\[exit code: (-?\d+|null)\]$/u.exec(last.text)?.[0] ?? '\n[exit code: null]' : '\n[exit code: null]'
+    }
+    const content = [{ type: 'text', text: notice }]
+    const identity = Object.fromEntries(Object.entries(row.event.data).filter(([key]) =>
+      ['id', 'role', 'source', 'turn', 'step', 'callId', 'name', 'retryId', 'timingRecorded', 'usage', 'interrupted',
+        'localSourceId', 'localIndependentRetry', 'provider', 'model', 'retry', 'maxRetries', 'mode', 'delayMs', 'localDelayUnknown'].includes(key)))
     const message = typeof nested === 'object' && nested !== null
-      ? Object.fromEntries(Object.entries(nested).filter(([key]) => ['id', 'role', 'toolCallId', 'source'].includes(key)))
+      ? { ...Object.fromEntries(Object.entries(nested).filter(([key]) => ['id', 'role', 'toolCallId', 'source', 'isError'].includes(key))), content }
+      : undefined
+    const meta = typeof rawMeta === 'object' && rawMeta !== null
+      ? { ...Object.fromEntries(Object.entries(rawMeta).filter(([key]) => ['localToolName', 'localToolCallId', 'localFailed', 'cwd'].includes(key))), omitted: true }
       : undefined
     return { ...row, event: { ...row.event, data: { ...identity, ...(message === undefined ? {} : { message }), omitted: true,
+      ...(row.event.type === 'user/message' ? { content } : {}),
+      ...(row.event.type === 'assistant/message' ? { stream: [] } : {}),
+      ...(row.event.type === 'tool/call' ? { arguments: JSON.stringify({ omitted: notice }) } : {}),
+      ...(meta === undefined ? {} : { meta }),
+      ...(row.event.data['failure'] === undefined ? {} : { failure: { code: 'UNKNOWN', message: notice } }),
+      ...(row.event.data['reason'] === undefined ? {} : { reason: { kind: 'error', error: { code: 'UNKNOWN', message: notice } } }),
       omission: 'record content omitted because it exceeds display limit' } } }
   })
 }
 
 type ToolBlock = Extract<CodingMessageBlock, { type: 'tool-call' }>
+const toolCallKey = (block: ToolBlock) => block.name === 'ask_user' ? block.toolCallId : block.id
+const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
+
 export function journalToolPresentation(block: ToolBlock) {
   try {
     const input = JSON.parse(block.args) as Record<string, unknown>
@@ -49,6 +72,15 @@ export function journalToolPresentation(block: ToolBlock) {
     const edit = block.name === 'edit_file' && path && Array.isArray(edits) && edits.every(row => typeof row === 'object' && row !== null
       && typeof row['oldText'] === 'string' && typeof row['newText'] === 'string')
     if (write || edit) return { name: edit ? 'edit' : 'write', arguments: JSON.stringify({ file_path: input['path'], localInput: input }) }
+    const questions = input['questions']
+    if (block.name === 'ask_user' && Array.isArray(questions) && questions.length > 0 && questions.every(q => object(q)
+      && typeof q['id'] === 'string' && typeof q['text'] === 'string'
+      && (q['options'] === undefined || Array.isArray(q['options']) && q['options'].every(option => object(option) && typeof option['label'] === 'string')))) {
+      return { name: 'ask_user_question', arguments: JSON.stringify({ questions: questions.map(q => ({ id: q['id'], question: q['text'],
+        ...(q['options'] === undefined ? {} : { options: q['options'].map((option: Record<string, unknown>) => ({ label: option['label'] })) }),
+        ...(typeof q['multiple'] === 'boolean' ? { multi_select: q['multiple'] } : {}),
+      })) }) }
+    }
   } catch { /* Preserve malformed arguments as a generic tool call. */ }
   return { name: block.name, arguments: block.args }
 }
@@ -70,7 +102,7 @@ function blockContent(block: CodingMessageBlock): Record<string, unknown> {
   switch (block.type) {
     case 'text': return { type: 'text', text: block.text }
     case 'thinking': return { type: 'reasoning', text: block.text }
-    case 'tool-call': return { type: 'tool-call', id: block.id, ...journalToolPresentation(block) }
+    case 'tool-call': return { type: 'tool-call', id: toolCallKey(block), ...journalToolPresentation(block) }
     case 'attachment': return { type: 'text', text: '[此附件暂不支持本地预览]' }
     case 'legacy-attachment': return { type: 'text', text: '[旧附件不可用：' + block.name + '（' + block.reason + '）]' }
     case 'file-attachment': return { type: 'file', attachment: block.attachment }
@@ -82,14 +114,14 @@ const completedTime = (message: CodingMessageView) => Math.max(message.timestamp
 
 /** Deterministic durable-history projection shared by Host page queries and renderer follow. */
 export function projectJournalMessages(messages: readonly CodingMessageView[], requestIds: ReadonlyMap<string, string> = new Map(),
-  options: { activeTurnId?: string; activeMessageTurnId?: string } = {}) {
+  options: { activeTurnId?: string; activeMessageTurnId?: string; seqOffset?: number; turnOffset?: number } = {}) {
   const records: CodingJournalRecord[] = []
   const append = (type: string, time: number, data: Record<string, unknown>, surface = false) => {
-    records.push({ type: 'event', event: { type, seq: records.length, time, data, ...(surface ? { surfaceOp: 'append' as const } : {}) } })
+    records.push({ type: 'event', event: { type, seq: (options.seqOffset ?? 0) + records.length, time, data, ...(surface ? { surfaceOp: 'append' as const } : {}) } })
   }
   const turns = new Map<string, CodingMessageView[]>()
   for (const message of messages) turns.set(message.turnId, [...(turns.get(message.turnId) ?? []), message])
-  let turn = -1
+  let turn = (options.turnOffset ?? 0) - 1
   for (const [turnId, rows] of turns) {
     turn++
     const latest = rows.at(-1)!
@@ -111,7 +143,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       append('assistant/message', time, { ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
         ...(message.usage === undefined ? {} : { usage: message.usage }), ...(message.state === 'interrupted' ? { interrupted: true } : {}) }, true)
       const tools = message.blocks.filter((block): block is ToolBlock => block.type === 'tool-call')
-      for (const block of tools) append('tool/call', time, { ...position, timingRecorded: message.completedAt !== undefined, callId: block.id, ...journalToolPresentation(block) })
+      for (const block of tools) append('tool/call', time, { ...position, timingRecorded: message.completedAt !== undefined, callId: toolCallKey(block), ...journalToolPresentation(block) })
       let pending = false
       for (const block of tools) {
         if (block.status === 'queued' || block.status === 'running'
@@ -120,8 +152,9 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
           break
         }
         const { meta, ...result } = journalToolResultPresentation(block)
+        const callId = toolCallKey(block)
         append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta, message: {
-          id: block.id + ':result', role: 'tool', toolCallId: block.id, source: { kind: 'tool', callId: block.id }, ...result } }, true)
+          id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
       }
       if (message.retry !== undefined) {
         const retry = message.retry

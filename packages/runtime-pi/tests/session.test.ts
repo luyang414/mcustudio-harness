@@ -164,5 +164,60 @@ describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', ()
     expect(() => handle.normalizeSkillCommand('/skill:missing')).toThrow('Skill not found')
     await handle.session.prompt(handle.normalizeSkillCommand('/review src'))
     expect(JSON.stringify(fake.requests)).toContain('Review the supplied code carefully.')
+    await handle.session.prompt(handle.normalizeSkillCommand('/skill:review src'))
+    expect(fake.requests).toHaveLength(2)
+    expect(JSON.stringify(fake.requests[1])).toContain('Review the supplied code carefully.')
+  })
+
+  it.each([
+    ['/review src', undefined],
+    ['/skill:review src', undefined],
+    ['/review src', '---\nname: review\ndescription: [invalid yaml\n---\nChanged body'],
+    ['/skill:review src', '---\nname: review\ndescription: [invalid yaml\n---\nChanged body'],
+    ['/review src', '---\nname: review\n---\nDescription removed'],
+    ['/skill:review src', '---\nname: review\n---\nDescription removed'],
+    ['/review src', '---\nname: renamed\ndescription: Changed name\n---\nRenamed body'],
+    ['/skill:review src', '---\nname: renamed\ndescription: Changed name\n---\nRenamed body'],
+  ])('rejects stale loaded Skill %s before a model request (replacement: %s)', async (command, replacement) => {
+    const fake = await createFakeModel([{ text: 'must not run' }]); fakes.push(fake)
+    const runtime = { runtime: fake.runtime, model: fake.model }
+    const root = temp('mcu-pi-stale-skill-')
+    const skillFile = join(root, '.agents', 'skills', 'review', 'SKILL.md')
+    mkdirSync(dirname(skillFile), { recursive: true })
+    writeFileSync(skillFile, '---\nname: review\ndescription: Review source\n---\nReview carefully.\n')
+    const handle = await openHostSession({ ...sessionSpec(root, runtime), mode: 'coding', codingTools: () => [
+      { name: 'noop', label: 'Noop', description: 'Noop', parameters: { type: 'object', properties: {} }, async execute() { return { content: [], details: {} } } },
+    ] })
+    handles.push(handle)
+    expect(handle.skillCatalog().skills.some(skill => skill.name === 'review')).toBe(true)
+    if (replacement === undefined) rmSync(skillFile)
+    else writeFileSync(skillFile, replacement)
+    await expect((async () => handle.session.prompt(handle.normalizeSkillCommand(command)))()).rejects.toThrow(/Skill.*review/u)
+    expect(fake.requests).toHaveLength(0)
+    expect(handle.messageHistory()).toHaveLength(0)
+  })
+
+  it('keeps built-in commands and prompt templates ahead of stale Skill aliases', async () => {
+    const fake = await createFakeModel([{ text: 'done' }]); fakes.push(fake)
+    const runtime = { runtime: fake.runtime, model: fake.model }
+    const root = temp('mcu-pi-skill-precedence-')
+    const promptDir = join(root, '.pi', 'prompts')
+    mkdirSync(promptDir, { recursive: true })
+    writeFileSync(join(promptDir, 'review.md'), '---\ndescription: Review template\n---\nTemplate review of $1.\n')
+    for (const name of ['review', 'compact', 'help']) {
+      const file = join(root, '.agents', 'skills', name, 'SKILL.md')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, `---\nname: ${name}\ndescription: Skill ${name}\n---\nSkill body.\n`)
+    }
+    const handle = await openHostSession({ ...sessionSpec(root, runtime), mode: 'coding', codingTools: () => [
+      { name: 'noop', label: 'Noop', description: 'Noop', parameters: { type: 'object', properties: {} }, async execute() { return { content: [], details: {} } } },
+    ] })
+    handles.push(handle)
+    for (const name of ['review', 'compact']) rmSync(join(root, '.agents', 'skills', name, 'SKILL.md'))
+    expect(handle.normalizeSkillCommand('/compact test')).toBe('/compact test')
+    expect(handle.normalizeSkillCommand('/help test')).toBe('/skill:help test')
+    expect(handle.normalizeSkillCommand('/review src')).toBe('/review src')
+    await handle.session.prompt(handle.normalizeSkillCommand('/review src'))
+    expect(JSON.stringify(fake.requests)).toContain('Template review of src.')
   })
 })

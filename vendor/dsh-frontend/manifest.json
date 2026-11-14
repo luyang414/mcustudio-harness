@@ -1144,7 +1144,9 @@
       "path": "packages/api/session-controller/generated/typert.remote-client.js",
       "sourcePath": "packages/api/session-controller/lib/typert.remote-client.js",
       "sha256": "8a2faab4fae65b00f24c74d9a86eaef01e01d2ee7689846b18139e6f4a4d3dce",
-      "generated": true
+      "generated": true,
+      "localSha256": "81cd54b0e27ae0e6f3f050aab4b463a1893bb084afb573f35a309b9cb1ad0d80",
+      "change": "Preserve local search diagnostics and the durable history generation in Remote codecs."
     },
     {
       "path": "packages/api/session-controller/package.json",
@@ -1194,7 +1196,9 @@
     {
       "path": "packages/api/session-controller/src/client/sessions/manager.ts",
       "sourcePath": "packages/api/session-controller/src/client/sessions/manager.ts",
-      "sha256": "fb8e3cca9cfc4e613764c8130400b2fc52a8d135375069c8bbd33a71e8d6c5a5"
+      "sha256": "fb8e3cca9cfc4e613764c8130400b2fc52a8d135375069c8bbd33a71e8d6c5a5",
+      "localSha256": "25a19028fecbb5d4cfdf8f7e1f4ec0e99a1df0d678936ce9efa4cfc90fcae234",
+      "change": "Forward local search diagnostics and distinguish failed searches from empty results."
     },
     {
       "path": "packages/api/session-controller/src/client/sessions/notifier.ts",
@@ -1209,7 +1213,9 @@
     {
       "path": "packages/api/session-controller/src/client/sessions/service.ts",
       "sourcePath": "packages/api/session-controller/src/client/sessions/service.ts",
-      "sha256": "f9fd7b4393c50b163c7f992142eb71084116cbbfb06f35112539a9b23aca41f9"
+      "sha256": "f9fd7b4393c50b163c7f992142eb71084116cbbfb06f35112539a9b23aca41f9",
+      "localSha256": "f03190051de8cf8fc529df0f0ccb83b314c83de39da826bb599c5029a78c724d",
+      "change": "Expose local search scan limits, partial read failures and request errors."
     },
     {
       "path": "packages/api/session-controller/src/client/sessions/session.ts",
@@ -1229,7 +1235,9 @@
     {
       "path": "packages/api/session-controller/src/types.ts",
       "sourcePath": "packages/api/session-controller/src/types.ts",
-      "sha256": "9cd609ff9b0f2afe8452a428eed72993959403c9bdf1584ff232d5b13288e29e"
+      "sha256": "9cd609ff9b0f2afe8452a428eed72993959403c9bdf1584ff232d5b13288e29e",
+      "localSha256": "a093e379c8656a92e12678d8aeedfe9ecea955d291b526650615f792e5038d04",
+      "change": "Declare local search diagnostics and durable history generations."
     },
     {
       "path": "packages/api/session-controller/tsdown.config.ts",
@@ -3855,7 +3863,9 @@
     {
       "path": "packages/client/ui-plan/src/client/plan-resource.ts",
       "sourcePath": "packages/client/ui-plan/src/client/plan-resource.ts",
-      "sha256": "4b1113b685add22b7985892debec8daa8414040fa6ce60f72973a8c86bd4b0e7"
+      "sha256": "4b1113b685add22b7985892debec8daa8414040fa6ce60f72973a8c86bd4b0e7",
+      "localSha256": "525fe9a73140fb63a163243dd1f9e502eaef40570bf9e0204308238a829ee8bc",
+      "change": "Pin plan history pagination to the durable generation from the first page."
     },
     {
       "path": "packages/client/ui-plan/src/client/plan.ts",
@@ -5773,15 +5783,15 @@
       "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
       "sha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
-      "localSha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
-      "change": "Add the first-party Git status, diff and safe revert panel."
+      "localSha256": "39ab5c1aa327c5caabee64fcfd1856d126b1b21d1a1751b844afd0462299f42d",
+      "change": "Add the first-party Git changes panel with Main-owned confirmation and detached receipts."
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
       "sha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
-      "localSha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
-      "change": "Add first-party Git change response formatting."
+      "localSha256": "3fd99496678c1d13fd656dc8bd357422fa185ee1ed96aa0c0dbd0b964a219194",
+      "change": "Add first-party Git response formatting and revision-bound restore receipts."
     },
     {
       "path": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.module.css",
@@ -6838,7 +6848,9 @@
     {
       "path": "packages/client/ui-workspace/src/client/contract/slots.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/contract/slots.ts",
-      "sha256": "126d00835186d5d99b0afc88957e7e5a498eca07fcde33bf579403e7d984a139"
+      "sha256": "126d00835186d5d99b0afc88957e7e5a498eca07fcde33bf579403e7d984a139",
+      "localSha256": "3b70a742fb9c882a599676b05f700e4e22119e43709bffe555bb3c10c09c669b",
+      "change": "Carry local search status through the workspace slot."
     },
     {
       "path": "packages/client/ui-workspace/src/client/index.ts",
@@ -6848,7 +6860,9 @@
     {
       "path": "packages/client/ui-workspace/src/client/locales.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/locales.ts",
-      "sha256": "9485a1f9ca84c59a25021212fe2df59110d5dcb8cf9c209e63b74ba750bda6f6"
+      "sha256": "9485a1f9ca84c59a25021212fe2df59110d5dcb8cf9c209e63b74ba750bda6f6",
+      "localSha256": "33ee08cca44590a6632a10ded8eec1dcbdd2e87da4879e0bfd20290f30c43d87",
+      "change": "Translate local search limit and failure states."
     },
     {
       "path": "packages/client/ui-workspace/src/client/navigation.ts",
@@ -6885,7 +6899,9 @@
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx",
       "sourcePath": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx",
-      "sha256": "4a6992d3bddb77b544217aab28039d32df9215e114f4ebcca5b90b4c233d9c0c"
+      "sha256": "4a6992d3bddb77b544217aab28039d32df9215e114f4ebcca5b90b4c233d9c0c",
+      "localSha256": "33c97cbbba132ee304ae1eb35c2d574b2a7d49b222e76234255a3ac279aca031",
+      "change": "Distinguish empty search results from limits and failures."
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceDialogs.tsx",

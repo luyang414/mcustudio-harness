@@ -5,6 +5,7 @@ import {
   createAgentSession,
   DefaultResourceLoader,
   estimateTokens,
+  loadSkills,
   SessionManager,
   SettingsManager,
   type AgentSession,
@@ -337,16 +338,29 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       const explicit = /^\/skill:([^\s]+)(?:\s|$)/u.exec(text)
       const skills = loader.getSkills().skills
       const prompts = loader.getPrompts().prompts
+      const requireAvailableSkill = (name: string) => {
+        const skill = skills.find(candidate => candidate.name === name)
+        if (skill === undefined) throw new Error(`Skill not found: ${name}`)
+        // The loader catalog is cached. Reuse Pi's parser on the exact selected
+        // file so deleted, unreadable or invalid resources never become literal prompts.
+        const current = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: [skill.filePath], includeDefaults: false })
+        if (!current.skills.some(candidate => candidate.name === name && candidate.filePath === skill.filePath)) {
+          throw new Error(`Skill unavailable: ${name}; refresh the Skill catalog and try again`)
+        }
+        return skill
+      }
       if (explicit !== null) {
-        if (!skills.some(skill => skill.name === explicit[1])) throw new Error(`Skill not found: ${explicit[1]}`)
+        requireAvailableSkill(explicit[1]!)
         return text
       }
       if (token === null) return text
       const extensionCommands = [...loader.getExtensions().extensions.values()].flatMap(extension => [...extension.commands.keys()])
-      if (['login', 'model', 'settings', 'help', 'quit', 'exit', 'new', 'tree', 'name', 'session', 'compact', 'export'].includes(token[1]!)
+      // Desktop commands are owned by the renderer; Pi's terminal-only built-ins are not dispatched by AgentSession.prompt.
+      if (['goal', 'plan', 'compact', 'permission', 'export'].includes(token[1]!)
         || extensionCommands.includes(token[1]!) || prompts.some(prompt => prompt.name === token[1])) return text
       const skill = skills.find(candidate => candidate.name === token[1])
       if (skill === undefined) return text
+      requireAvailableSkill(skill.name)
       return `/skill:${skill.name}${text.slice(token[1]!.length + 1)}`
     },
     dispose: () => {

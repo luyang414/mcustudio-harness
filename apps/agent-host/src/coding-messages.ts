@@ -134,10 +134,11 @@ export function projectCodingMessages(
   metadata?: ReadonlyMap<string, CodingPromptAttachments>,
   retries?: ReadonlyMap<string, ModelRetry>,
   supportsImages = true,
+  predecessorId?: string,
 ): readonly CodingMessageView[] {
   const messages: CodingMessageView[] = []
   const unresolved = new Map<string, { turnId: string; block: ToolBlock }>()
-  let previous: string | undefined
+  let previous = predecessorId
   let turnId = 'root'
 
   const append = (message: Assistant | Extract<Message, { role: 'user' }>, sourceId?: string, completedAt?: number): void => {

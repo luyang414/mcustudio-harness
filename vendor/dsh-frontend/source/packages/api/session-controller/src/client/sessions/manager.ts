@@ -9,6 +9,7 @@ import type {
   SessionControlFrame,
   SessionProjectionHints,
   SessionRenameValue,
+  SessionSearchValue,
   SessionSummary,
 } from '../../types.ts'
 import { mergeOrderedBaseline } from '../ordered-baseline.ts'
@@ -468,15 +469,12 @@ export class SessionManager {
   async search(
     query: string,
     signal: AbortSignal,
-  ): Promise<RemoteResult<{ items: SessionSearchResultItem[]; hasMore: boolean }>> {
+  ): Promise<RemoteResult<SessionSearchValue>> {
     const result = await this.remote.session.search({ query }, signal)
     if (!result.ok) return result
     return {
       ok: true,
-      value: {
-        items: [...result.value.items],
-        hasMore: result.value.hasMore,
-      },
+      value: result.value,
     }
   }
 

@@ -2,34 +2,107 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
+import type { CodingAction, CodingQuery, DshRevertRequest } from '@agent-desktop/desktop-protocol'
+import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 
 const root = resolve(import.meta.dirname, '../../..')
+const desktop = resolve(root, 'apps/desktop')
+
+function browserWindowPreloadEntry(): string {
+  const sourcePath = resolve(desktop, 'src/main.ts')
+  const source = ts.createSourceFile(sourcePath, readFileSync(sourcePath, 'utf8'), ts.ScriptTarget.Latest)
+  const property = (object: ts.Expression | undefined, key: string): ts.Expression | undefined =>
+    object !== undefined && ts.isObjectLiteralExpression(object)
+      ? object.properties.find((item): item is ts.PropertyAssignment =>
+        ts.isPropertyAssignment(item) && ts.isIdentifier(item.name) && item.name.text === key)?.initializer
+      : undefined
+  const findPreload = (node: ts.Node): string | undefined => {
+    if (ts.isNewExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === 'BrowserWindow') {
+      const preload = property(property(node.arguments?.[0], 'webPreferences'), 'preload')
+      if (preload !== undefined && ts.isCallExpression(preload) && ts.isIdentifier(preload.expression)
+        && preload.expression.text === 'join') {
+        const [base, name] = preload.arguments
+        if (base !== undefined && ts.isIdentifier(base) && base.text === 'here'
+          && name !== undefined && ts.isStringLiteral(name)) return name.text
+      }
+      throw new Error('Expected BrowserWindow preload to resolve relative to the runtime Main entry')
+    }
+    return ts.forEachChild(node, findPreload)
+  }
+  const name = findPreload(source)
+  if (name === undefined) throw new Error('BrowserWindow preload entry not found')
+  return resolve(desktop, 'lib', name)
+}
+
+function codeAfterTypeScriptEmit(preloadEntry: string, bundle: string): string {
+  const configPath = resolve(desktop, 'tsconfig.json')
+  const { config, error } = ts.readConfigFile(configPath, ts.sys.readFile)
+  if (error !== undefined) throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))
+  const project = ts.parseJsonConfigFileContent(config, ts.sys, desktop, undefined, configPath)
+  if (project.errors.length > 0) throw new Error(ts.formatDiagnosticsWithColorAndContext(project.errors, {
+    getCanonicalFileName: (name) => name,
+    getCurrentDirectory: () => desktop,
+    getNewLine: () => '\n',
+  }))
+  if (project.options.noEmit === true) return bundle
+  // Replay any overwrite at the app's entry path in memory; the test must
+  // not run the emitting project build against the worktree.
+  const source = project.fileNames.find((file) => ts
+    .getOutputFileNames(project, file, !ts.sys.useCaseSensitiveFileNames)
+    .some((output) => resolve(output) === preloadEntry))
+  return source === undefined ? bundle : ts.transpileModule(readFileSync(source, 'utf8'), {
+    fileName: source,
+    compilerOptions: project.options,
+  }).outputText
+}
+
 describe('sandbox preload bundle', () => {
-  it('loads both bridges using only the sandbox electron module', () => {
+  it('loads both bridges after TypeScript emit using only the sandbox electron module', async () => {
     execFileSync(process.execPath, ['scripts/build-desktop-preload.mjs'], { cwd: root })
-    const code = readFileSync(resolve(root, 'apps/desktop/lib/preload.cjs'), 'utf8')
+    const preloadEntry = browserWindowPreloadEntry()
+    const code = codeAfterTypeScriptEmit(preloadEntry, readFileSync(preloadEntry, 'utf8'))
     for (const dsh of [false, true]) {
       const bridges: Record<string, Record<string, unknown>> = {}
-      const calls: string[] = []
+      const requests: unknown[][] = []
       const sandbox = {
         require: (id: string) => {
           if (id !== 'electron') throw new Error(`sandbox forbids ${id}`)
           return { contextBridge: { exposeInMainWorld: (name: string, value: Record<string, unknown>) => { bridges[name] = value } },
-            ipcRenderer: { sendSync: () => undefined, invoke: (channel: string) => { calls.push(channel); return Promise.resolve() } } }
+            ipcRenderer: { sendSync: () => undefined, invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() } } }
         },
         process: { argv: dsh ? ['--local-dsh-host'] : [], platform: 'linux', isMainFrame: true },
         location: { protocol: 'dsh-local:', host: 'app' }, window: { localStorage: { setItem() {} } },
         console, module: { exports: {} }, exports: {},
       }
-      runInNewContext(code, sandbox)
+      runInNewContext(code, sandbox, preloadEntry)
       const bridge = bridges[dsh ? 'localDshHost' : 'mcuDesktop']!
-      expect(typeof bridge['getView']).toBe('function')
       expect(bridge).not.toHaveProperty('require')
       expect(bridge).not.toHaveProperty('invoke')
-      ;(bridge['getView'] as () => void)()
-      expect(calls).toContain('desktop:get-view')
-      expect(() => runInNewContext('require("./windows-layout.js")', sandbox)).toThrow('sandbox forbids')
+      await (bridge['getView'] as () => Promise<unknown>)()
+      expect(requests).toEqual([['desktop:get-view']])
+      if (!dsh) continue
+
+      const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }
+      const acknowledgement = { kind: 'acknowledgeQueueRecovery', context, recoveryId: 'recovery', revision: 3 } satisfies CodingAction
+      const answer = { kind: 'answerQuestion', context, questionId: 'question', turnId: 'turn', callId: 'call', revision: 2,
+        answers: [{ id: 'choice', selected: ['first'] }] } satisfies CodingAction
+      const reference = { kind: 'resolveReferences', context, references: [{ workspaceId: 'archive', sessionId: 'previous' }] } satisfies CodingQuery
+      const revert = { context, revision: 'changes-revision' } satisfies DshRevertRequest
+      await (bridge['codingAction'] as (action: CodingAction) => Promise<unknown>)(acknowledgement)
+      await (bridge['codingAction'] as (action: CodingAction) => Promise<unknown>)(answer)
+      await (bridge['codingQuery'] as (query: CodingQuery) => Promise<unknown>)(reference)
+      await (bridge['codingChanges'] as () => Promise<unknown>)()
+      await (bridge['revertChanges'] as (request: DshRevertRequest) => Promise<unknown>)(revert)
+      await (bridge['settingsDocument'] as (request: { op: 'open' }) => Promise<unknown>)({ op: 'open' })
+      expect(requests.slice(1)).toEqual([
+        ['desktop:coding-action', acknowledgement],
+        ['desktop:coding-action', answer],
+        ['desktop:dsh-coding-query', reference],
+        ['desktop:dsh-coding-changes'],
+        ['desktop:dsh-revert-changes', revert],
+        ['desktop:dsh-settings-document', { op: 'open' }],
+      ])
     }
   })
 })

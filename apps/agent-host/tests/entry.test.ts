@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { parseHostResult, PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, runHostProcess, type HostPort, type HostService, type HostSnapshot } from '../src/index.js'
+import { codingFixture } from './coding-fixture.ts'
+
+const fixture = codingFixture()
 
 interface FakePort extends HostPort {
   readonly sent: unknown[]
@@ -108,6 +111,52 @@ async function waitForResult(port: FakePort, id: string): Promise<Record<string,
 }
 
 describe('runHostProcess', () => {
+  it('round trips a useful Coding Git failure with empty outputs', async () => {
+    const { service: stub } = stubService()
+    const snapshot = stub.snapshot()
+    const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+    const failure = { state: 'failed' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Unable to read Git status.' }
+    const revert = { revision: 'rev', allowed: false, files: [] }
+    const service: HostService = {
+      ...stub,
+      snapshot: () => ({ ...snapshot, coding: {
+        workspaceRoot: HELLO.workspaceRoot, workspaceId: context.workspaceId, sessionId: context.sessionId,
+        permissionMode: 'read-only', messages: [], toolCalls: [],
+      } }),
+      async gitStatus() { return failure },
+      async previewRevert() { return revert },
+    }
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      port.send(call('changes', 'codingChanges', context))
+      const wire = await waitForResult(port, 'changes')
+      expect(wire.ok).toBe(true)
+      expect(parseHostResult('codingChanges', wire.value)).toEqual({ ok: true, value: { git: failure, revert } })
+    } finally { await host.dispose() }
+  })
+
+  it('撤回兼容入口从当前可信预览取 revision 并恢复真实文件', async () => {
+    const root = fixture.temp()
+    const file = join(root, 'file.txt')
+    writeFileSync(file, 'before\n')
+    const service = await fixture.open(root, [{ toolCalls: [{ id: 'edit', name: 'edit_file', arguments: { path: 'file.txt', edits: [{ oldText: 'before', newText: 'agent' }] } }] }, { text: 'done' }])
+    await service.start()
+    await service.prompt('edit file')
+    expect(readFileSync(file, 'utf8')).toBe('agent\n')
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, workspaceRoot: root, mode: 'coding' })
+      await host.ready
+      port.send(call('legacy-revert', 'revertChanges'))
+      expect(await waitForResult(port, 'legacy-revert')).toMatchObject({ ok: true, value: { reverted: ['file.txt'], conflicts: [] } })
+      expect(readFileSync(file, 'utf8')).toBe('before\n')
+    } finally { await host.dispose() }
+  })
+
   it.each(['chat', 'task'] as const)('%s 按模式决定是否读取磁盘成功契约', async (mode) => {
     const root = mkdtempSync(join(tmpdir(), 'host-contract-mode-'))
     writeFileSync(join(root, 'harness.contract.json'), 'malformed fixture')

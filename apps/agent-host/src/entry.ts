@@ -218,10 +218,13 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               if (input.receipts !== undefined) {
                 const result = await current.submitAttachments?.(input.text, input.receipts)
                 if (result?.attachmentError !== undefined) return { sessionId: coding.sessionId, attachmentError: result.attachmentError }
+                if (result?.skillError !== undefined) return { sessionId: coding.sessionId, skillError: result.skillError }
                 if (result?.accepted === true) return { sessionId: coding.sessionId }
                 break
               }
-              if ((await current.submit(input.text, undefined, input.delivery)).accepted) return { sessionId: coding.sessionId }
+              const result = await current.submit(input.text, undefined, input.delivery)
+              if (result.skillError !== undefined) return { sessionId: coding.sessionId, skillError: result.skillError }
+              if (result.accepted) return { sessionId: coding.sessionId }
               break
             }
             case 'compact':
@@ -298,6 +301,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
       case 'prompt': {
         const input = parsed.value as { text: string; attachments?: readonly string[] }
         const started = await current.submit(input.text, input.attachments)
+        if (started.skillError !== undefined) throw new RpcError('bad-params', '所选技能不存在或已失效，请重新加载技能目录。')
         if (!started.accepted || started.runId === undefined) {
           throw new RpcError('busy', 'a run is already active')
         }
@@ -378,8 +382,8 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         return file
       }
       case 'revertChanges': {
-        if (current.revertChanges === undefined) throw new RpcError('unknown-method', 'revertChanges is only available for coding sessions')
-        return current.revertChanges()
+        if (current.revertChanges === undefined || current.previewRevert === undefined) throw new RpcError('unknown-method', 'revertChanges is only available for coding sessions')
+        return current.revertChanges((await current.previewRevert()).revision)
       }
       case 'compactContext': {
         const input = parsed.value as { instructions?: string }

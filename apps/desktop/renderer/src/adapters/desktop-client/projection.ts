@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, projectJournalMessages, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, projectJournalMessages, type CodingJournalRecord, type CodingMessageView, type CodingQuestionView, type CodingView } from '@agent-desktop/desktop-protocol'
 import { permissionOptions } from './permissions.js'
 
 type Event = { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
@@ -38,6 +38,12 @@ function tokenUsage(coding: CodingView) {
   return measured ? totals : undefined
 }
 
+export function dshQuestionItems(row: CodingQuestionView) {
+  return row.questions.map(question => ({ id: question.id, question: question.text,
+    ...(question.options === undefined ? {} : { options: question.options.map(({ label }) => ({ label })) }),
+    ...(question.multiple === undefined ? {} : { multiSelect: question.multiple }) }))
+}
+
 export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds: ReadonlyMap<string, string> = new Map(), continuedQuestionCalls: ReadonlySet<string> = new Set()) {
   const model = coding.model?.configured === true ? { provider: coding.model.providerId, model: coding.model.modelId,
     ...(coding.model.reasoningEffort === undefined ? {} : { reasoningEffort: coding.model.reasoningEffort }) } : null
@@ -47,19 +53,16 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
     const rpcId = queueRpcIds.get(item.text)
     return { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
   })
-  const dshQuestions = (coding.questions ?? []).map(row => ({
-    callId: row.callId,
-    questions: row.questions.map(question => ({ id: question.id, question: question.text,
-      ...(question.options === undefined ? {} : { options: question.options }),
-      ...(question.multiple === undefined ? {} : { multiSelect: question.multiple }) })),
-    answers: (row.answers ?? []).map(answer => ({ id: answer.id,
-      selected: answer.selected.map(id => row.questions.find(question => question.id === answer.id)?.options?.find(option => option.id === id)?.label ?? id),
-      ...(answer.custom === undefined ? {} : { custom: answer.custom }) })),
-  }))
   const userQuestions = {
     active: (coding.questions ?? []).filter(row => row.status === 'waiting').map(row => ({ callId: row.callId,
+      questions: dshQuestionItems(row),
       state: continuedQuestionCalls.has(row.callId) ? 'continued' as const : 'open' as const })),
-    settled: dshQuestions.filter((_row, index) => coding.questions?.[index]?.status !== 'waiting'),
+    settled: (coding.questions ?? []).filter(row => row.status !== 'waiting').map(row => ({ callId: row.callId,
+      questions: dshQuestionItems(row),
+      answers: (row.answers ?? []).map(answer => ({ id: answer.id,
+        selected: answer.selected.map(id => row.questions.find(question => question.id === answer.id)?.options?.find(option => option.id === id)?.label ?? id),
+        ...(answer.custom === undefined ? {} : { custom: answer.custom }) })),
+    })),
   }
   return { asOfSeq, values: {
     title: coding.sessions?.find((row) => row.id === coding.sessionId)?.name ?? '当前会话',
@@ -126,17 +129,13 @@ function chunks(previous: Live | undefined, next: Live): readonly TimedChunk[] {
 
 /** DSH forks only at a published completed-turn boundary; translate it back to Pi's durable entry. */
 export function forkSourceAt(coding: CodingView, atSeq?: number): string | undefined {
-  if (atSeq !== undefined) {
-    const source = coding.journal?.records.find(row => row.event.seq === atSeq && row.event.type === 'turn/end')?.event.data['localSourceId']
-    if (typeof source === 'string') return source
-  }
-  const ends = project(coding, new Map()).records.filter(row => row.event.type === 'turn/end')
+  // Host seq values are global. A reprojected messages tail starts at zero and can
+  // match the requested seq while naming an entirely different turn.
+  const records = coding.journal?.records ?? project(coding, new Map()).records
+  const ends = records.filter(row => row.event.type === 'turn/end')
   const end = atSeq === undefined ? ends.at(-1) : ends.find(row => row.event.seq === atSeq)
-  if (end === undefined) return undefined
-  const turns = [...new Set(coding.messages.map(row => row.turnId))]
-  const turnId = turns[end.event.data['turn'] as number]
-  const message = coding.messages.filter(row => row.turnId === turnId).at(-1)
-  return message?.role === 'assistant' && message.state === 'complete' ? message.sourceId : undefined
+  const source = end?.event.data['localSourceId']
+  return typeof source === 'string' ? source : undefined
 }
 
 /** Page the projected journal, never Pi message indexes. Appends retain the fixed upper bound. */
@@ -161,10 +160,22 @@ export function historyPage(coding: CodingView, input: { beforeSeq?: number; thr
 }
 
 export function retainedToolResult(coding: CodingView, seq: number) {
-  const event = project(coding, new Map()).records[seq]?.event
+  const event = coding.journal === undefined ? project(coding, new Map()).records[seq]?.event
+    : coding.journal.records.find(row => row.event.seq === seq)?.event
+  return journalToolResult(event)
+}
+
+export function journalToolResult(event: Event | undefined) {
   if (event?.type !== 'tool/result') return undefined
   const message = event.data['message'] as Record<string, unknown>
   return { content: message['content'], isError: message['isError'], meta: event.data['meta'] }
+}
+
+export function journalRequestId(row: CodingJournalRecord, requestIds: ReadonlyMap<string, string>): CodingJournalRecord {
+  const id = row.event.data['id']
+  const rpcId = row.event.type === 'user/message' && typeof id === 'string' ? requestIds.get(id) : undefined
+  if (rpcId === undefined) return row
+  return { ...row, event: { ...row.event, data: { ...row.event.data, source: { ...row.event.data['source'] as object, rpcId } } } }
 }
 
 export class SessionJournal {
@@ -175,7 +186,7 @@ export class SessionJournal {
 
   update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number, queueRpcIds: ReadonlyMap<string, string> = new Map(), continuedQuestionCalls: ReadonlySet<string> = new Set()): readonly JournalFrame[] {
     const projected = project(coding, requestIds)
-    const records = coding.journal?.records ?? projected.records
+    const records = coding.journal === undefined ? projected.records : coding.journal.records.map(row => journalRequestId(row, requestIds))
     const cursor = coding.journal?.cursor ?? records.at(-1)?.event.seq ?? -1
     const live = projected.live
   if (live !== undefined && coding.journal !== undefined) {
@@ -191,7 +202,7 @@ export class SessionJournal {
       const stream = live === undefined ? [] : chunks(undefined, live)
       this.chunkIndex = stream.length
       return [{ type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.journal?.createdAt ?? coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
-        cursor, records: coding.journal?.records ?? records.slice(-100), hasMore: coding.journal?.hasMore ?? records.length > 100, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds, continuedQuestionCalls), assistantStream: {
+        cursor, records: coding.journal === undefined ? records.slice(-100) : records, hasMore: coding.journal?.hasMore ?? records.length > 100, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds, continuedQuestionCalls), assistantStream: {
           revision: this.revision, ...(live === undefined ? {} : { activeAttempt: {
             attemptId: live.message.id, turn: live.turn, step: live.step, startedAfterSeq: cursor, nextIndex: this.chunkIndex, stream,
           } }),

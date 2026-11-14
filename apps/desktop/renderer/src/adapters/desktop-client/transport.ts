@@ -1,8 +1,8 @@
 import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, commandGoModel, matchesCodingContext, parseHostParams, type CodingAction, type CodingActionContext,
   type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
-  type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type WorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type WorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { bindDesktopView } from './binding'
-import { SessionJournal, sessionProjection, forkSourceAt, historyPage } from './projection'
+import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
 import { dshSessionId } from './session-id'
 import { terminalCall, terminalGrants, terminalStream } from './terminal'
 import { observeToolResult } from './tool-results'
@@ -112,7 +112,7 @@ export interface LocalDshBridge {
   settingsDocument?(request: { op: 'open' | 'apply' | 'refresh' }): Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
   codingQuery?(query: CodingQuery): Promise<CodingQueryResult>
   codingChanges?(): Promise<CodingChangesView>
-  revertChanges?(revision: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
+  revertChanges?(request: DshRevertRequest): Promise<DshRevertReceipt>
   providers?(request: unknown): Promise<unknown>
   mcp?(request: unknown): Promise<unknown>
   promptTemplates?(request: unknown): Promise<unknown>
@@ -497,11 +497,14 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal; sending?: boolean }>()
   const questionEvents = new Map<string, { clientId: string; context: CodingActionContext; question: CodingQuestionView; signal: AbortSignal; sending?: boolean }>()
   const continuedQuestionKeys = new Set<string>()
-  const historyGenerations = new Map<string, string>()
   let pendingPrompt: { scope: CodingActionContext; requestId: string; priorUser: string | undefined; started: boolean } | undefined
   const lastUser = (coding: CodingView) => coding.messages.filter((message) => message.role === 'user').at(-1)?.id
   let notificationRevision = 0
   const notify = () => { notificationRevision += 1; for (const listener of listeners) listener() }
+  let preferencesRevision = 0
+  const preferenceEvents = typeof window === 'undefined' ? undefined : window
+  const preferencesChanged = () => { preferencesRevision += 1; notify() }
+  preferenceEvents?.addEventListener('mcu:preferences-changed', preferencesChanged)
   const questionKey = (context: CodingActionContext, callId: string) => `${context.hostInstanceId}\u0000${context.workspaceId}\u0000${context.sessionId}\u0000${callId}`
   const continuedQuestionsFor = (coding: CodingView) => new Set((coding.questions ?? []).filter(row =>
     continuedQuestionKeys.has(questionKey({ hostInstanceId: current?.hostInstanceId ?? '', workspaceId: coding.workspaceId, sessionId: coding.sessionId }, row.callId)))
@@ -594,7 +597,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   async function action(input: CodingAction, signal: AbortSignal) {
     signal.throwIfAborted()
     const result = await api.codingAction(input)
-    if (result.attachmentError !== undefined) {
+    if (result.attachmentError !== undefined || result.skillError !== undefined) {
       signal.throwIfAborted()
       if (!active(input.context)) throw streamDenied()
       return result
@@ -663,6 +666,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     const known = new Map(sessionRowsFor(start.coding).map(row => [row.sessionId, { running: row.running, updatedAt: row.updatedAt }]))
     let modelReady = start.coding.model?.configured === true
     let goalActivation = ''
+    let observedPreferences = preferencesRevision
     const cleanup = () => {
       for (const [id, entry] of approvalEvents) if (entry.clientId === clientId) approvalEvents.delete(id)
       for (const [id, entry] of questionEvents) if (entry.clientId === clientId) questionEvents.delete(id)
@@ -673,6 +677,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       for await (const view of views(signal)) {
         const live = liveView(view)
         if (eventClientId !== clientId || view.connection === 'disconnected') throw streamLost()
+        if (observedPreferences !== preferencesRevision) {
+          observedPreferences = preferencesRevision
+          yield { type: 'emit', event: 'settings/document-updated', args: [] }
+        }
         if (live === undefined) continue
         const goal = live.coding.goal
         const activation = { sessionId: live.sessionId, ...(goal == null ? {} : { goal: { id: goal.id, revision: goal.revision, activation: goal.activation } }) }
@@ -708,8 +716,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const eventId = crypto.randomUUID()
           questionEvents.set(eventId, { clientId, context: live.context, question, signal })
           yield { type: 'waterfall', event: 'user-questions/request', eventId, agentId: live.sessionId,
-            request: { questions: question.questions.map(item => ({ id: item.id, question: item.text,
-              ...(item.options === undefined ? {} : { options: item.options }), ...(item.multiple === undefined ? {} : { multiSelect: item.multiple }) })),
+            request: { questions: dshQuestionItems(question),
               wait: { timed: true, callId: question.callId } } }
         }
         for (const pending of view.snapshot?.pending ?? []) {
@@ -968,7 +975,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (!active(live.context)) return unavailable()
           if (result.kind === 'error') return failure(`会话搜索失败：${result.message}`)
           if (result.kind !== 'search') return failure('会话搜索响应无效。')
-          return success({ items: result.items.map(row => ({ sessionId: dshSessionId(row.workspaceId, row.sessionId), snippet: row.snippet })), hasMore: result.hasMore })
+          return success({ items: result.items.map(row => ({ sessionId: dshSessionId(row.workspaceId, row.sessionId), snippet: row.snippet })), hasMore: result.hasMore,
+            scanLimited: result.scanLimited ?? result.errors.some(error => error.code === 'scan-limit'),
+            readErrors: result.readErrors ?? result.errors.some(error => error.code !== 'scan-limit') })
         }
         case 'skills/list': {
           const live = liveView(current)
@@ -1318,29 +1327,46 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (address?.['kind'] !== 'session' || address['sessionId'] !== live.sessionId) return failure('历史请求不属于当前会话。')
           const through = request['throughSeq']
           const before = request['beforeSeq']
+          const requestedGeneration = request['generation']
           if ((through !== undefined && (typeof through !== 'number' || !Number.isSafeInteger(through) || through < -1))
-            || (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 0))) return failure('历史游标无效。')
-          if (endpoint === 'session/page') {
-            if (api.codingQuery === undefined) return unavailable()
-            const result = await api.codingQuery({ kind: 'history', context: live.context,
-              ...(typeof through === 'number' ? { throughSeq: through } : {}),
-              ...(typeof before === 'number' ? { beforeSeq: before } : {}),
-              ...(typeof request['generation'] === 'string' ? { generation: request['generation'] } : {}) })
-            if (result.kind === 'error') return failure(result.code === 'cursor-invalid' ? '会话历史已改变，请重新载入。' : '无法读取会话历史。')
-            if (result.kind !== 'history') return failure('无法读取会话历史。')
-            return success({ cursor: result.throughSeq, generation: result.generation, hasMore: result.hasMore, records: result.records })
+            || (before !== undefined && (typeof before !== 'number' || !Number.isSafeInteger(before) || before < 0))
+            || (requestedGeneration !== undefined && typeof requestedGeneration !== 'string')
+            || (typeof before === 'number' && typeof through === 'number' && before > through + 1)) return failure('历史游标无效。')
+          const invalidCut = () => failure('会话历史已改变，请重新载入。')
+          const followPage = endpoint === 'session/page' && requestedGeneration === undefined && typeof through === 'number'
+            && (request['maxMessages'] !== undefined || request['turnWindow'] !== undefined)
+          if ((requestedGeneration !== undefined && through === undefined)
+            || (!followPage && before !== undefined && through !== undefined && requestedGeneration === undefined)) return invalidCut()
+          const input = { ...(through === undefined ? {} : { throughSeq: through }), ...(before === undefined ? {} : { beforeSeq: before }) }
+          if (api.codingQuery === undefined) {
+            if (live.coding.journal !== undefined) return unavailable()
+            const page = historyPage(live.coding, input, requestIds)
+            if (requestedGeneration !== undefined && requestedGeneration !== page.generation) return invalidCut()
+            return success(page)
           }
-          try {
-            const page = historyPage(live.coding, { ...(typeof through === 'number' ? { throughSeq: through } : {}),
-              ...(typeof before === 'number' ? { beforeSeq: before } : {}) }, requestIds)
-            const key = `${live.sessionId}:${page.cursor}`
-            const generation = historyGenerations.get(key)
-            if ((generation !== undefined && generation !== page.generation)
-              || (typeof request['generation'] === 'string' && request['generation'] !== page.generation)) return failure('会话历史已改变，请重新载入。')
-            historyGenerations.set(key, page.generation)
-            if (historyGenerations.size > 128) historyGenerations.delete(historyGenerations.keys().next().value!)
-            return success({ cursor: page.cursor, generation: page.generation, hasMore: page.hasMore, records: page.records })
-          } catch { return failure('历史游标无效，请重新载入会话。') }
+          let queryThrough = through
+          if (followPage && live.coding.journal !== undefined) {
+            const journal = live.coding.journal
+            if (through > journal.cursor) return invalidCut()
+            // A backwards page ends just before its oldest live record. The stream's
+            // latest seen seq may include provisional step records still absent on disk.
+            if (typeof before === 'number') queryThrough = before - 1
+            else {
+              const records = journal.records.filter(row => row.event.seq <= through)
+              if (records.at(-1)?.event.seq === through) return success({ cursor: through,
+                records: records.map(row => journalRequestId(row, requestIds)), hasMore: journal.hasMore })
+            }
+          }
+          const scope = attachmentScope
+          const result = await api.codingQuery({ kind: 'history', context: live.context,
+            ...(before === undefined ? {} : { beforeSeq: before }), ...(queryThrough === undefined ? {} : { throughSeq: queryThrough }),
+            ...(requestedGeneration === undefined ? {} : { generation: requestedGeneration }) })
+          signal.throwIfAborted()
+          if (scope !== attachmentScope || !active(live.context)) return invalidCut()
+          if (result.kind === 'error') return result.code === 'cursor-invalid' ? invalidCut() : failure('无法读取会话历史。')
+          if (result.kind !== 'history' || (queryThrough !== undefined && result.throughSeq !== queryThrough)) return failure('无法读取会话历史。')
+          const records = result.records.map(row => journalRequestId(row, requestIds))
+          return success({ cursor: followPage ? through : result.throughSeq, ...(!followPage ? { generation: result.generation } : {}), hasMore: result.hasMore, records })
         }
         case 'session/list': return success({ items: await sessionList((await opening(signal)).coding) })
         case 'workspace/pinSession':
@@ -1394,12 +1420,19 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (live === undefined || request['sessionId'] !== live.sessionId || live.coding.activeTurnId !== undefined
             || live.coding.compacting === true || request['allowMigration'] === true || pendingPrompt !== undefined) return unavailable()
           const seq = request['atSeq']
-          if (seq !== undefined && (typeof seq !== 'number' || !Number.isSafeInteger(seq))) return unavailable()
-          let sourceMessageId = forkSourceAt(live.coding, seq as number | undefined)
-          if (sourceMessageId === undefined && typeof seq === 'number' && api.codingQuery !== undefined) {
-            const history = await api.codingQuery({ kind: 'history', context: live.context, throughSeq: seq, beforeSeq: seq + 1, limit: 200 })
+          if (seq !== undefined && (typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0
+            || live.coding.journal !== undefined && seq > live.coding.journal.cursor)) return unavailable()
+          let sourceMessageId = forkSourceAt(live.coding, seq)
+          if (sourceMessageId === undefined && api.codingQuery !== undefined
+            && (seq !== undefined || live.coding.journal?.hasMore === true && !live.coding.journal.records.some(row => row.event.type === 'turn/end'))) {
+            const cut = seq ?? live.coding.journal?.cursor
+            const scope = attachmentScope
+            const history = await api.codingQuery({ kind: 'history', context: live.context,
+              ...(cut === undefined ? {} : { throughSeq: cut, beforeSeq: cut + 1 }), limit: seq === undefined ? 100 : 1 })
+            signal.throwIfAborted()
+            if (scope !== attachmentScope || !active(live.context)) return unavailable()
             if (history.kind === 'history') {
-              const event = history.records.find(row => row.event.seq === seq && row.event.type === 'turn/end')
+              const event = history.records.filter(row => (seq === undefined || row.event.seq === seq) && row.event.type === 'turn/end').at(-1)
               const source = event?.event.data['localSourceId']
               if (typeof source === 'string') sourceMessageId = source
             }
@@ -1514,13 +1547,16 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (running !== undefined) runningPrompts.push(running)
           try {
             const result = await action(input.value, signal)
-            if (result.attachmentError !== undefined) {
+            if (result.attachmentError !== undefined || result.skillError !== undefined) {
+              sent.delete(id)
               if (pending !== undefined && pendingPrompt === pending) pendingPrompt = undefined
               if (running !== undefined) {
                 const index = runningPrompts.indexOf(running)
                 if (index !== -1) runningPrompts.splice(index, 1)
               }
-              return attachmentFailure(result.attachmentError)
+              return result.attachmentError === undefined
+                ? failure('所选技能不存在或已失效。请重新加载技能目录后重试；草稿仍保留。')
+                : attachmentFailure(result.attachmentError)
             }
           }
           catch (error) {
@@ -1601,7 +1637,14 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           yield live.coding
         }
       }
-      yield* observeToolResult(codingViews(), seq, signal)
+      yield* observeToolResult(codingViews(), seq, signal, async selectedSeq => {
+        if (api.codingQuery === undefined) return undefined
+        const result = await api.codingQuery({ kind: 'history', context: start.context,
+          throughSeq: selectedSeq, beforeSeq: selectedSeq + 1, limit: 1 })
+        signal.throwIfAborted()
+        if (!active(start.context)) throw streamDenied()
+        return result.kind === 'history' ? journalToolResult(result.records.find(row => row.event.seq === selectedSeq)?.event) : undefined
+      })
       return
     }
     if (endpoint === 'workspaceFiles/changes') {
@@ -1729,7 +1772,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (live.sessionId !== start.sessionId) continue
           if (live.context.hostInstanceId !== start.context.hostInstanceId) throw streamLost()
           let frames
-          try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision, queueRpcIds()) }
+          try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision, queueRpcIds(), continuedQuestionsFor(coding)) }
           catch { throw streamLost() }
           yield* frames
           break
@@ -1767,5 +1810,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
   }
 
-  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, ready: binding.ready, dispose() { lifetime.abort(); binding.dispose() } }
+  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, ready: binding.ready, dispose() {
+    preferenceEvents?.removeEventListener('mcu:preferences-changed', preferencesChanged)
+    lifetime.abort(); binding.dispose()
+  } }
 }

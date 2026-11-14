@@ -54,7 +54,11 @@ export async function rebuildCodingQueue(original: readonly CodingQueueEntry[], 
   // Expansion or concurrent consumption means the replacement cannot be confirmed, even without a thrown error.
   const accepted = !failed && items.every(item => item.status === 'restored') && [...remaining.values()].every(count => count === 0)
   const recovery: CodingQueueRecovery = { ...journal, revision: journal.revision + 1, status: accepted ? 'recovered' : 'failed', items }
-  adapter.persist(recovery)
+  try { adapter.persist(recovery) }
+  catch {
+    // Pi has already changed. Keep the actual delivery evidence available for an explicit durable acknowledgment.
+    return { accepted: false, recovery: { ...recovery, status: 'failed' } }
+  }
   return { accepted, recovery }
 }
 

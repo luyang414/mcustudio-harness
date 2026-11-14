@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { build } from 'esbuild'
 import type { CodingMessageView, CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
-import { projectJournalMessages } from '@agent-desktop/desktop-protocol'
+import { boundJournalRecords, projectJournalMessages } from '@agent-desktop/desktop-protocol'
 import { SessionJournal, sessionProjection } from '../src/adapters/desktop-client/projection'
 import { createLiveCommandOutputSource } from '../src/adapters/desktop-client/live-command-output'
 import { toolPresentation } from '../src/adapters/desktop-client/tool-presentation'
@@ -20,6 +21,65 @@ function coding(messages: readonly CodingMessageView[], active = false): CodingV
 }
 
 describe('DSH journal projection', () => {
+  it('preserves real command exit status in oversized results consumed by the original terminal card', async () => {
+    const source = (path: string) => './vendor/dsh-frontend/source/packages/' + path
+    const bundle = await build({ entryPoints: [source('client/ui-tool/src/client/tool/models/terminal-card-model.ts')],
+      bundle: true, write: false, platform: 'node', format: 'esm', alias: {
+        '@deepseek-ai/dsh-util-workspace-path': source('util/workspace-path/src/index.ts'),
+        '@deepseek-ai/dsh-spill-policy/notice': source('spill/spill-policy/src/notice.ts'),
+        '@deepseek-ai/dsh-output-retention': source('util/output-retention/src/index.ts'),
+      } })
+    const original = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+    for (const exitCode of [1, 0, null]) {
+      const message: CodingMessageView = { ...final, blocks: [{ id: 'cmd', type: 'tool-call', toolCallId: 'cmd-real', name: 'exec_command',
+        args: '{"command":"node","args":["test.mjs"]}', status: exitCode === 0 ? 'completed' : 'failed', ...(exitCode === null ? {} : { exitCode }),
+        commandOutput: { stdout: 'line\n'.repeat(10000), stderr: '', cwd: 'C:/actual', timedOut: false } }] }
+      const rows = boundJournalRecords(projectJournalMessages([user, message]))
+      const call = rows.find(row => row.event.type === 'tool/call')!.event.data
+      const result = rows.find(row => row.event.type === 'tool/result')!.event.data
+      const retained = result['message'] as { content: unknown; isError: boolean }
+      const model = original.terminalCardModel({ kind: 'tool-result', call: { name: call['name'], argsRaw: call['arguments'] },
+        content: retained.content, isError: retained.isError, meta: result['meta'] })
+      expect(model.card.exitCode).toBe(exitCode)
+      expect(model.card.cwd).toBe('C:/actual')
+      expect(original.terminalFailed(model)).toBe(exitCode !== 0)
+      expect(model.card.output).toContain('省略')
+    }
+  })
+
+  it('keeps oversized settled messages readable by the actual DSH content converters', async () => {
+    const chat = await import(new URL('../../../../vendor/dsh-frontend/source/packages/client/ui-chat/src/client/conversation-nodes/event-projection.ts', import.meta.url).href)
+    const trajectory = await import(new URL('../../../../vendor/dsh-frontend/source/packages/client/ui-trajectory/src/client/trajectory-event-projection.ts', import.meta.url).href)
+    const messages = [{ ...user, blocks: [{ id: 'large-user', type: 'text' as const, text: '用户正文'.repeat(10000) }] },
+      { ...final, blocks: [{ id: 'large-assistant', type: 'text' as const, text: 'x'.repeat(13000) },
+        { id: 'large-call', type: 'tool-call' as const, toolCallId: 'large-call', name: 'read_file', args: '{}', status: 'completed' as const, result: 'output'.repeat(10000) }] }]
+    const records = boundJournalRecords(projectJournalMessages(messages))
+    for (const row of records) {
+      expect(new TextEncoder().encode(JSON.stringify(row)).byteLength).toBeLessThanOrEqual(24 * 1024)
+      if (row.event.type === 'user/message') expect(row.event.data['content']).toEqual([{ type: 'text', text: expect.stringContaining('省略') }])
+      if (row.event.type === 'assistant/message' || row.event.type === 'tool/result') {
+        const message = row.event.data['message'] as { content: unknown }
+        expect(chat.toAssistantBlocks(message.content)).toEqual([{ kind: 'text', text: expect.stringContaining('省略') }])
+        expect(trajectory.toAssistantBlocks(message.content)).toEqual([{ kind: 'text', text: expect.stringContaining('省略') }])
+      }
+      if (row.event.type === 'assistant/message') expect(row.event.data['stream']).toEqual([])
+    }
+  })
+
+  it('associates Host journal messages with request IDs in both opening and live frames', () => {
+    const rows = projectJournalMessages([user, final])
+    const host: CodingView = { ...coding([user, final]), journal: { cursor: rows.length - 1, records: rows, hasMore: false, createdAt: 1 } }
+    const ids = new Map([[user.id, 'request-user']])
+    const opening = new SessionJournal().update(host, ids)[0]
+    expect(opening).toMatchObject({ type: 'snapshot', records: expect.arrayContaining([
+      expect.objectContaining({ event: expect.objectContaining({ type: 'user/message', data: expect.objectContaining({ source: { kind: 'user', rpcId: 'request-user' } }) }) }),
+    ]) })
+    const journal = new SessionJournal()
+    journal.update({ ...host, messages: [], journal: { cursor: -1, records: [], hasMore: false, createdAt: 1 } })
+    expect(journal.update(host, ids)).toContainEqual(expect.objectContaining({ event: expect.objectContaining({ type: 'user/message', data: expect.objectContaining({ source: { kind: 'user', rpcId: 'request-user' } }) }) }))
+    expect(rows.find(row => row.event.type === 'user/message')?.event.data['source']).toEqual({ kind: 'user' })
+  })
+
   it('retains original tool names and arguments when no DSH card accepts the host shape', () => {
     const tools = [
       ['read_file', '{"path":"src/main.ts","offset":4,"limit":8}'],
@@ -34,6 +94,23 @@ describe('DSH journal projection', () => {
       expect(toolPresentation({ id: 'tool', type: 'tool-call', toolCallId: 'host-id', name, args, status: 'completed' }))
         .toEqual({ name, arguments: args })
     }
+  })
+
+  it('projects a settled ask_user call under the original question card identity and schema', () => {
+    const choices = [{ id: 'choice', text: 'Choose a target', multiple: true, options: [{ id: 'core', label: 'Core' }] }]
+    const answer = JSON.stringify({ answers: [{ id: 'choice', selected: ['Core'] }] })
+    const message: CodingMessageView = { ...final, blocks: [{ id: 'local-block', type: 'tool-call', toolCallId: 'provider-ask',
+      name: 'ask_user', args: JSON.stringify({ questions: choices }), status: 'completed', result: answer }] }
+    const host: CodingView = { ...coding([user, message]), questions: [{ questionId: 'host-question', callId: 'provider-ask', turnId: user.turnId,
+      revision: 2, expiresAt: 120, status: 'answered', questions: choices, answers: [{ id: 'choice', selected: ['core'] }] }] }
+    const rows = projectJournalMessages(host.messages)
+    const call = rows.find(row => row.event.type === 'tool/call')?.event.data
+    expect(call).toMatchObject({ callId: 'provider-ask', name: 'ask_user_question' })
+    expect(JSON.parse(String(call?.['arguments']))).toEqual({ questions: [{ id: 'choice', question: 'Choose a target', multi_select: true, options: [{ label: 'Core' }] }] })
+    expect(rows.find(row => row.event.type === 'assistant/message')?.event.data).toMatchObject({ message: { content: [{ type: 'tool-call', id: 'provider-ask', name: 'ask_user_question' }] } })
+    expect(rows.find(row => row.event.type === 'tool/result')?.event.data).toMatchObject({ message: { toolCallId: 'provider-ask',
+      source: { kind: 'tool', callId: 'provider-ask' }, isError: false, content: [{ type: 'text', text: answer }] } })
+    expect(sessionProjection(host).values.userQuestions.settled).toMatchObject([{ callId: 'provider-ask', answers: [{ id: 'choice', selected: ['Core'] }] }])
   })
 
   it('keeps incomplete and malformed file mutations on the readable generic card', () => {

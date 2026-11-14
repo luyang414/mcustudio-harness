@@ -59,4 +59,16 @@ describe('queue recovery journal', () => {
     })).rejects.toThrow('disk full')
     expect(cleared).toBe(false)
   })
+
+  it('reports a failed recovery with actual delivery evidence when the final journal write fails', async () => {
+    const queue = ['one']
+    let writes = 0
+    const result = await rebuildCodingQueue([{ id: 'a', text: 'one', lane: 'follow-up' }], { itemId: 'a', action: { type: 'edit', text: 'edited' } }, {
+      persist: () => { if (++writes === 2) throw new Error('ENOSPC') },
+      clear: () => { queue.length = 0 }, enqueue: async item => { queue.push(item.text) },
+      actual: () => ({ steering: [], followUp: queue }),
+    })
+    expect(result).toMatchObject({ accepted: false, recovery: { status: 'failed', items: [{ text: 'edited', status: 'restored' }] } })
+    expect(queue).toEqual(['edited'])
+  })
 })

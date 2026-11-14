@@ -106,6 +106,7 @@ export { matchesCodingContext, type CodingAction, type CodingActionContext, type
 export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
 export { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
 export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangePreview, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'
+export type { DshRevertReceipt, DshRevertRequest } from './dsh-revert.js'
 export { codingQueueRecoveryAt, type CodingQueueRecovery, type CodingQueueEntry } from './coding-queue.js'
 export { boundJournalRecords, journalToolPresentation, journalToolResultPresentation, projectJournalMessages, summarizeJournalUsage,
   type CodingJournalEvent, type CodingJournalRecord, type CodingJournalUsage } from './journal.js'

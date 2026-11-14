@@ -2,6 +2,7 @@ import { restoreLegacyImageMetadata, committedImage } from '../src/coding-attach
 import { expect, it } from 'vitest'
 import { parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
+import { queryCodingSessions } from '../src/coding-session-queries.ts'
 
 const fixture = codingFixture()
 const textUpload = { name: 'notes.txt', data: Buffer.from('independent UTF-8 attachment: 附件').toString('base64') }
@@ -54,15 +55,44 @@ it('rejects images for text-only models and reads back only committed image byte
 })
 
 it('projects and reads a legacy image only when embedded bytes and MIME metadata validate', () => {
-  const history = [{ id: 'old-user', message: { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: pixel }] } } as never]
+  const history = [{ id: 'old-user', message: { role: 'user', content: [
+    { type: 'text', text: 'Explain this diagram' }, { type: 'image', mimeType: 'image/png', data: pixel },
+    { type: 'text', text: 'Focus on the labels' },
+  ] } } as never]
   const metadata = new Map()
   restoreLegacyImageMetadata(history, metadata)
   const attachment = metadata.get('old-user')?.attachments[0]?.attachment
   expect(attachment).toMatchObject({ name: 'image-1', mediaType: 'image/png', width: 1, height: 1 })
+  expect(metadata.get('old-user')?.text).toBe('Explain this diagram\nFocus on the labels')
   expect(committedImage(history, metadata, attachment!.attachmentId)).toMatchObject({ kind: 'imageBytes', data: pixel })
   const invalid = new Map()
   restoreLegacyImageMetadata([{ id: 'bad', message: { role: 'user', content: [{ type: 'image', mimeType: 'image/jpeg', data: pixel }] } } as never], invalid)
   expect(invalid.size).toBe(0)
+})
+
+it('keeps persisted text and image attachment cards identical in snapshots and history queries', async () => {
+  const root = fixture.temp()
+  const service = await fixture.open(root, undefined, { vision: true })
+  await service.start()
+  const text = await service.stageAttachment(textUpload)
+  const image = await service.stageAttachment({ name: 'diagram.png', mediaType: 'image/png', data: pixel })
+  if (text.kind !== 'file' || image.kind !== 'image') throw new Error('Expected attachment receipts')
+  expect(await service.submitAttachments('Explain the attached files', [text.receiptId, image.receiptId])).toMatchObject({ accepted: true })
+  await expect.poll(() => service.snapshot().runState).toBe('idle')
+  const snapshot = service.snapshot().coding!
+  expect(snapshot.messages[0]?.blocks).toEqual([
+    expect.objectContaining({ type: 'text', text: 'Explain the attached files' }),
+    expect.objectContaining({ type: 'file-attachment', attachment: text.attachment }),
+    expect.objectContaining({ type: 'image-attachment', attachment: image.attachment }),
+  ])
+  const result = await queryCodingSessions([{ workspaceId: 'one', workspaceName: 'One', workspaceRoot: root }], {
+    kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'one', sessionId: snapshot.sessionId },
+  })
+  expect(result.kind === 'history' && result.records.find(row => row.event.type === 'user/message')?.event.data['content']).toEqual([
+    { type: 'text', text: 'Explain the attached files' },
+    { type: 'file', attachment: text.attachment },
+    { type: 'image', attachment: image.attachment },
+  ])
 })
 
 it('does not return corrupt bytes from persisted image metadata', () => {

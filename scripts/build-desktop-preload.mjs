@@ -3,10 +3,13 @@ import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
+// tsc -b also compiles preload.cts. A distinct name keeps its loose CJS
+// output from replacing the sandbox bundle used by BrowserWindow.
+const outfile = 'apps/desktop/lib/preload.bundle.cjs'
 const result = await build({
   absWorkingDir: root,
   entryPoints: ['apps/desktop/src/preload.cts'],
-  outfile: 'apps/desktop/lib/preload.cjs',
+  outfile,
   bundle: true,
   platform: 'node',
   format: 'cjs',
@@ -20,4 +23,4 @@ for (const output of Object.values(result.metafile.outputs)) {
     if (imported.external && imported.path !== 'electron') throw new Error(`Forbidden sandbox preload import: ${imported.path}`)
   }
 }
-console.log(`Sandbox preload bundled: ${resolve(root, 'apps/desktop/lib/preload.cjs')}`)
+console.log(`Sandbox preload bundled: ${resolve(root, outfile)}`)

@@ -262,6 +262,8 @@ export interface SessionSearchRequest {
 export interface SessionSearchValue {
   readonly items: readonly SessionSearchItem[]
   readonly hasMore: boolean
+  readonly scanLimited?: boolean
+  readonly readErrors?: boolean
 }
 
 /** Request for a Session for a new conversation. */
@@ -477,6 +479,8 @@ export interface SessionPageRequest {
    * reports the cut it covered so a caller can pin the same point.
    */
   readonly throughSeq?: number
+  /** Local Host generation of the persisted cut returned by an earlier history read. */
+  readonly generation?: string
   readonly beforeSeq?: number
   readonly maxMessages?: number
   /** Stop at a Turn start after both minima, unless maxMessages or history exhaustion wins. */
@@ -654,6 +658,8 @@ export interface SessionWaitValue {
  */
 export interface SessionEventsPage extends SessionPage {
   readonly cursor: number
+  /** Local Host generation to preserve when paging back from this cursor. */
+  readonly generation?: string
 }
 
 /** Address for a passive event subscription. */

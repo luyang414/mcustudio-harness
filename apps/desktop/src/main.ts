@@ -27,6 +27,7 @@ import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
 import { SettingsDocument } from './settings-document.js'
+import { revertCodingChanges } from './change-revert.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
 
 const require = createRequire(import.meta.url)
@@ -329,7 +330,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
       },
     } : {}),
     webPreferences: {
-      preload: join(here, 'preload.cjs'),
+      preload: join(here, 'preload.bundle.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -468,10 +469,8 @@ if (!gotLock) {
       })
       return result.response === 1
     }, process.env.MCU_SANDBOX_MODE === 'read-only')
-    ipcMain.handle('desktop:dsh-settings-document', (event, request: unknown) => {
-      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
-      return settingsDocument.handle(request)
-    })
+    ipcMain.handle('desktop:dsh-settings-document', (event, request: unknown) =>
+      settingsDocument.handle(request, () => isLocalDshFrame(event, window?.webContents)))
     ipcMain.handle('desktop:dsh-coding-query', async (event, payload: unknown) => {
       const query = codingQueryAt(payload, 'query')
       const owner = client
@@ -508,19 +507,20 @@ if (!gotLock) {
         || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Coding changes context changed')
       return result
     })
-    ipcMain.handle('desktop:dsh-revert-changes', async (event, revision: unknown) => {
-      const owner = client
-      const coding = owner.snapshot()?.coding
-      if (!isLocalDshFrame(event, window?.webContents) || coding === undefined || typeof revision !== 'string' || revision.length > 128) return { reverted: [], conflicts: [], code: 'changes/revert-unavailable' }
-      const input = parseHostParams('codingAction', { kind: 'revertChanges', context: { hostInstanceId: owner.instanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }, revision })
-      if (!input.ok) return { reverted: [], conflicts: [], code: 'changes/revision-stale' }
-      const result = await owner.call('codingAction', input.value) as { revertChanges?: { reverted: readonly string[]; conflicts: readonly string[]; code?: string } }
-      if (client !== owner || !isLocalDshFrame(event, window?.webContents)
-        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) {
-        return { reverted: [], conflicts: [], code: 'changes/revision-stale' }
-      }
-      return result.revertChanges ?? { reverted: [], conflicts: [], code: 'changes/revert-unavailable' }
-    })
+    ipcMain.handle('desktop:dsh-revert-changes', (event, request: unknown) =>
+      revertCodingChanges(request, () => client, () => isLocalDshFrame(event, window?.webContents), async preview => {
+        if (window === undefined) return false
+        const paths = preview.files.filter(file => file.revertible).map(file => file.path)
+        const shown = paths.slice(0, 12).map(path => JSON.stringify(path).slice(0, 220))
+        const { response } = await dialog.showMessageBox(window, {
+          type: 'warning', title: '确认撤回本轮改动',
+          message: `撤回本轮文件工具改动（${paths.length} 项）？`,
+          detail: [...shown, ...(paths.length > shown.length ? [`另有 ${paths.length - shown.length} 项，完整列表见预览。`] : []),
+            '', '仅恢复可信快照，不修改暂存区，也不自动撤回命令或外部工具产生的改动。'].join('\n'),
+          buttons: ['取消', '撤回改动'], defaultId: 0, cancelId: 0,
+        })
+        return response === 1
+      }, () => !workspaceBusy))
     ipcMain.handle('desktop:dsh-preferences', event => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       return readPreferences(userDataPath)
@@ -817,6 +817,7 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, window?.webContents) || workspaceBusy) throw new Error('Untrusted or busy DSH frame')
       const input = parseHostParams('codingAction', payload)
       if (!input.ok) throw new Error(input.error.message)
+      if (input.value.kind === 'revertChanges') throw new Error('Use the Git changes confirmation to revert')
       if (!matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
       const owner = client
       const details = { ...input.value.context, operation: input.value.kind === 'goal' ? input.value.operation : undefined, hostPid: owner.pid }

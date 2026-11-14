@@ -1,14 +1,17 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it } from 'vitest'
+import fs from 'node:fs'
+import fsPromises from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
+import { afterEach, expect, it, vi } from 'vitest'
 import { codingQueryResultAt } from '@agent-desktop/desktop-protocol'
 import { queryCodingSessions, type CodingQueryWorkspace } from '../src/coding-session-queries.ts'
 import { sessionFileFor, persistCodingSessions } from '../src/coding-session-catalog.ts'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 
 const roots: string[] = []
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
+afterEach(() => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
 const context = { hostInstanceId: 'host', workspaceId: 'one', sessionId: 'active' }
 function fixture(workspaceId = 'one', count = 250): CodingQueryWorkspace {
   const root = mkdtempSync(join(tmpdir(), 'coding-queries-')); roots.push(root)
@@ -22,6 +25,15 @@ function fixture(workspaceId = 'one', count = 250): CodingQueryWorkspace {
   return { workspaceId, workspaceName: workspaceId, workspaceRoot: root }
 }
 function message(i: number) { return { type: 'message', id: `m${i}`, parentId: i === 0 ? null : `m${i - 1}`, timestamp: '2026-11-13T00:00:00Z', message: { role: 'user', content: `body ${i} literal [a-z]`, timestamp: i } } }
+
+it('reads the history of a registered blank session before Pi creates a log file', async () => {
+  const workspace = fixture()
+  const first = await queryCodingSessions([workspace], { kind: 'history', context })
+  expect(first).toMatchObject({ kind: 'history', records: [], hasMore: false, throughSeq: -1 })
+  if (first.kind !== 'history') throw new Error('unexpected result')
+  await expect(queryCodingSessions([workspace], { kind: 'history', context, cursor: first.cursor })).resolves.toEqual(first)
+  await expect(queryCodingSessions([workspace], { kind: 'history', context, generation: 'stale' })).resolves.toMatchObject({ kind: 'error', code: 'cursor-invalid' })
+})
 
 it('pages three times without gaps, duplicates or mutation while new messages are appended', async () => {
   const workspace = fixture(); const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')
@@ -124,14 +136,21 @@ it('rejects stale branch cursors and marks oversized messages explicitly', async
   expect(Buffer.byteLength(JSON.stringify(oversized), 'utf8')).toBeLessThan(24 * 1024)
 })
 
-it('rejects session log symlinks that escape the registered workspace', async () => {
+it('rejects session log symlinks that escape the registered workspace', async ({ skip }) => {
   const workspace = fixture('one', 1)
   const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')
   const outside = join(tmpdir(), 'external-history-' + Date.now() + '.jsonl')
   writeFileSync(outside, JSON.stringify({ type: 'session', version: 3, id: 'outside', cwd: tmpdir() }) + '\n')
   try {
     rmSync(file)
-    try { symlinkSync(outside, file, 'file') } catch { return }
+    try { symlinkSync(outside, file, 'file') } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code
+      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EACCES')) throw error
+      skip('This Windows account cannot create file symlinks')
+      return
+    }
+    expect(await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same' })).toMatchObject({ kind: 'error', code: 'unreadable' })
+    rmSync(outside)
     expect(await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same' })).toMatchObject({ kind: 'error', code: 'unreadable' })
   } finally { rmSync(outside, { force: true }) }
 })
@@ -141,11 +160,12 @@ it('searches literal visible text across trusted workspaces and reports failures
   const found = await queryCodingSessions([one, two], { kind: 'search', context, query: '[A-Z]' })
   expect(found.kind === 'search' && found.items.map(item => item.workspaceId)).toEqual(['one', 'two'])
   expect(await queryCodingSessions([one], { kind: 'search', context, query: 'no match' })).toMatchObject({ kind: 'search', items: [], hasMore: false })
-  expect(await queryCodingSessions([one], { kind: 'search', context, query: 'Needle' }, { maxScanBytes: 1 })).toMatchObject({ kind: 'search', hasMore: true })
+  expect(await queryCodingSessions([one], { kind: 'search', context, query: 'Needle' }, { maxScanBytes: 1 })).toMatchObject({ kind: 'search', hasMore: true, scanLimited: true, readErrors: false })
   const controller = new AbortController(); controller.abort()
   expect(await queryCodingSessions([one], { kind: 'search', context, query: 'Needle' }, { signal: controller.signal })).toMatchObject({ kind: 'error', code: 'cancelled' })
   writeFileSync(sessionFileFor(join(two.workspaceRoot, '.mcu-desktop', 'agent'), 'same'), 'bad')
-  expect(await queryCodingSessions([one, two], { kind: 'search', context, query: 'body' })).toMatchObject({ kind: 'search', hasMore: true, errors: [expect.objectContaining({ workspaceId: 'two', code: 'invalid-log' })] })
+  expect(await queryCodingSessions([two, one], { kind: 'search', context, query: 'body' })).toMatchObject({ kind: 'search', hasMore: true, scanLimited: false, readErrors: true,
+    items: [expect.objectContaining({ workspaceId: 'one' })], errors: [expect.objectContaining({ workspaceId: 'two', code: 'invalid-log' })] })
 })
 
 it('keeps search snippets within the protocol bound including truncation markers', async () => {
@@ -162,6 +182,78 @@ it('keeps search snippets within the protocol bound including truncation markers
     expect(result.items[0]!.snippet.length).toBeLessThanOrEqual(500)
     expect(result.items[0]?.snippet).toContain('…')
   }
+})
+
+it('limits blank session title matches to the shared search result bound', async () => {
+  const workspace = fixture('one', 0)
+  persistCodingSessions(join(workspace.workspaceRoot, '.mcu-desktop'), Array.from({ length: 101 }, (_, index) => ({
+    id: `empty-${index}`, name: `Needle ${index}`, blank: true,
+  })))
+  for (const limit of [undefined, 2]) {
+    const result = await queryCodingSessions([workspace], { kind: 'search', context, query: 'Needle', ...(limit === undefined ? {} : { limit }) })
+    expect(result.kind === 'search' && result.items).toHaveLength(limit ?? 100)
+    expect(result).toMatchObject({ kind: 'search', hasMore: true })
+    expect(() => codingQueryResultAt(result)).not.toThrow()
+  }
+})
+
+it('never scans unregistered logs while reading or paging a registered conversation', async () => {
+  const workspace = fixture('one', 40)
+  const unregistered = join(workspace.workspaceRoot, '.mcu-desktop', 'agent', 'sessions', 'unregistered.jsonl')
+  writeFileSync(unregistered, JSON.stringify({ type: 'session', version: 3, id: 'unregistered', cwd: workspace.workspaceRoot }) + '\n'
+    + JSON.stringify({ ...message(0), message: { role: 'user', content: 'x'.repeat(128 * 1024), timestamp: 0 } }) + '\n')
+  const streams = vi.spyOn(fs, 'createReadStream')
+  const opened = vi.spyOn(fsPromises, 'open')
+  syncBuiltinESMExports()
+  const first = await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same' }, { maxScanBytes: 32 * 1024 })
+  if (first.kind !== 'history') throw new Error('unexpected history result')
+  expect((await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same', cursor: first.cursor })).kind).toBe('history')
+  expect(streams.mock.calls.map(([file]) => String(file))).not.toContain(unregistered)
+  expect(opened.mock.calls.map(([file]) => String(file))).not.toContain(unregistered)
+  expect(opened.mock.calls.map(([file]) => String(file))).toEqual([sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')])
+})
+
+it('reads only selected reference logs and shares the remaining byte budget between them', async () => {
+  const workspace = fixture('one', 1)
+  const state = join(workspace.workspaceRoot, '.mcu-desktop')
+  const selected = sessionFileFor(join(state, 'agent'), 'same')
+  const second = sessionFileFor(join(state, 'agent'), 'second')
+  const unrelated = sessionFileFor(join(state, 'agent'), 'unrelated')
+  persistCodingSessions(state, [{ id: 'unrelated', name: 'Unused' }, { id: 'same', name: 'Selected' }, { id: 'second', name: 'Second' }])
+  writeFileSync(unrelated, 'invalid unselected log')
+  writeFileSync(second, readFileSync(selected))
+  const opened = vi.spyOn(fsPromises, 'open')
+  syncBuiltinESMExports()
+  expect(await queryCodingSessions([workspace], { kind: 'resolveReferences', context,
+    references: [{ workspaceId: 'one', sessionId: 'same' }] }, { maxScanBytes: readFileSync(selected).byteLength }))
+    .toMatchObject({ kind: 'resolveReferences', text: expect.stringContaining('body 0') })
+  expect(opened.mock.calls.map(([file]) => String(file))).toEqual([selected])
+  expect(await queryCodingSessions([workspace], { kind: 'resolveReferences', context,
+    references: [{ workspaceId: 'one', sessionId: 'same' }, { workspaceId: 'one', sessionId: 'second' }] }, { maxScanBytes: readFileSync(selected).byteLength }))
+    .toMatchObject({ kind: 'error', code: 'scan-limit' })
+})
+
+it('enforces byte and time budgets before reading registered logs, including direct references', async () => {
+  const workspace = fixture('one', 2)
+  expect(await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same' }, { maxScanBytes: 1 }))
+    .toMatchObject({ kind: 'error', code: 'scan-limit' })
+  expect(await queryCodingSessions([workspace], { kind: 'search', context, query: 'body' }, { maxScanBytes: 1 }))
+    .toMatchObject({ kind: 'search', items: [], hasMore: true, errors: [{ workspaceId: 'one', sessionId: 'same', code: 'scan-limit' }] })
+  expect(await queryCodingSessions([workspace], { kind: 'resolveReferences', context, references: [{ workspaceId: 'one', sessionId: 'same' }] }, { maxScanBytes: 1 }))
+    .toMatchObject({ kind: 'error', code: 'scan-limit' })
+  let time = 100
+  expect(await queryCodingSessions([workspace], { kind: 'search', context, query: 'body' }, { now: () => time++, maxScanMs: 1 }))
+    .toMatchObject({ kind: 'search', items: [], hasMore: true })
+  const controller = new AbortController()
+  expect(await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same' }, {
+    signal: controller.signal, now: () => { controller.abort(); return 100 },
+  })).toMatchObject({ kind: 'error', code: 'cancelled' })
+})
+
+it('omits a legacy header-only log from reference candidates', async () => {
+  const workspace = fixture('one', 0)
+  expect(await queryCodingSessions([workspace], { kind: 'referenceCandidates', context, query: '' }))
+    .toMatchObject({ kind: 'referenceCandidates', items: [], hasMore: false })
 })
 
 it('bounds references, excludes active and revalidates removed sources without importing tool/private state', async () => {

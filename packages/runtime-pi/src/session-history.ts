@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
-import { parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { migrateSessionEntries, parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
 import type { HostMessageEntry } from './session.js'
 
 export type HistoryReadErrorCode = 'unreadable' | 'invalid-log' | 'scan-limit' | 'cancelled'
@@ -13,6 +13,7 @@ export interface HostSessionHistory {
   readonly generation: string
   readonly contentHash: string
   readonly bytesRead: number
+  readonly createdAt?: number
 }
 
 /** Pi's disk loader repairs trailing newlines. Parse into an in-memory manager instead;
@@ -47,17 +48,37 @@ export async function readHostSessionHistory(file: string, options: { signal?: A
     }
     const parsed = parseSessionEntries(text)
     const header = parsed[0]
-    if (header?.type !== 'session' || typeof header.id !== 'string') throw new HistoryReadError('invalid-log')
+    if (header?.type !== 'session' || typeof header.id !== 'string' || header.id.length === 0) throw new HistoryReadError('invalid-log')
+    // Preserve Pi's legacy migration, but validate the entire graph before any Pi
+    // traversal. Its parent walk assumes unique IDs and an acyclic, complete tree.
+    migrateSessionEntries(parsed)
+    const parents = new Map<string, string | null>()
+    for (const entry of parsed.slice(1)) {
+      check()
+      if (entry.type === 'session' || typeof entry.id !== 'string' || entry.id.length === 0 || parents.has(entry.id)
+        || !(entry.parentId === null || (typeof entry.parentId === 'string' && entry.parentId.length > 0))
+        || (entry.type === 'message' && (typeof entry.message !== 'object' || entry.message === null))) throw new HistoryReadError('invalid-log')
+      parents.set(entry.id, entry.parentId)
+    }
+    const validated = new Set<string>()
+    for (const id of parents.keys()) {
+      const path = new Set<string>()
+      let current: string | null = id
+      while (current !== null && !validated.has(current)) {
+        check()
+        if (path.has(current) || !parents.has(current)) throw new HistoryReadError('invalid-log')
+        path.add(current)
+        current = parents.get(current)!
+      }
+      for (const entryId of path) validated.add(entryId)
+    }
     const manager = SessionManager.inMemory(typeof header.cwd === 'string' ? header.cwd : undefined, undefined, parsed)
     const branch = manager.getBranch()
-    const seen = new Set<string>()
-    for (const entry of branch) {
-      if (typeof entry.id !== 'string' || seen.has(entry.id) || (entry.type === 'message' && (typeof entry.message !== 'object' || entry.message === null))) throw new HistoryReadError('invalid-log')
-      seen.add(entry.id)
-    }
+    const createdAt = typeof header.timestamp === 'string' ? Date.parse(header.timestamp) : header.timestamp
     const generation = createHash('sha256').update(JSON.stringify([header.id, branch.filter(entry => entry.type === 'compaction' || entry.type === 'context_edit').map(entry => entry.id)])).digest('hex')
     return { messages: branch.filter(entry => entry.type === 'message'), branch, generation,
-      contentHash: createHash('sha256').update(buffer).digest('hex'), bytesRead: offset }
+      contentHash: createHash('sha256').update(buffer).digest('hex'), bytesRead: offset,
+      ...(typeof createdAt === 'number' && Number.isFinite(createdAt) ? { createdAt } : {}) }
   } catch (error) {
     if (error instanceof HistoryReadError) throw error
     throw new HistoryReadError('invalid-log')
