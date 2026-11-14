@@ -2,6 +2,15 @@ import { expect, it } from 'vitest'
 import { codingQueryAt, codingQueryResultAt, MAX_PROMPT_CHARS } from '@agent-desktop/desktop-protocol'
 
 const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }
+it('allows only bounded record-content reads identified by a session event, never a file path', () => {
+  const query = { kind: 'recordContent', context, seq: 4, recordId: '["user/message","m1",""]', offset: 0, limit: 16_384 }
+  expect(codingQueryAt(query)).toEqual(query)
+  expect(() => codingQueryAt({ ...query, path: 'C:/private' })).toThrow('unsupported query field')
+  expect(() => codingQueryAt({ ...query, limit: 16_385 })).toThrow()
+  expect(() => codingQueryAt({ ...query, offset: 1 })).toThrow('revision')
+  expect(codingQueryResultAt({ kind: 'recordContent', seq: 4, recordId: query.recordId, revision: 'hash', text: '正文', offset: 0, totalChars: 2, hasMore: false }))
+    .toMatchObject({ kind: 'recordContent', text: '正文', totalChars: 2 })
+})
 it('validates bounded query variants and rejects path-bearing search or invalid refs', () => {
   expect(codingQueryAt({ kind: 'history', context, cursor: 'opaque', limit: 200 })).toEqual({ kind: 'history', context, cursor: 'opaque', limit: 200 })
   expect(codingQueryAt({ kind: 'search', context, query: ' literal [x] ', limit: 5 })).toMatchObject({ kind: 'search', query: 'literal [x]', limit: 5 })

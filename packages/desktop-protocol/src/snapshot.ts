@@ -1,4 +1,4 @@
-import { codingQueueRecoveryAt, type CodingQueueRecovery } from './coding-queue.js'
+import { codingQueueEntryAt, codingQueueRecoveryAt, type CodingQueueEntry, type CodingQueueRecovery } from './coding-queue.js'
 import { codingQuestionViewAt, type CodingQuestionView } from './coding-questions.js'
 import type { CodingJournalRecord, CodingJournalUsage } from './journal.js'
 /** 只读快照的线格式：从 Host 到 renderer 的全部状态，不含任何模型自述。 */
@@ -197,15 +197,23 @@ export interface FileEntryView {
   readonly type: 'file' | 'directory'
 }
 
+export interface CodingSettlementView {
+  readonly turnId: string
+  readonly outcome: 'completed' | 'failed' | 'truncated' | 'cancelled' | 'unknown'
+  readonly stopReason?: 'stop' | 'error' | 'length' | 'aborted' | 'toolUse'
+}
+
 /** Coding 第一版的最小工作台视图；不承载 task 的 Proposal/Verifier 状态。 */
 export interface CodingView {
   readonly journal?: { readonly cursor: number; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly createdAt: number; readonly usage?: CodingJournalUsage }
   readonly questions?: readonly CodingQuestionView[]
+  readonly submissionReceipts?: boolean
   readonly workspaceRoot: string
   readonly workspaceId: string
   readonly sessionId: string
   readonly activeTurnId?: string
   readonly activeMessageTurnId?: string
+  readonly settlement?: CodingSettlementView
   readonly model?: CodingModelView
   readonly permissionMode: CodingPermissionMode
   readonly permissionOptions?: readonly CodingPermissionMode[]
@@ -250,11 +258,7 @@ function codingJournalAt(value: unknown, path: string): NonNullable<CodingView['
 }
 
 /** 一条排队中的用户消息；id 在投递前保持稳定，lane 区分 followUp / steer。 */
-export interface CodingQueueItemView {
-  readonly id: string
-  readonly text: string
-  readonly lane: 'follow-up' | 'steer'
-}
+export type CodingQueueItemView = CodingQueueEntry
 
 export interface CodingQueueView {
   readonly recovery?: CodingQueueRecovery
@@ -513,18 +517,21 @@ function codingAt(value: unknown, path: string): CodingView {
   const streamingText = optionalAt(record['streamingText'], child(path, 'streamingText'), textAt)
   const queue = optionalAt(record['queue'], child(path, 'queue'), (entry, entryPath) => {
     const view = recordAt(entry, entryPath)
-    const items = arrayAt(presentAt(view, 'items', entryPath), child(entryPath, 'items'), (item, itemPath) => {
-      const row = recordAt(item, itemPath)
-      return {
-        id: idAt(presentAt(row, 'id', itemPath), child(itemPath, 'id')),
-        text: textAt(presentAt(row, 'text', itemPath), child(itemPath, 'text')),
-        lane: enumAt(presentAt(row, 'lane', itemPath), child(itemPath, 'lane'), ['follow-up', 'steer'] as const),
-      }
-    })
+    const items = arrayAt(presentAt(view, 'items', entryPath), child(entryPath, 'items'), codingQueueEntryAt)
     return { items, ...(view['recovery'] === undefined ? {} : { recovery: codingQueueRecoveryAt(view['recovery'], child(entryPath, 'recovery')) }) }
   })
   const activeTurnId = optionalAt(record['activeTurnId'], child(path, 'activeTurnId'), idAt)
   const activeMessageTurnId = optionalAt(record['activeMessageTurnId'], child(path, 'activeMessageTurnId'), idAt)
+  const settlement = optionalAt(record['settlement'], child(path, 'settlement'), (entry, entryPath) => {
+    const row = recordAt(entry, entryPath)
+    const stopReason = optionalAt(row['stopReason'], child(entryPath, 'stopReason'),
+      (value, valuePath) => enumAt(value, valuePath, ['stop', 'error', 'length', 'aborted', 'toolUse'] as const))
+    return {
+      turnId: idAt(presentAt(row, 'turnId', entryPath), child(entryPath, 'turnId')),
+      outcome: enumAt(presentAt(row, 'outcome', entryPath), child(entryPath, 'outcome'), ['completed', 'failed', 'truncated', 'cancelled', 'unknown'] as const),
+      ...(stopReason === undefined ? {} : { stopReason }),
+    }
+  })
   const terminal = optionalAt(record['terminal'], child(path, 'terminal'), (entry, entryPath) => {
     const view = recordAt(entry, entryPath)
     return {
@@ -570,11 +577,13 @@ function codingAt(value: unknown, path: string): CodingView {
   return {
     ...(record['journal'] === undefined ? {} : { journal: codingJournalAt(record['journal'], child(path, 'journal')) }),
     ...(record['questions'] === undefined ? {} : { questions: arrayAt(record['questions'], child(path, 'questions'), codingQuestionViewAt) }),
+    ...(record['submissionReceipts'] === undefined ? {} : { submissionReceipts: boolAt(record['submissionReceipts'], child(path, 'submissionReceipts')) }),
     workspaceRoot: pathAt(presentAt(record, 'workspaceRoot', path), child(path, 'workspaceRoot')),
     workspaceId: idAt(record['workspaceId'], child(path, 'workspaceId')),
     sessionId: idAt(presentAt(record, 'sessionId', path), child(path, 'sessionId')),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
     ...(activeMessageTurnId === undefined ? {} : { activeMessageTurnId }),
+    ...(settlement === undefined ? {} : { settlement }),
     ...(model === undefined ? {} : { model }),
     permissionMode: enumAt(presentAt(record, 'permissionMode', path), child(path, 'permissionMode'), [
       'read-only',

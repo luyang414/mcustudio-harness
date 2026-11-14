@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { join } from 'node:path'
 import {
@@ -24,9 +24,14 @@ import type {
   SemanticEventSink,
   VerifierGate,
 } from './contracts.js'
-import { createEventBridge, createHostExtension, type BridgeContext } from './events.js'
+import { createEventBridge, createHostExtension, ModelEventTracker, type BridgeContext, type CodingSettlement } from './events.js'
+import { hostMessages } from './session-messages.js'
 import { catalogFromResourceLoader } from './skills.js'
 import { codingResources, compatibilitySkills, mergeInstructionFiles } from './coding-resources.js'
+import { pathWithin, projectResources, resourceIdentity, type ProjectResourceGrant } from './project-resources.js'
+import { scopedInstructions } from './scoped-instructions.js'
+import { createSubmissionIdentity, type SubmissionIdentity } from './submission-identity.js'
+import { codingRepeatReminder } from './repeat-tool-reminder.js'
 import { ApprovalLedger, createHostTools, HOST_TOOL_NAMES, READ_ONLY_HOST_TOOLS, type ExternalToolBinding } from './tools.js'
 
 export interface HostSessionSpec {
@@ -49,6 +54,12 @@ export interface HostSessionSpec {
   contextSuffix?: () => readonly string[]
   /** Coding continuation admitted at Pi's public settlement boundary. */
   codingContinuation?: () => string | undefined
+  codingSettled?: (result: CodingSettlement) => void
+  codingTurnId?: () => string | undefined
+  skillCatalogBudget?: boolean
+  skillCarryover?: boolean
+  codingToolAllowed?: (name: string) => boolean
+  projectResourceGrants?: () => readonly ProjectResourceGrant[]
   /** 额外提示词模板目录（全局 Pi prompts）；项目 `.pi/prompts` 由 Pi 按 cwd 自动发现。 */
   promptTemplatePaths?: readonly string[]
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
@@ -83,7 +94,7 @@ export interface HostSessionSpec {
   resume?: boolean
 }
 
-export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'> & Partial<Pick<SessionMessageEntry, 'timestamp'>>
+export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'> & Partial<Pick<SessionMessageEntry, 'timestamp'>> & { readonly submission?: SubmissionIdentity }
 
 /** Reuse Pi's branch serialization without moving the live parent's leaf or file. */
 export function forkHostSession(sourceFile: string, targetFile: string, leafId: string, cwd: string): void {
@@ -114,6 +125,8 @@ export interface HostSessionHandle {
   skillCatalog(): import('./skills.js').SkillCatalog
   refreshResources(): Promise<void>
   normalizeSkillCommand(text: string): string
+  promptSubmission(text: string, options: Parameters<AgentSession['prompt']>[1], identity: SubmissionIdentity): Promise<void>
+  steerSubmission(text: string, identity: SubmissionIdentity): void
   dispose(): void
 }
 
@@ -206,13 +219,40 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   // context 的动态段由 before_agent_start 每轮重建；这里只保留调用方静态追加段。
   const dynamicSuffix = [...(spec.dynamicSuffix ?? [])]
   const ledger = new ApprovalLedger()
+  const submissions = createSubmissionIdentity()
   const codingTools = mode === 'coding' ? [...(spec.codingTools?.(ledger) ?? [])] : []
   let requestSystems: AgentSession['messages'] | undefined
   if (mode === 'coding' && codingTools.length === 0) {
     throw new Error('coding mode requires at least one coding tool')
   }
-  const resources = mode === 'coding' ? codingResources(() => loader.getSkills(), dynamicSuffix) : undefined
-  if (resources !== undefined) codingTools.push(resources.tool)
+  const project = mode === 'coding' && spec.projectResourceGrants !== undefined
+    ? projectResources(spec.cwd, spec.projectResourceGrants) : undefined
+  const canonicalRoot = project === undefined ? spec.cwd : realpathSync(spec.cwd)
+  const workspaceResource = (path: string) => {
+    if (pathWithin(spec.cwd, path)) return true
+    try { return pathWithin(canonicalRoot, realpathSync(path)) }
+    catch { return true }
+  }
+  const allowedSkill = (path: string, scope: string) => {
+    if (project === undefined) return true
+    // The runtime agent directory is stored under the workspace, so its files
+    // require a grant as well. User-level paths outside the workspace stay usable.
+    return scope !== 'project' && !workspaceResource(path) || project.allows(path)
+  }
+  const templateVersions = new Map<string, string>()
+  const getAdmittedSkills = () => {
+    const current = loader.getSkills()
+    return { ...current, skills: current.skills.filter(skill => allowedSkill(skill.filePath, skill.sourceInfo.scope)) }
+  }
+  const resources = mode === 'coding' ? codingResources(() => loader.getSkills(), dynamicSuffix, allowedSkill,
+    project === undefined ? undefined : scopedInstructions(spec.cwd, project), {
+      budget: spec.skillCatalogBudget !== false, carryover: spec.skillCarryover !== false,
+    }) : undefined
+  if (resources !== undefined) codingTools.push(...resources.tools)
+  const timing = mode === 'coding'
+    ? new ModelEventTracker({ sessionId: spec.sessionId, runId: spec.runId, sink: spec.sink, mode,
+      ...(spec.codingTurnId === undefined ? {} : { codingTurnId: spec.codingTurnId }) })
+    : undefined
   const bridge: BridgeContext = {
     sessionId: spec.sessionId,
     runId: spec.runId,
@@ -222,10 +262,13 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     descriptor: spec.descriptor,
     mode,
     sessionFile: spec.sessionFile,
+    ...(timing === undefined ? {} : { timing }),
     contextPrepared: messages => { requestSystems = messages.filter(message => message.role === 'system') },
     ...(spec.context === undefined ? {} : { context: spec.context }),
     ...(spec.contextSuffix === undefined ? {} : { contextSuffix: spec.contextSuffix }),
     ...(spec.codingContinuation === undefined ? {} : { codingContinuation: spec.codingContinuation }),
+    ...(spec.codingSettled === undefined ? {} : { codingSettled: spec.codingSettled }),
+    ...(spec.codingToolAllowed === undefined ? {} : { codingToolAllowed: spec.codingToolAllowed }),
     ...(spec.dynamicSuffix === undefined ? {} : { extraSuffix: spec.dynamicSuffix }),
     ...(revisionRef === undefined ? {} : { revisionRef }),
     ...(spec.hooks === undefined ? {} : { hooks: spec.hooks }),
@@ -268,7 +311,8 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       ...(extraTools.length === 0 ? {} : { externalTools: extraTools }),
     })
   }
-  const settingsManager = SettingsManager.create(spec.cwd, spec.agentDir)
+  const settingsManager = SettingsManager.create(spec.cwd, spec.agentDir,
+    mode !== 'coding' ? undefined : { projectTrusted: project === undefined })
   const loader: DefaultResourceLoader = new DefaultResourceLoader({
     cwd: spec.cwd,
     agentDir: spec.agentDir,
@@ -277,16 +321,54 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     // Coding 会话加载工程规则、本地 Skill 与提示词模板；旧 task/chat 仍保持最小资源面。
     noSkills: mode !== 'coding',
     noPromptTemplates: mode !== 'coding',
-    ...(spec.promptTemplatePaths === undefined ? {} : { additionalPromptTemplatePaths: [...spec.promptTemplatePaths] }),
+    ...(spec.promptTemplatePaths === undefined && project === undefined ? {} : {
+      additionalPromptTemplatePaths: [
+        ...(spec.promptTemplatePaths ?? []).filter(path => project === undefined || !pathWithin(spec.cwd, path)),
+        ...(project?.paths().filter(path => /[/\\]\.pi[/\\]prompts[/\\].+\.md$/iu.test(path)) ?? []),
+      ],
+    }),
     noThemes: true,
     noContextFiles: mode !== 'coding',
     systemPrompt,
     ...(resources === undefined && dynamicSuffix.length > 0 ? { appendSystemPrompt: dynamicSuffix } : {}),
     ...(resources === undefined ? {} : {
-      agentsFilesOverride: base => mergeInstructionFiles(base, [spec.agentDir, spec.cwd]),
-      skillsOverride: base => compatibilitySkills(spec.cwd, spec.agentDir, base, settingsManager.isProjectTrusted()),
+      agentsFilesOverride: base => {
+        const result = mergeInstructionFiles(base, [spec.agentDir, spec.cwd])
+        return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path)) }
+      },
+      skillsOverride: base => {
+        if (project === undefined) return compatibilitySkills(spec.cwd, spec.agentDir, base, true)
+        const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path))
+        const approved = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: grantPaths, includeDefaults: false })
+        const candidates = compatibilitySkills(spec.cwd, spec.agentDir, {
+          skills: [...approved.skills.map(skill => ({ ...skill, sourceInfo: { ...skill.sourceInfo, scope: 'project' as const } })), ...base.skills],
+          diagnostics: [...base.diagnostics, ...approved.diagnostics],
+        }, false)
+        const names = new Set<string>()
+        return { ...candidates, skills: candidates.skills.filter(skill => {
+          if (!allowedSkill(skill.filePath, skill.sourceInfo.scope) || names.has(skill.name)) return false
+          names.add(skill.name)
+          return true
+        }) }
+      },
+      ...(project === undefined ? {} : {
+        promptsOverride: base => {
+          templateVersions.clear()
+          return { ...base, prompts: base.prompts.filter(prompt => {
+            const resource = workspaceResource(prompt.filePath) ? project.read(prompt.filePath) : resourceIdentity(prompt.filePath)
+            if (resource === undefined) return false
+            templateVersions.set(prompt.filePath, resource.version)
+            return true
+          }) }
+        },
+        appendSystemPromptOverride: () => ['SYSTEM.md', 'APPEND_SYSTEM.md'].flatMap(name => {
+          const path = join(spec.cwd, '.pi', name)
+          const content = project.allows(path) ? resourceIdentity(path)?.text : undefined
+          return content === undefined ? [] : [content]
+        }),
+      }),
     }),
-    extensionFactories: [...(resources === undefined ? [] : [resources.extension]), createHostExtension(bridge)],
+    extensionFactories: [...(resources === undefined ? [] : [resources.extension, submissions.extension, codingRepeatReminder()]), createHostExtension(bridge)],
   })
   await loader.reload()
 
@@ -313,7 +395,9 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     revisionRef,
     resumed: hasSessionFile,
     restoredMessages: session.messages.length,
-    messageHistory: () => sessionManager.getBranch().filter((entry) => entry.type === 'message'),
+    messageHistory: () => hostMessages(sessionManager.getBranch()),
+    promptSubmission: (text, options, identity) => submissions.prompt(session, text, options, identity),
+    steerSubmission: (text, identity) => submissions.steer(session, text, identity),
     appendMetadata(type, data) { sessionManager.appendCustomEntry(type, data) },
     readMetadata: type => sessionManager.getBranch().flatMap(entry => entry.type === 'custom' && entry.customType === type ? [entry.data] : []),
     contextUsage: () => {
@@ -336,7 +420,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     compact: (instructions?: string) => session.compact(instructions),
     activeToolNames: () => session.getActiveToolNames(),
     skillCatalog: () => {
-      return catalogFromResourceLoader(loader)
+      return catalogFromResourceLoader({ getSkills: getAdmittedSkills })
     },
     refreshResources: () => session.reload(),
     normalizeSkillCommand: text => {
@@ -347,7 +431,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       const prompts = loader.getPrompts().prompts
       const requireAvailableSkill = (name: string) => {
         const skill = skills.find(candidate => candidate.name === name)
-        if (skill === undefined) throw new Error(`Skill not found: ${name}`)
+        if (skill === undefined || !allowedSkill(skill.filePath, skill.sourceInfo.scope)) throw new Error(`Skill not found: ${name}`)
         // The loader catalog is cached. Reuse Pi's parser on the exact selected
         // file so deleted, unreadable or invalid resources never become literal prompts.
         const current = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: [skill.filePath], includeDefaults: false })
@@ -363,8 +447,15 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       if (token === null) return text
       const extensionCommands = [...loader.getExtensions().extensions.values()].flatMap(extension => [...extension.commands.keys()])
       // Desktop commands are owned by the renderer; Pi's terminal-only built-ins are not dispatched by AgentSession.prompt.
-      if (['goal', 'plan', 'compact', 'permission', 'export'].includes(token[1]!)
-        || extensionCommands.includes(token[1]!) || prompts.some(prompt => prompt.name === token[1])) return text
+      if (['goal', 'plan', 'compact', 'permission', 'export'].includes(token[1]!) || extensionCommands.includes(token[1]!)) return text
+      const template = prompts.find(prompt => prompt.name === token[1])
+      if (template !== undefined) {
+        if (project !== undefined) {
+          const resource = workspaceResource(template.filePath) ? project.read(template.filePath) : resourceIdentity(template.filePath)
+          if (resource === undefined || resource.version !== templateVersions.get(template.filePath)) throw new Error('Prompt template changed; refresh resources')
+        }
+        return text
+      }
       const skill = skills.find(candidate => candidate.name === token[1])
       if (skill === undefined) return text
       requireAvailableSkill(skill.name)

@@ -1,4 +1,4 @@
-import { MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { codingContextSourceAt, MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
@@ -53,20 +53,32 @@ function executionBoundary(value: unknown): string | undefined {
   return undefined
 }
 
-export function toolViewText(value: unknown): string {
+/** Bounded UTF-16 display preview retaining both ends without splitting surrogate pairs. */
+function displayText(text: string, max: number): string {
+  if (text.length <= max) return text
+  const marker = '\n[… omitted …]\n'
+  const budget = Math.max(0, max - marker.length)
+  let head = Math.ceil(budget / 2)
+  let tail = text.length - Math.floor(budget / 2)
+  if (head > 0 && /[\uD800-\uDBFF]/u.test(text[head - 1]!)) head--
+  if (tail < text.length && /[\uDC00-\uDFFF]/u.test(text[tail]!)) tail++
+  return text.slice(0, head) + marker + text.slice(tail)
+}
+
+export function toolViewText(value: unknown, fullText = false): string {
   const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '')
   const max = 16 * 1024
-  return text.length > max ? `${text.slice(0, max)}…` : text
+  return fullText ? text : displayText(text, max)
 }
 
 /** Structured plans feed the original plan parser, so keep their JSON intact. */
-export function toolViewArgs(name: string, value: unknown): string {
-  if (name !== 'exit_plan_mode') return toolViewText(value)
+export function toolViewArgs(name: string, value: unknown, fullText = false): string {
+  if (name !== 'exit_plan_mode' || fullText) return toolViewText(value, fullText)
   const text = typeof value === 'string' ? value : (JSON.stringify(value) ?? '')
   return text.length <= MAX_TEXT_CHARS ? text : toolViewText(value)
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput'> {
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput'> {
   const details = result.details as Record<string, unknown> | undefined
   const exitCode = details?.['exitCode']
   const text = result.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
@@ -76,14 +88,14 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
   const cwd = details?.['cwd']
   const boundary = executionBoundary(details?.['enforcement'])
   const commandOutput = typeof stdout === 'string' && typeof stderr === 'string' && typeof cwd === 'string'
-    ? { stdout: toolViewText(stdout), stderr: toolViewText(stderr), cwd, timedOut: details?.['timedOut'] === true,
+    ? { stdout: toolViewText(stdout, fullText), stderr: toolViewText(stderr, fullText), cwd, timedOut: details?.['timedOut'] === true,
       ...(boundary === undefined ? {} : { executionBoundary: boundary }) } : undefined
-  const truncated = details?.['truncated'] === true || (typeof stdout === 'string' && stdout.length > 16 * 1024) || (typeof stderr === 'string' && stderr.length > 16 * 1024)
+  const truncated = details?.['truncated'] === true
   return {
     status: details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed',
-    result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : '')),
+    result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
     ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode >= -0x8000_0000 && exitCode <= 0xffff_ffff ? { exitCode } : {}),
-    ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff']) } : {}),
+    ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff'], fullText) } : {}),
     ...(truncated ? { truncated: true } : {}),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
@@ -135,15 +147,49 @@ export function projectCodingMessages(
   retries?: ReadonlyMap<string, ModelRetry>,
   supportsImages = true,
   predecessorId?: string,
+  fullText = false,
 ): readonly CodingMessageView[] {
   const messages: CodingMessageView[] = []
   const unresolved = new Map<string, { turnId: string; block: ToolBlock }>()
   let previous = predecessorId
   let turnId = 'root'
+  type Injection = NonNullable<CodingMessageView['contextInjections']>[number]
+  let pendingContext: Injection[] = []
+  let contextSources: Record<string, unknown> = {}
+  const sourceFor = (section: string): Injection['source'] => {
+    try {
+      const source = codingContextSourceAt(contextSources[section], 'context.source', true)
+      if (fullText) return source
+      let remaining = 64 * 1024
+      let incomplete = source.incomplete === true
+      const clip = (text: string) => { const result = text.slice(0, remaining); remaining -= result.length; incomplete ||= result.length < text.length; return result }
+      const entries = source.entries?.slice(0, 128).map(entry => ({ ...entry, description: clip(entry.description) }))
+      const sections = source.sections?.slice(0, 128).map(entry => ({ ...entry, text: clip(entry.text) }))
+      incomplete ||= (source.entries?.length ?? 0) > 128 || (source.sections?.length ?? 0) > 128 || (source.changes?.length ?? 0) > 128
+      return { ...source, ...(source.changes === undefined ? {} : { changes: source.changes.slice(0, 128) }),
+        ...(entries === undefined ? {} : { entries }), ...(sections === undefined ? {} : { sections }), ...(incomplete ? { incomplete: true } : {}) }
+    } catch { return undefined }
+  }
+  const appendContext = (entry: HostMessageEntry, text: string, section: string, context: Pick<Injection, 'kind' | 'form'>, overrideSource?: Injection['source']) => {
+    const id = `${entry.id}:context:${section}`
+    const source = overrideSource ?? sourceFor(section)
+    pendingContext.push({ id, timestamp: entry.message.timestamp, ...context, ...(source === undefined ? {} : { source }), text: (fullText ? text : displayText(text, MAX_TEXT_CHARS)) || '[This context section was cleared.]' })
+  }
 
-  const append = (message: Assistant | Extract<Message, { role: 'user' }>, sourceId?: string, completedAt?: number): void => {
+  const append = (message: Assistant | Extract<Message, { role: 'user' }>, sourceId?: string, completedAt?: number, requestId?: string): void => {
     // The previous durable message is available while streaming and stays the same after Pi appends this one.
     const id = message.role === 'user' ? sourceId! : (previous === undefined ? 'assistant:root' : `assistant:after:${previous}`)
+    const rawText = typeof message.content === 'string' ? message.content : message.content.filter(block => block.type === 'text').map(block => block.text).join('')
+    // Pi's expanded explicit Skill wire format. Keep its body out of the human request display.
+    const skill = message.role === 'user' ? rawText.match(/^<skill name="([^"]+)" location="([^"]+)">\n([\s\S]*?)\n<\/skill>(?:\n\n([\s\S]+))?$/u) : null
+    if (skill !== null && message.role === 'user') {
+      try {
+        const source = codingContextSourceAt({ name: skill[1], path: skill[2] }, 'skill.source')
+        pendingContext.push({ id: `${id}:context:skill`, timestamp: message.timestamp, kind: 'skill-invocation', form: 'instructions', source, text: fullText ? skill[3]! : displayText(skill[3]!, MAX_TEXT_CHARS) })
+        const text = `/skill:${skill[1]}${skill[4]?.trim() ? ` ${skill[4].trim()}` : ''}`
+        message = { ...message, content: typeof message.content === 'string' ? text : [{ type: 'text', text }, ...message.content.filter(block => block.type !== 'text')] }
+      } catch { /* Invalid historical markup stays ordinary user text. */ }
+    }
     const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
     const display = message.role === 'user' ? metadata?.get(id) : undefined
     const legacyFiles = display === undefined && message.role === 'user' ? legacyFileData(content) : undefined
@@ -166,13 +212,13 @@ export function projectCodingMessages(
           : { id: id + ':legacy:' + index, type: 'legacy-attachment', name: attachment.name ?? 'image', kind: 'image', reason: valid ? 'unsupported-model' : 'source-missing' }
       }),
     ] : legacyFiles !== undefined ? [
-      ...(legacyFiles.text === '' ? [] : [{ id: id + ':text', type: 'text' as const, text: legacyFiles.text.slice(0, MAX_TEXT_CHARS) }]),
+      ...(legacyFiles.text === '' ? [] : [{ id: id + ':text', type: 'text' as const, text: fullText ? legacyFiles.text : displayText(legacyFiles.text, MAX_TEXT_CHARS) }]),
       ...legacyFiles.files.map((file, index): CodingMessageBlock => ({ id: `${id}:legacy:${index}`, type: 'file-attachment', attachment: file })),
     ] : content.flatMap<CodingMessageBlock>((block, index) => {
       const blockId = `${id}:${index}`
       switch (block.type) {
-        case 'text': return [{ id: blockId, type: 'text', text: block.text.slice(0, MAX_TEXT_CHARS) }]
-        case 'thinking': return [{ id: blockId, type: 'thinking', text: block.thinking.slice(0, MAX_TEXT_CHARS) }]
+        case 'text': return [{ id: blockId, type: 'text', text: fullText ? block.text : displayText(block.text, MAX_TEXT_CHARS) }]
+        case 'thinking': return [{ id: blockId, type: 'thinking', text: fullText ? block.thinking : displayText(block.thinking, MAX_TEXT_CHARS) }]
         case 'image': {
           const data = Buffer.from(block.data, 'base64')
           const dims = imageDimensionsFromData(data)
@@ -182,7 +228,7 @@ export function projectCodingMessages(
         case 'toolCall': {
           // The provider may emit a placeholder before the tool id and name arrive.
           if (!block.id || !block.name) return []
-          const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewArgs(block.name, block.arguments), status: 'queued' }
+          const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewArgs(block.name, block.arguments, fullText), status: 'queued' }
           unresolved.set(block.id, { turnId, block: tool })
           return [tool]
         }
@@ -200,26 +246,53 @@ export function projectCodingMessages(
       && usage.input + usage.output + usage.cacheRead + usage.cacheWrite === usage.totalTokens
       ? { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, totalTokens: usage.totalTokens } : undefined
     messages.push({ id, ...(sourceId === undefined ? {} : { sourceId }), turnId, timestamp: message.timestamp, role: message.role, state, blocks,
+      ...(requestId === undefined ? {} : { requestId }),
+      ...(pendingContext.length === 0 ? {} : { contextInjections: pendingContext }),
       ...(retry === undefined ? {} : { retry }),
       ...(completedAt === undefined || !Number.isSafeInteger(completedAt) || completedAt < message.timestamp ? {} : { completedAt }),
       ...(message.role === 'assistant' ? { provider: message.provider, model: message.model } : {}),
       ...(exactUsage === undefined || sourceId === undefined ? {} : { usage: exactUsage }),
     })
+    pendingContext = []
   }
 
   for (const entry of history) {
     const { message } = entry
     if (message.role === 'user') {
       turnId = entry.id
-      append(message, entry.id)
+      append(message, entry.id, undefined, entry.submission?.requestId)
     } else if (message.role === 'assistant') {
       append(message, entry.id, entry.timestamp === undefined ? undefined : Date.parse(entry.timestamp))
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError), { completedAt: message.timestamp })
+        Object.assign(call.block, toolResultFields(message, message.isError, fullText), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
       }
+    } else if (message.role === 'system') {
+      const encoded = message.sections?.['coding_context_sources']
+      if (encoded !== undefined) {
+        try { const value: unknown = encoded === null ? {} : JSON.parse(encoded.replace(/^<coding_context_sources>\n/u, '').replace(/\n<\/coding_context_sources>$/u, '')); contextSources = typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : {} } catch { contextSources = {} }
+      }
+      const scoped = message.sections?.['scoped_instruction_sources']
+      if (typeof scoped === 'string') {
+        try {
+          const source = codingContextSourceAt(JSON.parse(scoped), 'context.source', true)
+          appendContext(entry, '本次请求的子目录工程规则来源已更新。', 'scoped_instruction_sources',
+            { kind: 'agent-instructions', form: 'instructions' }, { ...source, ...(source.changes === undefined ? {} : { changes: source.changes.slice(0, 128) }) })
+        } catch { /* Older or incomplete metadata should not break history. */ }
+      }
+      const kinds = { project_context: { kind: 'agent-instructions', form: 'instructions' },
+        runtime_context: { kind: 'runtime-context', form: 'snapshot' }, skills: { kind: 'skill-catalog', form: 'catalog' },
+        time_context: { kind: 'time-context', form: 'snapshot' } } as const
+      for (const [section, context] of Object.entries(kinds)) {
+        const text = message.sections?.[section]
+        if (text !== undefined) appendContext(entry, text ?? '', section, context)
+      }
+    } else if (message.role === 'custom' && message.customType === 'coding-time-context') {
+      const text = typeof message.content === 'string' ? message.content
+        : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+      appendContext(entry, text, 'time_context', { kind: 'time-context', form: 'snapshot' }, { sections: [{ name: 'time_context', text: fullText ? text : text.slice(0, 64 * 1024) }] })
     }
     previous = entry.id
   }

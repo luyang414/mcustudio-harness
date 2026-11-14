@@ -59,6 +59,7 @@ export {
   type BuildView,
   type CodingModelView,
   type CodingGoalView,
+  type CodingSettlementView,
   type CodingSessionSummary,
   type CodingWorkspaceSummary,
   type CodingView,
@@ -102,9 +103,10 @@ export {
   type WireErrorCode,
 } from './validation.js'
 
-export { matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction } from './coding.js'
+export { codingContextSourceAt, type CodingContextSource, matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingSubmissionError, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction } from './coding.js'
 export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
-export { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
+export { codingQueryAt, codingQueryResultAt, RECORD_CONTENT_PAGE_CHARS, type CodingRecordContentRef, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
+export { journalRecordIdentity, journalRecordText } from './record-content.js'
 export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangePreview, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'
 export type { DshRevertReceipt, DshRevertRequest } from './dsh-revert.js'
 export { codingQueueRecoveryAt, type CodingQueueRecovery, type CodingQueueEntry } from './coding-queue.js'

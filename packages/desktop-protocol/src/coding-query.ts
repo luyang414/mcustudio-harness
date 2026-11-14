@@ -4,7 +4,10 @@ import { MAX_PROMPT_CHARS } from './constants.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, recordAt, stringAt } from './validation.js'
 
 export interface CodingSessionReference { readonly workspaceId: string; readonly sessionId: string }
+export interface CodingRecordContentRef { readonly seq: number; readonly recordId: string }
+export const RECORD_CONTENT_PAGE_CHARS = 16_384
 export type CodingQuery = { readonly context: CodingActionContext } & (
+  | ({ readonly kind: 'recordContent'; readonly offset?: number; readonly limit?: number; readonly revision?: string } & CodingRecordContentRef)
   | { readonly kind: 'history'; readonly workspaceId?: string; readonly sessionId?: string; readonly cursor?: string; readonly generation?: string; readonly beforeSeq?: number; readonly throughSeq?: number; readonly limit?: number }
   | { readonly kind: 'search'; readonly query: string; readonly limit?: number }
   | { readonly kind: 'skills'; readonly refresh?: boolean }
@@ -24,6 +27,7 @@ export interface CodingSkillCatalog {
 }
 export type CodingQueryResult =
   | CodingQueryFailure
+  | ({ readonly kind: 'recordContent'; readonly revision: string; readonly text: string; readonly offset: number; readonly totalChars: number; readonly hasMore: boolean; readonly nextOffset?: number } & CodingRecordContentRef)
   | { readonly kind: 'history'; readonly generation: string; readonly cursor: string; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly throughSeq: number; readonly nextBeforeSeq?: number }
   | { readonly kind: 'search'; readonly items: readonly (CodingQuerySource & { readonly snippet: string })[]; readonly hasMore: boolean; readonly scanLimited?: boolean; readonly readErrors?: boolean; readonly errors: readonly (CodingSessionReference & { readonly code: CodingQueryErrorCode })[] }
   | ({ readonly kind: 'skills' } & CodingSkillCatalog)
@@ -39,10 +43,18 @@ const referenceAt = (value: unknown, path: string): CodingSessionReference => {
 }
 export function codingQueryAt(value: unknown, path = 'query'): CodingQuery {
   const row = recordAt(value, path)
-  const kind = enumAt(row['kind'], child(path, 'kind'), ['history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
+  const kind = enumAt(row['kind'], child(path, 'kind'), ['recordContent', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
   const context = codingContextAt(row['context'], child(path, 'context'))
-  const fields = { history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
+  const fields = { recordContent: ['seq', 'recordId', 'offset', 'limit', 'revision'], history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
   for (const key of Object.keys(row)) if (!['kind', 'context', ...fields].includes(key)) fail(child(path, key), 'unsupported query field')
+  if (kind === 'recordContent') {
+    const seq = intAt(row['seq'], child(path, 'seq'), { min: 0 })
+    const recordId = stringAt(row['recordId'], child(path, 'recordId'), { max: 4096 })
+    const offset = optionalNumber(row, 'offset', path), limit = optionalNumber(row, 'limit', path, 1, RECORD_CONTENT_PAGE_CHARS)
+    const revision = optionalId(row, 'revision', path)
+    if ((offset ?? 0) > 0 && revision === undefined) fail(child(path, 'revision'), 'revision required for continuation')
+    return { kind, context, seq, recordId, ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }), ...(revision === undefined ? {} : { revision }) }
+  }
   if (kind === 'skills') return { kind, context, ...(row['refresh'] === undefined ? {} : { refresh: boolAt(row['refresh'], child(path, 'refresh')) }) }
   if (kind === 'resolveReferences') {
     const references = arrayAt(row['references'], child(path, 'references'), referenceAt)
@@ -67,8 +79,18 @@ const sourceAt = (value: unknown, path: string): CodingQuerySource => {
 }
 export function codingQueryResultAt(value: unknown, path = 'result'): CodingQueryResult {
   const row = recordAt(value, path)
-  const kind = enumAt(row['kind'], child(path, 'kind'), ['error', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
+  const kind = enumAt(row['kind'], child(path, 'kind'), ['error', 'recordContent', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
   if (kind === 'error') return { kind, code: enumAt(row['code'], child(path, 'code'), errorCodes), message: stringAt(row['message'], child(path, 'message'), { max: 2048 }) }
+  if (kind === 'recordContent') {
+    const seq = intAt(row['seq'], child(path, 'seq'), { min: 0 })
+    const recordId = stringAt(row['recordId'], child(path, 'recordId'), { max: 4096 }), revision = idAt(row['revision'], child(path, 'revision'))
+    const text = stringAt(row['text'], child(path, 'text'), { min: 0, max: RECORD_CONTENT_PAGE_CHARS })
+    const offset = intAt(row['offset'], child(path, 'offset'), { min: 0 }), totalChars = intAt(row['totalChars'], child(path, 'totalChars'), { min: 0 })
+    const hasMore = boolAt(row['hasMore'], child(path, 'hasMore')), nextOffset = optionalNumber(row, 'nextOffset', path)
+    if (offset + text.length > totalChars || hasMore !== (offset + text.length < totalChars)
+      || hasMore && (text.length === 0 || nextOffset !== offset + text.length) || !hasMore && nextOffset !== undefined) fail(path, 'inconsistent content page')
+    return { kind, seq, recordId, revision, text, offset, totalChars, hasMore, ...(nextOffset === undefined ? {} : { nextOffset }) }
+  }
   if (kind === 'history') {
     const records = arrayAt(row['records'], child(path, 'records'), (value, at) => {
       const record = recordAt(value, at), event = recordAt(record['event'], child(at, 'event'))

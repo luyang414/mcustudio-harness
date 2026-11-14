@@ -1,4 +1,6 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
 import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@agent-desktop/event-store'
 import type {
   AgentBeforeSettleEvent,
@@ -21,6 +23,8 @@ import type {
 } from './contracts.js'
 import { ApprovalLedger, requiresApproval } from './tools.js'
 import { wrapUntrusted } from './untrusted.js'
+import { createRequestEvidence, requestRoute } from './request-evidence.js'
+import { submissionIdentity } from './submission-identity.js'
 
 /** 这些工具返回外部数据；进入模型上下文前必须包裹为不可信内容。 */
 const UNTRUSTED_TOOL_RESULTS: ReadonlySet<string> = new Set([
@@ -190,12 +194,32 @@ export interface BridgeContext {
   contextSuffix?: () => readonly string[]
   contextPrepared?: (messages: ContextWithSystemEvent['messages']) => void
   codingContinuation?: () => string | undefined
+  codingSettled?: (result: CodingSettlement) => void
+  codingToolAllowed?: (name: string) => boolean
   /** 调用方静态追加段（`HostSessionSpec.dynamicSuffix`）；与 context 同时存在时不得丢失。 */
   extraSuffix?: readonly string[]
+  /** Coding 轨迹计时；同一对象同时供 session bridge 与 host extension 使用。 */
+  timing?: ModelEventTracker
   /** 整个会话的取消信号；审批与工具执行都据此收敛。 */
   signal?: AbortSignal
   maxAttempts?: number
   approvalTimeoutMs?: number
+}
+
+export interface CodingSettlement {
+  outcome: 'completed' | 'failed' | 'truncated' | 'cancelled' | 'unknown'
+  stopReason?: 'stop' | 'error' | 'length' | 'aborted' | 'toolUse'
+}
+
+function codingSettlement(aborted: boolean, reason: unknown): CodingSettlement {
+  const stopReason = reason === 'stop' || reason === 'error' || reason === 'length' || reason === 'aborted' || reason === 'toolUse'
+    ? reason : undefined
+  return {
+    outcome: aborted || stopReason === 'aborted' ? 'cancelled'
+      : stopReason === 'error' ? 'failed' : stopReason === 'length' ? 'truncated'
+        : stopReason === 'stop' ? 'completed' : 'unknown',
+    ...(stopReason === undefined ? {} : { stopReason }),
+  }
 }
 
 /** 生命周期事件的唯一真源：Host 侧 ApprovalService；状态迁移的唯一真源：L0 AgentHost。 */
@@ -207,6 +231,416 @@ const EVENT_TYPES: ReadonlySet<string> = new Set<string>(SEMANTIC_EVENT_TYPES)
 function emit(sink: SemanticEventSink, sessionId: string, type: SemanticEventType, payload: HostToolResult): void {
   if (!EVENT_TYPES.has(type)) throw new Error(`unknown semantic event type: ${type}`)
   sink.append(sessionId, type, payload)
+}
+
+type AttemptStatus = 'completed' | 'failed' | 'cancelled'
+
+interface AttemptState {
+  attemptId: string
+  logicalStepId: string
+  turnIndex: number
+  stepIndex: number
+  attempt: number
+  messageId?: string
+  requestStartedAt: string
+  requestStartedAtMono: number
+  responseReceivedAt?: string
+  responseReceivedAtMono?: number
+  firstContentAt?: string
+  firstContentAtMono?: number
+  firstContentKind?: string
+}
+
+interface ToolState {
+  toolCallId: string
+  toolName: string
+  argsHash: string
+  turnIndex: number
+  stepIndex: number
+  attemptId?: string
+  logicalStepId?: string
+  startedAt: string
+  startedAtMono: number
+  messageSeen?: boolean
+  ended?: {
+    endedAt: string
+    durationMs: number
+    status: 'completed' | 'failed' | 'cancelled'
+    isError: boolean
+    exitCode?: number
+    resultBytes: number
+  }
+}
+
+function isoAt(ms: number): string {
+  return new Date(ms).toISOString()
+}
+
+function numberField(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function attemptStatus(stopReason: unknown): AttemptStatus {
+  if (stopReason === 'aborted') return 'cancelled'
+  if (stopReason === 'error' || stopReason === 'length') return 'failed'
+  return 'completed'
+}
+
+function usageOfMessage(message: unknown): Record<string, number> | undefined {
+  if (typeof message !== 'object' || message === null) return undefined
+  const usage = (message as { usage?: unknown }).usage
+  if (typeof usage !== 'object' || usage === null) return undefined
+  const raw = usage as Record<string, unknown>
+  const inputTokens = numberField(raw['input'])
+  const outputTokens = numberField(raw['output'])
+  const cacheReadTokens = numberField(raw['cacheRead'])
+  const cacheWriteTokens = numberField(raw['cacheWrite'])
+  const totalTokens = numberField(raw['totalTokens'])
+  if (inputTokens === undefined || outputTokens === undefined || cacheReadTokens === undefined
+    || cacheWriteTokens === undefined || totalTokens === undefined) return undefined
+  const cost = raw['cost']
+  const costTotal = typeof cost === 'object' && cost !== null ? numberField((cost as Record<string, unknown>)['total']) : undefined
+  return { inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens, totalTokens, ...(costTotal === undefined ? {} : { costTotal }) }
+}
+
+function contentDelta(event: { assistantMessageEvent?: unknown }): { kind: string; delta: string } | undefined {
+  const update = event.assistantMessageEvent
+  if (typeof update !== 'object' || update === null) return undefined
+  const record = update as Record<string, unknown>
+  const kind = record['type']
+  const delta = record['delta']
+  if (typeof kind !== 'string' || typeof delta !== 'string' || delta === '') return undefined
+  if (kind !== 'text_delta' && kind !== 'thinking_delta' && kind !== 'toolcall_delta') return undefined
+  return { kind, delta }
+}
+
+function resultDetails(result: unknown): Record<string, unknown> | undefined {
+  if (typeof result !== 'object' || result === null) return undefined
+  const details = (result as { details?: unknown }).details
+  return typeof details === 'object' && details !== null ? details as Record<string, unknown> : undefined
+}
+
+/**
+ * Coding 轨迹计时：只消费 Pi 的公开 extension/session 事件，不读取 SDK 私有循环。
+ * 事件按 attempt / step / toolCallId 关联；缺少采样时字段省略，绝不用 message_start 补造请求起点。
+ */
+export class ModelEventTracker {
+  private cycleId: string | undefined
+  private turnId: string | undefined
+  private userMessageId: string | null = null
+  private logicalStepId: string | undefined
+  private cycleEnded = false
+  private turnIndex = 0
+  private stepIndex = 0
+  private attemptInStep = 0
+  private retryPending = false
+  private current: AttemptState | undefined
+  private lastAttemptId: string | undefined
+  private lastStepIndex = 0
+  private lastTurnIndex = 0
+  private lastLogicalStepId: string | undefined
+  private requestId: string | undefined
+  private lastStatus: AttemptStatus = 'completed'
+  private readonly toolRuns = new Map<string, ToolState>()
+
+  constructor(private readonly options: {
+    sessionId: string
+    runId: string
+    sink: SemanticEventSink
+    mode?: HostMode
+    codingTurnId?: () => string | undefined
+  }) {}
+
+  private write(type: SemanticEventType, payload: HostToolResult): void {
+    emit(this.options.sink, this.options.sessionId, type, {
+      ...(this.turnId === undefined ? {} : { turnId: this.turnId }),
+      ...(this.cycleId === undefined ? {} : { cycleId: this.cycleId }),
+      ...(this.userMessageId === null ? {} : { userMessageId: this.userMessageId }),
+      ...(this.requestId === undefined ? {} : { requestId: this.requestId }),
+      ...payload,
+    })
+  }
+
+  runStart(timestamp?: unknown): void {
+    const first = this.cycleId === undefined
+    this.cycleId = randomUUID()
+    this.cycleEnded = false
+    if (first) {
+      this.turnId = this.options.codingTurnId?.()
+      this.userMessageId = null
+      this.requestId = undefined
+      this.logicalStepId = undefined
+    }
+    this.turnIndex = 0
+    this.stepIndex = 0
+    this.attemptInStep = 0
+    this.current = undefined
+    this.lastStatus = 'completed'
+    this.lastAttemptId = undefined
+    this.lastLogicalStepId = undefined
+    this.lastStepIndex = 0
+    this.lastTurnIndex = this.turnIndex
+    this.toolRuns.clear()
+    if (first) {
+      const startedAt = typeof timestamp === 'number' && Number.isFinite(timestamp) ? isoAt(timestamp) : isoAt(Date.now())
+      this.write('turn.started', { runId: this.options.runId, turnIndex: this.turnIndex, startedAt })
+    }
+  }
+
+  agentEnd(): void {
+    this.cycleEnded = true
+  }
+
+  runEnd(aborted: boolean): void {
+    if (this.cycleId === undefined) return
+    if (this.current !== undefined) this.finishAttempt(aborted ? 'cancelled' : 'failed', aborted ? 'aborted' : 'unfinished')
+    this.write('turn.completed', {
+      runId: this.options.runId,
+      turnIndex: this.turnIndex,
+      status: aborted ? 'cancelled' : this.lastStatus,
+      endedAt: isoAt(Date.now()),
+    })
+    this.cycleId = undefined
+    this.retryPending = false
+    this.toolRuns.clear()
+  }
+
+  providerRequest(request?: ReturnType<ReturnType<typeof createRequestEvidence>['request']>): void {
+    if (this.cycleId === undefined || this.cycleEnded) this.runStart()
+    if (this.current !== undefined) this.finishAttempt('failed', 'unfinished')
+    if (!this.retryPending) {
+      this.stepIndex += 1
+      this.attemptInStep = 0
+      this.logicalStepId = undefined
+    }
+    if (this.stepIndex === 0) this.stepIndex = 1
+    this.retryPending = false
+    this.attemptInStep += 1
+    const now = Date.now()
+    this.logicalStepId ??= `${this.cycleId}:${this.turnIndex}:${this.stepIndex}`
+    const attemptId = `${this.cycleId}:${this.turnIndex}:${this.stepIndex}:${this.attemptInStep}`
+    this.current = {
+      attemptId,
+      logicalStepId: this.logicalStepId,
+      turnIndex: this.turnIndex,
+      stepIndex: this.stepIndex,
+      attempt: this.attemptInStep,
+      requestStartedAt: isoAt(now),
+      requestStartedAtMono: performance.now(),
+    }
+    this.write('model.attempt.started', {
+      runId: this.options.runId,
+      attemptId,
+      logicalStepId: this.logicalStepId,
+      turnIndex: this.turnIndex,
+      stepIndex: this.stepIndex,
+      attempt: this.attemptInStep,
+      requestStartedAt: this.current.requestStartedAt,
+      ...(request === undefined ? {} : { request }),
+    })
+  }
+
+  providerResponse(status: unknown): void {
+    if (this.current === undefined) return
+    this.current.responseReceivedAt = isoAt(Date.now())
+    this.current.responseReceivedAtMono = performance.now()
+    this.write('model.attempt.response', {
+      runId: this.options.runId,
+      attemptId: this.current.attemptId,
+      logicalStepId: this.current.logicalStepId,
+      turnIndex: this.current.turnIndex,
+      stepIndex: this.current.stepIndex,
+      attempt: this.current.attempt,
+      responseReceivedAt: this.current.responseReceivedAt,
+      ...(typeof status === 'number' && Number.isFinite(status) ? { httpStatus: status } : {}),
+    })
+  }
+
+  messageStart(message: unknown): void {
+    if (typeof message !== 'object' || message === null) return
+    const role = (message as { role?: unknown }).role
+    if (role === 'user') {
+      this.requestId = submissionIdentity(message)?.requestId
+      if (this.cycleId === undefined) this.runStart()
+      if (this.stepIndex > 0) {
+        this.turnIndex += 1
+        this.stepIndex = 0
+      }
+      this.userMessageId = messageId(message)
+      return
+    }
+    if (this.current === undefined || role !== 'assistant') return
+    const id = messageId(message)
+    if (id !== null) this.current.messageId = id
+  }
+
+  messageUpdate(event: { assistantMessageEvent?: unknown }): void {
+    if (this.current === undefined || this.current.firstContentAt !== undefined) return
+    const content = contentDelta(event)
+    if (content === undefined) return
+    this.current.firstContentAt = isoAt(Date.now())
+    this.current.firstContentAtMono = performance.now()
+    this.current.firstContentKind = content.kind
+    this.write('model.attempt.first-content', {
+      runId: this.options.runId,
+      attemptId: this.current.attemptId,
+      logicalStepId: this.current.logicalStepId,
+      turnIndex: this.current.turnIndex,
+      stepIndex: this.current.stepIndex,
+      attempt: this.current.attempt,
+      firstContentAt: this.current.firstContentAt,
+      kind: content.kind,
+    })
+  }
+
+  messageEnd(message: unknown): void {
+    if (typeof message !== 'object' || message === null) return
+    const role = (message as { role?: unknown }).role
+    if (role === 'user') {
+      this.requestId = submissionIdentity(message)?.requestId
+      return
+    }
+    if (role === 'toolResult') {
+      this.toolResultMessage(message)
+      return
+    }
+    if (role !== 'assistant' || this.current === undefined) return
+    const stopReason = (message as { stopReason?: unknown }).stopReason
+    this.finishAttempt(attemptStatus(stopReason), typeof stopReason === 'string' ? stopReason : undefined, message)
+  }
+
+  retryStart(): void {
+    if (this.current !== undefined) this.finishAttempt('failed', 'retry')
+    this.retryPending = true
+  }
+
+  retryEnd(success: unknown): void {
+    if (success === true) this.retryPending = false
+  }
+
+  settle(aborted: boolean): void {
+    if (this.current !== undefined) this.finishAttempt(aborted ? 'cancelled' : 'failed', aborted ? 'aborted' : 'unfinished')
+    this.retryPending = false
+  }
+
+  toolStart(event: { toolCallId?: unknown; toolName?: unknown; args?: unknown }): void {
+    if (this.options.mode !== 'coding') return
+    const toolCallId = typeof event.toolCallId === 'string' ? event.toolCallId : undefined
+    const toolName = typeof event.toolName === 'string' ? event.toolName : undefined
+    if (toolCallId === undefined || toolName === undefined) return
+    const startedAt = isoAt(Date.now())
+    const state: ToolState = {
+      toolCallId,
+      toolName,
+      argsHash: ApprovalLedger.hash(event.args ?? {}),
+      turnIndex: this.lastTurnIndex,
+      stepIndex: this.lastStepIndex,
+      ...(this.lastAttemptId === undefined ? {} : { attemptId: this.lastAttemptId }),
+      ...(this.lastLogicalStepId === undefined ? {} : { logicalStepId: this.lastLogicalStepId }),
+      startedAt,
+      startedAtMono: performance.now(),
+    }
+    this.toolRuns.set(toolCallId, state)
+    this.write('tool.call', {
+      runId: this.options.runId,
+      toolCallId,
+      toolName,
+      argsHash: state.argsHash,
+      turnIndex: state.turnIndex,
+      stepIndex: state.stepIndex,
+      ...(state.attemptId === undefined ? {} : { attemptId: state.attemptId }),
+      ...(state.logicalStepId === undefined ? {} : { logicalStepId: state.logicalStepId }),
+      startedAt,
+    })
+  }
+
+  toolEnd(event: { toolCallId?: unknown; toolName?: unknown; result?: unknown; isError?: unknown }): void {
+    if (this.options.mode !== 'coding') return
+    const toolCallId = typeof event.toolCallId === 'string' ? event.toolCallId : undefined
+    const state = toolCallId === undefined ? undefined : this.toolRuns.get(toolCallId)
+    if (state === undefined) return
+    const details = resultDetails(event.result)
+    const exitCode = details === undefined ? undefined : numberField(details['exitCode'])
+    const aborted = details?.['aborted'] === true
+    const status: 'completed' | 'failed' | 'cancelled' = aborted ? 'cancelled' : event.isError === true ? 'failed' : 'completed'
+    const resultBytes = Buffer.byteLength(JSON.stringify(event.result ?? null), 'utf8')
+    state.ended = {
+      endedAt: isoAt(Date.now()),
+      durationMs: Math.max(0, Math.round(performance.now() - state.startedAtMono)),
+      status,
+      isError: event.isError === true,
+      ...(exitCode === undefined ? {} : { exitCode }),
+      resultBytes,
+    }
+    this.emitToolResult(state)
+  }
+
+  toolResultMessage(message: unknown): void {
+    if (this.options.mode !== 'coding' || typeof message !== 'object' || message === null) return
+    const toolCallId = (message as { toolCallId?: unknown }).toolCallId
+    if (typeof toolCallId !== 'string') return
+    const state = this.toolRuns.get(toolCallId)
+    if (state === undefined) return
+    state.messageSeen = true
+    this.emitToolResult(state)
+  }
+
+  private emitToolResult(state: ToolState): void {
+    if (state.ended === undefined || state.messageSeen !== true) return
+    this.write('tool.result', {
+      runId: this.options.runId,
+      toolCallId: state.toolCallId,
+      toolName: state.toolName,
+      argsHash: state.argsHash,
+      turnIndex: state.turnIndex,
+      stepIndex: state.stepIndex,
+      ...(state.attemptId === undefined ? {} : { attemptId: state.attemptId }),
+      ...(state.logicalStepId === undefined ? {} : { logicalStepId: state.logicalStepId }),
+      status: state.ended.status,
+      isError: state.ended.isError,
+      ...(state.ended.exitCode === undefined ? {} : { exitCode: state.ended.exitCode }),
+      resultBytes: state.ended.resultBytes,
+      durationMs: state.ended.durationMs,
+      endedAt: state.ended.endedAt,
+    })
+    this.toolRuns.delete(state.toolCallId)
+  }
+
+  private finishAttempt(status: AttemptStatus, stopReason: string | undefined, message?: unknown): void {
+    const attempt = this.current
+    if (attempt === undefined) return
+    this.current = undefined
+    this.lastStatus = status
+    const endedAt = isoAt(Date.now())
+    const endedAtMono = performance.now()
+    this.lastAttemptId = attempt.attemptId
+    this.lastLogicalStepId = attempt.logicalStepId
+    this.lastStepIndex = attempt.stepIndex
+    this.lastTurnIndex = attempt.turnIndex
+    const usage = usageOfMessage(message)
+    const assistant = message as { provider?: unknown; api?: unknown; model?: unknown; providerThinkingLevel?: unknown } | undefined
+    const observedRoute = requestRoute(assistant?.provider, assistant?.api, assistant?.model, assistant?.providerThinkingLevel)
+    this.write('model.attempt.ended', {
+      runId: this.options.runId,
+      attemptId: attempt.attemptId,
+      logicalStepId: attempt.logicalStepId,
+      turnIndex: attempt.turnIndex,
+      stepIndex: attempt.stepIndex,
+      attempt: attempt.attempt,
+      ...(attempt.messageId === undefined ? {} : { messageId: attempt.messageId }),
+      status,
+      ...(stopReason === undefined ? {} : { stopReason }),
+      requestStartedAt: attempt.requestStartedAt,
+      ...(attempt.responseReceivedAt === undefined ? {} : { responseReceivedAt: attempt.responseReceivedAt }),
+      ...(attempt.firstContentAt === undefined ? {} : { firstContentAt: attempt.firstContentAt }),
+      endedAt,
+      durationMs: Math.max(0, Math.round(endedAtMono - attempt.requestStartedAtMono)),
+      ...(attempt.responseReceivedAtMono === undefined ? {} : { responseMs: Math.max(0, Math.round(attempt.responseReceivedAtMono - attempt.requestStartedAtMono)) }),
+      ...(attempt.firstContentAtMono === undefined ? {} : { ttftMs: Math.max(0, Math.round(attempt.firstContentAtMono - attempt.requestStartedAtMono)) }),
+      ...(usage === undefined ? {} : { usage }),
+      ...(observedRoute === undefined ? {} : { observedRoute }),
+    })
+  }
 }
 
 function identifier(value: unknown): string | null {
@@ -308,13 +742,13 @@ export function mapSessionEvent(
       }
     case 'compaction_end': {
       const result = raw.result as Record<string, unknown> | undefined
+      const trigger = raw.reason === 'manual' || raw.reason === 'threshold' || raw.reason === 'overflow' ? raw.reason : 'unknown'
       // 中止或没有结果时绝不发 context.compacted（审核阻断 5）。
       if (!result || raw.aborted === true) {
-        return { type: 'error', payload: { runId, code: 'compaction-aborted', reason: String(raw.reason ?? '') } }
+        return { type: 'error', payload: { runId, code: raw.aborted !== true && typeof raw.errorMessage === 'string' ? 'compaction-failed' : 'compaction-aborted', reason: trigger } }
       }
       const firstKept = identifier(result.firstKeptEntryId)
       const summary = typeof result.summary === 'string' ? result.summary : ''
-      const trigger = raw.reason === 'manual' ? 'manual' : 'threshold'
       return {
         type: 'context.compacted',
         payload: {
@@ -325,10 +759,10 @@ export function mapSessionEvent(
             ? null
             : `${options.sessionFile}#${options.compactionEntryId}`,
           summaryHash: summary.length === 0 ? null : ApprovalLedger.hash({ summary }),
-          reason: String(raw.reason ?? 'threshold'),
+          reason: trigger,
           trigger,
-          ...(typeof result.beforeTokens === 'number' ? { beforeTokens: result.beforeTokens } : {}),
-          ...(typeof result.afterTokens === 'number' ? { afterTokens: result.afterTokens } : {}),
+          ...(numberField(result.tokensBefore) === undefined ? {} : { beforeTokens: result.tokensBefore }),
+          ...(numberField(result.estimatedTokensAfter) === undefined ? {} : { estimatedAfterTokens: result.estimatedTokensAfter }),
         },
       }
     }
@@ -340,6 +774,7 @@ export function mapSessionEvent(
 export function createEventBridge(ctx: BridgeContext): (event: AgentSessionEvent) => void {
   let started = false
   let compactionEntryId: string | undefined
+  let finalStopReason: unknown
   return (event: AgentSessionEvent) => {
     // 每次压缩都可能有新的条目：开始时清掉上一次的缓存，避免 summaryRef 指向旧压缩。
     if (event.type === 'compaction_start') compactionEntryId = undefined
@@ -353,9 +788,32 @@ export function createEventBridge(ctx: BridgeContext): (event: AgentSessionEvent
     if (event.type === 'compaction_end' && compactionEntryId === undefined && ctx.sessionFile !== undefined) {
       compactionEntryId = findLastCompactionEntryId(ctx.sessionFile)
     }
-    if (event.type === 'turn_start') ctx.hooks?.onChatTurn?.()
+    if (event.type === 'agent_start') ctx.timing?.runStart()
+    if (event.type === 'turn_start') {
+      ctx.hooks?.onChatTurn?.()
+    }
+    if (event.type === 'auto_retry_start') ctx.timing?.retryStart()
+    if (event.type === 'auto_retry_end') ctx.timing?.retryEnd(event.success)
+    if (event.type === 'message_start') ctx.timing?.messageStart(event.message)
+    if (event.type === 'message_end') ctx.timing?.messageEnd(event.message)
+    if (event.type === 'agent_end' && ctx.mode === 'coding') {
+      ctx.timing?.agentEnd()
+      finalStopReason = undefined
+      for (let index = event.messages.length - 1; index >= 0; index -= 1) {
+        const message = event.messages[index]
+        if (message?.role !== 'assistant') continue
+        finalStopReason = message.stopReason
+        break
+      }
+    }
     if (event.type === 'agent_settled') {
       const aborted = event.aborted === true
+      ctx.timing?.runEnd(aborted)
+      if (ctx.mode === 'coding') {
+        const result = codingSettlement(aborted, finalStopReason)
+        finalStopReason = undefined
+        ctx.codingSettled?.(result)
+      }
       ctx.hooks?.onChatSettled?.(aborted)
       // task 模式自然停下必须收敛，不能停在 running 被启动扫描误判（基线 §4.2a / §4.10）。
       if (ctx.mode !== 'chat') ctx.hooks?.onModelStoppedWithoutCompletion?.(aborted)
@@ -404,21 +862,58 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
   let attempt = 0
   let decided = false
   let budgetTripped = false
+  const evidence = ctx.timing === undefined ? undefined : createRequestEvidence()
+  const prepared = (messages: ContextWithSystemEvent['messages']) => {
+    evidence?.prepare(messages)
+    ctx.contextPrepared?.(messages)
+  }
 
   return (pi) => {
     // 每次模型请求前重建系统提示词：同一次 prompt 内工具执行后的状态变化必须进入下一轮请求。
     pi.on('context_with_system', (event) => {
-      if (ctx.context === undefined && ctx.contextSuffix === undefined) { ctx.contextPrepared?.(event.messages); return undefined }
+      if (ctx.context === undefined && ctx.contextSuffix === undefined) { prepared(event.messages); return undefined }
       const head = event.messages[0]
-      if (head === undefined || head.role !== 'system') { ctx.contextPrepared?.(event.messages); return undefined }
+      if (head === undefined || head.role !== 'system') { prepared(event.messages); return undefined }
       const base = ctx.context === undefined ? head.content : composeContextPrompt(ctx.context, ctx.extraSuffix ?? [])
       const suffix = ctx.contextSuffix?.().filter(block => block.trim() !== '').join('\n\n') ?? ''
       const prompt = suffix === '' ? base : `${base}\n\n${suffix}`
       const messages = head.content === prompt ? event.messages : [{ ...head, content: prompt }, ...event.messages.slice(1)]
-      ctx.contextPrepared?.(messages)
+      prepared(messages)
       if (head.content === prompt) return undefined
       // 只替换提示词正文，保留 Pi 写入的工具声明与时间戳。
       return { messages }
+    })
+
+    // 公开 provider 回调：请求起点与响应到达由适配器真实采样，不用 message_start 反推。
+    pi.on('before_provider_request', (event, extensionCtx) => {
+      if (evidence === undefined) return
+      const model = extensionCtx?.model
+      const manager = extensionCtx?.sessionManager
+      const branch = manager?.getBranch() ?? []
+      let compactionEntry: string | undefined
+      for (let index = branch.length - 1; index >= 0; index -= 1) {
+        const entry = branch[index]
+        if (entry?.type === 'compaction') { compactionEntry = entry.id; break }
+      }
+      ctx.timing?.providerRequest(evidence.request(event.payload,
+        requestRoute(model?.provider, model?.api, model?.id, extensionCtx?.thinkingLevel), manager?.getLeafId(), compactionEntry))
+    })
+    pi.on('agent_settled', () => { evidence?.clear() })
+
+    pi.on('after_provider_response', (event) => {
+      ctx.timing?.providerResponse(event.status)
+    })
+
+    pi.on('message_update', (event) => {
+      ctx.timing?.messageUpdate(event)
+    })
+
+    pi.on('tool_execution_start', (event) => {
+      ctx.timing?.toolStart(event)
+    })
+
+    pi.on('tool_execution_end', (event) => {
+      ctx.timing?.toolEnd(event)
     })
 
     pi.on('message_end', (event, extensionCtx) => {
@@ -449,6 +944,7 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
 
     pi.on('tool_call', async (event: ToolCallEvent) => {
       const name = event.toolName
+      if (ctx.codingToolAllowed?.(name) === false) return { block: true, reason: 'Tool is not available in the current permission mode' }
       const toolCallId = event.toolCallId
       const input = (event as unknown as { input?: unknown }).input ?? {}
       const inputHash = ApprovalLedger.hash(input)

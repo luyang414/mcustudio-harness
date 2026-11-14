@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { boundJournalRecords, projectJournalMessages, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQueryErrorCode, type CodingQueryResult, type CodingQuerySource, type CodingSessionSummary } from '@agent-desktop/desktop-protocol'
+import { boundJournalRecords, journalRecordIdentity, journalRecordText, projectJournalMessages, RECORD_CONTENT_PAGE_CHARS, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQueryErrorCode, type CodingQueryResult, type CodingQuerySource, type CodingSessionSummary } from '@agent-desktop/desktop-protocol'
 import { HistoryReadError, readHostSessionHistory, type HostSessionHistory } from '@agent-desktop/runtime-pi'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { projectCodingMessages, restoreModelRetries } from './coding-messages.js'
@@ -75,10 +75,10 @@ async function readHistory(workspace: CodingQueryWorkspace, summary: CodingSessi
   return historyCache.get(file, fingerprint, () => readHostSessionHistory(file, { ...(signal === undefined ? {} : { signal }), maxBytes }),
     history => history.bytesRead * 2 + history.branch.length * 256)
 }
-function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map()) {
+function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map(), fullText = false) {
   const metadata = restoreAttachmentMetadata(history.branch.filter(entry => entry.type === 'custom' && entry.customType === ATTACHMENT_METADATA).map(entry => entry.type === 'custom' ? entry.data : undefined))
   restoreLegacyImageMetadata(history.messages, metadata)
-  return projectCodingMessages(history.messages, undefined, false, [], metadata, retries)
+  return projectCodingMessages(history.messages, undefined, false, [], metadata, retries, true, undefined, fullText)
 }
 function summaryFromHistory(summary: CodingSessionSummary, history: HostSessionHistory): CodingSessionSummary {
   const createdAt = history.createdAt !== undefined && Number.isSafeInteger(history.createdAt) && history.createdAt > 0 ? history.createdAt : summary.createdAt
@@ -107,7 +107,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
   if (query.kind === 'skills') return { kind: 'error', code: 'unavailable', message: 'Skills are available only from the active Pi resource loader' }
   const now = options.now ?? Date.now
   const deadline = now() + Math.min(options.maxScanMs ?? MAX_SCAN_MS, MAX_SCAN_MS)
-  const scanByteLimit = query.kind === 'history' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
+  const scanByteLimit = query.kind === 'history' || query.kind === 'recordContent' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
   const maxScanBytes = Math.max(0, Math.trunc(Math.min(options.maxScanBytes ?? scanByteLimit, scanByteLimit)))
   let scanned = 0
   const checkBudget = () => {
@@ -121,18 +121,19 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
     checkBudget()
     return history
   }
-  if (query.kind === 'history') {
-    const workspace = workspaces.find(item => item.workspaceId === (query.workspaceId ?? activeWorkspaceId))
+  if (query.kind === 'history' || query.kind === 'recordContent') {
+    const workspace = workspaces.find(item => item.workspaceId === (query.kind === 'history' ? query.workspaceId ?? activeWorkspaceId : activeWorkspaceId))
     if (!workspace) return failure('not-found')
     let summaries: CodingSessionSummary[]
     try { checkBudget(); summaries = await visible(workspace) } catch (error) { return failure(error instanceof HistoryReadError ? error.code : 'not-found') }
-    const summary = summaries.find(item => item.id === (query.sessionId ?? query.context.sessionId))
+    const summary = summaries.find(item => item.id === (query.kind === 'history' ? query.sessionId ?? query.context.sessionId : query.context.sessionId))
     if (!summary) return failure('not-found')
     try {
-      const cursor = query.cursor === undefined ? undefined : untoken(query.cursor)
-      if (query.cursor !== undefined && cursor === undefined) return failure('cursor-invalid')
+      const cursor = query.kind !== 'history' || query.cursor === undefined ? undefined : untoken(query.cursor)
+      if (query.kind === 'history' && query.cursor !== undefined && cursor === undefined) return failure('cursor-invalid')
       // Pi may not have created a file for a registered blank session yet.
       if (summary.blank === true && lstatSync(sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), summary.id), { throwIfNoEntry: false }) === undefined) {
+        if (query.kind === 'recordContent') return failure('not-found')
         const prefix = createHash('sha256').digest('hex')
         const generation = `empty:${prefix}`
         const nextCursor = cursorValue(workspace.workspaceId, summary.id, generation, -1, 0, prefix)
@@ -153,7 +154,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const cacheKey = workspace.workspaceRoot + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
-        const records = projectJournalMessages(messagesFromHistory(history, retries))
+        const records = projectJournalMessages(messagesFromHistory(history, retries, true))
         const prefixHashes: string[] = []
         const hash = createHash('sha256')
         let weight = 0
@@ -167,6 +168,26 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
         historyIndexes.store(cacheKey, signature, index, weight)
       }
       const records = index.records
+      if (query.kind === 'recordContent') {
+        const record = records[query.seq]
+        if (record === undefined) return failure('not-found')
+        if (journalRecordIdentity(record) !== query.recordId) return failure('cursor-invalid')
+        const text = journalRecordText(record)
+        const revision = createHash('sha256').update(query.recordId).update('\0').update(text).digest('hex')
+        const offset = query.offset ?? 0, limit = query.limit ?? RECORD_CONTENT_PAGE_CHARS
+        if (query.revision !== undefined && query.revision !== revision) return failure('cursor-invalid')
+        if (!Number.isSafeInteger(offset) || offset < 0 || offset > text.length || !Number.isSafeInteger(limit) || limit < 1 || limit > RECORD_CONTENT_PAGE_CHARS
+          || offset > 0 && query.revision === undefined) return failure('invalid-query')
+        const splitsPair = (at: number) => at > 0 && at < text.length && /[\uD800-\uDBFF]/u.test(text[at - 1]!) && /[\uDC00-\uDFFF]/u.test(text[at]!)
+        if (splitsPair(offset)) return failure('invalid-query')
+        let end = Math.min(text.length, offset + limit)
+        if (splitsPair(end)) end--
+        if (end === offset && offset < text.length) return failure('invalid-query', 'Page limit cannot hold the next character')
+        const hasMore = end < text.length
+        checkBudget()
+        return { kind: 'recordContent', seq: query.seq, recordId: query.recordId, revision, text: text.slice(offset, end), offset, totalChars: text.length, hasMore,
+          ...(hasMore ? { nextOffset: end } : {}) }
+      }
       const hashAt = (throughSeq: number) => throughSeq < 0 ? createHash('sha256').digest('hex') : index!.prefixHashes[throughSeq]!
       const throughSeq = cursor?.['throughSeq'] as number | undefined ?? query.throughSeq ?? records.length - 1
       const beforeSeq = cursor?.['beforeSeq'] as number | undefined ?? query.beforeSeq ?? throughSeq + 1

@@ -1,7 +1,7 @@
 /** 帧格式与逐方法参数/结果校验；main 与 Host 共用，禁止两侧各写一套。 */
 
 import { MAX_LOG_BYTES, MAX_PROMPT_CHARS, PROTOCOL_VERSION } from './constants.js'
-import { codingActionAt, codingContextAt, type CodingAction, type CodingActionContext } from './coding.js'
+import { CODING_SUBMISSION_ERRORS, codingActionAt, codingContextAt, type CodingAction, type CodingActionContext, type CodingSubmissionError } from './coding.js'
 import { codingQuestionViewAt } from './coding-questions.js'
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
@@ -92,7 +92,7 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly questionWait?: { readonly remainingMs: number; readonly question?: import('./coding-questions.js').CodingQuestionView }; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly questionWait?: { readonly remainingMs: number; readonly question?: import('./coding-questions.js').CodingQuestionView }; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
 
 export interface MethodParams {
   readonly snapshot: undefined
@@ -459,6 +459,11 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       const record = recordAt(value, 'result')
       const attachmentError = optionalAt(record['attachmentError'], 'result.attachmentError', codingAttachmentErrorAt)
       const skillError = optionalAt(record['skillError'], 'result.skillError', (entry, path) => literalAt(entry, path, 'skill-unavailable'))
+      const submissionError = optionalAt(record['submissionError'], 'result.submissionError', (entry, path) => enumAt(entry, path, CODING_SUBMISSION_ERRORS))
+      const duplicate = optionalAt(record['duplicate'], 'result.duplicate', (entry, path) => {
+        if (entry !== true) fail(path, 'expected true')
+        return true as const
+      })
       const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
       const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
         ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
@@ -475,6 +480,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       })
       return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }),
         ...(skillError === undefined ? {} : { skillError }),
+        ...(submissionError === undefined ? {} : { submissionError }), ...(duplicate === undefined ? {} : { duplicate }),
         ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }), ...(questionWait === undefined ? {} : { questionWait }),
         ...(revertChanges === undefined ? {} : { revertChanges }) }
     }

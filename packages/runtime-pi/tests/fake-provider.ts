@@ -11,8 +11,10 @@ export interface FakeToolCall {
 
 export interface FakeTurn {
   text?: string
+  stopReason?: 'length'
   errorMessage?: string
   waitForAbort?: boolean
+  waitBeforeFinish?: Promise<void>
   toolCalls?: readonly FakeToolCall[]
   /** 可选的 provider 用量：用于验证 token/cost 预算在运行中生效。 */
   usage?: {
@@ -69,7 +71,7 @@ function fakeStream(turns: readonly FakeTurn[]) {
         totalTokens: turn?.usage?.totalTokens ?? 0,
         cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: turn?.usage?.costTotal ?? 0 },
       },
-      stopReason: turn?.errorMessage ? 'error' : turn?.toolCalls?.length ? 'toolUse' : 'stop',
+      stopReason: turn?.errorMessage ? 'error' : turn?.stopReason ?? (turn?.toolCalls?.length ? 'toolUse' : 'stop'),
       ...(turn?.errorMessage === undefined ? {} : { errorMessage: turn.errorMessage }),
       timestamp: Date.now(),
     }
@@ -94,7 +96,7 @@ function fakeStream(turns: readonly FakeTurn[]) {
     }
     events.push(turn?.errorMessage === undefined ? {
       type: 'done',
-      reason: turn?.toolCalls?.length ? 'toolUse' : 'stop',
+      reason: message.stopReason,
       message,
     } : { type: 'error', reason: 'error', error: message })
     let cursor = 0
@@ -102,6 +104,7 @@ function fakeStream(turns: readonly FakeTurn[]) {
       [Symbol.asyncIterator]() {
         return {
           next: async () => {
+            if (cursor === events.length - 1 && turn?.waitBeforeFinish !== undefined) await turn.waitBeforeFinish
             if (turn?.waitForAbort && cursor === events.length - 1 && signal !== undefined) {
               if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
               message.stopReason = 'aborted'
@@ -129,16 +132,31 @@ export interface FakeModelHandle {
 }
 
 /** 离线可控 provider：不发网络请求，模型响应由 turns 精确控制。 */
-export async function createFakeModel(turns: readonly FakeTurn[], options: { vision?: boolean; reasoning?: boolean; contextWindow?: number } = {}): Promise<FakeModelHandle> {
+export async function createFakeModel(turns: readonly FakeTurn[], options: { vision?: boolean; reasoning?: boolean; contextWindow?: number; requests?: unknown[] } = {}): Promise<FakeModelHandle> {
   const root = mkdtempSync(join(tmpdir(), 'mcu-fake-model-'))
   const agentDir = join(root, 'agent')
   mkdirSync(agentDir, { recursive: true })
   const runtime = await ModelRuntime.create({ refreshOnCreate: false, authPath: join(agentDir, 'auth.json'), modelsPath: join(agentDir, 'models.json') })
   const stream = fakeStream(turns)
-  const requests: unknown[] = []
+  const requests = options.requests ?? []
   const captureStream = (...args: unknown[]): unknown => {
     requests.push(args)
-    return stream((args[2] as { signal?: AbortSignal } | undefined)?.signal)
+    const options = args[2] as {
+      signal?: AbortSignal
+      onPayload?: (payload: unknown) => unknown
+      onResponse?: (response: { status: number; headers: Record<string, string> }) => unknown
+    } | undefined
+    // 与真实 provider 一样触发公开请求/响应回调，供 HAR-01 计时回归使用。
+    const context = args[1] as { messages?: { role: string; toolsAdded?: { name: string }[]; toolsRemoved?: { name: string }[] }[] } | undefined
+    const tools = new Map<string, unknown>()
+    for (const message of context?.messages ?? []) {
+      if (message.role !== 'system') continue
+      for (const tool of message.toolsRemoved ?? []) tools.delete(tool.name)
+      for (const tool of message.toolsAdded ?? []) tools.set(tool.name, tool)
+    }
+    options?.onPayload?.({ provider: 'fake-provider', tools: [...tools.values()] })
+    void options?.onResponse?.({ status: 200, headers: {} })
+    return stream(options?.signal)
   }
   runtime.registerProvider('fake-provider', {
     name: 'Fake Provider',

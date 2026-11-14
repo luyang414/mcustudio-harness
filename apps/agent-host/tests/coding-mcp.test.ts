@@ -7,6 +7,72 @@ const fixture = codingFixture()
 const SERVER_PATH = join(process.cwd(), 'packages', 'mcp-client', 'tests', 'fixtures', 'stdio-server.mjs')
 
 describe('Coding MCP 接入', () => {
+  it('降权撤销在途 MCP 审批，迟到批准不执行', async () => {
+    const root = fixture.temp()
+    const callLog = join(root, 'mcp-calls.log')
+    mkdirSync(join(root, '.mcu-desktop'), { recursive: true })
+    const configPath = join(root, '.mcu-desktop', 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ servers: [{
+      id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true, env: { MCU_FIXTURE_LOG: callLog },
+    }] }))
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'old', name: 'mcp__fixture__echo', arguments: { text: 'never' } }] }, { text: 'done' },
+    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath }, requests })
+    await service.start()
+    const running = service.prompt('start MCP')
+    await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+    const { id } = service.snapshot().pending[0]!
+    const lowered = service.setPermissionMode('read-only')
+    expect(service.decide(id, 'approved')).toBe(false)
+    expect(await lowered).toBe(true)
+    await running
+    await expect.poll(() => service.activeTasks()).toHaveLength(0)
+    await service.prompt('continue read-only')
+    expect(requests).toHaveLength(2)
+    const { messages } = (requests[1] as [unknown, { messages: Array<{ role: string; toolsAdded?: { name: string }[]; toolsRemoved?: { name: string }[] }> }])[1]
+    const active = new Set<string>()
+    for (const system of messages.filter(row => row.role === 'system')) {
+      for (const tool of system.toolsRemoved ?? []) active.delete(tool.name)
+      for (const tool of system.toolsAdded ?? []) active.add(tool.name)
+    }
+    expect(active.has('mcp__fixture__echo')).toBe(false)
+    expect(active.has('read_file')).toBe(true)
+    expect(() => readFileSync(callLog, 'utf8')).toThrow()
+  })
+  it('只读上限不暴露 MCP 或目标写入工具，调用也不会进入审批', async () => {
+    const root = fixture.temp()
+    const callLog = join(root, 'mcp-calls.log')
+    mkdirSync(join(root, '.mcu-desktop'), { recursive: true })
+    const configPath = join(root, '.mcu-desktop', 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ servers: [{
+      id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
+      env: { MCU_FIXTURE_LOG: callLog },
+    }] }))
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'mcp-unavailable', name: 'mcp__fixture__echo', arguments: { text: 'never' } },
+        { id: 'goal-unavailable', name: 'update_goal', arguments: { status: 'complete' } },
+      ] },
+      { text: 'done' },
+    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath, MCU_SANDBOX_MODE: 'read-only' } })
+    await service.start()
+    expect(await service.goalCreate('inspect only')).toBeDefined()
+    expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'connected' }])
+    let sawApproval = false
+    const unsubscribe = service.subscribe(snapshot => { sawApproval ||= snapshot.pending.length > 0 })
+    try {
+      const running = service.prompt('inspect')
+      await expect.poll(() => sawApproval || service.snapshot().coding?.messages.some(row => row.role === 'assistant')).toBe(true)
+      expect(sawApproval).toBe(false)
+      await running
+      expect(service.goalGet()?.phase).toBe('active')
+      expect(() => readFileSync(callLog, 'utf8')).toThrow()
+      for (const id of ['mcp-unavailable', 'goal-unavailable']) {
+        expect(service.snapshot().coding?.toolCalls.find(call => call.id === id)?.result).toMatch(/not found|unknown|not available/iu)
+      }
+    } finally { unsubscribe() }
+  })
   it('加载工作区 MCP 配置，审批展示真实目标，批准后调用真实服务器', async () => {
     const root = fixture.temp()
     const callLog = join(root, 'mcp-calls.log')

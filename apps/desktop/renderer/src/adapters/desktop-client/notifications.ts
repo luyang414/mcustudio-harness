@@ -37,10 +37,14 @@ function truncate(text: string, max: number): string {
   return compact.length <= max ? compact : `${compact.slice(0, max - 1)}…`
 }
 
-function completionBody(view: DesktopView, coding: CodingView): string {
+function completionBody(coding: CodingView): string {
   const label = `${workspaceLabel(coding)} · ${sessionLabel(coding)}`
-  const state = view.snapshot?.runState
-  const reason = state === 'failed' ? '任务失败' : state === 'cancelled' ? '任务已取消' : '任务已完成'
+  const outcome = coding.settlement?.outcome
+  const reason = outcome === 'failed' ? '本轮失败'
+    : outcome === 'truncated' ? '输出达到上限'
+      : outcome === 'completed' ? '本轮已结束'
+        : outcome === 'cancelled' ? '本轮已取消'
+          : '会话已结束'
   return truncate(`${label} · ${reason}`, BODY_MAX)
 }
 
@@ -60,7 +64,7 @@ function keyOf(view: DesktopView, coding: CodingView): string {
 
 /**
  * 观察当前活动会话：
- * - `runState` 从 running 变为 idle/failed/cancelled → 一条完成通知；
+ * - `runState` 离开 running 时用最终 settlement 通知，按 turnId 去重；
  * - `pending` 新增审批项且仍在运行 → 一条权限确认通知；
  * - 切换 host / 工作区 / 会话或断开重连时重新建立基线，不补发旧状态。
  */
@@ -68,12 +72,14 @@ export function createNotificationObserver(): NotificationObserver {
   let generation: string | undefined
   let activeKey: string | undefined
   let wasRunning = false
+  let lastSettlementTurn: string | undefined
   let knownApprovals = new Set<string>()
 
   const reset = (): void => {
     generation = undefined
     activeKey = undefined
     wasRunning = false
+    lastSettlementTurn = undefined
     knownApprovals = new Set()
   }
 
@@ -91,17 +97,20 @@ export function createNotificationObserver(): NotificationObserver {
         generation = nextGeneration
         activeKey = nextKey
         wasRunning = view.snapshot.runState === 'running'
+        lastSettlementTurn = coding.settlement?.turnId
         knownApprovals = new Set(view.snapshot.pending.map(approval => approval.id))
         return []
       }
 
       const running = view.snapshot.runState === 'running'
       const events: NotificationCandidate[] = []
-      if (wasRunning && !running) {
+      const settledTurn = coding.settlement?.turnId
+      if (wasRunning && !running && (settledTurn === undefined || settledTurn !== lastSettlementTurn)) {
+        lastSettlementTurn = settledTurn ?? lastSettlementTurn
         events.push({
           kind: 'turn-complete',
           title: APP_TITLE,
-          body: completionBody(view, coding),
+          body: completionBody(coding),
           workspaceId: coding.workspaceId,
           sessionId: coding.sessionId,
         })

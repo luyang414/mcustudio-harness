@@ -40,6 +40,7 @@ it('真实 Pi 连接失败自动重试：可见错误、记录精确次数，重
   expect(records).toEqual(final.records)
   expect(final.records.filter(row => row.event.type === 'llm/retry')).toHaveLength(2)
   expect(final.records.filter(row => row.event.type === 'llm/retry-started')).toHaveLength(2)
+  expect(service.snapshot().coding?.settlement).toMatchObject({ outcome: 'completed', stopReason: 'stop' })
   await service.dispose()
   const reopened = await fixture.open(root)
   await reopened.start()

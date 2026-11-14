@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { migrateSessionEntries, parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import { hostMessages } from './session-messages.js'
 import type { HostMessageEntry } from './session.js'
 
 export type HistoryReadErrorCode = 'unreadable' | 'invalid-log' | 'scan-limit' | 'cancelled'
@@ -76,7 +77,7 @@ export async function readHostSessionHistory(file: string, options: { signal?: A
     const branch = manager.getBranch()
     const createdAt = typeof header.timestamp === 'string' ? Date.parse(header.timestamp) : header.timestamp
     const generation = createHash('sha256').update(JSON.stringify([header.id, branch.filter(entry => entry.type === 'compaction' || entry.type === 'context_edit').map(entry => entry.id)])).digest('hex')
-    return { messages: branch.filter(entry => entry.type === 'message'), branch, generation,
+    return { messages: hostMessages(branch), branch, generation,
       contentHash: createHash('sha256').update(buffer).digest('hex'), bytesRead: offset,
       ...(typeof createdAt === 'number' && Number.isFinite(createdAt) ? { createdAt } : {}) }
   } catch (error) {

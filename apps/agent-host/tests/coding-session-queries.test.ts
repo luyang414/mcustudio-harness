@@ -5,7 +5,7 @@ import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
-import { codingQueryResultAt } from '@agent-desktop/desktop-protocol'
+import { codingQueryResultAt, journalRecordIdentity } from '@agent-desktop/desktop-protocol'
 import { queryCodingSessions, type CodingQueryWorkspace } from '../src/coding-session-queries.ts'
 import { sessionFileFor, persistCodingSessions } from '../src/coding-session-catalog.ts'
 import { SemanticEventStore } from '@agent-desktop/event-store'
@@ -25,6 +25,56 @@ function fixture(workspaceId = 'one', count = 250): CodingQueryWorkspace {
   return { workspaceId, workspaceName: workspaceId, workspaceRoot: root }
 }
 function message(i: number) { return { type: 'message', id: `m${i}`, parentId: i === 0 ? null : `m${i - 1}`, timestamp: '2026-11-13T00:00:00Z', message: { role: 'user', content: `body ${i} literal [a-z]`, timestamp: i } } }
+
+it('recovers every character of an oversized saved message in stable bounded pages', async () => {
+  const workspace = fixture('one', 1), owner = { ...context, sessionId: 'same' }
+  const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')
+  const text = '首部\n' + '中文😀\\"\n'.repeat(24_000) + '\n真实尾部'
+  const lines = readFileSync(file, 'utf8').trimEnd().split('\n')
+  lines[1] = JSON.stringify({ ...message(0), message: { role: 'user', content: text, timestamp: 0 } })
+  writeFileSync(file, lines.join('\n') + '\n')
+  const history = await queryCodingSessions([workspace], { kind: 'history', context: owner })
+  if (history.kind !== 'history') throw new Error('expected history')
+  const record = history.records.find(row => row.event.type === 'user/message')!
+  const ref = { seq: record.event.seq, recordId: journalRecordIdentity(record) }
+  let recovered = '', offset = 0, revision: string | undefined
+  do {
+    const page = codingQueryResultAt(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...ref, offset, ...(revision === undefined ? {} : { revision }) }))
+    if (page.kind !== 'recordContent') throw new Error(JSON.stringify(page))
+    expect(page.text.length).toBeLessThanOrEqual(16_384)
+    expect(page.text).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/u)
+    recovered += page.text; revision = page.revision; offset = page.nextOffset ?? page.totalChars
+    if (recovered.length === page.text.length) appendFileSync(file, JSON.stringify(message(1)) + '\n')
+  } while (offset < text.length)
+  expect(recovered).toBe(text)
+  const changed = readFileSync(file, 'utf8').replace('真实尾部', '修改尾部')
+  writeFileSync(file, changed)
+  expect(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...ref, offset: 10, revision }))
+    .toMatchObject({ kind: 'error', code: 'cursor-invalid' })
+  expect(await queryCodingSessions([workspace], { kind: 'recordContent', context, ...ref }))
+    .toMatchObject({ kind: 'error', code: 'not-found' })
+})
+
+it('recovers tool results beyond the ordinary 16K projection limit without executing tools', async () => {
+  const workspace = fixture('one', 1), owner = { ...context, sessionId: 'same' }
+  const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')
+  const output = 'head\n' + 'x'.repeat(40_000) + '\nretained-tail'
+  appendFileSync(file, [
+    { type: 'message', id: 'a', parentId: 'm0', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'tool', name: 'read_file', arguments: { path: 'x' } }], timestamp: 1 } },
+    { type: 'message', id: 'r', parentId: 'a', message: { role: 'toolResult', toolCallId: 'tool', toolName: 'read_file', content: [{ type: 'text', text: output }], isError: false, timestamp: 2 } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n')
+  const history = await queryCodingSessions([workspace], { kind: 'history', context: owner })
+  if (history.kind !== 'history') throw new Error('expected history')
+  const record = history.records.find(row => row.event.type === 'tool/result')!
+  const ref = { seq: record.event.seq, recordId: journalRecordIdentity(record) }
+  const first = await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...ref })
+  if (first.kind !== 'recordContent') throw new Error(JSON.stringify(first))
+  const last = await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...ref, offset: 40_000, revision: first.revision })
+  expect(last).toMatchObject({ kind: 'recordContent', hasMore: false })
+  expect(last.kind === 'recordContent' && last.text).toContain('retained-tail')
+  expect(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, seq: ref.seq, recordId: 'wrong' }))
+    .toMatchObject({ kind: 'error', code: 'cursor-invalid' })
+})
 
 it('reads the history of a registered blank session before Pi creates a log file', async () => {
   const workspace = fixture()
@@ -133,7 +183,7 @@ it('rejects stale branch cursors and marks oversized messages explicitly', async
   const large = await queryCodingSessions([workspace], { kind: 'history', context, sessionId: 'same', limit: 200 })
   const oversized = large.kind === 'history' ? large.records.find(row => row.event.type === 'user/message' && row.event.data['id'] === 'm252') : undefined
   expect(oversized?.event.data).toMatchObject({ id: 'm252', omitted: true, omission: expect.stringContaining('omitted') })
-  expect(Buffer.byteLength(JSON.stringify(oversized), 'utf8')).toBeLessThan(24 * 1024)
+  expect(Buffer.byteLength(JSON.stringify(oversized), 'utf8')).toBeLessThanOrEqual(24 * 1024)
 })
 
 it('rejects session log symlinks that escape the registered workspace', async ({ skip }) => {

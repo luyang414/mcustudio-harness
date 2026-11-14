@@ -42,6 +42,7 @@ export default {
     { from: resolve(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
     { from: resolve(stage, 'dsh-desktop'), to: 'dsh-desktop' },
     { from: resolve(stage, 'LICENSES'), to: 'LICENSES' },
+    ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),
   ],
   electronDist: resolve(root, 'node_modules', 'electron', 'dist'),
   win: { target: 'nsis', artifactName: 'Agent-Desktop-Setup-${version}-${arch}.${ext}', signAndEditExecutable: false },

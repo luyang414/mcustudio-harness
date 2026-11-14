@@ -146,3 +146,48 @@ export interface CompactionSettings {
   reserveTokens: number
   keepRecentTokens: number
 }
+
+/** Coding 轨迹的模型尝试时间；缺采样字段保持 undefined，不推测。 */
+export interface ModelAttemptTiming {
+  runId: string
+  attemptId: string
+  turnIndex: number
+  stepIndex: number
+  attempt: number
+  messageId?: string
+  requestStartedAt: string
+  responseReceivedAt?: string
+  firstContentAt?: string
+  endedAt?: string
+  status?: 'completed' | 'failed' | 'cancelled'
+  stopReason?: string
+  durationMs?: number
+  responseMs?: number
+  ttftMs?: number
+  usage?: {
+    inputTokens: number
+    outputTokens: number
+    cacheReadTokens: number
+    cacheWriteTokens: number
+    totalTokens: number
+    costTotal?: number
+  }
+}
+
+/** Coding 轨迹的工具调用时间；只记录摘要，不复制参数或结果正文。 */
+export interface ToolCallTiming {
+  runId: string
+  toolCallId: string
+  toolName: string
+  argsHash: string
+  turnIndex: number
+  stepIndex: number
+  attemptId?: string
+  status?: 'completed' | 'failed' | 'cancelled'
+  isError?: boolean
+  exitCode?: number
+  resultBytes?: number
+  startedAt?: string
+  endedAt?: string
+  durationMs?: number
+}

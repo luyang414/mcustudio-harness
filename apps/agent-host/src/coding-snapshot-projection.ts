@@ -32,6 +32,8 @@ export function createCodingSnapshotProjection() {
     supportsImages: boolean, options: Options) => {
     let split = history.length - 1
     while (split > 0 && history[split]?.message.role !== 'user') split--
+    // A system patch immediately before the user belongs to that same turn.
+    while (split > 0 && history[split - 1]?.message.role === 'system') split--
     split = Math.max(0, split)
     const prefix = history.slice(0, split)
     const suffix = history.slice(split)
@@ -60,7 +62,7 @@ export function createCodingSnapshotProjection() {
     }
     const prefix = cache
     const split = prefix.split > 0 && !prefix.crossesBoundary && !callIds(live).some(id => prefix.earlierCallIds.has(id))
-      && (options.activeMessageTurnId === undefined || prefix.suffix[0]?.id === options.activeMessageTurnId)
+      && (options.activeMessageTurnId === undefined || prefix.suffix.find(entry => entry.message.role === 'user')?.id === options.activeMessageTurnId)
     const tail = projectCodingMessages(split ? prefix.suffix : history, live, active, liveCalls, metadata, retries, supportsImages,
       split ? history[prefix.split - 1]?.id : undefined)
     const tailRecords = projectJournalMessages(tail, undefined, {

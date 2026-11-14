@@ -3,6 +3,7 @@ import { createLiveCommandOutputSource, type LiveCommandOutputSource } from './l
 import { createLiveContextPressure, type LiveContextPressure } from './live-context-pressure'
 import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
+import { createRecordContentController, mountRecordContentReader, recordContentRef } from './record-content'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -13,6 +14,7 @@ const page = window as unknown as {
   __DSH_FILE_UPLOAD__?: { fetch: ReturnType<typeof createDshTransport>['uploadFetch'] }
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
+  __DSH_RECORD_CONTENT__?: { open(value: unknown, seq?: number): Promise<void> }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
 const commandOutput = createLiveCommandOutputSource()
@@ -84,11 +86,17 @@ void applyLocalPreferences()
 window.addEventListener('mcu:preferences-changed', () => { void applyLocalPreferences() })
 
 const notificationObserver = createNotificationObserver()
+let recordContentRequest = 0
+const recordContent = createRecordContentController((ref, offset, revision) => transport.readRecordContent(ref, offset, revision))
+const unmountRecordContent = mountRecordContentReader(recordContent, async text => {
+  if (!await page.localDshHost?.writeClipboard?.(text)) throw new Error('复制失败')
+})
 
 const transport = createDshTransport(page.localDshHost, (view) => {
   const coding = view.snapshot?.coding
   latestContext = view.connection === 'connected' && view.hostInstanceId !== undefined && coding !== undefined
     ? { hostInstanceId: view.hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId } : undefined
+  recordContent.setContext(latestContext === undefined ? undefined : JSON.stringify(latestContext))
   commandOutput.accept(view)
   contextPressure.accept(view)
   updatePermissionNotice(view)
@@ -100,4 +108,19 @@ page.__DSH_TRANSPORT__ = { ownsHost: true, rpc: transport.rpc }
 page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch }
 page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.saveExport }
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
-window.addEventListener('pagehide', () => transport.dispose(), { once: true })
+page.__DSH_RECORD_CONTENT__ = {
+  async open(value, seq) {
+    const request = ++recordContentRequest
+    const context = JSON.stringify(latestContext)
+    try {
+      let ref = recordContentRef(value)
+      if (ref === undefined && Number.isSafeInteger(seq)) ref = await transport.resolveRecordContentRef(seq!)
+      if (request !== recordContentRequest || context !== JSON.stringify(latestContext)) return
+      if (ref === undefined) { recordContent.fail(new Error('此记录没有可读取的完整内容。')); return }
+      await recordContent.open(ref)
+    } catch (error) {
+      if (request === recordContentRequest && context === JSON.stringify(latestContext)) recordContent.fail(error)
+    }
+  },
+}
+window.addEventListener('pagehide', () => { recordContent.close(); unmountRecordContent(); transport.dispose() }, { once: true })

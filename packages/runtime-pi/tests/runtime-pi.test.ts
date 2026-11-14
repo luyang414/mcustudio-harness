@@ -255,6 +255,18 @@ describe('事件映射：基线 §4.9 与阻断 4/5', () => {
     expect(mapped.payload.code).toBe('compaction-aborted')
   })
 
+  it('溢出与阈值分开，读取 Pi 的真实字段并区分压缩失败和取消', () => {
+    const overflow = mapSessionEvent(fakeEvent('compaction_end', {
+      reason: 'overflow', result: { tokensBefore: 19000, estimatedTokensAfter: 9000, firstKeptEntryId: 'e1', summary: 's' },
+    }), 'r')
+    expect(overflow?.payload).toMatchObject({ trigger: 'overflow', beforeTokens: 19000, estimatedAfterTokens: 9000 })
+    const failed = mapSessionEvent(fakeEvent('compaction_end', { reason: 'manual', errorMessage: 'private error' }), 'r')
+    expect(failed).toMatchObject({ type: 'error', payload: { code: 'compaction-failed' } })
+    expect(JSON.stringify(failed)).not.toContain('private error')
+    expect(mapSessionEvent(fakeEvent('compaction_end', { reason: 'manual', aborted: true, result: { summary: 's' } }), 'r'))
+      .toMatchObject({ type: 'error', payload: { code: 'compaction-aborted' } })
+  })
+
   it('无会话文件或未捕获压缩条目时 summaryRef 为 null，不拿 firstKeptEntryId 冒充', () => {
     const event = fakeEvent('compaction_end', { result: { firstKeptEntryId: 'e1', summary: 's' }, reason: 'manual' })
     expect(mapSessionEvent(event, 'r')?.payload.summaryRef).toBeNull()

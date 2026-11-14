@@ -215,6 +215,12 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               break
             }
             case 'prompt': {
+              if (input.requestId !== undefined && current.submitRequest !== undefined) {
+                const result = await current.submitRequest({ ...input, requestId: input.requestId })
+                const { accepted: _accepted, ...receipt } = result
+                if (result.accepted || Object.keys(receipt).length > 0) return { sessionId: coding.sessionId, ...receipt }
+                break
+              }
               if (input.receipts !== undefined) {
                 const result = await current.submitAttachments?.(input.text, input.receipts)
                 if (result?.attachmentError !== undefined) return { sessionId: coding.sessionId, attachmentError: result.attachmentError }

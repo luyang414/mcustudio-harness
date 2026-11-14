@@ -174,12 +174,14 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
   const mcpConfigPath = mcpConfigPathFor(root, mode)
   const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
   const piAgentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim()
+  const packagedRg = app.isPackaged ? join(process.resourcesPath, 'rg.exe') : undefined
   const next = createHostClient({
     transport: createElectronHostTransport({
       entry: hostEntry,
       diagnostic,
       env: {
         ...process.env,
+        ...(packagedRg === undefined || !existsSync(packagedRg) ? {} : { MCU_RG_PATH: packagedRg }),
         MCU_SESSION_MODE: mode,
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
         MCU_PREFERENCE_DIR: app.getPath('userData'),
@@ -477,7 +479,7 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, window?.webContents)
         || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)) throw new Error('Inactive Coding query context')
       let result: unknown
-      if (query.kind === 'skills' || (query.kind === 'history' && query.workspaceId === undefined || query.kind === 'history' && query.workspaceId === query.context.workspaceId)) {
+      if (query.kind === 'skills' || query.kind === 'recordContent' || (query.kind === 'history' && query.workspaceId === undefined || query.kind === 'history' && query.workspaceId === query.context.workspaceId)) {
         result = await owner.call('codingQuery', query)
       } else {
         const workspaces: CodingQueryWorkspace[] = registry().list().map(row => ({ workspaceId: row.workspaceId, workspaceName: row.title, workspaceRoot: row.path }))

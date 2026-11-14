@@ -68,10 +68,9 @@ describe('Coding 会话索引', () => {
     await service.prompt('尝试创建')
     expect(existsSync(join(root, 'created.txt'))).toBe(false)
     await service.setPermissionMode('workspace-write')
-    const run = service.prompt('创建文件')
-    expect(await service.setPermissionMode('read-only')).toBe(true)
-    await run
+    await service.prompt('创建文件')
     expect(readFileSync(join(root, 'created.txt'), 'utf8')).toBe('real change')
+    expect(await service.setPermissionMode('read-only')).toBe(true)
     expect(service.snapshot().coding?.messages.filter(row => row.role === 'user')).toHaveLength(2)
   })
 

@@ -3,6 +3,63 @@
   "updatedAt": "2026-11-14",
   "entries": [
     {
+      "id": "DSH-029",
+      "sourceRepo": "DSH",
+      "sourceCommit": "39163dd30f703a79079e2d2446545cff3c453738",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/fs/tool-fs/src/read-render.ts",
+        "packages/fs/tool-fs/src/read.ts",
+        "packages/fs/tool-fs-search/src/glob.ts",
+        "packages/fs/tool-fs-search/src/grep.ts",
+        "packages/guard/repeat-tool-reminder/src/index.ts"
+      ],
+      "targetPath": [
+        "packages/agent-host/src/workspace-read.ts",
+        "packages/agent-host/src/coding-tools.ts",
+        "packages/runtime-pi/src/untrusted.ts",
+        "packages/runtime-pi/src/repeat-tool-reminder.ts",
+        "packages/runtime-pi/src/session.ts",
+        "apps/agent-host/src/coding-system-prompt.ts"
+      ],
+      "kind": "port",
+      "changeSummary": "适配 DSH 的模型可见读取范围、续读/EOF 提示与 read/glob/grep 参数指导；保留本地有界分页、48 KiB 总输出预算与受保护路径排除。重复调用按完整 JSON 参数深排序后散列比较，在 3/5/8 次时通过 Pi turn_end 写入持久、隐藏且模型可见的提示；不同调用或用户消息重置，拒绝仍计数，不改变工具权限或 Loop。为避免重复复制敏感内容，后续提示省去 DSH 的参数预览。生产提示词保留本地权限、安全和沟通规则，并补通用配置语义核对。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run packages/agent-host/tests/workspace-read.test.ts packages/agent-host/tests/coding-files.test.ts packages/runtime-pi/tests/repeat-tool-reminder.test.ts apps/agent-host/tests/coding-wire.test.ts apps/agent-host/tests/coding-system-prompt.test.ts；pnpm typecheck；pnpm verify:vendor",
+      "date": "2026-11-14",
+      "status": "ported"
+    },
+    {
+      "id": "DSH-028",
+      "sourceRepo": "DSH",
+      "sourceCommit": "39163dd30f703a79079e2d2446545cff3c453738",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/spill/spill-policy/src/index.ts",
+        "packages/spill/spill-local/src/store.ts",
+        "packages/client/ui-chat/src/client/chat/ContextBody.tsx",
+        "packages/skill/tool-skill/src/index.ts"
+      ],
+      "targetPath": [
+        "packages/agent-host/src/output-store.ts",
+        "packages/agent-host/src/coding-tools.ts",
+        "packages/desktop-protocol/src/record-content.ts",
+        "apps/agent-host/src/coding-session-queries.ts",
+        "apps/agent-host/src/coding-messages.ts",
+        "packages/runtime-pi/src/coding-resources.ts",
+        "apps/desktop/renderer/src/adapters/desktop-client/record-content.ts",
+        "vendor/dsh-frontend/record-content.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考 DSH 先保存后预览、首尾保留与取回指引、结构化上下文来源及显式技能加载；基于 Pi 原日志实现完整内容分页，使用独立的会话命令输出存储和原 DSH 界面构建覆盖，不引入上游运行时。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm test；pnpm typecheck；pnpm desktop:dsh:build；pnpm verify:vendor",
+      "date": "2026-11-14",
+      "status": "ported"
+    },
+    {
       "id": "DSH-027",
       "sourceRepo": "DSH",
       "sourceCommit": "39163dd30f703a79079e2d2446545cff3c453738",

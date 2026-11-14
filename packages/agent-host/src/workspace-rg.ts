@@ -1,0 +1,264 @@
+import { spawn } from 'node:child_process'
+import { resolveExecutable } from '@agent-desktop/sandbox'
+import { workspacePath } from './workspace-path.js'
+
+export type SearchStatus = 'complete' | 'incomplete' | 'unavailable' | 'failed' | 'cancelled'
+
+export interface WorkspaceContentSearchResult {
+  matches: string[]
+  status: SearchStatus
+  returnedCount: number
+  truncated: boolean
+  /** 已声明范围：搜索根、glob、ignore 规则。 */
+  scope: string
+  skippedFiles: number
+  reason?: string
+}
+
+export interface WorkspaceFindResult {
+  paths: string[]
+  status: SearchStatus
+  returnedCount: number
+  truncated: boolean
+  scope: string
+  reason?: string
+}
+
+export interface RipgrepOptions {
+  /** 受控可执行文件绝对路径；缺省从进程 PATH 解析。 */
+  executable?: string
+  pathEnv?: string
+}
+
+const MAX_PATTERN = 1024
+const MAX_LIMIT = 1000
+const DEFAULT_LIMIT = 200
+const OUTPUT_BYTES = 64 * 1024
+
+export class RipgrepUnavailableError extends Error {
+  readonly code = 'ripgrep-unavailable'
+  constructor() {
+    super('ripgrep (rg) is not available')
+    this.name = 'RipgrepUnavailableError'
+  }
+}
+
+function rgPath(options: RipgrepOptions = {}): string {
+  if (options.executable !== undefined) return options.executable
+  const fromEnv = process.env['MCU_RG_PATH']?.trim()
+  if (fromEnv !== undefined && fromEnv !== '') return fromEnv
+  const resolved = resolveExecutable('rg', options.pathEnv ?? process.env.PATH ?? '')
+  if (resolved === undefined) throw new RipgrepUnavailableError()
+  return resolved
+}
+
+function safeLimit(value: unknown, fallback = DEFAULT_LIMIT): number {
+  if (value === undefined) return fallback
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > MAX_LIMIT) {
+    throw new Error(`limit must be an integer between 1 and ${MAX_LIMIT}`)
+  }
+  return value
+}
+
+function ignoreArgs(): string[] {
+  return [
+    '--glob', '!node_modules/**',
+    '--glob', '!.git/**',
+    '--glob', '!.mcu-desktop/**',
+    '--glob', '!.env*',
+  ]
+}
+
+function normalizedPath(root: string, value: string): string {
+  const absolute = workspacePath(root, value)
+  const relativePath = absolute.slice(root.length).replace(/^[\\/]/u, '').replaceAll('\\', '/')
+  return relativePath === '' ? '.' : relativePath
+}
+
+function runRipgrep(
+  executable: string,
+  root: string,
+  args: readonly string[],
+  signal?: AbortSignal,
+): Promise<{ stdout: string; stderr: string; code: number | null; cancelled: boolean; outputLimited: boolean }> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      resolve({ stdout: '', stderr: '', code: null, cancelled: true, outputLimited: false })
+      return
+    }
+    const child = spawn(executable, [...args], {
+      cwd: root,
+      shell: false,
+      windowsHide: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    })
+    let stdout = ''
+    let stderr = ''
+    let outputLimited = false
+    let cancelled = false
+    const append = (current: string, chunk: Buffer): string => {
+      const remaining = OUTPUT_BYTES - Buffer.byteLength(current, 'utf8')
+      if (remaining <= 0) { outputLimited = true; return current }
+      const next = chunk.toString('utf8')
+      if (Buffer.byteLength(next, 'utf8') > remaining) outputLimited = true
+      return (current + next.slice(0, Math.max(0, remaining))).slice(0, OUTPUT_BYTES)
+    }
+    child.stdout.on('data', (chunk: Buffer) => { stdout = append(stdout, chunk) })
+    child.stderr.on('data', (chunk: Buffer) => { stderr = append(stderr, chunk) })
+    const cancel = () => {
+      cancelled = true
+      child.kill()
+    }
+    signal?.addEventListener('abort', cancel, { once: true })
+    child.on('error', error => {
+      signal?.removeEventListener('abort', cancel)
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') reject(new RipgrepUnavailableError())
+      else reject(error)
+    })
+    child.on('close', code => {
+      signal?.removeEventListener('abort', cancel)
+      resolve({ stdout, stderr, code, cancelled, outputLimited })
+    })
+  })
+}
+
+/** 受控 ripgrep 内容搜索；不拼 shell，不跟随符号链接，默认尊重 ignore。 */
+export async function searchWorkspaceContent(
+  root: string,
+  pattern: string,
+  options: {
+    path?: string
+    glob?: string
+    context?: number
+    limit?: number
+    ignoreCase?: boolean
+    signal?: AbortSignal
+    ripgrep?: RipgrepOptions
+  } = {},
+): Promise<WorkspaceContentSearchResult> {
+  if (pattern.length === 0 || pattern.length > MAX_PATTERN) throw new Error(`pattern is too long or empty (maximum ${MAX_PATTERN} characters)`)
+  const context = options.context === undefined ? 0 : options.context
+  if (!Number.isSafeInteger(context) || context < 0 || context > 20) throw new Error('context must be an integer between 0 and 20')
+  const limit = safeLimit(options.limit)
+  const start = options.path === undefined || options.path === '' ? '.' : options.path
+  const scopePath = normalizedPath(root, start)
+  const scope = `path=${scopePath}; glob=${options.glob ?? '*'}; ignore=node_modules,.git,.mcu-desktop,.env*`
+  let executable: string
+  try { executable = rgPath(options.ripgrep) } catch (error) {
+    if (error instanceof RipgrepUnavailableError) {
+      return { matches: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, skippedFiles: 0, reason: error.message }
+    }
+    throw error
+  }
+  const args = [
+    '--no-config', '--json', '--line-number', '--color=never', '--hidden',
+    ...(options.ignoreCase === false ? ['--case-sensitive'] : ['--ignore-case']),
+    ...(options.glob === undefined || options.glob === '' ? [] : ['--glob', options.glob]),
+    '--context', String(context),
+    ...ignoreArgs(),
+    '--', pattern, scopePath,
+  ]
+  let result
+  try {
+    result = await runRipgrep(executable, root, args, options.signal)
+  } catch (error) {
+    if (error instanceof RipgrepUnavailableError) {
+      return { matches: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, skippedFiles: 0, reason: error.message }
+    }
+    return { matches: [], status: 'failed', returnedCount: 0, truncated: false, scope, skippedFiles: 0, reason: error instanceof Error ? error.message : String(error) }
+  }
+  if (result.cancelled) return { matches: [], status: 'cancelled', returnedCount: 0, truncated: false, scope, skippedFiles: 0, reason: 'search cancelled' }
+  if (result.code !== 0 && result.code !== 1) {
+    return { matches: [], status: 'failed', returnedCount: 0, truncated: false, scope, skippedFiles: 0, reason: result.stderr.trim() || `rg exited with code ${String(result.code)}` }
+  }
+
+  const matches: string[] = []
+  let skippedFiles = 0
+  let truncated = result.outputLimited
+  let status: SearchStatus = result.outputLimited ? 'incomplete' : 'complete'
+  let reason: string | undefined = result.outputLimited ? 'output limit reached' : undefined
+  const seen = new Set<string>()
+  const lines = result.stdout.split(/\r?\n/u)
+  for (const line of lines) {
+    if (line.trim() === '') continue
+    let parsed: unknown
+    try { parsed = JSON.parse(line) } catch { continue }
+    if (typeof parsed !== 'object' || parsed === null) continue
+    const record = parsed as Record<string, unknown>
+    const type = record['type']
+    const data = record['data']
+    if ((type !== 'match' && type !== 'context') || typeof data !== 'object' || data === null) continue
+    const detail = data as Record<string, unknown>
+    const path = typeof detail['path'] === 'object' && detail['path'] !== null
+      ? String((detail['path'] as Record<string, unknown>)['text'] ?? '')
+      : ''
+    const lineNumber = detail['line_number']
+    const text = typeof detail['lines'] === 'object' && detail['lines'] !== null
+      ? String((detail['lines'] as Record<string, unknown>)['text'] ?? '').replace(/\r?\n$/u, '')
+      : ''
+    if (path === '' || typeof lineNumber !== 'number') continue
+    const key = `${path}:${lineNumber}:${text}`
+    if (seen.has(key)) continue
+    seen.add(key)
+    if (type === 'match' && matches.length >= limit) {
+      truncated = true
+      status = 'incomplete'
+      reason = `match limit ${limit} reached`
+      break
+    }
+    const displayPath = path.replaceAll('\\', '/').replace(/^\.\//u, '')
+    matches.push(`${displayPath}${type === 'context' ? '-' : ':'}${lineNumber}${type === 'context' ? '-' : ':'} ${text}`)
+  }
+  if (status === 'complete' && result.code === 1 && matches.length === 0) {
+    return { matches: [], status: 'complete', returnedCount: 0, truncated: false, scope, skippedFiles: 0 }
+  }
+  if (matches.length > limit) {
+    matches.length = limit
+    truncated = true
+    status = 'incomplete'
+    reason = `match limit ${limit} reached`
+  }
+  if (result.outputLimited) {
+    truncated = true
+    status = 'incomplete'
+    reason ??= 'output limit reached'
+  }
+  return { matches, status, returnedCount: matches.length, truncated, scope, skippedFiles, ...(reason === undefined ? {} : { reason }) }
+}
+
+/** 受控路径匹配；`**` 覆盖根与多级目录，返回工作区相对路径。 */
+export async function findWorkspaceFiles(
+  root: string,
+  pattern: string,
+  options: { path?: string; limit?: number; signal?: AbortSignal; ripgrep?: RipgrepOptions } = {},
+): Promise<WorkspaceFindResult> {
+  if (pattern.length === 0 || pattern.length > MAX_PATTERN || pattern.includes('\0')) throw new Error(`pattern is too long or empty (maximum ${MAX_PATTERN} characters)`)
+  const limit = safeLimit(options.limit)
+  const start = options.path === undefined || options.path === '' ? '.' : options.path
+  const scopePath = normalizedPath(root, start)
+  const scope = `path=${scopePath}; pattern=${pattern}; ignore=node_modules,.git,.mcu-desktop,.env*`
+  let executable: string
+  try { executable = rgPath(options.ripgrep) } catch (error) {
+    if (error instanceof RipgrepUnavailableError) return { paths: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, reason: error.message }
+    throw error
+  }
+  const args = ['--no-config', '--files', '--hidden', '--null', ...ignoreArgs(), '--glob', pattern, '--', scopePath]
+  let result
+  try { result = await runRipgrep(executable, root, args, options.signal) } catch (error) {
+    if (error instanceof RipgrepUnavailableError) return { paths: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, reason: error.message }
+    return { paths: [], status: 'failed', returnedCount: 0, truncated: false, scope, reason: error instanceof Error ? error.message : String(error) }
+  }
+  if (result.cancelled) return { paths: [], status: 'cancelled', returnedCount: 0, truncated: false, scope, reason: 'search cancelled' }
+  if (result.code !== 0 && result.code !== 1) return { paths: [], status: 'failed', returnedCount: 0, truncated: false, scope, reason: result.stderr.trim() || `rg exited with code ${String(result.code)}` }
+  const paths = result.stdout.split('\0').map(value => value.replace(/\r?\n$/u, '').replaceAll('\\', '/').replace(/^\.\//u, '')).filter(value => value !== '')
+  const truncated = paths.length > limit || result.outputLimited
+  const status: SearchStatus = truncated ? 'incomplete' : 'complete'
+  return {
+    paths: paths.slice(0, limit),
+    status,
+    returnedCount: Math.min(paths.length, limit),
+    truncated,
+    scope,
+    ...(truncated ? { reason: result.outputLimited ? 'output limit reached' : `path limit ${limit} reached` } : {}),
+  }
+}

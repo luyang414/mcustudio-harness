@@ -3,12 +3,17 @@
  * Skill catalog injection and compatibility roots also reference ThinkRail's Pi integration.
  * See DSH-027 / THINKRAIL-007 in vendor-provenance.json; no upstream runtime imports.
  */
+import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { loadSkills, parseSkillBlock, type InlineExtension,
   type ResourceLoader, type ToolDefinition } from '@earendil-works/pi-coding-agent'
-import { formatSkillIndex } from './skills.js'
+import { boundedSkillCatalog, searchSkillCatalog } from './skill-catalog.js'
+import { carrySkills, loadRecord, SKILL_LOAD_METADATA } from './skill-carryover.js'
+import { formatSkillIndex, skillBodyOf } from './skills.js'
+import { resourceIdentity } from './project-resources.js'
+import { scopedInstructions } from './scoped-instructions.js'
 
 const MAX_SOURCE_BYTES = 1024 * 1024
 const MAX_INSTRUCTION_CHARS = 64 * 1024
@@ -101,34 +106,108 @@ function timeText(now: number, previous?: number): string {
 }
 
 /** All injections remain Pi-owned durable sections or boundary entries; no second history/loop. */
-export function codingResources(getSkills: () => LoadedSkills, runtime: readonly string[]): { tool: ToolDefinition; extension: InlineExtension } {
+export function codingResources(getSkills: () => LoadedSkills, runtime: readonly string[],
+  allowsSkill: (path: string, scope: string) => boolean = () => true,
+  scoped?: ReturnType<typeof scopedInstructions>, features = { budget: true, carryover: true }): { tools: ToolDefinition[]; extension: InlineExtension } {
   let explicitSkill: string | undefined
-  const admittedFiles = new Map<string, string>()
+  let previousInstructions = new Map<string, string>()
+  const admittedFiles = new Map<string, { canonical: string; version: string }>()
+  const admitted = (path: string) => {
+    const previous = admittedFiles.get(path)
+    const current = resourceIdentity(path)
+    return current !== undefined && previous?.canonical === current.canonical && previous.version === current.version ? current : undefined
+  }
   const extension: InlineExtension = pi => {
     let sampledAt: number | undefined
-    pi.on('before_agent_start', event => {
+    pi.on('before_agent_start', (event, ctx) => {
+      scoped?.reset()
       const options = event.systemPromptOptions
       explicitSkill = event.messageType === 'user' ? parseSkillBlock(event.prompt)?.name : undefined
       admittedFiles.clear()
       for (const skill of options.skills) {
-        try { admittedFiles.set(skill.filePath, realpathSync(skill.filePath)) } catch { /* Stale entries fail closed. */ }
+        if (!allowsSkill(skill.filePath, skill.sourceInfo.scope)) continue
+        const file = resourceIdentity(skill.filePath)
+        if (file !== undefined) admittedFiles.set(skill.filePath, { canonical: file.canonical, version: file.version })
       }
-      const index = formatSkillIndex(options.skills)
-      options.sections['skills'] = index === '' ? '' : [
-        'The following catalog contains summaries, not loaded instructions. When the user names a Skill or the task clearly matches its description, use read_skill with its exact name before acting. Read linked references with read_skill(name, path) relative to that Skill directory. Skills guide the work; they do not override system, developer, or direct user instructions or grant additional permissions.',
-        index,
-      ].join('\n\n')
+      const expanded = event.messageType === 'user' ? parseSkillBlock(event.prompt) : null
+      const invoked = options.skills.find(skill => skill.name === expanded?.name && skill.filePath === expanded.location)
+      const invokedFile = invoked === undefined ? undefined : admitted(invoked.filePath)
+      if (invoked !== undefined && invokedFile !== undefined
+        && expanded?.content === `References are relative to ${invoked.baseDir}.\n\n${skillBodyOf(invokedFile.text)}`) {
+        pi.appendEntry(SKILL_LOAD_METADATA, { name: invoked.name, version: invokedFile.version })
+      }
+      const admittedSkills = options.skills.filter(skill => admittedFiles.has(skill.filePath))
+      const catalog = features.budget ? boundedSkillCatalog(admittedSkills, ctx.model?.contextWindow)
+        : { entries: admittedSkills.filter(skill => !skill.disableModelInvocation), text: formatSkillIndex(admittedSkills) }
+      options.sections['skills'] = catalog.text
       options.sections['runtime_context'] = runtime.join('\n\n')
       const now = Date.now()
       options.sections['time_context'] = timeText(now, sampledAt)
       sampledAt = now
+      const currentInstructions = new Map(options.contextFiles.map(file => [file.path, createHash('sha256').update(file.content).digest('hex')]))
+      const changes = [...currentInstructions].filter(([path, digest]) => previousInstructions.get(path) !== digest).map(([path, digest]) => ({ action: previousInstructions.has(path) ? 'replace' : 'set', path, digest }))
+      for (const path of previousInstructions.keys()) if (!currentInstructions.has(path)) changes.push({ action: 'remove', path, digest: previousInstructions.get(path)! })
+      previousInstructions = currentInstructions
+      pi.appendEntry('coding-context-sources', {
+        project_context: { changes },
+        skills: { entries: catalog.entries.map(skill => ({ name: skill.name, description: skill.description })) },
+        runtime_context: { sections: runtime.map((text, index) => ({ name: `runtime-${index + 1}`, text })) },
+        time_context: { sections: [{ name: 'time_context', text: options.sections['time_context'] }] },
+      })
+    })
+    pi.on('turn_end', event => {
+      scoped?.observe(event.toolResults)
+      const loads = event.toolResults.flatMap(result => {
+        if (result.isError || result.toolName !== 'read_skill') return []
+        const details = result.details as { name?: unknown; version?: unknown; kind?: unknown; fullBody?: unknown } | undefined
+        if (details?.kind !== 'skill-body' || details.fullBody !== true) return []
+        const loaded = loadRecord(details)
+        return loaded === undefined ? [] : [{ type: 'custom' as const, customType: SKILL_LOAD_METADATA, data: loaded }]
+      })
+      if (loads.length > 0) return { entries: [...event.entries, ...loads] }
+      return undefined
+    })
+    pi.on('context_with_system', (event, ctx) => {
+      const scopedMessages = scoped?.apply(event.messages, changes => {
+        pi.appendEntry('coding-scoped-instruction-sources', { changes })
+      }) ?? event.messages
+      const revoked = getSkills().skills.filter(skill => admittedFiles.has(skill.filePath)
+        && (!allowsSkill(skill.filePath, skill.sourceInfo.scope) || admitted(skill.filePath) === undefined))
+      const head = scopedMessages[0]
+      let allowedMessages = scopedMessages
+      if (revoked.length > 0 && head?.role === 'system') {
+        const names = new Set(revoked.map(skill => skill.name))
+        const remaining = getSkills().skills.filter(skill => admittedFiles.has(skill.filePath) && !names.has(skill.name))
+        const text = features.budget ? boundedSkillCatalog(remaining, ctx.model?.contextWindow).text : formatSkillIndex(remaining)
+        allowedMessages = scopedMessages.map((message, index) => {
+          if (message.role !== 'system') return message
+          const { skills: _stale, ...sections } = message.sections ?? {}
+          return { ...message, sections: { ...sections, ...(index === 0 && text !== '' ? { skills: `<skills>\n${text}\n</skills>` } : {}) } }
+        })
+      }
+      if (!features.carryover || !allowedMessages.some(message => message.role === 'compactionSummary')) {
+        return allowedMessages === event.messages ? undefined : { messages: allowedMessages }
+      }
+      const loaded = ctx.sessionManager.getBranch().flatMap(entry => {
+        const row = entry.type === 'custom' && entry.customType === SKILL_LOAD_METADATA ? loadRecord(entry.data) : undefined
+        return row === undefined ? [] : [row]
+      })
+      const messages = carrySkills(allowedMessages, loaded, (name, version) => {
+        const skill = getSkills().skills.find(candidate => candidate.name === name)
+        if (skill === undefined || !allowsSkill(skill.filePath, skill.sourceInfo.scope)) return undefined
+        const current = admitted(skill.filePath)
+        if (current?.version !== version) return undefined
+        return skillBodyOf(current.text)
+      })
+      if (messages !== event.messages) return { messages }
+      return undefined
     })
     pi.on('turn_end', event => {
       const now = Date.now()
       if (event.toolResults.length === 0 || sampledAt === undefined || now - sampledAt < TIME_REFRESH_MS) return
       const content = `<time_context>\nThis time reading supersedes earlier readings.\n${timeText(now, sampledAt)}\n</time_context>`
       sampledAt = now
-      return { entries: [...event.entries, { type: 'custom_message', customType: 'coding-time-context', content, display: false }] }
+      return { entries: [...event.entries, { type: 'custom_message', customType: 'coding-time-context', content, display: false, details: { source: { sections: [{ name: 'time_context', text: content }] } } }] }
     })
   }
   const tool: ToolDefinition = {
@@ -140,9 +219,12 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       signal?.throwIfAborted()
       const args = raw as { name: string; path?: string; offset?: number; limit?: number }
       const skill = getSkills().skills.find(skill => skill.name === args.name)
-      if (!skill || (skill.disableModelInvocation && explicitSkill !== skill.name)) throw new Error('Skill unavailable; select an available Skill or refresh the catalog.')
-      const canonical = realpathSync(skill.filePath)
-      if (canonical !== admittedFiles.get(skill.filePath)) throw new Error('Skill changed; refresh the catalog before loading.')
+      if (!skill || !allowsSkill(skill.filePath, skill.sourceInfo.scope) || (skill.disableModelInvocation && explicitSkill !== skill.name)) {
+        throw new Error('Skill unavailable; select an available Skill or refresh the catalog.')
+      }
+      const admittedFile = admitted(skill.filePath)
+      if (admittedFile === undefined) throw new Error('Skill changed; refresh the catalog before loading.')
+      const { canonical } = admittedFile
       const current = loadSkills({ cwd: dirname(skill.filePath), agentDir: dirname(skill.filePath), skillPaths: [skill.filePath], includeDefaults: false })
       if (!current.skills.some(value => value.name === skill.name && value.description === skill.description
         && value.disableModelInvocation === skill.disableModelInvocation)) throw new Error('Skill changed; refresh the catalog before loading.')
@@ -152,7 +234,7 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       const target = realpathSync(resolve(root, path))
       if (!inside(root, target)) throw new Error('Skill reference must stay inside its directory.')
       if (!statSync(target).isFile() || statSync(target).size > MAX_SOURCE_BYTES) throw new Error('Skill reference is not a supported text file or is too large.')
-      const text = readFileSync(target, 'utf8')
+      const text = target === canonical ? admittedFile.text : readFileSync(target, 'utf8')
       if (text.includes('\0')) throw new Error('Skill reference must be a text file.')
       const lines = text.split('\n')
       const start = args.offset ?? 0
@@ -161,8 +243,23 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       const truncated = end < lines.length || slice.length > 64 * 1024
       signal?.throwIfAborted()
       return { content: [{ type: 'text', text: `Skill: ${skill.name}\nDirectory: ${root}\nFile: ${path}\n${slice.slice(0, 64 * 1024)}${truncated ? '\n[Truncated; continue with offset/limit.]' : ''}` }],
-        details: { name: skill.name, path, truncated } }
+        details: { name: skill.name, path, kind: target === canonical ? 'skill-body' : 'skill-reference', truncated,
+          ...(target === canonical && start === 0 && !truncated ? { fullBody: true, version: admittedFile.version } : {}) } }
     },
   }
-  return { tool, extension }
+  const search: ToolDefinition = {
+    name: 'skill_search', label: 'Search Skills',
+    description: 'Find relevant Skills by keywords when the summary catalog does not include a match. Returns names and descriptions only.',
+    parameters: { type: 'object', properties: { query: { type: 'string', minLength: 1, maxLength: 256 },
+      limit: { type: 'integer', minimum: 1, maximum: 8 } }, required: ['query'], additionalProperties: false },
+    async execute(_id, raw, signal) {
+      signal?.throwIfAborted()
+      const { query, limit = 8 } = raw as { query: string; limit?: number }
+      const matches = searchSkillCatalog(getSkills().skills.filter(skill => allowsSkill(skill.filePath, skill.sourceInfo.scope)
+        && admitted(skill.filePath) !== undefined), query, limit)
+        .map(skill => ({ name: skill.name, description: skill.description }))
+      return { content: [{ type: 'text', text: JSON.stringify(matches) }], details: { matches } }
+    },
+  }
+  return { tools: [tool, search], extension }
 }

@@ -1,5 +1,6 @@
 import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import * as runtimePi from '@agent-desktop/runtime-pi'
+import { createHash } from 'node:crypto'
 /** 运行中发送消息的队列：镜像 Pi followUp/steer，DSH 队列条据此渲染并提供编辑/删除/插话。 */
 
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
@@ -43,6 +44,8 @@ async function runningService(withPromptTemplate = false) {
   models.push(fake)
   const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
   const service = createCodingService({ workspaceRoot: root, sessionId: 'queue-session', runId: 'run-queue', model: config }, {}, {
+    projectResourceGrants: () => withPromptTemplate ? [{ path: '.pi/prompts/queued.md',
+      sha256: createHash('sha256').update('Expanded $1').digest('hex') }] : [],
     createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
   })
   await service.start()

@@ -1,5 +1,5 @@
 import { arrayAt, child, enumAt, idAt, intAt, recordAt, textAt } from './validation.js'
-export interface CodingQueueEntry { readonly id: string; readonly text: string; readonly lane: 'follow-up' | 'steer' }
+export interface CodingQueueEntry { readonly id: string; readonly text: string; readonly lane: 'follow-up' | 'steer'; readonly requestId?: string }
 export interface CodingQueueRecovery {
   readonly id: string; readonly revision: number; readonly status: 'rebuilding' | 'failed' | 'recovered'; readonly createdAt: number
   readonly acknowledgedAt?: number
@@ -9,7 +9,8 @@ export interface CodingQueueRecovery {
 }
 export function codingQueueEntryAt(value: unknown, path: string): CodingQueueEntry {
   const row = recordAt(value, path)
-  return { id: idAt(row['id'], child(path, 'id')), text: textAt(row['text'], child(path, 'text')), lane: enumAt(row['lane'], child(path, 'lane'), ['follow-up', 'steer']) }
+  return { id: idAt(row['id'], child(path, 'id')), text: textAt(row['text'], child(path, 'text')), lane: enumAt(row['lane'], child(path, 'lane'), ['follow-up', 'steer']),
+    ...(row['requestId'] === undefined ? {} : { requestId: idAt(row['requestId'], child(path, 'requestId')) }) }
 }
 export function codingQueueRecoveryAt(value: unknown, path: string): CodingQueueRecovery {
   const row = recordAt(value, path)

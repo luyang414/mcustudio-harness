@@ -12,6 +12,7 @@ import { PLATFORM_MODULES } from './source/packages/client/web/src/platform.ts'
 import { isProductLocale, productLocale } from './branding.mjs'
 import { localStatsSource } from './stats.mjs'
 import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
+import { localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -105,6 +106,8 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限直接运行，无需逐次审批；无 OS 文件隔离，可修改工作区外文件。文件编辑工具仍限制在当前工作区；回复期间切换将在下一轮应用。' : t('confirm.description')")
       }
       if (file === 'packages/experimental/client-ui-stats/src/client/stats-fold.ts') return localStatsSource(readFileSync(id, 'utf8'))
+      if (file === 'packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx') return localRecordContentChatSource(readFileSync(id, 'utf8'))
+      if (file === 'packages/client/ui-trajectory/src/client/TrajectoryTable.tsx') return localRecordContentTrajectorySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/MessageItem.tsx') return localRetrySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/retry.ts') return localRetryDefinitionSource(readFileSync(id, 'utf8'))
       if (file === 'packages/experimental/client-ui-stats/src/client/StatsView.tsx') {

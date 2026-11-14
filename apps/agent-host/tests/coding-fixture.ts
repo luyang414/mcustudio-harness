@@ -1,5 +1,6 @@
 import { createModelBinding, defaultEffortOf, thinkingLevelsOf } from '@agent-desktop/runtime-pi'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach } from 'vitest'
@@ -24,7 +25,7 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[] } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
       const injected = options.model !== null
@@ -37,7 +38,10 @@ export function codingFixture() {
           return { runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels,
             ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }), dispose: () => undefined }
         } }
-      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, options.env ?? {}, dependencies)
+      const grants = (options.projectResources ?? []).map(path => ({ path, sha256: createHash('sha256').update(readFileSync(join(root, path))).digest('hex') }))
+      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, options.env ?? {}, {
+        ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
+      })
       services.push(service)
       return service
     },

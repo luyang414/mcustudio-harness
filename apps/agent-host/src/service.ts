@@ -98,6 +98,7 @@ export interface HostService {
   stageAttachment?(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment?(attachmentId: string): CodingImageBytes | undefined
   submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable' }>
+  submitRequest?: import('./coding-service.js').CodingService['submitRequest']
   /** 取消当前 Run，并撤销挂起审批；未就绪或没有在途任务时返回 false。 */
   abort(): Promise<boolean>
   /** 退出前任务查询：没有会话或 Run 已收敛时为空。 */

@@ -45,6 +45,7 @@ export {
   findLastCompactionEntryId,
   isUntrustedToolResult,
   mapSessionEvent,
+  ModelEventTracker,
   usageDelta,
   wrapExecCommandResult,
   wrapMcpToolResult,
@@ -69,6 +70,7 @@ export {
   type ModelProviderConfig,
 } from './model.js'
 export { normalizeCodingImage } from './prompt-image.js'
+export type { ProjectResourceGrant } from './project-resources.js'
 export {
   clearProviderCredential,
   createProviderRuntime,
@@ -107,6 +109,7 @@ export {
 } from './skills.js'
 
 export {
+  MAX_UNTRUSTED_BYTES,
   mayAuthorize,
   neutralizeReservedMarkers,
   STATUS_MARKER,

@@ -50,7 +50,7 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
   const usage = tokenUsage(coding)
   // DSH 队列条读取 inbox.next-turn；每行 source.rpcId 匹配对应提交的 requestId 才会让「发送中」回声退役。
   const turnRows = (coding.queue?.items ?? []).map(item => {
-    const rpcId = queueRpcIds.get(item.text)
+    const rpcId = item.requestId ?? queueRpcIds.get(item.text)
     return { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
   })
   const userQuestions = {

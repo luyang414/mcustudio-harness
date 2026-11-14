@@ -1,5 +1,7 @@
 import { restoreLegacyImageMetadata, committedImage } from '../src/coding-attachments.ts'
 import { expect, it } from 'vitest'
+import { readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 import { queryCodingSessions } from '../src/coding-session-queries.ts'
@@ -7,6 +9,54 @@ import { queryCodingSessions } from '../src/coding-session-queries.ts'
 const fixture = codingFixture()
 const textUpload = { name: 'notes.txt', data: Buffer.from('independent UTF-8 attachment: 附件').toString('base64') }
 const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=='
+
+it('忙时只排队完整附件消息，拒绝插话不消费回执', async () => {
+  const requests: unknown[] = []
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const service = await fixture.open(fixture.temp(), [{ text: 'first', waitBeforeFinish: gate }, { text: 'second' }], { vision: true, requests })
+  await service.start()
+  await service.submitRequest({ requestId: 'active', text: 'start' })
+  try {
+    const image = await service.stageAttachment({ name: 'pixel.png', mediaType: 'image/png', data: pixel })
+    if (image.kind !== 'image') throw new Error('Expected image receipt')
+    const next = { requestId: 'queued-image', text: 'look at this', receipts: [image.receiptId] }
+    expect(await service.submitRequest({ ...next, delivery: 'steer' })).toEqual({ accepted: false, submissionError: 'attachment-steer-unavailable' })
+    expect(await service.submitRequest({ ...next, delivery: 'queue' })).toEqual({ accepted: true })
+    expect(service.snapshot().coding?.queue?.items).toEqual([expect.objectContaining({ requestId: next.requestId, text: next.text })])
+    expect(await service.submitRequest(next)).toEqual({ accepted: true, duplicate: true })
+    release()
+    await expect.poll(() => requests.length).toBe(2)
+    await expect.poll(() => service.activeTasks()).toHaveLength(0)
+    const message = service.snapshot().coding?.messages.find(row => row.requestId === next.requestId)
+    expect(message?.blocks).toContainEqual(expect.objectContaining({ type: 'image-attachment', attachment: image.attachment }))
+    expect(JSON.stringify(requests[1])).toContain(pixel)
+    expect(JSON.stringify(requests)).not.toContain('mcuSubmission')
+  } finally { release() }
+})
+
+it('排队附件损坏后只显示恢复项，不把正文单独发给模型', async () => {
+  const root = fixture.temp()
+  const requests: unknown[] = []
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const service = await fixture.open(root, [{ text: 'first', waitBeforeFinish: gate }], { vision: true, requests })
+  await service.start()
+  await service.submitRequest({ requestId: 'first', text: 'start' })
+  try {
+    await expect.poll(() => requests).toHaveLength(1)
+    const image = await service.stageAttachment({ name: 'pixel.png', mediaType: 'image/png', data: pixel })
+    if (image.kind !== 'image') throw new Error('Expected image receipt')
+    expect(await service.submitRequest({ requestId: 'queued', text: 'require this image', receipts: [image.receiptId] })).toEqual({ accepted: true })
+    const dir = join(root, '.mcu-desktop', 'submissions')
+    const session = join(dir, readdirSync(dir)[0]!)
+    const asset = readdirSync(session).find(name => name !== 'receipts.json')!
+    writeFileSync(join(session, asset), '{"text":"changed"}')
+  } finally { release() }
+  await expect.poll(() => service.snapshot().coding?.queue?.recovery?.operation).toBe('submit')
+  expect(requests).toHaveLength(1)
+  expect(service.snapshot().coding?.messages.some(row => row.requestId === 'queued')).toBe(false)
+})
 
 it('consumes session-scoped text receipts and restores original attachment cards from Pi', async () => {
   const root = fixture.temp()
@@ -88,7 +138,7 @@ it('keeps persisted text and image attachment cards identical in snapshots and h
   const result = await queryCodingSessions([{ workspaceId: 'one', workspaceName: 'One', workspaceRoot: root }], {
     kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'one', sessionId: snapshot.sessionId },
   })
-  expect(result.kind === 'history' && result.records.find(row => row.event.type === 'user/message')?.event.data['content']).toEqual([
+  expect(result.kind === 'history' && result.records.find(row => row.event.type === 'user/message' && (row.event.data['source'] as { kind: string }).kind === 'user')?.event.data['content']).toEqual([
     { type: 'text', text: 'Explain the attached files' },
     { type: 'file', attachment: text.attachment },
     { type: 'image', attachment: image.attachment },

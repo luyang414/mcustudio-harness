@@ -1,7 +1,35 @@
 import { expect, it } from 'vitest'
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
+
+it('publishes durable Pi context sections in both the live journal and paged history without adding model steps', async () => {
+  const root = fixture.temp()
+  writeFileSync(join(root, 'AGENTS.md'), 'PROJECT_CONTEXT_MARKER')
+  const service = await fixture.open(root, [{ text: 'first' }, { text: 'second' }], { projectResources: ['AGENTS.md'] })
+  await service.start()
+  await service.prompt('first question')
+  await service.prompt('second question')
+  const snapshot = service.snapshot()
+  expect(parseSnapshot(snapshot).ok).toBe(true)
+  const coding = snapshot.coding!
+  const contexts = coding.journal!.records.filter(row => row.event.type === 'user/message' && (row.event.data['source'] as { kind: string }).kind !== 'user')
+  expect(contexts.map(row => (row.event.data['source'] as { kind: string }).kind)).toEqual(expect.arrayContaining([
+    'agent-instructions', 'runtime-context', 'skill-catalog', 'time-context',
+  ]))
+  expect(JSON.stringify(contexts)).toContain('PROJECT_CONTEXT_MARKER')
+  expect(coding.journal!.records.filter(row => row.event.type === 'step/start')).toHaveLength(2)
+  expect(coding.journal!.records.filter(row => row.event.type === 'turn/start')).toHaveLength(2)
+  const durable = await service.codingQuery({ kind: 'history', limit: 200, context: {
+    hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId,
+  } }, [{ workspaceId: coding.workspaceId, workspaceName: 'Test workspace', workspaceRoot: root }])
+  expect(durable.kind).toBe('history')
+  if (durable.kind !== 'history') throw new Error('missing durable journal')
+  expect(coding.journal!.records).toEqual(durable.records)
+})
 
 it('reuses completed message and journal rows on successive Pi streaming updates', async () => {
   const service = await fixture.open(fixture.temp(), [

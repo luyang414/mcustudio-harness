@@ -1,4 +1,5 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
+import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
 import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
   type CodingQuestionView, type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
@@ -25,8 +26,8 @@ import {
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
-import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes,
-  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
+import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
+  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
   defaultAgentDir,
@@ -56,12 +57,13 @@ import {
   type ModelRuntime,
   type ProviderPaths,
   type ProviderStatusReportView,
+  type ProjectResourceGrant,
   type SaveCustomEndpointInput,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
 import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
-import { isPermissionMode, readHostPreferences } from './preferences.js'
+import { isPermissionMode, readHostPreferences, readProjectResourceGrants } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
@@ -88,6 +90,7 @@ export interface CodingWorkspaceConfig {
 export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
   createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
+  projectResourceGrants?: () => readonly ProjectResourceGrant[]
 }
 
 /** Coding 服务在通用 HostService 之上的必需能力。 */
@@ -98,6 +101,7 @@ function permissionRank(mode: CodingPermissionMode): number {
 }
 
 export interface CodingService extends HostService {
+  submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion(ref: CodingQuestionRef): Promise<boolean>
   attachQuestionWait(callId: string): { question?: CodingQuestionView; remainingMs: number }
@@ -410,6 +414,7 @@ interface CodingRunState {
   runId: string
   turnId?: string
   messageTurnId?: string
+  settlement?: CodingSettlementView
   attachmentDisplay?: CodingPromptAttachments
   state: 'idle' | 'running' | 'cancelled' | 'failed'
   startedAt: number
@@ -517,7 +522,7 @@ export function createCodingService(
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const approvals = new CodingApprovalGate()
   let mcp: McpManager | undefined
-  const commandOutputs = createCommandOutputStore()
+  let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
   const liveToolCalls = new Map<string, typeof toolCalls[number]>()
   let transcript: TranscriptMessage[] = []
@@ -574,6 +579,12 @@ export function createCodingService(
   })
   let queueItems: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
   let queueRecovery: CodingQueueRecovery | undefined
+  let submissions: CodingSubmissions | undefined
+  let submissionRecovery: CodingQueueRecovery | undefined
+  const durableQueue = new Map<string, { token: string; text: string }>()
+  const dispatchedSubmissions = new Set<string>()
+  const durableSteering = new Map<string, { token: string; text: string }>()
+  let cancelPendingSubmissions = false
   let rebuildingQueue = false
   let queueOperations: Promise<void> = Promise.resolve()
   const serializeQueueOperation = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -669,6 +680,11 @@ export function createCodingService(
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })
+    const visibleRecovery = queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined
+      ? queueRecovery : submissionRecovery ?? queueRecovery
+    const visibleQueue = [...[...durableSteering].map(([requestId, { token, text }]) => ({ id: 's:' + token, requestId, text, lane: 'steer' as const })),
+      ...queueItems, ...[...durableQueue].map(([requestId, { token, text }]) => ({ id: 's:' + token,
+      text, requestId, lane: 'follow-up' as const }))]
     return {
       connected: true,
       runState,
@@ -689,6 +705,7 @@ export function createCodingService(
         sessionId: activeSessionId,
         ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
         ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
+        ...(run?.settlement === undefined ? {} : { settlement: run.settlement }),
         ...(modelConfig === undefined
           ? {}
           : {
@@ -708,6 +725,7 @@ export function createCodingService(
         permissionSource,
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
         questions: questions.views(),
+        submissionReceipts: true,
         toolCalls: toolCalls.map((call) => ({ ...call })),
         messages,
         journal,
@@ -721,7 +739,7 @@ export function createCodingService(
         planMode,
         ...(terminal?.view() === undefined ? {} : { terminal: terminal?.view() as CodingTerminalView }),
         ...(streamingAssistant === '' ? {} : { streamingText: streamingAssistant }),
-        ...(queueItems.length === 0 && queueRecovery === undefined ? {} : { queue: { items: queueItems.map(item => ({ ...item })), ...(queueRecovery === undefined ? {} : { recovery: queueRecovery }) } }),
+        ...(visibleQueue.length === 0 && visibleRecovery === undefined ? {} : { queue: { items: visibleQueue.map(item => ({ ...item })), ...(visibleRecovery === undefined ? {} : { recovery: visibleRecovery }) } }),
       },
     }
   }
@@ -729,6 +747,25 @@ export function createCodingService(
   const notify = (): void => {
     const current = snapshot()
     for (const listener of Array.from(listeners)) listener(current)
+  }
+  const reconcileSubmission = (entry: HostMessageEntry, handle: HostSessionHandle): void => {
+    const identity = entry.submission
+    const row = identity === undefined ? undefined : submissions?.find(identity.requestId)
+    if (row === undefined || submissions === undefined || identity?.sessionId !== activeSessionId || row.token !== identity.token || row.state === 'consumed') return
+    saveSubmissionAttachment(row, entry, handle)
+    submissions.reconcile(row, entry)
+    dispatchedSubmissions.delete(row.requestId)
+    durableSteering.delete(row.requestId)
+    submissionRecovery = submissions.recovery()
+  }
+  const saveSubmissionAttachment = (row: NonNullable<ReturnType<CodingSubmissions['find']>>, entry: HostMessageEntry, handle: HostSessionHandle): void => {
+    if (attachmentMetadata.has(entry.id)) return
+    let display: CodingPromptAttachments | undefined
+    try { display = submissions?.payload(row)?.attachment?.display } catch { /* Pi retains any embedded bytes. */ }
+    if (display !== undefined) {
+      handle.appendMetadata(ATTACHMENT_METADATA, { messageId: entry.id, display })
+      attachmentMetadata.set(entry.id, display)
+    }
   }
   /**
    * Pi 队列字符串 → 稳定 id 的队列镜像（steering 先于 followUp，与 Pi 投递顺序一致）。
@@ -926,6 +963,8 @@ export function createCodingService(
           const persisted = history.at(-1)
           if (persisted?.message.role === 'user') {
             run.messageTurnId = persisted.id
+            try { reconcileSubmission(persisted, handle) }
+            catch { status = { ...status, error: '无法保存提交回执；重试时将核对会话记录。' } }
             if (run.attachmentDisplay !== undefined) {
               const display = run.attachmentDisplay
               delete run.attachmentDisplay
@@ -952,7 +991,6 @@ export function createCodingService(
       return
     }
     if (event.type === 'agent_settled') {
-      if (run !== undefined) run.state = event.aborted ? 'cancelled' : 'idle'
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       notify()
     }
@@ -969,7 +1007,14 @@ export function createCodingService(
     if (binding === undefined) return
     loadPermission(activeSessionId)
     const executionMode = permissionMode
+    const executionPlanMode = planMode
     const executionModelId = binding.model.id
+    const canMutate = executionMode !== 'read-only' && !executionPlanMode
+    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal'])
+    const allowsTool = (name: string): boolean =>
+      !writeTools.has(name) && !name.startsWith('mcp__')
+        || (!disposed && canMutate && !planMode && !cancelPendingSubmissions
+          && permissionRank(permissionMode) >= permissionRank(executionMode))
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
@@ -979,19 +1024,19 @@ export function createCodingService(
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
-      systemPrompt: buildCodingSystemPrompt(executionMode, planMode),
+      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode),
       dynamicSuffix: codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
         return [
-          ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${planMode ? '' : ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.'}`] : []),
-          ...(planMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
+          ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
+          ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
         ]
       },
       codingContinuation: () => {
-        if (disposed || queueRecovery?.status === 'rebuilding' || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)
-          || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
+        if (disposed || durableQueue.size > 0 || submissionRecovery !== undefined || queueRecovery?.status === 'rebuilding' || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)
+          || !allowsTool('update_goal') || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
         if (goal.roundsStarted >= goal.maxGoalRounds) {
           goal = { ...goal, phase: 'blocked', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
             blockedReason: { code: 'round-limit', message: '已达到目标自动推进轮次上限，请清除后重新设置目标。' } }
@@ -1004,6 +1049,16 @@ export function createCodingService(
         notify()
         return `Continue working towards the user's goal: ${goal.objective}. Check the actual work and verification results. Use update_goal to mark it complete or explain a blocker; do not stop at a progress summary.`
       },
+      codingSettled: result => {
+        if (run?.turnId === undefined || run.settlement !== undefined) return
+        run.settlement = { turnId: run.turnId, ...result }
+        run.state = result.outcome === 'cancelled' ? 'cancelled' : 'idle'
+      },
+      codingTurnId: () => run?.turnId,
+      skillCatalogBudget: env.MCU_CODING_SKILL_CATALOG_BUDGET !== '0',
+      skillCarryover: env.MCU_CODING_SKILL_CARRYOVER !== '0',
+      projectResourceGrants: deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env)),
+      codingToolAllowed: allowsTool,
       ...(existsSync(sessionFile) ? { resume: true } : {}),
       modelRuntime: binding.runtime,
       model: binding.model,
@@ -1016,11 +1071,12 @@ export function createCodingService(
           ledger,
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
-          planMode,
+          planMode: executionPlanMode,
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
           ...(trustedPath === undefined ? {} : { trustedPath }),
+          ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
           onFileChanged: (path) => {
             changedFiles.add(path)
             fileSnapshotVersion += 1
@@ -1050,7 +1106,7 @@ export function createCodingService(
           outputs: commandOutputs,
           ticketFor: (toolCallId) => approvals.ticketFor(toolCallId),
         })
-        if (mcp !== undefined && !planMode) {
+        if (mcp !== undefined && canMutate) {
           const manager = mcp
           for (const tool of manager.tools) {
             tools.push({
@@ -1059,10 +1115,14 @@ export function createCodingService(
               description: tool.description,
               parameters: tool.inputSchema as never,
               async execute(toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
-                const request = descriptor(executionMode).describe(params, tool.name, toolCallId)
+                const args = structuredClone((params ?? {}) as Record<string, unknown>)
+                const request = descriptor(executionMode).describe(args, tool.name, toolCallId)
                 const decision = await approvals.request(request, signal)
                 if (decision.status !== 'approved') throw new Error(`MCP tool ${tool.name} ${decision.status}`)
-                const result = await manager.call(tool.name, (params ?? {}) as Record<string, unknown>, { signal })
+                if (!allowsTool(tool.name) || signal?.aborted || mcp !== manager || Date.parse(request.expiresAt ?? '') <= Date.now()) {
+                  throw new Error(`MCP tool ${tool.name} approval is no longer valid`)
+                }
+                const result = await manager.call(tool.name, args, { signal })
                 return {
                   content: result.content.map(text => ({ type: 'text' as const, text })),
                   ...(result.isError ? { isError: true } : {}),
@@ -1071,7 +1131,7 @@ export function createCodingService(
             })
           }
         }
-        if (goal !== null && !planMode) tools.push({
+        if (goal !== null && canMutate) tools.push({
           name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
           parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
           async execute(_id, input) {
@@ -1088,7 +1148,13 @@ export function createCodingService(
             return { content: [{ type: 'text' as const, text: `Goal ${goal.phase}.` }], details: { goal } }
           },
         })
-        return tools
+        return tools.map(tool => !writeTools.has(tool.name) && !tool.name.startsWith('mcp__') ? tool : {
+          ...tool,
+          execute(...args) {
+            if (!allowsTool(tool.name) || args[2]?.aborted) throw new Error('Tool is not available in the current permission mode')
+            return tool.execute(...args)
+          },
+        })
       },
       sink: {
         append: (sessionId, type, payload) => eventStore?.append(sessionId, type, payload),
@@ -1102,10 +1168,6 @@ export function createCodingService(
         onApprovalDecided() {
           notify()
         },
-        onModelStoppedWithoutCompletion(aborted) {
-          if (run !== undefined) run.state = aborted ? 'cancelled' : 'idle'
-          notify()
-        },
       },
     })
     session = handle
@@ -1114,6 +1176,14 @@ export function createCodingService(
     updateSessionSummary()
     modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
     attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
+    try {
+      submissions = new CodingSubmissions(stateRoot, activeSessionId)
+      submissions.restore(history, (row, entry) => saveSubmissionAttachment(row, entry, handle), new Set([...durableQueue.keys(), ...dispatchedSubmissions]))
+      submissionRecovery = submissions.recovery()
+    } catch {
+      submissions = undefined
+      submissionRecovery = undefined
+    }
     restoreLegacyImageMetadata(history, attachmentMetadata)
     const savedQueue = handle.readMetadata(QUEUE_RECOVERY_METADATA).at(-1)
     queueRecovery = undefined
@@ -1154,6 +1224,12 @@ export function createCodingService(
     questions.closeAll('invalidated')
     queueItems = []
     queueRecovery = undefined
+    durableQueue.clear()
+    dispatchedSubmissions.clear()
+    durableSteering.clear()
+    submissions = undefined
+    submissionRecovery = undefined
+    cancelPendingSubmissions = false
     approvals.cancelAll()
     unsubscribeEvents?.()
     unsubscribeEvents = undefined
@@ -1176,6 +1252,7 @@ export function createCodingService(
     if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
     activeSessionId = sessionId
+    commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
     loadCapabilities(sessionId)
     sessionFile = sessionFileFor(agentDir, activeSessionId)
     run = { runId: run?.runId ?? config.runId, state: 'idle', startedAt: Date.now() }
@@ -1326,7 +1403,8 @@ export function createCodingService(
     return { text: `${text}\n\nAttached files:\n${blocks.join('\n\n')}`, images }
   }
 
-  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer'): ReturnType<HostService['submit']> => {
+  const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
+    identity?: Parameters<HostSessionHandle['promptSubmission']>[2]): ReturnType<HostService['submit']> => {
     if (disposed || status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
     if (prepared === undefined) {
       try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
@@ -1362,7 +1440,7 @@ export function createCodingService(
     transcript = [...transcript, { role: 'user', text }]
     const runId = run?.runId ?? config.runId
     run = { runId, turnId: randomUUID(), state: 'running', startedAt: Date.now(),
-      ...(prepared === undefined ? {} : { attachmentDisplay: prepared.display }) }
+      ...(prepared === undefined || identity !== undefined ? {} : { attachmentDisplay: prepared.display }) }
     changedFiles.clear()
     clearFileSnapshots()
     lastError = undefined
@@ -1375,16 +1453,23 @@ export function createCodingService(
     liveToolCalls.clear()
     notify()
     const composed = prepared ?? collectAttachments(text, attachments)
-    const startedTurn = session.session.prompt(composed.text, composed.images.length === 0 ? undefined : { images: composed.images as never }).then(
+    const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
+    const startedTurn = (identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)).then(
       () => {
-        if (run?.state === 'running') run.state = 'idle'
+        if (run?.state === 'running') {
+          run.state = 'idle'
+          if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'unknown' }
+        }
         notify()
       },
       (error: unknown) => {
         turnFailure = error
         lastError = errorText(error)
         status = { ...status, error: lastError }
-        if (run !== undefined) run.state = 'failed'
+        if (run !== undefined) {
+          run.state = 'failed'
+          if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'failed' }
+        }
         notify()
       },
       )
@@ -1392,17 +1477,78 @@ export function createCodingService(
     void startedTurn.finally(async () => {
       if (turn !== startedTurn) return
       turn = undefined
+      const journal = submissions
+      if (journal !== undefined && !disposed) {
+        try {
+          for (const id of dispatchedSubmissions) {
+            const row = journal.find(id)
+            const entry = history.find(item => item.submission?.token === row?.token && item.submission?.sessionId === activeSessionId)
+            if (entry !== undefined && session !== undefined) reconcileSubmission(entry, session)
+            else if (row !== undefined) journal.requireRecovery(row)
+          }
+          dispatchedSubmissions.clear()
+          durableSteering.clear()
+          if (cancelPendingSubmissions) {
+            for (const id of durableQueue.keys()) {
+              const row = journal.find(id)
+              if (row !== undefined) journal.requireRecovery(row)
+            }
+            durableQueue.clear()
+          }
+          submissionRecovery = journal.recovery()
+        } catch { status = { ...status, error: '提交恢复记录无法保存，请重新打开会话核对。' } }
+      }
+      cancelPendingSubmissions = false
       if (capabilitiesRefreshPending && !disposed) {
         capabilitiesRefreshPending = false
+        status = { status: 'booting', mode: 'coding' }
         unsubscribeEvents?.()
         session?.dispose()
         session = undefined
+        notify()
         try { await open(); status = { status: 'ready', mode: 'coding' } }
         catch (error) { status = { status: 'failed', mode: 'coding', error: errorText(error) } }
         notify()
       }
+      void serializeQueueOperation(drainDurableQueue)
+      notify()
     })
     return { accepted: true, runId }
+  }
+
+  const failSubmission = (id: string) => {
+    const row = submissions?.find(id)
+    if (row !== undefined) submissions?.requireRecovery(row)
+    dispatchedSubmissions.delete(id)
+    durableSteering.delete(id)
+    submissionRecovery = submissions?.recovery()
+    notify()
+  }
+  const submissionIdentity = (row: NonNullable<ReturnType<CodingSubmissions['find']>>) => ({ sessionId: activeSessionId, requestId: row.requestId, token: row.token })
+  const dispatchSubmission = async (id: string): Promise<boolean> => {
+    const row = submissions?.find(id)
+    const handle = session
+    if (row === undefined || submissions === undefined || handle === undefined || row.state !== 'accepted') return false
+    try {
+      const { text, attachment } = submissions.payload(row)
+      if (attachment !== undefined && attachment.images.length > 0 && !supportsImages()) throw new Error('Model cannot receive images')
+      const normalized = handle.normalizeSkillCommand(text)
+      dispatchedSubmissions.add(id)
+      const prepared = attachment === undefined ? undefined : { ...attachment, text: normalized + attachment.text.slice(text.length) }
+      const result = await submit(normalized, undefined, prepared, undefined, submissionIdentity(row))
+      if (result.accepted) return true
+    } catch { /* An invalid asset or failed handoff needs explicit recovery. */ }
+    failSubmission(id)
+    return false
+  }
+  const drainDurableQueue = async () => {
+    if (disposed || status.status !== 'ready' || submissions === undefined || compacting || refreshingResources || turn !== undefined || run?.state === 'running'
+      || submissions.awaitingRecovery || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)) return
+    const id = durableQueue.keys().next().value
+    if (id === undefined) return
+    durableQueue.delete(id)
+    try { await dispatchSubmission(id) }
+    catch { status = { ...status, error: '排队提交无法交付，请重新打开会话核对。' }; notify() }
   }
 
   return {
@@ -1430,6 +1576,71 @@ export function createCodingService(
       return !disposed && run?.state !== 'failed' && turnFailure === undefined
     },
     submit: (text, attachments, delivery) => submit(text, attachments, undefined, delivery),
+    submitRequest(input) {
+      const origin = activeSessionId
+      return serializeQueueOperation(async () => {
+        const unavailable = { accepted: false, submissionError: 'submission-unavailable' } as const
+        const recovery = { accepted: false, submissionError: 'recovery-required' } as const
+        const journal = submissions
+        const handle = session
+        if (disposed || status.status !== 'ready' || handle === undefined || journal === undefined || activeSessionId !== origin
+          || input.requestId.length === 0 || input.requestId.length > 200) return unavailable
+        try {
+          const previous = journal.find(input.requestId)
+          if (previous !== undefined) {
+            if (previous.inputDigest !== submissionDigest(input)) return { accepted: false, submissionError: 'request-conflict' }
+            const entry = handle.messageHistory().find(item => item.submission?.token === previous.token && item.submission?.sessionId === origin)
+            if (entry !== undefined) reconcileSubmission(entry, handle)
+            if (journal.find(input.requestId)?.state === 'consumed' || durableQueue.has(input.requestId) || dispatchedSubmissions.has(input.requestId)) {
+              return { accepted: true, duplicate: true }
+            }
+            failSubmission(input.requestId)
+            return recovery
+          }
+          if (journal.awaitingRecovery) return recovery
+          if (history.some(entry => entry.submission?.sessionId === origin && entry.submission.requestId === input.requestId)) {
+            // The replay window expired but the old Pi entry still proves this ID was used.
+            return { accepted: false, submissionError: 'request-conflict' }
+          }
+          if (refreshingResources || compacting || cancelPendingSubmissions) return unavailable
+          const active = turn !== undefined || run?.state === 'running'
+          const steer = active && input.delivery === 'steer'
+          if (steer && input.receipts !== undefined) return { accepted: false, submissionError: 'attachment-steer-unavailable' }
+          if (active && input.receipts !== undefined && env.MCU_CODING_ATTACHMENT_QUEUE === '0') return unavailable
+          let text: string
+          try { text = handle.normalizeSkillCommand(input.text) }
+          catch { return { accepted: false, skillError: 'skill-unavailable' } }
+          if (steer && (!handle.session.isStreaming || text.startsWith('/'))) return unavailable
+          if (durableQueue.size >= SUBMISSION_LIMIT) return { accepted: false, submissionError: 'queue-full' }
+          const attachment = input.receipts === undefined ? undefined : attachmentDrafts.consume(input.text, input.receipts, supportsImages(), false)
+          if (typeof attachment === 'string') return { accepted: false, attachmentError: attachment }
+          const row = journal.accept(input, { text: input.text, ...(attachment === undefined ? {} : { attachment }) }, steer ? 'steer' : 'follow-up')
+          if (row === undefined) return { accepted: false, submissionError: 'queue-full' }
+          if (input.receipts !== undefined) attachmentDrafts.release(input.receipts)
+          if (steer) {
+            dispatchedSubmissions.add(input.requestId)
+            try {
+              handle.steerSubmission(text, submissionIdentity(row))
+              durableSteering.set(input.requestId, { token: row.token, text })
+              notify()
+            }
+            catch { failSubmission(input.requestId); return recovery }
+          } else if (active || durableQueue.size > 0) {
+            durableQueue.set(input.requestId, { token: row.token, text: input.text || '[附件消息]' })
+            notify()
+            if (!active) await drainDurableQueue()
+          } else if (!await dispatchSubmission(input.requestId)) return recovery
+          return { accepted: true }
+        } catch {
+          const row = journal.find(input.requestId)
+          if (row?.state === 'accepted' && !durableQueue.has(input.requestId) && !dispatchedSubmissions.has(input.requestId)) {
+            try { failSubmission(input.requestId) } catch { /* Fail closed if the receipt journal cannot be written. */ }
+            return recovery
+          }
+          return unavailable
+        }
+      })
+    },
     stageAttachment(upload) {
       return attachmentDrafts.stage(upload, supportsImages())
     },
@@ -1447,13 +1658,18 @@ export function createCodingService(
     async abort() {
       questions.closeAll('cancelled')
       if (session === undefined) return false
+      cancelPendingSubmissions = true
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       approvals.cancelAll()
       for (const call of toolCalls) {
         if (call.status === 'running') call.status = 'cancelled'
       }
       await session.session.abort()
-      if (run !== undefined && run.state === 'running') run.state = 'cancelled'
+      if (turn === undefined) cancelPendingSubmissions = false
+      if (run !== undefined && run.state === 'running') {
+        run.state = 'cancelled'
+        if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'cancelled' }
+      }
       notify()
       return true
     },
@@ -1492,6 +1708,7 @@ export function createCodingService(
           recordSessionPermission(mode)
           capabilitiesRefreshPending = true
           if (loweringPermission) {
+            cancelPendingSubmissions = true
             const activeSession = session
             if (activeSession === undefined) throw new Error('无法安全停止当前会话轮次。')
             approvals.cancelAll()
@@ -1500,7 +1717,7 @@ export function createCodingService(
             }
             await activeSession.session.abort()
           }
-          status = { status: 'ready', mode: 'coding' }
+          if (!loweringPermission) status = { status: 'ready', mode: 'coding' }
           notify()
           return true
         } catch (error) {
@@ -1765,6 +1982,38 @@ export function createCodingService(
       return serializeQueueOperation(async () => {
       const handle = session
       if (disposed || status.status !== 'ready' || handle === undefined) return { code: 'session/update-queue-failed' }
+      if (submissionRecovery !== undefined || ((queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding') && queueRecovery.acknowledgedAt === undefined)) return { code: 'session/update-queue-failed' }
+      const id = [...durableQueue].find(([, value]) => itemId === 's:' + value.token)?.[0]
+      if (id !== undefined && submissions !== undefined) {
+        const row = submissions.find(id)!
+        try {
+          if (action.type === 'remove') {
+            submissions.discard(row)
+          } else {
+            const payload = submissions.payload(row)
+            if (action.type === 'edit') {
+              handle.normalizeSkillCommand(action.text)
+              const attachment = payload.attachment
+              submissions.edit(row, { text: action.text, ...(attachment === undefined ? {} : {
+                attachment: { ...attachment, text: action.text + attachment.text.slice(payload.text.length), display: { ...attachment.display, text: action.text } },
+              }) })
+              durableQueue.set(id, { token: row.token, text: action.text })
+              notify()
+              return { accepted: true }
+            }
+            if (payload.attachment !== undefined || !handle.session.isStreaming || payload.text.startsWith('/')) return { code: 'session/steer-unavailable' }
+            dispatchedSubmissions.add(id)
+            handle.steerSubmission(payload.text, submissionIdentity(row))
+            durableSteering.set(id, { token: row.token, text: payload.text })
+          }
+          durableQueue.delete(id)
+          notify()
+          return { accepted: true }
+        } catch { return { code: 'session/update-queue-failed' } }
+      }
+      // Pi cannot remove just one Agent-core steering item. Legacy queue
+      // reconstruction would clear the durable item as a side effect.
+      if (durableSteering.size > 0) return { code: 'session/update-queue-failed' }
       const index = queueItems.findIndex(item => item.id === itemId)
       if (index === -1) return { code: 'session/queue-item-not-found' }
       // 插话（steer）只在运行中可用：Pi 会把它投递到 steering 通道、先于下一轮 LLM。
@@ -1800,12 +2049,22 @@ export function createCodingService(
       return serializeQueueOperation(async () => {
         const handle = session
         if (disposed || status.status !== 'ready' || handle === undefined) return false
+        if (submissionRecovery?.id === input.recoveryId) {
+          try {
+            if (!submissions?.acknowledge(input)) return false
+            submissionRecovery = submissions.recovery()
+            notify()
+            await drainDurableQueue()
+            return true
+          } catch { return false }
+        }
         const acknowledged = acknowledgeCodingQueueRecovery(queueRecovery, input, Date.now())
         if (acknowledged === undefined) return false
         try { handle.appendMetadata(QUEUE_RECOVERY_METADATA, acknowledged) }
         catch { return false }
         queueRecovery = acknowledged
         notify()
+        await drainDurableQueue()
         return true
       })
     },

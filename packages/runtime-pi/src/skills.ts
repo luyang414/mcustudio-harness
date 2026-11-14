@@ -34,7 +34,7 @@ export function skillCatalogVersion(result: ReturnType<ResourceLoader['getSkills
 }
 
 /** Project DTO derived directly from the session's already-loaded Pi resource catalog. */
-export function catalogFromResourceLoader(loader: ResourceLoader): SkillCatalog {
+export function catalogFromResourceLoader(loader: Pick<ResourceLoader, 'getSkills'>): SkillCatalog {
   const result = loader.getSkills()
   return {
     version: skillCatalogVersion(result),
@@ -81,7 +81,11 @@ export function loadSkillIndex(options: SkillIndexOptions): SkillIndex {
 
 /** 第二层：按需读取正文，去掉 YAML frontmatter；相对路径仍由调用方按 baseDir 解析。 */
 export function readSkillBody(filePath: string): string {
-  const text = readFileSync(filePath, 'utf8').replaceAll('\r\n', '\n')
+  return skillBodyOf(readFileSync(filePath, 'utf8'))
+}
+
+export function skillBodyOf(content: string): string {
+  const text = content.replaceAll('\r\n', '\n')
   if (!text.startsWith('---')) return text.trim()
   const end = text.indexOf('\n---', 3)
   if (end === -1) return text.trim()
@@ -89,7 +93,7 @@ export function readSkillBody(filePath: string): string {
   return bodyStart === -1 ? '' : text.slice(bodyStart + 1).trim()
 }
 
-/** 第一层索引文本：与 Pi/Agent Skills 的 XML 形状一致，不内联正文。 */
+/** 第一层索引文本：紧凑一行式，保留完整触发条件，不内联正文和绝对路径。 */
 export function formatSkillIndex(skills: readonly SkillSummary[]): string {
   const visible = skills.filter((skill) => !skill.disableModelInvocation)
   if (visible.length === 0) return ''
@@ -97,12 +101,8 @@ export function formatSkillIndex(skills: readonly SkillSummary[]): string {
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-  const entries = visible.map((skill) => [
-    '  <skill>',
-    `    <name>${escape(skill.name)}</name>`,
-    `    <description>${escape(skill.description)}</description>`,
-    `    <location>${escape(skill.filePath)}</location>`,
-    '  </skill>',
-  ].join('\n'))
+    .replaceAll('\r', ' ')
+    .replaceAll('\n', ' ')
+  const entries = visible.map((skill) => `- ${escape(skill.name)}: ${escape(skill.description)}`)
   return ['<available_skills>', ...entries, '</available_skills>'].join('\n')
 }

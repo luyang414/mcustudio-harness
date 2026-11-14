@@ -11,13 +11,15 @@ export interface CodingActionContext {
 }
 
 export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable'] as const
+export type CodingSubmissionError = typeof CODING_SUBMISSION_ERRORS[number]
 
 export type CodingAction = { readonly context: CodingActionContext } & (
   | { readonly kind: 'attachQuestionWait'; readonly callId: string }
   | ({ readonly kind: 'answerQuestion' } & CodingQuestionSubmission)
   | ({ readonly kind: 'cancelQuestion' } & CodingQuestionRef)
   | { readonly kind: 'revertChanges'; readonly revision: string }
-  | { readonly kind: 'prompt'; readonly text: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[] }
+  | { readonly kind: 'prompt'; readonly text: string; readonly requestId?: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[] }
   | { readonly kind: 'abort'; readonly turnId: string }
   | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: 'approved' | 'denied' }
   | { readonly kind: 'createSession' }
@@ -63,7 +65,7 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
   const kind = enumAt(record['kind'], child(path, 'kind'), ['attachQuestionWait', 'answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { attachQuestionWait: ['callId'], answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
+  const fields: readonly string[] = { attachQuestionWait: ['callId'], answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
@@ -108,7 +110,8 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
         return parsed
       })
       if (text.trim() === '' && receipts === undefined) fail(child(path, 'text'), 'expected non-blank text or attachments')
-      return { kind, context, text, ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }) }
+      const requestId = optionalAt(record['requestId'], child(path, 'requestId'), idAt)
+      return { kind, context, text, ...(requestId === undefined ? {} : { requestId }), ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }) }
     }
     case 'abort': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')) }
     case 'decide': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')), runId: idAt(record['runId'], child(path, 'runId')),
@@ -170,13 +173,50 @@ export type CodingMessageBlock =
     readonly status: CodingToolStatus | 'queued'
   })
 
+/** Project-owned, DSH-compatible provenance; absent on historical sessions. */
+export interface CodingContextSource {
+  readonly changes?: readonly { readonly action: 'set' | 'replace' | 'remove'; readonly path: string; readonly digest?: string }[]
+  readonly entries?: readonly { readonly name: string; readonly description: string }[]
+  readonly incomplete?: boolean
+  readonly sections?: readonly { readonly name: string; readonly text: string }[]
+  readonly name?: string
+  readonly path?: string
+}
+
+export function codingContextSourceAt(value: unknown, at: string, fullText = false): CodingContextSource {
+  const row = recordAt(value, at)
+  for (const key of ['changes', 'entries', 'sections']) if (!fullText && Array.isArray(row[key]) && row[key].length > 128) fail(child(at, key), 'too many source entries')
+  return {
+    ...(row['name'] === undefined ? {} : { name: idAt(row['name'], child(at, 'name')) }),
+    ...(row['path'] === undefined ? {} : { path: pathAt(row['path'], child(at, 'path')) }),
+    ...(row['incomplete'] === undefined ? {} : { incomplete: boolAt(row['incomplete'], child(at, 'incomplete')) }),
+    ...(row['changes'] === undefined ? {} : { changes: arrayAt(row['changes'], child(at, 'changes'), (value, path) => {
+      const change = recordAt(value, path)
+      return { action: enumAt(change['action'], child(path, 'action'), ['set', 'replace', 'remove']), path: pathAt(change['path'], child(path, 'path')),
+        ...(change['digest'] === undefined ? {} : { digest: idAt(change['digest'], child(path, 'digest')) }) }
+    }) }),
+    ...(row['entries'] === undefined ? {} : { entries: arrayAt(row['entries'], child(at, 'entries'), (value, path) => {
+      const entry = recordAt(value, path)
+      return { name: idAt(entry['name'], child(path, 'name')), description: stringAt(entry['description'], child(path, 'description'), { min: 0, max: fullText ? Number.MAX_SAFE_INTEGER : 64 * 1024 }) }
+    }) }),
+    ...(row['sections'] === undefined ? {} : { sections: arrayAt(row['sections'], child(at, 'sections'), (value, path) => {
+      const section = recordAt(value, path)
+      return { name: idAt(section['name'], child(path, 'name')), text: stringAt(section['text'], child(path, 'text'), { min: 0, max: fullText ? Number.MAX_SAFE_INTEGER : 64 * 1024 }) }
+    }) }),
+  }
+}
+
 export interface CodingMessageView {
   readonly id: string
+  readonly requestId?: string
   readonly sourceId?: string
   readonly turnId: string
   readonly timestamp: number
   readonly completedAt?: number
   readonly role: 'user' | 'assistant'
+  /** Pi context recorded immediately before this message; never human input. */
+  readonly contextInjections?: readonly { readonly id: string; readonly timestamp: number; readonly text: string;
+    readonly kind: 'agent-instructions' | 'runtime-context' | 'skill-catalog' | 'time-context' | 'skill-invocation'; readonly source?: CodingContextSource; readonly form: 'instructions' | 'catalog' | 'snapshot' }[]
   readonly state: 'streaming' | 'complete' | 'interrupted' | 'error'
   readonly blocks: readonly CodingMessageBlock[]
   readonly provider?: string
@@ -308,8 +348,17 @@ export function codingMessagesAt(value: unknown, path: string): readonly CodingM
       id,
       ...(retry === undefined ? {} : { retry }),
       ...(sourceId === undefined ? {} : { sourceId }),
+      ...(role !== 'user' || record['requestId'] === undefined ? {} : { requestId: idAt(record['requestId'], child(entryPath, 'requestId')) }),
       state,
       role,
+      ...(record['contextInjections'] === undefined ? {} : { contextInjections: arrayAt(record['contextInjections'], child(entryPath, 'contextInjections'), (value, at) => {
+        const context = recordAt(value, at)
+        return { id: idAt(context['id'], child(at, 'id')), timestamp: intAt(context['timestamp'], child(at, 'timestamp'), { min: 0 }),
+          text: textAt(context['text'], child(at, 'text')),
+          kind: enumAt(context['kind'], child(at, 'kind'), ['agent-instructions', 'runtime-context', 'skill-catalog', 'time-context', 'skill-invocation']),
+          ...(context['source'] === undefined ? {} : { source: codingContextSourceAt(context['source'], child(at, 'source')) }),
+          form: enumAt(context['form'], child(at, 'form'), ['instructions', 'catalog', 'snapshot']) }
+      }) }),
       turnId: idAt(record['turnId'], child(entryPath, 'turnId')),
       timestamp: intAt(record['timestamp'], child(entryPath, 'timestamp'), { min: 0 }),
       ...(record['completedAt'] === undefined ? {} : { completedAt: intAt(record['completedAt'], child(entryPath, 'completedAt'), { min: 0 }) }),

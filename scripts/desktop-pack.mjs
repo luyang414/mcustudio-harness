@@ -18,7 +18,7 @@ import {
   renameSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -82,6 +82,22 @@ for (const { file } of Object.values(routes.files)) {
 // 2. 许可随产物交付。
 cpSync(join(root, 'THIRD_PARTY_NOTICES.md'), join(stage, 'THIRD_PARTY_NOTICES.md'))
 cpSync(join(localAssets, 'licenses'), join(stage, 'LICENSES'), { recursive: true })
+
+// Coding 搜索使用的受控 ripgrep 随产物交付；优先显式 MCU_RG_PATH，其次打包机 PATH。
+const findOnPath = (name) => {
+  for (const directory of (process.env.PATH ?? '').split(delimiter)) {
+    const candidate = join(directory, name)
+    if (directory.trim() !== '' && existsSync(candidate)) return candidate
+  }
+  return undefined
+}
+const rgSource = process.env.MCU_RG_PATH?.trim() || findOnPath('rg.exe') || findOnPath('rg')
+if (rgSource !== undefined && existsSync(rgSource)) {
+  cpSync(rgSource, join(stage, process.platform === 'win32' ? 'rg.exe' : 'rg'))
+  console.log('DESKTOP_PACK_RG', rgSource)
+} else {
+  console.warn('DESKTOP_PACK_RG_MISSING: search will report unavailable until MCU_RG_PATH is set for the packaged app')
+}
 
 // 3. 链接清点：暂存目录必须自包含。
 function verifyStage() {

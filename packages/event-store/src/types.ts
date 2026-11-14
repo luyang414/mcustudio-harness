@@ -1,13 +1,21 @@
-/** 13 类语义事件：对外审计与回放的唯一真源。 */
+/** 语义事件：对外审计与回放的唯一真源。 */
 export const SEMANTIC_EVENT_TYPES = [
   'run.started',
+  'turn.started',
+  'turn.completed',
   'model.requested',
   'model.responded',
+  'model.attempt.started',
+  'model.attempt.response',
+  'model.attempt.first-content',
+  'model.attempt.ended',
   'tool.proposed',
   'approval.requested',
   'approval.decided',
   'tool.dispatched',
   'tool.completed',
+  'tool.call',
+  'tool.result',
   'verifier.completed',
   'verifier.retried',
   'context.compacted',

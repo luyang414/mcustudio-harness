@@ -134,3 +134,12 @@ describe('scoped Coding actions', () => {
     expect(expectErr(parseHostParams('codingAction', { kind: 'abort', context: { ...context, sessionId: '' }, turnId: 'turn-1' })).path).toBe('params.context.sessionId')
   })
 })
+
+it('round-trips context provenance and explicit Skill bodies while accepting old source-free logs', () => {
+  const context = { id: 'ctx', timestamp: 1, kind: 'skill-invocation', form: 'instructions', text: 'skill body', source: { name: 'review', path: 'C:/skills/review/SKILL.md' } }
+  const row = { ...message, contextInjections: [context] }
+  expect(expectOk(parseSnapshot(snapshot([row]))).coding?.messages[0]).toEqual(row)
+  expect(parseSnapshot(snapshot([{ ...row, contextInjections: [{ ...context, source: { changes: [{ action: 'execute', path: 'C:/rules' }] } }] }])).ok).toBe(false)
+  expect(parseSnapshot(snapshot([{ ...row, contextInjections: [{ ...context, source: { sections: [{ name: 'runtime', text: 'x'.repeat(65537) }] } }] }])).ok).toBe(false)
+  expect(parseSnapshot(snapshot([{ ...row, contextInjections: [{ ...context, source: undefined }] }])).ok).toBe(true)
+})

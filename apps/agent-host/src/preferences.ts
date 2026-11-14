@@ -5,12 +5,40 @@
  * 重新读取，因此不会与 Main 产生字段级并发覆盖。目录由 `MCU_PREFERENCE_DIR` 传入。
  */
 
-import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
+import type { ProjectResourceGrant } from '@agent-desktop/runtime-pi'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */
 export const PREFERENCES_FILE = 'preferences.json'
+
+/** Workspace files cannot grant themselves model-context authority. */
+export function readProjectResourceGrants(workspace: string, env: NodeJS.ProcessEnv): readonly ProjectResourceGrant[] {
+  const directory = env.MCU_PREFERENCE_DIR?.trim()
+  if (!directory) return []
+  try {
+    const root = realpathSync(workspace)
+    const file = realpathSync(join(directory, 'project-resource-grants.json'))
+    const inside = (parent: string, child: string) => {
+      const tail = relative(parent, child)
+      return !isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`)
+    }
+    if (!inside(realpathSync(resolve(directory)), file) || inside(root, file) || statSync(file).size > 1024 * 1024) return []
+    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (typeof data !== 'object' || data === null || !('workspaces' in data) || !Array.isArray(data.workspaces)) return []
+    for (const row of data.workspaces) {
+      if (typeof row !== 'object' || row === null || typeof row.root !== 'string' || relative(root, row.root) !== ''
+        || !isAbsolute(row.root) || !Array.isArray(row.files)) continue
+      return row.files.slice(0, 1000).flatMap((value: unknown) => {
+        if (typeof value !== 'object' || value === null || !('path' in value) || !('sha256' in value)
+          || typeof value.path !== 'string' || typeof value.sha256 !== 'string') return []
+        return [{ path: value.path, sha256: value.sha256 }]
+      })
+    }
+  } catch { /* Missing or invalid preferences mean no grants. */ }
+  return []
+}
 
 /** 用户级默认模型选择：新会话或旧 effort-only 会话的路由来源。 */
 export interface ModelSelectionPreference {

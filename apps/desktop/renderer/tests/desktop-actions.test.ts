@@ -1002,10 +1002,24 @@ describe('DSH transport actions', () => {
     try {
       await carrier.ready
       const pending = carrier.rpc.call('/api', 'session/prompt', { args: [{ sessionId: session, requestId: 'p', mode: 'queue', content: [{ type: 'text', text: 'hello' }] }] })
-      await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, text: 'hello', delivery: 'queue' }))
+      await vi.waitFor(() => expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, text: 'hello', requestId: 'p', delivery: 'queue' }))
       push?.(view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }, 2))
       complete({ sessionId: coding.sessionId })
       expect(await pending).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('retains the same request ID when a lost prompt reply is retried', async () => {
+    const action = vi.fn<(input: CodingAction) => Promise<{ sessionId: string; duplicate?: true }>>()
+      .mockRejectedValueOnce(new Error('Host reply lost'))
+      .mockResolvedValueOnce({ sessionId: coding.sessionId, duplicate: true })
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, submissionReceipts: true }), onView: () => () => {}, codingAction: action })
+    const send = () => carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'original', mode: 'queue', content: [{ type: 'text', text: 'same' }] } })
+    try {
+      await carrier.ready
+      expect(await send()).toMatchObject({ ok: false })
+      expect(await send()).toMatchObject({ ok: true })
+      expect(action.mock.calls.map(([input]) => input.kind === 'prompt' && input.requestId)).toEqual(['original', 'original'])
     } finally { carrier.dispose() }
   })
 

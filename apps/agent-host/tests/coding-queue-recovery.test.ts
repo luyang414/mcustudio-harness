@@ -1,6 +1,91 @@
 import { describe, it, expect } from 'vitest'
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue } from '../src/coding-queue-recovery.js'
 import { codingQueueRecoveryAt } from '../../../packages/desktop-protocol/src/coding-queue.js'
+import { codingFixture } from './coding-fixture.ts'
+import { createHash } from 'node:crypto'
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { CodingSubmissions } from '../src/coding-submissions.js'
+
+const fixture = codingFixture()
+
+it('同一会话重开后重送原请求不再消费，同文本异 ID 独立入历史', async () => {
+  const root = fixture.temp()
+  const first = await fixture.open(root, [{ text: 'first' }])
+  await first.start()
+  expect(await first.submitRequest({ requestId: 'request-a', text: 'same text' })).toMatchObject({ accepted: true })
+  await expect.poll(() => first.snapshot().runState).toBe('idle')
+  await first.dispose()
+  // Model the crash after the Pi user entry was written but before the receipt
+  // journal could record consumption. The body need not be available to reconcile.
+  const file = join(root, '.mcu-desktop', 'submissions', createHash('sha256').update('test-session').digest('hex'), 'receipts.json')
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  expect(saved.receipts[0]).toMatchObject({ state: 'consumed', messageId: expect.any(String) })
+  delete saved.receipts[0].messageId
+  saved.receipts[0].state = 'accepted'
+  writeFileSync(file, JSON.stringify(saved))
+  const second = await fixture.open(root, [{ text: 'second' }])
+  await second.start()
+  expect(await second.submitRequest({ requestId: 'request-a', text: 'same text' })).toMatchObject({ accepted: true, duplicate: true })
+  expect(await second.submitRequest({ requestId: 'request-a', text: 'changed text' })).toMatchObject({ accepted: false, submissionError: 'request-conflict' })
+  expect(await second.submitRequest({ requestId: 'request-b', text: 'same text' })).toMatchObject({ accepted: true })
+  await expect.poll(() => second.snapshot().runState).toBe('idle')
+  expect(second.snapshot().coding?.messages.filter(message => message.role === 'user').map(message => message.requestId)).toEqual(['request-a', 'request-b'])
+  expect(second.snapshot().coding?.messages.filter(message => message.role === 'user').map(row => row.blocks.find(block => block.type === 'text')))
+    .toEqual([expect.objectContaining({ text: 'same text' }), expect.objectContaining({ text: 'same text' })])
+})
+
+it('已受理未写入历史时显示恢复记录，确认不会重发原提交', async () => {
+  const root = fixture.temp()
+  const pending = { requestId: 'accepted-before-crash', text: 'same text' }
+  const first = new CodingSubmissions(join(root, '.mcu-desktop'), 'test-session')
+  expect(first.accept(pending, { text: pending.text }, 'follow-up')).toBeDefined()
+  const requests: unknown[] = []
+  const second = await fixture.open(root, [{ text: 'new' }], { requests })
+  await second.start()
+  expect(second.snapshot().coding?.queue?.recovery).toMatchObject({
+    operation: 'submit', status: 'failed', items: [expect.objectContaining({ text: pending.text, status: 'delivery-unknown' })],
+  })
+  expect(await second.submitRequest(pending)).toEqual({ accepted: false, submissionError: 'recovery-required' })
+  const recovery = second.snapshot().coding!.queue!.recovery!
+  expect(await second.acknowledgeQueueRecovery!({ recoveryId: recovery.id, revision: recovery.revision })).toBe(true)
+  expect(requests).toHaveLength(0)
+  expect(await second.submitRequest({ ...pending, requestId: 'explicit-new-send' })).toMatchObject({ accepted: true })
+  await expect.poll(() => second.activeTasks()).toHaveLength(0)
+  expect(requests).toHaveLength(1)
+  expect(await second.createSession()).toBeTruthy()
+  expect(second.snapshot().coding?.queue?.recovery).toBeUndefined()
+  expect(await second.submitRequest({ ...pending, requestId: 'explicit-new-send' })).toEqual({ accepted: true })
+  await expect.poll(() => second.activeTasks()).toHaveLength(0)
+  expect(requests).toHaveLength(2)
+})
+
+it('同文的插话和下一轮排队保留各自标识，并关联到模型尝试', async () => {
+  const root = fixture.temp()
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [{ text: 'first', waitBeforeFinish: gate }, { text: 'steered' }, { text: 'queued' }], { requests })
+  await service.start()
+  await service.submitRequest({ requestId: 'first', text: 'start' })
+  try {
+    await expect.poll(() => requests).toHaveLength(1)
+    expect(await service.submitRequest({ requestId: 'later', text: 'same' })).toEqual({ accepted: true })
+    expect(await service.submitRequest({ requestId: 'steer', text: 'same', delivery: 'steer' })).toEqual({ accepted: true })
+    expect(service.snapshot().coding?.queue?.items.map(item => item.requestId)).toEqual(['steer', 'later'])
+  } finally { release() }
+  await expect.poll(() => requests).toHaveLength(3)
+  await expect.poll(() => service.activeTasks()).toHaveLength(0)
+  expect(service.snapshot().coding?.messages.filter(row => row.role === 'user').map(row => row.requestId)).toEqual(['first', 'steer', 'later'])
+  const trace = readFileSync(join(root, '.mcu-desktop', 'events', 'test-session', 'events.jsonl'), 'utf8')
+    .trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'model.attempt.started')
+  expect(trace.map(row => row.payload.requestId)).toEqual(['first', 'steer', 'later'])
+  expect(trace[0]?.payload.request).toMatchObject({ version: 1, configuredRoute: { model: 'fake-model', api: 'anthropic-messages' },
+    roles: { system: 1, user: 1 }, toolCount: expect.any(Number), historyLeaf: expect.any(String) })
+  expect(trace[0]?.payload.request.toolCount).toBeGreaterThan(0)
+  expect(trace[1]?.payload.turnId).toBe(trace[0]?.payload.turnId)
+  expect(trace[2]?.payload.turnId).not.toBe(trace[0]?.payload.turnId)
+})
 
 describe('queue recovery journal', () => {
   it('acknowledges only the current failed recovery without changing its delivery evidence', () => {

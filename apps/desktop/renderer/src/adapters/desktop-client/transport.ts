@@ -1,6 +1,6 @@
-import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, commandGoModel, matchesCodingContext, parseHostParams, type CodingAction, type CodingActionContext,
+import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, type CodingAction, type CodingActionContext,
   type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
-  type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type WorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type WorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { bindDesktopView } from './binding'
 import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
 import { dshSessionId } from './session-id'
@@ -471,6 +471,7 @@ function actionsOf(live: LiveView | undefined): readonly string[] {
 
 export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopView) => void) {
   let current: DesktopView | undefined
+  let contentEpoch = 0
   let initialError = false
   let sessionState: SessionStateSnapshot | undefined
   const sessionStateOf = async (): Promise<SessionStateSnapshot> => {
@@ -491,7 +492,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     for (const prompt of runningPrompts) if (!map.has(prompt.text)) map.set(prompt.text, prompt.requestId)
     return map
   }
-  const sent = new Set<string>()
+  const sending = new Set<string>()
   let attachmentScope = 0
   let eventClientId: string | undefined
   const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal; sending?: boolean }>()
@@ -516,6 +517,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const binding = bindDesktopView(api, {
     accept(next) {
       const before = liveView(current)
+      const nextLive = liveView(next)
+      if (JSON.stringify(before?.context) !== JSON.stringify(nextLive?.context)) contentEpoch++
       current = next
       const after = liveView(next)
       if (before === undefined ? after !== undefined : after === undefined
@@ -524,14 +527,20 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         || before.context.workspaceId !== after.context.workspaceId || before.context.sessionId !== after.context.sessionId)) {
         requestIds.clear()
         runningPrompts.length = 0
-        sent.clear()
+        sending.clear()
+      }
+      if (after?.coding.submissionReceipts === true) {
+        pendingPrompt = undefined
+        runningPrompts.length = 0
       }
       if (pendingPrompt !== undefined) {
         if (after === undefined || !matchesCodingContext(next.hostInstanceId, after.coding, pendingPrompt.scope)) {
           pendingPrompt = undefined
         } else {
           const user = lastUser(after.coding)
-          if (user !== undefined && user !== pendingPrompt.priorUser) {
+          if (after.coding.messages.some(message => message.requestId === pendingPrompt?.requestId)) {
+            pendingPrompt = undefined
+          } else if (user !== undefined && user !== pendingPrompt.priorUser && after.coding.messages.find(message => message.id === user)?.requestId === undefined) {
             requestIds.set(user, pendingPrompt.requestId)
             pendingPrompt = undefined
           } else if (after.coding.activeTurnId !== undefined) {
@@ -544,6 +553,11 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       if (after !== undefined && runningPrompts.length > 0) {
         const known = new Set(before?.coding.messages.map(message => message.id))
         for (const message of after.coding.messages) {
+          if (message.requestId !== undefined) {
+            const exact = runningPrompts.findIndex(prompt => prompt.requestId === message.requestId)
+            if (exact !== -1) runningPrompts.splice(exact, 1)
+            continue
+          }
           if (message.role !== 'user' || known.has(message.id) || requestIds.has(message.id)) continue
           const text = message.blocks.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
           // Pi admits steering before follow-ups; each lane itself remains FIFO.
@@ -597,7 +611,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   async function action(input: CodingAction, signal: AbortSignal) {
     signal.throwIfAborted()
     const result = await api.codingAction(input)
-    if (result.attachmentError !== undefined || result.skillError !== undefined) {
+    if (result.attachmentError !== undefined || result.skillError !== undefined || result.submissionError !== undefined) {
       signal.throwIfAborted()
       if (!active(input.context)) throw streamDenied()
       return result
@@ -1509,7 +1523,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const content = request['content']
           const id = request['requestId']
           if (typeof id !== 'string' || id === '' || id.length > 200 || !['queue', 'steer'].includes(String(request['mode'])) || !Array.isArray(content)) return unavailable()
-          if (sent.has(id) || live.coding.compacting === true || (pendingPrompt !== undefined && live.coding.activeTurnId === undefined)) return failure('会话正忙。')
+          const inFlight = JSON.stringify([live.context.hostInstanceId, live.context.workspaceId, live.context.sessionId, id])
+          if (sending.has(inFlight)) return failure('消息正在发送。')
           if (content.length > ATTACHMENT_LIMITS.maxFiles + 1) return attachmentFailure('TOO_MANY_ATTACHMENTS')
           const texts: string[] = []
           const receipts: string[] = []
@@ -1535,25 +1550,32 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             if (resolved.kind !== 'resolveReferences') return failure('会话引用响应无效，草稿仍保留。')
             promptText = `${promptPrefix}${resolved.text}`.trim()
           }
-          const input = parseHostParams('codingAction', { kind: 'prompt', context: live.context, text: promptText, delivery: request['mode'],
+          const input = parseHostParams('codingAction', { kind: 'prompt', context: live.context, text: promptText, requestId: id, delivery: request['mode'],
             ...(receipts.length === 0 ? {} : { receipts }) })
           if (!input.ok) return failure('消息为空、过长或包含无效的附件。')
-          sent.add(id)
-          if (sent.size > 4096) sent.delete(sent.values().next().value!)
-          const pending = live.coding.activeTurnId === undefined
+          if (sending.has(inFlight)) return failure('消息正在发送。')
+          sending.add(inFlight)
+          const pending = live.coding.submissionReceipts !== true && live.coding.activeTurnId === undefined
             ? { scope: live.context, requestId: id, priorUser: lastUser(live.coding), started: false } : undefined
           if (pending !== undefined) pendingPrompt = pending
-          const running = pending === undefined ? { requestId: id, text: texts.join('\n'), mode: request['mode'] as 'queue' | 'steer' } : undefined
+          const running = live.coding.submissionReceipts !== true && pending === undefined ? { requestId: id, text: texts.join('\n'), mode: request['mode'] as 'queue' | 'steer' } : undefined
           if (running !== undefined) runningPrompts.push(running)
           try {
             const result = await action(input.value, signal)
-            if (result.attachmentError !== undefined || result.skillError !== undefined) {
-              sent.delete(id)
+            if (result.attachmentError !== undefined || result.skillError !== undefined || result.submissionError !== undefined || result.duplicate === true) {
               if (pending !== undefined && pendingPrompt === pending) pendingPrompt = undefined
               if (running !== undefined) {
                 const index = runningPrompts.indexOf(running)
                 if (index !== -1) runningPrompts.splice(index, 1)
               }
+              if (result.duplicate === true) return success({ accepted: true })
+              if (result.submissionError !== undefined) return failure({
+                'request-conflict': '该发送编号已用于不同内容，请重新创建草稿。',
+                'recovery-required': '请在输入框上方核对提交恢复记录，再决定是否重新发送。',
+                'queue-full': '提交队列或回执记录已满，草稿仍保留。',
+                'attachment-steer-unavailable': '运行中不能插话发送附件。请选择排队发送。',
+                'submission-unavailable': '当前无法安全受理消息，草稿仍保留。',
+              }[result.submissionError])
               return result.attachmentError === undefined
                 ? failure('所选技能不存在或已失效。请重新加载技能目录后重试；草稿仍保留。')
                 : attachmentFailure(result.attachmentError)
@@ -1566,7 +1588,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               if (index !== -1) runningPrompts.splice(index, 1)
             }
             throw error
-          }
+          } finally { sending.delete(inFlight) }
           return success({ accepted: true })
         }
         case 'session/cancel': {
@@ -1810,7 +1832,37 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
   }
 
-  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, ready: binding.ready, dispose() {
+  async function resolveRecordContentRef(seq: number): Promise<CodingRecordContentRef | undefined> {
+    await binding.ready
+    const live = liveView(current), epoch = contentEpoch
+    if (live === undefined || lifetime.signal.aborted || !Number.isSafeInteger(seq) || seq < 0) return undefined
+    const records = live.coding.journal?.records ?? projectJournalMessages(live.coding.messages)
+    let record = records.find(row => row.event.seq === seq)
+    if (record === undefined && api.codingQuery !== undefined) {
+      const page = await api.codingQuery({ kind: 'history', context: live.context, throughSeq: seq, beforeSeq: seq + 1, limit: 1 })
+      if (!active(live.context) || epoch !== contentEpoch || lifetime.signal.aborted) throw new Error('会话已切换，未读取完整内容。')
+      if (page.kind === 'history') record = page.records.find(row => row.event.seq === seq)
+    }
+    if (record === undefined || !['user/message', 'assistant/message', 'tool/call', 'tool/result'].includes(record.event.type)) return undefined
+    return { seq, recordId: journalRecordIdentity(record) }
+  }
+
+  async function readRecordContent(ref: CodingRecordContentRef, offset = 0, revision?: string): Promise<Extract<CodingQueryResult, { kind: 'recordContent' }>> {
+    await binding.ready
+    const live = liveView(current), epoch = contentEpoch
+    if (live === undefined || api.codingQuery === undefined || lifetime.signal.aborted) throw new Error('完整内容读取暂不可用。')
+    const query = codingQueryAt({ kind: 'recordContent', context: live.context, ...ref, offset, limit: RECORD_CONTENT_PAGE_CHARS,
+      ...(revision === undefined ? {} : { revision }) })
+    const raw = await api.codingQuery(query)
+    if (!active(live.context) || epoch !== contentEpoch || lifetime.signal.aborted) throw new Error('会话已切换，未读取完整内容。')
+    const page = codingQueryResultAt(raw)
+    if (page.kind === 'error') throw new Error(page.code === 'cursor-invalid' ? '内容已变化，请重新读取。' : '无法读取已保存的完整内容。')
+    if (page.kind !== 'recordContent' || page.seq !== ref.seq || page.recordId !== ref.recordId || page.offset !== offset
+      || revision !== undefined && page.revision !== revision) throw new Error('完整内容响应与当前记录不匹配。')
+    return page
+  }
+
+  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, readRecordContent, resolveRecordContentRef, ready: binding.ready, dispose() {
     preferenceEvents?.removeEventListener('mcu:preferences-changed', preferencesChanged)
     lifetime.abort(); binding.dispose()
   } }

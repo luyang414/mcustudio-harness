@@ -1,14 +1,65 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
 import { parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
 
+it('同轮只在真实读取后注入该子目录的已准入规则', async () => {
+  const root = fixture.temp()
+  for (const dir of ['a', 'b']) {
+    mkdirSync(join(root, dir))
+    writeFileSync(join(root, dir, 'AGENTS.md'), `SCOPED_RULE_${dir}`)
+    writeFileSync(join(root, dir, 'file.txt'), 'evidence')
+  }
+  writeFileSync(join(root, 'AGENTS.md'), 'ROOT_RULE')
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [
+    { toolCalls: [{ id: 'read-a', name: 'read_file', arguments: { path: 'a/file.txt' } }] },
+    { toolCalls: [{ id: 'reread-a', name: 'read_file', arguments: { path: 'a/file.txt' } },
+      { id: 'read-b', name: 'read_file', arguments: { path: 'b/file.txt' } }] },
+    { text: 'done' },
+    { text: 'new session' },
+  ], { projectResources: ['AGENTS.md', 'a/AGENTS.md', 'b/AGENTS.md'], requests })
+  await service.start()
+  await service.prompt('inspect a')
+  expect(JSON.stringify(requests[0])).toContain('ROOT_RULE')
+  expect(JSON.stringify(requests[0])).not.toMatch(/SCOPED_RULE_/u)
+  expect(JSON.stringify(requests[1])).toContain('SCOPED_RULE_a')
+  expect(JSON.stringify(requests[1])).not.toContain('SCOPED_RULE_b')
+  expect(JSON.stringify(requests[2]).match(/SCOPED_RULE_a/gu)).toHaveLength(1)
+  expect(JSON.stringify(requests[2])).toContain('SCOPED_RULE_b')
+  expect(service.snapshot().coding?.messages.flatMap(row => row.contextInjections ?? []).flatMap(row => row.source?.changes ?? []))
+    .toContainEqual(expect.objectContaining({ path: join(root, 'a', 'AGENTS.md'), action: 'set' }))
+  expect(await service.createSession()).toBeTruthy()
+  await service.prompt('start with empty history')
+  expect(JSON.stringify(requests[3])).toContain('ROOT_RULE')
+  expect(JSON.stringify(requests[3])).not.toMatch(/SCOPED_RULE_/u)
+})
+
+it('Host 从工作区外载入精确授权，更新文件后原授权失效', async () => {
+  const root = fixture.temp()
+  const preferences = fixture.temp()
+  const path = join(root, 'AGENTS.md')
+  writeFileSync(path, 'APPROVED_VERSION')
+  writeFileSync(join(preferences, 'project-resource-grants.json'), JSON.stringify({ workspaces: [{ root, files: [
+    { path: 'AGENTS.md', sha256: createHash('sha256').update('APPROVED_VERSION').digest('hex') },
+  ] }] }))
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [{ text: 'first' }, { text: 'second' }], { env: { MCU_PREFERENCE_DIR: preferences }, requests })
+  await service.start()
+  await service.prompt('first')
+  writeFileSync(path, 'UNAPPROVED_VERSION')
+  await service.prompt('second')
+  expect(JSON.stringify(requests[0])).toContain('APPROVED_VERSION')
+  expect(JSON.stringify(requests[1])).not.toMatch(/(?:APPROVED_VERSION|UNAPPROVED_VERSION)/u)
+})
+
 it('上下文明细覆盖真实系统提示、工具定义和读取到的文件，重开仍可计算', async () => {
   const root = fixture.temp()
-  writeFileSync(join(root, 'context.txt'), 'context from file '.repeat(1000))
+  writeFileSync(join(root, 'context.txt'), 'context from file\n'.repeat(1000))
   const service = await fixture.open(root, [
     { toolCalls: [{ id: 'read-context', name: 'read_file', arguments: { path: 'context.txt' } }] },
     { text: '已读取资料', usage: { input: 6000, output: 20, totalTokens: 6020 } },

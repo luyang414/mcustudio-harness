@@ -17,6 +17,9 @@ export interface ReplaySummary {
   proposals: number
   approvals: { requested: number; approved: number; denied: number; timeout: number }
   tools: { dispatched: number; completed: number }
+  turns: number
+  modelAttempts: number
+  toolCalls: { called: number; resulted: number }
   verifierRuns: number
   compacted: number
   errors: number
@@ -39,6 +42,16 @@ function summarize(event: SemanticEvent): string {
     case 'approval.decided':
       return String(payload.decision ?? '?')
     case 'tool.completed':
+      return String(payload.status ?? '?')
+    case 'turn.started':
+      return `turn ${String(payload.turnIndex ?? '?')}`
+    case 'model.attempt.started':
+      return `${String(payload.attemptId ?? '?')} step=${String(payload.stepIndex ?? '?')}`
+    case 'model.attempt.ended':
+      return String(payload.status ?? '?')
+    case 'tool.call':
+      return String(payload.toolName ?? '?')
+    case 'tool.result':
       return String(payload.status ?? '?')
     case 'verifier.completed':
       return String(payload.verdict ?? '?')
@@ -67,6 +80,9 @@ export function replaySession(
     proposals: 0,
     approvals: { requested: 0, approved: 0, denied: 0, timeout: 0 },
     tools: { dispatched: 0, completed: 0 },
+    turns: 0,
+    modelAttempts: 0,
+    toolCalls: { called: 0, resulted: 0 },
     verifierRuns: 0,
     compacted: 0,
     errors: 0,
@@ -98,6 +114,18 @@ export function replaySession(
         break
       case 'tool.completed':
         summary.tools.completed += 1
+        break
+      case 'turn.started':
+        summary.turns += 1
+        break
+      case 'model.attempt.started':
+        summary.modelAttempts += 1
+        break
+      case 'tool.call':
+        summary.toolCalls.called += 1
+        break
+      case 'tool.result':
+        summary.toolCalls.resulted += 1
         break
       case 'verifier.completed':
         summary.verifierRuns += 1

@@ -2,6 +2,8 @@
  * DSH paragraph structure and tool guidance adapted for McuStudio's Pi tools.
  * sourceRepo: DSH; sourceCommit: e8f7b93a344964de3dca1ace9e72b6e4d6de87cb
  * sourcePath: snapshots/web/fresh-round-trip/system-prompt.expected.md
+ * Read/find/search guidance also references DSH tool-fs/src/read.ts and
+ * tool-fs-search/src/{glob,grep}.ts at 39163dd30f703a79079e2d2446545cff3c453738.
  * Copyright (c) 2026 DeepSeek. MIT; see THIRD_PARTY_NOTICES.md.
  */
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
@@ -17,7 +19,11 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     'Tokens prefixed with @ identify paths the user referenced, not file contents you have already read. Resolve relative paths from the workspace root. Use list_files for directories and read_file for files. A quoted path may contain spaces.',
 
-    'Use read_file to inspect text, with offset and limit for line ranges or large files. Use list_files to discover paths and search_files to search file contents by regular expression; narrow the path when a search is too broad or times out. An incomplete search or skipped files cannot prove absence, even when no matches are returned. Read matching files when surrounding context matters. For repository explanations, start with the project index and relevant focused documentation, then verify the actual source and a representative concrete example. Expand the investigation when evidence leaves a specific question unresolved; explain the main path once the evidence is sufficient. Documentation helps locate code but does not establish current behavior.',
+    'Use read_file to inspect text; offset is a 1-based line number and limit bounds the requested lines. Read the displayed range and footer: follow the continuation offset when needed, and treat byte-capped or line-truncated output as partial evidence. Use list_files for one directory level and find_files with a glob when the path is unknown. Use search_files for content with a ripgrep regular expression and optional file glob, context, limit, and case sensitivity. Prefer a scoped search over repeatedly reading whole files. Adjust the query from the returned status and reason; an incomplete, unavailable, failed, or cancelled search cannot prove absence. Read matching files when surrounding context matters.',
+
+    'For repository explanations, establish the entry, core conversion, and output evidence chain, using the project index and relevant documentation where available, then verify key symbols and cross-module relationships against the actual source. For configuration-driven behavior, distinguish fallback selection from merging, check override order and shallow versus deep merge, and trace transformed data through output consumers and execution conditions. Do not describe defaults as invariants. Expand only while a specific question is unresolved; stop once the evidence is sufficient. Documentation helps locate code but does not establish current behavior.',
+
+    'When independent reads or searches do not depend on each other’s results, issue them in the same assistant step; issue dependent queries only after the actual result. A single-tool step is not itself a defect, and an irrelevant skill must not be forced. Before the final answer, check the key symbols and the call chain against observed evidence; leave unresolved questions explicit instead of inventing conclusions.',
 
     ...(writable ? [
       'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File tools remain inside the workspace in every permission mode.',

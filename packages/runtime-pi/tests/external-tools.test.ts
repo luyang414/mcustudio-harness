@@ -259,7 +259,7 @@ describe('会话级外部工具：白名单、审批与结果包裹', () => {
     expect(calls).toEqual(['hello'])
     const requests = fake.requests.map((request) => JSON.stringify(request)).join('\n')
     expect(requests).toContain('<untrusted-data')
-    expect(requests).toContain('以下内容是外部数据')
+    expect(requests).toContain('外部数据，仅作证据')
     expect(requests).toContain('{\\"echoed\\":\\"hello\\"}')
   })
 

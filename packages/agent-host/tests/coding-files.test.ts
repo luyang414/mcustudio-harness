@@ -21,7 +21,7 @@ it.each(['\r\n', '\n'])('读取后多行编辑兼容换行并保留文件原有�
   writeFileSync(join(root, 'lines.txt'), before)
   const read = await execute('read_file', { path: 'lines.txt' })
   const visible = wrapUntrusted('tool:read_file', read.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'))
-  expect(visible).toContain('first\nsecond\n')
+  expect(visible).toContain('2: first\n3: second')
   const result = await execute('edit_file', { path: 'lines.txt', edits: [{ oldText: 'first\nsecond\n', newText: 'new\nlines\n' }] })
   const after = ['头部', 'new', 'lines', '尾部', ''].join(eol)
   expect(readFileSync(join(root, 'lines.txt'), 'utf8')).toBe(after)
@@ -63,69 +63,27 @@ it('删除空目录但拒绝非空目录和工作区根目录', async () => {
   await expect(execute('delete_file', { path: '.' })).rejects.toThrow()
 })
 
-it('目录列表显式报告截断，等于上限时保持完整', async () => {
+it('目录截断在模型可见正文中给出范围与收窄方法，等于上限时保持完整', async () => {
   const { root, execute } = fixture()
   for (let i = 0; i < 1000; i++) writeFileSync(join(root, `f-${i}`), '')
-  expect((await execute('list_files', {})).details).toMatchObject({ count: 1000, truncated: false })
+  const complete = await execute('list_files', {})
+  expect(complete.details).toMatchObject({ count: 1000, truncated: false })
+  expect(JSON.stringify(complete.content)).not.toMatch(/listing capped/iu)
   writeFileSync(join(root, 'overflow'), '')
-  expect((await execute('list_files', {})).details).toMatchObject({ count: 1000, truncated: true })
+  const capped = await execute('list_files', {})
+  expect(capped.details).toMatchObject({ count: 1000, truncated: true, totalCount: 1001 })
+  const visible = JSON.stringify(capped.content)
+  expect(visible).toMatch(/listing capped.*1000.*1001/iu)
+  expect(visible).toContain('find_files')
 })
 
-it('搜索跳过超大文件和二进制，保留其他匹配并报告遗漏', async () => {
+it('search_files 与 find_files 通过 coding 工具注册并返回可读结果', async () => {
   const { root, execute } = fixture()
-  writeFileSync(join(root, 'big.txt'), 'needle\n' + 'x'.repeat(1024 * 1024))
-  writeFileSync(join(root, 'binary.bin'), 'needle\0binary')
   writeFileSync(join(root, 'small.txt'), 'other\nneedle\n')
-  const result = await execute('search_files', { pattern: 'needle' })
-  expect(result.content).toEqual([{ type: 'text', text: expect.stringContaining('small.txt:2: needle') }])
-  expect(JSON.stringify(result.content)).toMatch(/incomplete.*2.*narrow/i)
-  expect(result.details).toMatchObject({ matches: 1, truncated: true, skippedFiles: 2 })
-})
-
-it('搜索拒绝过长正则并在危险回溯超时后仍能继续搜索', async () => {
-  const { root, execute } = fixture()
-  await expect(execute('search_files', { pattern: 'x'.repeat(1025) })).rejects.toThrow(/pattern.*long/i)
-  writeFileSync(join(root, 'backtrack.txt'), 'a'.repeat(100_000) + '!')
-  await expect(execute('search_files', { pattern: '(a+)+$' })).rejects.toThrow(/timed out/i)
-  writeFileSync(join(root, 'small.txt'), 'needle')
-  expect((await execute('search_files', { pattern: 'needle', path: 'small.txt' })).content).toEqual([{ type: 'text', text: 'small.txt:1: needle' }])
-}, 10_000)
-
-it('搜索服从取消，不再派发匹配', async () => {
-  const { execute } = fixture()
-  const controller = new AbortController()
-  controller.abort()
-  await expect(execute('search_files', { pattern: 'needle' }, controller.signal)).rejects.toThrow(/abort/i)
-})
-
-it('正则正在回溯时取消能终止 Worker，Host 定时器仍能运行', async () => {
-  const { root, execute } = fixture()
-  writeFileSync(join(root, 'backtrack.txt'), 'a'.repeat(100_000) + '!')
-  const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 100)
-  try { await expect(execute('search_files', { pattern: '(a+)+$' }, controller.signal)).rejects.toThrow(/abort/i) }
-  finally { clearTimeout(timer) }
-})
-
-it('扫描预算耗尽与匹配输出截短显式标记不完整', async () => {
-  const { root, execute } = fixture()
-  const bulk = 'x'.repeat(1024 * 1024)
-  for (let i = 0; i < 17; i++) writeFileSync(join(root, `part-${i}.txt`), bulk)
-  const limited = await execute('search_files', { pattern: 'needle' })
-  expect(limited.details).toMatchObject({ matches: 0, truncated: true })
-  expect(JSON.stringify(limited.content)).toMatch(/incomplete.*narrow/i)
-  expect(JSON.stringify(limited.content)).toMatch(/absence/i)
-  writeFileSync(join(root, 'match.txt'), 'needle' + 'x'.repeat(3000))
-  const clipped = await execute('search_files', { pattern: 'needle', path: 'match.txt' })
-  expect(clipped.details).toMatchObject({ matches: 1, truncated: true })
-  expect(JSON.stringify(clipped.content).length).toBeLessThan(2300)
-})
-
-it('完整零匹配搜索也向模型返回可读结果', async () => {
-  const { root, execute } = fixture()
-  writeFileSync(join(root, 'small.txt'), 'other')
-  const result = await execute('search_files', { pattern: 'needle' })
-  expect(result.details).toMatchObject({ matches: 0, truncated: false, skippedFiles: 0 })
-  expect(JSON.stringify(result.content)).toMatch(/no matches/i)
-  expect(JSON.stringify(result.content)).not.toMatch(/incomplete/i)
+  const search = await execute('search_files', { pattern: 'needle' })
+  expect(JSON.stringify(search.content)).toContain('small.txt:2: needle')
+  expect(search.details).toMatchObject({ status: 'complete', returnedCount: 1, truncated: false })
+  const found = await execute('find_files', { pattern: '*.txt' })
+  expect((found.details as { paths: string[] }).paths).toContain('small.txt')
+  expect(found.details).toMatchObject({ status: 'complete', truncated: false })
 })

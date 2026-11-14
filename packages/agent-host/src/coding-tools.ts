@@ -11,7 +11,8 @@ import {
 import { CommandAbortedError, CommandExecutor, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, validateCommandTimeout, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import type { CommandOutputStore } from './output-store.js'
 import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
-import { searchWorkspace } from './workspace-search.js'
+import { findWorkspaceFiles, searchWorkspaceContent } from './workspace-rg.js'
+import { MAX_READ_LINES, readWorkspaceFile } from './workspace-read.js'
 
 export interface CodingToolsOptions {
   askUser?: (toolCallId: string, params: unknown, signal?: AbortSignal) => ReturnType<ToolDefinition['execute']>
@@ -23,6 +24,8 @@ export interface CodingToolsOptions {
   /** 命令超时与输出上限；默认值与现有执行器一致。 */
   timeoutMs?: number
   outputCapBytes?: number
+  /** 受控 ripgrep 绝对路径；缺省从 Host PATH/MCU_RG_PATH 解析。 */
+  rgPath?: string
   /** 只读模式只注册读取/搜索工具，不注册写、移动、删除或命令。 */
   mode?: 'read-only' | 'workspace-write' | 'danger-full-access'
   /** 计划模式隐藏全部写入/执行工具，仅保留只读工具与计划提交。 */
@@ -39,7 +42,8 @@ export interface CodingToolsOptions {
   outputs?: CommandOutputStore
 }
 
-const READ_OUTPUT_LIMIT = 1024 * 1024
+const READ_OUTPUT_LIMIT = 32_768
+const OUTPUT_PREVIEW_LIMIT = 12_000
 
 export const DEFAULT_CODING_COMMANDS = [
   'node',
@@ -56,7 +60,6 @@ export const DEFAULT_CODING_COMMANDS = [
   'cmd.exe',
 ] as const
 
-const READ_LIMIT_BYTES = 512 * 1024
 const LIST_LIMIT = 1000
 
 /** The same validated access request is displayed and consumed by Host execution. */
@@ -98,12 +101,6 @@ function atomicWrite(absolute: string, content: string): void {
   }
 }
 
-function lineWindow(text: string, offset: number | undefined, limit: number | undefined): { text: string; truncated: boolean } {
-  const lines = text.split('\n')
-  const start = Math.max(0, (offset ?? 1) - 1)
-  const end = limit === undefined ? lines.length : Math.min(lines.length, start + Math.max(1, limit))
-  return { text: lines.slice(start, end).join('\n'), truncated: end < lines.length }
-}
 
 function simpleDiff(root: string, absolute: string, before: string, after: string): string {
   const path = displayPath(root, absolute)
@@ -238,41 +235,45 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'read_file',
       label: 'Read File',
-      description: '读取工作区内文件的内容；支持 offset/limit 按行读取。',
+      description: '读取工作区内文本文件；返回从 1 开始的行号、实际显示范围和 EOF 或继续位置。默认最多 2000 行、48 KiB，单行最多 4 KiB；截断后按正文中的 offset 继续。目录使用 list_files。',
       promptSnippet: 'read_file(path, offset?, limit?) - read a workspace file',
       parameters: schema({
         type: 'object',
         properties: {
-          path: { type: 'string' },
-          offset: { type: 'number' },
-          limit: { type: 'number' },
+          path: { type: 'string', description: 'File path relative to the workspace root, or an absolute path inside the workspace.' },
+          offset: { type: 'integer', minimum: 1, default: 1, description: '1-based first line to read. Use the continuation offset from a capped result.' },
+          limit: { type: 'integer', minimum: 1, maximum: MAX_READ_LINES, default: MAX_READ_LINES, description: 'Maximum source lines to return; the byte cap can return fewer lines.' },
         },
         required: ['path'],
         additionalProperties: false,
       }),
-      async execute(_toolCallId: string, params: unknown) {
+      async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
         const p = params as Record<string, unknown>
-        const absolute = pathInside(root, String(p['path'] ?? ''))
-        const content = readFileSync(absolute, 'utf8')
-        if (Buffer.byteLength(content, 'utf8') > READ_LIMIT_BYTES) {
-          throw new Error(`file too large to read (${Buffer.byteLength(content, 'utf8')} bytes)`)
-        }
-        const window = lineWindow(
-          content,
-          typeof p['offset'] === 'number' ? p['offset'] : undefined,
-          typeof p['limit'] === 'number' ? p['limit'] : undefined,
-        )
-        return textResult(window.text, { path: displayPath(root, absolute), truncated: window.truncated })
+        const result = await readWorkspaceFile(root, String(p['path'] ?? ''), {
+          ...(typeof p['offset'] === 'number' ? { offset: p['offset'] } : {}),
+          ...(typeof p['limit'] === 'number' ? { limit: p['limit'] } : {}),
+          ...(signal === undefined ? {} : { signal }),
+        })
+        return textResult(result.text, {
+          path: result.path,
+          startLine: result.startLine,
+          endLine: result.endLine,
+          eof: result.eof,
+          truncated: result.truncated,
+          ...(result.nextOffset === undefined ? {} : { nextOffset: result.nextOffset }),
+          ...(result.totalLines === undefined ? {} : { totalLines: result.totalLines }),
+          ...(result.lineTruncated === undefined ? {} : { lineTruncated: true }),
+        })
       },
     },
     {
       name: 'list_files',
       label: 'List Files',
-      description: '列出工作区内目录的文件与子目录。',
+      description: '列出工作区内目录一层的文件与子目录，最多 1000 项；截断时在正文提示，使用 find_files 或子目录收窄。排除受保护名称与符号链接。',
       promptSnippet: 'list_files(path?) - list workspace files',
       parameters: schema({
         type: 'object',
-        properties: { path: { type: 'string' } },
+        properties: { path: { type: 'string', default: '.', description: 'Directory inside the workspace. Defaults to the workspace root; does not recurse.' } },
         required: [],
         additionalProperties: false,
       }),
@@ -290,29 +291,89 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const entries = visible
           .slice(0, LIST_LIMIT)
           .map((entry) => `${entry.isDirectory() ? 'dir ' : 'file'} ${entry.name}`)
-        return textResult(entries.join('\n'), { path: displayPath(root, absolute), count: entries.length, truncated: visible.length > LIST_LIMIT })
+        const truncated = visible.length > LIST_LIMIT
+        const notice = truncated ? [`Directory listing capped: showing ${entries.length} of ${visible.length} entries. Use find_files with a narrower pattern or list a subdirectory.`] : []
+        return textResult([...entries, ...notice].join('\n'), { path: displayPath(root, absolute), count: entries.length, truncated, totalCount: visible.length })
       },
     },
     {
-      name: 'search_files',
-      label: 'Search Files',
-      description: '在工作区内按正则搜索文件内容，返回路径、行号和匹配行。',
-      promptSnippet: 'search_files(pattern, path?) - search text in workspace files',
+      name: 'find_files',
+      label: 'Find Files',
+      description: '按 glob 查找工作区内文件路径，不搜索内容。返回相对路径、数量、范围与完成状态；遵守 ignore 规则并排除受保护路径，截断或失败不能证明不存在。',
+      promptSnippet: 'find_files(pattern, path?, limit?) - find file paths by glob; respects workspace ignore rules',
       parameters: schema({
         type: 'object',
-        properties: { pattern: { type: 'string' }, path: { type: 'string' } },
+        properties: {
+          pattern: { type: 'string', description: "Ripgrep file glob, such as '**/*.ts' or 'src/**/*.json'. Slash-containing patterns match from the workspace root; use **/ to match at any depth." },
+          path: { type: 'string', default: '.', description: 'Search root directory inside the workspace; defaults to the workspace root.' },
+          limit: { type: 'integer', minimum: 1, maximum: 1000, default: 200, description: 'Maximum paths returned. Narrow path or pattern when results are capped.' },
+        },
         required: ['pattern'],
         additionalProperties: false,
       }),
       async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
         const p = params as Record<string, unknown>
-        const result = await searchWorkspace(root, String(p['pattern'] ?? ''),
-          typeof p['path'] === 'string' && p['path'] !== '' ? p['path'] : '.', signal)
-        const status = result.truncated
-          ? `[Search incomplete; skipped files: ${result.skippedFiles}. Narrow the path or pattern; zero matches cannot prove absence.]`
-          : result.matches.length === 0 ? 'No matches found in the searchable files.' : ''
-        return textResult([...result.matches, ...(status === '' ? [] : [status])].join('\n'),
-          { matches: result.matches.length, truncated: result.truncated, skippedFiles: result.skippedFiles })
+        const result = await findWorkspaceFiles(root, String(p['pattern'] ?? ''), {
+          ...(typeof p['path'] === 'string' && p['path'] !== '' ? { path: p['path'] } : {}),
+          ...(typeof p['limit'] === 'number' ? { limit: p['limit'] } : {}),
+          ...(signal === undefined ? {} : { signal }),
+          ...(options.rgPath === undefined ? {} : { ripgrep: { executable: options.rgPath } }),
+        })
+        const summary = result.status === 'complete'
+          ? `Found ${result.returnedCount} paths. Scope: ${result.scope}`
+          : `[Search ${result.status}; returned ${result.returnedCount} paths${result.reason === undefined ? '' : `; ${result.reason}`}; scope: ${result.scope}]`
+        return textResult([...result.paths, summary].join('\n'), {
+          paths: result.paths,
+          status: result.status,
+          returnedCount: result.returnedCount,
+          truncated: result.truncated,
+          scope: result.scope,
+          ...(result.reason === undefined ? {} : { reason: result.reason }),
+        })
+      },
+    },
+    {
+      name: 'search_files',
+      label: 'Search Files',
+      description: '按 ripgrep 正则搜索工作区内文本内容，返回路径、从 1 开始的行号、匹配行和完成状态。遵守 ignore 规则并排除受保护路径；支持 glob 和上下文，截断或失败不能证明不存在。',
+      promptSnippet: 'search_files(pattern, path?, glob?, context?, limit?, ignoreCase?) - search text in workspace files',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          pattern: { type: 'string', description: 'Ripgrep regular expression, not a filename glob. Escape regex metacharacters to match them literally.' },
+          path: { type: 'string', default: '.', description: 'File or directory inside the workspace to search; defaults to the workspace root.' },
+          glob: { type: 'string', description: "Ripgrep file glob, such as '*.ejs' or '**/*.ts'. Slash-containing patterns match from the workspace root; use **/ to match at any depth." },
+          context: { type: 'integer', minimum: 0, maximum: 20, default: 0, description: 'Surrounding lines before and after each match.' },
+          limit: { type: 'integer', minimum: 1, maximum: 1000, default: 200, description: 'Maximum result lines returned, including context lines. Narrow the query when capped.' },
+          ignoreCase: { type: 'boolean', default: true, description: 'Case-insensitive by default; set false for exact symbol casing.' },
+        },
+        required: ['pattern'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
+        const p = params as Record<string, unknown>
+        const result = await searchWorkspaceContent(root, String(p['pattern'] ?? ''), {
+          ...(typeof p['path'] === 'string' && p['path'] !== '' ? { path: p['path'] } : {}),
+          ...(typeof p['glob'] === 'string' && p['glob'] !== '' ? { glob: p['glob'] } : {}),
+          ...(typeof p['context'] === 'number' ? { context: p['context'] } : {}),
+          ...(typeof p['limit'] === 'number' ? { limit: p['limit'] } : {}),
+          ...(typeof p['ignoreCase'] === 'boolean' ? { ignoreCase: p['ignoreCase'] } : {}),
+          ...(signal === undefined ? {} : { signal }),
+          ...(options.rgPath === undefined ? {} : { ripgrep: { executable: options.rgPath } }),
+        })
+        const summary = result.status === 'complete'
+          ? result.returnedCount === 0
+            ? `No matches found. Scope: ${result.scope}`
+            : `Found ${result.returnedCount} matches. Scope: ${result.scope}`
+          : `[Search ${result.status}; returned ${result.returnedCount} matches${result.reason === undefined ? '' : `; ${result.reason}`}; scope: ${result.scope}]`
+        return textResult([...result.matches, summary].join('\n'), {
+          matches: result.returnedCount,
+          status: result.status,
+          returnedCount: result.returnedCount,
+          truncated: result.truncated,
+          scope: result.scope,
+          ...(result.reason === undefined ? {} : { reason: result.reason }),
+        })
       },
     },
     {
@@ -515,31 +576,45 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
           )
         } catch (error) {
           if (!(error instanceof CommandAbortedError)) throw error
-          options.outputs?.put({ toolCallId, command: [command, ...args].join(' '), ...progress, exitCode: null })
-          return { ...textResult(JSON.stringify({ ...progress, exitCode: null, aborted: true, hint: '命令已停止' }), { ...progress, exitCode: null, cwd: cwd ?? root, timedOut: false, aborted: true, enforcement: activeExecutor.enforcement() }), isError: true }
+          let retentionError: string | undefined
+          try { options.outputs?.put({ toolCallId, command: [command, ...args].join(' '), ...progress, exitCode: null }) } catch { retentionError = 'Output retention failed; complete captured output is included inline.' }
+          return { ...textResult(JSON.stringify({ ...progress, exitCode: null, aborted: true, hint: '命令已停止', ...(retentionError === undefined ? {} : { retentionError }) }), { ...progress, exitCode: null, cwd: cwd ?? root, timedOut: false, aborted: true, enforcement: activeExecutor.enforcement() }), isError: true }
         } finally {
           if (updateTimer !== undefined) clearTimeout(updateTimer)
           options.onEnforcement?.(activeExecutor.enforcement())
           if (access.sandboxMode === 'danger-full-access') activeExecutor.dispose()
         }
         const enforcement: SandboxEnforcement = activeExecutor.enforcement()
-        options.outputs?.put({
+        let retained = false
+        let retentionError: string | undefined
+        try { options.outputs?.put({
           toolCallId,
           command: [command, ...args].join(' '),
           stdout: result.stdout,
           stderr: result.stderr,
           exitCode: result.exitCode,
           truncated: result.truncated,
-        })
+        }); retained = options.outputs?.get(toolCallId) !== undefined } catch { retentionError = 'Output retention failed; complete captured output is included inline.' }
+        const preview = (text: string) => {
+          const chars = Array.from(text)
+          if (!retained || chars.length <= OUTPUT_PREVIEW_LIMIT / 2) return { text, omittedCharacters: 0 }
+          const count = OUTPUT_PREVIEW_LIMIT / 4
+          return { text: chars.slice(0, count).join('') + '\n[... omitted ...]\n' + chars.slice(-count).join(''), omittedCharacters: chars.length - count * 2 }
+        }
+        const stdoutPreview = preview(result.stdout)
+        const stderrPreview = preview(result.stderr)
+        const omittedCharacters = stdoutPreview.omittedCharacters + stderrPreview.omittedCharacters
         return textResult(
           JSON.stringify({
             exitCode: result.exitCode,
-            stdout: result.stdout,
-            stderr: result.stderr,
+            stdout: stdoutPreview.text,
+            stderr: stderrPreview.text,
+            ...(retentionError === undefined ? {} : { retentionError }),
+            ...(omittedCharacters === 0 ? {} : { previewClipped: true, omittedCharacters, characterUnit: 'Unicode code points', hint: `Read captured stdout then stderr with read_output({"toolCallId":${JSON.stringify(toolCallId)},"offset":0,"limit":${READ_OUTPUT_LIMIT}}); continue using nextOffset.` }),
             timedOut: result.timedOut,
             truncated: result.truncated,
             enforcement,
-            ...(result.truncated ? { hint: `输出已截断；超出执行器上限的内容未保留，无法恢复。${options.outputs === undefined ? '' : `用 read_output({"toolCallId":"${toolCallId}"}) 读取已保留的输出。`}` } : {}),
+            ...(result.truncated ? { executorWarning: `输出已截断；超出执行器上限的内容未保留，无法恢复。${!retained ? '' : `用 read_output({"toolCallId":"${toolCallId}"}) 读取已保留的输出。`}` } : {}),
           }),
           {
             exitCode: result.exitCode,
@@ -558,10 +633,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       name: 'read_output',
       label: 'Read Output',
       description: '按 toolCallId 读取本次会话中命令已保留的输出；超出执行器上限的内容无法恢复。',
-      promptSnippet: 'read_output(toolCallId) - retrieve retained command output; executor overflow cannot be recovered',
+      promptSnippet: 'read_output(toolCallId, offset=0, limit=32768) - page captured stdout then stderr by Unicode character offset; continue at nextOffset; executor overflow cannot be recovered',
       parameters: schema({
         type: 'object',
-        properties: { toolCallId: { type: 'string' } },
+        properties: { toolCallId: { type: 'string' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: READ_OUTPUT_LIMIT } },
         required: ['toolCallId'],
         additionalProperties: false,
       }),
@@ -570,13 +645,15 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const id = String(p['toolCallId'] ?? '')
         const entry = options.outputs?.get(id)
         if (entry === undefined) throw new Error(`no stored output for toolCallId: ${id}`)
-        const warning = entry.truncated ? '[输出已截断；超出执行器上限的内容未保留，无法恢复]\n' : ''
-        const text = `${warning}command: ${entry.command}\nexitCode: ${entry.exitCode}\n--- stdout ---\n${entry.stdout}\n--- stderr ---\n${entry.stderr}`
-        return textResult(text.slice(0, READ_OUTPUT_LIMIT), {
-          toolCallId: id,
-          exitCode: entry.exitCode,
-          truncated: entry.truncated || text.length > READ_OUTPUT_LIMIT,
-        })
+        const offset = p['offset'] ?? 0
+        const limit = p['limit'] ?? READ_OUTPUT_LIMIT
+        if (typeof offset !== 'number' || !Number.isSafeInteger(offset) || offset < 0) throw new Error('offset must be a nonnegative integer')
+        if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > READ_OUTPUT_LIMIT) throw new Error(`limit must be between 1 and ${READ_OUTPUT_LIMIT}`)
+        const chars = Array.from(entry.stdout + entry.stderr)
+        if (offset > chars.length) throw new Error('offset exceeds output length')
+        const nextOffset = Math.min(chars.length, offset + limit)
+        const metadata = { toolCallId: id, exitCode: entry.exitCode, offset, nextOffset, totalCharacters: chars.length, stdoutCharacters: Array.from(entry.stdout).length, stderrCharacters: Array.from(entry.stderr).length, end: nextOffset === chars.length, characterUnit: 'Unicode code points', truncated: entry.truncated }
+        return textResult(JSON.stringify({ ...metadata, text: chars.slice(offset, nextOffset).join(''), ...(entry.truncated ? { warning: '输出已截断；超出执行器上限的内容未保留，无法恢复。' } : {}) }), metadata)
       },
     },
   ]
@@ -587,7 +664,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     execute: (id, params, signal) => options.askUser!(id, params, signal),
   })
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
+  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({
     name: 'exit_plan_mode',
