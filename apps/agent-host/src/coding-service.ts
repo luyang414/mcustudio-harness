@@ -1,10 +1,8 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
-import { codingQueueRecoveryAt, type CodingQueueRecovery } from '../../../packages/desktop-protocol/src/coding-queue.js'
+import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
+  type CodingQuestionView, type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
-import type { CodingQuery, CodingQueryResult } from '@agent-desktop/desktop-protocol'
-import type { CodingChangePreview } from '../../../packages/desktop-protocol/src/coding-changes.js'
-import type { CodingQuestionView, CodingQuestionRef, CodingQuestionSubmission } from '../../../packages/desktop-protocol/src/coding-questions.js'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
 
 import { execFile } from 'node:child_process'

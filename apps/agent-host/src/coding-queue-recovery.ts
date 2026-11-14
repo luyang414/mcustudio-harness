@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { CodingQueueEntry, CodingQueueRecovery } from '../../../packages/desktop-protocol/src/coding-queue.js'
+import type { CodingQueueEntry, CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
 import type { CodingQueueAction } from '@agent-desktop/desktop-protocol'
 export const QUEUE_RECOVERY_METADATA = 'desktop.queue-recovery'
 

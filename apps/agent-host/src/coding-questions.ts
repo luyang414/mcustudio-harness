@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { codingQuestionViewAt, type CodingQuestionView, type CodingQuestionSubmission } from '../../../packages/desktop-protocol/src/coding-questions.js'
+import { codingQuestionViewAt, type CodingQuestionView, type CodingQuestionSubmission } from '@agent-desktop/desktop-protocol'
 
 export const QUESTION_METADATA = 'desktop.questions'
 export class CodingQuestions {
