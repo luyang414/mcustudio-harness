@@ -11,7 +11,10 @@ import {
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
+import type { CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
 import type { UserTextFacts } from '../index.ts'
+import { acknowledgeQueueRecovery, queueRecoveryLocksQueue, type QueueRecoveryBridge } from './queue-recovery.ts'
+import { QueueRecoveryPanel } from './QueueRecoveryPanel.tsx'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
@@ -109,7 +112,8 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * show sending status and disabled actions until their Host queue rows arrive.
  */
 export function QueueDock({ sessionId, useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
-  const inbox = useProjection('inbox') as unknown as InboxState | undefined
+  const inbox = useProjection('inbox') as unknown as (InboxState & { localQueueRecovery?: CodingQueueRecovery }) | undefined
+  const queueRecovery = inbox?.localQueueRecovery
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
     const rows = inbox?.['next-turn'] ?? EMPTY_QUEUE
@@ -128,7 +132,9 @@ export function QueueDock({ sessionId, useSession, useProjection, updateQueue, n
   }, [pendingSubmissions, queue])
   const rowCount = queue.length + pendingQueue.length
   const running = useSession(s => s.running)
-  const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
+  const sessionQueueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
+  const recoveryLocked = queueRecoveryLocksQueue(queueRecovery)
+  const queueMutable = sessionQueueMutable && !recoveryLocked
   const [editing, setEditing] = useState<{ id: MessageId; text: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(() => initialCollapsed(sessionId))
@@ -144,7 +150,15 @@ export function QueueDock({ sessionId, useSession, useProjection, updateQueue, n
     if (editing !== null && (!queueMutable || !queue.some(row => row.id === editing.id))) setEditing(null)
   }, [collapsed, editing, queue, queueMutable, rowCount, setCollapsedForSession])
 
-  if (rowCount === 0) return null
+  if (rowCount === 0 && queueRecovery === undefined) return null
+
+  const acknowledgeRecovery = async (): Promise<void> => {
+    if (queueRecovery === undefined) return
+    const host = (window as unknown as { localDshHost?: Partial<QueueRecoveryBridge> }).localDshHost
+    if (host?.getView === undefined || host.codingAction === undefined) throw new Error('Host 队列恢复确认接口不可用。')
+    await acknowledgeQueueRecovery(host as QueueRecoveryBridge, sessionId, queueRecovery)
+    notify('info', '队列恢复记录已确认，后续编辑将针对当前 Pi 队列。')
+  }
 
   const interactionActive = queueMutable && (editing !== null || busy !== null)
   const expanded = !collapsed || interactionActive
@@ -177,6 +191,9 @@ export function QueueDock({ sessionId, useSession, useProjection, updateQueue, n
   }
 
   return (
+    <>
+    {queueRecovery === undefined ? null : <QueueRecoveryPanel recovery={queueRecovery} onAcknowledge={acknowledgeRecovery} />}
+    {rowCount === 0 ? null : (
     <div className={css.dock} data-queue-dock="" data-expanded={expanded} data-collapsed={collapsed} data-steer-available={queueMutable && running}>
       <div className={css.panel}>
         {rowCount > 1 && (
@@ -397,6 +414,8 @@ export function QueueDock({ sessionId, useSession, useProjection, updateQueue, n
         </ul>
       </div>
     </div>
+    )}
+    </>
   )
 }
 

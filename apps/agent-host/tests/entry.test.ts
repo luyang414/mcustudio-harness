@@ -193,6 +193,54 @@ describe('runHostProcess', () => {
     }
   })
 
+  it('returns per-file revert conflicts as an action result instead of an RPC error', async () => {
+    const port = fakePort()
+    const { service } = stubService()
+    const base = service.snapshot()
+    service.snapshot = () => ({ ...base, session: { status: 'ready', mode: 'coding' }, coding: {
+      workspaceRoot: HELLO.workspaceRoot, workspaceId: 'workspace-1', sessionId: 'session-1',
+      permissionMode: 'workspace-write', toolCalls: [], messages: [],
+    } })
+    service.revertChanges = async () => ({ reverted: ['safe.txt'], conflicts: ['user-edit.txt'] })
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      port.send(call('revert', 'codingAction', { kind: 'revertChanges', context: {
+        hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1',
+      }, revision: 'revision-1' }))
+      expect(await waitForResult(port, 'revert')).toMatchObject({ ok: true, value: {
+        sessionId: 'session-1', revertChanges: { reverted: ['safe.txt'], conflicts: ['user-edit.txt'] },
+      } })
+    } finally { await host.dispose() }
+  })
+
+  it('dispatches recovery acknowledgment only to the current Coding context', async () => {
+    const port = fakePort()
+    const { service } = stubService()
+    const base = service.snapshot()
+    const acknowledged: { recoveryId: string; revision: number }[] = []
+    service.snapshot = () => ({ ...base, session: { status: 'ready', mode: 'coding' }, coding: {
+      workspaceRoot: HELLO.workspaceRoot, workspaceId: 'workspace-1', sessionId: 'session-1',
+      permissionMode: 'workspace-write', toolCalls: [], messages: [],
+    } })
+    service.acknowledgeQueueRecovery = async input => { acknowledged.push(input); return input.revision === 2 }
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+      const send = (id: string, sessionId: string, revision: number) => {
+        port.send(call(id, 'codingAction', { kind: 'acknowledgeQueueRecovery', context: { ...context, sessionId }, recoveryId: 'recovery-1', revision }))
+        return waitForResult(port, id)
+      }
+      expect(await send('ack-stale', 'other-session', 2)).toMatchObject({ ok: false })
+      expect(await send('ack-current', 'session-1', 2)).toMatchObject({ ok: true, value: { sessionId: 'session-1' } })
+      expect(await send('ack-old-revision', 'session-1', 1)).toMatchObject({ ok: false })
+      expect(acknowledged).toEqual([{ recoveryId: 'recovery-1', revision: 2 }, { recoveryId: 'recovery-1', revision: 1 }])
+    } finally { await host.dispose() }
+  })
+
   it('握手后发 ready，随后推送事件并响应 snapshot', async () => {
     const port = fakePort()
     const host = runHostProcess({ port, createService: () => stubService().service, pid: 4242, hostVersion: '9.9.9' })

@@ -42,6 +42,7 @@ export { ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentErro
   type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageBytes,
   type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
 
+
 export {
   INITIAL_HOST_CURSOR,
   beginHostInstance,
@@ -102,6 +103,12 @@ export {
 } from './validation.js'
 
 export { matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction } from './coding.js'
+export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
+export { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
+export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangePreview, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'
+export { codingQueueRecoveryAt, type CodingQueueRecovery, type CodingQueueEntry } from './coding-queue.js'
+export { boundJournalRecords, journalToolPresentation, journalToolResultPresentation, projectJournalMessages, summarizeJournalUsage,
+  type CodingJournalEvent, type CodingJournalRecord, type CodingJournalUsage } from './journal.js'
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 export type {

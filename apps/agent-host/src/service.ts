@@ -116,7 +116,12 @@ export interface HostService {
   goalResume?(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
   goalClear?(ref: { id: string; revision: number }): Promise<{ id: string; revision: number } | undefined>
   setPlanMode?(active: boolean): Promise<boolean>
+  codingQuery?(query: import('@agent-desktop/desktop-protocol').CodingQuery, trustedWorkspaces: readonly import('./coding-session-queries.js').CodingQueryWorkspace[], signal?: AbortSignal): Promise<import('@agent-desktop/desktop-protocol').CodingQueryResult>
+  answerQuestion?(input: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
+  cancelQuestion?(ref: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionRef): Promise<boolean>
+  attachQuestionWait?(callId: string): { question?: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionView; remainingMs: number }
   updateQueue?(itemId: string, action: import('@agent-desktop/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
+  acknowledgeQueueRecovery?(input: { recoveryId: string; revision: number }): Promise<boolean>
   forkSession?(sourceMessageId: string): Promise<string | undefined>
   feedback?(request: import('@agent-desktop/desktop-protocol').CodingFeedbackRequest): Promise<import('@agent-desktop/desktop-protocol').CodingFeedbackResult>
   /** Coding 模式的会话管理；旧 chat/task 不提供。 */
@@ -126,13 +131,14 @@ export interface HostService {
   removeSession?(sessionId: string): Promise<boolean>
   listFiles?(path?: string): Promise<readonly FileEntryView[]>
   readFile?(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
-  revertChanges?(): Promise<{ reverted: readonly string[]; conflicts: readonly string[] }>
+  previewRevert?(): import('../../../packages/desktop-protocol/src/coding-changes.js').CodingChangePreview
+  revertChanges?(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
   compactContext?(instructions?: string): Promise<boolean>
   terminalOpen?(): Promise<{ id: string }>
   terminalInput?(data: string): Promise<boolean>
   terminalResize?(cols: number, rows: number): Promise<boolean>
   terminalClose?(): Promise<boolean>
-  gitStatus?(): Promise<{ status: string; diff: string }>
+  gitStatus?(): Promise<{ state: 'available' | 'not-repository' | 'unavailable' | 'failed'; status: string; diff: string; stagedDiff: string; untracked: readonly string[]; truncated: boolean; message?: string }>
   searchFiles?(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput?(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels?(): Promise<readonly { providerId: string; modelId: string; name: string }[]>

@@ -149,6 +149,24 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         try { return workspaceFiles(hello.workspaceRoot, input) }
         catch { throw new RpcError('not-found', 'Workspace path cannot be previewed') }
       }
+      case 'codingChanges': {
+        const input = parsed.value as MethodParams['codingChanges']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input)) throw new RpcError('not-found', 'Inactive Coding changes context')
+        if (snapshot.session.status !== 'ready' || current.gitStatus === undefined || current.previewRevert === undefined) throw new RpcError('not-ready', 'Coding changes are unavailable')
+        const [git, revert] = await Promise.all([current.gitStatus(), current.previewRevert()])
+        if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input)) throw new RpcError('not-found', 'Coding changes context changed')
+        return { git, revert }
+      }
+      case 'codingQuery': {
+        const input = parsed.value as MethodParams['codingQuery']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context)) throw new RpcError('not-found', 'Inactive Coding query context')
+        if (snapshot.session.status !== 'ready' || current.codingQuery === undefined || hello === undefined) throw new RpcError('not-ready', 'Coding queries require a ready Pi session')
+        const result = await current.codingQuery(input, [{ workspaceId: input.context.workspaceId, workspaceName: input.context.workspaceId, workspaceRoot: hello.workspaceRoot }])
+        if (!matchesCodingContext(hello.hostInstanceId, current.snapshot().coding, input.context)) throw new RpcError('not-found', 'Coding query context changed')
+        return result
+      }
       case 'codingAttachment': {
         const input = parsed.value as MethodParams['codingAttachment']
         const snapshot = current.snapshot()
@@ -168,10 +186,28 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (coding === undefined || snapshot.session.status !== 'ready') {
           throw new RpcError('not-ready', 'The local DSH session requires a ready Coding Host')
         }
+        if (input.kind === 'attachQuestionWait') {
+          const wait = current.attachQuestionWait?.(input.callId)
+          if (wait === undefined) throw new RpcError('unknown-method', 'Question waits are unavailable')
+          return { sessionId: coding.sessionId, questionWait: wait }
+        }
         if (codingActionInFlight) throw new RpcError('busy', 'Another Coding action is in progress')
         codingActionInFlight = true
         try {
           switch (input.kind) {
+            case 'answerQuestion': {
+              const result = await current.answerQuestion?.(input)
+              if (result?.accepted) return { sessionId: coding.sessionId }
+              throw new RpcError('not-found', result?.code ?? 'Question is no longer answerable')
+            }
+            case 'cancelQuestion':
+              if (await current.cancelQuestion?.(input)) return { sessionId: coding.sessionId }
+              throw new RpcError('not-found', 'Question is no longer answerable')
+            case 'revertChanges': {
+              const result = await current.revertChanges?.(input.revision)
+              if (result === undefined) break
+              return { sessionId: coding.sessionId, revertChanges: result }
+            }
             case 'decide': {
               const pending = snapshot.pending.find(item => item.id === input.approvalId && item.runId === input.runId)
               if (input.turnId !== coding.activeTurnId || pending === undefined) throw new RpcError('not-found', 'The Coding approval has ended')
@@ -224,6 +260,9 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               if ('accepted' in result) return { sessionId: coding.sessionId }
               return { sessionId: coding.sessionId, queueError: result.code }
             }
+            case 'acknowledgeQueueRecovery':
+              if (await current.acknowledgeQueueRecovery?.({ recoveryId: input.recoveryId, revision: input.revision })) return { sessionId: coding.sessionId }
+              throw new RpcError('not-found', 'Queue recovery record changed; reload and review the current state')
             case 'forkSession': {
               const sessionId = await current.forkSession?.(input.sourceMessageId)
               if (sessionId !== undefined) return { sessionId }

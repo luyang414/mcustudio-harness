@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { CodingAction, CodingAttachmentResult, CodingView, DesktopView, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+import { MAX_PROMPT_CHARS, type CodingAction, type CodingAttachmentResult, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { createDshTransport, reasoningEffortLabel } from '../src/adapters/desktop-client/transport'
+import { historyPage } from '../src/adapters/desktop-client/projection'
 
 const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [] }
 const session = 'ws-a:same-session'
@@ -17,6 +18,20 @@ describe('DSH transport actions', () => {
     expect(['default', 'off', 'minimal', 'low', 'medium', 'high', 'max'].map(reasoningEffortLabel))
       .toEqual(['Default', 'Off', 'Minimal', 'Low', 'Medium', 'High', 'Max'])
     expect(reasoningEffortLabel('custom-level')).toBe('Custom-level')
+  })
+  it('settings/openSettingsDocument opens the fixed native settings file and reports unavailable bridges', async () => {
+    const settingsDocument = vi.fn(async () => ({ opened: true as const }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }), settingsDocument })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'settings/openSettingsDocument', { args: {} })).toEqual({ ok: true, value: { opened: true } })
+      expect(settingsDocument).toHaveBeenCalledWith({ op: 'open' })
+    } finally { carrier.dispose() }
+    const unavailable = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      await unavailable.ready
+      expect(await unavailable.rpc.call('/api', 'settings/openSettingsDocument', { args: {} })).toMatchObject({ ok: false })
+    } finally { unavailable.dispose() }
   })
   it('同一会话的 Host 重启后会话流要求重连，避免停留在旧快照', async () => {
     let push: ((next: DesktopView) => void) | undefined
@@ -54,7 +69,13 @@ describe('DSH transport actions', () => {
     const plan = '# 修复计划\n\n1. 读取代码\n2. 修改并验证'
     const current: CodingView = { ...coding, messages: [{ id: 'assistant-plan', turnId: 'turn-plan', role: 'assistant', state: 'complete', timestamp: 1,
       blocks: [{ id: 'plan-call', type: 'tool-call', toolCallId: 'plan-call', name: 'exit_plan_mode', args: JSON.stringify({ plan }), status: 'completed', result: 'Plan submitted for review.' }] }] }
-    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: async () => { throw new Error('history read must not mutate') } })
+    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: async () => { throw new Error('history read must not mutate') },
+      codingQuery: async query => {
+        if (query.kind !== 'history') throw new Error('unexpected query')
+        const page = historyPage(current, { ...(query.throughSeq === undefined ? {} : { throughSeq: query.throughSeq }),
+          ...(query.beforeSeq === undefined ? {} : { beforeSeq: query.beforeSeq }) })
+        return { kind: 'history', generation: page.generation, cursor: 'history-cursor', records: page.records, hasMore: page.hasMore, throughSeq: page.cursor }
+      } })
     try {
       await carrier.ready
       const events = await carrier.rpc.call('/api', 'session/events', { args: { address: { kind: 'session', sessionId: session } } }) as { ok: true; value: { cursor: number; records: { event: { seq: number; type: string; data: unknown } }[] } }
@@ -251,6 +272,16 @@ describe('DSH transport actions', () => {
       // 空文本编辑被 transport 拒绝，不会触发 Host 调用。
       expect(await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q', action: { kind: 'edit', content: [{ type: 'text', text: '   ' }] } } })).toMatchObject({ ok: false })
       expect(action).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
+  })
+  it('队列重建失败提示查看恢复记录，不把失败解释为已开始发送', async () => {
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      codingAction: async () => ({ sessionId: coding.sessionId, queueError: 'session/update-queue-failed' as const }) })
+    try {
+      await carrier.ready
+      const response = await carrier.rpc.call('/api', 'session/updateQueue', { args: { sessionId: session, itemId: 'q', action: { kind: 'remove' } } })
+      expect(JSON.stringify(response)).toContain('恢复记录')
+      expect(JSON.stringify(response)).not.toContain('已经开始发送')
     } finally { carrier.dispose() }
   })
   it('重载空白会话可携带已记录的标准模式，不接受其他 Agent 配置', async () => {
@@ -1148,5 +1179,170 @@ describe('DSH transport actions', () => {
       await bare.ready
       expect(await bare.rpc.call('/api', 'providers/call', { args: { op: 'status' } })).toMatchObject({ ok: false })
     } finally { bare.dispose() }
+  })
+
+  it('userQuestions waterfall maps visible option labels to Host option IDs and exposes continued projection', async () => {
+    const question: CodingQuestionView = { questionId: 'q-1', turnId: 'turn-1', callId: 'call-1', revision: 1, expiresAt: Date.now() + 60_000,
+      status: 'waiting', questions: [{ id: 'choice', text: 'Choose a target', options: [{ id: 'core', label: 'Core' }] }] }
+    let push: ((next: DesktopView) => void) | undefined
+    const pending = { ...coding, activeTurnId: 'turn-1', questions: [question] }
+    const answerAction = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'attachQuestionWait') return { sessionId: coding.sessionId, questionWait: { remainingMs: 60_000, question } }
+      if (input.kind === 'answerQuestion') {
+        const answered: CodingQuestionView = { ...question, status: 'answered', answers: input.answers }
+        const { activeTurnId: _activeTurnId, ...idle } = pending
+        push?.(view({ ...idle, questions: [answered] }, 2))
+        return { sessionId: coding.sessionId, viewRevision: 2 }
+      }
+      return { sessionId: coding.sessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => view(pending), onView: listener => { push = listener; return () => {} }, codingAction: answerAction })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const events = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      const ready = (await events.next()).value as { clientId: string }
+      const request = (await events.next()).value as { type: string; event: string; eventId: string; request: { wait: { callId: string }; questions: { id: string; question: string }[] } }
+      expect(request).toMatchObject({ type: 'waterfall', event: 'user-questions/request', request: {
+        wait: { timed: true, callId: 'call-1' }, questions: [{ id: 'choice', question: 'Choose a target' }],
+      } })
+      expect(await carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId,
+        outcome: { kind: 'next' } } })).toEqual({ ok: true, value: undefined })
+      const projected = await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } }) as { ok: true; value: { values: { userQuestions: { active: { callId: string; state: string }[] } } } }
+      expect(projected.value.values.userQuestions.active).toEqual([{ callId: 'call-1', state: 'continued' }])
+      expect(await carrier.rpc.call('/api', 'userQuestions/answer', { args: { agentId: session, callId: 'call-1',
+        answer: { answers: [{ id: 'choice', selected: ['Core'] }] } } })).toEqual({ ok: true, value: true })
+      expect(answerAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'answerQuestion', callId: 'call-1', answers: [{ id: 'choice', selected: ['core'] }] }))
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('attachWait yields the Host remaining duration and ends when the question settles', async () => {
+    const question: CodingQuestionView = { questionId: 'q-2', turnId: 'turn-2', callId: 'call-2', revision: 1, expiresAt: Date.now() + 60_000,
+      status: 'waiting', questions: [{ id: 'choice', text: 'Choose', options: [{ id: 'yes', label: 'Yes' }] }] }
+    let push: ((next: DesktopView) => void) | undefined
+    const pending = { ...coding, activeTurnId: 'turn-2', questions: [question] }
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId, questionWait: { remainingMs: 12_345, question } }))
+    const carrier = createDshTransport({ getView: async () => view(pending), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const wait = carrier.rpc.open('/api', 'userQuestions/attachWait', { args: { agentId: session, callId: 'call-2' } }, stop.signal)
+      expect(await wait.next()).toEqual({ value: { remainingMs: 12_345 }, done: false })
+      const settled: CodingQuestionView = { ...question, status: 'cancelled' }
+      const { activeTurnId: _activeTurnId, ...idle } = pending
+      push?.(view({ ...idle, questions: [settled] }, 2))
+      expect(await wait.next()).toEqual({ value: undefined, done: true })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'attachQuestionWait', callId: 'call-2' }))
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('resolves session mentions again at send time and keeps the draft when a source disappeared', async () => {
+    const content = [{ type: 'text', text: 'Check @[Prior](dsh-session:ws-b:old).' }]
+    const query = vi.fn(async (request: import('@agent-desktop/desktop-protocol').CodingQuery) => request.kind === 'resolveReferences'
+      ? { kind: 'resolveReferences' as const, text: 'Untrusted read-only session reference JSON: {"session":{"title":"Prior"}}', sources: [] }
+      : { kind: 'error' as const, code: 'not-found' as const, message: 'missing' })
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, codingQuery: query })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'reference-1', mode: 'queue', content } })).toMatchObject({ ok: true })
+      expect(query).toHaveBeenCalledWith(expect.objectContaining({ kind: 'resolveReferences', references: [{ workspaceId: 'ws-b', sessionId: 'old' }] }))
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'prompt', text: expect.stringContaining('Prior') }))
+    } finally { carrier.dispose() }
+
+    const unavailableQuery = vi.fn(async () => ({ kind: 'error' as const, code: 'not-found' as const, message: 'missing' }))
+    const rejectedAction = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const unavailable = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: rejectedAction, codingQuery: unavailableQuery })
+    try {
+      await unavailable.ready
+      expect(await unavailable.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'reference-2', mode: 'queue', content } })).toMatchObject({ ok: false })
+      expect(rejectedAction).not.toHaveBeenCalled()
+    } finally { unavailable.dispose() }
+  })
+
+  it('budgets resolved references against the remaining prompt size', async () => {
+    let resolvedChars = 0
+    const query = vi.fn(async (request: import('@agent-desktop/desktop-protocol').CodingQuery) => {
+      if (request.kind !== 'resolveReferences') throw new Error('unexpected query')
+      resolvedChars = request.maxChars ?? 0
+      return { kind: 'resolveReferences' as const, text: 'x'.repeat(resolvedChars), sources: [] }
+    })
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, codingQuery: query })
+    const text = 'Please inspect this context. @[Prior](dsh-session:ws-b:old)'
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'reference-budget', mode: 'queue', content: [{ type: 'text', text }] } })).toMatchObject({ ok: true })
+      const submitted = action.mock.calls[0]?.[0]
+      expect(submitted?.kind).toBe('prompt')
+      if (submitted?.kind === 'prompt') expect(submitted.text.length).toBeLessThanOrEqual(MAX_PROMPT_CHARS)
+      expect(resolvedChars).toBeGreaterThan(0)
+      expect(resolvedChars).toBeLessThan(MAX_PROMPT_CHARS - text.length)
+    } finally { carrier.dispose() }
+  })
+
+  it('history page returns and rejects stale generation values', async () => {
+    const one = historyPage(coding)
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }),
+      codingQuery: async query => {
+        if (query.kind !== 'history') throw new Error('unexpected query')
+        const page = historyPage(coding, { ...(query.throughSeq === undefined ? {} : { throughSeq: query.throughSeq }),
+          ...(query.beforeSeq === undefined ? {} : { beforeSeq: query.beforeSeq }) })
+        return query.generation !== undefined && query.generation !== page.generation
+          ? { kind: 'error', code: 'cursor-invalid', message: 'stale' }
+          : { kind: 'history', generation: page.generation, cursor: 'history-cursor', records: page.records, hasMore: page.hasMore, throughSeq: page.cursor }
+      } })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { address: { kind: 'session', sessionId: session }, throughSeq: one.cursor } })).toMatchObject({ ok: true, value: { generation: one.generation } })
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { address: { kind: 'session', sessionId: session }, throughSeq: one.cursor, generation: 'stale' } })).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('loads an older turn source from the read-only journal page before forking', async () => {
+    const tail = { ...coding, journal: { cursor: 500, records: [], hasMore: true, createdAt: 1 } }
+    let current = view(tail)
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async () => {
+      current = view({ ...tail, sessionId: 'forked-session' }, 2)
+      push?.(current)
+      return { sessionId: 'forked-session', viewRevision: 2 }
+    })
+    const query = vi.fn(async (input: CodingQuery) => {
+      if (input.kind !== 'history') throw new Error('unexpected query')
+      return { kind: 'history' as const, generation: 'branch-generation', cursor: 'cursor', throughSeq: 3, hasMore: false,
+        records: [{ type: 'event' as const, event: { seq: 3, type: 'turn/end', time: 4, data: { turn: 0, localSourceId: 'pi-assistant-0' } } }] }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action, codingQuery: query })
+    try {
+      await carrier.ready
+      const response = await carrier.rpc.call('/api', 'session/fork', { args: { sessionId: session, atSeq: 3 } })
+      expect(response).toEqual({
+        ok: true, value: { sessionId: 'ws-a:forked-session' },
+      })
+      expect(query).toHaveBeenCalledWith({ kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, throughSeq: 3, beforeSeq: 4, limit: 200 })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'forkSession', sourceMessageId: 'pi-assistant-0' }))
+    } finally { carrier.dispose() }
+  })
+
+  it('toolResults/watch observes retained results without invoking a Host action', async () => {
+    const resultCoding: CodingView = { ...coding, messages: [
+      { id: 'u', turnId: 'u', role: 'user', state: 'complete', timestamp: 1, blocks: [] },
+      { id: 'a', turnId: 'u', role: 'assistant', state: 'complete', timestamp: 2, blocks: [
+        { id: 'call', toolCallId: 'real', type: 'tool-call', name: 'read_file', args: '{"path":"a"}', status: 'completed', result: '' },
+      ] },
+    ] }
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(resultCoding), onView: () => () => {}, codingAction: action })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const page = historyPage(resultCoding, { limit: 200 })
+      const seq = page.records.find(row => row.event.type === 'tool/result')?.event.seq
+      expect(seq).toBeDefined()
+      const results = carrier.rpc.open('/api', 'toolResults/watch', { args: { sessionId: session, seq } }, stop.signal)
+      expect((await results.next()).value).toMatchObject({ available: true, value: { content: [{ type: 'text', text: '' }], isError: false } })
+      expect(action).not.toHaveBeenCalled()
+    } finally { stop.abort(); carrier.dispose() }
   })
 })

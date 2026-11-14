@@ -22,6 +22,7 @@ import type {} from './FileNavigator.tsx'
 import type {} from './locales.ts'
 import type { createFilesStore } from './store.ts'
 import css from './FilesBody.module.css'
+import { GitChangesPanel } from './GitChangesPanel.tsx'
 
 /** The page's composed props: the tab it draws, its directory-actions seat, the pane records and the tree's face, and copy. */
 export type FilesBodyProps =
@@ -92,6 +93,7 @@ export function FilesBody(props: FilesBodyProps): ReactNode {
         </Tooltip>
         {renderSlot('sidebar.right.tab.files.actions', { absolutePath: cwd })}
       </div>
+      <GitChangesPanel key={sessionId} sessionId={sessionId} onChanged={() => { refresh(panel.id) }} />
       <div className={css.content} data-files-content>{navigator}</div>
     </div>
   )

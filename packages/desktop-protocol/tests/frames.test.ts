@@ -215,6 +215,18 @@ describe('parseHostResult', () => {
     })).path).toBe('result.queueError')
   })
 
+  it('preserves per-file revert outcomes and host refusal codes in coding actions', () => {
+    expect(expectOk(parseHostResult('codingAction', {
+      sessionId: 'session-1', revertChanges: { reverted: ['src/a.ts'], conflicts: ['src/b.ts'] },
+    }))).toEqual({ sessionId: 'session-1', revertChanges: { reverted: ['src/a.ts'], conflicts: ['src/b.ts'] } })
+    expect(expectOk(parseHostResult('codingAction', {
+      sessionId: 'session-1', revertChanges: { reverted: [], conflicts: ['src/a.ts'], code: 'changes/revision-stale' },
+    }))).toEqual({ sessionId: 'session-1', revertChanges: { reverted: [], conflicts: ['src/a.ts'], code: 'changes/revision-stale' } })
+    expect(expectErr(parseHostResult('codingAction', {
+      sessionId: 'session-1', revertChanges: { reverted: [], conflicts: [], code: 'unknown' },
+    })).path).toBe('result.revertChanges.code')
+  })
+
   it('parses provider catalog results without forwarding unexpected credentials', () => {
     const result = expectOk(parseHostResult('providers', {
       op: 'modelCatalog',

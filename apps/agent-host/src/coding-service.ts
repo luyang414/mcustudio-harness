@@ -1,3 +1,10 @@
+import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
+import { codingQueueRecoveryAt, type CodingQueueRecovery } from '../../../packages/desktop-protocol/src/coding-queue.js'
+import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
+import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
+import type { CodingQuery, CodingQueryResult } from '@agent-desktop/desktop-protocol'
+import type { CodingChangePreview } from '../../../packages/desktop-protocol/src/coding-changes.js'
+import type { CodingQuestionView, CodingQuestionRef, CodingQuestionSubmission } from '../../../packages/desktop-protocol/src/coding-questions.js'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
 
 import { execFile } from 'node:child_process'
@@ -61,7 +68,8 @@ import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
-import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, type PreparedAttachments } from './coding-attachments.js'
+import { boundJournalRecords, projectJournalMessages, summarizeJournalUsage } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
   type HostService,
@@ -90,6 +98,10 @@ function permissionRank(mode: CodingPermissionMode): number {
 }
 
 export interface CodingService extends HostService {
+  answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
+  cancelQuestion(ref: CodingQuestionRef): Promise<boolean>
+  attachQuestionWait(callId: string): { question?: CodingQuestionView; remainingMs: number }
+  codingQuery(query: CodingQuery, trustedWorkspaces: readonly CodingQueryWorkspace[], signal?: AbortSignal): Promise<CodingQueryResult>
   stageAttachment(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment(attachmentId: string): CodingImageBytes | undefined
   submitAttachments(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError }>
@@ -114,13 +126,14 @@ export interface CodingService extends HostService {
   removeSession(sessionId: string): Promise<boolean>
   listFiles(path?: string): Promise<readonly FileEntryView[]>
   readFile(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
-  revertChanges(): Promise<{ reverted: readonly string[]; conflicts: readonly string[] }>
+  previewRevert(): CodingChangePreview
+  revertChanges(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
   compactContext(instructions?: string): Promise<boolean>
   terminalOpen(): Promise<{ id: string }>
   terminalInput(data: string): Promise<boolean>
   terminalResize(cols: number, rows: number): Promise<boolean>
   terminalClose(): Promise<boolean>
-  gitStatus(): Promise<{ status: string; diff: string }>
+  gitStatus(): Promise<{ state: 'available' | 'not-repository' | 'unavailable' | 'failed'; status: string; diff: string; stagedDiff: string; untracked: readonly string[]; truncated: boolean; message?: string }>
   searchFiles(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
@@ -499,7 +512,15 @@ export function createCodingService(
    * Pi 队列（运行中发送的 followUp / steer 消息）的镜像，供 DSH 队列条渲染与 updateQueue 定位。
    * 来自 Pi 的 `queue_update` 事件；字符串无 id，这里以通道、同文本序号与摘要构造有界稳定 id。
    */
+  const questions = new CodingQuestions(rows => { session?.appendMetadata(QUESTION_METADATA, rows) }, question => {
+    if (question.status === 'cancelled' || question.status === 'timed-out') {
+      if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
+      void session?.session.abort()
+    }
+    notify()
+  })
   let queueItems: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
+  let queueRecovery: CodingQueueRecovery | undefined
   let rebuildingQueue = false
   let queueOperations: Promise<void> = Promise.resolve()
   const serializeQueueOperation = <T>(operation: () => Promise<T>): Promise<T> => {
@@ -589,6 +610,14 @@ export function createCodingService(
         : run?.state === 'failed'
           ? 'failed'
           : 'idle'
+    const codingMessages = projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages())
+    const journalRecords = projectJournalMessages(codingMessages, new Map(), {
+      ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
+      ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
+    })
+    const usage = summarizeJournalUsage(codingMessages)
+    const journal = { cursor: journalRecords.length - 1, records: boundJournalRecords(journalRecords.slice(-100)), hasMore: journalRecords.length > 100,
+      createdAt: codingMessages[0]?.timestamp ?? 0, ...(usage === undefined ? {} : { usage }) }
     return {
       connected: true,
       runState,
@@ -627,8 +656,10 @@ export function createCodingService(
         permissionOptions: readOnlyLimit ? ['read-only'] : ['read-only', 'workspace-write', 'danger-full-access'],
         permissionSource,
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
+        questions: questions.views(),
         toolCalls: toolCalls.map((call) => ({ ...call })),
-        messages: projectCodingMessages(history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries),
+        messages: codingMessages.slice(-100),
+        journal,
         sessions: [...sessions.values()],
         ...(contextUsage === undefined ? {} : { contextUsage: {
           ...contextUsage,
@@ -639,7 +670,7 @@ export function createCodingService(
         planMode,
         ...(terminal?.view() === undefined ? {} : { terminal: terminal?.view() as CodingTerminalView }),
         ...(streamingAssistant === '' ? {} : { streamingText: streamingAssistant }),
-        ...(queueItems.length === 0 ? {} : { queue: { items: queueItems.map(item => ({ ...item })) } }),
+        ...(queueItems.length === 0 && queueRecovery === undefined ? {} : { queue: { items: queueItems.map(item => ({ ...item })), ...(queueRecovery === undefined ? {} : { recovery: queueRecovery }) } }),
       },
     }
   }
@@ -908,7 +939,7 @@ export function createCodingService(
         ]
       },
       codingContinuation: () => {
-        if (disposed || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
+        if (disposed || queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding' || planMode || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
         if (goal.roundsStarted >= goal.maxGoalRounds) {
           goal = { ...goal, phase: 'blocked', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
             blockedReason: { code: 'round-limit', message: '已达到目标自动推进轮次上限，请清除后重新设置目标。' } }
@@ -931,6 +962,7 @@ export function createCodingService(
         const tools: ToolDefinition[] = createCodingTools({
           workspaceRoot,
           ledger,
+          askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode,
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
@@ -1023,6 +1055,20 @@ export function createCodingService(
     updateSessionSummary()
     modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
     attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
+    restoreLegacyImageMetadata(history, attachmentMetadata)
+    const savedQueue = handle.readMetadata(QUEUE_RECOVERY_METADATA).at(-1)
+    queueRecovery = undefined
+    if (savedQueue !== undefined) {
+      try {
+        const saved = codingQueueRecoveryAt(savedQueue, 'queueRecovery')
+        const { acknowledgedAt: _acknowledged, ...savedEvidence } = saved
+        queueRecovery = saved.status === 'recovered' ? saved : { ...savedEvidence, revision: saved.revision + 1, status: 'failed',
+          items: saved.items.map(item => ({ ...item, status: item.status === 'not-restored' ? 'not-restored' : 'delivery-unknown' })) }
+      } catch { /* An invalid journal cannot authorize replay. */ }
+    }
+    syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
+    const savedQuestions = handle.readMetadata(QUESTION_METADATA).at(-1)
+    questions.restore(Array.isArray(savedQuestions) ? savedQuestions : [])
     const restored = handle.session.messages as readonly unknown[]
     if (restored.length > 0) transcript = transcriptOf(restored)
     unsubscribeEvents = handle.session.subscribe(eventText)
@@ -1033,6 +1079,9 @@ export function createCodingService(
   }
 
   const closeCurrent = (): void => {
+    questions.closeAll('invalidated')
+    queueItems = []
+    queueRecovery = undefined
     approvals.cancelAll()
     unsubscribeEvents?.()
     unsubscribeEvents = undefined
@@ -1208,6 +1257,7 @@ export function createCodingService(
 
   const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string }> => {
     if (disposed || status.status !== 'ready' || session === undefined) return { accepted: false }
+    try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false } }
     const active = compacting || turn !== undefined || run?.state === 'running'
     if (compacting || (active && delivery === undefined)) return { accepted: false }
     if (active) {
@@ -1321,6 +1371,7 @@ export function createCodingService(
       return submit(text, undefined, prepared)
     },
     async abort() {
+      questions.closeAll('cancelled')
       if (session === undefined) return false
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       approvals.cancelAll()
@@ -1609,49 +1660,66 @@ export function createCodingService(
       persistCapabilities()
       return refreshCapabilities()
     },
+    async answerQuestion(input) { return questions.answer(input) },
+    async cancelQuestion(ref) {
+      const row = questions.attach(ref.questionId).question
+      if (row?.turnId !== ref.turnId || row.callId !== ref.callId || row.revision !== ref.revision) return false
+      return questions.close(ref.questionId, 'cancelled')
+    },
+    attachQuestionWait: callId => questions.attachCall(callId),
+    async codingQuery(query, trustedWorkspaces, signal) {
+      if (query.kind === 'skills') {
+        if (query.refresh) await session?.refreshResources()
+        if (session === undefined) return { kind: 'error', code: 'unavailable', message: 'No active Pi session.' }
+        return { kind: 'skills', ...session.skillCatalog() }
+      }
+      return queryCodingSessions(trustedWorkspaces, query, signal === undefined ? {} : { signal })
+    },
     updateQueue(itemId, action): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }> {
       return serializeQueueOperation(async () => {
       const handle = session
       if (disposed || status.status !== 'ready' || handle === undefined) return { code: 'session/update-queue-failed' }
       const index = queueItems.findIndex(item => item.id === itemId)
       if (index === -1) return { code: 'session/queue-item-not-found' }
-      const target = queueItems[index]!
       // 插话（steer）只在运行中可用：Pi 会把它投递到 steering 通道、先于下一轮 LLM。
       if (action.type === 'steer' && !(run?.state === 'running' || turn !== undefined)) return { code: 'session/steer-unavailable' }
       // 与 ThinkRail 一致的“排空 + 重建”算法：Pi 队列是纯文本、无 id，逐条 clearQueue 后按原顺序重投。
+      if ((queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding') && queueRecovery.acknowledgedAt === undefined) return { code: 'session/update-queue-failed' }
       const original = queueItems.map(item => ({ ...item }))
-      const remaining = original.filter(item => item.id !== itemId)
-      const restore = async (): Promise<void> => {
-        handle.session.clearQueue()
-        for (const item of original) {
-          if (item.lane === 'steer') await handle.session.steer(item.text)
-          else await handle.session.followUp(item.text)
-        }
-      }
       rebuildingQueue = true
       try {
-        handle.session.clearQueue()
-        for (const item of remaining) {
-          if (item.lane === 'steer') await handle.session.steer(item.text)
-          else await handle.session.followUp(item.text)
+        const result = await rebuildCodingQueue(original, { itemId, action }, {
+          persist: record => { handle.appendMetadata(QUEUE_RECOVERY_METADATA, record); queueRecovery = record },
+          clear: () => { handle.session.clearQueue() },
+          enqueue: async item => { if (item.lane === 'steer') await handle.session.steer(item.text); else await handle.session.followUp(item.text) },
+          actual: () => ({ steering: handle.session.getSteeringMessages(), followUp: handle.session.getFollowUpMessages() }),
+        })
+        if (!result.accepted) {
+          if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
+          return { code: 'session/update-queue-failed' }
         }
-        if (action.type === 'edit') {
-          // 编辑：把该条以新文本、原通道重新排队。
-          if (target.lane === 'steer') await handle.session.steer(action.text)
-          else await handle.session.followUp(action.text)
-        } else if (action.type === 'steer') {
-          // 插话：把该 followUp 消息改投 steering 通道，提前送达。
-          await handle.session.steer(target.text)
-        }
+        return { accepted: true }
       } catch {
-        try { await restore() } catch { /* 最终从 Pi 读取实际恢复结果，不伪造已恢复。 */ }
+        if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
         return { code: 'session/update-queue-failed' }
       } finally {
         rebuildingQueue = false
         syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
         notify()
       }
-      return { accepted: true }
+      })
+    },
+    acknowledgeQueueRecovery(input): Promise<boolean> {
+      return serializeQueueOperation(async () => {
+        const handle = session
+        if (disposed || status.status !== 'ready' || handle === undefined) return false
+        const acknowledged = acknowledgeCodingQueueRecovery(queueRecovery, input, Date.now())
+        if (acknowledged === undefined) return false
+        try { handle.appendMetadata(QUEUE_RECOVERY_METADATA, acknowledged) }
+        catch { return false }
+        queueRecovery = acknowledged
+        notify()
+        return true
       })
     },
     async compactContext(instructions?: string): Promise<boolean> {
@@ -1738,27 +1806,43 @@ export function createCodingService(
       if (entry === undefined) return undefined
       return { command: entry.command, exitCode: entry.exitCode, stdout: entry.stdout, stderr: entry.stderr }
     },
-    async gitStatus(): Promise<{ status: string; diff: string }> {
+    async gitStatus() {
+      const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
       try {
-        const status = await execFileAsync('git', ['status', '--porcelain=v1'], {
-          cwd: workspaceRoot,
-          timeout: 5_000,
-          windowsHide: true,
-          maxBuffer: 256 * 1024,
-        })
-        const diff = await execFileAsync('git', ['diff', '--no-ext-diff', '--'], {
-          cwd: workspaceRoot,
-          timeout: 10_000,
-          windowsHide: true,
-          maxBuffer: 512 * 1024,
-        })
-        return { status: status.stdout.slice(0, 64 * 1024), diff: diff.stdout.slice(0, 256 * 1024) }
-      } catch {
-        return { status: '', diff: '' }
+        const root = await execFileAsync('git', ['rev-parse', '--show-toplevel'], { cwd: workspaceRoot, timeout: 5_000, windowsHide: true, maxBuffer: 16 * 1024 })
+        const cwd = root.stdout.trim() || workspaceRoot
+        const [status, diff, staged, untracked] = await Promise.all([
+          execFileAsync('git', ['status', '--porcelain=v1', '-uall'], { cwd, timeout: 5_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
+          execFileAsync('git', ['diff', '--no-ext-diff', '--'], { cwd, timeout: 10_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
+          execFileAsync('git', ['diff', '--cached', '--no-ext-diff', '--'], { cwd, timeout: 10_000, windowsHide: true, maxBuffer: 1024 * 1024 }),
+          execFileAsync('git', ['ls-files', '--others', '--exclude-standard', '-z'], { cwd, timeout: 5_000, windowsHide: true, maxBuffer: 256 * 1024 }),
+        ])
+        const s = bounded(status.stdout, 64 * 1024), d = bounded(diff.stdout, 256 * 1024), st = bounded(staged.stdout, 256 * 1024), u = bounded(untracked.stdout, 64 * 1024)
+        return { state: 'available' as const, status: s.text, diff: d.text, stagedDiff: st.text, untracked: u.text.split('\0').filter(Boolean), truncated: s.truncated || d.truncated || st.truncated || u.truncated }
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        const message = errorText(error)
+        if (code === 'ENOENT' || /not recognized|not found/iu.test(message)) return { state: 'unavailable' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Git is unavailable.' }
+        if (/not a git repository/iu.test(message)) return { state: 'not-repository' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false }
+        return { state: 'failed' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Unable to read Git status.' }
       }
     },
-    async revertChanges(): Promise<{ reverted: readonly string[]; conflicts: readonly string[] }> {
-      if (run?.state === 'running') return { reverted: [], conflicts: [...fileBackups.keys()] }
+    previewRevert(): CodingChangePreview {
+      const files = [...fileBackups].map(([path]) => {
+        const expected = fileAfterChanges.get(path)
+        let same = false
+        try { same = expected !== undefined && sameBytes(existsSync(visiblePath(path)) ? readFileSync(visiblePath(path)) : null, expected) } catch { /* reported below */ }
+        return { path, revertible: same, ...(!same ? { reason: '当前文件内容已变化或快照缺失。' } : {}) }
+      })
+      const reason = run?.state === 'running' ? '会话仍在执行。'
+        : permissionRank(permissionMode) < 1 ? '当前会话没有写入权限。'
+          : fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined
+      const revision = createHash('sha256').update(JSON.stringify({ sessionId: activeSessionId, turnId: run?.turnId ?? null, files: files.map(file => [file.path, file.revertible, fileAfterChanges.get(file.path)?.toString('base64') ?? null]) })).digest('hex')
+      return { revision, allowed: reason === undefined && files.some(file => file.revertible), ...(reason === undefined ? {} : { reason }), files }
+    },
+    async revertChanges(revision?: string) {
+      const preview = this.previewRevert()
+      if (!preview.allowed || revision === undefined || revision !== preview.revision) return { reverted: [], conflicts: preview.files.map(file => file.path), code: !preview.allowed ? 'changes/revert-unavailable' : 'changes/revision-stale' }
       const reverted: string[] = []
       const conflicts: string[] = []
       for (const [path, before] of fileBackups) {
@@ -1766,30 +1850,18 @@ export function createCodingService(
           const absolute = visiblePath(path)
           const current = existsSync(absolute) ? readFileSync(absolute) : null
           const expectedAfter = fileAfterChanges.get(path)
-          if (expectedAfter !== undefined && !sameBytes(current, expectedAfter)) {
-            conflicts.push(path)
-            continue
-          }
-          if (before === 'directory') {
-            if (current !== null) { conflicts.push(path); continue }
-            mkdirSync(absolute)
-          } else if (before === null) {
-            if (existsSync(absolute)) rmSync(absolute)
-          } else {
-            atomicWriteFile(absolute, before)
-          }
-          reverted.push(path)
-          changedFiles.delete(path)
-        } catch {
-          conflicts.push(path)
-        }
+          if (expectedAfter === undefined || !sameBytes(current, expectedAfter)) { conflicts.push(path); continue }
+          if (before === 'directory') { if (current !== null) { conflicts.push(path); continue }; mkdirSync(absolute) }
+          else if (before === null) { if (existsSync(absolute)) rmSync(absolute) }
+          else atomicWriteFile(absolute, before)
+          reverted.push(path); changedFiles.delete(path)
+        } catch { conflicts.push(path) }
       }
-      fileBackups.clear()
-      fileAfterChanges.clear()
-      notify()
+      fileBackups.clear(); fileAfterChanges.clear(); notify()
       return { reverted, conflicts }
     },
     async dispose() {
+      questions.closeAll('invalidated')
       if (disposed) return
       disposed = true
       attachmentDrafts.clear()

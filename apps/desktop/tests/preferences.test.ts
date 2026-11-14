@@ -2,7 +2,24 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_THEME, preferencesFileFor, readPreferences, themePreferencesOf, writePreferences } from '../src/preferences.js'
+import { DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_THEME, preferencesFileFor, readPreferences, themePreferencesOf, validatePreferencesPatch, writePreferences } from '../src/preferences.js'
+
+it('共享严格校验拒绝未知与非法字段，清空可选值且保留未来字段', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-shared-'))
+  try {
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true,
+      locale: { preference: 'en', future: 1 }, uiEnvironment: { agentDir: root, future: 2 } }))
+    const current = readPreferences(root)
+    expect(current.uiEnvironment?.agentDir).toBe(root)
+    expect(validatePreferencesPatch(current, { uiTheme: { fontSize: 500 } })).toBeUndefined()
+    expect(validatePreferencesPatch(current, { uiTheme: { secret: 'bad' } })).toBeUndefined()
+    const next = validatePreferencesPatch(current, { locale: { preference: null }, uiEnvironment: { agentDir: null } })!
+    writePreferences(root, next)
+    expect(readPreferences(root).locale).toEqual({})
+    expect(readPreferences(root).uiEnvironment).toEqual({})
+    expect(JSON.parse(readFileSync(preferencesFileFor(root), 'utf8'))).toMatchObject({ locale: { future: 1 }, uiEnvironment: { future: 2 } })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
 
 it('缺失偏好文件时回退默认值并启用完整界面', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-default-'))

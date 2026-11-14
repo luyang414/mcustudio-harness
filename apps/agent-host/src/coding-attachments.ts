@@ -137,6 +137,30 @@ export function restoreAttachmentMetadata(entries: readonly unknown[]): Map<stri
   return metadata
 }
 
+/** Recover only actual image bytes already embedded in Pi user messages. Never read legacy paths. */
+export function restoreLegacyImageMetadata(history: readonly HostMessageEntry[], metadata: Map<string, CodingPromptAttachments>): void {
+  const supported = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+  for (const entry of history) {
+    if (entry.message.role !== 'user' || !Array.isArray(entry.message.content) || metadata.has(entry.id)) continue
+    const images = entry.message.content.filter(block => block.type === 'image')
+    if (images.length === 0) continue
+    const attachments: CodingPromptAttachments['attachments'][number][] = []
+    for (const [index, image] of images.entries()) {
+      if (image.data.length === 0 || image.data.length > Math.ceil(ATTACHMENT_LIMITS.maxImageBytes / 3) * 4) continue
+      const bytes = Buffer.from(image.data, 'base64')
+      const dimensions = imageDimensionsFromData(bytes)
+      const mediaType = image.mimeType as CodingImageMediaType
+      if (!supported.has(mediaType) || image.data.length === 0 || bytes.toString('base64') !== image.data || dimensions === undefined
+        || 'image/' + dimensions.type !== mediaType || bytes.byteLength > ATTACHMENT_LIMITS.maxImageBytes
+        || dimensions.width > ATTACHMENT_LIMITS.maxImageDimension || dimensions.height > ATTACHMENT_LIMITS.maxImageDimension
+        || dimensions.width * dimensions.height > ATTACHMENT_LIMITS.maxImagePixels) continue
+      attachments.push({ kind: 'image', attachment: { attachmentId: `${entry.id}:legacy-image:${index}`, name: `image-${index + 1}`, bytes: bytes.byteLength,
+        mediaType, width: dimensions.width, height: dimensions.height } })
+    }
+    if (attachments.length > 0) metadata.set(entry.id, { text: '', attachments })
+  }
+}
+
 export function committedImage(
   history: readonly HostMessageEntry[], metadata: ReadonlyMap<string, CodingPromptAttachments>, attachmentId: string,
 ): CodingImageBytes | undefined {
@@ -146,9 +170,19 @@ export function committedImage(
     const index = refs.findIndex(ref => ref.attachment.attachmentId === attachmentId)
     if (index < 0) continue
     const attachment = refs[index]!.attachment
-    const image = entry.message.content.filter(block => block.type === 'image')[index]
+    const images = entry.message.content.filter(block => block.type === 'image')
+    const legacyIndex = attachmentId.match(/:legacy-image:(\d+)$/u)?.[1]
+    const image = images[legacyIndex === undefined ? index : Number(legacyIndex)]
     if (image === undefined || image.mimeType !== attachment.mediaType
       || image.data.length !== Math.ceil(attachment.bytes / 3) * 4) return undefined
+    const bytes = Buffer.from(image.data, 'base64')
+    if (bytes.toString('base64') !== image.data || bytes.byteLength !== attachment.bytes) return undefined
+    let dimensions
+    try { dimensions = imageDimensionsFromData(bytes) } catch { return undefined }
+    if (dimensions === undefined || 'image/' + dimensions.type !== attachment.mediaType
+      || dimensions.width !== attachment.width || dimensions.height !== attachment.height
+      || dimensions.width > ATTACHMENT_LIMITS.maxImageDimension || dimensions.height > ATTACHMENT_LIMITS.maxImageDimension
+      || dimensions.width * dimensions.height > ATTACHMENT_LIMITS.maxImagePixels) return undefined
     return { kind: 'imageBytes', attachment, data: image.data }
   }
   return undefined

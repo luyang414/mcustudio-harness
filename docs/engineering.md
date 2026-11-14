@@ -43,7 +43,7 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 
 ## DSH 复用边界
 
-从原 `index.html` 与注册图构建当前保留的整个客户端，保留 store、slots、locale、shortcuts、CSS、懒加载、编辑器、文档 worker 和必要客户端注册。当前构建输入记录在 `vendor/dsh-frontend/manifest.json`；`build.mjs` 在普通构建写入产物前也强制核验全部来源 SHA-256。构建覆盖中的 `branding.mjs` 统一替换八种语言的产品文案、模型服务和凭据帮助，不修改原始字典、内部 ID、实际模型名或许可。未接本地能力的 Session Log 上传设置从注册图裁掉。
+从原 `index.html` 与注册图构建当前保留的整个客户端，保留 store、slots、locale、shortcuts、CSS、懒加载、只读文件/文档预览、文档 worker 和必要客户端注册；代码写入由 Agent 工具完成，不提供独立代码编辑器。当前构建输入记录在 `vendor/dsh-frontend/manifest.json`；`build.mjs` 在普通构建写入产物前也强制核验全部来源 SHA-256。构建覆盖中的 `branding.mjs` 统一替换八种语言的产品文案、模型服务和凭据帮助，不修改原始字典、内部 ID、实际模型名或许可。未接本地能力的 Session Log 上传设置从注册图裁掉。
 
 保留的客户端模块允许在构建时将上游内部 ID 解析到本地 vendor 源码；应用和工作区包禁止引入 `@deepseek-ai/*` 运行时依赖，不接 DSH Agent Loop、服务端和完整插件平台。只有 `packages/runtime-pi` 可以 import `@earendil-works/pi-*`；领域代码不得依赖 Pi。
 
@@ -151,125 +151,73 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 ## Coding 能力补齐方案
 
-本节是[待补齐需求](product.md#待补齐需求)的实施安排，尚未实现的接口均为设计目标。需求与验收只在产品文档维护；实施完成后将本节对应限制更新为工程事实，历史查 Git，不另建计划、修订或验收台账。
+本节是[待补齐需求](product.md#待补齐需求)的实施安排与工程状态；需求和验收只在产品文档维护。实现状态按代码和本地自动检查记录，未运行的桌面交互或产物验收不会因单元测试、类型检查或构建通过而标为完成；历史查 Git，不另建计划、修订或验收台账。
 
 ### 接入基线与边界
 
-当前 `preload.cts` 的本地运行时导入经 TypeScript 输出为相对路径 `require`，而窗口开启 `sandbox: true`；现有构建没有打包 preload，需先解决加载阻断。DSH 适配尚未处理 `session/search`、`skills/list`、`userQuestions/answer`、`userQuestions/attachWait`、`toolResults/watch`、`sessionReferenceResolver/candidates` 和 `settings/openSettingsDocument`；历史页固定 `hasMore: false`。Git 与撤回已有兼容 Host 方法，旧附件仍有占位投影，队列仍依赖清空与重投；这些都是下列任务的接入起点，不据此扩大旧 renderer。
+基线 `preload.cts` 只运行时导入 Electron，本身可由 TypeScript 编译为 sandbox 可加载的 `preload.cjs`；本分支把 Windows 标题栏实现抽到本地模块，因此 preload bundle 是这次抽取共享 helper 后的构建要求，不是原有桌面启动阻断。当前工作树已把结构化提问、默认 DSH 的 Git 与本轮撤回、队列失败恢复、会话搜索、技能菜单与调用、会话引用、工具结果观察、设置文档及旧附件投影接入协议、Host 和 DSH；具体自动检查与仍未达标的历史分页见下表。默认 DSH 的桌面交互及 Windows 产物未在本地验收，本轮没有运行 E2E、CDP 或真实窗口测试。
 
-实现遵守现有架构：renderer 只使用受校验的 preload 能力；Main 解析已登记工作区、原生打开及用户设置；Host 管理 Coding 状态与副作用；Pi 日志、资源和续跑只能经 `packages/runtime-pi` 的项目接口访问。新增只读会话查询不得通过打开 Agent 或切换活动 Host 来实现，结构化提问也不得引入第二套 Agent Loop 或基础 Coding Verifier。
+实现遵守现有架构：renderer 只使用受校验的 preload 能力；Main 解析已登记工作区、原生打开及用户设置；Host 管理 Coding 状态与副作用；Pi 日志、资源和续跑只能经 `packages/runtime-pi` 的项目接口访问。跨工作区搜索和引用由 Main 读取已登记工作区的只读 Pi 日志，不为候选启动 Host/Agent，也不接受 renderer 提供的日志路径；当前会话技能与历史由绑定的 Host 查询。结构化提问不得引入第二套 Agent Loop 或基础 Coding Verifier。
 
 新增 RPC 同步修改 `packages/desktop-protocol/src/frames.ts` 的白名单与解析、`apps/agent-host/src/entry.ts` 的分派以及 Main / preload 桥接；新增 DTO 不携带 Pi SDK 类型。保留兼容入口的既有协议或提供兼容投影。`transport.ts` 只负责原 Remote 分派，查询、提问、改动与订阅逻辑按职责拆分，避免继续集中到单个适配文件。
 
 | 接口边界 | 实施时固定的输入、输出与约束 |
 |---|---|
 | 会话只读查询 | 在 `packages/desktop-protocol/src/coding-query.ts` 定义并校验 `CodingQuery`，经白名单 `codingQuery` 调用。请求携带 `CodingActionContext`、查询种类及必要的会话 ID、正文、游标或上限，不接受日志路径；Main 只解析已登记且可见的资源，异步返回前再次校验调用实例与上下文。Pi 记录先转换为项目 DTO，再交给 renderer。 |
-| DSH 搜索、技能与引用 | 保持固定上游 Remote 形状：搜索接收 `{ query }`、返回 `{ items: [{ sessionId, snippet }], hasMore }`；技能按 `{ sessionId }` 返回原版 Skill 目录；引用按 `agentId` 和 `query` 返回带 canonical mention 的候选。展示 ID 继续通过现有工作区与会话 ID 映射，不能用裸 Pi ID 跨工程查找。 |
+| DSH 搜索、技能与引用 | 保持固定上游 Remote 形状：搜索接收 `{ query }`、返回 `{ items: [{ sessionId, snippet }], hasMore }`；技能按 `{ sessionId }` 返回原版 Skill 目录；引用按 `agentId` 和 `query` 返回带 canonical mention 的候选。搜索和引用只读遍历 Main 已登记工作区中的可见日志，展示 ID 继续通过工作区与会话 ID 映射，不能用裸 Pi ID 跨工程查找或启动 Agent。 |
 | 历史与工具结果 | 历史继续接受 `beforeSeq` / `throughSeq`，返回 `cursor`、`records`、真实 `hasMore`；Host 内部把游标绑定会话、分支与投影代次。`toolResults/watch({ sessionId, seq })` 返回原版 `{ available: false }` 或 `{ available: true, value }` 流；按已记录调用定位，取消后释放订阅，不以缺失结果伪造成功。 |
 | 问题与答案 | `codingAction` 增加结构化回答动作，绑定实例、工作区、会话、轮次、调用 ID 与问题修订；DSH 的 `userQuestions/answer` 及 `attachWait` 只适配该状态。答案校验问题 ID、选项、单/多选基数、自由文本与长度，一次提交须覆盖该次调用的全部问题；不复用执行审批。 |
-| Git、撤回与设置 | Git 只读查询和已有撤回能力分别接入受校验的查询与动作；撤回仍由 Host 持有前后快照并重校验。设置文档由 Main 管理固定文件，新增仅含 `open` / `apply` 操作的白名单桥接，不接受 renderer 指定的任意路径；原版打开 Remote 成功时仍返回 `{ opened: true }`。 |
+| Git、撤回与设置 | Git 只读查询和已有撤回能力分别接入受校验的查询与动作；撤回仍由 Host 持有前后快照并重校验。设置文档由 Main 管理固定文件，使用仅含 `open` / `apply` / `refresh` 操作的白名单桥接，不接受 renderer 指定的任意路径；原版打开 Remote 成功时仍返回 `{ opened: true }`。 |
+
+### 当前实现状态
+
+产品目标与验收仍以[待补齐需求](product.md#待补齐需求)为准。下表记录本分支代码接入和本地证据；自动化测试或构建不替代桌面交互、真实模型或 Windows 产物验收。
+
+| 需求 | 当前实现 | 本地证据与未完成验收 |
+|---|---|---|
+| DESK-01 | preload 的共享本地 helper 已打入 sandbox preload，默认 DSH 与兼容桥接保留。 | preload bundle 单测、类型检查、应用构建通过；未启动真实窗口或 Windows 安装产物。 |
+| DESK-02 | Host 结构化问题、答案校验、一次性结算、等待/取消/超时及重启失效已接入。 | Host、协议与 renderer 回归通过；未用真实模型和桌面窗口验收同会话续跑。 |
+| DESK-03 | 默认 DSH 文件页可查看 Git 状态与差异，并提供按文件核对的撤回及冲突回执。 | Git 面板、Host 撤回单测通过；未做桌面交互验收。 |
+| DESK-04 | 搜索 Main 已登记工作区内可见会话标题和用户/助手正文，不启动 Agent。 | 只读查询和 Remote 适配单测通过；搜索结果切换工程/会话未做桌面验收。 |
+| DESK-05 | 技能目录取自当前 Pi ResourceLoader，DSH 菜单可显式调用并报告失效资源。 | runtime-pi 与 renderer 回归通过；未做桌面交互验收。 |
+| DESK-06 | 引用候选限于 Main 登记工作区；发送前 Host 重新读取可见正文并附来源边界。 | 查询、发送和协议回归通过；未做桌面交互验收。 |
+| DESK-07 | 工具轨迹可观察已留存结果；命令、编辑和写入使用原版专用卡，其他本地工具保留 Host 原名、参数、状态和结果供通用卡呈现。 | 观察、投影与专用卡边界单测通过；被淘汰的输出不能恢复，未做桌面交互验收。 |
+| DESK-08 | 固定设置文档支持打开、显式应用和备份后读取当前基准，保留未应用编辑，校验字段与修订。 | 设置文档冲突、备份、连续应用及权限回归通过；未做原生编辑器和桌面交互验收。 |
+| DESK-09 | Host 初始快照只传消息与 journal 尾页；旧页由只读 `session/page` 按固定 `throughSeq` 查询，实时与持久化复用同一事件展开规则。日志指纹缓存已验证读取与投影结果；变更、分支或压缩会使游标失效，旧页仍可按 event seq 创建分支。 | 分页、追加、重开、分支、缓存、超大记录、坏日志与取消的 Host / 协议 / renderer 单测通过；完整滚动与位置保持仍待桌面验收。 |
+| DESK-10 | DSH 显示恢复正文、恢复目标和三种真实状态，支持复制及绑定版本的确认；确认不自动重投，重启后重新核对。 | Host、真实 Pi 日志重开、协议及恢复面板视图模型单测通过；未运行桌面队列 E2E。 |
+| DESK-11 | 可验证的旧文件/图片附件数据按当前 DTO 呈现，缺失或不支持时保留名称和原因。 | Host 附件与 renderer 投影单测通过；未做桌面交互验收。 |
+
+本轮最终单元测试为 132 个文件、1113 项通过、1 项跳过；`pnpm typecheck`、`pnpm lint`、`pnpm build`、`pnpm desktop:dsh:build`、包边界、工作区依赖、来源、文档、凭据与 `git diff --check` 均已检查。桌面交互 E2E、CDP、真实窗口和 Windows 安装产物未运行，按本地规则须由用户明确要求。
 
 ### 实施任务与依赖
 
-执行顺序为 I0 → I1 → I2 → I3 → I4 → I5 → I6 → I7 → I8 → I9 → I10。I0 是启动前置，I1–I3 完成 P1；I4 提供 I5、I7、I8 共用的只读历史基础，其余任务保持独立可评审。每个任务先加入能复现缺口的行为回归，再实现、运行该回归及受影响检查，最后同步两份主文档；既有脏改动与暂存状态必须保留。以下新文件均为拟新增路径，不作为当前已存在的链接。
+实施按“协议与受控桥接 → Pi/Host 真源 → DSH 适配 → 失败路径回归 → 集成检查”推进。I0 是本地 preload helper 的构建前置；I1–I3 对应 P1；I4 提供搜索、引用和结果观察共用的只读历史基础；技能、设置、旧附件可以独立实施。以下列出现有落点和维护约束，当前实现与未验收范围见上表，避免把已交付代码重新列为未来步骤。
 
-#### I0：打包 sandbox preload（DESK-01）
-
-修改 `apps/desktop/package.json` 与 `apps/desktop/src/preload.cts` 的构建接入，新增 `scripts/build-desktop-preload.mjs`；本地模块打入 `apps/desktop/lib/preload.cjs`，只保留 Electron 沙箱允许的外部模块。构建顺序保证 TypeScript 不在打包后覆盖产物，开发启动与 `scripts/desktop-pack.mjs` 消费同一文件；保留 `sandbox: true`、上下文隔离和原导航限制。
-
-新增 `apps/desktop/tests/preload-bundle.test.ts`：对实际打包产物使用 Electron 沙箱模块规则运行无窗口加载测试，分别校验默认 DSH 和兼容入口的桥接；未打包的相对 `require` 必须失败，并确认未引入 Node 文件或任意 IPC 能力。完成检查为该测试、`pnpm typecheck`、`pnpm build` 与 `pnpm desktop:dsh:build`；构建通过不等于真实窗口或安装包已验收。
-
-#### I1：结构化提问与同会话续跑（DESK-02，依赖 I0）
-
-新增 `apps/agent-host/src/coding-questions.ts`，在 `packages/agent-host/src/coding-tools.ts` 注册 `ask_user`，通过 `coding-service.ts`、`packages/desktop-protocol/src/coding.ts` 与快照承载问题状态；在 DSH `tool-presentation.ts` / `projection.ts` / `transport.ts` 映射原版提问卡和两类 Remote，外观适配不改变真实执行名。只读和计划模式也可提问，不能借此授权文件或命令。
-
-Host 持有等待中的工具调用，默认等待 5 分钟，答案只写入一次 Pi 工具结果并解除该调用的等待，再由原 Pi Loop 继续；不能同时将同一答案重投为 prompt 或 steer。问题创建、回答与关闭状态持久化后投影为原版卡；`attachWait` 只返回剩余有效时间，不延长有效期。停止、超时、切换与断开关闭等待并停止依赖该答案的轮次和目标续跑；重启只恢复可读卡，不恢复失去执行上下文的 Promise，用户需重新发起提问。
-
-新增 `apps/agent-host/tests/coding-questions.test.ts`，覆盖真实 Pi 提问→一次回答→继续、空白自定义回答拒绝、非法选项、重复/并发提交、取消、超时、重启和迟到答案；扩展 `desktop-actions.test.ts` / `desktop-projection.test.ts` 验证卡与持久化结果一致。跨会话答案必须在进入 Pi 前被拒绝，等待时不执行依赖未答问题的写入。
-
-#### I2：默认界面的 Git 与撤回（DESK-03，依赖 I0）
-
-复用 `CodingService.gitStatus()` / `revertChanges()`、Main 的既有兼容通道与文件备份逻辑，在 `coding-query.ts` / `coding.ts` 加入结构化结果和撤回动作；新增 `apps/desktop/renderer/src/adapters/desktop-client/changes.ts` 承担原 DSH 右栏/改动入口接入，不修改旧 `CodingApp` 增加能力。Git 返回可区分的可用、非仓库、缺工具与失败状态，并分别提供暂存、未暂存、未跟踪信息及截断标记；调用固定 Git 参数，不解释用户 shell 文本。
-
-撤回只允许当前空闲、具备写权限的会话，确认绑定当前改动版本；执行前再次比对 Host、轮次、每个文件的当前字节及备份。不能使用 `git reset --hard`、`git clean` 或整仓库回滚代替本轮还原，也不能改变 index；无备份时禁用并说明原因。
-
-扩展 `apps/agent-host/tests/coding-workspace.test.ts`、新增 `apps/desktop/renderer/tests/desktop-changes.test.ts`：在临时 Git 仓库分别制造已有暂存/未暂存改动、Agent 新建/改名/删除、用户并发编辑，独立读盘与读取 index 验证还原范围；另测非仓库、Git 错误、运行中、只读、重启后无备份及确认后再次变更。
-
-#### I3：队列失败恢复与真实状态（DESK-10，依赖 I0）
-
-在 `apps/agent-host/src/coding-service.ts` 的现有串行队列操作外建立恢复记录，必要时拆出 `coding-queue-recovery.ts`；协议、`transport.ts` 和队列条显示同一恢复结果。保留 Pi follow-up / steering 作为执行真源，不另起队列执行循环。
-
-清空前记录原始条目、通道、顺序及本次操作，重建结束后从 Pi 实际队列确认结果；失败时分别标识已恢复、未恢复和可能已被消费的条目，不按文本推断“尚未送达”并自动重投。恢复记录随会话保存，重开后只供用户检查、复制和显式选择重发；有状态未知条目时暂停自动目标续跑，不能报告队列操作成功。只有 Pi 提供可靠的原子替换后才能移除此恢复边界。
-
-扩展 `apps/agent-host/tests/coding-queue.test.ts` 与 `desktop-actions.test.ts`，在第 N 条重投和回滚时注入失败，并交错消费、取消、并发编辑及重启；校验实际 Pi 队列、可恢复正文和界面状态一致，且没有隐式重复送达。
-
-#### I4：只读历史与真正分页（DESK-09，依赖 I0）
-
-新增 `packages/runtime-pi/src/session-history.ts`，通过 Pi 的日志/分支读取接口输出项目记录，不恢复 Agent；`apps/agent-host/src/coding-session-queries.ts` 负责可见会话查询，Main 复用 `coding-session-catalog.ts` 与已登记工作区映射。renderer 的 `SessionJournal`、`projection.ts` 与 `transport.ts` 使用同一历史投影规则，实时初始快照只带尾页，向前按需查询。
-
-页大小默认 100 条、上限 200 条，并遵守现有协议帧容量；单条超限需保留身份及明确的省略说明，不能静默丢记录。`throughSeq` 固定读取上界，追加消息不重排既有序号；分支变化或无法保持原映射时返回游标失效并要求重载。只在确实耗尽可读历史时返回 `hasMore: false`，读取失败单独报错；压缩后的模型上下文不能替代原始历史。
-
-新增 `packages/runtime-pi/tests/session-history.test.ts`、`apps/agent-host/tests/coding-session-queries.test.ts` 和 `apps/desktop/renderer/tests/desktop-history.test.ts`，覆盖至少三页、边界重复、追加消息、压缩、分支、超大记录、坏日志、取消和重开；断言全部可读记录恰好出现一次，查询不启动模型或历史工具。滚动位置与真实窗口交互留在显式桌面验收中验证。
-
-#### I5：会话搜索（DESK-04，依赖 I4）
-
-在 `coding-session-queries.ts` 与 `session-history.ts` 加入有界普通文字搜索，Main 协调已登记工作区，`transport.ts` 实现 `session/search`。搜索标题与可见分支中的用户/助手正文，不把隐藏提示词、凭据、工具原始错误或工具输出加入搜索摘要；搜索本身不创建或切换 Host。
-
-查询去掉首尾空白、最多 256 个字符，不区分大小写、不解释正则；最多返回 100 个会话命中、每项摘要最多 500 个字符，扫描总量 32 MiB、时限 5 秒，达到任一上限时标记不完整。原版 `hasMore` 表达未扫描完或结果被限制的事实；可恢复读取错误与取消不折叠为空列表。选中命中后复用现有工程/会话激活及停止规则。
-
-扩展 `coding-session-queries.test.ts`、`desktop-actions.test.ts`，校验跨工程同名 ID、标题/正文命中、归档可见性、无结果、坏日志、容量与时间上限、切换期间的迟到响应；用模型工厂调用计数证明搜索不会装配 Agent。
-
-#### I6：当前 Pi 技能目录与显式调用（DESK-05，依赖 I0）
-
-在 `packages/runtime-pi/src/session.ts` / `skills.ts` 暴露当前 `DefaultResourceLoader` 已加载目录的项目 DTO，`coding-service.ts` 与 `codingQuery` 传递目录及诊断，`transport.ts` 实现 `skills/list`。不能用另一套默认扫描参数重新生成与当前会话不同的目录，也不从 renderer 读取文件。
-
-原版菜单选中的技能规范化为 Pi 的显式 Skill 调用；内置命令优先，其次 Prompt 模板，再匹配技能，同名技能提供明确的 `/skill:name` 调用方式。用户可显式选择 `disableModelInvocation` 技能，但它继续不进入模型自动发现索引；无效与重名诊断按 Pi 结果展示。刷新复用同一 loader，Host、工作区或资源版本变化时清理菜单缓存。
-
-扩展 `packages/runtime-pi/tests/session.test.ts`，新增 `apps/agent-host/tests/coding-skills.test.ts`，并扩展 `desktop-actions.test.ts`：同时核对菜单目录与实际模型收到的技能正文，覆盖全局/项目来源、命令同名、显式专用技能、资源删除、刷新和切换，不只断言菜单文字存在。
-
-#### I7：会话引用候选与发送解析（DESK-06，依赖 I4）
-
-复用 I4 的可见会话目录与只读记录，在 `coding-session-queries.ts` / `transport.ts` 实现 `sessionReferenceResolver/candidates`；保持上游 canonical mention、DSH 会话 ID 和工程标签。候选排除当前会话，仅限已登记且可见来源，同工程优先，再按最近更新时间排序；最多 50 项，查询最多 256 个字符。
-
-发送时由 Host 再校验引用并读取所选可见分支的标题与最近用户/助手正文，单个引用最多 8 Ki 字符、每条消息最多 4 个；上下文附来源和受信边界，截断明确标记。排除隐藏上下文、工具输出、权限和目标状态；源被移除或无法读取时保留草稿并返回具体错误，不能静默当作已注入。原文件引用仍仅发送路径，不改变其读取规则。
-
-扩展 `coding-session-queries.test.ts`、`coding-messages.test.ts`、`desktop-actions.test.ts`，核对跨工程候选与模型实际输入，并覆盖发送前移除来源、摘要截断、非法 mention、仅文件候选和旧会话迟到结果。
-
-#### I8：工具卡与结果订阅（DESK-07，依赖 I4）
-
-扩展 `apps/desktop/renderer/src/adapters/desktop-client/tool-presentation.ts`，仅在参数与结果能准确对应时使用原版卡；读/列/搜卡给出真实路径、范围和不完整信息，移动/删除、输出读取、计划及外部 MCP 保留原名和完整的状态语义。畸形或超限参数回退可读通用卡，不更改 Host 执行名称。
-
-新增 `apps/desktop/renderer/src/adapters/desktop-client/tool-results.ts` 适配 `toolResults/watch`，按 I4 的稳定记录身份读取历史结果，结合当前 Host 暂态进度发布更新；完整结果只来自仍保留的真实数据。被截断或已淘汰的输出沿用现有限制，不承诺从 `read_output` 恢复已经丢弃的字节；取消观察、切换或断开后释放监听。
-
-扩展 `desktop-projection.test.ts`，新增 `apps/desktop/renderer/tests/desktop-tool-results.test.ts`，覆盖全部内置工具、MCP 通用卡、实时→完成→重开、非零退出、空成功、拒绝/取消、截断、淘汰与订阅清理，并断言观察不增加任何工具调用。
-
-#### I9：受支持的设置文档（DESK-08，依赖 I0）
-
-新增 `apps/desktop/src/settings-document.ts`，复用 `preferences.ts` 的字段校验和写入逻辑；通过 `main.ts` / `preload.cts` 的固定 `settingsDocument` 桥接处理 `open` 与 `apply`，在 `transport.ts` 接原版打开 Remote，在本地设置页提供“应用文件更改”。不新增内置代码编辑器，也不开放任意用户路径。
-
-Main 在用户数据目录生成带 schema 版本和基准修订的可编辑文档，仅包含现有非敏感偏好白名单；凭据、未知字段、MCP 服务器环境和 Pi 原始配置不复制进去。显式应用时解析完整文件、拒绝未知/非法字段、比较当前偏好修订后原子写入，并保留现有配置中不属于本次编辑的字段；发生冲突保留编辑文件并提示重新合并。需风险确认的完全权限仍走原确认流程，环境目录等更改显示重启提示，不能因外部编辑绕过门禁。
-
-新增 `apps/desktop/tests/settings-document.test.ts`，扩展 `preferences.test.ts` 与 `desktop-actions.test.ts`，覆盖初次生成、原生打开失败、有效应用、语法/字段错误、旧修订冲突、未知偏好保留、完全权限确认、只读启动上限、凭据不落文档和不接受任意路径。
-
-#### I10：旧附件投影与兼容（DESK-11，依赖 I0）
-
-扩展 `apps/agent-host/src/coding-messages.ts`、附件读取逻辑与 renderer `projection.ts`，仅把能由原会话记录和实际数据验证的旧附件转换成当前 file/image DTO；不凭名称或 renderer 路径猜测数据。无法转换时保留原记录，只显示名称、类型与具体缺失原因，禁止自动重发或覆盖旧 Pi 日志。
-
-扩展 `apps/agent-host/tests/coding-attachments.test.ts`、`coding-messages.test.ts` 与 `desktop-projection.test.ts`，覆盖旧图片/文本有效数据、仅名称、源缺失、越界路径、错误媒体类型与模型不支持；验证当前图片收据、会话隔离和历史重开仍保持原行为。
+| 工作项 | 实际代码落点 | 关键约束与定向回归 |
+|---|---|---|
+| I0 / DESK-01：preload 构建 | `scripts/build-desktop-preload.mjs`、`apps/desktop/src/preload.cts`、`apps/desktop/package.json` | 本地 helper 打入同一 `preload.cjs`，只保留 sandbox 允许的 Electron 外部依赖。`apps/desktop/tests/preload-bundle.test.ts` 无窗口执行实际产物；保留 sandbox 与上下文隔离。 |
+| I1 / DESK-02：结构化提问 | `apps/agent-host/src/coding-questions.ts`、`packages/agent-host/src/coding-tools.ts`、协议 `coding-questions.ts`、renderer `transport.ts` | `ask_user` 等待答案最多 5 分钟，完整回答一次结算成 Pi 工具结果，由原 Loop 继续；不重复投为 prompt/steer。停止、超时与断开使旧问题失效。`coding-questions.test.ts`、`desktop-actions.test.ts` 覆盖续跑与迟到回答。 |
+| I2 / DESK-03：Git 与撤回 | Host `coding-service.ts`、协议 `coding-changes.ts`、vendor 文件页 `GitChangesPanel.tsx` / `git-changes.ts` | 固定 Git 参数，区分暂存、未暂存、未跟踪及失败；仅空闲且具写权限时，按已确认版本及可信文件快照撤回，保护 index 与并发修改。`coding-workspace.test.ts` 和 `apps/desktop/tests/git-changes-panel.test.ts` 交叉核对真实文件与 UI 状态。 |
+| I3 / DESK-10：队列失败恢复 | Host `coding-queue-recovery.ts`、`coding-service.ts`，协议 `coding-queue.ts`，vendor `QueueRecoveryPanel.tsx` | 清空重建前保留正文、顺序与通道，失败回执区分 restored、not-restored、delivery-unknown；复制经受控剪贴板桥。确认绑定 recovery ID 与 revision，仅解除当前失败记录的编辑锁，不证明送达也不自动重投；重开后版本递增、撤销当前确认并要求重新核对。`coding-queue.test.ts`、`coding-queue-recovery.test.ts`、`desktop-queue-recovery.test.tsx` 覆盖真实 Pi 日志恢复。 |
+| I4 / DESK-09：只读历史与分页 | `packages/runtime-pi/src/session-history.ts`、Host `coding-session-queries.ts`、协议 `journal.ts`、renderer `projection.ts` / `transport.ts` | 统一实时与持久化事件展开规则，初始 snapshot 限尾页，按固定 throughSeq 与代次读取旧页；追加不改变既有序号，分支、压缩或内容变更使游标明确失效。每页默认 100、最多 200 条，超大记录保留身份并标明省略；首次索引扫描有界，不重放工具。`session-history.test.ts`、`coding-session-queries.test.ts`、`desktop-history.test.ts` 验证多页、追加、坏日志、取消与重开。 |
+| I5 / DESK-04：会话搜索 | Host `coding-session-queries.ts`、Main `codingQuery`、renderer `session/search` Remote | 只查 Main 已登记且可见会话的标题及用户/助手正文；普通文字最多 256 字符，最多 100 个命中，摘要最多 500 字符，扫描限制 32 MiB / 5 秒。返回扫描不完整与错误，查询不创建 Agent。查询与 `desktop-actions.test.ts` 覆盖跨工程及迟到响应。 |
+| I6 / DESK-05：技能菜单 | `packages/runtime-pi/src/session.ts` / `skills.ts`、Host `coding-service.ts`、renderer `skills/list` | 目录来自当前 ResourceLoader；内置命令、Prompt 模板优先，冲突时使用 `/skill:name` 显式调用。用户可调用 disableModelInvocation 技能，自动发现规则保持 Pi 语义；刷新沿用同一 loader。`packages/runtime-pi/tests/session.test.ts` 与 renderer 动作回归核对目录、正文及失效资源。 |
+| I7 / DESK-06：会话引用 | Host `coding-session-queries.ts` / `coding-messages.ts`、renderer `sessionReferenceResolver/candidates` | 候选限已登记可见来源并排除当前会话，最多 50 项；发送前重新校验并读取正文，每条消息最多 4 个引用、每个最多 8 Ki 字符。附来源和不可信数据边界，排除隐藏提示、权限、目标及工具输出；源失效保留草稿并报错。查询、消息和 renderer 动作测试核对模型实际输入。 |
+| I8 / DESK-07：工具卡与观察 | 共享 `packages/desktop-protocol/src/journal.ts`、renderer `tool-presentation.ts` / `tool-results.ts` | 仅完整有效的命令、写入、编辑参数使用原专用卡；其余工具保留原名和输入。观察已有结果及后续更新，不执行工具；空成功、失败、取消、缺失与截断分开，淘汰字节不承诺恢复。`desktop-projection.test.ts`、`desktop-tool-results.test.ts` 覆盖呈现和订阅释放。 |
+| I9 / DESK-08：设置文档 | `apps/desktop/src/settings-document.ts`、Main/preload `settingsDocument`、vendor `McuLocalSettings.tsx` | 固定文件、非敏感字段白名单、修订校验和原子保存。重复打开保留编辑，成功应用更新基准；发生冲突先保存编辑器内容，再以 refresh 备份磁盘文件、读取当前基准并手动合并。完全权限仍需确认，环境目录变更提示重启；已应用但文档基准写回失败单独提示。`settings-document.test.ts` 覆盖冲突恢复、备份失败、连续应用和权限。 |
+| I10 / DESK-11：旧附件 | Host `coding-attachments.ts` / `coding-messages.ts`、共享 journal 与 renderer 投影 | 仅转换有可验证数据的旧附件；名称、源缺失、越界路径或类型不支持保留明确原因，不自动重发、不改写历史。`coding-attachments.test.ts`、`coding-messages.test.ts`、`desktop-projection.test.ts` 覆盖有效与失效来源。 |
 
 ### 检查与交付顺序
 
-每项先运行其列出的定向 Vitest 测试，再按[检查矩阵](#测试与检查)补足类型、依赖、来源与构建检查；DSH 来源或覆盖变化时同步 JSON/Markdown 来源记录并执行 `pnpm verify:vendor`。文档实施仅执行 `pnpm verify:docs` 与 `git diff --check`，不把此前代码测试结果当成本次文档测试。
+先运行各工作项受影响的定向单元测试，合并后按[检查矩阵](#测试与检查)执行 lint、完整类型检查、全量单元测试、应用构建和 DSH 源码构建，再核对包边界、依赖、来源、文档、凭据与补丁空白。来源变化同步 JSON/Markdown 台账及 manifest 的本地 hash；已通过且未受后续变更影响的检查不重复。代码、自动检查、真实桌面交互与 Windows 产物分别判定，不把其中一层替代另一层。
 
-P0/P1 代码完成后，先核对提问、撤回与队列的失败路径；全部任务完成后再对合并后的状态执行 `pnpm lint`、`pnpm typecheck`、`pnpm test`、`pnpm build`、`pnpm desktop:dsh:build` 及依赖、来源、文档与凭据门禁。通过的未受影响检查不重复，每次失败与未覆盖范围如实记录。
-
-桌面交互、真实模型和 Windows 产物验收仍遵守根 AGENTS 的显式请求规则，本计划不是运行授权。用户要求时，先验证默认/兼容入口与启动诊断，再验提问续跑、Git 撤回冲突、队列恢复，随后验搜索、技能、引用、结果订阅、设置、分页滚动与旧附件；可控 provider、真实模型 COD-18 和安装包 COD-10 的证据分别判断，单元或构建通过不能将未运行场景标为已验收。
+后续验收依赖顺序为 DESK-01 的默认/兼容入口与启动诊断，接着 DESK-02/03/10 的提问续跑、撤回冲突及队列恢复，然后是搜索、技能、引用、结果观察、设置、分页滚动与旧附件。桌面 E2E、CDP、真实窗口和安装包 E2E 只在用户明确要求时运行，本节不是运行授权；可控 provider、真实模型 COD-18 与 Windows 产物 COD-10 的证据独立记录。
 
 ## 测试与检查
 
 DSH 会话首次发送采用首条用户文字的确定性回退标题（最多 12 个词、48 个 Unicode 码点），附件消息可回退到文件名；这不是额外的模型摘要请求。索引记录自动/用户来源，显式改名固定标题。`session/control` 持续推送元数据变化：本地投影的版本使用 Host view revision，消息日志仍使用自己的顺序游标，所有实时投影基线采用同一版本时钟。历史侧栏缓存仍让位于已连接的实时投影。
 
-权限目录提供 Host 允许的只读、工作区写和完全权限三档模式。空闲切换会重建 Pi 工具集并持久化工作区选择，保留消息和本轮改动备份；`MCU_SANDBOX_MODE=read-only` 是不可提升的启动上限。保留原版 composer 统计栏；Host 投影累计已校验的 provider 用量桶，未知或全零占位不显示，缺少真实计时不推算速度；空会话不显示上下文占用；已有消息时，总量与容量使用 Pi 当前会话数据，容量按所选模型读取。展开面板保留系统提示词、工具定义和对话消息三项，分别按实际请求的系统内容、当前工具 schema 与 Pi 压缩后的消息估算，并保留 `~`；分类估算不替代模型用量锚定的总量。压缩后 Pi 尚未提供新用量时隐藏旧读数，切会话不沿用上一会话数据。不添加独立固定状态浮层；执行权限来自每次命令的执行器元数据，在原命令输出中以独立说明行显示，覆盖运行、停止与历史。欢迎区只隐藏原标题行，保留布局。原始 DSH 源码和 hash 不改，覆盖集中在 `build.mjs`。原版复制按钮经固定 main IPC 写入系统剪贴板，最多 256 Ki 字符，不开放读取通道；更多视图在无折叠项时仍可选择已展示视图。
+权限目录提供 Host 允许的只读、工作区写和完全权限三档模式。空闲切换会重建 Pi 工具集并持久化工作区选择，保留消息和本轮改动备份；`MCU_SANDBOX_MODE=read-only` 是不可提升的启动上限。保留原版 composer 统计栏；Host 投影累计已校验的 provider 用量桶，未知或全零占位不显示，缺少真实计时不推算速度；空会话不显示上下文占用；已有消息时，总量与容量使用 Pi 当前会话数据，容量按所选模型读取。展开面板保留系统提示词、工具定义和对话消息三项，分别按实际请求的系统内容、当前工具 schema 与 Pi 压缩后的消息估算，并保留 `~`；分类估算不替代模型用量锚定的总量。压缩后 Pi 尚未提供新用量时隐藏旧读数，切会话不沿用上一会话数据。不添加独立固定状态浮层；执行权限来自每次命令的执行器元数据，在原命令输出中以独立说明行显示，覆盖运行、停止与历史。欢迎区只隐藏原标题行，保留布局。DSH manifest 保留上游原始 `sha256`，修改移植源码时另记 `localSha256`，本地新增文件单独注明 first-party；构建替换仍由 `build.mjs` 管理，并同步来源台账。原版复制按钮经固定 main IPC 写入系统剪贴板，最多 256 Ki 字符，不开放读取通道；更多视图在无折叠项时仍可选择已展示视图。
 
 轨迹的模型区间采用 Pi 消息起始时间和会话条目保存时间，工具区间从模型完成到真实工具结果时间；执行结束通知先于结果落盘时，等待持久化结果再发布完成记录，重载后保持相同区间。统计只展示有时间证据的区间，缺少首 token 采样时 TTFT、解码耗时和速度留空。运行中消息入历史后关联原版提交请求 ID，清理对应的排队和引导回显。 模型失败始终投影可读错误分类，不直接暴露可能含凭据的 provider 原始错误；真实 Pi `auto_retry_start` 通过语义事件关联对应失败响应，原版重试卡和统计在重开后恢复。旧记录缺少退避时长时显示未知，不补造计时。命令非零退出、超时、取消和工具异常均计入工具失败；失败元数据与终端卡的 `isError` 呈现约定独立。
 

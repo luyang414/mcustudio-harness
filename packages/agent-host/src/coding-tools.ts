@@ -14,6 +14,7 @@ import { protectedWorkspaceName, workspacePath as pathInside } from './workspace
 import { searchWorkspace } from './workspace-search.js'
 
 export interface CodingToolsOptions {
+  askUser?: (toolCallId: string, params: unknown, signal?: AbortSignal) => ReturnType<ToolDefinition['execute']>
   workspaceRoot: string
   ledger: ApprovalLedger
   /** 项目命令白名单；空数组默认使用常见构建/测试工具。 */
@@ -579,8 +580,14 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       },
     },
   ]
+  if (options.askUser !== undefined) tools.push({
+    name: 'ask_user', label: 'Ask User',
+    description: 'Ask one or more questions and wait for real user answers in the current tool call. Never invent a default answer.',
+    parameters: schema({ type: 'object', properties: { questions: { type: 'array', minItems: 1, maxItems: 8, items: { type: 'object', properties: { id: { type: 'string' }, text: { type: 'string' }, multiple: { type: 'boolean' }, options: { type: 'array', items: { type: 'object', properties: { id: { type: 'string' }, label: { type: 'string' } }, required: ['id', 'label'], additionalProperties: false } } }, required: ['id', 'text'], additionalProperties: false } } }, required: ['questions'], additionalProperties: false }),
+    execute: (id, params, signal) => options.askUser!(id, params, signal),
+  })
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['read_file', 'list_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
+  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({
     name: 'exit_plan_mode',

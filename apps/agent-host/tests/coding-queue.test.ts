@@ -1,13 +1,14 @@
 import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 /** 运行中发送消息的队列：镜像 Pi followUp/steer，DSH 队列条据此渲染并提供编辑/删除/插话。 */
 
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
 import { createFakeModel, type FakeModelHandle } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 import { parseHostFrame } from '@agent-desktop/desktop-protocol'
+import { sessionFileFor } from '../src/coding-session-catalog.ts'
 
 const roots: string[] = []
 const models: FakeModelHandle[] = []
@@ -49,6 +50,55 @@ async function runningService(withPromptTemplate = false) {
 }
 
 describe('运行中队列', () => {
+  it('从真实 Pi journal 恢复失败队列记录；确认只持久化回执，不重发或改变当前队列', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-queue-restart-'))
+    roots.push(root)
+    const file = sessionFileFor(join(root, '.mcu-desktop', 'agent'), 'queue-restart')
+    mkdirSync(join(root, '.mcu-desktop', 'agent', 'sessions'), { recursive: true })
+    const recovery = { id: 'failed-rebuild', revision: 3, status: 'failed', createdAt: 1, operation: 'edit',
+      original: [{ id: 'original', text: 'original queue message', lane: 'follow-up' }],
+      items: [{ id: 'original', text: 'edited queue message', lane: 'follow-up', status: 'restored' }] }
+    writeFileSync(file, [
+      { type: 'session', version: 3, id: 'queue-restart', timestamp: '2026-11-13T00:00:00Z', cwd: root },
+      { type: 'message', id: 'm1', parentId: null, timestamp: '2026-11-13T00:00:00Z', message: { role: 'user', content: 'previous prompt', timestamp: 1 } },
+      { type: 'custom', id: 'recovery-entry', parentId: 'm1', timestamp: '2026-11-13T00:00:01Z', customType: 'desktop.queue-recovery', data: recovery },
+    ].map(row => JSON.stringify(row)).join('\n') + '\n')
+    const fake = await createFakeModel([{ text: 'running', waitForAbort: true }])
+    models.push(fake)
+    const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
+    const create = () => createCodingService({ workspaceRoot: root, sessionId: 'queue-restart', runId: 'restart-run', model: config }, {}, {
+      createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
+    })
+    const first = create()
+    await first.start()
+    try {
+      expect(first.snapshot().coding?.queue?.recovery).toMatchObject({ id: 'failed-rebuild', revision: 4, status: 'failed', original: recovery.original,
+        items: [{ text: 'edited queue message', status: 'delivery-unknown' }] })
+      expect(first.snapshot().coding?.queue?.items).toEqual([])
+      void first.prompt('new active prompt')
+      await waitFor(() => first.snapshot().runState === 'running')
+      expect((await first.submit('actually present', undefined, 'queue')).accepted).toBe(true)
+      const actual = first.snapshot().coding!.queue!.items
+      expect(actual.map(item => item.text)).toEqual(['actually present'])
+      expect(first.acknowledgeQueueRecovery).toBeTypeOf('function')
+      const acknowledge = first.acknowledgeQueueRecovery!
+      expect(await acknowledge({ recoveryId: 'failed-rebuild', revision: 3 })).toBe(false)
+      expect(await acknowledge({ recoveryId: 'failed-rebuild', revision: 4 })).toBe(true)
+      expect(first.snapshot().coding?.queue?.items).toEqual(actual)
+      expect(first.snapshot().coding?.queue?.recovery).toMatchObject({ revision: 5, acknowledgedAt: expect.any(Number), items: [{ status: 'delivery-unknown' }] })
+      const metadata = readFileSync(file, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { type: string; customType?: string; data?: unknown })
+        .filter(row => row.type === 'custom' && row.customType === 'desktop.queue-recovery')
+      expect(metadata.at(-1)?.data).toMatchObject({ revision: 5, acknowledgedAt: expect.any(Number), original: recovery.original })
+    } finally { await first.abort(); await first.dispose() }
+    const second = create()
+    await second.start()
+    try {
+      expect(second.snapshot().coding?.queue?.items).toEqual([])
+      expect(second.snapshot().coding?.queue?.recovery).toMatchObject({ revision: 6, status: 'failed', original: recovery.original,
+        items: [{ text: 'edited queue message', status: 'delivery-unknown' }] })
+      expect(second.snapshot().coding?.queue?.recovery?.acknowledgedAt).toBeUndefined()
+    } finally { await second.dispose() }
+  })
   it('编辑后镜像 Pi 实际展开的队列文本', async () => {
     const service = await runningService(true)
     try {
@@ -86,7 +136,7 @@ describe('运行中队列', () => {
       expect(visibleQueueStates).not.toContainEqual(['排队二'])
       expect(visibleQueueStates.every(state => (
         (state.length === 2 && state[0] === '排队一' && state[1] === '排队二')
-        || (state.length === 2 && state[0] === '排队二' && state[1] === '排队一改')
+        || (state.length === 2 && state[0] === '排队一改' && state[1] === '排队二')
       ))).toBe(true)
       await waitFor(() => (service.snapshot().coding?.queue?.items ?? []).some((item) => item.text === '排队一改'))
       expect(service.snapshot().coding!.queue!.items.length).toBe(2)

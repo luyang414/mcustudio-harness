@@ -1,5 +1,4 @@
-import { ATTACHMENT_LIMITS, type CodingMessageBlock, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
-import { toolPresentation, toolResultPresentation } from './tool-presentation.js'
+import { ATTACHMENT_LIMITS, projectJournalMessages, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
 import { permissionOptions } from './permissions.js'
 
 type Event = { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
@@ -13,29 +12,14 @@ type SnapshotFrame = {
   readonly header: { readonly id: string; readonly version: 3; readonly createdAt: number; readonly cwd: string; readonly isSeeded: false }
   readonly cursor: number
   readonly records: readonly RecordFrame[]
-  readonly hasMore: false
+  readonly hasMore: boolean
   readonly projections: ReturnType<typeof sessionProjection>
   readonly assistantStream: Record<string, unknown>
 }
 export type JournalFrame = RecordFrame | AssistantFrame | SnapshotFrame
 
-const textBlock = (text: string) => ({ type: 'text', text })
-const isTool = (block: CodingMessageBlock): block is Extract<CodingMessageBlock, { type: 'tool-call' }> => block.type === 'tool-call'
-const completedTime = (message: CodingMessageView) => Math.max(message.timestamp, message.completedAt ?? message.timestamp,
-  ...message.blocks.filter(isTool).map(block => block.completedAt ?? message.timestamp))
-
-function contentBlock(block: CodingMessageBlock) {
-  switch (block.type) {
-    case 'text': return textBlock(block.text)
-    case 'thinking': return { type: 'reasoning', text: block.text }
-    case 'tool-call': return { type: 'tool-call', id: block.id, ...toolPresentation(block) }
-    case 'attachment': return textBlock('[此附件暂不支持本地预览]')
-    case 'file-attachment': return { type: 'file', attachment: block.attachment }
-    case 'image-attachment': return { type: 'image', attachment: block.attachment }
-  }
-}
-
 function tokenUsage(coding: CodingView) {
+  if (coding.journal?.usage !== undefined) return coding.journal.usage
   const totals = { uncachedInputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 }
   let measured = false
   for (const message of coding.messages) {
@@ -54,7 +38,7 @@ function tokenUsage(coding: CodingView) {
   return measured ? totals : undefined
 }
 
-export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds: ReadonlyMap<string, string> = new Map()) {
+export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds: ReadonlyMap<string, string> = new Map(), continuedQuestionCalls: ReadonlySet<string> = new Set()) {
   const model = coding.model?.configured === true ? { provider: coding.model.providerId, model: coding.model.modelId,
     ...(coding.model.reasoningEffort === undefined ? {} : { reasoningEffort: coding.model.reasoningEffort }) } : null
   const usage = tokenUsage(coding)
@@ -63,6 +47,20 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
     const rpcId = queueRpcIds.get(item.text)
     return { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
   })
+  const dshQuestions = (coding.questions ?? []).map(row => ({
+    callId: row.callId,
+    questions: row.questions.map(question => ({ id: question.id, question: question.text,
+      ...(question.options === undefined ? {} : { options: question.options }),
+      ...(question.multiple === undefined ? {} : { multiSelect: question.multiple }) })),
+    answers: (row.answers ?? []).map(answer => ({ id: answer.id,
+      selected: answer.selected.map(id => row.questions.find(question => question.id === answer.id)?.options?.find(option => option.id === id)?.label ?? id),
+      ...(answer.custom === undefined ? {} : { custom: answer.custom }) })),
+  }))
+  const userQuestions = {
+    active: (coding.questions ?? []).filter(row => row.status === 'waiting').map(row => ({ callId: row.callId,
+      state: continuedQuestionCalls.has(row.callId) ? 'continued' as const : 'open' as const })),
+    settled: dshQuestions.filter((_row, index) => coding.questions?.[index]?.status !== 'waiting'),
+  }
   return { asOfSeq, values: {
     title: coding.sessions?.find((row) => row.id === coding.sessionId)?.name ?? '当前会话',
     agentPreset: 'local-coding',
@@ -81,98 +79,32 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
       ...(coding.goal.blockedReason === undefined ? {} : { blockedReason: coding.goal.blockedReason }) },
       roundsStarted: coding.goal.roundsStarted, createdAt: coding.goal.createdAt, updatedAt: coding.goal.updatedAt },
     plan: { active: coding.planMode === true, pending: false },
+    userQuestions,
     ...(usage === undefined ? {} : { tokenUsage: usage }),
-    inbox: { 'next-turn': turnRows, 'next-step': [] },
+    inbox: { 'next-turn': turnRows, 'next-step': [], ...(coding.queue?.recovery === undefined ? {} : { localQueueRecovery: coding.queue.recovery }) },
   } }
 }
 
 function project(coding: CodingView, requestIds: ReadonlyMap<string, string>) {
-  const records: RecordFrame[] = []
-  const append = (type: string, time: number, data: Event['data'], surface = false) => {
-    const seq = records.length
-    records.push({ type: 'event', event: { type, seq, time, data, ...(surface ? { surfaceOp: 'append' } : {}) } })
-  }
-  let live: Live | undefined
+  const records = projectJournalMessages(coding.messages, requestIds, {
+    ...(coding.activeTurnId === undefined ? {} : { activeTurnId: coding.activeTurnId }),
+    ...(coding.activeMessageTurnId === undefined ? {} : { activeMessageTurnId: coding.activeMessageTurnId }),
+  })
   let turn = -1
   let step = 0
   let turnId: string | undefined
-  let latest: CodingMessageView | undefined
-  const closeTurn = () => {
-    if (latest === undefined) return
-    const reason = latest.state === 'interrupted' ? { kind: 'aborted', reason: { kind: 'legacy' } }
-      : latest.state === 'error' ? { kind: 'error', error: { code: 'UNKNOWN', message: '本地模型未完成这次响应。' } }
-        : latest.role === 'user' ? { kind: 'interrupted' } : { kind: 'completed' }
-    append('turn/end', completedTime(latest), { turn, reason })
-  }
-  for (const [index, message] of coding.messages.entries()) {
-    const time = message.timestamp
+  let live: Live | undefined
+  for (const message of coding.messages) {
     if (message.turnId !== turnId) {
-      closeTurn()
       turnId = message.turnId
-      turn += 1
+      turn++
       step = 0
-      append('turn/start', time, { turn })
     }
-    latest = message
-    if (message.role === 'user') {
-      const rpcId = requestIds.get(message.id)
-      append('user/message', time, { id: message.id, role: 'user', source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: message.blocks.map(contentBlock) }, true)
-      continue
+    if (message.role === 'assistant') {
+      if (message.state === 'streaming') live = { message, turn, step }
+      step++
     }
-    const position = { turn, step }
-    append('step/start', time, { ...position, timingRecorded: message.state === 'streaming' || message.completedAt !== undefined })
-    if (message.state === 'streaming') {
-      live = { message, ...position }
-      continue
-    }
-    const content = message.blocks.map(contentBlock)
-    const stream = content.flatMap((block, index) => [
-      { type: 'chunk', time, chunk: { type: 'block-start', index, blockType: block.type } },
-      { type: 'chunk', time, chunk: { type: 'block-end', index, block } },
-    ])
-    const modelEnd = message.completedAt ?? time
-    append('assistant/message', modelEnd, {
-      ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
-      ...(message.usage === undefined ? {} : { usage: message.usage }),
-      ...(message.state === 'interrupted' ? { interrupted: true } : {}),
-    }, true)
-    const tools = message.blocks.filter(isTool)
-    for (const block of tools) {
-      append('tool/call', modelEnd, { ...position, timingRecorded: message.completedAt !== undefined, callId: block.id, ...toolPresentation(block) })
-    }
-    // Append tool results in call order; later results cannot move an earlier published record.
-    let pending = false
-    for (const block of tools) {
-      if (block.status === 'queued' || block.status === 'running') { pending = true; break }
-      // Pi's execution-end notification precedes its durable tool-result entry.
-      // Wait for that entry so the published span keeps the same time after reload.
-      if (coding.activeTurnId !== undefined && message.completedAt !== undefined && block.completedAt === undefined) { pending = true; break }
-      const { meta, ...result } = toolResultPresentation(block)
-      append('tool/result', block.completedAt ?? modelEnd, { ...position, timingRecorded: block.completedAt !== undefined, meta, message: {
-        id: `${block.id}:result`, role: 'tool', toolCallId: block.id, source: { kind: 'tool', callId: block.id },
-        ...result,
-      } }, true)
-    }
-    const next = coding.messages[index + 1]
-    if (message.retry !== undefined) {
-      const retry = message.retry
-      const failure = message.blocks.filter(block => block.type === 'text').at(-1)?.text ?? '模型请求失败。'
-      // Pi persists each failed response as its own step. Its retry card belongs
-      // to that step even when the retry budget's attempt number is greater than one.
-      const data = { ...position, retryId: `retry:${message.id}`, localIndependentRetry: true, provider: message.provider ?? '', model: message.model ?? '',
-        retry: retry.attempt, maxRetries: retry.maxAttempts, mode: 'normal', delayMs: retry.delayMs ?? 0,
-        ...(retry.delayMs === undefined ? { localDelayUnknown: true } : {}),
-        failure: { code: 'UNKNOWN', message: failure + (retry.delayMs === undefined ? '历史记录未包含退避时长。' : '') } }
-      append('llm/retry', retry.timestamp, data)
-      if (next?.role === 'assistant' && next.turnId === message.turnId) append('llm/retry-started', next.timestamp, data)
-    }
-    // Retry evidence arrives after message_end. Keep the failed step open until
-    // Pi schedules its retry or settles, so incremental records never move.
-    const awaitingRetry = message.state === 'error' && next === undefined && coding.activeTurnId !== undefined
-    if (!pending && !awaitingRetry) append('step/end', Math.max(completedTime(message), message.retry?.timestamp ?? 0), position)
-    step += 1
   }
-  if (turnId !== coding.activeMessageTurnId && live === undefined) closeTurn()
   return { records, live }
 }
 
@@ -194,6 +126,10 @@ function chunks(previous: Live | undefined, next: Live): readonly TimedChunk[] {
 
 /** DSH forks only at a published completed-turn boundary; translate it back to Pi's durable entry. */
 export function forkSourceAt(coding: CodingView, atSeq?: number): string | undefined {
+  if (atSeq !== undefined) {
+    const source = coding.journal?.records.find(row => row.event.seq === atSeq && row.event.type === 'turn/end')?.event.data['localSourceId']
+    if (typeof source === 'string') return source
+  }
   const ends = project(coding, new Map()).records.filter(row => row.event.type === 'turn/end')
   const end = atSeq === undefined ? ends.at(-1) : ends.find(row => row.event.seq === atSeq)
   if (end === undefined) return undefined
@@ -203,22 +139,59 @@ export function forkSourceAt(coding: CodingView, atSeq?: number): string | undef
   return message?.role === 'assistant' && message.state === 'complete' ? message.sourceId : undefined
 }
 
+/** Page the projected journal, never Pi message indexes. Appends retain the fixed upper bound. */
+export function historyPage(coding: CodingView, input: { beforeSeq?: number; throughSeq?: number; limit?: number } = {}, requestIds: ReadonlyMap<string, string> = new Map()) {
+  const records = project(coding, requestIds).records
+  const latest = records.length - 1
+  const limit = input.limit ?? 100
+  const through = input.throughSeq ?? latest
+  const before = input.beforeSeq ?? through + 1
+  if (!Number.isSafeInteger(limit) || limit < 1 || limit > 200 || !Number.isSafeInteger(through) || through < -1
+    || through > latest || !Number.isSafeInteger(before) || before < 0) throw new Error('历史游标无效，请重新载入会话。')
+  const eligible = records.filter(row => row.event.seq <= through && row.event.seq < before)
+  const prefix = JSON.stringify(records.filter(row => row.event.seq <= through).map(row => row.event))
+  let a = 0x811c9dc5, b = 0x9e3779b9
+  for (let index = 0; index < prefix.length; index++) {
+    const code = prefix.charCodeAt(index)
+    a = Math.imul(a ^ code, 0x01000193)
+    b = Math.imul(b ^ code, 0x85ebca6b)
+  }
+  const generation = `h-${(a >>> 0).toString(16).padStart(8, '0')}${(b >>> 0).toString(16).padStart(8, '0')}`
+  return { cursor: through, generation, records: eligible.slice(-limit), hasMore: eligible.length > limit }
+}
+
+export function retainedToolResult(coding: CodingView, seq: number) {
+  const event = project(coding, new Map()).records[seq]?.event
+  if (event?.type !== 'tool/result') return undefined
+  const message = event.data['message'] as Record<string, unknown>
+  return { content: message['content'], isError: message['isError'], meta: event.data['meta'] }
+}
+
 export class SessionJournal {
   private cursor: number | undefined
   private revision = 0
   private live: Live | undefined
   private chunkIndex = 0
 
-  update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number, queueRpcIds: ReadonlyMap<string, string> = new Map()): readonly JournalFrame[] {
-    const { records, live } = project(coding, requestIds)
-    const cursor = records.length - 1
+  update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number, queueRpcIds: ReadonlyMap<string, string> = new Map(), continuedQuestionCalls: ReadonlySet<string> = new Set()): readonly JournalFrame[] {
+    const projected = project(coding, requestIds)
+    const records = coding.journal?.records ?? projected.records
+    const cursor = coding.journal?.cursor ?? records.at(-1)?.event.seq ?? -1
+    const live = projected.live
+  if (live !== undefined && coding.journal !== undefined) {
+    const step = [...coding.journal.records].reverse().find(row => row.event.type === 'step/start')
+    if (step !== undefined) Object.assign(live, {
+      turn: step.event.data['turn'] as number,
+      step: step.event.data['step'] as number,
+    })
+  }
     if (this.cursor === undefined) {
       this.cursor = cursor
       this.live = live
       const stream = live === undefined ? [] : chunks(undefined, live)
       this.chunkIndex = stream.length
-      return [{ type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
-        cursor, records, hasMore: false, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds), assistantStream: {
+      return [{ type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.journal?.createdAt ?? coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
+        cursor, records: coding.journal?.records ?? records.slice(-100), hasMore: coding.journal?.hasMore ?? records.length > 100, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds, continuedQuestionCalls), assistantStream: {
           revision: this.revision, ...(live === undefined ? {} : { activeAttempt: {
             attemptId: live.message.id, turn: live.turn, step: live.step, startedAfterSeq: cursor, nextIndex: this.chunkIndex, stream,
           } }),
@@ -230,7 +203,8 @@ export class SessionJournal {
     const emit = (frame: Record<string, unknown>) => frames.push({ type: 'assistant-stream', frame: { ...frame, revision: ++this.revision } })
     const previous = this.live
     const settling = previous !== undefined && previous.message.id !== live?.message.id
-    const added = records.slice(this.cursor + 1)
+    const added = records.filter(({ event }) => event.seq > this.cursor!)
+    if (added.length > 0 && added[0]!.event.seq !== this.cursor + 1) throw new Error('Session history page required before following newer records')
     const commit = settling ? added.find(({ event }) => event.type === 'assistant/message'
       && (event.data['message'] as { id: string }).id === previous.message.id) : undefined
     const end = (outcome: object) => emit({ type: 'end', attemptId: previous?.message.id, index: this.chunkIndex, outcome })

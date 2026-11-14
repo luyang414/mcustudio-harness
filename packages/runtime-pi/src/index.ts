@@ -92,6 +92,7 @@ export {
   type SaveCustomEndpointInput,
 } from './providers.js'
 export { listHostSessionSummaries } from './session-catalog.js'
+export { readHostSessionHistory, HistoryReadError, type HostSessionHistory, type HistoryReadErrorCode } from './session-history.js'
 export {
   formatSkillIndex,
   loadSkillIndex,
@@ -100,6 +101,9 @@ export {
   type SkillIndex,
   type SkillIndexOptions,
   type SkillSummary,
+  type SkillCatalog,
+  catalogFromResourceLoader,
+  skillCatalogVersion,
 } from './skills.js'
 
 export {

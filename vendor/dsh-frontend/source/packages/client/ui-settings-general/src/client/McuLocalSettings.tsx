@@ -57,6 +57,7 @@ interface LocalDshHostBridge {
   mcp?: (request: unknown) => Promise<unknown>
   promptTemplates?: (request: unknown) => Promise<unknown>
   restartHost?: () => Promise<boolean>
+  settingsDocument?: (request: { op: 'open' | 'apply' | 'refresh' }) => Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
   getView?: () => Promise<{ snapshot?: { mcp?: readonly McpHealth[] } }>
 }
 
@@ -382,6 +383,27 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
     }
   }
 
+  const editSettingsDocument = async (op: 'open' | 'apply' | 'refresh'): Promise<void> => {
+    if (op === 'refresh' && !window.confirm('请先保存文本编辑器里的更改。将备份磁盘上的编辑文件，再用当前有效设置替换它；请从同目录备份中合并所需更改。继续？')) return
+    setBusy(true)
+    setFailure(undefined)
+    setMessage(undefined)
+    try {
+      if (window.localDshHost?.settingsDocument === undefined) throw new Error('设置文档桥不可用。')
+      const result = await window.localDshHost.settingsDocument({ op })
+      if (op === 'apply') {
+        await load()
+        window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
+        setMessage(result.restartHostRequired ? '文件更改已应用；Pi 配置目录变更需重启 Host 生效。' : '文件更改已应用。')
+        if (result.warning !== undefined) setFailure(result.warning)
+      } else if (result.backupFileName !== undefined) {
+        setMessage(`已读取当前设置并打开。原编辑保留在同目录的 ${result.backupFileName}；请合并所需更改、保存，再点击“应用文件更改”。`)
+      } else setMessage('已在系统文本编辑器打开。保存后返回此处，点击“应用文件更改”。')
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally { setBusy(false) }
+  }
+
   const healthById = new Map((mcp?.health ?? []).map(entry => [entry.id, entry]))
   const templatesFor = (scope: 'global' | 'project'): readonly PromptTemplateView[] =>
     (templates?.templates ?? []).filter(template => template.scope === scope)
@@ -468,6 +490,12 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
 
       {section === 'environment' ? (
         <section className={css.group} data-testid="mcu-environment">
+          <SectionHeading title="设置文档" hint="仅包含受支持的非敏感偏好。凭据、MCP 环境变量和 Pi 原始配置需在各自设置页管理；保存文件后需显式应用。发生冲突时先保存编辑器内容，再备份编辑并读取当前设置，合并备份后应用。" />
+          <SettingsRow title="编辑设置文档">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void editSettingsDocument('open') }}>打开设置文档</Button>
+            <Button variant="primary" size="sm" disabled={busy} onClick={() => { void editSettingsDocument('apply') }}>应用文件更改</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void editSettingsDocument('refresh') }}>备份编辑并读取当前设置</Button>
+          </SettingsRow>
           <SectionHeading title="环境" hint="Pi 的配置目录包含 auth.json、models.json 与全局 prompts；留空使用 ~/.pi/agent。保存后重启 Host 生效。" />
           <SettingsRow title="Pi 配置目录" hint="例如 C:\Users\you\.pi\agent">
             <input className={`${css.input} ${css.mediumInput}`} placeholder="例如 C:\Users\you\.pi\agent" value={environmentDir} aria-label="Pi 配置目录"

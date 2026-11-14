@@ -1,3 +1,6 @@
+import { codingQueueRecoveryAt, type CodingQueueRecovery } from './coding-queue.js'
+import { codingQuestionViewAt, type CodingQuestionView } from './coding-questions.js'
+import type { CodingJournalRecord, CodingJournalUsage } from './journal.js'
 /** 只读快照的线格式：从 Host 到 renderer 的全部状态，不含任何模型自述。 */
 
 import { codingMessagesAt, codingToolCallAt, type CodingMessageView, type CodingToolCallView, type CodingPermissionMode } from './coding.js'
@@ -196,6 +199,8 @@ export interface FileEntryView {
 
 /** Coding 第一版的最小工作台视图；不承载 task 的 Proposal/Verifier 状态。 */
 export interface CodingView {
+  readonly journal?: { readonly cursor: number; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly createdAt: number; readonly usage?: CodingJournalUsage }
+  readonly questions?: readonly CodingQuestionView[]
   readonly workspaceRoot: string
   readonly workspaceId: string
   readonly sessionId: string
@@ -222,6 +227,28 @@ export interface CodingView {
   readonly queue?: CodingQueueView
 }
 
+function codingJournalAt(value: unknown, path: string): NonNullable<CodingView['journal']> {
+  const row = recordAt(value, path)
+  const records = arrayAt(row['records'], child(path, 'records'), (item, at) => {
+    const frame = recordAt(item, at)
+    const event = recordAt(frame['event'], child(at, 'event'))
+    return { type: 'event' as const, event: { seq: intAt(event['seq'], child(at + '.event', 'seq'), { min: 0 }),
+      type: stringAt(event['type'], child(at + '.event', 'type'), { min: 1, max: 128 }),
+      time: intAt(event['time'], child(at + '.event', 'time'), { min: 0 }), data: recordAt(event['data'], child(at + '.event', 'data')),
+      ...(event['surfaceOp'] === undefined ? {} : { surfaceOp: enumAt(event['surfaceOp'], child(at + '.event', 'surfaceOp'), ['append'] as const) }) } }
+  })
+  if (records.length > 100) fail(child(path, 'records'), 'journal tail too large')
+  const usage = optionalAt(row['usage'], child(path, 'usage'), (entry, at) => {
+    const value = recordAt(entry, at)
+    const count = (key: string) => intAt(value[key], child(at, key), { min: 0 })
+    return { uncachedInputTokens: count('uncachedInputTokens'), outputTokens: count('outputTokens'),
+      cacheReadTokens: count('cacheReadTokens'), cacheWriteTokens: count('cacheWriteTokens') }
+  })
+  return { cursor: intAt(row['cursor'], child(path, 'cursor'), { min: -1 }), records,
+    hasMore: boolAt(row['hasMore'], child(path, 'hasMore')), createdAt: intAt(row['createdAt'], child(path, 'createdAt'), { min: 0 }),
+    ...(usage === undefined ? {} : { usage }) }
+}
+
 /** 一条排队中的用户消息；id 在投递前保持稳定，lane 区分 followUp / steer。 */
 export interface CodingQueueItemView {
   readonly id: string
@@ -230,6 +257,7 @@ export interface CodingQueueItemView {
 }
 
 export interface CodingQueueView {
+  readonly recovery?: CodingQueueRecovery
   readonly items: readonly CodingQueueItemView[]
 }
 
@@ -493,7 +521,7 @@ function codingAt(value: unknown, path: string): CodingView {
         lane: enumAt(presentAt(row, 'lane', itemPath), child(itemPath, 'lane'), ['follow-up', 'steer'] as const),
       }
     })
-    return { items }
+    return { items, ...(view['recovery'] === undefined ? {} : { recovery: codingQueueRecoveryAt(view['recovery'], child(entryPath, 'recovery')) }) }
   })
   const activeTurnId = optionalAt(record['activeTurnId'], child(path, 'activeTurnId'), idAt)
   const activeMessageTurnId = optionalAt(record['activeMessageTurnId'], child(path, 'activeMessageTurnId'), idAt)
@@ -540,6 +568,8 @@ function codingAt(value: unknown, path: string): CodingView {
     }
   }))
   return {
+    ...(record['journal'] === undefined ? {} : { journal: codingJournalAt(record['journal'], child(path, 'journal')) }),
+    ...(record['questions'] === undefined ? {} : { questions: arrayAt(record['questions'], child(path, 'questions'), codingQuestionViewAt) }),
     workspaceRoot: pathAt(presentAt(record, 'workspaceRoot', path), child(path, 'workspaceRoot')),
     workspaceId: idAt(record['workspaceId'], child(path, 'workspaceId')),
     sessionId: idAt(presentAt(record, 'sessionId', path), child(path, 'sessionId')),

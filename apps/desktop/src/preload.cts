@@ -2,19 +2,13 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  DesktopView, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
+import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
+import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 
-/** The sandboxed preload cannot require local modules, so the Windows caption stays self-contained. */
-const WINDOWS_TITLEBAR_HEIGHT = 40
-const WINDOWS_MENU_CHANNEL = 'mcu-desktop:windows-menu'
-const WINDOWS_APPEARANCE_CHANNEL = 'mcu-desktop:windows-appearance'
+/** Runtime dependencies are bundled into preload.cjs before launching the sandbox. */
 type CaptionMenuName = 'application' | 'edit'
-
-function captionLabels(language: string | undefined): { menuBar: string; application: string; edit: string } {
-  if ((language ?? '').toLowerCase().startsWith('zh')) return { menuBar: '应用菜单', application: '应用', edit: '编辑' }
-  return { menuBar: 'Application menu', application: 'Application', edit: 'Edit' }
-}
 
 function installWindowsMenu(): { update(): void; dispose(): void } {
   const host = document.createElement('div')
@@ -300,6 +294,14 @@ if (process.argv.includes('--local-dsh-host')) {
       sessionExport: (input: unknown): Promise<{ cancelled?: boolean; markdown?: string }> => ipcRenderer.invoke('desktop:dsh-session-export', input),
       getPreferences: (): Promise<DesktopPreferences> =>
         ipcRenderer.invoke('desktop:dsh-preferences') as Promise<DesktopPreferences>,
+      settingsDocument: (request: SettingsDocumentRequest): Promise<SettingsDocumentResult> =>
+        ipcRenderer.invoke('desktop:dsh-settings-document', request) as Promise<SettingsDocumentResult>,
+      codingQuery: (query: CodingQuery): Promise<CodingQueryResult> =>
+        ipcRenderer.invoke('desktop:dsh-coding-query', query) as Promise<CodingQueryResult>,
+      codingChanges: (): Promise<CodingChangesView> =>
+        ipcRenderer.invoke('desktop:dsh-coding-changes') as Promise<CodingChangesView>,
+      revertChanges: (revision: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }> =>
+        ipcRenderer.invoke('desktop:dsh-revert-changes', revision) as Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>,
       setPreferences: (patch: PreferencesPatch): Promise<boolean> =>
         ipcRenderer.invoke('desktop:dsh-set-preferences', patch) as Promise<boolean>,
       setDeveloperToolsEnabled: (enabled: boolean): Promise<boolean> =>

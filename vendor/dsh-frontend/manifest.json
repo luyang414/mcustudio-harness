@@ -2867,8 +2867,8 @@
       "path": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sha256": "cad2bf1e58d07408f425f276e4eec69a48b4e92bfd4b33cc9711d37079fa6506",
-      "localSha256": "fc4383815270d64c6590b18a9b2641c696fb4f30b6bde90be226855ff03d10b2",
-      "change": "Persist the queue dock expanded/collapsed state per session."
+      "localSha256": "a59bce832c71d21ae1d5c57b9a310fee8a9d1e726fc2b2d990553ac83b04cb83",
+      "change": "Persist queue expansion and show durable queue recovery records with revision-bound acknowledgement."
     },
     {
       "path": "packages/client/ui-conversation/src/client/service.ts",
@@ -5758,7 +5758,51 @@
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesBody.tsx",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/FilesBody.tsx",
-      "sha256": "beb1bb4a46059f795d3a3b883881b02dfd164a8de96ce1db5467675cf905b0fa"
+      "sha256": "beb1bb4a46059f795d3a3b883881b02dfd164a8de96ce1db5467675cf905b0fa",
+      "localSha256": "23ab97ac90523bbde84737535c695fb3c74612254e974782e5a9877bd9e8804d",
+      "change": "Add the local Git changes panel to the DSH files sidebar."
+    },
+    {
+      "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.module.css",
+      "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.module.css",
+      "sha256": "c2f0db8c8caceee55ea0d3e2ef354e2e416f66adb3b5f59f44e1657e324f753e",
+      "localSha256": "c2f0db8c8caceee55ea0d3e2ef354e2e416f66adb3b5f59f44e1657e324f753e",
+      "change": "Add first-party styles for the local Git changes panel."
+    },
+    {
+      "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
+      "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
+      "sha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
+      "localSha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
+      "change": "Add the first-party Git status, diff and safe revert panel."
+    },
+    {
+      "path": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
+      "sourcePath": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
+      "sha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
+      "localSha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
+      "change": "Add first-party Git change response formatting."
+    },
+    {
+      "path": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.module.css",
+      "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.module.css",
+      "sha256": "aa729013f7c65572aca0c1f8e17f2bb816cf7ac7a666c069bdc884d280ac1808",
+      "localSha256": "aa729013f7c65572aca0c1f8e17f2bb816cf7ac7a666c069bdc884d280ac1808",
+      "change": "Add first-party styles for the durable local queue recovery panel."
+    },
+    {
+      "path": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.tsx",
+      "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.tsx",
+      "sha256": "84028fd7fb4a7c776140f25039e81935e90635e79763113130a2db647172f5db",
+      "localSha256": "84028fd7fb4a7c776140f25039e81935e90635e79763113130a2db647172f5db",
+      "change": "Add first-party original-text inspection, copy and explicit acknowledgement for failed queue recovery."
+    },
+    {
+      "path": "packages/client/ui-conversation/src/client/queue/queue-recovery.ts",
+      "sourcePath": "packages/client/ui-conversation/src/client/queue/queue-recovery.ts",
+      "sha256": "c343feeb3b629f14c7b0ac478fedc98b20ef1e19da16d4e554db7054e430535e",
+      "localSha256": "c343feeb3b629f14c7b0ac478fedc98b20ef1e19da16d4e554db7054e430535e",
+      "change": "Add first-party recovery status presentation and scoped Host acknowledgement."
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesTitle.tsx",
@@ -7726,8 +7770,8 @@
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
-      "change": "McuStudio local settings section (product-specific addition).",
-      "localSha256": "4c8dd5e4d4ef0a744f16b508040414a840e6b17ed06a8fb8beb7067e256caaf1"
+      "change": "McuStudio nonsecret settings document apply, preserved edits and backup-based conflict recovery.",
+      "localSha256": "a010616cd3f644cb34b1510d55cbb7f88ac7830b536b0485ac54f9d367ace92f"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",

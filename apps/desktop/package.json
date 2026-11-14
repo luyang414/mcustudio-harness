@@ -10,7 +10,7 @@
   ],
   "scripts": {
     "start": "electron .",
-    "build": "vite build && node -e \"require('node:fs').copyFileSync('renderer/index.html','renderer-dist/index.html')\""
+    "build": "node ../../scripts/build-desktop-preload.mjs && vite build && node -e \"require('node:fs').copyFileSync('renderer/index.html','renderer-dist/index.html')\""
   },
   "dependencies": {
     "@agent-desktop/agent-host": "workspace:*",

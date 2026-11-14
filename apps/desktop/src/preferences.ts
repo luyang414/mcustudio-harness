@@ -278,7 +278,6 @@ function sanitizeTerminal(raw: unknown): TerminalPreferences | undefined {
 function sanitizeEnvironment(raw: unknown): EnvironmentPreferences | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
   const record = raw as Record<string, unknown>
-  if (!Object.keys(record).every(key => key === 'agentDir')) return undefined
   const agentDir = record['agentDir']
   if (agentDir === undefined || agentDir === null || agentDir === '') return {}
   if (typeof agentDir !== 'string' || agentDir.length > 1024 || !isAbsolute(agentDir.trim())) return undefined
@@ -397,13 +396,175 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
   if (typeof previousTheme === 'object' && previousTheme !== null && !Array.isArray(previousTheme)) {
     merged['uiTheme'] = { ...previousTheme, ...sanitized.uiTheme }
   }
-  for (const namespace of ['uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const) {
+  for (const namespace of ['locale', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const) {
     const previous = raw[namespace]
     const next = sanitized[namespace]
     if (typeof previous === 'object' && previous !== null && !Array.isArray(previous) && next !== undefined) {
-      merged[namespace] = { ...previous, ...next }
+      const kept: Record<string, unknown> = { ...previous }
+      // Empty optional values clear their known field while retaining future fields.
+      if (namespace === 'locale' && !('preference' in next)) delete kept['preference']
+      if (namespace === 'uiEnvironment' && !('agentDir' in next)) delete kept['agentDir']
+      merged[namespace] = { ...kept, ...next }
     }
   }
   writeFileSync(temporary, `${JSON.stringify(merged, null, 2)}\n`, 'utf8')
   renameSync(temporary, file)
+}
+
+/** Strict shared validator for supported UI preference patches. */
+export function validatePreferencesPatch(current: DesktopPreferences, patch: unknown): DesktopPreferences | undefined {
+  if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return undefined
+  const input = patch as Record<string, unknown>
+  if (!Object.keys(input).every(key => ['locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'].includes(key))) return undefined
+  const next: DesktopPreferences = { ...current }
+        if ('locale' in input) {
+          const section = input['locale']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'preference')) return undefined
+          if ('preference' in record) {
+            const preference = record['preference']
+            if (preference === null) next.locale = {}
+            else if (isLocalePreference(preference)) next.locale = { preference }
+            else return undefined
+          }
+        }
+        if ('uiTheme' in input) {
+          const section = input['uiTheme']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          const theme: Partial<ThemePreferences> = {}
+          for (const [field, value] of Object.entries(record)) {
+            switch (field) {
+              case 'preference':
+                if (value !== 'light' && value !== 'dark' && value !== 'system') return undefined
+                theme.preference = value
+                break
+              case 'fontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 22) return undefined
+                theme.fontSize = value
+                break
+              case 'codeFontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 16) return undefined
+                theme.codeFontSize = value
+                break
+              case 'terminalFontSize':
+                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 20) return undefined
+                theme.terminalFontSize = value
+                break
+              case 'textFontFamily':
+              case 'codeFontFamily':
+              case 'terminalFontFamily':
+                if (typeof value !== 'string' || value.length > 1024) return undefined
+                theme[field] = value
+                break
+              default:
+                return undefined
+            }
+          }
+          next.uiTheme = { ...themePreferencesOf(current), ...theme }
+        }
+        if ('uiConversation' in input) {
+          const section = input['uiConversation']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'busyEnter')) return undefined
+          const busyEnter = record['busyEnter']
+          if (busyEnter !== undefined && busyEnter !== 'queue' && busyEnter !== 'steer') return undefined
+          next.uiConversation = { busyEnter: busyEnter ?? current.uiConversation?.busyEnter ?? 'queue' }
+        }
+        if ('uiModels' in input) {
+          const section = input['uiModels']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'hidden' || key === 'contextOverrides')) return undefined
+          const parsed: HiddenModelRef[] = []
+          if ('hidden' in record) {
+            const hidden = record['hidden']
+            if (!Array.isArray(hidden)) return undefined
+            for (const entry of hidden) {
+              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined
+              const ref = entry as Record<string, unknown>
+              if (!Object.keys(ref).every(key => key === 'providerId' || key === 'modelId')) return undefined
+              const providerId = ref['providerId']
+              const modelId = ref['modelId']
+              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return undefined
+              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return undefined
+              parsed.push({ providerId, modelId })
+            }
+          } else {
+            parsed.push(...(current.uiModels?.hidden ?? []))
+          }
+          const overrides: ModelContextOverride[] = []
+          if ('contextOverrides' in record) {
+            const rawOverrides = record['contextOverrides']
+            if (!Array.isArray(rawOverrides)) return undefined
+            for (const entry of rawOverrides) {
+              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return undefined
+              const row = entry as Record<string, unknown>
+              if (!Object.keys(row).every(key => key === 'providerId' || key === 'modelId' || key === 'contextWindow')) return undefined
+              const providerId = row['providerId']
+              const modelId = row['modelId']
+              const contextWindow = row['contextWindow']
+              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return undefined
+              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return undefined
+              if (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) return undefined
+              overrides.push({ providerId, modelId, contextWindow })
+            }
+          } else {
+            overrides.push(...(current.uiModels?.contextOverrides ?? []))
+          }
+          next.uiModels = { hidden: parsed, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
+        }
+        if ('uiTerminal' in input) {
+          const section = input['uiTerminal']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'shell' || key === 'scrollbackLines')) return undefined
+          const shell = record['shell']
+          const scrollbackLines = record['scrollbackLines']
+          if (shell !== undefined && shell !== 'auto' && shell !== 'pwsh' && shell !== 'powershell' && shell !== 'cmd') return undefined
+          if (scrollbackLines !== undefined && (typeof scrollbackLines !== 'number' || !Number.isInteger(scrollbackLines)
+            || scrollbackLines < 0 || scrollbackLines > 200_000)) return undefined
+          const terminal: TerminalPreferences = {
+            shell: shell ?? current.uiTerminal?.shell ?? DEFAULT_TERMINAL_PREFERENCES.shell,
+            scrollbackLines: scrollbackLines ?? current.uiTerminal?.scrollbackLines ?? DEFAULT_TERMINAL_PREFERENCES.scrollbackLines,
+          }
+          next.uiTerminal = terminal
+        }
+        if ('uiChat' in input) {
+          const section = input['uiChat']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'composerSize')) return undefined
+          const composerSize = record['composerSize']
+          if (composerSize !== undefined && composerSize !== 'compact' && composerSize !== 'roomy' && composerSize !== 'half-chat') return undefined
+          const chat: ChatPreferences = {
+            composerSize: composerSize ?? current.uiChat?.composerSize ?? DEFAULT_CHAT_PREFERENCES.composerSize,
+          }
+          next.uiChat = chat
+        }
+        if ('uiEnvironment' in input) {
+          const section = input['uiEnvironment']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'agentDir')) return undefined
+          const agentDir = record['agentDir']
+          if (agentDir !== undefined && agentDir !== null && (typeof agentDir !== 'string' || agentDir.length > 1024
+            || (agentDir.trim() !== '' && !isAbsolute(agentDir.trim())))) return undefined
+          next.uiEnvironment = typeof agentDir === 'string' && agentDir.trim() !== '' ? { agentDir: agentDir.trim() } : {}
+        }
+        if ('uiNotifications' in input) {
+          const section = input['uiNotifications']
+          if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
+          const record = section as Record<string, unknown>
+          if (!Object.keys(record).every(key => key === 'enabled' || key === 'turnComplete' || key === 'approval')) return undefined
+          const notifications: NotificationPreferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...current.uiNotifications }
+          for (const [field, value] of Object.entries(record)) {
+            if (typeof value !== 'boolean') return undefined
+            notifications[field as keyof NotificationPreferences] = value
+          }
+          next.uiNotifications = notifications
+        }
+  return next
 }

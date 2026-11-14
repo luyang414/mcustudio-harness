@@ -24,6 +24,7 @@ import type {
   VerifierGate,
 } from './contracts.js'
 import { createEventBridge, createHostExtension, type BridgeContext } from './events.js'
+import { catalogFromResourceLoader } from './skills.js'
 import { ApprovalLedger, createHostTools, HOST_TOOL_NAMES, READ_ONLY_HOST_TOOLS, type ExternalToolBinding } from './tools.js'
 
 export interface HostSessionSpec {
@@ -108,6 +109,9 @@ export interface HostSessionHandle {
     breakdown?: { systemTokens: number; toolsTokens: number; messageTokens: number } } | undefined
   compact(instructions?: string): Promise<unknown>
   activeToolNames(): readonly string[]
+  skillCatalog(): import('./skills.js').SkillCatalog
+  refreshResources(): Promise<void>
+  normalizeSkillCommand(text: string): string
   dispose(): void
 }
 
@@ -323,6 +327,28 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     },
     compact: (instructions?: string) => session.compact(instructions),
     activeToolNames: () => session.getActiveToolNames(),
+    skillCatalog: () => {
+      return catalogFromResourceLoader(loader)
+    },
+    refreshResources: () => session.reload(),
+    normalizeSkillCommand: text => {
+      if (!text.startsWith('/')) return text
+      const token = /^\/([^\s:]+)(?:\s|$)/u.exec(text)
+      const explicit = /^\/skill:([^\s]+)(?:\s|$)/u.exec(text)
+      const skills = loader.getSkills().skills
+      const prompts = loader.getPrompts().prompts
+      if (explicit !== null) {
+        if (!skills.some(skill => skill.name === explicit[1])) throw new Error(`Skill not found: ${explicit[1]}`)
+        return text
+      }
+      if (token === null) return text
+      const extensionCommands = [...loader.getExtensions().extensions.values()].flatMap(extension => [...extension.commands.keys()])
+      if (['login', 'model', 'settings', 'help', 'quit', 'exit', 'new', 'tree', 'name', 'session', 'compact', 'export'].includes(token[1]!)
+        || extensionCommands.includes(token[1]!) || prompts.some(prompt => prompt.name === token[1])) return text
+      const skill = skills.find(candidate => candidate.name === token[1])
+      if (skill === undefined) return text
+      return `/skill:${skill.name}${text.slice(token[1]!.length + 1)}`
+    },
     dispose: () => {
       unsubscribe()
       session.dispose()

@@ -1,0 +1,65 @@
+import { createHash } from 'node:crypto'
+import { open } from 'node:fs/promises'
+import { parseSessionEntries, SessionManager, type SessionEntry } from '@earendil-works/pi-coding-agent'
+import type { HostMessageEntry } from './session.js'
+
+export type HistoryReadErrorCode = 'unreadable' | 'invalid-log' | 'scan-limit' | 'cancelled'
+export class HistoryReadError extends Error {
+  constructor(readonly code: HistoryReadErrorCode) { super(code); this.name = 'HistoryReadError' }
+}
+export interface HostSessionHistory {
+  readonly messages: readonly HostMessageEntry[]
+  readonly branch: readonly SessionEntry[]
+  readonly generation: string
+  readonly contentHash: string
+  readonly bytesRead: number
+}
+
+/** Pi's disk loader repairs trailing newlines. Parse into an in-memory manager instead;
+ * the persisted log is never opened for writing and no Agent/runtime is constructed. */
+export async function readHostSessionHistory(file: string, options: { signal?: AbortSignal; maxBytes?: number } = {}): Promise<HostSessionHistory> {
+  const check = () => { if (options.signal?.aborted === true) throw new HistoryReadError('cancelled') }
+  check()
+  let handle: Awaited<ReturnType<typeof open>>
+  try { handle = await open(file, 'r') } catch { throw new HistoryReadError('unreadable') }
+  try {
+    const stat = await handle.stat()
+    const maxBytes = Math.min(options.maxBytes ?? 64 * 1024 * 1024, 64 * 1024 * 1024)
+    if (!stat.isFile()) throw new HistoryReadError('unreadable')
+    if (stat.size > maxBytes) throw new HistoryReadError('scan-limit')
+    const buffer = Buffer.alloc(stat.size)
+    let offset = 0
+    while (offset < buffer.length) {
+      check()
+      const result = await handle.read(buffer, offset, Math.min(buffer.length - offset, 64 * 1024), offset)
+      if (result.bytesRead === 0) throw new HistoryReadError('unreadable')
+      offset += result.bytesRead
+    }
+    check()
+    const text = buffer.toString('utf8')
+    // Pi intentionally tolerates malformed JSON lines. Queries surface incomplete reads,
+    // rather than claiming that skipped history is an empty/successful page.
+    for (const line of text.split('\n')) {
+      if (line.trim() === '') continue
+      check()
+      try { const row: unknown = JSON.parse(line); if (row === null || typeof row !== 'object') throw new Error() }
+      catch { throw new HistoryReadError('invalid-log') }
+    }
+    const parsed = parseSessionEntries(text)
+    const header = parsed[0]
+    if (header?.type !== 'session' || typeof header.id !== 'string') throw new HistoryReadError('invalid-log')
+    const manager = SessionManager.inMemory(typeof header.cwd === 'string' ? header.cwd : undefined, undefined, parsed)
+    const branch = manager.getBranch()
+    const seen = new Set<string>()
+    for (const entry of branch) {
+      if (typeof entry.id !== 'string' || seen.has(entry.id) || (entry.type === 'message' && (typeof entry.message !== 'object' || entry.message === null))) throw new HistoryReadError('invalid-log')
+      seen.add(entry.id)
+    }
+    const generation = createHash('sha256').update(JSON.stringify([header.id, branch.filter(entry => entry.type === 'compaction' || entry.type === 'context_edit').map(entry => entry.id)])).digest('hex')
+    return { messages: branch.filter(entry => entry.type === 'message'), branch, generation,
+      contentHash: createHash('sha256').update(buffer).digest('hex'), bytesRead: offset }
+  } catch (error) {
+    if (error instanceof HistoryReadError) throw error
+    throw new HistoryReadError('invalid-log')
+  } finally { await handle.close() }
+}

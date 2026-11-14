@@ -1,3 +1,4 @@
+import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, type CodingQuestionSubmission } from './coding-questions.js'
 import { MAX_PROMPT_CHARS } from './constants.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
@@ -12,6 +13,10 @@ export interface CodingActionContext {
 export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
 export type CodingAction = { readonly context: CodingActionContext } & (
+  | { readonly kind: 'attachQuestionWait'; readonly callId: string }
+  | ({ readonly kind: 'answerQuestion' } & CodingQuestionSubmission)
+  | ({ readonly kind: 'cancelQuestion' } & CodingQuestionRef)
+  | { readonly kind: 'revertChanges'; readonly revision: string }
   | { readonly kind: 'prompt'; readonly text: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[] }
   | { readonly kind: 'abort'; readonly turnId: string }
   | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: 'approved' | 'denied' }
@@ -28,6 +33,7 @@ export type CodingAction = { readonly context: CodingActionContext } & (
   | { readonly kind: 'feedback'; readonly request: CodingFeedbackRequest }
   | { readonly kind: 'switchSession'; readonly targetSessionId: string }
   | { readonly kind: 'updateQueue'; readonly itemId: string; readonly action: CodingQueueAction }
+  | { readonly kind: 'acknowledgeQueueRecovery'; readonly recoveryId: string; readonly revision: number }
 )
 
 /** DSH 队列条目的编辑/删除/插话操作；对应 session/updateQueue 的 action。 */
@@ -55,13 +61,17 @@ export function codingContextAt(value: unknown, path: string): CodingActionConte
 
 export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
-  const kind = enumAt(record['kind'], child(path, 'kind'), ['prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue'])
+  const kind = enumAt(record['kind'], child(path, 'kind'), ['attachQuestionWait', 'answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { prompt: ['text', 'delivery', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'] }[kind]
+  const fields: readonly string[] = { attachQuestionWait: ['callId'], answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
   switch (kind) {
+    case 'attachQuestionWait': return { kind, context, callId: idAt(record['callId'], child(path, 'callId')) }
+    case 'answerQuestion': return { kind, context, ...codingQuestionRefAt(record, path), answers: arrayAt(record['answers'], child(path, 'answers'), codingQuestionAnswerAt) }
+    case 'cancelQuestion': return { kind, context, ...codingQuestionRefAt(record, path) }
+    case 'revertChanges': return { kind, context, revision: idAt(record['revision'], child(path, 'revision')) }
     case 'feedback': return { kind, context, request: codingFeedbackAt(record['request'], child(path, 'request')) }
     case 'goal': {
       const operation = enumAt(record['operation'], child(path, 'operation'), ['create', 'edit', 'pause', 'resume', 'clear'])
@@ -120,6 +130,9 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
       if (actionRecord['text'] !== undefined) fail(child(actionPath, 'text'), 'unexpected action field')
       return { kind, context, itemId, action: { type } }
     }
+    case 'acknowledgeQueueRecovery': return { kind, context,
+      recoveryId: idAt(record['recoveryId'], child(path, 'recoveryId')),
+      revision: intAt(record['revision'], child(path, 'revision'), { min: 1 }) }
   }
 }
 
@@ -147,6 +160,7 @@ export type CodingMessageBlock =
   | { readonly id: string; readonly type: 'text'; readonly text: string }
   | { readonly id: string; readonly type: 'thinking'; readonly text: string }
   | { readonly id: string; readonly type: 'attachment'; readonly attachmentId: string }
+  | { readonly id: string; readonly type: 'legacy-attachment'; readonly name: string; readonly kind: 'file' | 'image'; readonly reason: 'source-missing' | 'invalid-source' | 'unsupported-model' }
   | { readonly id: string; readonly type: 'file-attachment'; readonly attachment: CodingFileAttachment }
   | { readonly id: string; readonly type: 'image-attachment'; readonly attachment: CodingImageAttachment }
   | (ToolFields & {
@@ -242,13 +256,15 @@ function uniqueId(seen: Set<string>, value: unknown, path: string): string {
 function blockAt(value: unknown, path: string, blockIds: Set<string>): CodingMessageBlock {
   const record = recordAt(value, path)
   const id = uniqueId(blockIds, record['id'], child(path, 'id'))
-  const type = enumAt(record['type'], child(path, 'type'), ['text', 'thinking', 'attachment', 'file-attachment', 'image-attachment', 'tool-call'])
+  const type = enumAt(record['type'], child(path, 'type'), ['text', 'thinking', 'attachment', 'legacy-attachment', 'file-attachment', 'image-attachment', 'tool-call'])
   switch (type) {
     case 'text':
     case 'thinking':
       return { id, type, text: textAt(record['text'], child(path, 'text')) }
     case 'attachment':
       return { id, type, attachmentId: idAt(record['attachmentId'], child(path, 'attachmentId')) }
+    case 'legacy-attachment':
+      return { id, type, name: stringAt(record['name'], child(path, 'name'), { min: 1, max: 200 }), kind: enumAt(record['kind'], child(path, 'kind'), ['file', 'image']), reason: enumAt(record['reason'], child(path, 'reason'), ['source-missing', 'invalid-source', 'unsupported-model']) }
     case 'file-attachment':
       return { id, type, attachment: codingFileAttachmentAt(record['attachment'], child(path, 'attachment')) }
     case 'image-attachment':

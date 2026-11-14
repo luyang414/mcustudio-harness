@@ -4,9 +4,9 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { writeFile } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
@@ -16,8 +16,7 @@ import { mcpSettingsFileFor, readMcpSettings, removeMcpServer, saveMcpServer } f
 import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
-import { DEFAULT_CHAT_PREFERENCES, DEFAULT_NOTIFICATION_PREFERENCES, DEFAULT_TERMINAL_PREFERENCES, isLocalePreference, readPreferences, themePreferencesOf, writePreferences,
-  type ChatPreferences, type DesktopPreferences, type HiddenModelRef, type ModelContextOverride, type NotificationPreferences, type TerminalPreferences, type ThemePreferences } from './preferences.js'
+import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
@@ -27,6 +26,8 @@ import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-ca
 import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
+import { SettingsDocument } from './settings-document.js'
+import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
@@ -350,6 +351,18 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
   })
   created.webContents.on('preload-error', (_event, preloadPath, error) => {
     console.error('PRELOAD_FAILED', preloadPath, error.message)
+    if (created.isDestroyed()) return
+    void dialog.showMessageBox(created, {
+      type: 'error',
+      title: '桌面桥接加载失败',
+      message: 'McuStudio Harness 无法初始化安全桌面桥接，应用将关闭。',
+      detail: `Preload: ${preloadPath}\n${error.message}`,
+      buttons: ['关闭'],
+      noLink: true,
+    }).finally(() => {
+      if (!created.isDestroyed()) created.destroy()
+      app.quit()
+    })
   })
   if (smoke) {
     created.webContents.on('console-message', (event) => {
@@ -445,6 +458,69 @@ if (!gotLock) {
     }
     const nativeOpen = new NativeOpen(app, electron.shell)
     const userDataPath = app.getPath('userData')
+    const settingsDocument = new SettingsDocument(userDataPath, file => electron.shell.openPath(file), async () => {
+      if (window === undefined) return false
+      const result = await dialog.showMessageBox(window, {
+        type: 'warning', title: '确认启用完全权限？',
+        message: '完全权限允许新会话直接执行文件修改、外部命令及敏感操作。',
+        detail: '命令以当前用户权限运行，无操作系统隔离，且不再逐次审批。仅在信任后续任务时启用。',
+        buttons: ['取消', '启用完全权限'], defaultId: 0, cancelId: 0, noLink: true,
+      })
+      return result.response === 1
+    }, process.env.MCU_SANDBOX_MODE === 'read-only')
+    ipcMain.handle('desktop:dsh-settings-document', (event, request: unknown) => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      return settingsDocument.handle(request)
+    })
+    ipcMain.handle('desktop:dsh-coding-query', async (event, payload: unknown) => {
+      const query = codingQueryAt(payload, 'query')
+      const owner = client
+      if (!isLocalDshFrame(event, window?.webContents)
+        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)) throw new Error('Inactive Coding query context')
+      let result: unknown
+      if (query.kind === 'skills' || (query.kind === 'history' && query.workspaceId === undefined || query.kind === 'history' && query.workspaceId === query.context.workspaceId)) {
+        result = await owner.call('codingQuery', query)
+      } else {
+        const workspaces: CodingQueryWorkspace[] = registry().list().map(row => ({ workspaceId: row.workspaceId, workspaceName: row.title, workspaceRoot: row.path }))
+        if (!workspaces.some(row => row.workspaceId === query.context.workspaceId)) {
+          const active = owner.snapshot()?.coding
+          if (active !== undefined) workspaces.push({ workspaceId: active.workspaceId, workspaceName: active.workspaceRoot.split(/[\\/]/u).filter(Boolean).at(-1) ?? active.workspaceId, workspaceRoot: active.workspaceRoot })
+        }
+        result = await queryCodingSessions(workspaces, query)
+      }
+      if (client !== owner || !isLocalDshFrame(event, window?.webContents)
+        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)) throw new Error('Coding query context changed')
+      const parsed = codingQueryResultAt(result)
+      if (parsed.kind === 'referenceCandidates') return { ...parsed, items: parsed.items.map(row => {
+        const label = row.title.replace(/[\]\r\n]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 128) || 'Session'
+        return { ...row, mention: `@[${label}](dsh-session:${row.workspaceId}:${row.sessionId})` }
+      }) }
+      return parsed
+    })
+    ipcMain.handle('desktop:dsh-coding-changes', async event => {
+      const owner = client
+      const context = owner.snapshot()?.coding
+      const hostInstanceId = owner.instanceId
+      if (!isLocalDshFrame(event, window?.webContents) || context === undefined || hostInstanceId === undefined) throw new Error('Coding changes unavailable')
+      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
+      const result = await owner.call('codingChanges', actionContext)
+      if (client !== owner || !isLocalDshFrame(event, window?.webContents)
+        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Coding changes context changed')
+      return result
+    })
+    ipcMain.handle('desktop:dsh-revert-changes', async (event, revision: unknown) => {
+      const owner = client
+      const coding = owner.snapshot()?.coding
+      if (!isLocalDshFrame(event, window?.webContents) || coding === undefined || typeof revision !== 'string' || revision.length > 128) return { reverted: [], conflicts: [], code: 'changes/revert-unavailable' }
+      const input = parseHostParams('codingAction', { kind: 'revertChanges', context: { hostInstanceId: owner.instanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }, revision })
+      if (!input.ok) return { reverted: [], conflicts: [], code: 'changes/revision-stale' }
+      const result = await owner.call('codingAction', input.value) as { revertChanges?: { reverted: readonly string[]; conflicts: readonly string[]; code?: string } }
+      if (client !== owner || !isLocalDshFrame(event, window?.webContents)
+        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) {
+        return { reverted: [], conflicts: [], code: 'changes/revision-stale' }
+      }
+      return result.revertChanges ?? { reverted: [], conflicts: [], code: 'changes/revert-unavailable' }
+    })
     ipcMain.handle('desktop:dsh-preferences', event => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       return readPreferences(userDataPath)
@@ -467,168 +543,12 @@ if (!gotLock) {
     // 偏好命名空间补丁：只接受 locale/ui-theme/ui-conversation 的已知字段，逐字段校验后由 Main 单写者落盘。
     ipcMain.handle('desktop:dsh-set-preferences', (event, patch: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents)) return false
-      if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return false
-      const input = patch as Record<string, unknown>
-      if (!Object.keys(input).every(key => key === 'locale' || key === 'uiTheme' || key === 'uiConversation'
-        || key === 'uiModels' || key === 'uiTerminal' || key === 'uiChat' || key === 'uiEnvironment'
-        || key === 'uiNotifications')) return false
       try {
-        const current = readPreferences(userDataPath)
-        const next: DesktopPreferences = { ...current }
-        if ('locale' in input) {
-          const section = input['locale']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'preference')) return false
-          if ('preference' in record) {
-            const preference = record['preference']
-            if (preference === null) next.locale = {}
-            else if (isLocalePreference(preference)) next.locale = { preference }
-            else return false
-          }
-        }
-        if ('uiTheme' in input) {
-          const section = input['uiTheme']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          const theme: Partial<ThemePreferences> = {}
-          for (const [field, value] of Object.entries(record)) {
-            switch (field) {
-              case 'preference':
-                if (value !== 'light' && value !== 'dark' && value !== 'system') return false
-                theme.preference = value
-                break
-              case 'fontSize':
-                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 22) return false
-                theme.fontSize = value
-                break
-              case 'codeFontSize':
-                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 16) return false
-                theme.codeFontSize = value
-                break
-              case 'terminalFontSize':
-                if (typeof value !== 'number' || !Number.isInteger(value) || value < 10 || value > 20) return false
-                theme.terminalFontSize = value
-                break
-              case 'textFontFamily':
-              case 'codeFontFamily':
-              case 'terminalFontFamily':
-                if (typeof value !== 'string' || value.length > 1024) return false
-                theme[field] = value
-                break
-              default:
-                return false
-            }
-          }
-          next.uiTheme = { ...themePreferencesOf(current), ...theme }
-        }
-        if ('uiConversation' in input) {
-          const section = input['uiConversation']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'busyEnter')) return false
-          const busyEnter = record['busyEnter']
-          if (busyEnter !== undefined && busyEnter !== 'queue' && busyEnter !== 'steer') return false
-          next.uiConversation = { busyEnter: busyEnter ?? current.uiConversation?.busyEnter ?? 'queue' }
-        }
-        if ('uiModels' in input) {
-          const section = input['uiModels']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'hidden' || key === 'contextOverrides')) return false
-          const parsed: HiddenModelRef[] = []
-          if ('hidden' in record) {
-            const hidden = record['hidden']
-            if (!Array.isArray(hidden)) return false
-            for (const entry of hidden) {
-              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
-              const ref = entry as Record<string, unknown>
-              if (!Object.keys(ref).every(key => key === 'providerId' || key === 'modelId')) return false
-              const providerId = ref['providerId']
-              const modelId = ref['modelId']
-              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
-              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
-              parsed.push({ providerId, modelId })
-            }
-          } else {
-            parsed.push(...(current.uiModels?.hidden ?? []))
-          }
-          const overrides: ModelContextOverride[] = []
-          if ('contextOverrides' in record) {
-            const rawOverrides = record['contextOverrides']
-            if (!Array.isArray(rawOverrides)) return false
-            for (const entry of rawOverrides) {
-              if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) return false
-              const row = entry as Record<string, unknown>
-              if (!Object.keys(row).every(key => key === 'providerId' || key === 'modelId' || key === 'contextWindow')) return false
-              const providerId = row['providerId']
-              const modelId = row['modelId']
-              const contextWindow = row['contextWindow']
-              if (typeof providerId !== 'string' || providerId.trim() === '' || providerId.length > 200) return false
-              if (typeof modelId !== 'string' || modelId.trim() === '' || modelId.length > 200) return false
-              if (typeof contextWindow !== 'number' || !Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) return false
-              overrides.push({ providerId, modelId, contextWindow })
-            }
-          } else {
-            overrides.push(...(current.uiModels?.contextOverrides ?? []))
-          }
-          next.uiModels = { hidden: parsed, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
-        }
-        if ('uiTerminal' in input) {
-          const section = input['uiTerminal']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'shell' || key === 'scrollbackLines')) return false
-          const shell = record['shell']
-          const scrollbackLines = record['scrollbackLines']
-          if (shell !== undefined && shell !== 'auto' && shell !== 'pwsh' && shell !== 'powershell' && shell !== 'cmd') return false
-          if (scrollbackLines !== undefined && (typeof scrollbackLines !== 'number' || !Number.isInteger(scrollbackLines)
-            || scrollbackLines < 0 || scrollbackLines > 200_000)) return false
-          const terminal: TerminalPreferences = {
-            shell: shell ?? current.uiTerminal?.shell ?? DEFAULT_TERMINAL_PREFERENCES.shell,
-            scrollbackLines: scrollbackLines ?? current.uiTerminal?.scrollbackLines ?? DEFAULT_TERMINAL_PREFERENCES.scrollbackLines,
-          }
-          next.uiTerminal = terminal
-        }
-        if ('uiChat' in input) {
-          const section = input['uiChat']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'composerSize')) return false
-          const composerSize = record['composerSize']
-          if (composerSize !== undefined && composerSize !== 'compact' && composerSize !== 'roomy' && composerSize !== 'half-chat') return false
-          const chat: ChatPreferences = {
-            composerSize: composerSize ?? current.uiChat?.composerSize ?? DEFAULT_CHAT_PREFERENCES.composerSize,
-          }
-          next.uiChat = chat
-        }
-        if ('uiEnvironment' in input) {
-          const section = input['uiEnvironment']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'agentDir')) return false
-          const agentDir = record['agentDir']
-          if (agentDir !== undefined && agentDir !== null && (typeof agentDir !== 'string' || agentDir.length > 1024
-            || (agentDir.trim() !== '' && !isAbsolute(agentDir.trim())))) return false
-          next.uiEnvironment = typeof agentDir === 'string' && agentDir.trim() !== '' ? { agentDir: agentDir.trim() } : {}
-        }
-        if ('uiNotifications' in input) {
-          const section = input['uiNotifications']
-          if (typeof section !== 'object' || section === null || Array.isArray(section)) return false
-          const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'enabled' || key === 'turnComplete' || key === 'approval')) return false
-          const notifications: NotificationPreferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...current.uiNotifications }
-          for (const [field, value] of Object.entries(record)) {
-            if (typeof value !== 'boolean') return false
-            notifications[field as keyof NotificationPreferences] = value
-          }
-          next.uiNotifications = notifications
-        }
+        const next = validatePreferencesPatch(readPreferences(userDataPath), patch)
+        if (next === undefined) return false
         writePreferences(userDataPath, next)
         return true
-      } catch {
-        return false
-      }
+      } catch { return false }
     })
     ipcMain.handle('desktop:providers', async (event, request: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')

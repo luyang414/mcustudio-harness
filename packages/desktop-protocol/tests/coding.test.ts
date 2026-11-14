@@ -112,6 +112,13 @@ describe('scoped Coding actions', () => {
     }).ok).toBe(false)
   })
 
+  it('accepts queue recovery acknowledgment only with the current record identity and revision', () => {
+    const action = { kind: 'acknowledgeQueueRecovery', context, recoveryId: 'recovery-1', revision: 2 }
+    expect(expectOk(parseHostParams('codingAction', action))).toEqual(action)
+    expect(parseHostParams('codingAction', { ...action, revision: 0 }).ok).toBe(false)
+    expect(parseHostParams('codingAction', { ...action, unexpected: true }).ok).toBe(false)
+  })
+
   it('requires a run, turn and approval identity for a Coding decision', () => {
     const action = { kind: 'decide', context, runId: 'run-1', turnId: 'turn-1', approvalId: 'approval-1', decision: 'approved' }
     expect(expectOk(parseHostParams('codingAction', action))).toEqual(action)

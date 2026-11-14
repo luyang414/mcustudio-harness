@@ -1,3 +1,4 @@
+import { restoreLegacyImageMetadata, committedImage } from '../src/coding-attachments.ts'
 import { expect, it } from 'vitest'
 import { parseSnapshot } from '@agent-desktop/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
@@ -50,4 +51,36 @@ it('rejects images for text-only models and reads back only committed image byte
   await expect.poll(() => vision.snapshot().runState).toBe('idle')
   expect(vision.snapshot().coding?.messages[0]?.blocks).toContainEqual(expect.objectContaining({ type: 'image-attachment', attachment: staged.attachment }))
   expect(vision.readImageAttachment(staged.attachment.attachmentId)).toEqual({ kind: 'imageBytes', attachment: staged.attachment, data: pixel })
+})
+
+it('projects and reads a legacy image only when embedded bytes and MIME metadata validate', () => {
+  const history = [{ id: 'old-user', message: { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: pixel }] } } as never]
+  const metadata = new Map()
+  restoreLegacyImageMetadata(history, metadata)
+  const attachment = metadata.get('old-user')?.attachments[0]?.attachment
+  expect(attachment).toMatchObject({ name: 'image-1', mediaType: 'image/png', width: 1, height: 1 })
+  expect(committedImage(history, metadata, attachment!.attachmentId)).toMatchObject({ kind: 'imageBytes', data: pixel })
+  const invalid = new Map()
+  restoreLegacyImageMetadata([{ id: 'bad', message: { role: 'user', content: [{ type: 'image', mimeType: 'image/jpeg', data: pixel }] } } as never], invalid)
+  expect(invalid.size).toBe(0)
+})
+
+it('does not return corrupt bytes from persisted image metadata', () => {
+  const corrupted = Buffer.alloc(Buffer.from(pixel, 'base64').byteLength).toString('base64')
+  const attachment = { attachmentId: 'forged', name: 'pixel.png', bytes: Buffer.from(pixel, 'base64').byteLength, mediaType: 'image/png', width: 1, height: 1 } as const
+  const history = [{ id: 'u', message: { role: 'user', content: [{ type: 'image', mimeType: 'image/png', data: corrupted }] } } as never]
+  const metadata = new Map([['u', { text: '', attachments: [{ kind: 'image' as const, attachment }] }]])
+  expect(committedImage(history, metadata, 'forged')).toBeUndefined()
+})
+
+it('reads a valid later legacy image at its original content index', () => {
+  const history = [{ id: 'multi', message: { role: 'user', content: [
+    { type: 'image', mimeType: 'image/jpeg', data: pixel },
+    { type: 'image', mimeType: 'image/png', data: pixel },
+  ] } } as never]
+  const metadata = new Map()
+  restoreLegacyImageMetadata(history, metadata)
+  const attachment = metadata.get('multi')?.attachments[0]?.attachment
+  expect(attachment?.attachmentId).toBe('multi:legacy-image:1')
+  expect(committedImage(history, metadata, attachment!.attachmentId)).toMatchObject({ data: pixel })
 })

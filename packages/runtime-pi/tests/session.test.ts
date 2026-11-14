@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -13,9 +13,11 @@ import {
   type HostSessionHandle,
 } from '../src/index.ts'
 import { descriptor, gate, handlers } from './helpers.ts'
+import { createFakeModel, type FakeModelHandle } from './fake-provider.ts'
 
 const roots: string[] = []
 const handles: HostSessionHandle[] = []
+const fakes: FakeModelHandle[] = []
 const temp = (prefix: string) => {
   const root = mkdtempSync(join(tmpdir(), prefix))
   roots.push(root)
@@ -24,6 +26,7 @@ const temp = (prefix: string) => {
 
 afterEach(() => {
   for (const handle of handles.splice(0)) handle.dispose()
+  for (const fake of fakes.splice(0)) fake.dispose()
   for (const root of roots.splice(0)) {
     try {
       rmSync(root, { recursive: true, force: true })
@@ -71,7 +74,8 @@ function sessionSpec(root: string, runtime: Awaited<ReturnType<typeof offlineMod
 
 describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', () => {
   it('task 模式 getActiveToolNames() 含只读工具 + 四类 Host 工具，内置写工具不可见', async () => {
-    const runtime = await offlineModel()
+    const fake = await createFakeModel([{ text: 'done' }]); fakes.push(fake)
+    const runtime = { runtime: fake.runtime, model: fake.model }
     const root = temp('mcu-pi-task-')
     const handle = await openHostSession(sessionSpec(root, runtime))
     handles.push(handle)
@@ -142,5 +146,23 @@ describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', ()
     handles.push(handle)
     expect(spec.sessionFile).toBeTruthy()
     expect(spec.sessionFile.endsWith('.jsonl')).toBe(true)
+  })
+
+  it('技能目录来自当前 Pi loader，显式选择技能时展开实际正文', async () => {
+    const fake = await createFakeModel([{ text: 'done' }]); fakes.push(fake)
+    const runtime = { runtime: fake.runtime, model: fake.model }
+    const root = temp('mcu-pi-skills-')
+    const skills = join(root, '.agents', 'skills', 'review', 'SKILL.md')
+    mkdirSync(dirname(skills), { recursive: true })
+    writeFileSync(skills, '---\nname: review\ndescription: Review the source\ndisable-model-invocation: true\n---\nReview the supplied code carefully.\n', 'utf8')
+    const handle = await openHostSession({ ...sessionSpec(root, runtime), mode: 'coding', codingTools: () => [
+      { name: 'noop', label: 'Noop', description: 'Noop', parameters: { type: 'object', properties: {} }, async execute() { return { content: [], details: {} } } },
+    ] })
+    handles.push(handle)
+    expect(handle.skillCatalog().skills.find(skill => skill.name === 'review')).toMatchObject({ disableModelInvocation: true, command: '/skill:review', source: 'project' })
+    expect(handle.normalizeSkillCommand('/review src')).toBe('/skill:review src')
+    expect(() => handle.normalizeSkillCommand('/skill:missing')).toThrow('Skill not found')
+    await handle.session.prompt(handle.normalizeSkillCommand('/review src'))
+    expect(JSON.stringify(fake.requests)).toContain('Review the supplied code carefully.')
   })
 })

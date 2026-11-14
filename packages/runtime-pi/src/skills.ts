@@ -1,7 +1,8 @@
 /** Skills 发现与正文读取：把 Pi 的 loadSkills 收敛成本项目可用面，供 context-engine 渐进披露。 */
 
 import { readFileSync } from 'node:fs'
-import { loadSkills } from '@earendil-works/pi-coding-agent'
+import { createHash } from 'node:crypto'
+import { loadSkills, type ResourceLoader } from '@earendil-works/pi-coding-agent'
 
 export interface SkillSummary {
   name: string
@@ -20,6 +21,31 @@ export interface SkillDiagnostic {
 export interface SkillIndex {
   skills: SkillSummary[]
   diagnostics: SkillDiagnostic[]
+}
+
+export interface SkillCatalog extends SkillIndex {
+  version: string
+  skills: Array<SkillSummary & { command: string; source: 'project' | 'global' | 'path' }>
+}
+
+export function skillCatalogVersion(result: ReturnType<ResourceLoader['getSkills']>): string {
+  return createHash('sha256').update(JSON.stringify(result.skills.map(skill => [skill.name, skill.filePath, skill.disableModelInvocation])))
+    .update(JSON.stringify(result.diagnostics)).digest('hex')
+}
+
+/** Project DTO derived directly from the session's already-loaded Pi resource catalog. */
+export function catalogFromResourceLoader(loader: ResourceLoader): SkillCatalog {
+  const result = loader.getSkills()
+  return {
+    version: skillCatalogVersion(result),
+    skills: result.skills.map(skill => ({
+      name: skill.name, description: skill.description, filePath: skill.filePath,
+      disableModelInvocation: skill.disableModelInvocation, command: `/skill:${skill.name}`,
+      source: skill.sourceInfo.scope === 'user' ? 'global' : skill.sourceInfo.scope === 'project' ? 'project' : 'path',
+    })),
+    diagnostics: result.diagnostics.map(diagnostic => ({ type: diagnostic.type, message: diagnostic.message,
+      ...(diagnostic.path === undefined ? {} : { path: diagnostic.path }) })),
+  }
 }
 
 export interface SkillIndexOptions {

@@ -16,6 +16,11 @@
       "import": "./lib/coding-session-catalog.js",
       "default": "./lib/coding-session-catalog.js"
     },
+    "./coding-session-queries": {
+      "types": "./lib/coding-session-queries.d.ts",
+      "import": "./lib/coding-session-queries.js",
+      "default": "./lib/coding-session-queries.js"
+    },
     "./entry": {
       "types": "./lib/entry.d.ts",
       "import": "./lib/entry.js",

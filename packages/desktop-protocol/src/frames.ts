@@ -2,7 +2,10 @@
 
 import { MAX_LOG_BYTES, MAX_PROMPT_CHARS, PROTOCOL_VERSION } from './constants.js'
 import { codingActionAt, codingContextAt, type CodingAction, type CodingActionContext } from './coding.js'
+import { codingQuestionViewAt } from './coding-questions.js'
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
+import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
+import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
@@ -42,6 +45,8 @@ export const HOST_METHODS = [
   'snapshot',
   'prompt',
   'codingAction',
+  'codingQuery',
+  'codingChanges',
   'codingAttachment',
   'workspaceFiles',
   'decide',
@@ -87,12 +92,14 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly questionWait?: { readonly remainingMs: number; readonly question?: import('./coding-questions.js').CodingQuestionView }; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
 
 export interface MethodParams {
   readonly snapshot: undefined
   readonly prompt: { readonly text: string; readonly attachments?: readonly string[] }
   readonly codingAction: CodingAction
+  readonly codingQuery: CodingQuery
+  readonly codingChanges: CodingActionContext
   readonly codingAttachment: CodingAttachmentRequest
   readonly workspaceFiles: WorkspaceFileRequest
   readonly decide: {
@@ -138,6 +145,8 @@ export interface MethodResults {
   readonly snapshot: { readonly seq: number; readonly snapshot: SnapshotV1 }
   readonly prompt: { readonly accepted: true; readonly runId: string }
   readonly codingAction: CodingActionResult
+  readonly codingQuery: CodingQueryResult
+  readonly codingChanges: CodingChangesView
   readonly codingAttachment: CodingAttachmentResult
   readonly workspaceFiles: WorkspaceFileResult
   readonly decide: boolean
@@ -282,6 +291,8 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
       }
     }
     case 'codingAction': return codingActionAt(params, 'params')
+    case 'codingQuery': return codingQueryAt(params, 'params')
+    case 'codingChanges': return codingContextAt(params, 'params')
     case 'codingAttachment': {
       const input = recordAt(params, 'params')
       const kind = enumAt(input['kind'], 'params.kind', ['stage', 'readImage'])
@@ -450,9 +461,23 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
       const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
         ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
+      const questionWait = optionalAt(record['questionWait'], 'result.questionWait', (entry, path) => {
+        const value = recordAt(entry, path)
+        const question = optionalAt(value['question'], `${path}.question`, codingQuestionViewAt)
+        return { remainingMs: intAt(value['remainingMs'], `${path}.remainingMs`, { min: 0, max: 300_000 }), ...(question === undefined ? {} : { question }) }
+      })
+      const revertChanges = optionalAt(record['revertChanges'], 'result.revertChanges', (entry, path) => {
+        const value = recordAt(entry, path)
+        const code = optionalAt(value['code'], `${path}.code`, (item, itemPath) => enumAt(item, itemPath, ['changes/revert-unavailable', 'changes/revision-stale'] as const))
+        return { reverted: stringArrayAt(presentAt(value, 'reverted', path), `${path}.reverted`),
+          conflicts: stringArrayAt(presentAt(value, 'conflicts', path), `${path}.conflicts`), ...(code === undefined ? {} : { code }) }
+      })
       return { sessionId: idAt(record['sessionId'], 'result.sessionId'), ...(attachmentError === undefined ? {} : { attachmentError }),
-        ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }) }
+        ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }), ...(questionWait === undefined ? {} : { questionWait }),
+        ...(revertChanges === undefined ? {} : { revertChanges }) }
     }
+    case 'codingQuery': return codingQueryResultAt(value, 'result')
+    case 'codingChanges': return codingChangesViewAt(value, 'result')
     case 'decide':
     case 'human':
     case 'abort':
