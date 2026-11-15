@@ -319,6 +319,28 @@ describe('移动与路径类型变化', () => {
     } finally { await service.dispose() }
   })
 
+  it('两个源移动到同一目标时不自动撤回，避免丢失源内容', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'a.txt'), 'original-a')
+    writeFileSync(join(root, 'c.txt'), 'original-c')
+    initRepository(root)
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'move-ab', name: 'move_file', arguments: { from: 'a.txt', to: 'b.txt' } }] },
+      { toolCalls: [{ id: 'move-cb', name: 'move_file', arguments: { from: 'c.txt', to: 'b.txt' } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    try {
+      expect(await service.prompt('两个源覆盖同一目标')).toBe(true)
+      expect(readFileSync(join(root, 'b.txt'), 'utf8')).toBe('original-c')
+      const preview = await service.previewRevert()
+      expect(preview.allowed).toBe(false)
+      const result = await service.revertChanges(preview.revision)
+      expect(result.reverted).toEqual([])
+      expect(readFileSync(join(root, 'b.txt'), 'utf8')).toBe('original-c')
+    } finally { await service.dispose() }
+  })
+
   it('移动后用户重建源路径时，目标也不能单独撤回', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'source.txt'), 'original')

@@ -1336,7 +1336,13 @@ const settleFinalizing = async (): Promise<void> => {
             fileSnapshotVersion += 1
           },
           onFileMove: (from, to) => {
-            movePairs.push({ from: fileKey(from), to: fileKey(to) })
+            const fromKey = fileKey(from)
+            const toKey = fileKey(to)
+            if (movePairs.some(pair => pair.to === toKey && pair.from !== fromKey)) {
+              fileConflicts.add(toKey)
+              fileSnapshotVersion += 1
+            }
+            movePairs.push({ from: fromKey, to: toKey })
           },
           onEnforcement: (value: SandboxEnforcement) => {
             if (enforcementSummary.mode === value.mode && enforcementSummary.level === value.level
