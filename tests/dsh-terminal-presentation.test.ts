@@ -14,9 +14,19 @@ const bundled = await build({ entryPoints: [resolve(source, 'packages/client/ui-
 const context = { module: { exports: {} }, TextDecoder, TextEncoder }
 runInNewContext(bundled.outputFiles[0]!.text, context)
 const { terminalCardModel, terminalFailed } = context.module.exports as {
-  terminalCardModel(block: unknown): { card: { output: string; exitCode: number | null } } | null
+  terminalCardModel(block: unknown): { card: { output: string; exitCode: number | null; background?: boolean } } | null
   terminalFailed(model: unknown): boolean
 }
+
+it('exec_command run_in_background maps to the original background shell card', () => {
+  const block = { type: 'tool-call', id: 'block-bg', toolCallId: 'call-bg', name: 'exec_command',
+    args: '{"command":"node","args":["server.mjs"],"run_in_background":true}', status: 'completed' } as const
+  const call = toolPresentation(block)
+  const result = toolResultPresentation(block)
+  const card = terminalCardModel({ kind: 'tool', call: { name: call.name, argsRaw: call.arguments }, ...result })
+  expect(card).not.toBeNull()
+  expect(card?.card.background).toBe(true)
+})
 
 it.each([0, 1, null])('原版终端卡使用真实退出码 %s 判断失败，保留输出与退出码胶囊', exitCode => {
   const block = { type: 'tool-call', id: 'block', toolCallId: 'call', name: 'exec_command', args: '{"command":"node","args":["--test"]}',

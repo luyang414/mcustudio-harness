@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { journalToolResultPresentation, MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
+import { journalToolPresentation, journalToolResultPresentation, MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 const text = { type: 'text', id: 'block-1', text: '检查文件' }
@@ -60,6 +60,15 @@ describe('Coding message projection', () => {
     const result = journalToolResultPresentation({ ...call, name: 'read_image', result: envelope, images: [image], imagePath: 'C:\\work\\diagram.png' } as never)
     expect(result.content).toEqual([{ type: 'text', text: envelope }, { type: 'image', attachment: image }])
     expect(result.meta).toMatchObject({ localToolName: 'read_image', path: 'C:\\work\\diagram.png' })
+  })
+  it('maps run_in_background exec_command calls to the original background terminal card', () => {
+    const presentation = journalToolPresentation({
+      ...call,
+      name: 'exec_command',
+      args: JSON.stringify({ command: 'node', args: ['server.mjs'], run_in_background: true, cwd: 'src' }),
+    } as never)
+    expect(presentation.name).toBe('bash')
+    expect(JSON.parse(presentation.arguments)).toMatchObject({ command: 'node server.mjs', run_in_background: true, workdir: 'src' })
   })
 
   it.each([

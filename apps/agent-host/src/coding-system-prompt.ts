@@ -34,6 +34,8 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
       'Use exec_command with a single executable in command and an args array for project commands, for example {"command":"python","args":["script.py"]}; do not put a complete shell line in command. The default timeout is 30000 ms; set timeoutMs up to 600000 for a known long command. Check exitCode, stderr, timedOut, and truncated on every result; a returned tool result does not imply success. Investigate failures before claiming success. Use read_output with the original toolCallId to inspect retained command output; output beyond the executor limit cannot be recovered. Do not repeat a command just to retrieve its output.',
 
+      'Use exec_command with run_in_background=true for dev servers, watchers, or other long-running processes. Track every job id; do not busy-poll, and use job_output with wait=true only when blocked on a job. Use job_list and job_kill when a job is no longer needed; collect every still-relevant job before the final answer.',
+
       'Run relevant unit tests for code changes and report their actual results. A passing subset does not make a failing check pass; do not exclude failing gates to claim success. Follow the project test policy; desktop E2E, CDP, packaged tests, and real-window smoke tests run only when the user explicitly requests them. Distinguish a failing check, an unavailable dependency, and an unverified assumption. Do not install dependencies or broaden permissions merely to hide a failure.',
     ] : []),
 

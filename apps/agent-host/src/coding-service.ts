@@ -23,6 +23,7 @@ import {
   searchWorkspace,
   transcriptOf,
   type ApprovalView,
+  type BackgroundJobManager,
   type TranscriptMessage,
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
@@ -756,6 +757,7 @@ export function createCodingService(
   let modelRetries = restoreModelRetries([])
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
+  let backgroundJobs: BackgroundJobManager | undefined
   const projectSnapshot = createCodingSnapshotProjection()
   const supportsImages = () => session?.session.model?.input.includes('image') === true
   let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
@@ -1294,6 +1296,7 @@ const settleFinalizing = async (): Promise<void> => {
           mode: executionMode,
           planMode: executionPlanMode,
           supportsImages: () => supportsImages(),
+          onBackgroundJobs: manager => { backgroundJobs = manager },
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
@@ -1479,7 +1482,7 @@ const settleFinalizing = async (): Promise<void> => {
   const revertUnavailableReason = (): string | undefined =>
     revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
-  const closeCurrent = (): void => {
+  const closeCurrent = async (): Promise<void> => {
     questions.closeAll('invalidated')
     queueItems = []
     queueRecovery = undefined
@@ -1492,6 +1495,8 @@ const settleFinalizing = async (): Promise<void> => {
     approvals.cancelAll()
     unsubscribeEvents?.()
     unsubscribeEvents = undefined
+    await backgroundJobs?.dispose()
+    backgroundJobs = undefined
     session?.dispose()
     session = undefined
     transcript = []
@@ -1511,7 +1516,7 @@ const settleFinalizing = async (): Promise<void> => {
   const switchTo = async (sessionId: string): Promise<boolean> => {
     if (finalizing()) await settleFinalizing()
     if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running' || !sessions.has(sessionId)) return false
-    closeCurrent()
+    await closeCurrent()
     activeSessionId = sessionId
     commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
     loadCapabilities(sessionId)
@@ -1991,7 +1996,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
-      closeCurrent()
+      await closeCurrent()
       binding?.dispose()
       binding = undefined
       status = { status: 'idle', mode: 'coding' }
@@ -2020,6 +2025,8 @@ const settleFinalizing = async (): Promise<void> => {
             const activeSession = session
             if (activeSession === undefined) throw new Error('无法安全停止当前会话轮次。')
             approvals.cancelAll()
+            await backgroundJobs?.dispose()
+            backgroundJobs = undefined
             for (const call of toolCalls) {
               if (call.status === 'running') call.status = 'cancelled'
             }
@@ -2087,7 +2094,7 @@ const settleFinalizing = async (): Promise<void> => {
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
         modelConfig = next
         persistModel(stateRoot, next)
-        closeCurrent()
+        await closeCurrent()
         binding?.dispose()
         binding = undefined
         status = { status: 'idle', mode: 'coding' }
@@ -2674,6 +2681,8 @@ const settleFinalizing = async (): Promise<void> => {
       }
       unsubscribeEvents?.()
       unsubscribeEvents = undefined
+      await backgroundJobs?.dispose()
+      backgroundJobs = undefined
       terminal?.dispose()
       terminal = undefined
       session?.dispose()

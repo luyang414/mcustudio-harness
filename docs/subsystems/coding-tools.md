@@ -22,6 +22,10 @@
 - `read_image` 的图片字节同样受工作区路径边界和图片预算约束；读取失败、格式不匹配、超限或不支持图片的模型都返回明确错误，不把原文件改写成文本或猜测图片内容。
 - 只有知道还有内容时才给下一行 offset；遇到不能完整返回的单行时，明确当前限制与可用读取方式，不把“下一行”冒充当前行剩余内容。未知总行数省略；不能为展示总数偷偷读完整个大文件。取消、读取失败和越界拒绝采用原错误路径，不返回看似成功的空文本。
 
+## 后台任务
+
+`exec_command(run_in_background=true)` 沿用同一次命令审批、workspace 路径边界和真实执行器，立即返回 `jobId`；进程生命周期由 Host 会话管理，最多 10 个活动任务。`job_output(job_id, wait?, timeout_ms?)` 按模型读取游标返回 stdout/stderr 增量，`wait` 超时仍保留 running；`job_list()` 列当前会话任务；`job_kill(job_id, reason?)` 请求取消并等待整棵进程树收敛。活动输出保留 256 KiB，命令退出码写入任务终态，输出正文按外部数据包装。会话关闭、权限降低和 Host 退出会取消并等待任务结束，不把后台任务遗留为孤儿进程。
+
 ## 任务清单
 
 `todo_write` 接受完整替换列表（最多 100 项，内容去空白后 1–500 字符，标题唯一，状态为 pending / in_progress / completed），仅实施模式注册；成功写入另存为 Pi 自定义条目 `desktop.todos`，Host 只从该条目恢复 `CodingView.todos`，不从助手参数回退，避免把拒绝、取消或复用 ID 的调用误判为成功。只有成功执行的 `todo_write` 才更新清单；压缩摘要未逐项保留清单时，从同一份 `desktop.todos` 元数据补回 8 KiB 有界清单，超限时由只读 `todo_read` 读取完整清单再更新。任务清单续接独立于 `MCU_CODING_SKILL_CARRYOVER`，Skill 正文续接开关不影响清单。实施模式的系统提示要求用 `todo_write` 跟踪多步工作，传入完整列表并保持顺序执行至多一个进行中项；计划模式不暴露该工具，计划正文只走 `exit_plan_mode`。

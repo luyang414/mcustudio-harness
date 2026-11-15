@@ -93,6 +93,8 @@ const METACHARS = /[;&|<>`$]/
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000
 export const MAX_COMMAND_TIMEOUT_MS = 600_000
+/** Background jobs use a long safety deadline; explicit job_kill remains the normal stop path. */
+export const BACKGROUND_COMMAND_TIMEOUT_MS = 24 * 60 * 60 * 1000
 
 export function validateCommandTimeout(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > MAX_COMMAND_TIMEOUT_MS) {
@@ -251,9 +253,11 @@ export class CommandExecutor {
     command: string,
     args: readonly string[] = [],
     signal?: AbortSignal,
-    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener; timeoutMs?: number } = {},
+    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener; timeoutMs?: number; background?: boolean } = {},
   ): Promise<CommandResult> {
-    const timeoutMs = options.timeoutMs === undefined ? this.timeoutMs : validateCommandTimeout(options.timeoutMs)
+    const timeoutMs = options.background === true
+      ? BACKGROUND_COMMAND_TIMEOUT_MS
+      : options.timeoutMs === undefined ? this.timeoutMs : validateCommandTimeout(options.timeoutMs)
     const mode = options.mode ?? this.defaultMode
     if (mode !== 'danger-full-access' || !this.allowUnrestrictedCommands) this.validate(command, args)
     if (options.cwd !== undefined) {

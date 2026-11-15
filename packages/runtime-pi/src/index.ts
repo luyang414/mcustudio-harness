@@ -48,6 +48,7 @@ export {
   ModelEventTracker,
   usageDelta,
   wrapExecCommandResult,
+  wrapJobOutputResult,
   wrapMcpToolResult,
   wrapReadOutputResult,
   type BridgeContext,

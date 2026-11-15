@@ -15,6 +15,7 @@ import { protectedWorkspaceName, workspacePath as pathInside } from './workspace
 import { findWorkspaceFiles, searchWorkspaceContent } from './workspace-rg.js'
 import { MAX_READ_LINES, readWorkspaceFile } from './workspace-read.js'
 import { formatImageReadOutput, MAX_IMAGE_BYTES, readWorkspaceImage } from './workspace-image.js'
+import { BackgroundJobManager, type BackgroundJobSnapshot } from './background-jobs.js'
 
 export interface CodingToolsOptions {
   askUser?: (toolCallId: string, params: unknown, signal?: AbortSignal) => ReturnType<ToolDefinition['execute']>
@@ -52,6 +53,8 @@ export interface CodingToolsOptions {
   readTodos?: () => readonly TodoItem[] | undefined
   /** 当前模型是否声明 image input；read_image 执行时动态检查。 */
   supportsImages?: () => boolean
+  /** 会话关闭时需要取消并等待的后台任务管理器。 */
+  onBackgroundJobs?: (manager: BackgroundJobManager) => void
 }
 
 const READ_OUTPUT_LIMIT = 32_768
@@ -95,6 +98,10 @@ function schema(value: Record<string, unknown>): never {
 
 function textResult(text: string, details: HostToolResult = {}) {
   return { content: [{ type: 'text' as const, text }], details }
+}
+
+function jobStatusLine(job: BackgroundJobSnapshot): string {
+  return job.detail === undefined ? job.status : `${job.status}, ${job.detail}`
 }
 
 /** Validate a complete replacement list; malformed items never reach the UI projection. */
@@ -180,6 +187,7 @@ function runProjectCommand(
   onOutput?: CommandOutputListener,
   mode: 'workspace-write' | 'danger-full-access' = 'workspace-write',
   timeoutMs?: number,
+  background = false,
 ): Promise<Awaited<ReturnType<CommandExecutor['run']>>> {
   if (process.platform === 'win32') {
     const resolved = executor.resolveExecutable(command)
@@ -189,6 +197,7 @@ function runProjectCommand(
       const line = [quoteWindowsArgument(wrapper), ...args.map(quoteWindowsArgument)].join(' ')
       return executor.run('cmd.exe', ['/d', '/s', '/c', line], signal, {
         mode,
+        background,
         ...(timeoutMs === undefined ? {} : { timeoutMs }),
         ...(executable === undefined ? {} : { executable }),
         ...(cwd === undefined ? {} : { cwd }),
@@ -198,6 +207,7 @@ function runProjectCommand(
   }
   return executor.run(command, args, signal, {
     mode,
+    background,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(executable === undefined ? {} : { executable }),
     ...(cwd === undefined ? {} : { cwd }),
@@ -237,6 +247,8 @@ function applyEdits(content: string, edits: readonly { oldText: string; newText:
 export function createCodingTools(options: CodingToolsOptions): ToolDefinition[] {
   const root = resolve(options.workspaceRoot)
   const readOnly = options.mode === 'read-only' || options.planMode === true
+  const backgroundJobs = new BackgroundJobManager()
+  options.onBackgroundJobs?.(backgroundJobs)
   const ledger = options.ledger
   const allowlist = options.commandAllowlist === undefined || options.commandAllowlist.length === 0
     ? [...DEFAULT_CODING_COMMANDS]
@@ -598,15 +610,16 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         ? '执行项目构建、测试或检查命令；用户已启用完全权限，命令直接以当前用户权限执行，无 OS 文件隔离。'
         : '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
       promptSnippet: options.mode === 'danger-full-access'
-        ? 'exec_command(command, args?, cwd?, timeoutMs?, sandboxMode?, justification?) - command is an executable, args is an array; full access is enabled'
-        : 'exec_command(command, args?, cwd?, timeoutMs?, sandboxMode?, justification?) - command is an executable, args is an array; confirm each command',
+        ? 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; full access is enabled'
+        : 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; confirm each command',
       parameters: schema({
         type: 'object',
         properties: {
           command: { type: 'string' },
           args: { type: 'array', items: { type: 'string' } },
           cwd: { type: 'string' },
-          timeoutMs: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_TIMEOUT_MS, default: DEFAULT_COMMAND_TIMEOUT_MS, description: 'Per-call time limit in milliseconds; default 30000, maximum 600000. Cancellation still stops the process.' },
+          timeoutMs: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_TIMEOUT_MS, default: DEFAULT_COMMAND_TIMEOUT_MS, description: 'Per-call time limit in milliseconds; default 30000, maximum 600000. Ignored when run_in_background is true. Cancellation still stops the process.' },
+          run_in_background: { type: 'boolean', default: false, description: 'Start a background process and return its job id immediately; read it with job_output and stop it with job_kill.' },
           sandboxMode: { type: 'string', enum: ['workspace-write', 'danger-full-access'] },
           justification: { type: 'string' },
         },
@@ -634,6 +647,28 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const command = String(p['command'] ?? '')
         const args = Array.isArray(p['args']) ? p['args'].map(String) : []
         const cwd = typeof p['cwd'] === 'string' && p['cwd'] !== '' ? pathInside(root, p['cwd']) : undefined
+        if (p['run_in_background'] !== undefined && typeof p['run_in_background'] !== 'boolean') throw new Error('run_in_background must be a boolean')
+        if (p['run_in_background'] === true) {
+          let jobId: string
+          try {
+            jobId = backgroundJobs.start({
+              label: [command, ...args].join(' '),
+              command,
+              args,
+              cwd: cwd ?? root,
+              start: (jobSignal, onOutput) => runProjectCommand(
+                activeExecutor, command, args, jobSignal, executable, cwd, onOutput, access.sandboxMode, access.timeoutMs, true,
+              ),
+              ...(access.sandboxMode === 'danger-full-access' ? { dispose: () => activeExecutor.dispose() } : {}),
+            })
+          } catch (error) {
+            if (access.sandboxMode === 'danger-full-access') activeExecutor.dispose()
+            throw error
+          }
+          return textResult(JSON.stringify({ jobId, status: 'running', command, args, cwd: cwd ?? root }), {
+            jobId, status: 'running', background: true, cwd: cwd ?? root, enforcement: activeExecutor.enforcement(),
+          })
+        }
         let progress: CommandOutput = { stdout: '', stderr: '', truncated: false }
         let updateTimer: ReturnType<typeof setTimeout> | undefined
         let lastUpdate = 0
@@ -747,6 +782,67 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       },
     },
     {
+      name: 'job_output',
+      label: 'Read Job Output',
+      description: '读取后台任务自上次读取以来新增的输出；可选 wait 等待任务结束或超时。',
+      promptSnippet: 'job_output(job_id, wait?, timeout_ms?) - read a background job; wait blocks until it settles or times out',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          job_id: { type: 'string' },
+          wait: { type: 'boolean', default: false, description: 'Block until the job finishes or timeout expires; a timed-out wait leaves the job running.' },
+          timeout_ms: { type: 'integer', minimum: 1, maximum: MAX_COMMAND_TIMEOUT_MS, default: 30000 },
+        },
+        required: ['job_id'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
+        const p = params as Record<string, unknown>
+        const id = String(p['job_id'] ?? '')
+        if (id === '') throw new Error('job_id must be a non-empty string')
+        if (p['wait'] !== undefined && typeof p['wait'] !== 'boolean') throw new Error('wait must be a boolean')
+        if (p['timeout_ms'] !== undefined && (typeof p['timeout_ms'] !== 'number' || !Number.isSafeInteger(p['timeout_ms']) || p['timeout_ms'] < 1 || p['timeout_ms'] > MAX_COMMAND_TIMEOUT_MS)) {
+          throw new Error(`timeout_ms must be an integer between 1 and ${MAX_COMMAND_TIMEOUT_MS}`)
+        }
+        if (p['wait'] === true) await backgroundJobs.waitFor(id, (p['timeout_ms'] as number | undefined) ?? 30_000, signal)
+        const read = backgroundJobs.read(id)
+        const body = read.text === '' ? '(no new output)' : read.text
+        return textResult(`${body}\n[status: ${jobStatusLine(read.job)}]`, { jobId: id, job: read.job })
+      },
+    },
+    {
+      name: 'job_list',
+      label: 'List Jobs',
+      description: '列出当前会话的后台任务及其状态。',
+      promptSnippet: 'job_list() - list background jobs',
+      parameters: schema({ type: 'object', properties: {}, additionalProperties: false }),
+      async execute() {
+        const jobs = backgroundJobs.list()
+        return textResult(jobs.length === 0 ? '(no background jobs)' : jobs.map(job => `${job.id} [${job.kind}] ${job.status} — ${job.label}`).join('\n'), { jobs })
+      },
+    },
+    {
+      name: 'job_kill',
+      label: 'Kill Job',
+      description: '请求停止一个后台任务；取消会结束整棵进程树。',
+      promptSnippet: 'job_kill(job_id, reason?) - request cancellation of a background job',
+      parameters: schema({
+        type: 'object',
+        properties: { job_id: { type: 'string' }, reason: { type: 'string' } },
+        required: ['job_id'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const id = String(p['job_id'] ?? '')
+        if (id === '') throw new Error('job_id must be a non-empty string')
+        const reason = typeof p['reason'] === 'string' && p['reason'].trim() !== '' ? p['reason'].trim() : undefined
+        const outcome = backgroundJobs.kill(id, reason)
+        const job = backgroundJobs.get(id)
+        return textResult(outcome === 'requested' ? `requested cancellation of job ${id}` : `job ${id} had already finished [status: ${jobStatusLine(job)}]`, { outcome, job })
+      },
+    },
+    {
       name: 'todo_write',
       label: 'Update Todo List',
       description: '更新当前会话的任务清单，传入完整列表并替换上一次清单；只用于实施阶段跟踪多步工作，不用于计划阶段。',
@@ -807,7 +903,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
   })
   if (!readOnly) return tools
   const readOnlyNames = new Set(['ask_user', 'read_file', 'read_image', 'list_files', 'find_files', 'search_files', 'todo_read',
-    ...(options.planMode === true ? [] : ['read_output'])])
+    ...(options.planMode === true ? [] : ['read_output', 'job_output', 'job_list', 'job_kill'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({
     name: 'exit_plan_mode',

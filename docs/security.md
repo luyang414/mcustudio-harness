@@ -42,7 +42,7 @@ DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-o
 
 命令输出先按当前会话保存到私有状态目录，保存成功才向模型提供首尾预览、省略数量和 `read_output` 指引；完整捕获 stdout / stderr 同时保留在 Pi 工具结果 details，持久化失败则返回完整内联结果及失败提示。`read_output(toolCallId, offset, limit)` 按 Unicode 码点连续读取 stdout 后的 stderr；每页除 `limit` 上限外还按**最终可见 UTF-8 字节预算 24 KiB** 分页（命令与 MCP 共用），并按消毒后的字节数反算本页大小，`nextOffset` 跟随本页实际返回的文本，不会跳过正文。回读正文作为外部数据复用 `wrapUntrusted` 来源保护（只包裹 `text` 字段，`offset` / `nextOffset` / `totalCharacters` 等分页元数据保持可信），`available_skills`、`mcu-status` 等保留标记在回读时同样被消毒；返回流边界、总量和下一偏移。同一会话重开可取回持久输出，其他会话不能按同一调用 ID 读取。内存缓存最多 100 条、总量目标 4 MiB，淘汰后可回读磁盘；单个持久 JSON 限 32 MiB，写入使用哈希会话/调用名及排他临时文件，读写拒绝符号链接。Windows 文件权限仍受现有 ACL partial 边界约束。执行器默认对 stdout / stderr 各保留最多 64 KiB（Windows 按字节，兼容执行路径按字符截断），超限丢弃部分无法恢复；它与预览截断分别标明。Coding 的 MCP 文本结果超过 24 KiB 时先按会话保存完整正文（复用 `CommandOutputStore` 的兼容字段，不改 `CommandOutputEntry` 结构）；小结果保持原有逐块返回，只有超阈值才合并为一个有界预览块。只有保存成功才向模型提供首尾预览、省略数量与 `read_output` 指引；保存失败时把失败原因与「无回读记录、内联正文可能被截断」的提示放在**模型正文开头**，确保截断前可见，同时保留完整内联结果。预览 head/tail 各 8 KiB 且续读指引用纯文本，跨会话按 `toolCallId` 读取被拒绝。保存一次有界结果不能恢复未捕获的部分，`read_file` 的原生续读与 `find_files` / `search_files` 的结果上限保持原样。
 
-Windows ACL 是 `partial`：限制写入，读取、网络和进程可见性不受限；既有外部硬链接仍有风险，无法设置 Low 标签时可退为 DACL-only。UI 必须显示真实等级，不能声称完整隔离。只读 ACL 不能降级绕过；工作区模式临时申请 `danger-full-access` 逐次批准，实际绝对执行路径绑定审批票据。取消和超时清理整个子进程树。
+Windows ACL 是 `partial`：限制写入，读取、网络和进程可见性不受限；既有外部硬链接仍有风险，无法设置 Low 标签时可退为 DACL-only。UI 必须显示真实等级，不能声称完整隔离。只读 ACL 不能降级绕过；工作区模式临时申请 `danger-full-access` 逐次批准，实际绝对执行路径绑定审批票据。取消和超时清理整个子进程树。`run_in_background` 启动的命令沿用同一审批、执行器和进程树清理，任务最多 10 个、活动输出保留 256 KiB；会话关闭、权限降低和 Host 退出会取消并等待后台进程收敛，输出作为外部数据回读。
 
 Windows 项目命令经 `.cmd` 等包装入口时拒绝参数中的双引号，返回可读错误且不启动命令；需要双引号字面值的参数应使用直接可执行入口，不能套用反斜杠转义生成 cmd 命令行。
 

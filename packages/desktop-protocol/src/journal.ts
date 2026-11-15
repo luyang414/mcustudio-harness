@@ -124,7 +124,8 @@ export function journalToolPresentation(block: ToolBlock) {
       const args = input['args'] ?? []
       if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string')) throw new Error('invalid command args')
       const command = [input['command'], ...args].map(value => typeof value === 'string' && value !== '' && /^[\w./:\\=-]+$/u.test(value) ? value : JSON.stringify(value)).join(' ')
-      return { name: 'bash', arguments: JSON.stringify({ command, description: command, ...(typeof input['cwd'] === 'string' ? { workdir: input['cwd'] } : {}) }) }
+      return { name: 'bash', arguments: JSON.stringify({ command, description: command, ...(typeof input['cwd'] === 'string' ? { workdir: input['cwd'] } : {}),
+        ...(input['run_in_background'] === true ? { run_in_background: true } : {}) }) }
     }
     const path = typeof input['path'] === 'string' && input['path'].trim() !== ''
     const write = block.name === 'write_file' && path && typeof input['content'] === 'string'

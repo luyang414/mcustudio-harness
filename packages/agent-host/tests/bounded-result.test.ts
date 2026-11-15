@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { wrapUntrusted } from '@agent-desktop/runtime-pi'
-import { isUntrustedToolResult, MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers, wrapReadOutputResult } from '@agent-desktop/runtime-pi'
+import { isUntrustedToolResult, MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers, wrapJobOutputResult, wrapReadOutputResult } from '@agent-desktop/runtime-pi'
 import { boundMcpContent, boundMcpResult, pageByBytes, pageForUntrustedRead } from '../src/bounded-result.ts'
 import { createCommandOutputStore, type CommandOutputStore } from '../src/output-store.ts'
 
@@ -98,7 +98,15 @@ it('审核 P2-4：超阈值时合并为有界预览并保留可回读正文', ()
 it('复审 P2：read_output 属于不可信工具结果，必须经过来源包装', () => {
   expect(isUntrustedToolResult('read_output')).toBe(true)
   expect(isUntrustedToolResult('read_file')).toBe(true)
+  expect(isUntrustedToolResult('job_output')).toBe(true)
   expect(isUntrustedToolResult('edit_file')).toBe(false)
+})
+
+it('job_output preserves the Host status line while wrapping command output as untrusted data', () => {
+  const wrapped = wrapJobOutputResult('tick-1\ntick-2\n[status: completed, exit code: 0]')
+  expect(wrapped).toContain('<untrusted-data source="tool:job_output">')
+  expect(wrapped).toContain('tick-1')
+  expect(wrapped.endsWith('\n[status: completed, exit code: 0]')).toBe(true)
 })
 
 it('复审 P2：read_output 回读正文复用不可信来源保护，保留标记被消毒且分页元数据仍可读', () => {

@@ -10,6 +10,7 @@ export {
   CommandAbortedError,
   CommandDeniedError,
   CommandExecutor,
+  BACKGROUND_COMMAND_TIMEOUT_MS,
   DEFAULT_COMMAND_TIMEOUT_MS,
   MAX_COMMAND_TIMEOUT_MS,
   validateCommandTimeout,
