@@ -124,6 +124,7 @@ export function ApprovalCard({ item, disabled, warning, onDecide }: ApprovalCard
             {new Date(item.expiresAt).toLocaleTimeString()}
           </p>
           {command === '' ? null : <code className={css.command}>{command}</code>}
+          {item.background === true ? <p className={css.description}>后台任务：命令返回后继续运行；使用 job_output 查看输出，job_kill 停止。</p> : null}
           {item.cwd === undefined ? null : <p className={css.description}>工作目录：{item.cwd}</p>}
           {item.external === null ? null : (
             <code className={css.command}>{item.external.server}/{item.external.tool}</code>

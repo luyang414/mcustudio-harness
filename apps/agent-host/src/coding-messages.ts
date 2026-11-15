@@ -97,6 +97,7 @@ function toolImageAttachments(content: unknown, anchor: string | undefined): Cod
   if (anchor === undefined || !Array.isArray(content)) return undefined
   const images: CodingImageAttachment[] = []
   for (const [index, block] of content.entries()) {
+    if (images.length >= ATTACHMENT_LIMITS.maxImagesPerMessage) break
     if (typeof block !== 'object' || block === null) continue
     const record = block as Record<string, unknown>
     if (record['type'] !== 'image' || typeof record['data'] !== 'string' || typeof record['mimeType'] !== 'string') continue
@@ -274,7 +275,10 @@ export function projectCodingMessages(
           // The provider may emit a placeholder before the tool id and name arrive.
           if (!block.id || !block.name) return []
           const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewArgs(block.name, block.arguments, fullText), status: 'queued' }
-          unresolved.set(block.id, { turnId, block: tool })
+          const pending = { turnId, block: tool }
+          // Live tool events use the provider toolCallId; history uses the block id.
+          unresolved.set(blockId, pending)
+          unresolved.set(block.id, pending)
           return [tool]
         }
         default: return []
@@ -313,6 +317,7 @@ export function projectCodingMessages(
       if (call !== undefined) {
         Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
+        unresolved.delete(call.block.id)
       }
     } else if (message.role === 'system') {
       const encoded = message.sections?.['coding_context_sources']
@@ -346,7 +351,7 @@ export function projectCodingMessages(
   for (const call of liveCalls) {
     const pending = unresolved.get(call.id)
     if (!active || pending?.turnId !== turnId) continue
-    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput } = call
+    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput, images, imagePath } = call
     Object.assign(pending.block, { status,
       ...(result === undefined ? {} : { result }),
       ...(diff === undefined ? {} : { diff }),
@@ -354,9 +359,11 @@ export function projectCodingMessages(
       ...(truncated === undefined ? {} : { truncated }),
       ...(fileDiffs === undefined ? {} : { fileDiffs }),
       ...(commandOutput === undefined ? {} : { commandOutput }),
+      ...(images === undefined ? {} : { images }),
+      ...(imagePath === undefined ? {} : { imagePath }),
     })
   }
-  for (const pending of unresolved.values()) {
+  for (const pending of new Set(unresolved.values())) {
     if (pending.block.status === 'queued' && (!active || pending.turnId !== turnId)) {
       Object.assign(pending.block, { status: 'cancelled' })
     }

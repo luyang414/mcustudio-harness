@@ -16,7 +16,7 @@
 
 | 入口 | 当前能力 | 当前边界 |
 |---|---|---|
-| 默认 DSH 桌面：Windows 安装包或 `pnpm desktop:dsh:host` | 真实模型聊天、工作区、多会话、文件树、预览、`@` 路径与选区引用、文本附件、可接收图像的模型支持图片、上下文仪表与 `/compact`；工作区编辑、原版 Diff、逐命令确认、实时输出、真实退出码、停止与历史恢复、任务清单、独立用户 PTY；Windows 使用 40 DIP 标题栏和「应用 / 编辑」原生菜单 | “设置 → 提供方”配置各 provider 的 API Key（写入 Pi `auth.json`），composer 模型菜单按真实目录切换 provider/模型与推理等级；附件、终端与 Windows 子进程限制见[安全](security.md#文件与执行) |
+| 默认 DSH 桌面：Windows 安装包或 `pnpm desktop:dsh:host` | 真实模型聊天、工作区、多会话、文件树、预览、`@` 路径与选区引用、文本附件、可接收图像的模型支持图片、上下文仪表与 `/compact`；工作区编辑、原版 Diff、逐命令确认、实时输出、真实退出码、停止与历史恢复、任务清单、后台任务、独立用户 PTY；Windows 使用 40 DIP 标题栏和「应用 / 编辑」原生菜单 | “设置 → 提供方”配置各 provider 的 API Key（写入 Pi `auth.json`），composer 模型菜单按真实目录切换 provider/模型与推理等级；附件、终端与 Windows 子进程限制见[安全](security.md#文件与执行) |
 | 兼容桌面（`--compat-desktop`） | Coding 的读搜改、命令、输出、改动检查、停止与恢复；原 chat / task 的兼容路径 | 使用旧 renderer；管道终端不具备 PTY 能力 |
 | DSH 内存预览：`pnpm desktop:dsh:preview` | 对照原界面与交互 | 使用回放数据，不代表真实执行或真实模型验收 |
 

@@ -31,6 +31,8 @@ export interface ApprovalRequest {
   justification?: string
   /** Execution time limit, separate from the approval expiry. */
   timeoutMs?: number
+  /** True when the command continues after the tool returns. */
+  background?: boolean
   expiresAt: string | null
   evidenceRef: string | null
   /** 外部工具（MCP）的调用目标；内置工具为 null。 */

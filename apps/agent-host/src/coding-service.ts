@@ -503,6 +503,7 @@ class CodingApprovalGate implements ApprovalGate {
           ...(request.sandboxMode === undefined ? {} : { sandboxMode: request.sandboxMode }),
           ...(request.justification === undefined ? {} : { justification: request.justification }),
           ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+          ...(request.background === true ? { background: true } : {}),
           external: request.external === undefined || request.external === null
             ? null
             : { server: request.external.server, tool: request.external.tool, arguments: request.external.arguments },
@@ -1112,6 +1113,7 @@ const settleFinalizing = async (): Promise<void> => {
         executable,
         ...access,
         timeoutMs: access.timeoutMs ?? 30_000,
+        ...(raw['run_in_background'] === true ? { background: true } : {}),
         ...(cwd === null ? {} : { cwd }),
         expiresAt: new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
         evidenceRef: 'coding:exec_command',
@@ -1296,7 +1298,13 @@ const settleFinalizing = async (): Promise<void> => {
           mode: executionMode,
           planMode: executionPlanMode,
           supportsImages: () => supportsImages(),
-          onBackgroundJobs: manager => { backgroundJobs = manager },
+          onBackgroundJobs: manager => {
+            const previous = backgroundJobs
+            backgroundJobs = manager
+            // A rebuild can replace the toolset without going through closeCurrent;
+            // never leave the previous session's process manager unreachable.
+            if (previous !== undefined && previous !== manager) void previous.dispose()
+          },
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
@@ -1482,8 +1490,11 @@ const settleFinalizing = async (): Promise<void> => {
   const revertUnavailableReason = (): string | undefined =>
     revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
-  const closeCurrent = async (): Promise<void> => {
-    questions.closeAll('invalidated')
+  let closeCurrentPromise: Promise<void> | undefined
+  const closeCurrent = (): Promise<void> => {
+    if (closeCurrentPromise !== undefined) return closeCurrentPromise
+    closeCurrentPromise = (async (): Promise<void> => {
+      questions.closeAll('invalidated')
     queueItems = []
     queueRecovery = undefined
     durableQueue.clear()
@@ -1508,9 +1519,11 @@ const settleFinalizing = async (): Promise<void> => {
     streamingAssistant = ''
     history = []
     modelRetries = restoreModelRetries([])
-    attachmentDrafts.clear()
-    attachmentMetadata = new Map()
-    streamingMessage = undefined
+      attachmentDrafts.clear()
+      attachmentMetadata = new Map()
+      streamingMessage = undefined
+    })().finally(() => { closeCurrentPromise = undefined })
+    return closeCurrentPromise
   }
 
   const switchTo = async (sessionId: string): Promise<boolean> => {
@@ -1561,6 +1574,8 @@ const settleFinalizing = async (): Promise<void> => {
     }
     unsubscribeEvents?.()
     unsubscribeEvents = undefined
+    await backgroundJobs?.dispose()
+    backgroundJobs = undefined
     session?.dispose()
     session = undefined
     try {
@@ -1804,6 +1819,8 @@ const settleFinalizing = async (): Promise<void> => {
         capabilitiesRefreshPending = false
         status = { status: 'booting', mode: 'coding' }
         unsubscribeEvents?.()
+        await backgroundJobs?.dispose()
+        backgroundJobs = undefined
         session?.dispose()
         session = undefined
         notify()
@@ -2047,6 +2064,8 @@ const settleFinalizing = async (): Promise<void> => {
       status = { status: 'booting', mode: 'coding' }
       notify()
       unsubscribeEvents?.()
+      await backgroundJobs?.dispose()
+      backgroundJobs = undefined
       session?.dispose()
       session = undefined
       attachmentDrafts.clear()

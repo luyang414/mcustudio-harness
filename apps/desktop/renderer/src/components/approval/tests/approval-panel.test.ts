@@ -31,6 +31,11 @@ describe('approval card rendering over the frozen snapshot', () => {
     expect(html).toContain(FROZEN_DIFF.split('\n')[0] ?? '')
   })
 
+  it('identifies a command that continues as a background task', () => {
+    const html = render([makeApproval({ command: 'node', args: ['server.js'], background: true })])
+    expect(html).toContain('后台任务：命令返回后继续运行')
+  })
+
   it('shows the risk notice trigger but no open dialog before user activation', () => {
     const html = render([makeApproval()])
     expect(html).toContain('data-approval-warning-trigger=""')

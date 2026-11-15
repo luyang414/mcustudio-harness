@@ -157,6 +157,12 @@ it('reads tool-result images only from validated content and a stable anchor', (
   expect(committedToolImage(history, 'tool-image:tool-entry:0')).toBeUndefined()
   expect(committedToolImage(history, 'tool-image:tool-entry:2')).toBeUndefined()
 
+  const reused = [
+    { id: 'first-result', message: { role: 'toolResult', toolCallId: 'reused', content: [{ type: 'image', mimeType: 'image/png', data: pixel }] } },
+    { id: 'second-result', message: { role: 'toolResult', toolCallId: 'reused', content: [{ type: 'image', mimeType: 'image/png', data: pixel }] } },
+  ] as never
+  expect(committedToolImage(reused, 'tool-image:reused:0')?.attachment.attachmentId).toBe('tool-image:reused:0')
+
   const corrupted = Buffer.alloc(70).toString('base64')
   const invalid = [{ id: 'bad-tool', message: { role: 'toolResult', toolCallId: 'bad', content: [{ type: 'image', mimeType: 'image/png', data: corrupted }] } } as never]
   expect(committedToolImage(invalid, 'tool-image:bad-tool:0')).toBeUndefined()

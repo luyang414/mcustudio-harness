@@ -649,6 +649,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const cwd = typeof p['cwd'] === 'string' && p['cwd'] !== '' ? pathInside(root, p['cwd']) : undefined
         if (p['run_in_background'] !== undefined && typeof p['run_in_background'] !== 'boolean') throw new Error('run_in_background must be a boolean')
         if (p['run_in_background'] === true) {
+          if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
           let jobId: string
           try {
             jobId = backgroundJobs.start({
@@ -807,7 +808,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         if (p['wait'] === true) await backgroundJobs.waitFor(id, (p['timeout_ms'] as number | undefined) ?? 30_000, signal)
         const read = backgroundJobs.read(id)
         const body = read.text === '' ? '(no new output)' : read.text
-        return textResult(`${body}\n[status: ${jobStatusLine(read.job)}]`, { jobId: id, job: read.job })
+        const pageMarker = read.hasMore ? '\n[output page truncated; call job_output again]' : ''
+        return textResult(`${body}${read.truncated ? '\n[output truncated]' : ''}${pageMarker}\n[status: ${jobStatusLine(read.job)}]`, {
+          jobId: id, job: read.job, truncated: read.truncated, hasMore: read.hasMore,
+        })
       },
     },
     {

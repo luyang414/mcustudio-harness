@@ -18,6 +18,9 @@ export interface BackgroundJobSnapshot {
 export interface BackgroundJobRead {
   readonly text: string
   readonly job: BackgroundJobSnapshot
+  readonly truncated: boolean
+  /** More retained text remains for the next page; the cursor did not skip it. */
+  readonly hasMore: boolean
 }
 
 export interface BackgroundJobStart {
@@ -46,10 +49,14 @@ interface JobRecord {
   lastStderr: string
   cursorStdout: number
   cursorStderr: number
+  truncated: boolean
+  trimmedBytes: number
 }
 
 const MAX_ACTIVE_JOBS = 10
 const MAX_OUTPUT_BYTES = 256 * 1024
+/** Leave room for the untrusted wrapper and status line under the 64 KiB model bound. */
+export const MAX_JOB_OUTPUT_READ_BYTES = 48 * 1024
 
 function bytes(text: string): number {
   return Buffer.byteLength(text, 'utf8')
@@ -57,6 +64,18 @@ function bytes(text: string): number {
 
 function outputTotal(job: JobRecord): number {
   return bytes(job.stdout) + bytes(job.stderr)
+}
+
+function takePrefixByBytes(text: string, maxBytes: number): string {
+  let end = 0
+  let used = 0
+  for (const char of text) {
+    const size = Buffer.byteLength(char, 'utf8')
+    if (used + size > maxBytes) break
+    used += size
+    end += char.length
+  }
+  return text.slice(0, end)
 }
 
 function appendDelta(job: JobRecord, target: 'stdout' | 'stderr', next: string): void {
@@ -72,10 +91,18 @@ function appendDelta(job: JobRecord, target: 'stdout' | 'stderr', next: string):
   }
   // The executor already caps each stream. Trim total retained output defensively.
   while (outputTotal(job) > MAX_OUTPUT_BYTES && (job.stdout.length > 0 || job.stderr.length > 0)) {
-    if (job.stdout.length > 0) job.stdout = job.stdout.slice(1)
-    else job.stderr = job.stderr.slice(1)
-    job.cursorStdout = Math.min(job.cursorStdout, job.stdout.length)
-    job.cursorStderr = Math.min(job.cursorStderr, job.stderr.length)
+    job.truncated = true
+    if (job.stdout.length > 0) {
+      const removed = job.stdout.slice(0, 1)
+      job.stdout = job.stdout.slice(1)
+      job.trimmedBytes += Buffer.byteLength(removed, 'utf8')
+      job.cursorStdout = Math.max(0, job.cursorStdout - removed.length)
+    } else {
+      const removed = job.stderr.slice(0, 1)
+      job.stderr = job.stderr.slice(1)
+      job.trimmedBytes += Buffer.byteLength(removed, 'utf8')
+      job.cursorStderr = Math.max(0, job.cursorStderr - removed.length)
+    }
   }
 }
 
@@ -92,18 +119,26 @@ export class BackgroundJobManager {
     const job: JobRecord = {
       id, label: input.label, startedAt: Date.now(), controller: new AbortController(), settled, resolveSettled,
       status: 'running', detail: undefined, finishedAt: undefined, killReason: undefined,
-      stdout: '', stderr: '', lastStdout: '', lastStderr: '', cursorStdout: 0, cursorStderr: 0,
+      stdout: '', stderr: '', lastStdout: '', lastStderr: '', cursorStdout: 0, cursorStderr: 0, truncated: false, trimmedBytes: 0,
     }
     this.jobs.set(id, job)
+    let cleaned = false
+    const cleanup = (): void => {
+      if (cleaned) return
+      cleaned = true
+      try { input.dispose?.() } catch { /* cleanup must not change terminal state */ }
+    }
     const finish = (status: BackgroundJobStatus, detail?: string): void => {
       if (job.status === 'completed' || job.status === 'killed' || job.status === 'failed') return
       job.status = status
-      job.detail = detail === undefined ? undefined : detail.replace(/[\r\n]+/gu, ' ').slice(0, 1000)
+      job.detail = detail === undefined ? undefined : detail.replace(/[\r\n\]]+/gu, ' ').slice(0, 1000)
       job.finishedAt = Date.now()
+      cleanup()
       job.resolveSettled()
     }
     void Promise.resolve()
       .then(() => input.start(job.controller.signal, output => {
+        job.truncated ||= output.truncated
         appendDelta(job, 'stdout', output.stdout)
         appendDelta(job, 'stderr', output.stderr)
       }))
@@ -114,9 +149,6 @@ export class BackgroundJobManager {
       }, error => {
         const message = error instanceof Error ? error.message : String(error)
         finish(job.controller.signal.aborted ? 'killed' : 'failed', job.controller.signal.aborted ? job.killReason ?? 'cancelled' : message)
-      })
-      .finally(() => {
-        try { input.dispose?.() } catch { /* cleanup must not change terminal state */ }
       })
     return id
   }
@@ -129,15 +161,19 @@ export class BackgroundJobManager {
     return this.snapshot(this.expect(id))
   }
 
-  /** Read output since the previous model read; this never exposes another consumer's cursor. */
-  read(id: string): BackgroundJobRead {
+  /** Read output since the previous model read; a page never advances over text it did not return. */
+  read(id: string, maxBytes = MAX_JOB_OUTPUT_READ_BYTES): BackgroundJobRead {
     const job = this.expect(id)
-    const stdout = job.stdout.slice(job.cursorStdout)
-    const stderr = job.stderr.slice(job.cursorStderr)
-    job.cursorStdout = job.stdout.length
-    job.cursorStderr = job.stderr.length
+    if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive integer')
+    const stdoutPending = job.stdout.slice(job.cursorStdout)
+    const stderrPending = job.stderr.slice(job.cursorStderr)
+    const stdout = takePrefixByBytes(stdoutPending, maxBytes)
+    const stderr = takePrefixByBytes(stderrPending, maxBytes - bytes(stdout))
+    const more = stdout.length < stdoutPending.length || stderr.length < stderrPending.length
+    job.cursorStdout += stdout.length
+    job.cursorStderr += stderr.length
     const sections = [stdout, stderr === '' ? '' : `[stderr]\n${stderr}`].filter(Boolean)
-    return { text: sections.join('\n'), job: this.snapshot(job) }
+    return { text: sections.join('\n'), job: this.snapshot(job), truncated: job.truncated, hasMore: more }
   }
 
   async waitFor(id: string, timeoutMs: number, signal?: AbortSignal): Promise<BackgroundJobSnapshot> {
@@ -191,7 +227,7 @@ export class BackgroundJobManager {
       ...(job.detail === undefined ? {} : { detail: job.detail }),
       startedAt: job.startedAt,
       ...(job.finishedAt === undefined ? {} : { finishedAt: job.finishedAt }),
-      output: { total: outputTotal(job), earliest: 0 },
+      output: { total: outputTotal(job), earliest: job.trimmedBytes },
     }
   }
 }

@@ -170,7 +170,9 @@ export function committedToolImage(history: readonly HostMessageEntry[], attachm
   const anchor = match[1]!
   const index = Number(match[2])
   if (!Number.isSafeInteger(index) || index < 0) return undefined
-  for (const entry of history) {
+  // A live provider toolCallId may be reused; the latest matching result is authoritative.
+  for (let entryIndex = history.length - 1; entryIndex >= 0; entryIndex -= 1) {
+    const entry = history[entryIndex]!
     if (entry.message.role !== 'toolResult') continue
     if (entry.id !== anchor && entry.message.toolCallId !== anchor) continue
     if (!Array.isArray(entry.message.content)) return undefined

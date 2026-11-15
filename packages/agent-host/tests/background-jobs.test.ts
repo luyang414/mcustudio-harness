@@ -47,6 +47,29 @@ it('collects background output incrementally and settles with the exit code', as
   } finally { await manager.dispose() }
 })
 
+it('pages large output without advancing the cursor over undelivered bytes', async () => {
+  const manager = new BackgroundJobManager()
+  try {
+    const payload = 'x'.repeat(20_000)
+    const id = manager.start({
+      label: 'paged output', command: process.execPath, args: [], cwd: process.cwd(),
+      start: async (_signal, onOutput) => {
+        onOutput({ stdout: payload, stderr: '', truncated: false })
+        return { exitCode: 0, timedOut: false }
+      },
+    })
+    await waitForStatus(manager, id, 'completed')
+    const first = manager.read(id, 100)
+    expect(Buffer.byteLength(first.text, 'utf8')).toBeLessThanOrEqual(100)
+    expect(first.truncated).toBe(false)
+    expect(first.hasMore).toBe(true)
+    const rest = manager.read(id, 100_000)
+    expect(rest.truncated).toBe(false)
+    expect(rest.hasMore).toBe(false)
+    expect(first.text + rest.text).toBe(payload)
+  } finally { await manager.dispose() }
+})
+
 it('supports bounded waits and kills a live process', async () => {
   const manager = new BackgroundJobManager()
   try {

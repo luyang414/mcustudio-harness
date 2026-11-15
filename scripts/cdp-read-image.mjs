@@ -106,6 +106,7 @@ async function main() {
     const done = await waitFor(cdp, '(async()=>{const v=await window.localDshHost.getView();return v.snapshot&&v.snapshot.runState==="idle"&&!v.snapshot.coding?.activeTurnId?true:null})()', 240000)
     record('模型轮次结束', done === true)
     await sleep(2000)
+    await waitFor(cdp, `(async()=>{const v=await window.localDshHost.getView();const c=v.snapshot?.coding;const b=(c?.messages??[]).flatMap(m=>m.blocks).find(x=>x.type==='tool-call'&&x.name==='read_image');return b?.status==='completed'&&c.journal?.records.some(r=>r.event.type==='tool/result'&&r.event.data?.meta?.localToolName==='read_image')?true:null})()`, 15000)
     const final = await view(cdp)
     const coding = final?.snapshot?.coding
     const tool = coding?.messages?.flatMap(message => message.blocks)

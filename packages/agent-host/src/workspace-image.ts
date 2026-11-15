@@ -5,7 +5,7 @@
 import { readFileSync, statSync } from 'node:fs'
 import { extname, relative } from 'node:path'
 import { imageDimensionsFromData } from 'image-dimensions'
-import { normalizeCodingImage } from '@agent-desktop/runtime-pi'
+import { neutralizeReservedMarkers, normalizeCodingImage } from '@agent-desktop/runtime-pi'
 import { workspacePath } from './workspace-path.js'
 
 /** 与桌面附件单图上限保持一致；避免把超大图片写入 Pi 会话历史。 */
@@ -68,7 +68,7 @@ export function sniffImageMediaType(data: Uint8Array): WorkspaceImageMediaType |
 
 /** Format the model-facing envelope understood by DSH's read_image card. */
 export function formatImageReadOutput(path: string, image: Pick<WorkspaceImageResult, 'mediaType' | 'bytes' | 'width' | 'height' | 'originalDimensions'>): string {
-  const envelopePath = path.replace(/[<>\r\n]/gu, '?')
+  const envelopePath = neutralizeReservedMarkers(path).replace(/[<>\r\n]/gu, '?')
   let scaled = ''
   if (image.originalDimensions !== undefined) {
     const x = (image.originalDimensions.width / image.width).toFixed(2)
@@ -139,6 +139,11 @@ export async function readWorkspaceImage(
   const normalizedType = normalized.mimeType
   if (!isWorkspaceImageMediaType(normalizedType)) {
     throw new Error(`normalized image has unsupported media type: ${normalizedType}`)
+  }
+  if (normalized.width < 1 || normalized.height < 1
+    || Math.max(normalized.width, normalized.height) > MAX_IMAGE_DIMENSION
+    || normalized.width * normalized.height > MAX_IMAGE_PIXELS) {
+    throw new Error('normalized image exceeds the image dimension limits')
   }
   const data = normalized.data
   const bytes = Buffer.from(data, 'base64')

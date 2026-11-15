@@ -64,6 +64,15 @@ it('does not render a file attachment card when stored metadata has no correspon
   expect(message?.blocks).toEqual([{ id: 'u1:legacy:0', type: 'legacy-attachment', name: 'notes.txt', kind: 'file', reason: 'source-missing' }])
 })
 
+it('keeps live read_image references in the tool block before history refresh', () => {
+  const image = { attachmentId: 'tool-image:call-1:1', bytes: 70, mediaType: 'image/png', width: 1, height: 1 } as const
+  const history = [{ id: 'a', message: { role: 'assistant', timestamp: 1, content: [{ type: 'toolCall', id: 'call-1', name: 'read_image', arguments: { file_path: 'pixel.png' } }] } }] as never
+  const [message] = projectCodingMessages(history, undefined, true, [{
+    id: 'call-1', name: 'read_image', status: 'completed', args: '{"file_path":"pixel.png"}', images: [image], imagePath: 'C:/work/pixel.png',
+  }])
+  expect(message?.blocks[0]).toMatchObject({ type: 'tool-call', images: [image], imagePath: 'C:/work/pixel.png' })
+})
+
 it('labels an existing image when the current model cannot preview image content', () => {
   const image = { attachmentId: 'img', name: 'pixel.png', bytes: 70, mediaType: 'image/png', width: 1, height: 1 } as const
   const metadata = new Map([['u1', { text: '', attachments: [{ kind: 'image' as const, attachment: image }] }]])
