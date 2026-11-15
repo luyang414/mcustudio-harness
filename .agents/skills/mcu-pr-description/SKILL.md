@@ -39,4 +39,5 @@ PR 描述正文（建议写入 `.artifacts/pr/body.md` 后用 `gh pr create --bo
 ## 参考
 
 - `.github/pull_request_template.md`
-- [工程手册](../../../docs/engineering.md#测试与检查)
+- [文档标准](../../../docs/AGENTS.md)
+- [测试与检查](../../../docs/testing.md#测试与检查)

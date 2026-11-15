@@ -2,7 +2,7 @@
 
 机器真源为 [vendor-provenance.json](vendor-provenance.json)，本视图由 `pnpm vendor:render` 生成。当前前端固定为 DSH `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`，完整输入与 SHA-256 见 `vendor/dsh-frontend/manifest.json`。Pi npm 依赖版本由锁文件管理。
 
-范围与维护规则见[复用边界](docs/engineering.md#dsh-复用边界)，许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。台账只保留仍使用的移植与设计参考，不保留已删除的 PoC 或计划占位。
+范围与维护规则见[复用边界](docs/architecture.md#dsh-复用边界)，许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。台账只保留仍使用的移植与设计参考，不保留已删除的 PoC 或计划占位。
 
 <!-- vendor-entries:start -->
 | id | sourceRepo | sourceCommit | worktreeDiff | sourcePath | targetPath | kind | changeSummary | license | maintainer | verification | date | status |
