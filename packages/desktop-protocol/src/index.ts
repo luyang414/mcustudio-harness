@@ -39,8 +39,8 @@ export {
 } from './frames.js'
 
 export { ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentError, type CodingAttachmentRef,
-  type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageBytes,
-  type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
+  type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingFileAttachment,
+  type CodingImageAttachment, type CodingImageBytes, type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
 
 
 export {

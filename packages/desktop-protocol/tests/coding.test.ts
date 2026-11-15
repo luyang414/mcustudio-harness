@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
+import { journalToolResultPresentation, MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 const text = { type: 'text', id: 'block-1', text: '检查文件' }
@@ -45,6 +45,21 @@ describe('Coding message projection', () => {
   })
   it('keeps ordered content and stable IDs across the wire', () => {
     expect(expectOk(parseSnapshot(snapshot([message]))).coding?.messages).toEqual([message])
+  })
+  it('preserves durable tool-result image references and rejects malformed image cards', () => {
+    const image = { attachmentId: 'tool-image:entry-1:1', bytes: 70, mediaType: 'image/png', width: 1, height: 1 }
+    const imageCall = { ...call, name: 'read_image', images: [image], imagePath: 'C:\\work\\diagram.png' }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [imageCall] }]))).coding?.messages[0]?.blocks[0]).toEqual(imageCall)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...imageCall, images: [{ ...image, bytes: 0 }] }] }])).ok).toBe(false)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...imageCall, images: [{ ...image, width: 5000 }] }] }])).ok).toBe(false)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...imageCall, images: Array.from({ length: 5 }, () => image) }] }])).ok).toBe(false)
+  })
+  it('emits the original read_image card content and absolute path metadata', () => {
+    const image = { attachmentId: 'tool-image:entry-1:1', bytes: 70, mediaType: 'image/png', width: 1, height: 1 }
+    const envelope = '<path>diagram.png</path>\n<type>image</type>\n<content>\nimage/png image, 1x1 px, 70 bytes\n</content>'
+    const result = journalToolResultPresentation({ ...call, name: 'read_image', result: envelope, images: [image], imagePath: 'C:\\work\\diagram.png' } as never)
+    expect(result.content).toEqual([{ type: 'text', text: envelope }, { type: 'image', attachment: image }])
+    expect(result.meta).toMatchObject({ localToolName: 'read_image', path: 'C:\\work\\diagram.png' })
   })
 
   it.each([

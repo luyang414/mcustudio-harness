@@ -152,6 +152,10 @@ interface ToolFields {
   readonly truncated?: boolean
   readonly fileDiffs?: readonly { readonly path: string; readonly oldText: string | null; readonly newText: string }[]
   readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
+  /** Tool-result images are durable references only; bytes are read back through session/attachment. */
+  readonly images?: readonly CodingImageAttachment[]
+  /** Absolute path recorded by read_image; used by the original DSH read-image card. */
+  readonly imagePath?: string
 }
 
 export interface CodingToolCallView extends ToolFields {
@@ -290,6 +294,12 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
       cwd: textAt(output['cwd'], child(valuePath, 'cwd')), timedOut: boolAt(output['timedOut'], child(valuePath, 'timedOut')),
       ...(output['executionBoundary'] === undefined ? {} : { executionBoundary: stringAt(output['executionBoundary'], child(valuePath, 'executionBoundary'), { min: 1, max: 2048 }) }) }
   })
+  const images = optionalAt(record['images'], child(path, 'images'), (value, valuePath) => {
+    const rows = arrayAt(value, valuePath, (entry, entryPath) => codingImageAttachmentAt(entry, entryPath))
+    if (rows.length === 0 || rows.length > ATTACHMENT_LIMITS.maxImagesPerMessage) fail(valuePath, 'invalid image count')
+    return rows
+  })
+  const imagePath = optionalAt(record['imagePath'], child(path, 'imagePath'), pathAt)
   return {
     name: idAt(presentAt(record, 'name', path), child(path, 'name')),
     args: textAt(presentAt(record, 'args', path), child(path, 'args')),
@@ -300,6 +310,8 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
     ...(truncated === undefined ? {} : { truncated }),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
+    ...(images === undefined ? {} : { images }),
+    ...(imagePath === undefined ? {} : { imagePath }),
   }
 }
 

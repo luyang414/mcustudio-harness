@@ -1,4 +1,4 @@
-import { restoreLegacyImageMetadata, committedImage } from '../src/coding-attachments.ts'
+import { restoreLegacyImageMetadata, committedImage, committedToolImage } from '../src/coding-attachments.ts'
 import { expect, it } from 'vitest'
 import { readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -143,6 +143,23 @@ it('keeps persisted text and image attachment cards identical in snapshots and h
     { type: 'file', attachment: text.attachment },
     { type: 'image', attachment: image.attachment },
   ])
+})
+
+it('reads tool-result images only from validated content and a stable anchor', () => {
+  const content = [
+    { type: 'text', text: '<path>diagram.png</path>\n<type>image</type>\n<content>\nimage/png image, 1x1 px, 70 bytes\n</content>' },
+    { type: 'image', mimeType: 'image/png', data: pixel },
+  ]
+  const history = [{ id: 'tool-entry', message: { role: 'toolResult', toolCallId: 'read-image-1', content } } as never]
+  const image = committedToolImage(history, 'tool-image:tool-entry:1')
+  expect(image).toMatchObject({ kind: 'imageBytes', data: pixel, attachment: { mediaType: 'image/png', bytes: 70, width: 1, height: 1 } })
+  expect(committedToolImage(history, 'tool-image:read-image-1:1')).toMatchObject({ kind: 'imageBytes', data: pixel })
+  expect(committedToolImage(history, 'tool-image:tool-entry:0')).toBeUndefined()
+  expect(committedToolImage(history, 'tool-image:tool-entry:2')).toBeUndefined()
+
+  const corrupted = Buffer.alloc(70).toString('base64')
+  const invalid = [{ id: 'bad-tool', message: { role: 'toolResult', toolCallId: 'bad', content: [{ type: 'image', mimeType: 'image/png', data: corrupted }] } } as never]
+  expect(committedToolImage(invalid, 'tool-image:bad-tool:0')).toBeUndefined()
 })
 
 it('does not return corrupt bytes from persisted image metadata', () => {

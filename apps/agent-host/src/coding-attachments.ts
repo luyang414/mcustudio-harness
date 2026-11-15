@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { imageDimensionsFromData } from 'image-dimensions'
 import {
   ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentError, type CodingAttachmentRef,
-  type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageBytes, type CodingImageMediaType,
-  type CodingPromptAttachments,
+  type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageAttachment, type CodingImageBytes,
+  type CodingImageMediaType, type CodingPromptAttachments,
 } from '@agent-desktop/desktop-protocol'
 import { normalizeCodingImage, type HostMessageEntry } from '@agent-desktop/runtime-pi'
 
@@ -161,6 +161,40 @@ export function restoreLegacyImageMetadata(history: readonly HostMessageEntry[],
     }
     if (attachments.length > 0) metadata.set(entry.id, { text: entry.message.content.filter(block => block.type === 'text').map(block => block.text).join('\n'), attachments })
   }
+}
+
+/** Read a tool-result image by its deterministic `tool-image:<anchor>:<index>` reference. */
+export function committedToolImage(history: readonly HostMessageEntry[], attachmentId: string): CodingImageBytes | undefined {
+  const match = /^tool-image:(.+):(\d+)$/u.exec(attachmentId)
+  if (match === null) return undefined
+  const anchor = match[1]!
+  const index = Number(match[2])
+  if (!Number.isSafeInteger(index) || index < 0) return undefined
+  for (const entry of history) {
+    if (entry.message.role !== 'toolResult') continue
+    if (entry.id !== anchor && entry.message.toolCallId !== anchor) continue
+    if (!Array.isArray(entry.message.content)) return undefined
+    const block = entry.message.content[index]
+    if (block === undefined || block.type !== 'image' || typeof block.data !== 'string' || typeof block.mimeType !== 'string') return undefined
+    const mediaType = ATTACHMENT_LIMITS.mediaTypes.find(item => item === block.mimeType)
+    if (mediaType === undefined) return undefined
+    const bytes = Buffer.from(block.data, 'base64')
+    if (bytes.byteLength === 0 || bytes.toString('base64') !== block.data || bytes.byteLength > ATTACHMENT_LIMITS.maxImageBytes) return undefined
+    let dimensions
+    try { dimensions = imageDimensionsFromData(bytes) } catch { return undefined }
+    if (dimensions === undefined || 'image/' + dimensions.type !== mediaType
+      || dimensions.width > ATTACHMENT_LIMITS.maxImageDimension || dimensions.height > ATTACHMENT_LIMITS.maxImageDimension
+      || dimensions.width * dimensions.height > ATTACHMENT_LIMITS.maxImagePixels) return undefined
+    const attachment: CodingImageAttachment = {
+      attachmentId,
+      bytes: bytes.byteLength,
+      mediaType,
+      width: dimensions.width,
+      height: dimensions.height,
+    }
+    return { kind: 'imageBytes', attachment, data: block.data }
+  }
+  return undefined
 }
 
 export function committedImage(

@@ -14,6 +14,7 @@ import { pageForUntrustedRead, READ_OUTPUT_PAGE_BYTES } from './bounded-result.j
 import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
 import { findWorkspaceFiles, searchWorkspaceContent } from './workspace-rg.js'
 import { MAX_READ_LINES, readWorkspaceFile } from './workspace-read.js'
+import { formatImageReadOutput, MAX_IMAGE_BYTES, readWorkspaceImage } from './workspace-image.js'
 
 export interface CodingToolsOptions {
   askUser?: (toolCallId: string, params: unknown, signal?: AbortSignal) => ReturnType<ToolDefinition['execute']>
@@ -49,6 +50,8 @@ export interface CodingToolsOptions {
   onTodos?: (todos: readonly TodoItem[]) => void
   /** 读取当前会话的完整任务清单；用于 todo_read 与压缩后确认。 */
   readTodos?: () => readonly TodoItem[] | undefined
+  /** 当前模型是否声明 image input；read_image 执行时动态检查。 */
+  supportsImages?: () => boolean
 }
 
 const READ_OUTPUT_LIMIT = 32_768
@@ -296,6 +299,48 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
           ...(result.totalLines === undefined ? {} : { totalLines: result.totalLines }),
           ...(result.lineTruncated === undefined ? {} : { lineTruncated: true }),
         })
+      },
+    },
+    {
+      name: 'read_image',
+      label: 'Read Image',
+      description: '读取工作区内的 PNG/JPEG/WebP/GIF 图片并返回图片本身；大图由 Pi 自动缩放，无扩展名文件按文件签名识别。需要当前模型支持图片输入。',
+      promptSnippet: 'read_image(file_path) - read a workspace PNG/JPEG/WebP/GIF image; requires an image-capable model',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          file_path: { type: 'string', description: 'Image path relative to the workspace root, or an absolute path inside the workspace. PNG/JPEG/WebP/GIF; extension-less files are detected from their signature.' },
+        },
+        required: ['file_path'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
+        const p = params as Record<string, unknown>
+        const filePath = String(p['file_path'] ?? '')
+        if (filePath.trim() === '') throw new Error('file_path must be a non-empty string')
+        if (options.supportsImages?.() === false) {
+          throw new Error('read_image requires a model that accepts image input; switch to an image-capable model to read this image')
+        }
+        const image = await readWorkspaceImage(root, filePath, {
+          maxBytes: MAX_IMAGE_BYTES,
+          ...(signal === undefined ? {} : { signal }),
+        })
+        return {
+          content: [
+            { type: 'text' as const, text: formatImageReadOutput(image.path, image) },
+            { type: 'image' as const, data: image.data, mimeType: image.mediaType },
+          ],
+          details: {
+            path: image.absolutePath,
+            image: {
+              mediaType: image.mediaType,
+              bytes: image.bytes,
+              width: image.width,
+              height: image.height,
+              ...(image.originalDimensions === undefined ? {} : { originalDimensions: image.originalDimensions }),
+            },
+          },
+        }
       },
     },
     {
@@ -761,7 +806,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     execute: (id, params, signal) => options.askUser!(id, params, signal),
   })
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files', 'todo_read',
+  const readOnlyNames = new Set(['ask_user', 'read_file', 'read_image', 'list_files', 'find_files', 'search_files', 'todo_read',
     ...(options.planMode === true ? [] : ['read_output'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({

@@ -203,6 +203,9 @@ importers:
       '@agent-desktop/verifier':
         specifier: workspace:*
         version: link:../verifier
+      image-dimensions:
+        specifier: 2.6.0
+        version: 2.6.0
     devDependencies:
       '@agent-desktop/mcp-client':
         specifier: workspace:*

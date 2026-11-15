@@ -154,8 +154,10 @@ export function journalToolResultPresentation(block: ToolBlock) {
       + (block.truncated ? '\n[输出已截断，可用 read_output 读取已保留内容；超出执行器上限的部分无法恢复]' : '')
       + (block.status === 'cancelled' ? '\n[命令已停止]' : '') + (output.timedOut ? '\n[命令超时]' : '') + '\n[exit code: ' + (block.exitCode ?? 'null') + ']'
     : block.result?.startsWith(prefix) === true && block.result.endsWith(suffix) ? block.result.slice(prefix.length, -suffix.length) : block.result
-  return { content: text === undefined ? [] : [{ type: 'text', text }], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
+  const imageBlocks = (block.images ?? []).map(image => ({ type: 'image', attachment: image }))
+  return { content: [...(text === undefined ? [] : [{ type: 'text', text }]), ...imageBlocks], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
     meta: { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
+      ...(block.imagePath === undefined ? {} : { path: block.imagePath }),
       ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) } }
 }
 /** Parse the complete list carried by a todo_write call; malformed calls never become durable writes. */

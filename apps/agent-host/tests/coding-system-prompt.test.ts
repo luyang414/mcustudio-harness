@@ -45,6 +45,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     expect(workspace).toContain('exitCode')
     expect(workspace).toMatch(/incomplete.*absence/i)
     expect(workspace).toContain('find_files')
+    expect(workspace).toContain('read_image')
     expect(workspace).toContain('todo_write')
     expect(workspace).toContain('status and reason')
     expect(workspace).toContain('key symbols')

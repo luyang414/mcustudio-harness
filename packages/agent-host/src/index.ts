@@ -4,6 +4,7 @@ export { workspacePath, protectedWorkspaceName } from './workspace-path.js'
 export { searchWorkspace, type WorkspaceSearchResult } from './workspace-search.js'
 export { findWorkspaceFiles, searchWorkspaceContent, type SearchStatus, type WorkspaceContentSearchResult, type WorkspaceFindResult, type RipgrepOptions } from './workspace-rg.js'
 export { readWorkspaceFile, type WorkspaceReadResult } from './workspace-read.js'
+export { formatImageReadOutput, MAX_IMAGE_BYTES, MAX_IMAGE_DIMENSION, MAX_IMAGE_PIXELS, readWorkspaceImage, sniffImageMediaType, type WorkspaceImageMediaType, type WorkspaceImageResult } from './workspace-image.js'
 export {
   ChatPolicyError,
   ChatRunController,

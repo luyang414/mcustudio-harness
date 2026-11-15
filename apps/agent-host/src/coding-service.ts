@@ -72,7 +72,7 @@ import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessio
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
-import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
+import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
   type HostService,
@@ -1144,7 +1144,7 @@ const settleFinalizing = async (): Promise<void> => {
       const call = liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
         call.args = toolViewArgs(call.name, event.args ?? call.args)
-        Object.assign(call, toolResultFields(event.partialResult, false), { status: 'running' })
+        Object.assign(call, toolResultFields(event.partialResult, false, false, event.toolCallId), { status: 'running' })
       }
       notify()
       return
@@ -1152,7 +1152,7 @@ const settleFinalizing = async (): Promise<void> => {
     if (event.type === 'tool_execution_end') {
       const call = liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
-        Object.assign(call, toolResultFields(event.result, event.isError))
+        Object.assign(call, toolResultFields(event.result, event.isError, false, event.toolCallId))
       }
       notify()
       return
@@ -1293,6 +1293,7 @@ const settleFinalizing = async (): Promise<void> => {
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
+          supportsImages: () => supportsImages(),
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
@@ -1944,7 +1945,7 @@ const settleFinalizing = async (): Promise<void> => {
       return attachmentDrafts.stage(upload, supportsImages())
     },
     readImageAttachment(attachmentId) {
-      return committedImage(history, attachmentMetadata, attachmentId)
+      return committedImage(history, attachmentMetadata, attachmentId) ?? committedToolImage(history, attachmentId)
     },
     async submitAttachments(text, receipts) {
       if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
