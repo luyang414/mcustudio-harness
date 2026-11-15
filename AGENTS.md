@@ -9,7 +9,7 @@
 3. 基础 Coding 不要求契约、Proposal 或 Verifier；兼容 task 的 `done` 仍只由 Verifier 批准，模型轮次结束不代表任务验收。见[完成语义](docs/product.md#完成语义)。
 4. 应用和工作区包禁止 import `@deepseek-ai/*` 运行时依赖；vendor 内部 ID 仅构建时解析到本地源码。移植同步 JSON/Markdown 来源台账并保留许可。见[复用边界](docs/engineering.md#dsh-复用边界)。
 5. 不提交密钥；权限确认绑定实际参数，执行前重校验，拒绝/超时/取消不执行。Windows ACL 的 `partial` 必须在 UI 与文档明确显示。见[安全](docs/engineering.md#安全)。
-6. 只维护两份主文档，不增加旧版修订链、阶段计划和重复台账；技能只写操作，历史查 Git。见[文档与仓库维护](docs/engineering.md#文档与仓库维护)。
+6. 只维护两份规范主文档：`docs/product.md` 管需求与验收，`docs/engineering.md` 管工程事实；`docs/research/` 只放带日期的非规范研究/评审快照，不作为需求或实现依据，不形成修订链；技能只写操作，历史查 Git。见[文档与仓库维护](docs/engineering.md#文档与仓库维护)。
 
 ## 路径与检查
 

@@ -29,9 +29,22 @@ const anchors = (text: string): Set<string> => {
   }
   return ids
 }
+const TOP_LEVEL_DOCS = ['product.md', 'engineering.md']
+const RESEARCH_DIR = 'docs/research'
+const RESEARCH_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$/u
+
 if (new Set(files).size !== files.length) errors.push('duplicate public files')
-for (const file of readdirSync('docs')) {
-  if (file.endsWith('.md') && !['product.md', 'engineering.md'].includes(file)) errors.push(`docs/${file}: keep only two main documents`)
+for (const entry of readdirSync('docs', { withFileTypes: true })) {
+  if (entry.isFile() && entry.name.endsWith('.md') && !TOP_LEVEL_DOCS.includes(entry.name)) {
+    errors.push(`docs/${entry.name}: top-level docs may only be product.md or engineering.md; dated snapshots go to docs/research/`)
+  }
+}
+if (existsSync(RESEARCH_DIR)) {
+  for (const entry of readdirSync(RESEARCH_DIR, { withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith('.md')) continue
+    if (!RESEARCH_NAME.test(entry.name)) errors.push(`${RESEARCH_DIR}/${entry.name}: research docs must be named YYYY-MM-DD-<slug>.md`)
+    if (!files.includes(`${RESEARCH_DIR}/${entry.name}`)) errors.push(`${RESEARCH_DIR}/${entry.name}: must be listed in public-manifest`)
+  }
 }
 
 for (const required of requiredPublicFiles) {
