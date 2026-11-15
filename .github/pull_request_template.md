@@ -18,7 +18,7 @@
 ## Checklist
 
 - [ ] 依赖边界未被破坏（Pi 仅由 runtime-pi 引入；无 `@deepseek-ai/*`）
-- [ ] 文档与代码同 PR 更新（两份主文档 / JSDoc / skill）
+- [ ] 文档与代码同 PR 更新（按 `docs/AGENTS.md` 分层更新 product / engineering / architecture / subsystems，及 JSDoc / skill）
 - [ ] 涉及移植的条目已更新 `vendor-provenance.json` / `.md`
 - [ ] 新增/修改的验收规则有负向测试
 - [ ] 未提交密钥；敏感数据已脱敏

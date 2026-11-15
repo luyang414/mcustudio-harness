@@ -1,6 +1,9 @@
 # 从用户会话到 Agent 结束：DSH / ThinkRail / McuStudio 全链路对比与差距报告
 
-**调研日期**：2026-11-14　**性质**：非规范研究快照（归档于 `docs/research/`），不构成产品需求或工程基线，不作为实现依据。产品与验收以 [docs/product.md](../product.md) 为准，工程事实以 [docs/engineering.md](../engineering.md) 为准；历史查 Git。
+> 状态：历史快照，仅作历史参考，不构成当前需求或工程依据。
+
+
+**调研日期**：2026-11-14　**性质**：非规范研究快照（归档于 `docs/research/`），不构成产品需求或工程基线，不作为实现依据。产品与验收以 [docs/product.md](../product.md) 为准，工程事实入口见 [docs/engineering.md](../engineering.md)，文档归属见 [docs/AGENTS.md](../AGENTS.md)；历史查 Git。
 
 ---
 

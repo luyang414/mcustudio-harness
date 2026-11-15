@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "measure": "unicode-code-points",
+  "files": {
+    "AGENTS.md": { "maxLines": 150 },
+    "docs/AGENTS.md": { "maxCharacters": 8000 },
+    "docs/product.md": { "maxCharacters": 12000 },
+    "docs/engineering.md": { "maxCharacters": 5000 },
+    "docs/architecture.md": { "maxCharacters": 20000 },
+    "docs/security.md": { "maxCharacters": 25000 },
+    "docs/development.md": { "maxCharacters": 22000 },
+    "docs/testing.md": { "maxCharacters": 25000 }
+  },
+  "patterns": [
+    { "glob": "docs/subsystems/*.md", "maxCharacters": 16000 },
+    { "glob": "docs/defensive-patterns/*.md", "maxCharacters": 12000 },
+    { "glob": "docs/postmortem/*.md", "maxCharacters": 12000 }
+  ]
+}

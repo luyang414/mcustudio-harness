@@ -1,8 +1,11 @@
 # Agent 生命周期差距：落地路线图（v2 · 按评审收缩）
 
+> 状态：历史快照，仅作历史参考，不构成当前需求或工程依据。
+
+
 **日期**：2026-11-14　**依据**：[2026-11-15-agent-lifecycle-detailed-report.md](2026-11-15-agent-lifecycle-detailed-report.md) 第 7 章；用户对本计划 v1 的逐条评审（2026-11-14）。
 
-**性质**：**路线图，不是 11 个补丁的原样执行清单**。非规范历史快照，归档于 `docs/research/`，不作为需求或实现依据，不形成修订链。产品与验收以 [docs/product.md](../product.md) 为准，工程事实以 [docs/engineering.md](../engineering.md) 为准；历史查 Git。v1 中未被本文修订的「硬约束 / 检查矩阵 / 风险登记 / 证据索引」继续有效。
+**性质**：**路线图，不是 11 个补丁的原样执行清单**。非规范历史快照，归档于 `docs/research/`，不作为需求或实现依据，不形成修订链。产品与验收以 [docs/product.md](../product.md) 为准，工程事实入口见 [docs/engineering.md](../engineering.md)，文档归属见 [docs/AGENTS.md](../AGENTS.md)；历史查 Git。本文所有内容均为历史记录，不构成当前依据；需要继续遵守的约束已迁入正式文档（迁移时逐条核对）。
 
 **适用基线**：实施 A 阶段时工作树为 `HEAD = 2ce86ca`（`fix: harden agent lifecycle and DSH integration`，已把此前的 92 项改动提交），**工作树干净**；本轮 A 阶段改动为未提交状态，未提交、未切分支。所有行号均指这个工作树，不代表已发布构建。
 
@@ -232,7 +235,7 @@ pnpm typecheck:scripts
 
 ### 6.5 补丁 07b′　附件插话三态 —— **评审后简化**
 
-**决定**：按评审建议**撤掉 `delivery` 字段**及其桥接层改动。字段虽传到桥接层，但原版 `Session.prompt`（`vendor/dsh-frontend/.../client/sessions/session.ts:300`）不消费它，现有 mode、错误码与真实队列投影已承担状态表达，未形成用户收益。已回滚 `coding-service.ts` 返回类型与三个分支、`frames.ts` 类型与解析、`transport.ts` 的透传以及相关测试断言与文档。三种语义仍由既有行为表达：纯文本 steer 立即消费（已插话）、带附件的排队发送进 durable 队列（已排到下一轮）、带附件的 steer 返回 `attachment-steer-unavailable` 且草稿保留（未受理）。`coding-queue-recovery.ts:6` 的「不做不确定重放」原则继续有效。
+**决定**：按评审建议**撤掉 `delivery` 字段**及其桥接层改动。字段虽传到桥接层，但原版 `Session.prompt`（`vendor/dsh-frontend/.../client/sessions/session.ts:300`）不消费它，现有 mode、错误码与真实队列投影已承担状态表达，未形成用户收益。已回滚 `coding-service.ts` 返回类型与三个分支、`frames.ts` 类型与解析、`transport.ts` 的透传以及相关测试断言与文档。三种语义仍由既有行为表达：纯文本 steer 立即消费（已插话）、带附件的排队发送进 durable 队列（已排到下一轮）、带附件的 steer 返回 `attachment-steer-unavailable` 且草稿保留（未受理）。`coding-queue-recovery.ts:6` 的「不做不确定重放」原则已迁入正式文档。
 
 ### 6.6 评审后的四个实现修复
 
