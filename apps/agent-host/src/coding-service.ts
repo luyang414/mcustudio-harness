@@ -1779,14 +1779,14 @@ const settleFinalizing = async (): Promise<void> => {
             const row = journal.find(id)
             const entry = history.find(item => item.submission?.token === row?.token && item.submission?.sessionId === activeSessionId)
             if (entry !== undefined && session !== undefined) reconcileSubmission(entry, session)
-            else if (row !== undefined) journal.requireRecovery(row)
+            else if (row !== undefined) journal.requireRecovery(row, true)
           }
           dispatchedSubmissions.clear()
           durableSteering.clear()
           if (cancelPendingSubmissions) {
             for (const id of durableQueue.keys()) {
               const row = journal.find(id)
-              if (row !== undefined) journal.requireRecovery(row)
+              if (row !== undefined) journal.requireRecovery(row, false)
             }
             durableQueue.clear()
           }
@@ -1815,7 +1815,7 @@ const settleFinalizing = async (): Promise<void> => {
 
   const failSubmission = (id: string) => {
     const row = submissions?.find(id)
-    if (row !== undefined) submissions?.requireRecovery(row)
+    if (row !== undefined) submissions?.requireRecovery(row, true)
     dispatchedSubmissions.delete(id)
     durableSteering.delete(id)
     submissionRecovery = submissions?.recovery()
@@ -1830,6 +1830,7 @@ const settleFinalizing = async (): Promise<void> => {
       const { text, attachment } = submissions.payload(row)
       if (attachment !== undefined && attachment.images.length > 0 && !supportsImages()) throw new Error('Model cannot receive images')
       const normalized = handle.normalizeSkillCommand(text)
+      submissions.markAttempted(row)
       dispatchedSubmissions.add(id)
       const prepared = attachment === undefined ? undefined : { ...attachment, text: normalized + attachment.text.slice(text.length) }
       const result = await submit(normalized, undefined, prepared, undefined, submissionIdentity(row))

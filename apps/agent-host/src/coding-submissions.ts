@@ -22,7 +22,7 @@ export type SubmissionPayload = { text: string; attachment?: PreparedAttachments
 type Receipt = {
   requestId: string; inputDigest: string; token: string; createdAt: number
   lane: 'follow-up' | 'steer'; state: 'accepted' | 'consumed' | 'recovery_required'
-  payloadDigest?: string; messageId?: string; acknowledgedAt?: number
+  payloadDigest?: string; messageId?: string; acknowledgedAt?: number; attempted?: boolean
 }
 type Journal = { revision: number; receipts: Receipt[] }
 
@@ -51,6 +51,7 @@ function validReceipt(value: Receipt): boolean {
     && (value.payloadDigest === undefined || /^[\da-f]{64}$/u.test(value.payloadDigest))
     && (value.messageId === undefined || typeof value.messageId === 'string')
     && (value.acknowledgedAt === undefined || Number.isSafeInteger(value.acknowledgedAt))
+    && (value.attempted === undefined || typeof value.attempted === 'boolean')
 }
 
 export const submissionDigest = (input: CodingSubmission) => digest(JSON.stringify([input.text, input.receipts ?? [], input.delivery ?? 'queue']))
@@ -164,11 +165,15 @@ export class CodingSubmissions {
       if (entry?.submission?.requestId === row.requestId) {
         beforeReconcile(row, entry)
         this.reconcile(row, entry)
-      } else if (row.state === 'accepted' && !live.has(row.requestId)) this.requireRecovery(row)
+      } else if (row.state === 'accepted' && !live.has(row.requestId)) this.requireRecovery(row, row.attempted !== false)
     }
   }
-  requireRecovery(row: Receipt) {
-    if (row.state === 'accepted') this.update({ ...row, state: 'recovery_required' })
+  requireRecovery(row: Receipt, attempted = true) {
+    if (row.state === 'accepted') this.update({ ...row, state: 'recovery_required', attempted })
+  }
+  markAttempted(row: Receipt): void {
+    if (row.attempted === true) return
+    this.update({ ...row, attempted: true })
   }
   discard(row: Receipt) {
     const { payloadDigest: _asset, ...saved } = row
@@ -184,7 +189,7 @@ export class CodingSubmissions {
         const payload = this.payload(row)
         text = payload.attachment?.display.text || payload.text || '[附件消息]'
       } catch { /* Do not reconstruct from an unverified asset. */ }
-      return { id: row.token, text, lane: row.lane, status: 'delivery-unknown' as const }
+      return { id: row.token, text, lane: row.lane, status: row.attempted === false ? 'not-restored' as const : 'delivery-unknown' as const }
     })
     return { id: 'submissions:' + digest(this.sessionId).slice(0, 32), revision: this.journal.revision, status: 'failed',
       createdAt: rows[0]!.createdAt, operation: 'submit', original: items.map(({ status: _status, ...item }) => item), items }
