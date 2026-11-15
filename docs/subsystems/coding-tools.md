@@ -24,7 +24,7 @@
 
 ## 后台任务
 
-`exec_command(run_in_background=true)` 沿用同一次命令审批、workspace 路径边界和真实执行器，立即返回 `jobId`；进程生命周期由 Host 会话管理，最多 10 个活动任务。`job_output(job_id, wait?, timeout_ms?)` 按模型读取游标返回 stdout/stderr 增量，单页不超过 48 KiB；未读完时游标停在已交付正文之后，下一次继续读取，执行器丢弃部分明确标记不可恢复。`wait` 超时仍保留 running；`job_list()` 列当前会话任务；`job_kill(job_id, reason?)` 请求取消并立即返回，使用 `job_output` 或 `job_list` 确认终态。活动输出保留 256 KiB，命令退出码写入任务终态，输出正文按外部数据包装。会话关闭、权限降低和 Host 退出会取消并等待任务结束，不把活动任务遗留为孤儿进程；ACL/Job 路径可由 Job 对象清理整棵进程树，policy-only 降级路径用 `taskkill /T` 清理当前进程树，命令自行退出后由子进程再创建的 detached 孙进程不在可追踪范围。
+`exec_command(run_in_background=true)` 沿用同一次命令审批、workspace 路径边界和真实执行器，审批卡显示 24 小时后台执行时限与 `job_output`/`job_kill` 提示；立即返回 `jobId`，进程生命周期由 Host 会话管理，最多 10 个活动任务。`job_output(job_id, wait?, timeout_ms?)` 按模型读取游标返回 stdout/stderr 增量，单页不超过 48 KiB；未读完时游标停在已交付正文之后，下一次继续读取，执行器丢弃部分明确标记不可恢复。`wait` 超时仍保留 running；`job_list()` 列当前会话任务；`job_kill(job_id, reason?)` 请求取消并立即返回，使用 `job_output` 或 `job_list` 确认终态。活动输出保留 256 KiB，命令退出码写入任务终态，输出正文按外部数据包装。会话关闭、权限降低和 Host 退出会取消并等待任务结束，不把活动任务遗留为孤儿进程；ACL/Job 路径可由 Job 对象清理整棵进程树，policy-only 降级路径用 `taskkill /T` 清理当前进程树，命令自行退出后由子进程再创建的 detached 孙进程不在可追踪范围。
 
 ## 任务清单
 

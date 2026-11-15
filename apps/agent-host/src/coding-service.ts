@@ -63,7 +63,7 @@ import {
   type SaveCustomEndpointInput,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
-import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
+import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
@@ -1100,6 +1100,7 @@ const settleFinalizing = async (): Promise<void> => {
       const cwdRaw = typeof raw['cwd'] === 'string' && raw['cwd'] !== '' ? raw['cwd'] : null
       const cwd = cwdRaw === null ? null : workspacePath(workspaceRoot, cwdRaw)
       const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+      const background = raw['run_in_background'] === true
       return {
         toolCallId,
         toolName,
@@ -1112,8 +1113,8 @@ const settleFinalizing = async (): Promise<void> => {
         args,
         executable,
         ...access,
-        timeoutMs: access.timeoutMs ?? 30_000,
-        ...(raw['run_in_background'] === true ? { background: true } : {}),
+        timeoutMs: background ? BACKGROUND_COMMAND_TIMEOUT_MS : access.timeoutMs ?? 30_000,
+        ...(background ? { background: true } : {}),
         ...(cwd === null ? {} : { cwd }),
         expiresAt: new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
         evidenceRef: 'coding:exec_command',

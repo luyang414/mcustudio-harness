@@ -4,6 +4,7 @@ export { commandGoModel } from './command-go.js'
 
 export {
   MAX_FRAME_BYTES,
+  MAX_APPROVAL_TIMEOUT_MS,
   MAX_ID_CHARS,
   MAX_LOG_BYTES,
   MAX_PATH_CHARS,

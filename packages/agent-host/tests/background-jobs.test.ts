@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { ApprovalLedger } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger, MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
 import { BackgroundJobManager } from '../src/background-jobs.ts'
 import { createCodingTools } from '../src/coding-tools.ts'
 
@@ -44,6 +44,33 @@ it('collects background output incrementally and settles with the exit code', as
     expect(first.job).toMatchObject({ status: 'completed', detail: 'exit code: 0' })
     expect(manager.read(id).text).toBe('')
     expect(manager.list()).toEqual([expect.objectContaining({ id, kind: 'bash', status: 'completed' })])
+  } finally { await manager.dispose() }
+})
+
+it('pages by sanitized output budget so reserved markers cannot hide unread text', async () => {
+  const manager = new BackgroundJobManager()
+  try {
+    const payload = '[mcu-status]'.repeat(4500)
+    const id = manager.start({
+      label: 'sanitized paging', command: process.execPath, args: [], cwd: process.cwd(),
+      start: async (_signal, onOutput) => {
+        onOutput({ stdout: payload, stderr: '', truncated: false })
+        return { exitCode: 0, timedOut: false }
+      },
+    })
+    await waitForStatus(manager, id, 'completed')
+    let text = ''
+    let pages = 0
+    for (;;) {
+      const page = manager.read(id)
+      expect(Buffer.byteLength(neutralizeReservedMarkers(page.text), 'utf8')).toBeLessThanOrEqual(MAX_UNTRUSTED_BYTES)
+      text += page.text
+      pages += 1
+      if (!page.hasMore) break
+      expect(pages).toBeLessThan(20)
+    }
+    expect(text).toBe(payload)
+    expect(pages).toBeGreaterThan(1)
   } finally { await manager.dispose() }
 })
 

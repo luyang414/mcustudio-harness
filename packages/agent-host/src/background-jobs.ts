@@ -1,6 +1,7 @@
 /** In-memory background command jobs: bounded output, status, wait and kill. */
 import { randomUUID } from 'node:crypto'
 import type { CommandOutput } from '@agent-desktop/sandbox'
+import { pageForUntrustedRead } from './bounded-result.js'
 
 export type BackgroundJobStatus = 'running' | 'stopping' | 'completed' | 'killed' | 'failed'
 
@@ -64,18 +65,6 @@ function bytes(text: string): number {
 
 function outputTotal(job: JobRecord): number {
   return bytes(job.stdout) + bytes(job.stderr)
-}
-
-function takePrefixByBytes(text: string, maxBytes: number): string {
-  let end = 0
-  let used = 0
-  for (const char of text) {
-    const size = Buffer.byteLength(char, 'utf8')
-    if (used + size > maxBytes) break
-    used += size
-    end += char.length
-  }
-  return text.slice(0, end)
 }
 
 function appendDelta(job: JobRecord, target: 'stdout' | 'stderr', next: string): void {
@@ -167,11 +156,22 @@ export class BackgroundJobManager {
     if (!Number.isSafeInteger(maxBytes) || maxBytes < 1) throw new Error('maxBytes must be a positive integer')
     const stdoutPending = job.stdout.slice(job.cursorStdout)
     const stderrPending = job.stderr.slice(job.cursorStderr)
-    const stdout = takePrefixByBytes(stdoutPending, maxBytes)
-    const stderr = takePrefixByBytes(stderrPending, maxBytes - bytes(stdout))
-    const more = stdout.length < stdoutPending.length || stderr.length < stderrPending.length
+    const stdoutChars = Array.from(stdoutPending)
+    const stdoutPage = pageForUntrustedRead(stdoutChars, 0, stdoutChars.length, maxBytes)
+    let stdout = stdoutPage.text
+    let stderr = ''
+    let more = stdoutPage.nextOffset < stdoutChars.length
     job.cursorStdout += stdout.length
-    job.cursorStderr += stderr.length
+    if (!more && stderrPending !== '') {
+      const remainingBytes = maxBytes - bytes(stdout)
+      if (remainingBytes > 0) {
+        const stderrChars = Array.from(stderrPending)
+        const stderrPage = pageForUntrustedRead(stderrChars, 0, stderrChars.length, remainingBytes)
+        stderr = stderrPage.text
+        more = stderrPage.nextOffset < stderrChars.length
+        job.cursorStderr += stderr.length
+      }
+    }
     const sections = [stdout, stderr === '' ? '' : `[stderr]\n${stderr}`].filter(Boolean)
     return { text: sections.join('\n'), job: this.snapshot(job), truncated: job.truncated, hasMore: more }
   }
