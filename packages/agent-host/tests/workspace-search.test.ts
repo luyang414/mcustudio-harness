@@ -30,6 +30,16 @@ it('search_files 返回路径、真实行号、数量、范围和状态', async 
   expect(String((result.details as { scope?: unknown }).scope)).toContain('path=.')
 })
 
+it('审核 P2-3：matchedPaths 固定上限 64，不随结果行数上限放大', async () => {
+  const { root, execute } = fixture()
+  for (let index = 0; index < 100; index += 1) writeFileSync(join(root, `f${index}.txt`), 'needle\n')
+  const result = await execute('search_files', { pattern: 'needle', limit: 1000 })
+  const details = result.details as { matchedPaths?: string[]; returnedCount?: number }
+  expect(details.returnedCount).toBe(100)
+  expect(details.matchedPaths).toHaveLength(64)
+  expect(details.matchedPaths).not.toContain('f99.txt')
+})
+
 it('search_files 支持 glob、context 和大小写开关', async () => {
   const { root, execute } = fixture()
   writeFileSync(join(root, 'a.ejs'), 'before\nNEEDLE\nafter\n')

@@ -15,18 +15,33 @@ export function scopedInstructions(cwd: string, grants: ReturnType<typeof projec
     reset() { visited.clear() },
     observe(results: readonly Messages[number][]) {
       for (const message of results) {
-        if (message.role !== 'toolResult' || message.isError || (message.toolName !== 'read_file' && message.toolName !== 'list_files')) continue
-        const details = message.details as { path?: unknown } | undefined
-        if (typeof details?.path !== 'string') continue
-        const path = resolve(root, details.path)
-        if (!pathWithin(root, path)) continue
-        let dir = message.toolName === 'read_file' ? dirname(path) : path
-        const ancestors: string[] = []
-        while (dir !== root && pathWithin(root, dir) && ancestors.length < 32) {
-          ancestors.unshift(dir)
-          dir = dirname(dir)
+        if (message.role !== 'toolResult' || message.isError) continue
+        const details = message.details as Record<string, unknown> | undefined
+        const paths: string[] = []
+        if (message.toolName === 'read_file' || message.toolName === 'list_files') {
+          if (typeof details?.['path'] === 'string') paths.push(details['path'])
+        } else if (message.toolName === 'find_files' || message.toolName === 'search_files') {
+          // 06′：从工具 details 的结构化字段取路径，不从显示正文解析；单次结果最多 64 条。
+          const raw = message.toolName === 'find_files' ? details?.['paths'] : details?.['matchedPaths']
+          if (Array.isArray(raw)) {
+            for (const value of raw.slice(0, 64)) if (typeof value === 'string') paths.push(value)
+          }
+        } else {
+          // 命令输出 / MCP 自由文本不是可信路径来源，不能触发规则注入。
+          continue
         }
-        for (const directory of ancestors) if (visited.size < 128) visited.add(directory)
+        for (const rawPath of paths) {
+          const path = resolve(root, rawPath)
+          if (!pathWithin(root, path)) continue
+          // list_files 的 path 本身是目录；其余工具给的是文件路径，取其父目录。
+          let dir = message.toolName === 'list_files' ? path : dirname(path)
+          const ancestors: string[] = []
+          while (dir !== root && pathWithin(root, dir) && ancestors.length < 32) {
+            ancestors.unshift(dir)
+            dir = dirname(dir)
+          }
+          for (const directory of ancestors) if (visited.size < 128) visited.add(directory)
+        }
       }
     },
     apply(messages: Messages, record: (changes: { action: 'set' | 'replace' | 'remove'; path: string; digest: string }[]) => void): Messages {

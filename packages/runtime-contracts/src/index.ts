@@ -107,7 +107,8 @@ export interface HostContextProvider {
 }
 
 export interface SemanticEventSink {
-  append(sessionId: string, type: SemanticEventType, payload: HostToolResult): void
+  /** ignorable 是写入事件时携带的元数据，列出旧读者可忽略的扩展 payload 字段名。 */
+  append(sessionId: string, type: SemanticEventType, payload: HostToolResult, options?: { ignorable?: readonly string[] }): void
 }
 
 export interface VerifierVerdict {

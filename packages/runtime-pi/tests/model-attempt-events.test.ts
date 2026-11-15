@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { createEventBridge, createHostExtension, ModelEventTracker, type BridgeContext } from '../src/events.ts'
 import { ApprovalLedger } from '../src/tools.ts'
 import { descriptor, fakeEvent, gate } from './helpers.ts'
 
-function harness() {
+function harness(options: { keyDir?: string; requestEvidenceV2?: boolean; contextSuffix?: () => readonly string[] } = {}) {
   const events: Array<{ type: string; payload: Record<string, unknown> }> = []
   const handlers = new Map<string, (event: Record<string, unknown>) => unknown>()
   const timing = new ModelEventTracker({
@@ -21,6 +24,9 @@ function harness() {
     ledger: new ApprovalLedger(),
     approval: gate(),
     descriptor: descriptor(),
+    ...(options.keyDir === undefined ? {} : { evidenceKeyDir: options.keyDir }),
+    ...(options.requestEvidenceV2 === undefined ? {} : { requestEvidenceV2: options.requestEvidenceV2 }),
+    ...(options.contextSuffix === undefined ? {} : { contextSuffix: options.contextSuffix }),
   }
   const bridge = createEventBridge(ctx)
   const extension = createHostExtension(ctx)
@@ -67,7 +73,7 @@ describe('HAR-01 Coding 模型尝试与工具计时', () => {
     h.call('before_provider_request', { payload: { ...payload, tools: [] } }, context)
     const requests = h.events.filter(event => event.type === 'model.attempt.started')
     const evidence = requests.map(row => row.payload['request'])
-    expect(evidence[0]).toMatchObject({ version: 1, configuredRoute: { provider: 'local-model', api: 'anthropic-messages', model: 'model-x', effort: 'low' },
+    expect(evidence[0]).toMatchObject({ version: 2, keyEpoch: 'process-local', configuredRoute: { provider: 'local-model', api: 'anthropic-messages', model: 'model-x', effort: 'low' },
       roles: { system: 1, user: 1 }, blocks: { text: 1, image: 1 }, toolCount: 1 })
     expect(evidence[1]).toMatchObject({ toolCount: 0 })
     expect((evidence[0] as Record<string, unknown>)['systemVersion']).not.toBe((evidence[1] as Record<string, unknown>)['systemVersion'])
@@ -174,5 +180,164 @@ describe('HAR-01 Coding 模型尝试与工具计时', () => {
     })
     expect(typeof result?.payload['resultBytes']).toBe('number')
     expect(typeof result?.payload['durationMs']).toBe('number')
+  })
+
+  const requestOf = (h: ReturnType<typeof harness>) =>
+    h.events.filter(event => event.type === 'model.attempt.started').at(-1)?.payload['request'] as Record<string, unknown>
+
+  it('同一持久密钥目录下，两个独立 harness 的相同上下文得到相同版本（同会话跨重启可比）', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'request-evidence-'))
+    try {
+      const start = () => {
+        const h = harness({ keyDir })
+        h.bridge(fakeEvent('agent_start'))
+        h.call('context_with_system', {
+          messages: [{ role: 'system', content: 'stable system', sections: { skills: 'catalog' } }],
+        })
+        h.call('before_provider_request', {
+          payload: { apiKey: 'private credential sentinel', tools: [], messages: [{ role: 'system', content: 'stable system' }] },
+        })
+        return requestOf(h)
+      }
+      const a = start()
+      const b = start()
+      expect(a).toMatchObject({ version: 2, keyEpoch: expect.any(String) })
+      expect(b).toMatchObject({ version: 2 })
+      for (const field of ['systemVersion', 'toolSchemaVersion', 'wireSystemVersion']) {
+        expect(typeof a[field]).toBe('string')
+        expect(a[field]).toBe(b[field])
+      }
+      expect(JSON.stringify(a)).not.toContain('private')
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
+  it('内容变化改变版本，内容回退恢复旧版本', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'request-evidence-'))
+    try {
+      const requestFor = (system: string) => {
+        const h = harness({ keyDir })
+        h.bridge(fakeEvent('agent_start'))
+        h.call('context_with_system', { messages: [{ role: 'system', content: system, sections: {} }] })
+        h.call('before_provider_request', { payload: { tools: [], messages: [{ role: 'system', content: system }] } })
+        return requestOf(h)
+      }
+      const first = requestFor('alpha')
+      const changed = requestFor('beta')
+      const restored = requestFor('alpha')
+      expect(first['systemVersion']).not.toBe(changed['systemVersion'])
+      expect(first['systemVersion']).toBe(restored['systemVersion'])
+      expect(first['wireSystemVersion']).toBe(restored['wireSystemVersion'])
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
+  it('投影与发射的系统摘要分别记录；摘要不等不产生 rewrite，只有显式改写才登记原因', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'request-evidence-'))
+    try {
+      const plain = harness({ keyDir })
+      plain.bridge(fakeEvent('agent_start'))
+      plain.call('context_with_system', {
+        messages: [{ role: 'system', content: 'projected system', sections: { skills: 'catalog' } }],
+      })
+      plain.call('before_provider_request', {
+        payload: { tools: [], messages: [{ role: 'system', content: 'wire system differs' }] },
+      })
+      const plainRequest = requestOf(plain)
+      expect(typeof plainRequest['systemVersion']).toBe('string')
+      expect(typeof plainRequest['wireSystemVersion']).toBe('string')
+      expect(plainRequest['rewrite']).toBeUndefined()
+
+      const rewritten = harness({ keyDir, contextSuffix: () => ['Goal: continue'] })
+      rewritten.bridge(fakeEvent('agent_start'))
+      rewritten.call('context_with_system', {
+        messages: [{ role: 'system', content: 'projected system', sections: { skills: 'catalog' } }],
+      })
+      rewritten.call('before_provider_request', {
+        payload: { tools: [], messages: [{ role: 'system', content: 'wire system differs' }] },
+      })
+      expect(requestOf(rewritten)['rewrite']).toMatchObject({ reason: 'system-prompt-recomposed' })
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
+  it('关闭 v2 时保持 version:1 与旧字段集合', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'request-evidence-'))
+    try {
+      const h = harness({ keyDir, requestEvidenceV2: false })
+      h.bridge(fakeEvent('agent_start'))
+      h.call('context_with_system', { messages: [{ role: 'system', content: 'stable' }] })
+      h.call('before_provider_request', { payload: { tools: [] } })
+      const request = requestOf(h)
+      expect(request['version']).toBe(1)
+      expect(request).not.toHaveProperty('wireSystemVersion')
+      expect(request).not.toHaveProperty('keyEpoch')
+      expect(request).not.toHaveProperty('rewrite')
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
+  it('02′ 无助手消息的尝试只补结果分类，不额外增加一次尝试', () => {
+    const h = harness()
+    h.bridge(fakeEvent('agent_start'))
+    h.call('before_provider_request')
+    h.bridge(fakeEvent('agent_settled', { aborted: false }))
+    const starts = h.events.filter(event => event.type === 'model.attempt.started')
+    const ends = h.events.filter(event => event.type === 'model.attempt.ended')
+    expect(starts).toHaveLength(1)
+    expect(ends).toHaveLength(1)
+    expect(ends[0]?.payload).toMatchObject({ status: 'failed', outcome: 'no-assistant-message' })
+    expect(ends[0]?.payload['attemptId']).toBe(starts[0]?.payload['attemptId'])
+  })
+
+  it('02′ 取消的无助手消息尝试标为 cancelled', () => {
+    const h = harness()
+    h.bridge(fakeEvent('agent_start'))
+    h.call('before_provider_request')
+    h.bridge(fakeEvent('agent_settled', { aborted: true }))
+    expect(h.events.find(event => event.type === 'model.attempt.ended')?.payload)
+      .toMatchObject({ status: 'cancelled', outcome: 'no-assistant-message' })
+  })
+
+  it('02′ 有助手消息的完成不标记 no-assistant-message', () => {
+    const h = harness()
+    h.bridge(fakeEvent('agent_start'))
+    h.call('before_provider_request')
+    h.bridge(fakeEvent('message_end', { message: assistant() }))
+    const ended = h.events.find(event => event.type === 'model.attempt.ended')
+    expect(ended?.payload['status']).toBe('completed')
+    expect(ended?.payload).not.toHaveProperty('outcome')
+  })
+
+  it('审核 B-2：上次登记但未发出请求的 rewrite 不泄漏到下一次请求', () => {
+    const keyDir = mkdtempSync(join(tmpdir(), 'request-evidence-'))
+    try {
+      let suffix: readonly string[] = ['Goal: x']
+      const h = harness({ keyDir, contextSuffix: () => suffix })
+      h.bridge(fakeEvent('agent_start'))
+      // 第一次：system 被改写，登记 rewrite；但请求没有到达 before_provider_request。
+      h.call('context_with_system', { messages: [{ role: 'system', content: 'base', sections: {} }] })
+      // 第二次：system 已与目标一致，不再发生改写，也不应继承上次的 rewrite。
+      suffix = []
+      h.call('context_with_system', { messages: [{ role: 'system', content: 'base', sections: {} }] })
+      h.call('before_provider_request', { payload: { messages: [] } })
+      expect(requestOf(h)['rewrite']).toBeUndefined()
+    } finally {
+      rmSync(keyDir, { recursive: true, force: true })
+    }
+  })
+
+  it('审核 B-1：Anthropic 顶层 system 也产生 wireSystemVersion', () => {
+    const h = harness()
+    h.bridge(fakeEvent('agent_start'))
+    h.call('context_with_system', { messages: [{ role: 'system', content: 'projected', sections: {} }] })
+    h.call('before_provider_request', {
+      payload: { system: 'anthropic wire system', messages: [{ role: 'user', content: 'hi' }] },
+    })
+    expect(typeof requestOf(h)['wireSystemVersion']).toBe('string')
   })
 })

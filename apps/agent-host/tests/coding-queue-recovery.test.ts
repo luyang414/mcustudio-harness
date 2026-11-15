@@ -80,7 +80,7 @@ it('同文的插话和下一轮排队保留各自标识，并关联到模型尝�
   const trace = readFileSync(join(root, '.mcu-desktop', 'events', 'test-session', 'events.jsonl'), 'utf8')
     .trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'model.attempt.started')
   expect(trace.map(row => row.payload.requestId)).toEqual(['first', 'steer', 'later'])
-  expect(trace[0]?.payload.request).toMatchObject({ version: 1, configuredRoute: { model: 'fake-model', api: 'anthropic-messages' },
+  expect(trace[0]?.payload.request).toMatchObject({ version: 2, configuredRoute: { model: 'fake-model', api: 'anthropic-messages' },
     roles: { system: 1, user: 1 }, toolCount: expect.any(Number), historyLeaf: expect.any(String) })
   expect(trace[0]?.payload.request.toolCount).toBeGreaterThan(0)
   expect(trace[1]?.payload.turnId).toBe(trace[0]?.payload.turnId)

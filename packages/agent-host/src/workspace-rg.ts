@@ -4,8 +4,13 @@ import { workspacePath } from './workspace-path.js'
 
 export type SearchStatus = 'complete' | 'incomplete' | 'unavailable' | 'failed' | 'cancelled'
 
+/** 上下文规则观察只需有界路径；固定 64 条，独立于结果行数上限。 */
+const MATCHED_PATH_LIMIT = 64
+
 export interface WorkspaceContentSearchResult {
   matches: string[]
+  /** 06′：从 rg --json 保留的有界去重路径，供上下文规则观察使用；不从显示正文解析。 */
+  paths?: string[]
   status: SearchStatus
   returnedCount: number
   truncated: boolean
@@ -173,6 +178,8 @@ export async function searchWorkspaceContent(
   }
 
   const matches: string[] = []
+  const matchedPaths: string[] = []
+  const matchedPathSet = new Set<string>()
   let skippedFiles = 0
   let truncated = result.outputLimited
   let status: SearchStatus = result.outputLimited ? 'incomplete' : 'complete'
@@ -207,6 +214,12 @@ export async function searchWorkspaceContent(
       break
     }
     const displayPath = path.replaceAll('\\', '/').replace(/^\.\//u, '')
+    // 06′：结构化路径与显示行同源，但不去解析显示行。上限固定 64（消费方只看 64 条），
+    // 避免把最多 1000 条路径重复写进 Pi 工具结果 details 并持久化到会话文件。
+    if (matchedPaths.length < MATCHED_PATH_LIMIT && !matchedPathSet.has(displayPath)) {
+      matchedPathSet.add(displayPath)
+      matchedPaths.push(displayPath)
+    }
     matches.push(`${displayPath}${type === 'context' ? '-' : ':'}${lineNumber}${type === 'context' ? '-' : ':'} ${text}`)
   }
   if (status === 'complete' && result.code === 1 && matches.length === 0) {
@@ -223,7 +236,7 @@ export async function searchWorkspaceContent(
     status = 'incomplete'
     reason ??= 'output limit reached'
   }
-  return { matches, status, returnedCount: matches.length, truncated, scope, skippedFiles, ...(reason === undefined ? {} : { reason }) }
+  return { matches, paths: matchedPaths, status, returnedCount: matches.length, truncated, scope, skippedFiles, ...(reason === undefined ? {} : { reason }) }
 }
 
 /** 受控路径匹配；`**` 覆盖根与多级目录，返回工作区相对路径。 */

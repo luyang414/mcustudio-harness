@@ -60,6 +60,14 @@ export {
 } from './coding-tools.js'
 
 export {
+  boundMcpContent,
+  boundMcpResult,
+  BOUNDED_RESULT_THRESHOLD,
+  type BoundedMcpContent,
+  type BoundedResult,
+} from './bounded-result.js'
+
+export {
   createCommandOutputStore,
   type CommandOutputEntry,
   type CommandOutputStore,

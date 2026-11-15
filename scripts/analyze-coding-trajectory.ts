@@ -15,10 +15,52 @@ export interface LatencyStats {
   maxMs: number
 }
 
+/** 固定条件清单：只允许标识与配置，不复制问题正文、工具结果、凭据或机器绝对路径。 */
+export interface ComparisonConditions {
+  project?: string
+  question?: string
+  provider?: string
+  api?: string
+  model?: string
+  effort?: string
+  maxTokens?: number
+  permission?: string
+  resources?: string
+  initialSession?: string
+  buildId?: string
+  cache?: string
+  runIndex?: number
+}
+
+const CONDITION_KEYS = ['project', 'question', 'provider', 'api', 'model', 'effort', 'maxTokens',
+  'permission', 'resources', 'initialSession', 'buildId', 'cache', 'runIndex'] as const
+
+export function conditionsFrom(value: unknown): ComparisonConditions | undefined {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined
+  const source = value as Record<string, unknown>
+  const result: ComparisonConditions = {}
+  for (const key of CONDITION_KEYS) {
+    const entry = source[key]
+    if (key === 'maxTokens' || key === 'runIndex') {
+      if (typeof entry === 'number' && Number.isFinite(entry)) (result as Record<string, unknown>)[key] = entry
+    } else if (key === 'question') {
+      // 问题只接受标识符，避免把问题正文写进报告。
+      if (typeof entry === 'string' && /^[A-Za-z0-9._:-]{1,80}$/u.test(entry)) result.question = entry
+    } else if (typeof entry === 'string' && entry.length <= 160) {
+      (result as Record<string, unknown>)[key] = entry
+    }
+  }
+  // 只有 runIndex 等于没有固定条件；拒绝这种结果，避免无模型/问题/环境的样本被认作同条件。
+  const fixedKeys = Object.keys(result).filter(key => key !== 'runIndex')
+  return fixedKeys.length === 0 ? undefined : result
+}
+
 export interface TrajectorySummary {
   format: 'pi' | 'dsh'
   sessionId?: string
   runId?: string
+  /** 09′：操作者提供的固定条件；不同条件的结果不得混算。 */
+  conditions?: ComparisonConditions
   counts: {
     turns: number
     cycles?: number
@@ -30,6 +72,11 @@ export interface TrajectorySummary {
     errors?: number
     failedAttempts?: number
     unknownAttemptOutcomes?: number
+    /** 02′：结果分类只在能按 attemptId 合并时给出；noAssistantMessage 与 status 分类重叠。 */
+    cancelledAttempts?: number
+    noAssistantMessageAttempts?: number
+    missingEndAttempts?: number
+    attemptEvidence?: 'event' | 'legacy'
   }
   stepEvidence?: 'cycle' | 'legacy'
   compaction?: {
@@ -124,12 +171,15 @@ function addUsage(target: NonNullable<TrajectorySummary['usage']>, usage: unknow
   target.measured = true
 }
 
+function medianOf(sorted: readonly number[]): number {
+  const middle = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!
+}
+
 function stats(values: readonly number[]): LatencyStats | undefined {
   if (values.length === 0) return undefined
   const sorted = [...values].sort((a, b) => a - b)
-  const middle = Math.floor(sorted.length / 2)
-  const median = sorted.length % 2 === 0 ? (sorted[middle - 1]! + sorted[middle]!) / 2 : sorted[middle]!
-  return { samples: sorted.length, minMs: sorted[0]!, medianMs: Math.round(median), maxMs: sorted.at(-1)! }
+  return { samples: sorted.length, minMs: sorted[0]!, medianMs: Math.round(medianOf(sorted)), maxMs: sorted.at(-1)! }
 }
 
 interface ReadWindow { path: string; offset: number; limit: number }
@@ -207,6 +257,28 @@ function classifyPi(records: readonly JsonLine[], events: readonly JsonLine[]): 
     const key = trigger === 'manual' || trigger === 'threshold' || trigger === 'overflow' ? trigger : 'unknown'
     compactionTriggers[key] = (compactionTriggers[key] ?? 0) + 1
   }
+  const startAttemptIds = new Set<string>()
+  for (const record of modelStarts) {
+    const id = payload(record)['attemptId']
+    if (typeof id === 'string') startAttemptIds.add(id)
+  }
+  const attemptEvidence: 'event' | 'legacy' = modelStarts.length > 0 && startAttemptIds.size === modelStarts.length ? 'event' : 'legacy'
+  const endPayloadById = new Map<string, Record<string, unknown>>()
+  for (const record of modelEnds) {
+    const id = payload(record)['attemptId']
+    if (typeof id === 'string') endPayloadById.set(id, payload(record))
+  }
+  let cancelledAttempts = 0
+  let noAssistantMessageAttempts = 0
+  let missingEndAttempts = 0
+  if (attemptEvidence === 'event') {
+    for (const id of startAttemptIds) {
+      const body = endPayloadById.get(id)
+      if (body === undefined) { missingEndAttempts += 1; continue }
+      if (body['status'] === 'cancelled') cancelledAttempts += 1
+      if (body['outcome'] === 'no-assistant-message') noAssistantMessageAttempts += 1
+    }
+  }
   const stepKey = (record: Record<string, unknown>): string | undefined => {
     const body = payload(record)
     if (typeof body['logicalStepId'] === 'string') return body['logicalStepId']
@@ -281,6 +353,13 @@ function classifyPi(records: readonly JsonLine[], events: readonly JsonLine[]): 
       ...(modelStarts.length === 0 && retries.length === 0 ? {} : { retries: retries.length }),
       ...(events.length === 0 ? {} : { errors: errors.length }),
       ...(modelEnds.length === 0 ? {} : { failedAttempts: modelEnds.filter(record => payload(record)['status'] === 'failed').length }),
+      // 02′：只补结果分类，modelAttempts 仍按开始事件计数；缺 attemptId 的旧记录保持未知。
+      attemptEvidence,
+      ...(attemptEvidence === 'event' ? {
+        ...(cancelledAttempts > 0 ? { cancelledAttempts } : {}),
+        ...(noAssistantMessageAttempts > 0 ? { noAssistantMessageAttempts } : {}),
+        ...(missingEndAttempts > 0 ? { missingEndAttempts } : {}),
+      } : {}),
     },
     toolDistribution,
     ...(compactions.length === 0 && !records.some(record => record.value['type'] === 'compaction') && !errors.some(record => ['compaction-failed', 'compaction-aborted'].includes(String(payload(record)['code']))) ? {} : {
@@ -427,21 +506,102 @@ export function analyzeTrajectory(input: {
   format: 'pi' | 'dsh'
   input: string
   events?: string
-}): TrajectorySummary {
+}, conditions?: ComparisonConditions): TrajectorySummary {
+  const attach = (result: TrajectorySummary): TrajectorySummary =>
+    conditions === undefined ? result : { ...result, conditions }
   const inputData = readBounded(input.input)
   const records = parseLines(inputData.text)
   if (input.format === 'dsh') {
     const result = classifyDsh(records)
     result.incompleteTail = inputData.incompleteTail
-    return result
+    return attach(result)
   }
   const eventData = input.events === undefined ? undefined : readBounded(input.events)
   const result = classifyPi(records, eventData === undefined ? [] : parseLines(eventData.text))
   result.incompleteTail = inputData.incompleteTail || (eventData?.incompleteTail ?? false)
-  return result
+  return attach(result)
 }
 
-export interface AnalyzeArgs { format: 'pi' | 'dsh'; input: string; events?: string; output?: string }
+export interface ComparisonAggregate { min: number; median: number; max: number }
+
+export interface ComparisonSummary {
+  runs: number
+  /** 汇总前已强制校验固定条件一致；不一致会直接抛错。 */
+  conditionsEnforced: true
+  conditions?: ComparisonConditions
+  /** 脚本不判答案质量；质量 rubric 必须由人工先判定，再看这里的性能数字。 */
+  qualityGate: 'not-evaluated'
+  formats: string[]
+  stepEvidence: string[]
+  aggregates: Record<string, ComparisonAggregate>
+}
+
+function aggregate(values: readonly number[]): ComparisonAggregate | undefined {
+  if (values.length === 0) return undefined
+  const sorted = [...values].sort((a, b) => a - b)
+  // 偶数样本取中间两值均值，不能直接取上方中间值。
+  return { min: sorted[0]!, median: medianOf(sorted), max: sorted.at(-1)! }
+}
+
+const COMPARE_METRICS: Readonly<Record<string, (summary: TrajectorySummary) => number | undefined>> = {
+  modelAttempts: summary => summary.counts.modelAttempts,
+  steps: summary => summary.counts.steps,
+  toolCalls: summary => summary.counts.toolCalls,
+  failedAttempts: summary => summary.counts.failedAttempts,
+  totalWallMs: summary => summary.latency.totalWallMs,
+}
+
+/** 09′：汇总多轮已生成的只读结果；不同固定条件的结果只标记、不混算。 */
+export function compareSummaries(paths: readonly string[]): ComparisonSummary {
+  if (paths.length === 0) throw new Error('--compare requires at least one result file')
+  const summaries = paths.map(path => {
+    const raw = readFileSync(path, 'utf8')
+    if (Buffer.byteLength(raw, 'utf8') > MAX_INPUT_BYTES) throw new Error('result file exceeds input budget')
+    return JSON.parse(raw) as TrajectorySummary
+  })
+  // runIndex 是每轮自身的序号，不参与「固定条件是否一致」的判定。
+  const key = (summary: TrajectorySummary): string => {
+    const { runIndex: _runIndex, ...fixed } = summary.conditions ?? {}
+    return JSON.stringify(fixed)
+  }
+  const conditionsMatch = summaries.every(summary => key(summary) === key(summaries[0]!))
+  // 09′ P2：不同固定条件必须拒绝汇总，否则会把不同模型/路由/权限的样本合成一组中位数。
+  if (!conditionsMatch) {
+    throw new Error('--compare refused: fixed conditions differ across runs; aggregate each configuration separately')
+  }
+  // 缺少 conditions 的结果无法证明同配置，同样拒绝，避免老结果或手写 summary 被混算。
+  if (summaries.some(summary => summary.conditions === undefined)) {
+    throw new Error('--compare refused: every result must carry fixed conditions')
+  }
+  // 排除 runIndex 后不能为空：空条件等于没有模型/问题/环境信息，不能被认作同条件对照。
+  if (Object.keys(summaries[0]!.conditions!).filter(key => key !== 'runIndex').length === 0) {
+    throw new Error('--compare refused: fixed conditions must include more than runIndex')
+  }
+  const aggregates: Record<string, ComparisonAggregate> = {}
+  for (const [name, get] of Object.entries(COMPARE_METRICS)) {
+    const values = summaries.map(get).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+    const result = aggregate(values)
+    if (result !== undefined) aggregates[name] = result
+  }
+  return {
+    runs: summaries.length,
+    conditionsEnforced: true,
+    ...(summaries[0]?.conditions === undefined ? {} : { conditions: summaries[0]!.conditions }),
+    qualityGate: 'not-evaluated',
+    formats: [...new Set(summaries.map(summary => summary.format))],
+    stepEvidence: [...new Set(summaries.map(summary => summary.stepEvidence ?? 'unknown'))],
+    aggregates,
+  }
+}
+
+/** 固定条件文件很小；限制读取大小，避免被替换成超大文件时一次读入。 */
+function readConfig(path: string): unknown {
+  const raw = readFileSync(path, 'utf8')
+  if (Buffer.byteLength(raw, 'utf8') > 64 * 1024) throw new Error('config file exceeds 64 KiB')
+  return JSON.parse(raw)
+}
+
+export interface AnalyzeArgs { format: 'pi' | 'dsh'; input: string; events?: string; output?: string; config?: string; compare?: readonly string[] }
 
 export function parseArgs(argv: readonly string[]): AnalyzeArgs {
   const values = new Map<string, string>()
@@ -452,17 +612,30 @@ export function parseArgs(argv: readonly string[]): AnalyzeArgs {
     values.set(key.slice(2), value)
   }
   const format = values.get('format')
-  const input = values.get('input')
   if (format !== 'pi' && format !== 'dsh') throw new Error('--format must be pi or dsh')
+  const input = values.get('input')
+  const compare = values.get('compare')
+  const common = {
+    ...(values.has('events') ? { events: values.get('events')! } : {}),
+    ...(values.has('output') ? { output: values.get('output')! } : {}),
+    ...(values.has('config') ? { config: values.get('config')! } : {}),
+  }
+  if (compare !== undefined) {
+    const paths = compare.split(',').map(path => path.trim()).filter(path => path !== '')
+    if (paths.length === 0) throw new Error('--compare requires at least one result file')
+    return { format, input: input ?? '', ...common, compare: paths }
+  }
   if (input === undefined || input === '') throw new Error('--input is required')
-  return { format, input, ...(values.has('events') ? { events: values.get('events')! } : {}), ...(values.has('output') ? { output: values.get('output')! } : {}) }
+  return { format, input, ...common }
 }
 
 if (process.argv[1]?.endsWith('analyze-coding-trajectory.ts') === true) {
   try {
     const args = parseArgs(process.argv.slice(2))
-    const result = analyzeTrajectory(args)
-    const json = JSON.stringify(result, null, 2)
+    const json = args.compare !== undefined
+      ? JSON.stringify(compareSummaries(args.compare), null, 2)
+      : JSON.stringify(analyzeTrajectory(args, args.config === undefined
+        ? undefined : conditionsFrom(readConfig(args.config))), null, 2)
     if (args.output === undefined) process.stdout.write(`${json}\n`)
     else writeFileSync(args.output, `${json}\n`, 'utf8')
   } catch (error) {

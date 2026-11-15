@@ -38,6 +38,8 @@ const UNTRUSTED_TOOL_RESULTS: ReadonlySet<string> = new Set([
   'read_file',
   'list_files',
   'search_files',
+  // 回读的是已保存的命令/MCP 正文，同样是外部数据，必须复用同一来源保护。
+  'read_output',
 ])
 
 /** 外部工具（MCP）的结果全部是外部数据，按前缀判定，避免逐个登记遗漏。 */
@@ -48,7 +50,27 @@ export function isUntrustedToolResult(toolName: string): boolean {
 }
 
 /**
- * `exec_command` 的结果由可信结构（退出码/隔离状态）与不可信外部输出组成。
+ * `read_output` 回读的是已保存的命令/MCP 正文；只有 `text` 字段是外部数据，
+ * `offset` / `nextOffset` / `totalCharacters` 等分页元数据由代码写入，保持可信。
+ * 只包裹正文，避免破坏模型读取分页字段，同时恢复 `available_skills` / `mcu-status` 等标记消毒。
+ */
+export function wrapReadOutputResult(text: string): string {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    return wrapUntrusted('tool:read_output', text)
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+    return wrapUntrusted('tool:read_output', text)
+  }
+  const record = parsed as Record<string, unknown>
+  const body = record['text']
+  if (typeof body !== 'string') return wrapUntrusted('tool:read_output', text)
+  return JSON.stringify({ ...record, text: wrapUntrusted('tool:read_output', body) })
+}
+
+/**
  * 只包裹 stdout/stderr，保留 exitCode、enforcement 等由代码写入的字段。
  */
 export function wrapExecCommandResult(text: string): string {
@@ -200,6 +222,10 @@ export interface BridgeContext {
   extraSuffix?: readonly string[]
   /** Coding 轨迹计时；同一对象同时供 session bridge 与 host extension 使用。 */
   timing?: ModelEventTracker
+  /** 请求证据 v2 的持久密钥目录（工作区外）；未给定时退回进程内随机密钥。 */
+  evidenceKeyDir?: string
+  /** false 关闭请求证据 v2，回到进程内随机 HMAC + version:1。 */
+  requestEvidenceV2?: boolean
   /** 整个会话的取消信号；审批与工具执行都据此收敛。 */
   signal?: AbortSignal
   maxAttempts?: number
@@ -228,9 +254,10 @@ export const STATE_CHANGE_OWNER = 'AgentHost(L0 state machine)' as const
 
 const EVENT_TYPES: ReadonlySet<string> = new Set<string>(SEMANTIC_EVENT_TYPES)
 
-function emit(sink: SemanticEventSink, sessionId: string, type: SemanticEventType, payload: HostToolResult): void {
+function emit(sink: SemanticEventSink, sessionId: string, type: SemanticEventType, payload: HostToolResult, ignorable?: readonly string[]): void {
   if (!EVENT_TYPES.has(type)) throw new Error(`unknown semantic event type: ${type}`)
-  sink.append(sessionId, type, payload)
+  if (ignorable === undefined) sink.append(sessionId, type, payload)
+  else sink.append(sessionId, type, payload, { ignorable })
 }
 
 type AttemptStatus = 'completed' | 'failed' | 'cancelled'
@@ -351,14 +378,14 @@ export class ModelEventTracker {
     codingTurnId?: () => string | undefined
   }) {}
 
-  private write(type: SemanticEventType, payload: HostToolResult): void {
+  private write(type: SemanticEventType, payload: HostToolResult, ignorable?: readonly string[]): void {
     emit(this.options.sink, this.options.sessionId, type, {
       ...(this.turnId === undefined ? {} : { turnId: this.turnId }),
       ...(this.cycleId === undefined ? {} : { cycleId: this.cycleId }),
       ...(this.userMessageId === null ? {} : { userMessageId: this.userMessageId }),
       ...(this.requestId === undefined ? {} : { requestId: this.requestId }),
       ...payload,
-    })
+    }, ignorable)
   }
 
   runStart(timestamp?: unknown): void {
@@ -629,6 +656,8 @@ export class ModelEventTracker {
       attempt: attempt.attempt,
       ...(attempt.messageId === undefined ? {} : { messageId: attempt.messageId }),
       status,
+      // 无 assistant 消息的尝试（runEnd / settle / retry 边界）只补结果分类，不新增一次尝试。
+      ...(message === undefined ? { outcome: 'no-assistant-message' } : {}),
       ...(stopReason === undefined ? {} : { stopReason }),
       requestStartedAt: attempt.requestStartedAt,
       ...(attempt.responseReceivedAt === undefined ? {} : { responseReceivedAt: attempt.responseReceivedAt }),
@@ -639,7 +668,7 @@ export class ModelEventTracker {
       ...(attempt.firstContentAtMono === undefined ? {} : { ttftMs: Math.max(0, Math.round(attempt.firstContentAtMono - attempt.requestStartedAtMono)) }),
       ...(usage === undefined ? {} : { usage }),
       ...(observedRoute === undefined ? {} : { observedRoute }),
-    })
+    }, ['outcome'])
   }
 }
 
@@ -862,7 +891,10 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
   let attempt = 0
   let decided = false
   let budgetTripped = false
-  const evidence = ctx.timing === undefined ? undefined : createRequestEvidence()
+  const evidence = ctx.timing === undefined ? undefined : createRequestEvidence({
+    ...(ctx.evidenceKeyDir === undefined ? {} : { keyDir: ctx.evidenceKeyDir }),
+    enabled: ctx.requestEvidenceV2 !== false,
+  })
   const prepared = (messages: ContextWithSystemEvent['messages']) => {
     evidence?.prepare(messages)
     ctx.contextPrepared?.(messages)
@@ -880,6 +912,8 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
       const messages = head.content === prompt ? event.messages : [{ ...head, content: prompt }, ...event.messages.slice(1)]
       prepared(messages)
       if (head.content === prompt) return undefined
+      // 显式登记本次请求前的上下文改写；不依赖两个视角的摘要比较。
+      evidence?.noteRewrite('system-prompt-recomposed', ['contextSuffix'])
       // 只替换提示词正文，保留 Pi 写入的工具声明与时间戳。
       return { messages }
     })
@@ -934,9 +968,11 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
         if (block.type !== 'text') return block
         const text = event.toolName === 'exec_command'
           ? wrapExecCommandResult(block.text)
-          : event.toolName.startsWith('mcp__')
-            ? wrapMcpToolResult(block.text)
-            : wrapUntrusted(`tool:${event.toolName}`, block.text)
+          : event.toolName === 'read_output'
+            ? wrapReadOutputResult(block.text)
+            : event.toolName.startsWith('mcp__')
+              ? wrapMcpToolResult(block.text)
+              : wrapUntrusted(`tool:${event.toolName}`, block.text)
         return { ...block, text }
       })
       return { content }

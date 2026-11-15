@@ -44,7 +44,15 @@ export function carrySkills(messages: Messages, loaded: readonly SkillLoad[],
     if (body === undefined) continue
     const content = `Previously loaded Skill: ${entry.name}\n\n${body}`
     const size = Buffer.byteLength(content, 'utf8')
-    if (size > bytes) continue
+    if (size > bytes) {
+      // 05′：不再静默跳过。明确告知该正文被省略及重读途径，避免长会话无声丢失操作指引。
+      const notice = `Previously loaded Skill "${entry.name}" was omitted from this compaction carryover: its body did not fit the remaining budget. Use read_skill with the exact name to load it again before relying on it.`
+      const noticeSize = Buffer.byteLength(notice, 'utf8')
+      if (noticeSize > bytes) continue
+      bytes -= noticeSize
+      additions.push({ role: 'custom', customType: 'coding-skill-carryover', display: false, content: notice, timestamp: 0 })
+      continue
+    }
     bytes -= size
     additions.push({ role: 'custom', customType: 'coding-skill-carryover', display: false, content, timestamp: 0 })
   }

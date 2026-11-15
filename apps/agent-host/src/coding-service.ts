@@ -12,10 +12,11 @@ import { promisify } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   createCodingTools,
   codingCommandAccess,
+  boundMcpContent,
   createCommandOutputStore,
   workspacePath,
   protectedWorkspaceName,
@@ -418,6 +419,12 @@ interface CodingRunState {
   attachmentDisplay?: CodingPromptAttachments
   state: 'idle' | 'running' | 'cancelled' | 'failed'
   startedAt: number
+}
+
+/** 请求证据密钥目录必须在工作区外；工作区内会把密钥暴露给文件工具。 */
+function insideWorkspace(root: string, candidate: string): boolean {
+  const rel = relative(root, resolve(candidate))
+  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
 }
 
 export function createCodingService(
@@ -1057,6 +1064,10 @@ export function createCodingService(
       codingTurnId: () => run?.turnId,
       skillCatalogBudget: env.MCU_CODING_SKILL_CATALOG_BUDGET !== '0',
       skillCarryover: env.MCU_CODING_SKILL_CARRYOVER !== '0',
+      requestEvidenceV2: env.MCU_CODING_REQUEST_EVIDENCE_V2 !== '0',
+      // 密钥放工作区外的用户级私有目录；工作区内或未注入时退回进程内随机密钥，不落工作区。
+      ...(env.MCU_PREFERENCE_DIR === undefined || insideWorkspace(workspaceRoot, env.MCU_PREFERENCE_DIR)
+        ? {} : { evidenceKeyDir: env.MCU_PREFERENCE_DIR }),
       projectResourceGrants: deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env)),
       codingToolAllowed: allowsTool,
       ...(existsSync(sessionFile) ? { resume: true } : {}),
@@ -1123,8 +1134,15 @@ export function createCodingService(
                   throw new Error(`MCP tool ${tool.name} approval is no longer valid`)
                 }
                 const result = await manager.call(tool.name, args, { signal })
+                const texts = result.content.filter((text): text is string => typeof text === 'string')
+                const bounded = boundMcpContent(commandOutputs, toolCallId, tool.name, texts)
+                const summary = {
+                  ...(bounded.retained ? { previewClipped: true, omittedCharacters: bounded.omittedCharacters } : {}),
+                  ...(bounded.error === undefined ? {} : { retentionError: bounded.error }),
+                }
                 return {
-                  content: result.content.map(text => ({ type: 'text' as const, text })),
+                  content: bounded.blocks,
+                  ...(Object.keys(summary).length === 0 ? {} : { details: summary }),
                   ...(result.isError ? { isError: true } : {}),
                 } as never
               },
@@ -1157,7 +1175,7 @@ export function createCodingService(
         })
       },
       sink: {
-        append: (sessionId, type, payload) => eventStore?.append(sessionId, type, payload),
+        append: (sessionId, type, payload, options) => eventStore?.append(sessionId, type, payload, options),
       },
       approval: { request: (request, signal) => approvals.request(request, signal, executionMode === 'danger-full-access') },
       descriptor: descriptor(executionMode),

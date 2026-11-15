@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { afterEach, expect, it } from 'vitest'
-import { analyzeTrajectory, parseArgs } from '../scripts/analyze-coding-trajectory.ts'
+import { analyzeTrajectory, compareSummaries, conditionsFrom, parseArgs } from '../scripts/analyze-coding-trajectory.ts'
 
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
@@ -179,4 +179,154 @@ it('离线 HAR-06：两次提交之间有压缩，失败重试与后续成功独
     compaction: { completed: 1, failed: 0, triggers: { manual: 1 } }, endReason: 'completed', incompleteTail: false })
   expect(analyzeTrajectory({ format: 'dsh', input: dsh })).toMatchObject({ counts: expected,
     compaction: { completed: 1, failed: 0 }, incompleteTail: false })
+})
+
+it('02′ 按 attemptId 合并结果分类，modelAttempts 只按开始事件计数', () => {
+  const pi = tempFile('outcomes-pi.jsonl', [
+    { type: 'session', id: 's' },
+    { type: 'message', message: { role: 'user' } },
+    { type: 'message', message: { role: 'user' } },
+  ])
+  const events = tempFile('outcomes-events.jsonl', [
+    { type: 'turn.started', payload: { turnId: 'u1', cycleId: 'c1' } },
+    { type: 'model.attempt.started', payload: { attemptId: 'a1', logicalStepId: 's1', cycleId: 'c1' } },
+    { type: 'model.attempt.ended', payload: { attemptId: 'a1', status: 'failed', outcome: 'no-assistant-message' } },
+    { type: 'error', payload: { code: 'auto-retry-start' } },
+    { type: 'model.attempt.started', payload: { attemptId: 'a2', logicalStepId: 's1', cycleId: 'c2' } },
+    { type: 'model.attempt.ended', payload: { attemptId: 'a2', status: 'completed' } },
+    { type: 'turn.completed', payload: { turnId: 'u1', status: 'completed' } },
+    { type: 'turn.started', payload: { turnId: 'u2', cycleId: 'c3' } },
+    { type: 'model.attempt.started', payload: { attemptId: 'a3', logicalStepId: 's2', cycleId: 'c3' } },
+    { type: 'model.attempt.ended', payload: { attemptId: 'a3', status: 'cancelled', outcome: 'no-assistant-message' } },
+    { type: 'model.attempt.started', payload: { attemptId: 'a4', logicalStepId: 's3', cycleId: 'c3' } },
+    { type: 'turn.completed', payload: { turnId: 'u2', status: 'completed' } },
+  ])
+  const result = analyzeTrajectory({ format: 'pi', input: pi, events })
+  expect(result.counts.modelAttempts).toBe(4)
+  expect(result.counts).toMatchObject({
+    failedAttempts: 1,
+    cancelledAttempts: 1,
+    noAssistantMessageAttempts: 2,
+    missingEndAttempts: 1,
+    attemptEvidence: 'event',
+  })
+})
+
+it('02′ 旧记录缺 attemptId 时结果分类保持未知，不猜测', () => {
+  const pi = tempFile('legacy-pi.jsonl', [{ type: 'session', id: 's' }])
+  const events = tempFile('legacy-events.jsonl', [
+    { type: 'turn.started', payload: { turnIndex: 0 } },
+    { type: 'model.attempt.started', payload: { turnIndex: 0, stepIndex: 1 } },
+    { type: 'model.attempt.ended', payload: { status: 'failed' } },
+  ])
+  const result = analyzeTrajectory({ format: 'pi', input: pi, events })
+  expect(result.counts.modelAttempts).toBe(1)
+  expect(result.counts.attemptEvidence).toBe('legacy')
+  expect(result.counts).not.toHaveProperty('cancelledAttempts')
+  expect(result.counts).not.toHaveProperty('noAssistantMessageAttempts')
+  expect(result.counts).not.toHaveProperty('missingEndAttempts')
+})
+
+it('09′ 固定条件只保留白名单标识，不复制问题正文、绝对路径或凭据', () => {
+  const conditions = conditionsFrom({
+    project: 'chip-template-v3', model: 'deepseek/deepseek-v4.1-flash', api: 'openai-completions',
+    maxTokens: 16384, runIndex: 2,
+    questionText: 'SECRET_QUESTION_BODY', absPath: 'D:\\WorkSpace\\secret\\file.c', apiKey: 'SECRET_KEY',
+  })
+  expect(conditions).toEqual({
+    project: 'chip-template-v3', model: 'deepseek/deepseek-v4.1-flash', api: 'openai-completions',
+    maxTokens: 16384, runIndex: 2,
+  })
+  expect(JSON.stringify(conditions)).not.toContain('SECRET')
+  expect(conditionsFrom({ nonsense: 'x' })).toBeUndefined()
+})
+
+it('09′ --compare 汇总多轮 min/median/max，条件不一致只标记不混算', () => {
+  const root = mkdtempSync(join(tmpdir(), 'trajectory-compare-'))
+  roots.push(root)
+  const base = {
+    format: 'pi' as const, toolDistribution: {},
+    repeatedReadWindows: { total: 0, distinctPaths: 0, exactDuplicates: 0, overlappingWindows: 0 },
+    latency: {}, incompleteTail: false,
+    counts: { turns: 1, modelAttempts: 0, steps: 0, toolCalls: 0 },
+    conditions: { project: 'p', model: 'm', runIndex: 1 },
+  }
+  const write = (name: string, attempts: number, tools: number, wall: number, runIndex: number, project = 'p') => {
+    const path = join(root, name)
+    writeFileSync(path, JSON.stringify({ ...base,
+      conditions: { ...base.conditions, project, runIndex },
+      counts: { ...base.counts, modelAttempts: attempts, toolCalls: tools },
+      latency: { totalWallMs: wall },
+    }), 'utf8')
+    return path
+  }
+  const paths = [write('a.json', 50, 80, 300_000, 1), write('b.json', 60, 110, 340_000, 2), write('c.json', 57, 82, 336_000, 3)]
+  const result = compareSummaries(paths)
+  expect(result.runs).toBe(3)
+  expect(result.conditionsEnforced).toBe(true)
+  expect(result.qualityGate).toBe('not-evaluated')
+  expect(result.aggregates.modelAttempts).toEqual({ min: 50, median: 57, max: 60 })
+  expect(result.aggregates.toolCalls).toEqual({ min: 80, median: 82, max: 110 })
+  expect(result.aggregates.totalWallMs).toEqual({ min: 300_000, median: 336_000, max: 340_000 })
+  // 09′ P2：不同固定条件必须拒绝汇总，不能把不同模型/工程的样本合成一组中位数。
+  expect(() => compareSummaries([...paths, write('d.json', 1, 1, 1, 4, 'other-project')])).toThrow(/conditions differ/)
+  const other = join(roots[0]!, 'mixed-model.json')
+  writeFileSync(other, JSON.stringify({ format: 'pi', conditions: { project: 'p', model: 'another-model' },
+    counts: { turns: 1, modelAttempts: 1, steps: 1, toolCalls: 0 }, toolDistribution: {},
+    repeatedReadWindows: { total: 0, distinctPaths: 0, exactDuplicates: 0, overlappingWindows: 0 },
+    latency: { totalWallMs: 1 }, incompleteTail: false }), 'utf8')
+  expect(() => compareSummaries([paths[0]!, other])).toThrow(/conditions differ/)
+  expect(() => compareSummaries([])).toThrow(/compare/)
+})
+
+it('审核 P2-1：缺少固定条件的结果同样拒绝汇总', () => {
+  const root = mkdtempSync(join(tmpdir(), 'trajectory-noconds-'))
+  roots.push(root)
+  const base = { format: 'pi', toolDistribution: {}, repeatedReadWindows: { total: 0, distinctPaths: 0, exactDuplicates: 0, overlappingWindows: 0 }, latency: {}, incompleteTail: false }
+  const paths = [1, 2].map(index => {
+    const path = join(root, `n${index}.json`)
+    writeFileSync(path, JSON.stringify({ ...base, counts: { turns: 1, modelAttempts: index, steps: 1, toolCalls: 0 } }), 'utf8')
+    return path
+  })
+  expect(() => compareSummaries(paths)).toThrow(/must carry fixed conditions/)
+})
+
+it('审核 P3：conditionsFrom 只接受问题标识符，不接收问题正文', () => {
+  expect(conditionsFrom({ question: 'prompt-section-order-and-override' })).toEqual({ question: 'prompt-section-order-and-override' })
+  expect(conditionsFrom({ question: '请说明这个项目里的 GPIO 外设是怎么配置的，UI 和代码生成逻辑是什么' })).toBeUndefined()
+  expect(conditionsFrom({ question: 'has spaces and 中文' })).toBeUndefined()
+})
+
+it('复审 P2：偶数样本中位数取中间两值均值', () => {
+  const root = mkdtempSync(join(tmpdir(), 'trajectory-median-'))
+  roots.push(root)
+  const conditions = { project: 'p', model: 'm' }
+  const write = (name: string, attempts: number) => {
+    const path = join(root, name)
+    writeFileSync(path, JSON.stringify({ format: 'pi', conditions, counts: { turns: 1, modelAttempts: attempts, steps: 1, toolCalls: 0 },
+      toolDistribution: {}, repeatedReadWindows: { total: 0, distinctPaths: 0, exactDuplicates: 0, overlappingWindows: 0 }, latency: {}, incompleteTail: false }), 'utf8')
+    return path
+  }
+  const result = compareSummaries([write('a.json', 10), write('b.json', 20), write('c.json', 30), write('d.json', 40)])
+  expect(result.aggregates.modelAttempts).toEqual({ min: 10, median: 25, max: 40 })
+})
+
+it('复审 P2：只有 runIndex 的固定条件视为空条件并拒绝汇总', () => {
+  const root = mkdtempSync(join(tmpdir(), 'trajectory-runindex-'))
+  roots.push(root)
+  const write = (name: string, runIndex: number) => {
+    const path = join(root, name)
+    writeFileSync(path, JSON.stringify({ format: 'pi', conditions: { runIndex },
+      counts: { turns: 1, modelAttempts: runIndex, steps: 1, toolCalls: 0 }, toolDistribution: {},
+      repeatedReadWindows: { total: 0, distinctPaths: 0, exactDuplicates: 0, overlappingWindows: 0 }, latency: {}, incompleteTail: false }), 'utf8')
+    return path
+  }
+  expect(conditionsFrom({ runIndex: 1 })).toBeUndefined()
+  expect(() => compareSummaries([write('a.json', 1), write('b.json', 2)])).toThrow(/more than runIndex/)
+})
+
+it('09′ parseArgs 支持 --config 与 --compare', () => {
+  expect(parseArgs(['--format', 'pi', '--compare', 'a.json,b.json', '--config', 'c.json']))
+    .toMatchObject({ format: 'pi', compare: ['a.json', 'b.json'], config: 'c.json' })
+  expect(() => parseArgs(['--format', 'pi', '--compare', ''])).toThrow(/compare/)
 })

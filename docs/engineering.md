@@ -35,7 +35,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 
 Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影。Agent Loop、Compaction、ResourceLoader 复用 Pi，不另写一套。语义事件是审计/回放依据，不能用 Pi 会话日志替代；事件追加 `fsync`、索引原子替换、单写锁与 hash 链保护完整性，不提供保密性。
 
-原版 DSH 上下文仪表读取当前 Pi 会话的估算值；压缩后读数未知时隐藏，直到收到可计算的新回复。`/compact` 只在空闲会话调用 Pi 压缩，原始历史仍可查看；压缩期间不接受并发会话变更。Coding 不覆盖 Pi 自动压缩默认值：启用、预留 16384 tokens、保留最近 20000 tokens，阈值结合当前模型上下文窗口计算；工程规则、本地 Skill 由 DefaultResourceLoader 加载。成功压缩在 Pi 会话文件追加 `compaction`，语义事件 `context.compacted.summaryRef` 指向该条目；取消或失败不产生成功事件。
+原版 DSH 上下文仪表读取当前 Pi 会话的估算值；压缩后读数未知时隐藏，直到收到可计算的新回复。`/compact` 只在空闲会话调用 Pi 压缩，原始历史仍可查看；压缩期间不接受并发会话变更。Coding 不覆盖 Pi 自动压缩默认值（启用、预留 16384 tokens、保留最近 20000 tokens，阈值结合当前模型上下文窗口计算）——源码不传 `spec.compaction`，实际阈值取决于 `getAgentDir()/settings.json` 现状；若该文件写入 `enabled:false`，自动压缩会被关闭，「不覆盖」不等于「保证启用」。工程规则、本地 Skill 由 DefaultResourceLoader 加载。成功压缩在 Pi 会话文件追加 `compaction`，语义事件 `context.compacted.summaryRef` 指向该条目；取消或失败不产生成功事件。
 
 当前 Pi 固定为 1.5.0，根开发依赖与 `runtime-pi` 生产依赖版本一致。适配依赖 `context_with_system` 重建动态系统提示、`tool_call` 绑定审批、`agent_before_settle` 执行兼容 task 验证，`agent_settled` 通知空闲；后者与 `agent_before_settle` 不是替代关系。升级前核对目标版本的事件类型与时序、ModelRuntime、资源加载、用量桶及压缩签名，运行 runtime-pi、Coding 和 task 回归与 DSH Electron 测试，不能根据参考项目使用了另一事件就断言旧事件已移除或只改版本号。
 
@@ -73,9 +73,9 @@ Coding 系统提示词由 [coding-system-prompt.ts](../apps/agent-host/src/codin
 
 Pi 继续管理 `.pi` / `.agents` 技能发现、去重、诊断和 Prompt 模板。参考 ThinkRail 的 Pi 扩展，在现有目录后补充项目与用户的 `.claude/skills`、`.codex/skills`（用户 Codex 目录尊重 `CODEX_HOME`），保留 Pi 原生同名优先级。Coding Host 默认不允许项目规则、项目系统附加提示或项目 Skill 自动进入模型上下文。用户审阅文件后，可在工作区外的 `MCU_PREFERENCE_DIR/project-resource-grants.json` 配置 `{"workspaces":[{"root":"<解析后的工作区绝对路径>","files":[{"path":"AGENTS.md","sha256":"<小写 SHA-256>"}]}]}`；桌面启动时 `MCU_PREFERENCE_DIR` 由 Main 指向 Electron `userData`。`path` 使用工作区相对路径，散列可用 PowerShell `(Get-FileHash -Algorithm SHA256 -LiteralPath <文件>).Hash.ToLowerInvariant()` 获取。文件缺失、格式错误、内容变更或删去授权都会使对应准入失效，权限档位不会授予资源信任；全局目录里指回工作区的链接仍按项目资源检查。新增授权后空闲刷新或重开会话；撤权停止后续注入和读取，不追溯删除 Pi 已保存的历史。
 
-工程指令从根目录开始，只在当前轮 `read_file` 或 `list_files` 成功并返回工作区内路径后加入触及目录及祖先的已授权规则。每次请求重算版本与准入，按目录去重并保留 `AGENTS.override.md` 覆盖语义，规则和系统附加提示共用 64 KiB 字节预算。目录来源变更单独记录；历史工具结果不重新触发规则。
+工程指令从根目录开始，只在当前轮受控工具结果提供可信路径后加入触及目录及祖先的已授权规则：`read_file` / `list_files` 取 `details.path`，`find_files` 取 `details.paths`，`search_files` 取工具侧从 `rg --json` 保留的有界去重 `details.matchedPaths`（不从显示正文解析，单次最多 64 条，累计目录上限 128）。`exec_command` 与 MCP 自由文本不是可信路径来源。钩子仍是 Pi `turn_end` 观察、下一次 `context_with_system` 生效，同轮下一次请求即可见新规则。每次请求重算版本与准入，按目录去重并保留 `AGENTS.override.md` 覆盖语义，规则和系统附加提示共用 64 KiB 字节预算。目录来源变更单独记录；历史工具结果不重新触发规则。
 
-技能摘要写入 `skills` 段；按上下文窗口估算预算并整条省略，完整准入目录仍可通过 `skill_search(query, limit)` 按关键词查找，最多返回 8 项名称和描述。模型用 `read_skill(name, path?, offset?, limit?)` 读正文或同目录文本引用：重校验准入、版本和路径，拒绝 `..`、绝对引用、符号链接越界、二进制和超过 1 MiB 的文件；单次最多 2000 行、64 KiB 字符，截断明确提示。`disable-model-invocation` 技能只在显式 `/skill:name` 调用后可读。压缩后只续接当前分支中确实完整载入、版本仍匹配且不在保留段的正文，另限 8 KiB；不重新执行历史工具。设 `MCU_CODING_SKILL_CATALOG_BUDGET=0` 或 `MCU_CODING_SKILL_CARRYOVER=0` 可分别关闭目录裁剪和正文续接，准入检查仍执行。
+技能摘要写入 `skills` 段；按上下文窗口估算预算并整条省略，目录明确写出省略数量与 `skill_search` / `read_skill` 重读途径，不静默丢弃唯一入口；完整准入目录仍可通过 `skill_search(query, limit)` 按关键词查找，最多返回 8 项名称和描述（BM25 需先有召回数据再评估）。模型用 `read_skill(name, path?, offset?, limit?)` 读正文或同目录文本引用：重校验准入、版本和路径，拒绝 `..`、绝对引用、符号链接越界、二进制和超过 1 MiB 的文件；单次最多 2000 行、64 KiB 字符，截断明确提示。`disable-model-invocation` 技能只在显式 `/skill:name` 调用后可读。压缩后只续接当前分支中确实完整载入、版本仍匹配且不在保留段的正文，另限 8 KiB；超出预算的正文不再静默跳过，而是追加一条明确要求用 `read_skill` 重读的省略提示；不重新执行历史工具。设 `MCU_CODING_SKILL_CATALOG_BUDGET=0` 或 `MCU_CODING_SKILL_CARRYOVER=0` 可分别关闭目录裁剪和正文续接，准入检查仍执行。
 
 提示词约束仓库分析优先查索引和专项文档，再核对实际源码及具体例子，遇到明确未解疑点才扩大调查；文档不单独证明当前行为。含糊的“继续”沿用既定目标，重大扩展先说明并在授权不清时澄清；长任务持续报告进度，最终结果明确失败门禁，不以通过子集替代整体通过。`coding-resources.test.ts` 通过真实 Pi 和离线 provider 检查模型请求、技能读取/越界、刷新恢复及时间落盘；模型检索质量和效率改善仍需另行复测，单元测试不证明模型一定遵守策略。
 
@@ -95,7 +95,7 @@ DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-o
 
 `edit_file` 只容忍 CRLF/LF 的区别，不忽略空格或缩进；归一化后仍须唯一匹配。仅替换匹配区域，新增行沿用该区域或文件原有换行，未改区域保持原样。
 
-命令输出先按当前会话保存到私有状态目录，保存成功才向模型提供首尾预览、省略数量和 `read_output` 指引；完整捕获 stdout / stderr 同时保留在 Pi 工具结果 details，持久化失败则返回完整内联结果及失败提示。`read_output(toolCallId, offset, limit)` 按 Unicode 码点连续读取 stdout 后的 stderr，每页最多 32,768 码点，并返回流边界、总量和下一偏移。同一会话重开可取回持久输出，其他会话不能按同一调用 ID 读取。内存缓存最多 100 条、总量目标 4 MiB，淘汰后可回读磁盘；单个持久 JSON 限 32 MiB，写入使用哈希会话/调用名及排他临时文件，读写拒绝符号链接。Windows 文件权限仍受现有 ACL partial 边界约束。执行器默认对 stdout / stderr 各保留最多 64 KiB（Windows 按字节，兼容执行路径按字符截断），超限丢弃部分无法恢复；它与预览截断分别标明。
+命令输出先按当前会话保存到私有状态目录，保存成功才向模型提供首尾预览、省略数量和 `read_output` 指引；完整捕获 stdout / stderr 同时保留在 Pi 工具结果 details，持久化失败则返回完整内联结果及失败提示。`read_output(toolCallId, offset, limit)` 按 Unicode 码点连续读取 stdout 后的 stderr；每页除 `limit` 上限外还按**最终可见 UTF-8 字节预算 24 KiB** 分页（命令与 MCP 共用），并按消毒后的字节数反算本页大小，`nextOffset` 跟随本页实际返回的文本，不会跳过正文。回读正文作为外部数据复用 `wrapUntrusted` 来源保护（只包裹 `text` 字段，`offset` / `nextOffset` / `totalCharacters` 等分页元数据保持可信），`available_skills`、`mcu-status` 等保留标记在回读时同样被消毒；返回流边界、总量和下一偏移。同一会话重开可取回持久输出，其他会话不能按同一调用 ID 读取。内存缓存最多 100 条、总量目标 4 MiB，淘汰后可回读磁盘；单个持久 JSON 限 32 MiB，写入使用哈希会话/调用名及排他临时文件，读写拒绝符号链接。Windows 文件权限仍受现有 ACL partial 边界约束。执行器默认对 stdout / stderr 各保留最多 64 KiB（Windows 按字节，兼容执行路径按字符截断），超限丢弃部分无法恢复；它与预览截断分别标明。Coding 的 MCP 文本结果超过 24 KiB 时先按会话保存完整正文（复用 `CommandOutputStore` 的兼容字段，不改 `CommandOutputEntry` 结构）；小结果保持原有逐块返回，只有超阈值才合并为一个有界预览块。只有保存成功才向模型提供首尾预览、省略数量与 `read_output` 指引；保存失败时把失败原因与「无回读记录、内联正文可能被截断」的提示放在**模型正文开头**，确保截断前可见，同时保留完整内联结果。预览 head/tail 各 8 KiB 且续读指引用纯文本，跨会话按 `toolCallId` 读取被拒绝。保存一次有界结果不能恢复未捕获的部分，`read_file` 的原生续读与 `find_files` / `search_files` 的结果上限保持原样。
 
 Windows ACL 是 `partial`：限制写入，读取、网络和进程可见性不受限；既有外部硬链接仍有风险，无法设置 Low 标签时可退为 DACL-only。UI 必须显示真实等级，不能声称完整隔离。只读 ACL 不能降级绕过；工作区模式临时申请 `danger-full-access` 逐次批准，实际绝对执行路径绑定审批票据。取消和超时清理整个子进程树。
 
@@ -147,9 +147,9 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 Coding 的 `find_files`/`search_files` 使用受控 `rg`；`MCU_RG_PATH` 可指定绝对可执行路径，未设置时从 Host PATH 解析，缺失时工具返回 `unavailable` 而不是成功空结果。工作区状态在 `.mcu-desktop/`，消息由 Pi 会话文件持久化，旧版模型非敏感配置（仅迁移用）与会话索引分别保存；权限按会话记录在 `.mcu-desktop/config/coding-capabilities.json` 的 `permissionMode`，新会话默认权限在 Electron `userData/preferences.json` 的 `defaultPermissionMode`（Main 是唯一写入者，Host 只读）；语言、主题、字号/字体与 Enter 行为同样存于该 `preferences.json`，由设置页写入并即时生效。**提供方（provider）设置改用 Pi 原生目录**：凭据写入 `getAgentDir()/auth.json`（经 Pi `ModelRuntime.login`，密钥不进入 renderer 快照或日志），自定义 OpenAI 兼容服务器写入 `getAgentDir()/models.json`（`providers.<id>`），列表只暴露 `hasKey` 布尔、不回读明文；`getAgentDir()` 默认 `~/.pi/agent`，可用 `MCU_PI_AGENT_DIR` 覆盖。提供方状态读取用与会话 binding 分离的只读 `ModelRuntime`（`refreshOnCreate:false`），避免每次 UI 读取新建或发起网络。Pi 会话 ID 属于工作区；DSH 适配层用工作区 ID 与 Pi 会话 ID 共同标识界面会话，避免不同工程中已有的 `desktop-session` 共用消息、标题或草稿缓存。Host 调用仍使用原 ID，既有历史无需迁移。侧栏列出所有已登记工作区的会话摘要并保持工作区顺序；切换只改变活动会话，点击其他工程的历史会先切换 Host。名称取自 Host 索引，时间与空白状态复用 Pi 的只读摘要；旧格式索引可读取，未知时间留空。DSH 新建请求可复用同一工作区的空白会话，产品不展示 Agent preset 选择器。
 
-Coding 桌面提交以 Pi 会话 ID 和 `requestId` 绑定原提交正文、附件回执与投递方式。Host 先将受理记录与有界资产写入 `.mcu-desktop/submissions/`，再投递；用 Pi 用户条目内的提交标记对账，标记不发送给模型。前端凭同一个 ID 清除对应回显；同 ID 重试只确认原受理，异内容拒绝，同文不同 ID 各自处理。只有不支持回执协议的旧 Host 才按文本对齐兼容回显。
+Coding 桌面提交以 Pi 会话 ID 和 `requestId` 绑定原提交正文、附件回执与投递方式。Host 先将受理记录与有界资产写入 `.mcu-desktop/submissions/`，再投递；用 Pi 用户条目内的提交标记对账，标记不发送给模型。前端凭同一个 ID 清除对应回显；同 ID 重试只确认原受理，异内容拒绝，同文不同 ID 各自处理。只有不支持回执协议的旧 Host 才按文本对齐兼容回显。兼容 `desktop:prompt` 入口保持原有 `text / attachments` 参数，不生成也不透传 `requestId`：兼容界面尚无实际生成与复用 ID 的调用方，DSH 主链的幂等已足够；此前为该入口扩展幂等曾导致附件丢失，已撤回。
 
-忙时排队由 Host 在下一轮投递完整输入，消费前重验附件；资产失效、损坏或重启后无法对账时显示待处理项，确认绑定恢复版本，不自动重投或降级成纯文本。原正文仅在资产仍可验证时可复制。每会话最多 16 条未处理提交、1024 条回执；已处理回执保留 7 天，资产有效期 15 分钟。`MCU_CODING_ATTACHMENT_QUEUE=0` 停用忙时附件排队。运行中的纯文本插话仍使用 Pi steering；带附件的插话明确拒绝。未投递的 Host 排队项可编辑、删除和改为插话，已交给 Pi 的插话不可逐条修改；旧队列仍保留兼容重建流程（见 vendor-provenance THINKRAIL-002）。
+忙时排队由 Host 在下一轮投递完整输入，消费前重验附件；资产失效、损坏或重启后无法对账时显示待处理项，确认绑定恢复版本，不自动重投或降级成纯文本。原正文仅在资产仍可验证时可复制。每会话最多 16 条未处理提交、1024 条回执；已处理回执保留 7 天，资产有效期 15 分钟。`MCU_CODING_ATTACHMENT_QUEUE=0` 停用忙时附件排队。运行中的纯文本插话仍使用 Pi steering；带附件的插话明确拒绝（`attachment-steer-unavailable`，草稿保留），排队发送则作为下一轮的 durable 队列项交付完整输入并在消费前重验；状态由现有 mode、错误码与真实队列投影表达，未新增 `delivery` 字段（原版 `Session.prompt` 不消费它，新增字段未形成用户收益，已简化撤回）。不会静默把插话改成交付到下一轮。未投递的 Host 排队项可编辑、删除和改为插话，已交给 Pi 的插话不可逐条修改；旧队列仍保留兼容重建流程（见 vendor-provenance THINKRAIL-002）。
 
 权限选择立即持久化到当前会话；运行中降权会取消当前轮次并撤销待审批动作，运行中升权不会扩大当前轮次权限；空闲切换立即重建会话应用新工具集。工作区替换期间屏蔽旧 Host 通知，待新 Host 就绪后统一发布视图。注入式工作区依赖由 pnpm 硬链安装，变更源码后重新构建再启动。
 
@@ -241,7 +241,7 @@ DSH manifest 标注 first-party 的文件没有上游原件，`sha256` 是首次
 
 ## 工程理解与轨迹优化方案
 
-本节落实[HAR-01–HAR-06](product.md#工程理解与轨迹优化)，是现有主文档内的当前实施安排；计划落盘不代表完成，当前实现状态见本节末，不另建计划或评审台账。先完成可信计时与工具契约，再调整模型使用工具的指导，最后以同口径样本检验质量和性能。实施沿用当前分支，保护已有未提交改动，不自动提交、切换分支或执行真实模型请求。
+本节落实[HAR-01–HAR-06](product.md#工程理解与轨迹优化)，是现有主文档内的当前实施安排；计划落盘不代表完成，当前实现状态见本节末，不另建计划或评审台账。先完成可信计时与工具契约，再调整模型使用工具的指导，最后以同口径样本检验质量和性能。任务 1–6 的勾选项表示代码与定向回归已落地，不代表桌面交互、真实模型或 Windows 产物验收；仍待验收的部分见本节末与[测试与检查](#测试与检查)。实施沿用当前分支，改动前记录基线，不自动提交、切换分支或执行真实模型请求。
 
 ### 基线与实施边界
 
@@ -266,58 +266,62 @@ DSH manifest 标注 first-party 的文件没有上游原件，`sha256` 是首次
 
 修改 `packages/runtime-pi/src/events.ts`、`session.ts` 和 `packages/runtime-contracts/src/index.ts`；按事件词汇变化同步 `packages/event-store/src/types.ts`、`schema.ts`、`replay.ts`。Host 与界面消费者为 `apps/agent-host/src/coding-service.ts`、`coding-snapshot-projection.ts`、`packages/desktop-protocol/src/journal.ts` 和 `apps/desktop/renderer/src/adapters/desktop-client/projection.ts`，只在投影确实需要新增字段时修改。
 
-- [ ] 先扩展 `packages/runtime-pi/tests/runtime-pi.test.ts`、`bridge.test.ts` 与 `apps/agent-host/tests/coding-usage.test.ts`：可控 provider 分别延迟响应、首个非空片段和结束；断言 start 空事件不能产生首内容时间，失败尝试与后续成功尝试不合并，旧日志缺字段保持未知。先运行相关用例确认当前映射无法满足新口径。
-- [ ] 经 Pi 公开的请求与响应回调采样真实边界，接入首个非空增量；真实请求回调不可用的 API 标为缺采样，不修改 SDK 私有循环或用 `message_start` 补造。Coding 的工具开始/结束落语义事件并附调用 ID、耗时、结果状态、退出码、结果字节数及参数摘要哈希，不记录凭据或复制正文；兼容 task 已由 ApprovalService 记录的事件不得重复。
-- [ ] 将轮次、模型步骤、失败重试和工具结果关联；结果持久化后才发布可恢复的完成引用，只有开始事件的调用保持未完成/未知。更新旧日志读取与事件覆盖说明；如新增事件类型，同步 schema 校验、回放与契约消费者，保留旧 hash 链验证，不覆盖历史事件。
-- [ ] 验证停止、网络错误、自动重试、并行工具以及重开后统计一致，回放不执行工具。运行 `pnpm exec vitest run packages/runtime-pi/tests/runtime-pi.test.ts packages/runtime-pi/tests/bridge.test.ts packages/event-store/tests/schema.test.ts packages/event-store/tests/store.test.ts apps/agent-host/tests/coding-usage.test.ts apps/agent-host/tests/coding-retry.test.ts apps/agent-host/tests/coding-snapshot-projection.test.ts tests/dsh-stats.test.ts`；若改 renderer 投影再加入 `apps/desktop/renderer/tests/desktop-projection.test.ts`。完成条件是一次可控多步会话只靠语义事件即可核对尝试、工具、结束原因与采样指标，正文仍通过 Pi 引用追溯。进入任务 2 前，在仓库外保留此时可恢复的基线构建、未提交补丁与配置摘要，供任务 6 对照；不通过自动提交保存，也不以旧历史样本代替新口径基线。
+- [x] 先扩展 `packages/runtime-pi/tests/runtime-pi.test.ts`、`bridge.test.ts` 与 `apps/agent-host/tests/coding-usage.test.ts`：可控 provider 分别延迟响应、首个非空片段和结束；断言 start 空事件不能产生首内容时间，失败尝试与后续成功尝试不合并，旧日志缺字段保持未知。先运行相关用例确认当前映射无法满足新口径。
+- [x] 经 Pi 公开的请求与响应回调采样真实边界，接入首个非空增量；真实请求回调不可用的 API 标为缺采样，不修改 SDK 私有循环或用 `message_start` 补造。Coding 的工具开始/结束落语义事件并附调用 ID、耗时、结果状态、退出码、结果字节数及参数摘要哈希，不记录凭据或复制正文；兼容 task 已由 ApprovalService 记录的事件不得重复。
+- [x] 将轮次、模型步骤、失败重试和工具结果关联；结果持久化后才发布可恢复的完成引用，只有开始事件的调用保持未完成/未知。更新旧日志读取与事件覆盖说明；如新增事件类型，同步 schema 校验、回放与契约消费者，保留旧 hash 链验证，不覆盖历史事件。
+- [x] 验证停止、网络错误、自动重试、并行工具以及重开后统计一致，回放不执行工具。运行 `pnpm exec vitest run packages/runtime-pi/tests/runtime-pi.test.ts packages/runtime-pi/tests/bridge.test.ts packages/event-store/tests/schema.test.ts packages/event-store/tests/store.test.ts apps/agent-host/tests/coding-usage.test.ts apps/agent-host/tests/coding-retry.test.ts apps/agent-host/tests/coding-snapshot-projection.test.ts tests/dsh-stats.test.ts`；若改 renderer 投影再加入 `apps/desktop/renderer/tests/desktop-projection.test.ts`。完成条件是一次可控多步会话只靠语义事件即可核对尝试、工具、结束原因与采样指标，正文仍通过 Pi 引用追溯。进入任务 2 前，在仓库外保留此时可恢复的基线构建、未提交补丁与配置摘要，供任务 6 对照；不通过自动提交保存，也不以旧历史样本代替新口径基线。
 
 ### 任务 2：路径发现与内容搜索（HAR-02）
 
 修改 `packages/agent-host/src/workspace-search.ts` 和 `coding-tools.ts`；新增 `packages/agent-host/src/workspace-find.ts`、`workspace-rg.ts` 分别负责路径匹配与受控后端执行，复用 `workspace-path.ts` 的边界。新增 `packages/agent-host/tests/workspace-search.test.ts`、`workspace-find.test.ts`；现有回归在 `coding-files.test.ts` 和 `workspace-path.test.ts`。
 
-- [ ] 建立合成仓库夹具：多级型号目录、独立源码与文档、被忽略目录、超出旧扫描预算的无关文件以及可定位的目标；写出路径 glob、大小写、上下文行与返回上限的行为测试，先确认旧工具缺少路径查找且大范围搜索可能遗漏目标。
-- [ ] 定位并复用受控的 `rg` 运行资源，经 Host 注入可执行路径，以 executable + args 启动，不拼 shell。SDK 资源定位只能在 `packages/runtime-pi` 内完成并导出项目类型，领域代码不 import Pi；若当前 SDK 不提供可分发资源，显式声明生产依赖并接入打包，而非依赖开发机全局 PATH。Windows 独立产物资源路径必须能通过不启动窗口的检查。
-- [ ] 实现 `find_files` 与增强后的 `search_files`，注册到只读/计划模式白名单及实际工具目录。内容搜索采用结构化输出，取消固定 16 MiB/4000 项作为正常全仓扫描边界；保留 3 秒期限和 64 KiB 可见结果预算，预算到限时保留已有结果并报告不完整。`rg` 退出 1 映射无匹配，退出 2、进程不可用和取消分别映射真实状态；后端缺失不降格为成功空结果。
-- [ ] 默认尊重 ignore 规则，额外排除 `node_modules`、`.git`、`.mcu-desktop`、`.env*`，不跟随符号链接或 junction。处理 Windows 大小写、路径别名和越界根；后端遍历与返回内容均不得绕过 `workspacePath` 的保护，仅在输出后过滤不算满足边界。受限模式下拒绝或取消不通过 shell 重试绕过。
-- [ ] 运行 `pnpm exec vitest run packages/agent-host/tests/workspace-search.test.ts packages/agent-host/tests/workspace-find.test.ts packages/agent-host/tests/coding-files.test.ts packages/agent-host/tests/workspace-path.test.ts apps/agent-host/tests/coding-permission-scope.test.ts`。覆盖正则不支持、长行、无结果、部分结果、读取错误、超时、取消、路径保护和可执行资源缺失；若改依赖/打包，另跑 `pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm build` 并验证产物内资源定位。完成条件是合成大仓库中的已知目标可被找到，失败与不完整状态真实可见。
+- [x] 建立合成仓库夹具：多级型号目录、独立源码与文档、被忽略目录、超出旧扫描预算的无关文件以及可定位的目标；写出路径 glob、大小写、上下文行与返回上限的行为测试，先确认旧工具缺少路径查找且大范围搜索可能遗漏目标。
+- [x] 定位并复用受控的 `rg` 运行资源，经 Host 注入可执行路径，以 executable + args 启动，不拼 shell。SDK 资源定位只能在 `packages/runtime-pi` 内完成并导出项目类型，领域代码不 import Pi；若当前 SDK 不提供可分发资源，显式声明生产依赖并接入打包，而非依赖开发机全局 PATH。Windows 独立产物资源路径必须能通过不启动窗口的检查。
+- [x] 实现 `find_files` 与增强后的 `search_files`，注册到只读/计划模式白名单及实际工具目录。内容搜索采用结构化输出，取消固定 16 MiB/4000 项作为正常全仓扫描边界；保留 3 秒期限和 64 KiB 可见结果预算，预算到限时保留已有结果并报告不完整。`rg` 退出 1 映射无匹配，退出 2、进程不可用和取消分别映射真实状态；后端缺失不降格为成功空结果。
+- [x] 默认尊重 ignore 规则，额外排除 `node_modules`、`.git`、`.mcu-desktop`、`.env*`，不跟随符号链接或 junction。处理 Windows 大小写、路径别名和越界根；后端遍历与返回内容均不得绕过 `workspacePath` 的保护，仅在输出后过滤不算满足边界。受限模式下拒绝或取消不通过 shell 重试绕过。
+- [x] 运行 `pnpm exec vitest run packages/agent-host/tests/workspace-search.test.ts packages/agent-host/tests/workspace-find.test.ts packages/agent-host/tests/coding-files.test.ts packages/agent-host/tests/workspace-path.test.ts apps/agent-host/tests/coding-permission-scope.test.ts`。覆盖正则不支持、长行、无结果、部分结果、读取错误、超时、取消、路径保护和可执行资源缺失；若改依赖/打包，另跑 `pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm build` 并验证产物内资源定位。完成条件是合成大仓库中的已知目标可被找到，失败与不完整状态真实可见。
 
 ### 任务 3：可引用且有界的文件读取（HAR-03）
 
 修改 `packages/agent-host/src/coding-tools.ts`，新增 `packages/agent-host/src/workspace-read.ts` 集中处理窗口、编码与预算；修改 `packages/agent-host/tests/coding-files.test.ts`，新增 `workspace-read.test.ts`。本任务沿用已有完整内容查询，不重新建设聊天/轨迹阅读器。
 
-- [ ] 先写行为测试：LF/CRLF 的真实行号、末行无换行、空文件、越过 EOF、Unicode、二进制、超长单行，以及大于旧 512 KiB 文件的窄窗口；非法小数/负数/零值拒绝。只读取需要的窗口和判定 EOF 所需的数据，以受限扫描及 AbortSignal 终止工作，不同步全量读取任意大文件。
-- [ ] 按固定接口返回路径、行号、显示范围和继续位置；保留原始文本与展示格式的职责边界。正文连同行号、路径头和分页提示合计采用 48 KiB 预算，为后续包装留余量，总工具文本不得超过后续 64 KiB 包装上限；多字节字符不能拆坏，超长行需明确标记未完整返回，不把被丢弃内容标成可恢复的完整行。
-- [ ] 校正不完整与 EOF：知道还有内容才给下一行 offset；遇到不能完整返回的单行时，明确当前限制与可用读取方式，不把“下一行”冒充当前行剩余内容。未知总行数省略；不能为展示总数偷偷读完整个大文件。取消、读取失败和越界拒绝采用原错误路径，不返回看似成功的空文本。
-- [ ] 回归“读取后多行编辑”：模型使用真实源码片段匹配 `oldText`，行号与包装不进入目标文件；既有 LF/CRLF、多次匹配拒绝、并发修改保护保持。运行 `pnpm exec vitest run packages/agent-host/tests/workspace-read.test.ts packages/agent-host/tests/coding-files.test.ts packages/agent-host/tests/workspace-path.test.ts apps/agent-host/tests/coding-execution.test.ts`。完成条件是窄窗口可引用、可续读且能支持精确编辑，可见截断与 details 一致。
+- [x] 先写行为测试：LF/CRLF 的真实行号、末行无换行、空文件、越过 EOF、Unicode、二进制、超长单行，以及大于旧 512 KiB 文件的窄窗口；非法小数/负数/零值拒绝。只读取需要的窗口和判定 EOF 所需的数据，以受限扫描及 AbortSignal 终止工作，不同步全量读取任意大文件。
+- [x] 按固定接口返回路径、行号、显示范围和继续位置；保留原始文本与展示格式的职责边界。正文连同行号、路径头和分页提示合计采用 48 KiB 预算，为后续包装留余量，总工具文本不得超过后续 64 KiB 包装上限；多字节字符不能拆坏，超长行需明确标记未完整返回，不把被丢弃内容标成可恢复的完整行。
+- [x] 校正不完整与 EOF：知道还有内容才给下一行 offset；遇到不能完整返回的单行时，明确当前限制与可用读取方式，不把“下一行”冒充当前行剩余内容。未知总行数省略；不能为展示总数偷偷读完整个大文件。取消、读取失败和越界拒绝采用原错误路径，不返回看似成功的空文本。
+- [x] 回归“读取后多行编辑”：模型使用真实源码片段匹配 `oldText`，行号与包装不进入目标文件；既有 LF/CRLF、多次匹配拒绝、并发修改保护保持。运行 `pnpm exec vitest run packages/agent-host/tests/workspace-read.test.ts packages/agent-host/tests/coding-files.test.ts packages/agent-host/tests/workspace-path.test.ts apps/agent-host/tests/coding-execution.test.ts`。完成条件是窄窗口可引用、可续读且能支持精确编辑，可见截断与 details 一致。
 
 ### 任务 4：调查、批量与收口指导（HAR-04；依赖任务 2、3）
 
 修改 `apps/agent-host/src/coding-system-prompt.ts` 与 `apps/agent-host/tests/coding-system-prompt.test.ts`，通过 `coding-context.test.ts`、`coding-loop.test.ts` 检验实际发给 Pi 的提示和工具目录。
 
-- [ ] 在现有索引/专项文档与不完整搜索规则上补充：路径未知先 `find_files`，内容未知再 `search_files`；根据状态和原因调整查询；独立的读/搜可在同一步执行，有依赖则等待真实结果；回答前检查关键符号与入口到输出的关系，证据足够后收口。
-- [ ] 不硬编码 GPIO、`docs/SPEC`、先文档后所有源码、每步 2–4 调用或禁止所有 shell 搜索；专用工具不足时允许已授权命令，并检查工具特有退出语义。不强制调用无关技能，不将单工具步骤本身计为错误。
-- [ ] 运行 `pnpm exec vitest run apps/agent-host/tests/coding-system-prompt.test.ts apps/agent-host/tests/coding-context.test.ts apps/agent-host/tests/coding-loop.test.ts`。单测只证明提示词和工具到达真实请求，不声称证明模型会遵守；真实调查路径是否改善留给任务 6 的样本验证。
+- [x] 在现有索引/专项文档与不完整搜索规则上补充：路径未知先 `find_files`，内容未知再 `search_files`；根据状态和原因调整查询；独立的读/搜可在同一步执行，有依赖则等待真实结果；回答前检查关键符号与入口到输出的关系，证据足够后收口。
+- [x] 不硬编码 GPIO、`docs/SPEC`、先文档后所有源码、每步 2–4 调用或禁止所有 shell 搜索；专用工具不足时允许已授权命令，并检查工具特有退出语义。不强制调用无关技能，不将单工具步骤本身计为错误。
+- [x] 运行 `pnpm exec vitest run apps/agent-host/tests/coding-system-prompt.test.ts apps/agent-host/tests/coding-context.test.ts apps/agent-host/tests/coding-loop.test.ts`。单测只证明提示词和工具到达真实请求，不声称证明模型会遵守；真实调查路径是否改善留给任务 6 的样本验证。
 
 ### 任务 5：技能目录与结果包装精简（HAR-05；依赖任务 1、3）
 
 修改 `packages/runtime-pi/src/skills.ts`、`coding-resources.ts`、`untrusted.ts`、`events.ts`；回归 `packages/runtime-pi/tests/coding-resources.test.ts`、`runtime-pi.test.ts` 和 `apps/agent-host/tests/coding-context.test.ts`。
 
-- [ ] 先覆盖用户明确指定技能、任务明确匹配与无关任务三个场景，以及同名、刷新、显式调用专用技能和引用相对路径。目录精简优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句 120 字符截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录能区分目录、正文和引用。
-- [ ] 将重复结果说明改为简短、准确的来源边界，避免“不能基于任何结果调用工具”一类妨碍正常证据追踪的措辞。保留保留标记消毒、标签闭合防伪和凭据保护；本地仓库内容不升级为系统/用户授权。协调任务 3 的可见预算，后续包装不得再次静默截断。
-- [ ] 用合成目录和工具结果统计字符/字节节省，仅将其视为格式收益；不从字符数直接推算服务商 tokens 或整体提速。运行 `pnpm exec vitest run packages/runtime-pi/tests/coding-resources.test.ts packages/runtime-pi/tests/runtime-pi.test.ts packages/runtime-pi/tests/host-permissions.test.ts packages/agent-host/tests/coding-files.test.ts apps/agent-host/tests/coding-context.test.ts`。完成条件是目录更紧凑且显式技能仍能加载、相对引用仍正确、数据伪造标记不能获得授权。
+- [x] 先覆盖用户明确指定技能、任务明确匹配与无关任务三个场景，以及同名、刷新、显式调用专用技能和引用相对路径。目录精简优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句 120 字符截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录能区分目录、正文和引用。
+- [x] 将重复结果说明改为简短、准确的来源边界，避免“不能基于任何结果调用工具”一类妨碍正常证据追踪的措辞。保留保留标记消毒、标签闭合防伪和凭据保护；本地仓库内容不升级为系统/用户授权。协调任务 3 的可见预算，后续包装不得再次静默截断。
+- [x] 用合成目录和工具结果统计字符/字节节省，仅将其视为格式收益；不从字符数直接推算服务商 tokens 或整体提速。运行 `pnpm exec vitest run packages/runtime-pi/tests/coding-resources.test.ts packages/runtime-pi/tests/runtime-pi.test.ts packages/runtime-pi/tests/host-permissions.test.ts packages/agent-host/tests/coding-files.test.ts apps/agent-host/tests/coding-context.test.ts`。完成条件是目录更紧凑且显式技能仍能加载、相对引用仍正确、数据伪造标记不能获得授权。
 
 ### 任务 6：统一口径的离线分析与真实样本比较（HAR-06；依赖任务 1–5）
 
 新增只读 `scripts/analyze-coding-trajectory.ts` 和 `tests/coding-trajectory-analysis.test.ts`，消费任务 1 的元数据；Pi 记录通过 `packages/runtime-pi` 的项目接口归一化，DSH 外部记录作为只读输入处理，不增加运行时 DSH 依赖。脚本不发起模型请求、不启动桌面、不执行历史工具；生产采样通过既有 Host 能力显式启用。
 
-- [ ] 支持显式 `--format pi|dsh`、`--input`、可选 `--events` 和 `--output`，输出 JSON；流式、有界解析，解压后输入上限 64 MiB，超过时拒绝而非静默统计部分历史。输入路径由本地操作者提供，报告仅输出运行标识、配置和汇总，不复制问题正文、工具结果、凭据或机器绝对路径；合成夹具留在测试代码内。最小验证命令为 `pnpm exec tsx scripts/analyze-coding-trajectory.ts --format pi --input <本地会话文件> --events <本地事件文件> --output <本地汇总文件>`。
-- [ ] 输出步骤/尝试/工具数量、每工具分布、工具批次密度、可识别的窗口重复读取、结束原因、重试、用量桶和有证据的延迟；区别分段续读与相同窗口重复读取，不能将 API start 到 end 称为纯解码。对照语义事件与 Pi 记录的一致性，缺采样标为未知，不能从消息持久化时间推造首 token。运行 `pnpm exec vitest run tests/coding-trajectory-analysis.test.ts`，覆盖零值、缺失、重试、旧日志、不完整尾行、损坏输入和解压预算；再跑 `pnpm typecheck:scripts`。
-- [ ] 固定被分析工程版本、问题、provider 实际路由/API、模型、推理/输出参数、权限、资源目录和初始会话状态，分别记录 Harness 基线与候选构建及本地补丁身份；每配置至少 3 次，交错运行任务 1 保留的基线、工具改进、再加提示词、再加上下文精简，避免总是后运行的方案获得缓存优势。记录预热方式和缓存状态，无法控制服务端缓存时明确限制。真实请求只在显式启用时运行，普通单测不联网；不能统一 API 的 DSH 样本单独列为外部参照，不冒充控制组。
-- [ ] 对工程解释用例逐项核对版本装配、UI 数据源、核心转换、模板输出、跨模块闭环、真实符号与可核查引用；另用不同目录结构的工程解释任务检查泛化。先判质量是否合格，再报告耗时、工具数、尝试数、输入/缓存与中位数波动，解释错误重试和缓存差异。结果不低于基线质量且中位耗时/调用数改善才记为收益；落在基线波动内只记趋势。真实模型开发的双技术栈 COD-18 仍单独验收，不由这两个解释任务替代。
+- [x] 支持显式 `--format pi|dsh`、`--input`、可选 `--events` 和 `--output`，输出 JSON；流式、有界解析，解压后输入上限 64 MiB，超过时拒绝而非静默统计部分历史。输入路径由本地操作者提供，报告仅输出运行标识、配置和汇总，不复制问题正文、工具结果、凭据或机器绝对路径；合成夹具留在测试代码内。最小验证命令为 `pnpm exec tsx scripts/analyze-coding-trajectory.ts --format pi --input <本地会话文件> --events <本地事件文件> --output <本地汇总文件>`。分析工具本身已实现，不等于对照实验完成。
+- [x] 输出步骤/尝试/工具数量、每工具分布、工具批次密度、可识别的窗口重复读取、结束原因、重试、用量桶和有证据的延迟；区别分段续读与相同窗口重复读取，不能将 API start 到 end 称为纯解码。对照语义事件与 Pi 记录的一致性，缺采样标为未知，不能从消息持久化时间推造首 token。运行 `pnpm exec vitest run tests/coding-trajectory-analysis.test.ts`，覆盖零值、缺失、重试、旧日志、不完整尾行、损坏输入和解压预算；再跑 `pnpm typecheck:scripts`。分析工具本身已实现，不等于对照实验完成。
+- [ ] 固定被分析工程版本、问题、provider 实际路由/API、模型、推理/输出参数、权限、资源目录和初始会话状态，分别记录 Harness 基线与候选构建及本地补丁身份；每配置至少 3 次，交错运行任务 1 保留的基线、工具改进、再加提示词、再加上下文精简，避免总是后运行的方案获得缓存优势。记录预热方式和缓存状态，无法控制服务端缓存时明确限制。真实请求只在显式启用时运行，普通单测不联网；不能统一 API 的 DSH 样本单独列为外部参照，不冒充控制组。**分析工具与固定条件清单已实现，但完整交错对照与质量核对尚未完成**：现有 3+3 只读对照样本少、缓存不受控、schema 与结果格式不同；`--compare` 已拒绝不同条件混算，但还没有在同一批固定条件下完成可判质量的基线/候选对照。
+- [ ] 对工程解释用例逐项核对版本装配、UI 数据源、核心转换、模板输出、跨模块闭环、真实符号与可核查引用；另用不同目录结构的工程解释任务检查泛化。先判质量是否合格，再报告耗时、工具数、尝试数、输入/缓存与中位数波动，解释错误重试和缓存差异。结果不低于基线质量且中位耗时/调用数改善才记为收益；落在基线波动内只记趋势。真实模型开发的双技术栈 COD-18 仍单独验收，不由这两个解释任务替代。**质量评估未完成**：未见工程的单步固定证据实验只能说明模型在给定材料上的单步回答表现，不能证明原差距主要来自工具循环，也不能证明生产提示词已有泛化收益；下一步应先在未见工程上做完整的调查、修改与验证任务，每次只改变一项提示词或工具行为，只有改善成功率、减少漏证据或无效操作的改动才保留。
 
 ### 当前实现状态（2026-11-14）
 
 HAR-01–HAR-06 的代码与本地失败测试、定向回归已落地：Pi 公开请求/响应/首内容回调与工具事件写入语义事件；`find_files` 与增强 `search_files` 使用受控 `rg`，状态区分完整、不完整、不可用、失败和取消；`read_file` 返回真实路径、行号、显示范围与继续位置；提示词补充调查/收口指导；技能目录改为一行式并保留完整触发条件；轨迹分析脚本支持 Pi/DSH 只读汇总。2026-11-14 使用当前 `openai-completions` 路由和同一 GPIO 问题完成 3 次真实候选运行：墙钟 356 / 380 / 484 秒（中位 380 秒），模型尝试 57 / 55 / 60 次，工具调用 82 / 79 / 111 次，答案 9,939 / 13,918 / 12,852 字符；与历史单次基线 424.4 秒、67 次尝试、111 次工具、8,986 字符相比，候选中位耗时约下降 10%，调用数下降约 15%–26%。该对照不是同时刻的三次基线，质量仅完成关键符号与链路覆盖抽查，不等同于完整 rubric 或 HAR-04/06 验收。 新分析器已用确定计数的 Pi/DSH 夹具及本地模拟接口生成的两份真实格式日志验证；两侧均可追踪查找、检索和读取，工具批次密度均按实际有工具的步骤计算。DSH 的用量从消息事件读取，缺少首内容时间时留空。2026-11-14 另以同一固定 GPIO 源码、空会话、Command Go 的 `deepseek/deepseek-v4.1-flash` 和 Chat Completions 做了 DSH headless 与 McuStudio Host 各 3 次交错的只读对照。六份答案均覆盖 UI、预处理和 HAL/LL 主链路，但未完整说明型号代码配置的回退及公共/系列/型号宏表覆盖，完整质量门槛两组均为 0/3。观察到的轮次耗时中位数分别为 261.09 和 336.19 秒，工具调用中位数分别为 72 和 110；每组样本少、服务端缓存不受控制、工具 schema 和结果格式也不同，数字用于定位调查开销。保持当前默认；这次未见压缩或大结果重复读取，继续使用现有有界文件分页。单个工程解释任务不代替 COD-18，也不足以证明通用 Coding 质量持平。Windows 独立产物的 `rg` 复制与 `MCU_RG_PATH` 注入已接入打包脚本，`pnpm desktop:pack:win` 已通过资源检查并确认 `win-unpacked/resources/rg.exe` 存在；尚未运行安装包 E2E。
+
+09′ 补齐了只读分析的固定条件与多轮汇总口径：`scripts/analyze-coding-trajectory.ts` 支持 `--config`（白名单固定条件，`question` 只接受标识符，不复制问题正文、工具结果、凭据或绝对路径）与 `--compare`（多轮 min/median/max，偶数样本取中间两值均值；条件缺失、不一致或排除 `runIndex` 后为空都直接拒绝，汇总结果标注 `conditionsEnforced: true`，并显式输出 `qualityGate: 'not-evaluated'` 表示脚本不判答案质量）。2026-11-14 在**未见工程**（`deepseek-harness` 系统提示分段源码）上，以 `deepseek/deepseek-v4.1-flash` / `openai-completions` / 16384 输出上限、无工具、固定 10,473 字节证据，交错运行当前生产提示（4,959 字节）与最小身份提示（109 字节）各 3 次：按三点 rubric 两臂均 9/9，质量无可分辨差异；wall 中位 41,111 / 28,459 ms，样本少且服务端缓存不受控，不构成提示词成本结论。结合上段 3+3 只读对照（工具调用中位 72 / 110、耗时中位 261.09 / 336.19 秒、完整质量门槛两组均 0/3）与下文 DSH 只读会话的实际提示规模，这些数字**只能用于定位调查开销**，样本少、服务端缓存不受控、工具 schema 与结果格式也不同，不能作因果结论。本轮实验同时更换了工程、预先提供固定证据并禁用工具，两臂质量均 9/9、无可分辨差异，只说明模型在给定材料上的**单步回答表现**；它**不能证明原先的差距主要来自工具循环，也不能证明生产提示词已有泛化收益**。提示词实验在 GPIO 特定机制上的局部收益未在未见工程复现，不能记为通用质量提升。`--compare` 已改为在固定条件不一致或缺失时拒绝汇总，避免不同模型/路由/权限或被手写的样本被合成一组中位数。保持当前默认；本轮是无工具单次回答，不与工具循环合格率或延迟混算，不代替 COD-18，也不作为「质量已接近 DSH」的依据。逐轮研究与复现记录只保留在本地私有目录，不进入仓库或公开清单。
+
+11 的真实模型验收在用户明确授权下用 Command Go `deepseek/deepseek-v4.1-flash` 完成：`pnpm test:cdp` 冒烟 **10/10**、CDP 进阶真实命令审批 **10/10**（批准→真实 `exit 0`、拒绝→不执行）；`dsh-coding-live.spec.ts` 双技术栈 COD-18 **2 通过 / 1 跳过 / 0 失败**（2.0 分钟），TypeScript 与 Python 两个受控工程均由真实失败 `exit 1` 起、模型读源与测试后只改指定的两个文件、独立复测 `exit 0` 且 4/4 测试通过，Git diff 与冻结命令审批记录齐全，全程无代码干预；第三例因当前 `workspace-path.ts` 已修复而按设计自动跳过。凭据只从 `~/.pi/agent/auth.json` 运行时读取，未打印、未写盘、未进仓库。Windows 安装包批次（打包与 `test:e2e:packaged`）按用户叫停未继续，未运行；桌面交互的其余可控 provider 批次未在本轮重跑。以上不证明通用 Coding 质量持平，也不代替 COD-18 的完整双技术栈人工抽检。
 
 ### DSH 可复用项复核（2026-11-14）
 
@@ -359,7 +363,7 @@ DSH 会话首次发送采用首条用户文字的确定性回退标题（最多 
 
 轨迹的模型区间采用 Pi 消息起始时间和会话条目保存时间，工具区间从模型完成到真实工具结果时间；执行结束通知先于结果落盘时，等待持久化结果再发布完成记录，重载后保持相同区间。统计只展示有时间证据的区间，缺少首 token 采样时 TTFT、解码耗时和速度留空。运行中消息入历史后关联原版提交请求 ID，清理对应的排队和引导回显。 模型失败始终投影可读错误分类，不直接暴露可能含凭据的 provider 原始错误；真实 Pi `auto_retry_start` 通过语义事件关联对应失败响应，原版重试卡和统计在重开后恢复。旧记录缺少退避时长时显示未知，不补造计时。命令非零退出、超时、取消和工具异常均计入工具失败；失败元数据与终端卡的 `isError` 呈现约定独立。
 
-每次用户轮有 Host `turnId`；实际 Agent 循环、逻辑模型步骤和模型尝试另用 `cycleId`、`logicalStepId`、`attemptId` 关联请求、响应、用量和工具。Pi `agent_settled` 后发布最终结算，重试中途错误不覆盖结果。模型请求的版本化证据记录最终上下文角色及内容块计数、进程内系统分段与有效工具 schema 的 HMAC、可用的历史叶和压缩条目。区分配置路由与 assistant 报告的路由；不存 HTTP 正文、凭据、图片或工具参数。压缩分别记录手动、阈值、溢出、未知原因与结果；仅有证据时记录实际压缩前值及估算后值，失败或取消不计作成功。
+每次用户轮有 Host `turnId`；实际 Agent 循环、逻辑模型步骤和模型尝试另用 `cycleId`、`logicalStepId`、`attemptId` 关联请求、响应、用量和工具。Pi `agent_settled` 后发布最终结算，重试中途错误不覆盖结果。模型请求的版本化证据（`packages/runtime-pi/src/request-evidence.ts`，`version:2`）记录最终上下文角色及内容块计数、系统分段名与内容摘要、有效工具 schema 的摘要、可用的历史叶和压缩条目；`systemVersion`（`context_with_system` 投影视角）与 `wireSystemVersion`（`before_provider_request` 发射视角）分别记录，二者格式本就不同，不得凭其不等判定重写，重写只由 `noteRewrite()` 显式登记原因。摘要密钥取自工作区外 `MCU_PREFERENCE_DIR` 的本地持久随机文件（不由公开会话 ID 派生），因此同一会话跨重启可比；未注入该目录时退回进程内随机密钥并标 `keyEpoch:'process-local'`，密钥轮换后旧版本显式标未知。`MCU_CODING_REQUEST_EVIDENCE_V2=0` 可回退到 `version:1`。区分配置路由与 assistant 报告的路由；请求证据不存 HTTP 正文、凭据、图片或工具参数（Pi 会话文件本身是消息真源，存有图片字节与工具参数）。压缩分别记录手动、阈值、溢出、未知原因与结果；仅有证据时记录实际压缩前值及估算后值，失败或取消不计作成功。
 
 测试按当前行为组织：纯逻辑与协议测试、真实 Pi + Host + 文件/进程集成、Electron E2E、独立产物冒烟。可控 provider 只代替外部模型网络，真实会话、工具、磁盘、权限和退出码仍实际执行。保留有独立故障价值的负向用例；不保留包名占位、源码字符串自检或重复演示夹具测试。兼容 task 的防假成功、权限、取消和恢复回归仍有效。
 

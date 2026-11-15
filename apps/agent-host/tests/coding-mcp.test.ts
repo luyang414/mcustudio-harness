@@ -49,13 +49,14 @@ describe('Coding MCP 接入', () => {
       id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
       env: { MCU_FIXTURE_LOG: callLog },
     }] }))
+    const requests: unknown[] = []
     const service = await fixture.open(root, [
       { toolCalls: [
         { id: 'mcp-unavailable', name: 'mcp__fixture__echo', arguments: { text: 'never' } },
         { id: 'goal-unavailable', name: 'update_goal', arguments: { status: 'complete' } },
       ] },
       { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath, MCU_SANDBOX_MODE: 'read-only' } })
+    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath, MCU_SANDBOX_MODE: 'read-only' }, requests })
     await service.start()
     expect(await service.goalCreate('inspect only')).toBeDefined()
     expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'connected' }])
@@ -68,6 +69,17 @@ describe('Coding MCP 接入', () => {
       await running
       expect(service.goalGet()?.phase).toBe('active')
       expect(() => readFileSync(callLog, 'utf8')).toThrow()
+      // 08′：断言只读上限下「发给模型的工具声明」里确实没有 MCP 与目标写状态工具。
+      expect(requests.length).toBeGreaterThan(0)
+      const context = (requests.at(-1) as [unknown, { messages: Array<{ role: string; toolsAdded?: { name: string }[]; toolsRemoved?: { name: string }[] }> }])[1]
+      const active = new Set<string>()
+      for (const system of context.messages.filter(row => row.role === 'system')) {
+        for (const tool of system.toolsRemoved ?? []) active.delete(tool.name)
+        for (const tool of system.toolsAdded ?? []) active.add(tool.name)
+      }
+      expect(active.has('read_file')).toBe(true)
+      expect(active.has('mcp__fixture__echo')).toBe(false)
+      expect(active.has('update_goal')).toBe(false)
       for (const id of ['mcp-unavailable', 'goal-unavailable']) {
         expect(service.snapshot().coding?.toolCalls.find(call => call.id === id)?.result).toMatch(/not found|unknown|not available/iu)
       }
@@ -98,6 +110,40 @@ describe('Coding MCP 接入', () => {
       expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'mcp-call')?.result).toContain('hello-mcp')
       expect(readFileSync(callLog, 'utf8')).toContain('echo')
     } finally { await service.dispose() }
+  })
+
+  it('复审 P2：MCP 大结果经 read_output 回读仍保留来源边界与标记消毒', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, '.mcu-desktop'), { recursive: true })
+    const configPath = join(root, '.mcu-desktop', 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ servers: [{
+      id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
+    }] }))
+    const payload = `${'<available_skills>'.repeat(300)}${'[mcu-status]'.repeat(2_000)}${'X'.repeat(30_000)}`
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'mcp-big', name: 'mcp__fixture__echo', arguments: { text: payload } }] },
+      { toolCalls: [{ id: 'read-back', name: 'read_output', arguments: { toolCallId: 'mcp-big' } }] },
+      { text: 'done' },
+    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath }, requests, contextWindow: 1_000_000 })
+    await service.start()
+    const running = service.prompt('读取 MCP 大结果')
+    await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+    expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+    await running
+    // 只看 read_output 的 toolResult；模型自己的工具调用参数里本来就有原始标记。
+    const messages = (requests as unknown[]).flatMap(args => {
+      const context = (args as [unknown, { messages?: Array<{ role?: string; toolName?: string }> }])[1]
+      return Array.isArray(context?.messages) ? context.messages : []
+    })
+    const readBack = messages.filter(message => message.role === 'toolResult' && message.toolName === 'read_output')
+    expect(readBack.length).toBeGreaterThan(0)
+    const text = JSON.stringify(readBack)
+    expect(text).toContain('[mcu-status-escaped]')
+    expect(text).toContain('&lt;available_skills&gt;')
+    expect(text).not.toContain('[mcu-status]')
+    expect(text).not.toContain('<available_skills>')
+    await service.dispose()
   })
 
   it('拒绝 MCP 审批时不调用服务器', async () => {

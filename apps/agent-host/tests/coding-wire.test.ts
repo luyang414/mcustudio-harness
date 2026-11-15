@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
+import { createRequestEvidence } from '../../../packages/runtime-pi/src/request-evidence.ts'
 
 interface WireRequest {
   messages: Array<{ role: string; content?: unknown; tool_call_id?: string }>
@@ -70,6 +71,17 @@ it.each([
     expect(readSchema['offset']).toMatchObject({ type: 'integer', minimum: 1, default: 1 })
     expect(readSchema['limit']).toMatchObject({ type: 'integer', maximum: 2000, default: 2000 })
     expect(service.snapshot().coding?.settlement?.outcome).toBe('completed')
+    // 01′：确认真实 Chat Completions wire 的 system 消息能被请求证据的双视角提取。
+    expect(requests[0]!.messages[0]?.role).toBe('system')
+    const probeDir = mkdtempSync(join(tmpdir(), 'wire-evidence-'))
+    try {
+      const probe = createRequestEvidence({ keyDir: probeDir })
+      const wireEvidence = probe.request({ messages: requests[0]!.messages, tools: requests[0]!.tools }, undefined) as Record<string, unknown>
+      expect(wireEvidence['version']).toBe(2)
+      expect(typeof wireEvidence['wireSystemVersion']).toBe('string')
+    } finally {
+      rmSync(probeDir, { recursive: true, force: true })
+    }
   } finally {
     await service.dispose()
     const closed = new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()))

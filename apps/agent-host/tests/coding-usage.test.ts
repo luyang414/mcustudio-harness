@@ -1,10 +1,20 @@
 import { expect, it } from 'vitest'
-import { writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
+
+it('审核 P2-2：MCU_PREFERENCE_DIR 落在工作区内时不写证据密钥', async () => {
+  const root = fixture.temp()
+  const preferences = join(root, 'global-prefs')
+  mkdirSync(preferences, { recursive: true })
+  const service = await fixture.open(root, [{ text: 'ok' }], { env: { MCU_PREFERENCE_DIR: preferences } })
+  await service.start()
+  await service.prompt('hello')
+  expect(existsSync(join(preferences, '.request-evidence-key'))).toBe(false)
+})
 
 it('只发布最终结算：模型错误和输出截断后仍可继续同一会话', async () => {
   const service = await fixture.open(fixture.temp(), [

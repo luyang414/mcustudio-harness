@@ -10,6 +10,7 @@ import {
 } from '@agent-desktop/runtime-pi'
 import { CommandAbortedError, CommandExecutor, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, validateCommandTimeout, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import type { CommandOutputStore } from './output-store.js'
+import { pageForUntrustedRead, READ_OUTPUT_PAGE_BYTES } from './bounded-result.js'
 import { protectedWorkspaceName, workspacePath as pathInside } from './workspace-path.js'
 import { findWorkspaceFiles, searchWorkspaceContent } from './workspace-rg.js'
 import { MAX_READ_LINES, readWorkspaceFile } from './workspace-read.js'
@@ -368,6 +369,8 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
           : `[Search ${result.status}; returned ${result.returnedCount} matches${result.reason === undefined ? '' : `; ${result.reason}`}; scope: ${result.scope}]`
         return textResult([...result.matches, summary].join('\n'), {
           matches: result.returnedCount,
+          // 06′：与显示行同源的结构化路径（去重、受 limit 约束），不从显示正文解析。
+          matchedPaths: result.paths ?? [],
           status: result.status,
           returnedCount: result.returnedCount,
           truncated: result.truncated,
@@ -632,8 +635,8 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'read_output',
       label: 'Read Output',
-      description: '按 toolCallId 读取本次会话中命令已保留的输出；超出执行器上限的内容无法恢复。',
-      promptSnippet: 'read_output(toolCallId, offset=0, limit=32768) - page captured stdout then stderr by Unicode character offset; continue at nextOffset; executor overflow cannot be recovered',
+      description: '按 toolCallId 读取本次会话中命令或 MCP 工具已保留的输出；每页按最终可见字节预算分页，超出执行器上限的内容无法恢复。',
+      promptSnippet: `read_output(toolCallId, offset=0, limit=32768) - page retained output; each page is capped at ${READ_OUTPUT_PAGE_BYTES} UTF-8 bytes and nextOffset follows the actually returned text; executor overflow cannot be recovered`,
       parameters: schema({
         type: 'object',
         properties: { toolCallId: { type: 'string' }, offset: { type: 'integer', minimum: 0 }, limit: { type: 'integer', minimum: 1, maximum: READ_OUTPUT_LIMIT } },
@@ -651,9 +654,12 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 || limit > READ_OUTPUT_LIMIT) throw new Error(`limit must be between 1 and ${READ_OUTPUT_LIMIT}`)
         const chars = Array.from(entry.stdout + entry.stderr)
         if (offset > chars.length) throw new Error('offset exceeds output length')
-        const nextOffset = Math.min(chars.length, offset + limit)
-        const metadata = { toolCallId: id, exitCode: entry.exitCode, offset, nextOffset, totalCharacters: chars.length, stdoutCharacters: Array.from(entry.stdout).length, stderrCharacters: Array.from(entry.stderr).length, end: nextOffset === chars.length, characterUnit: 'Unicode code points', truncated: entry.truncated }
-        return textResult(JSON.stringify({ ...metadata, text: chars.slice(offset, nextOffset).join(''), ...(entry.truncated ? { warning: '输出已截断；超出执行器上限的内容未保留，无法恢复。' } : {}) }), metadata)
+        // 04′ P1/P2：按最终可见字节预算分页；回读正文会经 wrapUntrusted 消毒后截断，
+        // 因此按消毒后的字节数反算页大小，保证 nextOffset 对应实际可见内容。
+        const page = pageForUntrustedRead(chars, offset, limit)
+        const nextOffset = page.nextOffset
+        const metadata = { toolCallId: id, exitCode: entry.exitCode, offset, nextOffset, totalCharacters: chars.length, stdoutCharacters: Array.from(entry.stdout).length, stderrCharacters: Array.from(entry.stderr).length, end: nextOffset === chars.length, characterUnit: 'Unicode code points', pageBytes: READ_OUTPUT_PAGE_BYTES, truncated: entry.truncated }
+        return textResult(JSON.stringify({ ...metadata, text: page.text, ...(entry.truncated ? { warning: '输出已截断；超出执行器上限的内容未保留，无法恢复。' } : {}) }), metadata)
       },
     },
   ]
@@ -664,7 +670,8 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     execute: (id, params, signal) => options.askUser!(id, params, signal),
   })
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files', ...(options.planMode === true ? [] : ['read_output'])])
+  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files',
+    ...(options.planMode === true ? [] : ['read_output'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({
     name: 'exit_plan_mode',

@@ -49,6 +49,7 @@ export {
   usageDelta,
   wrapExecCommandResult,
   wrapMcpToolResult,
+  wrapReadOutputResult,
   type BridgeContext,
 } from './events.js'
 export {

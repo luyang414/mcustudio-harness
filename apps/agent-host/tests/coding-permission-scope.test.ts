@@ -164,6 +164,31 @@ describe('Coding 权限作用域', () => {
     } finally { await service.abort(); await running }
   })
 
+  it('只读与计划模式发给模型的工具声明只含只读工具', async () => {
+    for (const setup of ['read-only', 'plan'] as const) {
+      const root = fixture.temp()
+      const requests: unknown[] = []
+      const service = await fixture.open(root, [{ text: 'done' }], { requests })
+      await service.start()
+      if (setup === 'read-only') expect(await service.setPermissionMode('read-only')).toBe(true)
+      else expect(await service.setPlanMode(true)).toBe(true)
+      expect(await service.prompt('inspect')).toBe(true)
+      expect(requests.length).toBeGreaterThan(0)
+      const context = (requests.at(-1) as [unknown, { messages: Array<{ role: string; toolsAdded?: { name: string }[]; toolsRemoved?: { name: string }[] }> }])[1]
+      const active = new Set<string>()
+      for (const system of context.messages.filter(row => row.role === 'system')) {
+        for (const tool of system.toolsRemoved ?? []) active.delete(tool.name)
+        for (const tool of system.toolsAdded ?? []) active.add(tool.name)
+      }
+      expect(active.size).toBeGreaterThan(0)
+      expect(active.has('read_file')).toBe(true)
+      for (const forbidden of ['write_file', 'edit_file', 'exec_command', 'update_goal']) {
+        expect(active.has(forbidden)).toBe(false)
+      }
+      await service.dispose()
+    }
+  })
+
   it('运行中切档也写入会话记录，重开后按该会话恢复', async () => {
     const root = fixture.temp()
     const service = await fixture.open(root, [{ text: 'slow', waitForAbort: true }, { text: 'after' }])

@@ -39,6 +39,33 @@ it('同轮只在真实读取后注入该子目录的已准入规则', async () =
   expect(JSON.stringify(requests[3])).not.toMatch(/SCOPED_RULE_/u)
 })
 
+it('06′ 真实 find_files / search_files 结果把子目录规则注入下一次模型请求', async () => {
+  const root = fixture.temp()
+  for (const dir of ['a', 'b']) {
+    mkdirSync(join(root, dir))
+    writeFileSync(join(root, dir, 'AGENTS.md'), `SCOPED_RULE_${dir}`)
+    writeFileSync(join(root, dir, 'file.txt'), 'evidence')
+  }
+  writeFileSync(join(root, 'AGENTS.md'), 'ROOT_RULE')
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [
+    { toolCalls: [{ id: 'find-a', name: 'find_files', arguments: { pattern: 'a/*.txt' } }] },
+    { toolCalls: [{ id: 'search-all', name: 'search_files', arguments: { pattern: 'evidence' } }] },
+    { text: 'done' },
+  ], { projectResources: ['AGENTS.md', 'a/AGENTS.md', 'b/AGENTS.md'], requests })
+  await service.start()
+  await service.prompt('inspect')
+  expect(requests.length).toBeGreaterThanOrEqual(3)
+  // 首轮只有根规则；真实 find_files 触达 a 后，下一次请求才出现 a 的规则。
+  expect(JSON.stringify(requests[0])).toContain('ROOT_RULE')
+  expect(JSON.stringify(requests[0])).not.toMatch(/SCOPED_RULE_/u)
+  expect(JSON.stringify(requests[1])).toContain('SCOPED_RULE_a')
+  expect(JSON.stringify(requests[1])).not.toContain('SCOPED_RULE_b')
+  // 真实 search_files 命中 a 与 b 两个目录后，两条规则各出现一次（有界、不重复）。
+  expect(JSON.stringify(requests[2]).match(/SCOPED_RULE_a/gu)).toHaveLength(1)
+  expect(JSON.stringify(requests[2])).toContain('SCOPED_RULE_b')
+})
+
 it('Host 从工作区外载入精确授权，更新文件后原授权失效', async () => {
   const root = fixture.temp()
   const preferences = fixture.temp()

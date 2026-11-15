@@ -58,6 +58,10 @@ export interface HostSessionSpec {
   codingTurnId?: () => string | undefined
   skillCatalogBudget?: boolean
   skillCarryover?: boolean
+  /** 请求证据 v2 的持久密钥目录（工作区外）；缺省时不落盘、退回进程内随机密钥。 */
+  evidenceKeyDir?: string
+  /** false 关闭请求证据 v2，回到进程内随机 HMAC + version:1。 */
+  requestEvidenceV2?: boolean
   codingToolAllowed?: (name: string) => boolean
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
   /** 额外提示词模板目录（全局 Pi prompts）；项目 `.pi/prompts` 由 Pi 按 cwd 自动发现。 */
@@ -263,6 +267,8 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     mode,
     sessionFile: spec.sessionFile,
     ...(timing === undefined ? {} : { timing }),
+    ...(spec.evidenceKeyDir === undefined ? {} : { evidenceKeyDir: spec.evidenceKeyDir }),
+    ...(spec.requestEvidenceV2 === undefined ? {} : { requestEvidenceV2: spec.requestEvidenceV2 }),
     contextPrepared: messages => { requestSystems = messages.filter(message => message.role === 'system') },
     ...(spec.context === undefined ? {} : { context: spec.context }),
     ...(spec.contextSuffix === undefined ? {} : { contextSuffix: spec.contextSuffix }),
