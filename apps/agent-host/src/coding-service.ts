@@ -425,7 +425,7 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
   let index: ReadonlyMap<string, string> = new Map()
   let indexTruncated = false
   try {
-    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'ls-files', '--stage', '-z', '--', '.', ':(exclude).mcu-desktop/**'], {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'ls-files', '--stage', '--full-name', '-z', '--', '.', ':(exclude).mcu-desktop/**'], {
       cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_INDEX_MAX_BUFFER,
     })
     const parsed = parseGitIndexSnapshot(stdout, prefix, false)
@@ -742,6 +742,9 @@ export function createCodingService(
     level: 'denied',
     reasons: ['会话尚未执行命令：隔离能力未探测'],
   }
+  const resetEnforcementSummary = (): void => {
+    enforcementSummary = { mode: permissionMode, level: 'denied', reasons: ['会话尚未执行命令：隔离能力未探测'] }
+  }
   let eventStore: SemanticEventStore | undefined
   let modelConfig: ModelProviderConfig | undefined = config.model
   let status: SessionStatusView = { status: 'idle', mode: 'coding' }
@@ -762,6 +765,13 @@ export function createCodingService(
 let turnEnding: Promise<void> | undefined
 /** 仅在结算扫描 Git 结束快照期间存在；运行中的模型回合不设置。 */
 let turnEndScan: Promise<void> | undefined
+/** 仅在 `turn` 已清空、结算清理尚未完成的阶段为真；运行中的回合不设置。 */
+const finalizing = (): boolean => turn === undefined && turnEnding !== undefined
+const settleFinalizing = async (): Promise<void> => {
+  if (!finalizing()) return
+  const ending = turnEnding
+  if (ending !== undefined) await ending.catch(() => undefined)
+}
   /** 新轮次正在捕获 Git 基线；此时不能把 run 标成 running，也不能接收下一条消息。 */
   let turnStarting = false
   /** 等待基线期间到达的停止请求；基线结束后必须让本次提交失效。 */
@@ -1210,6 +1220,7 @@ let turnEndScan: Promise<void> | undefined
   }
 
   const open = async (): Promise<void> => {
+    resetEnforcementSummary()
     if (binding === undefined) return
     loadPermission(activeSessionId)
     const executionMode = permissionMode
@@ -1454,7 +1465,7 @@ let turnEndScan: Promise<void> | undefined
     && permissionMode === context.permissionMode && fileSnapshotVersion === context.version
   const revertContextReason = (): string | undefined => {
     if (disposed || status.status !== 'ready' || session === undefined) return '当前会话不可用。'
-    if (compacting || turnStarting || turn !== undefined || run?.state === 'running') return '会话仍在执行。'
+    if (compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return '会话仍在执行。'
     if (permissionRank(permissionMode) < 1) return '当前会话没有写入权限。'
     return undefined
   }
@@ -1491,7 +1502,8 @@ let turnEndScan: Promise<void> | undefined
   }
 
   const switchTo = async (sessionId: string): Promise<boolean> => {
-    if (refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
+    if (finalizing()) await settleFinalizing()
+    if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
     activeSessionId = sessionId
     commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
@@ -1647,7 +1659,9 @@ let turnEndScan: Promise<void> | undefined
 
   const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
     identity?: Parameters<HostSessionHandle['promptSubmission']>[2]): ReturnType<HostService['submit']> => {
-    if (disposed || status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
+    if (disposed) return { accepted: false }
+    if (turn === undefined && turnEnding !== undefined) await turnEnding.catch(() => undefined)
+    if (status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
     if (prepared === undefined) {
       try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
     }
@@ -1966,7 +1980,8 @@ let turnEndScan: Promise<void> | undefined
       return undefined
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
-      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
+      if (finalizing()) await settleFinalizing()
+      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
       closeCurrent()
@@ -1978,7 +1993,8 @@ let turnEndScan: Promise<void> | undefined
       return status.status === 'ready'
     },
     async setPermissionMode(mode): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || turnStarting
+      if (finalizing()) await settleFinalizing()
+      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || turnStarting || finalizing()
         || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
       const previous = permissionMode
@@ -1989,6 +2005,7 @@ let turnEndScan: Promise<void> | undefined
         try {
           permissionMode = mode
           permissionSource = 'session'
+          resetEnforcementSummary()
           recordSessionPermission(mode)
           capabilitiesRefreshPending = true
           if (loweringPermission) {
@@ -2021,6 +2038,7 @@ let turnEndScan: Promise<void> | undefined
       attachmentDrafts.clear()
       permissionMode = mode
       permissionSource = 'session'
+      resetEnforcementSummary()
       try {
         recordSessionPermission(mode)
         await open()
@@ -2036,15 +2054,16 @@ let turnEndScan: Promise<void> | undefined
       }
     },
     async selectModel(providerId, modelId, reasoningEffort): Promise<boolean> {
+      if (finalizing()) await settleFinalizing()
       const selectedSession = session
-      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
+      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       const currentConfig = modelConfig
       if (currentConfig === undefined) return false
       const sameModel = providerId === currentConfig.providerId && modelId === currentConfig.modelId
       if (!sameModel) {
         // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
         const catalog = await listModelCatalog(await getProviderRuntime())
-        if (session !== selectedSession || refreshingResources || compacting || turn !== undefined || status.status !== 'ready') return false
+        if (session !== selectedSession || refreshingResources || compacting || turn !== undefined || finalizing() || status.status !== 'ready') return false
         const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
         if (entry === undefined) return false
         const levels = entry.reasoningEfforts
@@ -2086,7 +2105,8 @@ let turnEndScan: Promise<void> | undefined
       return sessionFeedback(session, request, id => projectCodingMessages(history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
     },
     async createSession(name?: string): Promise<string | undefined> {
-      if (refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
+      if (finalizing()) await settleFinalizing()
+      if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running' || status.status !== 'ready') return undefined
       const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const now = Date.now()
       const entry: CodingSessionSummary = { id, name: name?.trim() || `会话 ${sessions.size + 1}`, titleSource: name?.trim() ? 'user' : 'auto', createdAt: now, updatedAt: now, blank: true }
@@ -2101,7 +2121,8 @@ let turnEndScan: Promise<void> | undefined
       return undefined
     },
     async forkSession(sourceMessageId): Promise<string | undefined> {
-      if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
+      if (finalizing()) await settleFinalizing()
+      if (refreshingResources || compacting || turn !== undefined || finalizing() || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
       const messages = projectCodingMessages(history, undefined, false, [])
       const boundary = messages.find(row => row.sourceId === sourceMessageId)
       if (boundary?.role !== 'assistant' || boundary.state !== 'complete') return undefined
@@ -2128,7 +2149,8 @@ let turnEndScan: Promise<void> | undefined
       return true
     },
     async removeSession(sessionId: string): Promise<boolean> {
-      if (refreshingResources || compacting || turnStarting || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
+      if (finalizing()) await settleFinalizing()
+      if (refreshingResources || compacting || turnStarting || finalizing() || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
       const wasActive = sessionId === activeSessionId
       sessions.delete(sessionId)
       persistCodingSessions(stateRoot, [...sessions.values()])
@@ -2231,7 +2253,8 @@ let turnEndScan: Promise<void> | undefined
       return cleared
     },
     async setPlanMode(active): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
+      if (finalizing()) await settleFinalizing()
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       if (planMode === active) return true
       planMode = active
       persistCapabilities()
@@ -2353,8 +2376,9 @@ let turnEndScan: Promise<void> | undefined
       })
     },
     async compactContext(instructions?: string): Promise<boolean> {
+      if (finalizing()) await settleFinalizing()
       const handle = session
-      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       compacting = true
       notify()
       try {
@@ -2476,7 +2500,8 @@ let turnEndScan: Promise<void> | undefined
       const baselineEntries = baseline?.state === 'available' ? baseline.entries : undefined
       const endEntries = classification.state === 'available' ? classification.entries : undefined
       const baselineIndex = baseline?.state === 'available' ? baseline.index : undefined
-      const indexKnown = baseline !== undefined && baseline.state === 'available' && !baseline.indexTruncated && !current.indexTruncated
+      const indexKnown = baseline !== undefined && baseline.state === 'available' && !baseline.indexTruncated
+        && current.state === 'available' && !current.indexTruncated
       let reason = revertContextReason()
       let stale = false
       const files: CodingChangePreview['files'][number][] = []
@@ -2613,8 +2638,10 @@ let turnEndScan: Promise<void> | undefined
         if (!canRestore(file)) { conflicts.push(file.path); continue }
         try { restoreOne(file) } catch { conflicts.push(file.path) }
       }
-      if (conflicts.length === 0) clearFileSnapshots(true)
-      else {
+      if (conflicts.length === 0) {
+        clearFileSnapshots(true)
+        turnEndSnapshot = undefined
+      } else {
         // 部分成功时只清掉已恢复路径，冲突路径保留首次备份供用户核对/重试，基线继续保留。
         for (const path of reverted) {
           fileBackups.delete(path)

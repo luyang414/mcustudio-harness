@@ -173,6 +173,19 @@ it('模型上下文窗口覆盖只接受 1024–4,000,000 的整数并去重', (
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('清空最后一个模型上下文窗口覆盖会删除旧值', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-model-context-clear-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, uiModels: {
+      hidden: [],
+      contextOverrides: [{ providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash', contextWindow: 500_000 }],
+    } })
+    expect(readPreferences(root).uiModels?.contextOverrides).toHaveLength(1)
+    writePreferences(root, { ...readPreferences(root), uiModels: { hidden: [], contextOverrides: [] } })
+    expect(readPreferences(root).uiModels).toEqual({ hidden: [] })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-environment-'))
   try {

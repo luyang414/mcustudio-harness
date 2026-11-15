@@ -404,6 +404,7 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
       // Empty optional values clear their known field while retaining future fields.
       if (namespace === 'locale' && !('preference' in next)) delete kept['preference']
       if (namespace === 'uiEnvironment' && !('agentDir' in next)) delete kept['agentDir']
+      if (namespace === 'uiModels' && !('contextOverrides' in next)) delete kept['contextOverrides']
       merged[namespace] = { ...kept, ...next }
     }
   }

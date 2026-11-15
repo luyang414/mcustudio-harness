@@ -461,7 +461,7 @@ if (!gotLock) {
     }
     const nativeOpen = new NativeOpen(app, electron.shell)
     const userDataPath = app.getPath('userData')
-    const settingsDocument = new SettingsDocument(userDataPath, file => electron.shell.openPath(file), async () => {
+    const confirmFullAccess = async (): Promise<boolean> => {
       if (window === undefined) return false
       const result = await dialog.showMessageBox(window, {
         type: 'warning', title: '确认启用完全权限？',
@@ -470,7 +470,8 @@ if (!gotLock) {
         buttons: ['取消', '启用完全权限'], defaultId: 0, cancelId: 0, noLink: true,
       })
       return result.response === 1
-    }, process.env.MCU_SANDBOX_MODE === 'read-only')
+    }
+    const settingsDocument = new SettingsDocument(userDataPath, file => electron.shell.openPath(file), confirmFullAccess, process.env.MCU_SANDBOX_MODE === 'read-only')
     ipcMain.handle('desktop:dsh-settings-document', (event, request: unknown) =>
       settingsDocument.handle(request, () => isLocalDshFrame(event, window?.webContents)))
     ipcMain.handle('desktop:dsh-coding-query', async (event, payload: unknown) => {
@@ -532,11 +533,14 @@ if (!gotLock) {
       writePreferences(userDataPath, { ...readPreferences(userDataPath), developerToolsEnabled: enabled })
       return true
     })
-    ipcMain.handle('desktop:dsh-set-default-permission', (event, mode: unknown) => {
+    ipcMain.handle('desktop:dsh-set-default-permission', async (event, mode: unknown) => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       if (mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') return false
+      if (process.env.MCU_SANDBOX_MODE === 'read-only' && mode !== 'read-only') return false
+      const current = readPreferences(userDataPath)
+      if (mode === 'danger-full-access' && current.defaultPermissionMode !== mode && !await confirmFullAccess()) return false
       try {
-        writePreferences(userDataPath, { ...readPreferences(userDataPath), defaultPermissionMode: mode })
+        writePreferences(userDataPath, { ...current, defaultPermissionMode: mode })
         return true
       } catch {
         return false

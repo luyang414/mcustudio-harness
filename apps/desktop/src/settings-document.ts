@@ -1,6 +1,6 @@
 /** Main-owned editable settings: fixed path, explicit apply, and optimistic revision checks. */
 import { createHash, randomUUID } from 'node:crypto'
-import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, writeFileSync } from 'node:fs'
+import { closeSync, existsSync, fstatSync, mkdirSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { preferencesFileFor, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
 
@@ -66,9 +66,14 @@ export class SettingsDocument {
           const previous = readDocument(this.file)
           backupFileName = `settings-document.${randomUUID()}.backup.json`
           writeFileSync(join(this.userDataPath, backupFileName), previous, { flag: 'wx' })
-          writeFileSync(`${this.file}.tmp`, next, 'utf8')
-          if (!readDocument(this.file).equals(previous) || this.revision() !== revision) throw new Error('Settings changed during refresh; saved edits were preserved, retry')
-          renameSync(`${this.file}.tmp`, this.file)
+          const temporary = `${this.file}.tmp`
+          try {
+            writeFileSync(temporary, next, 'utf8')
+            if (!readDocument(this.file).equals(previous) || this.revision() !== revision) throw new Error('Settings changed during refresh; saved edits were preserved, retry')
+            renameSync(temporary, this.file)
+          } finally {
+            if (existsSync(temporary)) rmSync(temporary, { force: true })
+          }
         } else {
           try { writeFileSync(this.file, next, { encoding: 'utf8', flag: 'wx' }) }
           catch (error) {
@@ -116,9 +121,14 @@ export class SettingsDocument {
     try {
       if (!readDocument(this.file).equals(original)) throw new Error('concurrent document edit')
       const updated = `${JSON.stringify({ ...document, baseRevision: appliedRevision }, null, 2)}\n`
-      writeFileSync(`${this.file}.tmp`, updated, 'utf8')
-      if (!readDocument(this.file).equals(original)) throw new Error('concurrent document edit')
-      renameSync(`${this.file}.tmp`, this.file)
+      const temporary = `${this.file}.tmp`
+      try {
+        writeFileSync(temporary, updated, 'utf8')
+        if (!readDocument(this.file).equals(original)) throw new Error('concurrent document edit')
+        renameSync(temporary, this.file)
+      } finally {
+        if (existsSync(temporary)) rmSync(temporary, { force: true })
+      }
     } catch {
       warning = '设置已应用，但文档基准修订未能更新。请先保存编辑器内容，再用“备份编辑并读取当前设置”生成新基准并合并备份。'
     }

@@ -44,9 +44,15 @@ export function mergeInstructionFiles(base: InstructionFiles, extraDirectories: 
         const content = readFileSync(path, 'utf8').replace(/^\uFEFF/u, '').trim()
         if (!content || seen.has(content)) continue
         seen.add(content)
-        const clipped = content.length > remaining
-        agentsFiles.push({ path, content: clipped ? `${content.slice(0, remaining)}\n[Instructions truncated at context limit.]` : content })
-        remaining -= content.length
+        const bytes = Buffer.byteLength(content, 'utf8')
+        if (bytes <= remaining) {
+          agentsFiles.push({ path, content })
+          remaining -= bytes
+        } else {
+          const clipped = Buffer.from(content, 'utf8').subarray(0, remaining).toString('utf8').replace(/\uFFFD+$/u, '')
+          agentsFiles.push({ path, content: `${clipped}\n[Instructions truncated at context limit.]` })
+          remaining = 0
+        }
       } catch { /* Missing or unreadable instructions are not executable authority. */ }
     }
   }

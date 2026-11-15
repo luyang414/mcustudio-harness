@@ -457,6 +457,34 @@ describe('移动与路径类型变化', () => {
   })
 })
 
+describe('仓库子目录', () => {
+  it('工作区为仓库子目录时仍识别本轮暂存变化并禁止撤回', async () => {
+    const repo = fixture.temp()
+    const root = join(repo, 'work')
+    mkdirSync(root)
+    writeFileSync(join(root, 'sub.txt'), 'base')
+    initRepository(repo)
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'edit', name: 'edit_file', arguments: { path: 'sub.txt', edits: [{ oldText: 'base', newText: 'agent' }] } }] },
+      { toolCalls: [{ id: 'stage', name: 'exec_command', arguments: { command: 'git', args: ['add', 'sub.txt'] } }] },
+      { text: 'done' },
+    ])
+    await service.start()
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    try {
+      expect(await service.prompt('子目录中暂存')).toBe(true)
+      const preview = await service.previewRevert()
+      expect(preview.files.find(row => row.path === 'sub.txt')).toMatchObject({
+        origin: 'file-tool', revertible: false, reason: expect.stringContaining('暂存'),
+      })
+      const result = await service.revertChanges(preview.revision)
+      expect(result.reverted).not.toContain('sub.txt')
+      expect(readFileSync(join(root, 'sub.txt'), 'utf8')).toBe('agent')
+      expect((await service.gitStatus()).stagedDiff).toContain('+agent')
+    } finally { await service.dispose() }
+  })
+})
+
 describe('撤回后保留轮次基线', () => {
   it('只撤回文件工具路径后，轮次开始前已有改动仍标记为 preexisting', async () => {
     const root = fixture.temp()
