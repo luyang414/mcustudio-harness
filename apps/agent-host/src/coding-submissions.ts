@@ -103,7 +103,8 @@ export class CodingSubmissions {
   private pruneAssets() {
     try {
       const now = Date.now()
-      const referenced = new Set(this.journal.receipts.filter(row => row.payloadDigest !== undefined && now - row.createdAt <= ASSET_TTL).map(row => this.path(row)))
+      // 正文是恢复凭据，必须保留到回执过期/确认；15 分钟只限制附件投递。
+      const referenced = new Set(this.journal.receipts.filter(row => row.payloadDigest !== undefined).map(row => this.path(row)))
       for (const name of readdirSync(this.folder)) {
         if (!/^[\da-f-]{36}-[\da-f]{64}\.json(?:\.[\da-f-]{36}\.tmp)?$/u.test(name)) continue
         const path = join(this.folder, name)
@@ -132,11 +133,13 @@ export class CodingSubmissions {
   }
 
   payload(row: Receipt, now = Date.now()): SubmissionPayload {
-    if (row.payloadDigest === undefined || now - row.createdAt > ASSET_TTL) throw new Error('Coding submission asset expired')
+    if (row.payloadDigest === undefined) throw new Error('Coding submission asset missing')
     const serialized = readBounded(this.path(row), ASSET_LIMIT)
     if (digest(serialized) !== row.payloadDigest) throw new Error('Coding submission asset changed')
     const payload = JSON.parse(serialized) as SubmissionPayload
     if (typeof payload.text !== 'string' || payload.text.length > MAX_PROMPT_CHARS) throw new Error('Invalid Coding submission')
+    // 附件 15 分钟后不可投递，但纯文本正文在回执保留期内始终可恢复。
+    if (payload.attachment !== undefined && now - row.createdAt > ASSET_TTL) return { text: payload.text }
     return payload
   }
   edit(row: Receipt, payload: SubmissionPayload) {

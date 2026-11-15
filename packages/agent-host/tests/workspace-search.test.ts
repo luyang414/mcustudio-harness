@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -28,6 +28,22 @@ it('search_files 返回路径、真实行号、数量、范围和状态', async 
   expect(textOf(result)).toContain('Found 1 matches')
   expect(result.details).toMatchObject({ status: 'complete', returnedCount: 1, truncated: false })
   expect(String((result.details as { scope?: unknown }).scope)).toContain('path=.')
+})
+
+it('search_files 不返回嵌套保护目录和大小写变体环境文件的内容', async () => {
+  const { root, execute } = fixture()
+  mkdirSync(join(root, 'sub', '.git'), { recursive: true })
+  mkdirSync(join(root, 'sub', '.mcu-desktop'), { recursive: true })
+  writeFileSync(join(root, 'sub', '.git', 'config'), 'needle\n')
+  writeFileSync(join(root, 'sub', '.mcu-desktop', 'state.txt'), 'needle\n')
+  writeFileSync(join(root, 'sub', '.ENV'), 'needle\n')
+  writeFileSync(join(root, 'visible.txt'), 'needle\n')
+  const result = await execute('search_files', { pattern: 'needle' })
+  expect(textOf(result)).toContain('visible.txt:1: needle')
+  expect(textOf(result)).not.toContain('config')
+  expect(textOf(result)).not.toContain('state.txt')
+  expect(textOf(result)).not.toContain('.ENV')
+  expect((result.details as { matchedPaths?: string[] }).matchedPaths).toEqual(['visible.txt'])
 })
 
 it('审核 P2-3：matchedPaths 固定上限 64，不随结果行数上限放大', async () => {

@@ -11,6 +11,7 @@ export function codingFixture() {
   const roots: string[] = []
   const models: FakeModelHandle[] = []
   const services: ReturnType<typeof createCodingService>[] = []
+  const preferencesByRoot = new Map<string, string>()
   afterEach(async () => {
     try {
       for (const service of services.splice(0)) await service.dispose()
@@ -39,7 +40,18 @@ export function codingFixture() {
             ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }), dispose: () => undefined }
         } }
       const grants = (options.projectResources ?? []).map(path => ({ path, sha256: createHash('sha256').update(readFileSync(join(root, path))).digest('hex') }))
-      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, options.env ?? {}, {
+      // 权限/信任授权必须在工作区外；同一工作区重开复用同一用户目录，模拟 Main 的 userData。
+      let preferences = options.env?.MCU_PREFERENCE_DIR
+      if (preferences === undefined) {
+        preferences = preferencesByRoot.get(root)
+        if (preferences === undefined) {
+          preferences = mkdtempSync(join(tmpdir(), 'agent-prefs-'))
+          preferencesByRoot.set(root, preferences)
+          roots.push(preferences)
+        }
+      }
+      const env = { ...options.env, MCU_PREFERENCE_DIR: preferences }
+      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
       })
       services.push(service)

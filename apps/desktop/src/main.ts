@@ -10,12 +10,14 @@ import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostPara
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
-import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshScheme } from './local-dsh.js'
+import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
 import { UserTerminals } from './user-terminals.js'
-import { mcpSettingsFileFor, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
+import { mcpSettingsFileFor, parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
+import { grantMcpTrust, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
+import type { McpServerConfig } from '@agent-desktop/mcp-client'
 import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
-import { LocalWorkspaces } from './local-workspaces.js'
+import { LocalWorkspaces, workspaceIdForPath } from './local-workspaces.js'
 import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
@@ -337,7 +339,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
       nodeIntegration: false,
       sandbox: true,
       webviewTag: false,
-      ...(localDsh ? { session: electron.session.fromPartition(localDshScheme),
+      ...(localDsh ? { session: electron.session.fromPartition(localDshPartition),
         additionalArguments: ['--local-dsh-host'] } : {}),
     },
   })
@@ -468,6 +470,17 @@ if (!gotLock) {
         message: '完全权限允许新会话直接执行文件修改、外部命令及敏感操作。',
         detail: '命令以当前用户权限运行，无操作系统隔离，且不再逐次审批。仅在信任后续任务时启用。',
         buttons: ['取消', '启用完全权限'], defaultId: 0, cancelId: 0, noLink: true,
+      })
+      return result.response === 1
+    }
+    const confirmMcpTrust = async (server: McpServerConfig): Promise<boolean> => {
+      if (window === undefined) return false
+      const invocation = [server.command, ...(server.args ?? [])].join(' ').slice(0, 500)
+      const result = await dialog.showMessageBox(window, {
+        type: 'warning', title: '确认信任 MCP 服务器？',
+        message: `信任并启动 MCP 服务器“${server.id}”？`,
+        detail: `该程序将作为本地 MCP 服务器启动并可访问工作区；MCP 工具调用仍需逐次审批。\n${invocation}`,
+        buttons: ['取消', '信任并启用'], defaultId: 0, cancelId: 0, noLink: true,
       })
       return result.response === 1
     }
@@ -664,13 +677,34 @@ if (!gotLock) {
       const input = request as Record<string, unknown>
       const activeRoot = client.snapshot()?.coding?.workspaceRoot ?? workspaceRoot
       const file = process.env.MCU_MCP_CONFIG?.trim() || mcpSettingsFileFor(activeRoot)
+      const trustFile = join(userDataPath, 'mcp-trust.json')
+      const workspaceId = workspaceIdForPath(activeRoot)
+      const effective = (status: ReturnType<typeof readMcpSettings>) => ({
+        ...status,
+        servers: status.servers.map(server => ({ ...server, trusted: mcpServerTrusted(trustFile, workspaceId, server) })),
+      })
       switch (input['op']) {
         case 'status': {
-          const status = readMcpSettings(file)
-          return { ...status, health: client.view().snapshot?.mcp ?? [] }
+          return { ...effective(readMcpSettings(file)), health: client.view().snapshot?.mcp ?? [] }
         }
-        case 'save': return { ...saveMcpServer(file, input['server']), health: client.view().snapshot?.mcp ?? [] }
-        case 'remove': return { ...removeMcpServer(file, String(input['id'] ?? '')), health: client.view().snapshot?.mcp ?? [] }
+        case 'save': {
+          const parsed = parseMcpServer(input['server'])
+          let server = parsed
+          let trusted = server.trusted === true
+          if (trusted) {
+            trusted = await confirmMcpTrust(server)
+            if (!trusted) server = { ...server, trusted: false }
+          }
+          const status = saveMcpServer(file, server)
+          if (trusted) grantMcpTrust(trustFile, workspaceId, server)
+          else revokeMcpTrust(trustFile, workspaceId, server.id)
+          return { ...effective(status), health: client.view().snapshot?.mcp ?? [] }
+        }
+        case 'remove': {
+          const status = removeMcpServer(file, String(input['id'] ?? ''))
+          revokeMcpTrust(trustFile, workspaceId, String(input['id'] ?? ''))
+          return { ...effective(status), health: client.view().snapshot?.mcp ?? [] }
+        }
         default: throw new Error('unknown MCP request')
       }
     })
@@ -825,6 +859,11 @@ if (!gotLock) {
       if (!input.ok) throw new Error(input.error.message)
       if (input.value.kind === 'revertChanges') throw new Error('Use the Git changes confirmation to revert')
       if (!matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
+      // 会话级完全权限也必须经过用户确认；Host 侧只信任 Main 确认后写入的外部授权。
+      if (input.value.kind === 'setPermissionMode' && input.value.mode === 'danger-full-access'
+        && client.snapshot()?.coding?.permissionMode !== 'danger-full-access' && !await confirmFullAccess()) {
+        throw new Error('已取消完全权限确认。')
+      }
       const owner = client
       const details = { ...input.value.context, operation: input.value.kind === 'goal' ? input.value.operation : undefined, hostPid: owner.pid }
       if (input.value.kind === 'goal') diagnostic('goal.request', details)
@@ -865,6 +904,13 @@ if (!gotLock) {
       if (client !== owner || !isLocalDshFrame(event, window?.webContents)
         || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) throw new Error('Inactive attachment context')
       return result
+    })
+    ipcMain.handle('desktop:host-restart', async event => {
+      if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
+      if (workspaceBusy) return false
+      await client.restart()
+      pushView()
+      return client.connected
     })
   } else {
 
@@ -1099,7 +1145,7 @@ if (!gotLock) {
   }
 
   app.whenReady().then(async () => {
-    if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshScheme), app.isPackaged
+    if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
     if (app.isPackaged && localDsh && !process.env.MCU_WORKSPACE_ROOT?.trim()) {
       workspaceRoot = join(app.getPath('documents'), 'McuStudio Harness')

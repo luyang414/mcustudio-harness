@@ -1,5 +1,6 @@
 /** MCP 配置文件：只接受宿主提供的显式结构，未知字段一律报错（拼错等于改了安全姿态）。 */
 
+import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { McpConfigError, type McpServerConfig } from './types.js'
 
@@ -98,6 +99,26 @@ function parseServer(value: unknown, index: number): McpServerConfig {
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     ...(maxTools === undefined ? {} : { maxTools }),
   }
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`
+  if (value !== null && typeof value === 'object') {
+    const source = value as Record<string, unknown>
+    return `{${Object.keys(source).sort().map(key => `${JSON.stringify(key)}:${stableJson(source[key])}`).join(',')}}`
+  }
+  return JSON.stringify(value)
+}
+
+/** 用户级信任绑定的服务器内容指纹：命令、参数、cwd、env 任一变化都使旧授权失效。 */
+export function mcpServerConfigHash(server: McpServerConfig): string {
+  return createHash('sha256').update(stableJson({
+    id: server.id,
+    command: server.command,
+    args: server.args ?? [],
+    cwd: server.cwd ?? null,
+    env: server.env ?? {},
+  })).digest('hex')
 }
 
 export function parseMcpConfig(value: unknown): McpConfigFile {

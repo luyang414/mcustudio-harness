@@ -16,6 +16,11 @@ function row(path: string): LocalWorkspace {
     title: absolute.split(/[\\/]/u).filter(Boolean).at(-1) ?? absolute }
 }
 
+/** 工作区授权文件与 Host 共用同一身份公式。 */
+export function workspaceIdForPath(path: string): string {
+  return row(path).workspaceId
+}
+
 function validTitle(value: unknown): value is string {
   return typeof value === 'string' && value.trim() !== '' && value.length <= 512
 }

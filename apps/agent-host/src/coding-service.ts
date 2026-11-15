@@ -26,7 +26,8 @@ import {
   type TranscriptMessage,
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
-import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
+import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
+import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
 import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
@@ -64,7 +65,7 @@ import {
 } from '@agent-desktop/runtime-pi'
 import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
-import { isPermissionMode, readHostPreferences, readProjectResourceGrants } from './preferences.js'
+import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
@@ -181,8 +182,6 @@ interface SessionModelSelection {
 interface CodingSessionCapabilities {
   readonly goal: CodingGoalView | null
   readonly planMode: boolean
-  /** 会话级权限；缺省时按全局默认 / 旧工作区文件解析。 */
-  readonly permissionMode?: CodingPermissionMode
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {
@@ -212,9 +211,10 @@ function readCodingCapabilities(stateRoot: string): Map<string, CodingSessionCap
     return new Map(Object.entries(raw).flatMap(([id, value]) => {
       const row = recordOf(value)
       if (row === undefined) return []
-      const permission = row['permissionMode']
-      return [[id, { goal: row['goal'] === null ? null : decodeGoal(row['goal']), planMode: row['planMode'] === true,
-        ...(isPermissionMode(permission) ? { permissionMode: permission } : {}) } as CodingSessionCapabilities]]
+      // `permissionMode` from the workspace-writable file is intentionally ignored:
+      // authorization lives in the user-level permission-grants.json written on a
+      // Main-confirmed setPermissionMode call.
+      return [[id, { goal: row['goal'] === null ? null : decodeGoal(row['goal']), planMode: row['planMode'] === true } as CodingSessionCapabilities]]
     }))
   } catch { return new Map() }
 }
@@ -317,7 +317,48 @@ const GIT_SNAPSHOT_MAX_BUFFER = 512 * 1024
 const GIT_SNAPSHOT_ENTRY_LIMIT = 20_000
 const GIT_INDEX_MAX_BUFFER = 8 * 1024 * 1024
 const GIT_INDEX_ENTRY_LIMIT = 100_000
-const GIT_GLOBAL_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'color.ui=false']
+const NULL_DEVICE = process.platform === 'win32' ? 'NUL' : '/dev/null'
+/** 只读 Git 读取的固定配置：不执行仓库/用户配置里的程序（hook、pager、外部 diff、filter 由属性源另行隔离）。 */
+const GIT_GLOBAL_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'color.ui=false',
+  '-c', `core.attributesFile=${NULL_DEVICE}`, '-c', 'core.pager=cat', '-c', 'diff.external=']
+const GIT_SAFE_ENV: NodeJS.ProcessEnv = {
+  ...process.env,
+  // Windows environment keys are case-insensitive but child_process resolves the
+  // executable from `PATH`/`Path`; keep both spellings when the host env has one.
+  PATH: process.env.PATH ?? process.env.Path ?? '',
+  ...(process.env.Path === undefined ? {} : { Path: process.env.Path }),
+  GIT_ATTR_NOSYSTEM: '1', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: NULL_DEVICE, GIT_CONFIG_SYSTEM: NULL_DEVICE,
+  GIT_EXTERNAL_DIFF: '', GIT_PAGER: 'cat', GIT_OPTIONAL_LOCKS: '0',
+}
+const GIT_EMPTY_TREE: Readonly<Record<string, string>> = {
+  sha1: '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+  sha256: '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+}
+/** `--attr-source` 指向空树：仓库内 `.gitattributes` 不再选择 clean/process filter。 */
+async function gitAttributeSourceArgs(workspaceRoot: string): Promise<string[] | undefined> {
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'rev-parse', '--show-object-format'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024, env: GIT_SAFE_ENV,
+    })
+    const emptyTree = GIT_EMPTY_TREE[stdout.trim()]
+    return emptyTree === undefined ? undefined : ['--attr-source', emptyTree]
+  } catch (error) {
+    // 非仓库仍要走到 git status 的“not a repository”判定；默认对象格式是 sha1。
+    const text = gitSnapshotErrorText(error)
+    return /not a git repository/iu.test(text) ? ['--attr-source', GIT_EMPTY_TREE.sha1!] : undefined
+  }
+}
+/** `.git/info/attributes` 无法通过配置或 `--attr-source` 关闭；含 filter 时拒绝自动扫描。 */
+async function gitInfoAttributesUnsafe(workspaceRoot: string): Promise<boolean> {
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'rev-parse', '--git-dir'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024, env: GIT_SAFE_ENV,
+    })
+    const gitDir = isAbsolute(stdout.trim()) ? stdout.trim() : join(workspaceRoot, stdout.trim())
+    const file = join(gitDir, 'info', 'attributes')
+    return existsSync(file) && /(?:^|\s)filter\s*=/iu.test(readFileSync(file, 'utf8'))
+  } catch { return false }
+}
 
 type GitSnapshotState = 'available' | 'not-repository' | 'unavailable' | 'failed'
 interface GitWorktreeSnapshot {
@@ -326,6 +367,8 @@ interface GitWorktreeSnapshot {
   readonly index: ReadonlyMap<string, string>
   readonly truncated: boolean
   readonly indexTruncated: boolean
+  /** 读取时的 HEAD 提交；用于识别轮次内产生的提交（撤回不能跨提交恢复）。 */
+  readonly head?: string
   readonly message?: string
 }
 
@@ -399,18 +442,34 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
   let prefix = ''
   try {
     const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, '-c', 'core.quotepath=false', 'rev-parse', '--show-prefix'], {
-      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024,
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024, env: GIT_SAFE_ENV,
     })
     prefix = stdout.trim()
     if (prefix !== '' && !prefix.endsWith('/')) prefix += '/'
   } catch (error) {
     return gitSnapshotFailure(error, 'repository')
   }
+  if (await gitInfoAttributesUnsafe(workspaceRoot)) {
+    return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false,
+      message: '仓库 .git/info/attributes 含 filter 驱动，已跳过自动 Git 扫描。' }
+  }
+  const attrArgs = await gitAttributeSourceArgs(workspaceRoot)
+  if (attrArgs === undefined) {
+    return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false,
+      message: '当前 Git 版本不支持安全属性隔离，已跳过自动 Git 扫描。' }
+  }
+  let head: string | undefined
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, ...attrArgs, 'rev-parse', 'HEAD'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024, env: GIT_SAFE_ENV,
+    })
+    head = stdout.trim() || undefined
+  } catch { /* 尚无提交（unborn HEAD）时没有可比较的提交基线。 */ }
   let statusOutput = ''
   let statusTruncated = false
   try {
-    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'status', '--porcelain=v1', '-z', '--no-renames', '-uall', '--', '.', ':(exclude).mcu-desktop/**'], {
-      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_SNAPSHOT_MAX_BUFFER,
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, ...attrArgs, 'status', '--porcelain=v1', '-z', '--no-renames', '--ignore-submodules=all', '-uall', '--', '.', ':(exclude).mcu-desktop/**'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_SNAPSHOT_MAX_BUFFER, env: GIT_SAFE_ENV,
     })
     statusOutput = stdout
   } catch (error) {
@@ -425,8 +484,8 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
   let index: ReadonlyMap<string, string> = new Map()
   let indexTruncated = false
   try {
-    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'ls-files', '--stage', '--full-name', '-z', '--', '.', ':(exclude).mcu-desktop/**'], {
-      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_INDEX_MAX_BUFFER,
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, ...attrArgs, 'ls-files', '--stage', '--full-name', '-z', '--', '.', ':(exclude).mcu-desktop/**'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_INDEX_MAX_BUFFER, env: GIT_SAFE_ENV,
     })
     const parsed = parseGitIndexSnapshot(stdout, prefix, false)
     index = parsed.entries
@@ -435,7 +494,7 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
     // 索引不可读时宁可标记不完整，也不把“未跟踪”或未知状态误判成暂存变化。
     indexTruncated = true
   }
-  return parseGitStatusSnapshot(statusOutput, prefix, statusTruncated, index, indexTruncated)
+  return { ...parseGitStatusSnapshot(statusOutput, prefix, statusTruncated, index, indexTruncated), ...(head === undefined ? {} : { head }) }
 }
 
 function gitScanOf(baseline: GitWorktreeSnapshot | undefined, current: GitWorktreeSnapshot): NonNullable<CodingChangePreview['scan']> {
@@ -448,6 +507,9 @@ function gitScanOf(baseline: GitWorktreeSnapshot | undefined, current: GitWorktr
   if (baseline.indexTruncated) return { state: 'incomplete', message: '本轮开始时的 Git 索引输出被截断，无法完整识别暂存变化。' }
   if (current.truncated) return { state: 'incomplete', message: '当前 Git 状态输出被截断，改动清单可能不完整。' }
   if (current.indexTruncated) return { state: 'incomplete', message: '当前 Git 索引输出被截断，无法完整识别暂存变化。' }
+  if (baseline.head !== undefined && current.head !== undefined && baseline.head !== current.head) {
+    return { state: 'incomplete', message: '本轮期间创建了 Git 提交；撤回旧快照会与提交内容冲突，不能自动撤回。' }
+  }
   return { state: 'complete' }
 }
 
@@ -597,6 +659,10 @@ export function createCodingService(
   let permissionSource: PermissionSource = readOnlyLimit ? 'env-ceiling' : 'fallback'
   let permissionNotice: string | undefined
   let legacyPermissionChecked = false
+  /** 旧工作区文件只能向 read-only 收紧；即使没有用户目录也保留本次进程内继承。 */
+  const legacyReadOnlySessions = new Set<string>()
+  /** setPermissionMode 的进程内授权；只在 Host 内部调用，工作区文件无法写入。 */
+  const grantedSessionPermissions = new Map<string, CodingPermissionMode>()
   const writeCapabilities = (): void => {
     const file = join(stateRoot, 'config', CODING_CAPABILITIES_FILE)
     mkdirSync(dirname(file), { recursive: true })
@@ -605,16 +671,13 @@ export function createCodingService(
     renameSync(temporary, file)
   }
   const persistCapabilities = (): void => {
-    const current = sessionCapabilities.get(activeSessionId)
-    sessionCapabilities.set(activeSessionId, { goal: goal === null ? null : { ...goal, activation: 'disarmed' }, planMode,
-      ...(current?.permissionMode === undefined ? {} : { permissionMode: current.permissionMode }) })
+    sessionCapabilities.set(activeSessionId, { goal: goal === null ? null : { ...goal, activation: 'disarmed' }, planMode })
     writeCapabilities()
   }
-  /** 只更新当前会话的权限记录，保留它的目标与计划模式。 */
+  /** 权限只写工作区外的用户级授权文件，不进入工作区可伪造的能力文件。 */
   const recordSessionPermission = (mode: CodingPermissionMode): void => {
-    const current = sessionCapabilities.get(activeSessionId)
-    sessionCapabilities.set(activeSessionId, { goal: current?.goal ?? null, planMode: current?.planMode ?? false, permissionMode: mode })
-    writeCapabilities()
+    grantedSessionPermissions.set(activeSessionId, mode)
+    writeSessionPermissionGrant(workspaceRoot, workspaceId, activeSessionId, mode, env)
   }
   const loadCapabilities = (sessionId: string): void => {
     const current = sessionCapabilities.get(sessionId)
@@ -637,12 +700,10 @@ export function createCodingService(
       const inherited: string[] = []
       if (legacy === 'read-only') {
         for (const id of sessions.keys()) {
-          const current = sessionCapabilities.get(id)
-          if (current?.permissionMode !== undefined) continue
-          sessionCapabilities.set(id, { goal: current?.goal ?? null, planMode: current?.planMode ?? false, permissionMode: 'read-only' })
+          legacyReadOnlySessions.add(id)
+          try { writeSessionPermissionGrant(workspaceRoot, workspaceId, id, 'read-only', env) } catch { /* 进程内继承仍有效 */ }
           inherited.push(id)
         }
-        writeCapabilities()
       } else if (legacy === 'danger-full-access') {
         permissionNotice = '旧的工作区完全权限没有被继承；如仍需要，请在新会话里重新启用。'
       }
@@ -664,7 +725,10 @@ export function createCodingService(
   const loadPermission = (sessionId: string): void => {
     if (readOnlyLimit) { applyPermission('read-only', 'env-ceiling'); return }
     migrateLegacyPermission()
-    const recorded = sessionCapabilities.get(sessionId)?.permissionMode
+    if (legacyReadOnlySessions.has(sessionId)) { applyPermission('read-only', 'session'); return }
+    const granted = grantedSessionPermissions.get(sessionId)
+    if (isPermissionMode(granted)) { applyPermission(granted, 'session'); return }
+    const recorded = readSessionPermissionGrant(workspaceRoot, workspaceId, sessionId, env)
     if (isPermissionMode(recorded)) { applyPermission(recorded, 'session'); return }
     const fallback = readHostPreferences(env).defaultPermissionMode
     if (isPermissionMode(fallback)) { applyPermission(fallback, 'default'); return }
@@ -1507,7 +1571,14 @@ const settleFinalizing = async (): Promise<void> => {
     streamingMessage = undefined
   }
 
-  const switchTo = async (sessionId: string): Promise<boolean> => {
+  /** 会话切换按调用顺序串行：快速连点只会按顺序落到最后一个会话，不会交叉绑定模型。 */
+  let switchQueue: Promise<unknown> = Promise.resolve()
+  const switchTo = (sessionId: string): Promise<boolean> => {
+    const next = switchQueue.then(() => switchOne(sessionId))
+    switchQueue = next.catch(() => undefined)
+    return next
+  }
+  const switchOne = async (sessionId: string): Promise<boolean> => {
     if (finalizing()) await settleFinalizing()
     if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
@@ -1597,8 +1668,14 @@ const settleFinalizing = async (): Promise<void> => {
       const mcpConfigPath = env.MCU_MCP_CONFIG?.trim()
       if (mcpConfigPath !== undefined && mcpConfigPath !== '' && existsSync(mcpConfigPath)) {
         const mcpConfig = loadMcpConfig(mcpConfigPath)
+        const grants = readMcpTrustGrants(workspaceRoot, workspaceId, env)
+        // 配置里的 `trusted` 字段可能由工作区写出，不能作为授权；只认用户级 grant。
+        const servers = mcpConfig.servers.map(server => ({
+          ...server,
+          trusted: mcpServerTrusted(grants, server.id, mcpServerConfigHash(server)),
+        }))
         mcp = await McpManager.open({
-          servers: mcpConfig.servers,
+          servers,
           workspaceRoot,
           resolveExecutable: command => resolveExecutable(command, trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '', process.platform),
         })
@@ -2470,9 +2547,12 @@ const settleFinalizing = async (): Promise<void> => {
     async gitStatus() {
       const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
       try {
+        if (await gitInfoAttributesUnsafe(workspaceRoot)) throw new Error('repository info/attributes enables a filter driver')
+        const attrArgs = await gitAttributeSourceArgs(workspaceRoot)
+        if (attrArgs === undefined) throw new Error('git version does not support safe attribute isolation')
         const query = (args: string[], timeout: number, maxBuffer = 1024 * 1024) => execFileAsync('git', [
-          ...GIT_GLOBAL_ARGS, ...args, '--', '.', ':(exclude).mcu-desktop/**',
-        ], { cwd: workspaceRoot, timeout, windowsHide: true, maxBuffer })
+          ...GIT_GLOBAL_ARGS, ...attrArgs, ...args, '--', '.', ':(exclude).mcu-desktop/**',
+        ], { cwd: workspaceRoot, timeout, windowsHide: true, maxBuffer, env: GIT_SAFE_ENV })
         const diffArgs = ['--relative', '--no-ext-diff', '--no-textconv', '--no-renames']
         const [status, diff, staged, untracked] = await Promise.all([
           query(['-c', 'status.relativePaths=true', 'status', '--short', '--no-renames', '-uall'], 5_000),
@@ -2509,7 +2589,9 @@ const settleFinalizing = async (): Promise<void> => {
       const baselineIndex = baseline?.state === 'available' ? baseline.index : undefined
       const indexKnown = baseline !== undefined && baseline.state === 'available' && !baseline.indexTruncated
         && current.state === 'available' && !current.indexTruncated
-      let reason = revertContextReason()
+      const headChanged = baseline?.state === 'available' && current.state === 'available'
+        && baseline.head !== undefined && current.head !== undefined && baseline.head !== current.head
+      let reason = headChanged ? '本轮期间创建了 Git 提交；撤回旧快照会与提交内容冲突，不能自动撤回。' : revertContextReason()
       let stale = false
       const files: CodingChangePreview['files'][number][] = []
       for (const path of fileBackups.keys()) {

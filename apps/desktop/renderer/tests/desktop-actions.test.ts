@@ -1361,6 +1361,31 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('归档另一工作区的同名会话不会停止当前工作区轮次', async () => {
+    const current = { ...coding, activeTurnId: 'turn-a' } as CodingView
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setSessionState = vi.fn(async (input: { sessionId: string; action: string }) => ({
+      pinnedSessionIds: [], archivedSessionIds: [input.sessionId],
+    }))
+    const carrier = createDshTransport({
+      getView: async () => view(current), onView: () => () => {}, codingAction: action,
+      getSessionStates: async () => ({ pinnedSessionIds: [], archivedSessionIds: [] }), setSessionState,
+      listWorkspaces: async () => [
+        { workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [{ id: 'same-session', name: '当前', createdAt: 1, updatedAt: 1 }] },
+        { workspaceId: 'ws-b', path: 'C:/b', title: 'b', sessions: [{ id: 'same-session', name: '另一个', createdAt: 2, updatedAt: 2 }] },
+      ],
+    })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', 'workspace/archiveSession', { args: [{ sessionId: 'ws-b:same-session', stopActivity: true }] })).toEqual({
+        ok: true, value: { archivedSessionIds: ['ws-b:same-session'] },
+      })
+      expect(action).not.toHaveBeenCalled()
+      expect(setSessionState).toHaveBeenCalledWith({ sessionId: 'ws-b:same-session', action: 'archive' })
+      expect(current.activeTurnId).toBe('turn-a')
+    } finally { carrier.dispose() }
+  })
+
   it('providers/call 透传到桥，桥缺失时明确拒绝', async () => {
     const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
     const providers = vi.fn(async (request: unknown) => ({ op: 'status', status: { providers: [], modelsPath: 'm', authPath: 'a' }, echo: request }))

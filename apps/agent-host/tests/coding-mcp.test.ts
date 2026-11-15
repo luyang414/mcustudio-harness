@@ -1,10 +1,23 @@
-import { readFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { mcpServerConfigHash, type McpServerConfig } from '@agent-desktop/mcp-client'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
 const SERVER_PATH = join(process.cwd(), 'packages', 'mcp-client', 'tests', 'fixtures', 'stdio-server.mjs')
+
+/** 模拟 Main 在用户确认后写入的用户级 MCP 授权（工作区外）。 */
+function trustEnv(root: string, configPath: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const directory = mkdtempSync(join(tmpdir(), 'agent-mcp-trust-'))
+  const servers = (JSON.parse(readFileSync(configPath, 'utf8')) as { servers: McpServerConfig[] }).servers
+  const workspaceId = `workspace-${createHash('sha256').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex')}`
+  writeFileSync(join(directory, 'mcp-trust.json'), JSON.stringify({ version: 1,
+    grants: servers.map(server => ({ workspaceId, serverId: server.id, configHash: mcpServerConfigHash(server) })) }))
+  return { ...process.env, ...extra, MCU_MCP_CONFIG: configPath, MCU_PREFERENCE_DIR: directory }
+}
 
 describe('Coding MCP 接入', () => {
   it('降权撤销在途 MCP 审批，迟到批准不执行', async () => {
@@ -18,7 +31,7 @@ describe('Coding MCP 接入', () => {
     const requests: unknown[] = []
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'old', name: 'mcp__fixture__echo', arguments: { text: 'never' } }] }, { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath }, requests })
+    ], { env: trustEnv(root, configPath), requests })
     await service.start()
     const running = service.prompt('start MCP')
     await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
@@ -56,7 +69,7 @@ describe('Coding MCP 接入', () => {
         { id: 'goal-unavailable', name: 'update_goal', arguments: { status: 'complete' } },
       ] },
       { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath, MCU_SANDBOX_MODE: 'read-only' }, requests })
+    ], { env: trustEnv(root, configPath, { MCU_SANDBOX_MODE: 'read-only' }), requests })
     await service.start()
     expect(await service.goalCreate('inspect only')).toBeDefined()
     expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'connected' }])
@@ -97,7 +110,7 @@ describe('Coding MCP 接入', () => {
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'mcp-call', name: 'mcp__fixture__echo', arguments: { text: 'hello-mcp' } }] },
       { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath } })
+    ], { env: trustEnv(root, configPath) })
     try {
       await service.start()
       expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'connected' }])
@@ -125,7 +138,7 @@ describe('Coding MCP 接入', () => {
       { toolCalls: [{ id: 'mcp-big', name: 'mcp__fixture__echo', arguments: { text: payload } }] },
       { toolCalls: [{ id: 'read-back', name: 'read_output', arguments: { toolCallId: 'mcp-big' } }] },
       { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath }, requests, contextWindow: 1_000_000 })
+    ], { env: trustEnv(root, configPath), requests, contextWindow: 1_000_000 })
     await service.start()
     const running = service.prompt('读取 MCP 大结果')
     await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
@@ -146,6 +159,19 @@ describe('Coding MCP 接入', () => {
     await service.dispose()
   })
 
+  it('工作区配置里的 trusted:true 不构成授权，没有用户级 grant 时不启动', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, '.mcu-desktop'), { recursive: true })
+    const configPath = join(root, '.mcu-desktop', 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ servers: [{
+      id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
+    }] }))
+    const service = await fixture.open(root, [], { env: { MCU_MCP_CONFIG: configPath } })
+    await service.start()
+    expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'untrusted' }])
+    await service.dispose()
+  })
+
   it('拒绝 MCP 审批时不调用服务器', async () => {
     const root = fixture.temp()
     const callLog = join(root, 'mcp-calls.log')
@@ -158,7 +184,7 @@ describe('Coding MCP 接入', () => {
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'mcp-denied', name: 'mcp__fixture__echo', arguments: { text: 'should-not-run' } }] },
       { text: 'done' },
-    ], { env: { ...process.env, MCU_MCP_CONFIG: configPath } })
+    ], { env: trustEnv(root, configPath) })
     try {
       await service.start()
       const running = service.prompt('调用 MCP 但拒绝')

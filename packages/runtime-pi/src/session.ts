@@ -26,6 +26,7 @@ import type {
 } from './contracts.js'
 import { createEventBridge, createHostExtension, ModelEventTracker, type BridgeContext, type CodingSettlement } from './events.js'
 import { hostMessages } from './session-messages.js'
+import { readAndValidateSessionLog } from './session-history.js'
 import { catalogFromResourceLoader } from './skills.js'
 import { codingResources, compatibilitySkills, mergeInstructionFiles } from './coding-resources.js'
 import { pathWithin, projectResources, resourceIdentity, type ProjectResourceGrant } from './project-resources.js'
@@ -378,6 +379,9 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   })
   await loader.reload()
 
+  // Active recovery must not let Pi's parent walk run on an unvalidated graph:
+  // a self-referencing parentId would otherwise loop forever in getBranch().
+  if (hasSessionFile) await readAndValidateSessionLog(spec.sessionFile)
   const sessionManager = SessionManager.open(spec.sessionFile, undefined, spec.cwd)
   if (mode === 'coding' && hasSessionFile) repairDanglingToolResults(sessionManager)
   const { session } = await createAgentSession({

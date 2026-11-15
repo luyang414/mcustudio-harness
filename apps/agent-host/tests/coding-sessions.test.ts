@@ -412,6 +412,19 @@ describe('DSH 目标与计划能力', () => {
     expect(reopened.snapshot().coding?.goal).toBeNull()
   })
 
+  it('快速连续切会话按调用顺序串行执行，最终落到最后一个请求', async () => {
+    const root = fixture.temp()
+    const service = await fixture.open(root)
+    await service.start()
+    const other = await service.createSession('另一个会话')
+    expect(other).toBeTruthy()
+    const first = service.switchSession('test-session')
+    const second = service.switchSession(other!)
+    expect(await Promise.all([first, second])).toEqual([true, true])
+    expect(service.snapshot().coding?.sessionId).toBe(other)
+    await service.dispose()
+  })
+
   it('计划模式只在空闲时切换，并且和其他会话隔离持久保存', async () => {
     const root = fixture.temp()
     const service = await fixture.open(root)

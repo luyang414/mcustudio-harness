@@ -1,7 +1,7 @@
 /** MCP 宿主集成：协议客户端、管理器、配置解析与工具名限定。 */
 
 export { McpClient, normalizeContent, type ClientTransport, type McpClientOptions, type McpInitializeResult, type McpRoot, type RawCallToolResult, type RawTool, type RequestOptions } from './client.js'
-export { loadMcpConfig, parseMcpConfig, type McpConfigFile } from './config.js'
+export { loadMcpConfig, mcpServerConfigHash, parseMcpConfig, type McpConfigFile } from './config.js'
 export { mcpProcessEnv } from './env.js'
 export { isMcpToolName, MCP_TOOL_PREFIX, qualifyToolName, sanitizeSegment } from './naming.js'
 export { McpManager, type McpCallOptions, type McpManagerOptions } from './manager.js'

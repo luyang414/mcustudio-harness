@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { resolveExecutable } from '@agent-desktop/sandbox'
-import { workspacePath } from './workspace-path.js'
+import { protectedWorkspaceName, workspacePath } from './workspace-path.js'
 
 export type SearchStatus = 'complete' | 'incomplete' | 'unavailable' | 'failed' | 'cancelled'
 
@@ -66,12 +66,19 @@ function safeLimit(value: unknown, fallback = DEFAULT_LIMIT): number {
 }
 
 function ignoreArgs(): string[] {
+  // 排除必须覆盖任意深度（嵌套仓库/状态目录），环境文件按大小写不敏感匹配。
   return [
-    '--glob', '!node_modules/**',
-    '--glob', '!.git/**',
-    '--glob', '!.mcu-desktop/**',
-    '--glob', '!.env*',
+    '--glob', '!node_modules/**', '--glob', '!**/node_modules/**',
+    '--glob', '!.git/**', '--glob', '!**/.git/**',
+    '--glob', '!.mcu-desktop/**', '--glob', '!**/.mcu-desktop/**',
+    '--iglob', '!**/.env*',
   ]
+}
+
+/** 搜索结果回到模型前再校验一次：glob 顺序或后端差异不能把保护路径带出去。 */
+function protectedRelativePath(path: string): boolean {
+  return path.replaceAll('\\', '/').split('/').some(segment =>
+    segment !== '' && segment !== '.' && (segment.toLowerCase() === 'node_modules' || protectedWorkspaceName(segment)))
 }
 
 function normalizedPath(root: string, value: string): string {
@@ -214,6 +221,7 @@ export async function searchWorkspaceContent(
       break
     }
     const displayPath = path.replaceAll('\\', '/').replace(/^\.\//u, '')
+    if (protectedRelativePath(displayPath)) continue
     // 06′：结构化路径与显示行同源，但不去解析显示行。上限固定 64（消费方只看 64 条），
     // 避免把最多 1000 条路径重复写进 Pi 工具结果 details 并持久化到会话文件。
     if (matchedPaths.length < MATCHED_PATH_LIMIT && !matchedPathSet.has(displayPath)) {
@@ -255,7 +263,8 @@ export async function findWorkspaceFiles(
     if (error instanceof RipgrepUnavailableError) return { paths: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, reason: error.message }
     throw error
   }
-  const args = ['--no-config', '--files', '--hidden', '--null', ...ignoreArgs(), '--glob', pattern, '--', scopePath]
+  // 用户 glob 在前、保护规则在后：后出现的 glob 优先，避免 `--glob .git/**` 覆盖排除。
+  const args = ['--no-config', '--files', '--hidden', '--null', '--glob', pattern, ...ignoreArgs(), '--', scopePath]
   let result
   try { result = await runRipgrep(executable, root, args, options.signal) } catch (error) {
     if (error instanceof RipgrepUnavailableError) return { paths: [], status: 'unavailable', returnedCount: 0, truncated: false, scope, reason: error.message }
@@ -263,7 +272,8 @@ export async function findWorkspaceFiles(
   }
   if (result.cancelled) return { paths: [], status: 'cancelled', returnedCount: 0, truncated: false, scope, reason: 'search cancelled' }
   if (result.code !== 0 && result.code !== 1) return { paths: [], status: 'failed', returnedCount: 0, truncated: false, scope, reason: result.stderr.trim() || `rg exited with code ${String(result.code)}` }
-  const paths = result.stdout.split('\0').map(value => value.replace(/\r?\n$/u, '').replaceAll('\\', '/').replace(/^\.\//u, '')).filter(value => value !== '')
+  const paths = result.stdout.split('\0').map(value => value.replace(/\r?\n$/u, '').replaceAll('\\', '/').replace(/^\.\//u, ''))
+    .filter(value => value !== '' && !protectedRelativePath(value))
   const truncated = paths.length > limit || result.outputLimited
   const status: SearchStatus = truncated ? 'incomplete' : 'complete'
   return {

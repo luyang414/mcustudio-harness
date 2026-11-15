@@ -22,11 +22,16 @@ it('find_files 按 glob 返回相对路径并排除依赖/保护目录', async (
   mkdirSync(join(root, 'model', 'A'), { recursive: true })
   mkdirSync(join(root, 'node_modules', 'secret'), { recursive: true })
   mkdirSync(join(root, '.mcu-desktop', 'secret'), { recursive: true })
+  mkdirSync(join(root, 'sub', '.git'), { recursive: true })
+  mkdirSync(join(root, 'sub', '.mcu-desktop'), { recursive: true })
   writeFileSync(join(root, 'docs', 'SPEC', 'GPIO.md'), '# gpio')
   writeFileSync(join(root, 'model', 'A', 'ui.cjs'), 'module.exports = {}')
   writeFileSync(join(root, 'model', 'ui.cjs'), 'module.exports = {}')
   writeFileSync(join(root, 'node_modules', 'secret', 'bad.md'), 'bad')
   writeFileSync(join(root, '.mcu-desktop', 'secret', 'bad.md'), 'bad')
+  writeFileSync(join(root, 'sub', '.git', 'config'), 'secret')
+  writeFileSync(join(root, 'sub', '.mcu-desktop', 'state.json'), '{}')
+  writeFileSync(join(root, 'sub', '.ENV.local'), 'SECRET=1')
 
   const all = await execute('find_files', { pattern: '**/*.md' })
   expect((all.details as { paths: string[] }).paths).toEqual(['docs/SPEC/GPIO.md'])
@@ -35,6 +40,12 @@ it('find_files 按 glob 返回相对路径并排除依赖/保护目录', async (
   expect(JSON.stringify(ui.content)).toContain('model/A/ui.cjs')
   expect(JSON.stringify(ui.content)).toContain('model/ui.cjs')
   expect(ui.details).toMatchObject({ status: 'complete', returnedCount: 2, truncated: false })
+
+  // 嵌套保护目录与 Windows 大小写环境文件；用户 glob 不能覆盖排除。
+  for (const pattern of ['**/.git/**', '**/.mcu-desktop/**', '**/.ENV*', '*.ENV*']) {
+    const result = await execute('find_files', { pattern })
+    expect((result.details as { paths: string[] }).paths).toEqual([])
+  }
 })
 
 it('find_files 返回上限时标记不完整，不声称穷尽', async () => {

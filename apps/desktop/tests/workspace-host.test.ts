@@ -33,9 +33,17 @@ it('新工作区启动失败时清理候选 Host，原 Host 保持可用；成�
   expect(candidate.dispose).not.toHaveBeenCalled()
 })
 
+it('模型未配置的 idle 也是可切换状态：进入目标工作区后再修正配置', async () => {
+  const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
+  const candidate = { start: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
+    view: () => ({ snapshot: { session: { status: 'idle', reason: 'model-credential-missing' } } }) }
+  expect(await startReplacementHost(owner, candidate)).toBe(candidate)
+  expect(owner.dispose).toHaveBeenCalledOnce()
+  expect(candidate.dispose).not.toHaveBeenCalled()
+})
+
 it.each([
   [{ status: 'failed', error: 'model initialization failed' }, /model initialization failed/u],
-  [{ status: 'idle', reason: 'model-credential-missing' }, /model-credential-missing/u],
 ])('候选 Host 未就绪时保留当前 Host', async (session, error) => {
   const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
   const candidate = { start: vi.fn(async () => {}), dispose: vi.fn(async () => {}), view: () => ({ snapshot: { session } }) }

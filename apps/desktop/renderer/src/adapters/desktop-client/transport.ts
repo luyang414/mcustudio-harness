@@ -1402,7 +1402,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (stateAction === 'pin' && before.archivedSessionIds.includes(dshId)) return failure('已归档的会话不能置顶，请先取消归档。')
           if (stateAction === 'archive') {
             if (before.archivedSessionIds.includes(dshId)) return success({ archivedSessionIds: before.archivedSessionIds })
-            const running = live.coding.sessionId === target.sessionId && live.coding.activeTurnId !== undefined
+            const running = live.coding.workspaceId === target.workspaceId && live.coding.sessionId === target.sessionId
+              && live.coding.activeTurnId !== undefined
             if (running && request['stopActivity'] !== true) {
               return codedFailure('workspace/session-active', '会话仍有进行中的工作。', { sessionId: dshId, activity: [{ kind: 'turn' }] })
             }

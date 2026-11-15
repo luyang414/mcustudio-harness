@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue } from '../src/coding-queue-recovery.js'
 import { codingQueueRecoveryAt } from '../../../packages/desktop-protocol/src/coding-queue.js'
 import { codingFixture } from './coding-fixture.ts'
@@ -85,6 +85,20 @@ it('同文的插话和下一轮排队保留各自标识，并关联到模型尝�
   expect(trace[0]?.payload.request.toolCount).toBeGreaterThan(0)
   expect(trace[1]?.payload.turnId).toBe(trace[0]?.payload.turnId)
   expect(trace[2]?.payload.turnId).not.toBe(trace[0]?.payload.turnId)
+})
+
+it('排队正文不随附件 15 分钟过期：恢复项仍提供原文', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const root = fixture.temp()
+    const submissions = new CodingSubmissions(join(root, '.mcu-desktop'), 'test-session')
+    const row = submissions.accept({ requestId: 'long-turn', text: '正文仍在' }, { text: '正文仍在' }, 'follow-up')!
+    vi.setSystemTime(new Date('2026-01-01T00:16:00Z'))
+    expect(submissions.payload(row).text).toBe('正文仍在')
+    submissions.requireRecovery(row, false)
+    expect(submissions.recovery()?.items[0]?.text).toBe('正文仍在')
+  } finally { vi.useRealTimers() }
 })
 
 describe('queue recovery journal', () => {

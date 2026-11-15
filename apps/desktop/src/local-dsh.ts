@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import type { IpcMainInvokeEvent, Session, WebContents } from 'electron'
 
 export const localDshScheme = 'dsh-local'
+/** 持久分区：DSH 的草稿等 localStorage 必须跨进程重启保留；`persist:` 前缀不能省略。 */
+export const localDshPartition = 'persist:dsh-local'
 const origin = `${localDshScheme}://app`
 export const localDshEntry = `${origin}/index.html`
 

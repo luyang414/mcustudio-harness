@@ -76,6 +76,31 @@ describe('撤回安全：外部修改与冲突', () => {
     } finally { await service.dispose() }
   })
 
+  it('轮次内 git commit 后不再声称可撤回旧快照', async () => {
+    const root = fixture.temp()
+    writeFileSync(join(root, 'committed.txt'), 'original')
+    initRepository(root)
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'write-before-commit', name: 'write_file', arguments: { path: 'committed.txt', content: 'tool' } },
+        { id: 'commit-change', name: 'exec_command', arguments: { command: 'git', args: ['add', 'committed.txt'] } },
+        { id: 'commit-change-2', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'agent commit'] } },
+      ] },
+      { text: 'done' },
+    ])
+    await service.start()
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    try {
+      expect(await service.prompt('修改后提交')).toBe(true)
+      const preview = await service.previewRevert()
+      expect(preview.allowed).toBe(false)
+      expect(preview.files.find(row => row.path === 'committed.txt')).toMatchObject({ origin: 'file-tool', revertible: false })
+      const result = await service.revertChanges(preview.revision)
+      expect(result.reverted).toEqual([])
+      expect(readFileSync(join(root, 'committed.txt'), 'utf8')).toBe('tool')
+    } finally { await service.dispose() }
+  })
+
   it('失败的 edit_file 不留下备份，也不会出现在撤回清单', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'failed.txt'), 'before')

@@ -5,13 +5,77 @@
  * 重新读取，因此不会与 Main 产生字段级并发覆盖。目录由 `MCU_PREFERENCE_DIR` 传入。
  */
 
-import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
 import type { ProjectResourceGrant } from '@agent-desktop/runtime-pi'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */
 export const PREFERENCES_FILE = 'preferences.json'
+/** 会话权限授权单独存放：工作区可写 `coding-capabilities.json` 永远不能授予权限。 */
+export const PERMISSION_GRANTS_FILE = 'permission-grants.json'
+
+interface PermissionGrantRow {
+  readonly workspaceId: string
+  readonly sessionId: string
+  readonly mode: CodingPermissionMode
+  readonly confirmedAt: number
+}
+
+/** 用户偏好目录必须在工作区外；工作区内的 `MCU_PREFERENCE_DIR` 一律不读取授权。 */
+function preferenceDirectory(workspaceRoot: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
+  const directory = env.MCU_PREFERENCE_DIR?.trim()
+  if (!directory) return undefined
+  try {
+    const lexical = resolve(directory)
+    if (workspaceRoot !== undefined) {
+      const root = realpathSync(workspaceRoot)
+      const real = existsSync(lexical) ? realpathSync(lexical) : lexical
+      const tail = relative(root, real)
+      if (tail === '' || (!isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`))) return undefined
+    }
+    return directory
+  } catch { return undefined }
+}
+
+function readPermissionGrants(env: NodeJS.ProcessEnv): PermissionGrantRow[] {
+  const directory = env.MCU_PREFERENCE_DIR?.trim()
+  if (!directory) return []
+  const file = join(directory, PERMISSION_GRANTS_FILE)
+  if (!existsSync(file)) return []
+  try {
+    if (statSync(file).size > 1024 * 1024) return []
+    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
+    if (typeof data !== 'object' || data === null || !('grants' in data) || !Array.isArray(data.grants)) return []
+    return data.grants.slice(0, 2000).flatMap((row: unknown) => {
+      if (typeof row !== 'object' || row === null) return []
+      const record = row as Record<string, unknown>
+      if (typeof record['workspaceId'] !== 'string' || typeof record['sessionId'] !== 'string'
+        || typeof record['mode'] !== 'string' || !isPermissionMode(record['mode'])
+        || typeof record['confirmedAt'] !== 'number' || !Number.isFinite(record['confirmedAt'])) return []
+      return [{ workspaceId: record['workspaceId'], sessionId: record['sessionId'], mode: record['mode'], confirmedAt: record['confirmedAt'] }]
+    })
+  } catch { return [] }
+}
+
+/** 读取某会话在用户级目录中的权限授权；工作区文件无法伪造。 */
+export function readSessionPermissionGrant(workspaceRoot: string, workspaceId: string, sessionId: string, env: NodeJS.ProcessEnv): CodingPermissionMode | undefined {
+  if (preferenceDirectory(workspaceRoot, env) === undefined) return undefined
+  return readPermissionGrants(env).find(row => row.workspaceId === workspaceId && row.sessionId === sessionId)?.mode
+}
+
+/** Host 在用户确认路径上落入会话授权；同会话覆盖旧记录。 */
+export function writeSessionPermissionGrant(workspaceRoot: string, workspaceId: string, sessionId: string, mode: CodingPermissionMode, env: NodeJS.ProcessEnv): void {
+  const directory = preferenceDirectory(workspaceRoot, env)
+  if (directory === undefined) return
+  const file = join(directory, PERMISSION_GRANTS_FILE)
+  const grants = readPermissionGrants(env).filter(row => !(row.workspaceId === workspaceId && row.sessionId === sessionId))
+  grants.push({ workspaceId, sessionId, mode, confirmedAt: Date.now() })
+  mkdirSync(directory, { recursive: true })
+  const temporary = `${file}.${process.pid}.${Date.now()}.tmp`
+  writeFileSync(temporary, `${JSON.stringify({ version: 1, grants }, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 })
+  renameSync(temporary, file)
+}
 
 /** Workspace files cannot grant themselves model-context authority. */
 export function readProjectResourceGrants(workspace: string, env: NodeJS.ProcessEnv): readonly ProjectResourceGrant[] {

@@ -1,4 +1,5 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
@@ -6,9 +7,8 @@ import { codingFixture } from './coding-fixture.ts'
 const fixture = codingFixture()
 
 /** 在当前工作区里搭一个全局偏好目录，模拟 Main 写的 `preferences.json`。 */
-function preferencesDir(root: string, preferences: Record<string, unknown>): NodeJS.ProcessEnv {
-  const directory = join(root, 'global-prefs')
-  mkdirSync(directory, { recursive: true })
+function preferencesDir(_root: string, preferences: Record<string, unknown>): NodeJS.ProcessEnv {
+  const directory = mkdtempSync(join(tmpdir(), 'agent-prefs-'))
   writeFileSync(join(directory, 'preferences.json'), JSON.stringify(preferences), 'utf8')
   return { MCU_PREFERENCE_DIR: directory }
 }
@@ -68,7 +68,20 @@ describe('Coding 权限作用域', () => {
     const created = await reopened.createSession()
     expect(created).toBeTruthy()
     expect(reopened.snapshot().coding!.permissionMode).toBe('read-only')
-    expect(JSON.parse(readFileSync(join(root, 'global-prefs', 'preferences.json'), 'utf8')).defaultPermissionMode).toBe('read-only')
+    expect(JSON.parse(readFileSync(join(env.MCU_PREFERENCE_DIR!, 'preferences.json'), 'utf8')).defaultPermissionMode).toBe('read-only')
+  })
+
+  it('工作区 coding-capabilities.json 伪造 danger-full-access 不会成为授权', async () => {
+    const root = fixture.temp()
+    mkdirSync(join(root, '.mcu-desktop', 'config'), { recursive: true })
+    writeFileSync(join(root, '.mcu-desktop', 'config', 'coding-capabilities.json'), JSON.stringify({
+      'test-session': { goal: null, planMode: false, permissionMode: 'danger-full-access' },
+    }))
+    const service = await fixture.open(root, undefined, { env: {} })
+    await service.start()
+    expect(service.snapshot().coding!.permissionMode).toBe('workspace-write')
+    expect(service.snapshot().coding!.permissionSource).not.toBe('session')
+    await service.dispose()
   })
 
   it('旧工作区完全权限不被继承，并留下一次性提示与迁移标记', async () => {
@@ -191,7 +204,8 @@ describe('Coding 权限作用域', () => {
 
   it('运行中切档也写入会话记录，重开后按该会话恢复', async () => {
     const root = fixture.temp()
-    const service = await fixture.open(root, [{ text: 'slow', waitForAbort: true }, { text: 'after' }])
+    const env = preferencesDir(root, {})
+    const service = await fixture.open(root, [{ text: 'slow', waitForAbort: true }, { text: 'after' }], { env })
     await service.start()
     const running = service.prompt('慢轮次')
     await vi.waitFor(() => expect(service.snapshot().coding?.activeTurnId).toBeDefined())
@@ -201,7 +215,7 @@ describe('Coding 权限作用域', () => {
     await running
     await service.dispose()
 
-    const reopened = await fixture.open(root, undefined, { env: {} })
+    const reopened = await fixture.open(root, undefined, { env })
     await reopened.start()
     expect(reopened.snapshot().coding!.permissionMode).toBe('danger-full-access')
     expect(reopened.snapshot().coding!.permissionSource).toBe('session')
