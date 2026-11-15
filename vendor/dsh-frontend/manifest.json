@@ -7786,8 +7786,8 @@
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
-      "change": "McuStudio nonsecret settings document apply, preserved edits and backup-based conflict recovery.",
-      "localSha256": "a010616cd3f644cb34b1510d55cbb7f88ac7830b536b0485ac54f9d367ace92f"
+      "change": "McuStudio nonsecret settings document apply, preserved edits, backup-based conflict recovery, and explicit Host restart failure feedback.",
+      "localSha256": "0da595cf29a07b7281a19636551f03f5a32e2f4737d8cbbe62df1ea082997cf2"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",

@@ -10,6 +10,7 @@ import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostPara
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
+import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
 import { UserTerminals } from './user-terminals.js'
 import { mcpSettingsFileFor, parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
@@ -204,21 +205,18 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
 }
 
 /** 重启 Host 必须重建客户端：createClient 会重新读取 uiEnvironment.agentDir。 */
-async function restartHostClient(): Promise<boolean> {
-  if (workspaceBusy) return false
-  // 断连状态下无法查询任务，但重启按钮正是为这种情况提供的；有连接时才阻止运行中重启。
-  if (client.connected) {
-    const { tasks, known } = await activeTasks()
-    if (!known || tasks.length > 0) return false
-  }
-  const next = createClient(sessionMode)
-  try {
-    client = await startReplacementHost(client, next)
-    pushView()
-    return client.connected
-  } catch {
-    return false
-  }
+function restartHostClient(): Promise<boolean> {
+  return restartHostWithLock({
+    owner: client,
+    create: () => createClient(sessionMode),
+    isBusy: () => workspaceBusy,
+    setBusy: busy => { workspaceBusy = busy },
+    current: () => client,
+    workspace: () => workspaceRoot,
+    activeTasks,
+    adopt: next => { client = next },
+    onView: pushView,
+  })
 }
 
 /** 退出前任务查询：查询失败按“无法确认”处理，仍要询问。 */
@@ -931,25 +929,30 @@ if (!gotLock) {
   } else {
 
   ipcMain.handle('desktop:select-workspace', async (_event, hostInstanceId: unknown) => {
-    if (hostInstanceId !== undefined && !sameInstance({ hostInstanceId })) return false
-    const options: { title: string; properties: Array<'openDirectory'> } = {
-      title: '选择工作区',
-      properties: ['openDirectory'],
+    if (workspaceBusy || (hostInstanceId !== undefined && !sameInstance({ hostInstanceId }))) return false
+    workspaceBusy = true
+    try {
+      const options: { title: string; properties: Array<'openDirectory'> } = {
+        title: '选择工作区',
+        properties: ['openDirectory'],
+      }
+      const selected = window === undefined
+        ? await dialog.showOpenDialog(options)
+        : await dialog.showOpenDialog(window, options)
+      if (selected.canceled || selected.filePaths[0] === undefined) return false
+      const next = selected.filePaths[0]
+      const { tasks } = await activeTasks()
+      if (tasks.length > 0) return false
+      await client.dispose()
+      workspaceRoot = next
+      cachedApiKey = loadCredential(next) ?? process.env.MCU_MODEL_API_KEY ?? ''
+      client = createClient(sessionMode)
+      await client.start()
+      pushView()
+      return true
+    } finally {
+      workspaceBusy = false
     }
-    const selected = window === undefined
-      ? await dialog.showOpenDialog(options)
-      : await dialog.showOpenDialog(window, options)
-    if (selected.canceled || selected.filePaths[0] === undefined) return false
-    const next = selected.filePaths[0]
-    const { tasks } = await activeTasks()
-    if (tasks.length > 0) return false
-    await client.dispose()
-    workspaceRoot = next
-    cachedApiKey = loadCredential(next) ?? process.env.MCU_MODEL_API_KEY ?? ''
-    client = createClient(sessionMode)
-    await client.start()
-    pushView()
-    return true
   })
 
   ipcMain.handle('desktop:prompt', async (_event, text: unknown, hostInstanceId: unknown, attachments: unknown) => {

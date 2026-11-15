@@ -373,8 +373,14 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
   const restartHost = async (): Promise<void> => {
     if (!window.confirm('重启 Host 会重新装配当前会话，确定继续？')) return
     setBusy(true)
+    setFailure(undefined)
+    setMessage(undefined)
     try {
-      await window.localDshHost?.restartHost?.()
+      const restarted = await window.localDshHost?.restartHost?.()
+      if (restarted !== true) {
+        setFailure('Host 重启被拒绝：当前可能有任务运行，或工作区正在切换。请稍后重试。')
+        return
+      }
       setMessage('Host 正在重启')
     } catch (error) {
       setFailure(error instanceof Error ? error.message : String(error))
