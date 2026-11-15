@@ -40,15 +40,16 @@
 - **预期**：全绿。重点看八语言品牌无 `DSH/DeepSeek` 泄漏、上下文总量与三项估算明细正确。
 
 ### 第 2 批：会话基础（发送 / 停止 / 切换 / 历史）
-- **测什么**：原版 DSH 入口经隔离 Host 收发、停止、切换、恢复会话；首条消息自动命名、手动改名、权限菜单与小窗口；冷启动与跨工程历史顺序与真实时间。
+- **测什么**：原版 DSH 入口经隔离 Host 收发、停止、切换、恢复会话；首条消息自动命名、手动改名、权限菜单与小窗口；任务清单面板与真实状态；冷启动与跨工程历史顺序与真实时间。
 - **spec**：
   - `dsh-desktop-ui.spec.ts`
   - `dsh-session-chrome.spec.ts`
   - `dsh-session-menu.spec.ts`
+  - `dsh-todos.spec.ts`
   - `dsh-workspace-history.spec.ts`
 - **命令**：
   ```powershell
-  pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/dsh-desktop-ui.spec.ts apps/desktop/e2e/dsh-session-chrome.spec.ts apps/desktop/e2e/dsh-session-menu.spec.ts apps/desktop/e2e/dsh-workspace-history.spec.ts
+  pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/dsh-desktop-ui.spec.ts apps/desktop/e2e/dsh-session-chrome.spec.ts apps/desktop/e2e/dsh-session-menu.spec.ts apps/desktop/e2e/dsh-todos.spec.ts apps/desktop/e2e/dsh-workspace-history.spec.ts
   ```
 
 ### 第 3 批：运行中交互（排队 / 引导 / 权限 / 轨迹）

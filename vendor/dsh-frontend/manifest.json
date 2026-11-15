@@ -5783,14 +5783,14 @@
       "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
       "sha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
-      "localSha256": "39ab5c1aa327c5caabee64fcfd1856d126b1b21d1a1751b844afd0462299f42d",
+      "localSha256": "b6e1e0251406491d398ff4d4412c37b8c92854cac67025fa776ae20de3dadac1",
       "change": "Add the first-party Git changes panel with Main-owned confirmation and detached receipts."
     },
     {
       "path": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
       "sha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
-      "localSha256": "3fd99496678c1d13fd656dc8bd357422fa185ee1ed96aa0c0dbd0b964a219194",
+      "localSha256": "bf4122e0a9fd58e3fb3989bf7272cbb3b3603e870b525b3db41a49a43a4e2b33",
       "change": "Add first-party Git response formatting and revision-bound restore receipts."
     },
     {

@@ -110,6 +110,25 @@ describe('parseSnapshot', () => {
     expect(expectErr(parseSnapshot(record)).path).toBe('snapshot.humanVerification.runId')
   })
 
+  it('accepts and validates the complete todo list on the coding view', () => {
+    const record = snapshotRecord()
+    record['coding'] = {
+      workspaceRoot: 'C:/work', workspaceId: 'ws', sessionId: 'session', permissionMode: 'workspace-write',
+      toolCalls: [], messages: [], todos: [
+        { content: 'inspect', status: 'completed' },
+        { content: 'edit', status: 'in_progress' },
+      ],
+    }
+    expect(expectOk(parseSnapshot(record)).coding?.todos).toEqual([
+      { content: 'inspect', status: 'completed' },
+      { content: 'edit', status: 'in_progress' },
+    ])
+    ;(record['coding'] as Record<string, unknown>)['todos'] = [
+      { content: 'same', status: 'pending' }, { content: 'same', status: 'completed' },
+    ]
+    expect(expectErr(parseSnapshot(record)).path).toBe('snapshot.coding.todos')
+  })
+
   it('rejects non-plain objects', () => {
     class Snapshot {
       connected = true

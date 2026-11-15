@@ -11,6 +11,7 @@ import { loadSkills, parseSkillBlock, type InlineExtension,
   type ResourceLoader, type ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { boundedSkillCatalog, searchSkillCatalog } from './skill-catalog.js'
 import { carrySkills, loadRecord, SKILL_LOAD_METADATA } from './skill-carryover.js'
+import { carryTodos, latestTodos, TODO_METADATA } from './todo-carryover.js'
 import { formatSkillIndex, skillBodyOf } from './skills.js'
 import { resourceIdentity } from './project-resources.js'
 import { scopedInstructions } from './scoped-instructions.js'
@@ -185,20 +186,23 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
           return { ...message, sections: { ...sections, ...(index === 0 && text !== '' ? { skills: `<skills>\n${text}\n</skills>` } : {}) } }
         })
       }
-      if (!features.carryover || !allowedMessages.some(message => message.role === 'compactionSummary')) {
-        return allowedMessages === event.messages ? undefined : { messages: allowedMessages }
+      // 任务清单续接与 Skill 正文续接解耦：MCU_CODING_SKILL_CARRYOVER=0 不能关闭清单。
+      const todoRecords = ctx.sessionManager.getBranch().flatMap(entry =>
+        entry.type === 'custom' && entry.customType === TODO_METADATA ? [entry.data] : [])
+      let messages = carryTodos(allowedMessages, latestTodos(todoRecords))
+      if (features.carryover && messages.some(message => message.role === 'compactionSummary')) {
+        const loaded = ctx.sessionManager.getBranch().flatMap(entry => {
+          const row = entry.type === 'custom' && entry.customType === SKILL_LOAD_METADATA ? loadRecord(entry.data) : undefined
+          return row === undefined ? [] : [row]
+        })
+        messages = carrySkills(messages, loaded, (name, version) => {
+          const skill = getSkills().skills.find(candidate => candidate.name === name)
+          if (skill === undefined || !allowsSkill(skill.filePath, skill.sourceInfo.scope)) return undefined
+          const current = admitted(skill.filePath)
+          if (current?.version !== version) return undefined
+          return skillBodyOf(current.text)
+        })
       }
-      const loaded = ctx.sessionManager.getBranch().flatMap(entry => {
-        const row = entry.type === 'custom' && entry.customType === SKILL_LOAD_METADATA ? loadRecord(entry.data) : undefined
-        return row === undefined ? [] : [row]
-      })
-      const messages = carrySkills(allowedMessages, loaded, (name, version) => {
-        const skill = getSkills().skills.find(candidate => candidate.name === name)
-        if (skill === undefined || !allowsSkill(skill.filePath, skill.sourceInfo.scope)) return undefined
-        const current = admitted(skill.filePath)
-        if (current?.version !== version) return undefined
-        return skillBodyOf(current.text)
-      })
       if (messages !== event.messages) return { messages }
       return undefined
     })

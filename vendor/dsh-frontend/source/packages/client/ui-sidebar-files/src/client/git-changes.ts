@@ -1,9 +1,38 @@
 /** The local files page reads changes without shell access and confirms a revision before restoring. */
-export interface ChangePreview { revision: string; allowed: boolean; reason?: string; files: readonly { path: string; revertible: boolean; reason?: string }[] }
+export type ChangeOrigin = 'file-tool' | 'turn-change' | 'preexisting'
+export type ChangeScanState = 'complete' | 'incomplete' | 'unavailable'
+export interface ChangeScan { state: ChangeScanState; message?: string }
+export interface ChangeFile { path: string; revertible: boolean; reason?: string; origin: ChangeOrigin; preexisting?: boolean }
+export interface ChangePreview { revision: string; allowed: boolean; reason?: string; files: readonly ChangeFile[]; scan?: ChangeScan }
+export interface ChangeGroup { origin: ChangeOrigin; title: string; files: readonly ChangeFile[] }
 export interface ChangesView {
   git: { state: 'available' | 'not-repository' | 'unavailable' | 'failed'; status: string; diff: string; stagedDiff: string; untracked: readonly string[]; truncated: boolean; message?: string }
   revert: ChangePreview
 }
+const CHANGE_GROUP_TITLES: Record<ChangeOrigin, string> = {
+  'file-tool': '文件工具改动（可撤回）',
+  'turn-change': '本轮出现，来源不明或不可撤回',
+  preexisting: '轮次开始前已有改动',
+}
+
+/** Group the preview in stable product order; empty groups are omitted. */
+export function changeGroups(preview: Pick<ChangePreview, 'files'>): readonly ChangeGroup[] {
+  return (['file-tool', 'turn-change', 'preexisting'] as const).map(origin => ({
+    origin,
+    title: CHANGE_GROUP_TITLES[origin],
+    files: preview.files.filter(file => (file.origin ?? 'file-tool') === origin),
+  })).filter(group => group.files.length > 0)
+}
+
+/** An incomplete scan can never be reported as "no changes"; complete scans have no notice. */
+export function scanMessage(scan?: ChangeScan): string | undefined {
+  if (scan === undefined || scan.state === 'complete') return undefined
+  const detail = scan.message === undefined || scan.message.trim() === '' ? '' : `：${scan.message.trim()}`
+  return scan.state === 'incomplete'
+    ? `改动扫描不完整${detail}；结果可能缺少部分改动，空白不能证明没有改动。`
+    : `改动扫描不可用${detail}；无法确认本轮改动，空白不能证明没有改动。`
+}
+
 export interface RevertResult { reverted: readonly string[]; conflicts: readonly string[]; code?: string }
 export type DetachedRevertReceipt =
   | { outcome: 'completed'; revertedCount: number; conflictCount: number }
@@ -36,7 +65,7 @@ export async function loadChanges(host: ChangesBridge, sessionId: string): Promi
 }
 
 export async function revertPreview(host: ChangesBridge, sessionId: string, preview: ChangePreview): Promise<RevertReceipt> {
-  if (!preview.allowed || !preview.files.some(file => file.revertible)) throw new Error(preview.reason ?? '没有具备可信快照的可撤回文件。')
+  if (!preview.allowed || !preview.files.some(file => (file.origin ?? 'file-tool') === 'file-tool' && file.revertible)) throw new Error(preview.reason ?? '没有具备可信快照的可撤回文件。')
   const before = await scope(host, sessionId)
   const result = await host.revertChanges({ context: before, revision: preview.revision }).catch(() => ({ outcome: 'unknown' }) as const)
   if ('outcome' in result) return result

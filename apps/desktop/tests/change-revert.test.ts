@@ -8,7 +8,14 @@ const request = { context, revision: 'rev-a' }
 const receipt = { reverted: ['private.ts'], conflicts: ['untouched.ts'] }
 const preview: CodingChangesView = {
   git: { state: 'available', status: '', diff: '', stagedDiff: '', untracked: [], truncated: false },
-  revert: { allowed: true, revision: request.revision, files: [{ path: 'private.ts', revertible: true }] },
+  revert: {
+    allowed: true, revision: request.revision, scan: { state: 'complete' },
+    files: [
+      { path: 'private.ts', revertible: true, origin: 'file-tool' },
+      { path: 'run.log', revertible: false, origin: 'turn-change', reason: '命令产生的改动' },
+      { path: 'old.ts', revertible: false, origin: 'preexisting', reason: '轮次开始前已有改动' },
+    ],
+  },
 }
 
 function fixture() {
@@ -51,6 +58,31 @@ describe('DSH revision-bound revert receipt', () => {
     expect(call).toHaveBeenCalledExactlyOnceWith('codingAction', { ...request, kind: 'revertChanges' })
     pending.resolve({ sessionId: context.sessionId, revertChanges: receipt })
     expect(await result).toEqual(receipt)
+  })
+
+  it('never treats turn-change or preexisting files as revertible', async () => {
+    const { state, call, confirm, invoke } = fixture()
+    state.preview = {
+      ...preview,
+      revert: { ...preview.revert, files: [
+        { path: 'run.log', revertible: true, origin: 'turn-change', reason: '命令产生的改动' },
+        { path: 'old.ts', revertible: true, origin: 'preexisting', reason: '轮次开始前已有改动' },
+      ] },
+    }
+    expect(await invoke()).toEqual({ reverted: [], conflicts: [], code: 'changes/revert-unavailable' })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalled()
+  })
+
+  it('does not treat a non-revertible file-tool file as revertible', async () => {
+    const { state, call, confirm, invoke } = fixture()
+    state.preview = {
+      ...preview,
+      revert: { ...preview.revert, files: [{ path: 'private.ts', revertible: false, origin: 'file-tool', reason: '快照缺失' }] },
+    }
+    expect(await invoke()).toEqual({ reverted: [], conflicts: [], code: 'changes/revert-unavailable' })
+    expect(confirm).not.toHaveBeenCalled()
+    expect(call).not.toHaveBeenCalled()
   })
 
   it('rejects stale previews before prompting and does not dispatch after cancelling or switching', async () => {

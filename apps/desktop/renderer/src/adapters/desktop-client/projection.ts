@@ -82,6 +82,7 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
       ...(coding.goal.blockedReason === undefined ? {} : { blockedReason: coding.goal.blockedReason }) },
       roundsStarted: coding.goal.roundsStarted, createdAt: coding.goal.createdAt, updatedAt: coding.goal.updatedAt },
     plan: { active: coding.planMode === true, pending: false },
+    todos: coding.todos ?? [],
     userQuestions,
     ...(usage === undefined ? {} : { tokenUsage: usage }),
     inbox: { 'next-turn': turnRows, 'next-step': [], ...(coding.queue?.recovery === undefined ? {} : { localQueueRecovery: coding.queue.recovery }) },

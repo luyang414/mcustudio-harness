@@ -32,7 +32,8 @@ export async function revertCodingChanges(
   const changes = await owner.call('codingChanges', action.context).catch(() => undefined)
   if (!trusted()) throw new Error('Untrusted DSH frame')
   if (!available() || !stillActive()) return stale
-  if (changes === undefined || !changes.revert.allowed || !changes.revert.files.some(file => file.revertible)) return unavailable
+  if (changes === undefined || !changes.revert.allowed
+    || !changes.revert.files.some(file => file.origin === 'file-tool' && file.revertible)) return unavailable
   if (changes.revert.revision !== action.revision) return stale
   const accepted = await confirm(changes.revert).catch(() => false)
   if (!trusted()) throw new Error('Untrusted DSH frame')

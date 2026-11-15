@@ -131,6 +131,21 @@ describe('Coding Git status honesty', () => {
     await service.dispose()
   })
 
+  it('does not report the service state directory as a user Git change', async () => {
+    const root = fixture.temp()
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    execFileSync('git', ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'base'], { cwd: root })
+    const service = await fixture.open(root)
+    await service.start()
+    try {
+      const view = await service.gitStatus()
+      expect(view.untracked).not.toEqual(expect.arrayContaining([expect.stringContaining('.mcu-desktop')]))
+      expect(view.status).not.toContain('.mcu-desktop')
+      const preview = await service.previewRevert()
+      expect(preview.files).toEqual([])
+    } finally { await service.dispose() }
+  })
+
   it('reads status and both diffs relative to the selected workspace without including sibling files', async () => {
     const root = fixture.temp()
     const workspace = join(root, 'work[tree]')

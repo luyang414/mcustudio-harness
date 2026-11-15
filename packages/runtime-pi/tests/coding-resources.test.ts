@@ -35,7 +35,8 @@ function setup() {
 const noop: ToolDefinition = { name: 'read_file', label: 'Read', description: 'Read a project file',
   parameters: { type: 'object', properties: {} }, async execute() { return { content: [], details: {} } } }
 async function open(paths: ReturnType<typeof setup>, turns: FakeTurn[], tools: ToolDefinition[] = [noop], projectResourceFiles?: readonly string[],
-  compaction?: { enabled: boolean; reserveTokens: number; keepRecentTokens: number }) {
+  compaction?: { enabled: boolean; reserveTokens: number; keepRecentTokens: number },
+  features?: { skillCarryover?: boolean }) {
   mkdirSync(paths.cwd, { recursive: true })
   const model = await createFakeModel(turns, compaction === undefined ? {} : { contextWindow: 32_768 }); models.push(model)
   const handle = await openHostSession({ ...paths, sessionId: 'resources', runId: 'run', mode: 'coding',
@@ -45,6 +46,7 @@ async function open(paths: ReturnType<typeof setup>, turns: FakeTurn[], tools: T
       path: relative(paths.cwd, path), sha256: createHash('sha256').update(readFileSync(path)).digest('hex'),
     })) }),
     ...(compaction === undefined ? {} : { compaction }),
+    ...(features?.skillCarryover === undefined ? {} : { skillCarryover: features.skillCarryover }),
     sink: { append: () => undefined }, approval: gate(), descriptor: descriptor() })
   handles.push(handle)
   return { handle, model }
@@ -95,6 +97,40 @@ it.each(['read_skill', 'slash'] as const)('压缩后续接 %s 已加载但不在
   expect(request(model)).toContain('SKILL_CARRYOVER_BODY')
   expect(request(model)).not.toContain('NEVER_LOADED_BODY')
   expect(request(model).match(/SKILL_CARRYOVER_BODY/gu)).toHaveLength(1)
+})
+
+it('压缩摘要未保留任务清单时从 desktop.todos 续接有界清单', async () => {
+  const paths = setup()
+  const { handle, model } = await open(paths, [
+    { text: 'early' }, { text: 'recent' }, { text: 'summary without task items' }, { text: 'continued' },
+  ], [noop], undefined, { enabled: false, reserveTokens: 2048, keepRecentTokens: 300 })
+  handle.appendMetadata('desktop.todos', { todos: [
+    { content: 'inspect', status: 'completed' },
+    { content: 'edit source', status: 'in_progress' },
+    { content: 'run tests', status: 'pending' },
+  ] })
+  await handle.session.prompt('first')
+  await handle.session.prompt('recent context '.repeat(600))
+  await handle.compact()
+  await handle.session.prompt('continue previous work')
+  expect(request(model)).toContain('summary without task items')
+  expect(request(model)).toContain('Current task list (restored after compaction')
+  expect(request(model)).toContain('[in_progress] edit source')
+  expect(request(model).match(/edit source/gu)).toHaveLength(1)
+})
+
+it('MCU_CODING_SKILL_CARRYOVER=0 不关闭任务清单续接', async () => {
+  const paths = setup()
+  const { handle, model } = await open(paths, [
+    { text: 'early' }, { text: 'recent' }, { text: 'summary without task items' }, { text: 'continued' },
+  ], [noop], undefined, { enabled: false, reserveTokens: 2048, keepRecentTokens: 300 }, { skillCarryover: false })
+  handle.appendMetadata('desktop.todos', { todos: [{ content: 'keep-me', status: 'in_progress' }] })
+  await handle.session.prompt('first')
+  await handle.session.prompt('recent context '.repeat(600))
+  await handle.compact()
+  await handle.session.prompt('continue previous work')
+  expect(request(model)).toContain('summary without task items')
+  expect(request(model)).toContain('keep-me')
 })
 
 it('Skill 正文在压缩保留段内时不重复注入', async () => {

@@ -3,7 +3,7 @@ import { codingQuestionViewAt, type CodingQuestionView } from './coding-question
 import type { CodingJournalRecord, CodingJournalUsage } from './journal.js'
 /** 只读快照的线格式：从 Host 到 renderer 的全部状态，不含任何模型自述。 */
 
-import { codingMessagesAt, codingToolCallAt, type CodingMessageView, type CodingToolCallView, type CodingPermissionMode } from './coding.js'
+import { codingMessagesAt, codingTodosAt, codingToolCallAt, type CodingMessageView, type CodingTodoItem, type CodingToolCallView, type CodingPermissionMode } from './coding.js'
 import { MAX_TEXT_CHARS } from './constants.js'
 import {
   arrayAt,
@@ -228,6 +228,8 @@ export interface CodingView {
   readonly compacting?: boolean
   readonly goal?: CodingGoalView | null
   readonly planMode?: boolean
+  /** Latest complete task list written through todo_write; absent before the first write. */
+  readonly todos?: readonly CodingTodoItem[]
   readonly terminal?: CodingTerminalView
   /** 当前 assistant 流式正文；落库前只存在于本快照。 */
   readonly streamingText?: string
@@ -554,6 +556,7 @@ function codingAt(value: unknown, path: string): CodingView {
       ...(breakdown === undefined ? {} : { breakdown }),
     }
   })
+  const todos = optionalAt(record['todos'], child(path, 'todos'), codingTodosAt)
   const goal = optionalAt(record['goal'], child(path, 'goal'), (entry, entryPath) => nullableAt(entry, entryPath, (value, valuePath): CodingGoalView => {
     const view = recordAt(value, valuePath)
     const blockedReason = optionalAt(view['blockedReason'], child(valuePath, 'blockedReason'), (reason, reasonPath) => {
@@ -602,6 +605,7 @@ function codingAt(value: unknown, path: string): CodingView {
     ...(record['compacting'] === undefined ? {} : { compacting: boolAt(record['compacting'], child(path, 'compacting')) }),
     ...(goal === undefined ? {} : { goal }),
     ...(record['planMode'] === undefined ? {} : { planMode: boolAt(record['planMode'], child(path, 'planMode')) }),
+    ...(todos === undefined ? {} : { todos }),
     ...(terminal === undefined ? {} : { terminal }),
     ...(streamingText === undefined ? {} : { streamingText }),
     ...(queue === undefined ? {} : { queue }),

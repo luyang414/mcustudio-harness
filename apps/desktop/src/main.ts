@@ -512,13 +512,13 @@ if (!gotLock) {
     ipcMain.handle('desktop:dsh-revert-changes', (event, request: unknown) =>
       revertCodingChanges(request, () => client, () => isLocalDshFrame(event, window?.webContents), async preview => {
         if (window === undefined) return false
-        const paths = preview.files.filter(file => file.revertible).map(file => file.path)
+        const paths = preview.files.filter(file => file.origin === 'file-tool' && file.revertible).map(file => file.path)
         const shown = paths.slice(0, 12).map(path => JSON.stringify(path).slice(0, 220))
         const { response } = await dialog.showMessageBox(window, {
           type: 'warning', title: '确认撤回本轮改动',
           message: `撤回本轮文件工具改动（${paths.length} 项）？`,
           detail: [...shown, ...(paths.length > shown.length ? [`另有 ${paths.length - shown.length} 项，完整列表见预览。`] : []),
-            '', '仅恢复可信快照，不修改暂存区，也不自动撤回命令或外部工具产生的改动。'].join('\n'),
+            '', '仅恢复可信快照，不修改暂存区；命令、外部工具及轮次前已有改动不能自动撤回。'].join('\n'),
           buttons: ['取消', '撤回改动'], defaultId: 0, cancelId: 0,
         })
         return response === 1

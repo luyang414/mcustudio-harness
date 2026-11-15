@@ -45,6 +45,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     expect(workspace).toContain('exitCode')
     expect(workspace).toMatch(/incomplete.*absence/i)
     expect(workspace).toContain('find_files')
+    expect(workspace).toContain('todo_write')
     expect(workspace).toContain('status and reason')
     expect(workspace).toContain('key symbols')
     expect(workspace).toContain('continuation offset')
@@ -75,6 +76,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     await service.prompt('make a plan')
     expect(systemText(fake.requests.at(-1))).toContain('exit_plan_mode')
     expect(systemText(fake.requests.at(-1))).not.toContain('exec_command')
+    expect(systemText(fake.requests.at(-1))).not.toContain('todo_write')
   } finally {
     await service.dispose()
     fake.dispose()

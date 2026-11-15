@@ -70,7 +70,7 @@ import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import { CodingTerminalManager } from './coding-terminal.js'
-import { projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
+import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
@@ -312,6 +312,151 @@ function atomicWriteFile(absolute: string, content: Buffer): void {
   }
 }
 
+const GIT_SNAPSHOT_TIMEOUT_MS = 4_000
+const GIT_SNAPSHOT_MAX_BUFFER = 512 * 1024
+const GIT_SNAPSHOT_ENTRY_LIMIT = 20_000
+const GIT_INDEX_MAX_BUFFER = 8 * 1024 * 1024
+const GIT_INDEX_ENTRY_LIMIT = 100_000
+const GIT_GLOBAL_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-c', 'color.ui=false']
+
+type GitSnapshotState = 'available' | 'not-repository' | 'unavailable' | 'failed'
+interface GitWorktreeSnapshot {
+  readonly state: GitSnapshotState
+  readonly entries: ReadonlyMap<string, string>
+  readonly index: ReadonlyMap<string, string>
+  readonly truncated: boolean
+  readonly indexTruncated: boolean
+  readonly message?: string
+}
+
+/** 合并 git 失败时的 stdout/stderr/message，用于区分非仓库、命令缺失和超时。 */
+function gitSnapshotErrorText(error: unknown): string {
+  const record = error as { stdout?: unknown; stderr?: unknown; message?: unknown }
+  return [record.stdout, record.stderr, record.message].filter((value): value is string => typeof value === 'string').join('\n')
+}
+
+function gitSnapshotFailure(error: unknown, stage: 'repository' | 'status'): GitWorktreeSnapshot {
+  const record = error as { code?: unknown; killed?: unknown }
+  const output = gitSnapshotErrorText(error)
+  if (record.code === 'ENOENT' || /not recognized|command not found|不是内部或外部命令/iu.test(output)) {
+    return { state: 'unavailable', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false, message: 'Git 不可用：未找到 git 命令。' }
+  }
+  if (/not a git repository/iu.test(output)) {
+    return { state: 'not-repository', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false, message: '工作区不是 Git 仓库，无法检测本轮改动。' }
+  }
+  if (record.killed === true || record.code === 'ETIMEDOUT' || /timed? ?out|timeout/iu.test(output)) {
+    return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false, message: `读取 Git 状态超时（${GIT_SNAPSHOT_TIMEOUT_MS} ms）。` }
+  }
+  return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false,
+    message: `无法读取 Git 状态${stage === 'repository' ? '（仓库根前缀）' : ''}。` }
+}
+
+/**
+ * `status --porcelain=v1 -z` 的路径相对仓库根，不遵守 `status.relativePaths`；
+ * 工作区是仓库子目录时按 `rev-parse --show-prefix` 剥掉前缀，统一成工作区相对路径。
+ */
+function parseGitStatusSnapshot(output: string, prefix: string, truncated: boolean,
+  index: ReadonlyMap<string, string> = new Map(), indexTruncated = false): GitWorktreeSnapshot {
+  const entries = new Map<string, string>()
+  const records = output.split('\0')
+  if (records.at(-1) === '') records.pop()
+  else if (truncated) records.pop() // 输出在记录中间被截断，丢掉半条记录。
+  const capped = truncated || records.length > GIT_SNAPSHOT_ENTRY_LIMIT
+  for (const record of records.slice(0, GIT_SNAPSHOT_ENTRY_LIMIT)) {
+    if (record.length < 4 || record[2] !== ' ') continue
+    const raw = record.slice(3)
+    if (raw === '' || raw.length > MAX_PATH_CHARS + prefix.length) continue
+    if (prefix !== '' && !raw.startsWith(prefix)) continue
+    const path = prefix === '' ? raw : raw.slice(prefix.length)
+    if (path === '' || path.length > MAX_PATH_CHARS || internalChangePath(path)) continue
+    entries.set(process.platform === 'win32' ? path.toLowerCase() : path, record.slice(0, 2))
+  }
+  return { state: 'available', entries, index, truncated: capped, indexTruncated }
+}
+
+/** `ls-files --stage -z` 的索引条目（mode:object:stage），用于识别暂存内容是否在本轮变化。 */
+function parseGitIndexSnapshot(output: string, prefix: string, truncated: boolean): { entries: ReadonlyMap<string, string>; truncated: boolean } {
+  const entries = new Map<string, string>()
+  const records = output.split('\0')
+  if (records.at(-1) === '') records.pop()
+  else if (truncated) records.pop()
+  const capped = truncated || records.length > GIT_INDEX_ENTRY_LIMIT
+  for (const record of records.slice(0, GIT_INDEX_ENTRY_LIMIT)) {
+    const tab = record.indexOf('\t')
+    if (tab < 0) continue
+    const meta = record.slice(0, tab).split(' ')
+    const raw = record.slice(tab + 1)
+    if (meta.length < 3 || raw === '' || raw.length > MAX_PATH_CHARS + prefix.length) continue
+    if (prefix !== '' && !raw.startsWith(prefix)) continue
+    const path = prefix === '' ? raw : raw.slice(prefix.length)
+    if (path === '' || path.length > MAX_PATH_CHARS || internalChangePath(path)) continue
+    entries.set(process.platform === 'win32' ? path.toLowerCase() : path, `${meta[0]}:${meta[1]}:${meta[2]}`)
+  }
+  return { entries, truncated: capped }
+}
+
+async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktreeSnapshot> {
+  let prefix = ''
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, '-c', 'core.quotepath=false', 'rev-parse', '--show-prefix'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024,
+    })
+    prefix = stdout.trim()
+    if (prefix !== '' && !prefix.endsWith('/')) prefix += '/'
+  } catch (error) {
+    return gitSnapshotFailure(error, 'repository')
+  }
+  let statusOutput = ''
+  let statusTruncated = false
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'status', '--porcelain=v1', '-z', '--no-renames', '-uall', '--', '.', ':(exclude).mcu-desktop/**'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_SNAPSHOT_MAX_BUFFER,
+    })
+    statusOutput = stdout
+  } catch (error) {
+    const record = error as { code?: unknown; stdout?: unknown }
+    if (record.code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER') {
+      statusOutput = typeof record.stdout === 'string' ? record.stdout : ''
+      statusTruncated = true
+    } else {
+      return gitSnapshotFailure(error, 'status')
+    }
+  }
+  let index: ReadonlyMap<string, string> = new Map()
+  let indexTruncated = false
+  try {
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'ls-files', '--stage', '-z', '--', '.', ':(exclude).mcu-desktop/**'], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_INDEX_MAX_BUFFER,
+    })
+    const parsed = parseGitIndexSnapshot(stdout, prefix, false)
+    index = parsed.entries
+    indexTruncated = parsed.truncated
+  } catch {
+    // 索引不可读时宁可标记不完整，也不把“未跟踪”或未知状态误判成暂存变化。
+    indexTruncated = true
+  }
+  return parseGitStatusSnapshot(statusOutput, prefix, statusTruncated, index, indexTruncated)
+}
+
+function gitScanOf(baseline: GitWorktreeSnapshot | undefined, current: GitWorktreeSnapshot): NonNullable<CodingChangePreview['scan']> {
+  if (current.state !== 'available') {
+    return { state: 'unavailable', message: current.message ?? '当前工作区无法读取 Git 状态。' }
+  }
+  if (baseline === undefined) return { state: 'incomplete', message: '本轮开始时的 Git 状态基线尚未捕获。' }
+  if (baseline.state !== 'available') return { state: 'incomplete', message: baseline.message ?? '本轮开始时的 Git 状态基线不可用。' }
+  if (baseline.truncated) return { state: 'incomplete', message: '本轮开始时的 Git 状态输出被截断，无法完整识别轮次开始前的改动。' }
+  if (baseline.indexTruncated) return { state: 'incomplete', message: '本轮开始时的 Git 索引输出被截断，无法完整识别暂存变化。' }
+  if (current.truncated) return { state: 'incomplete', message: '当前 Git 状态输出被截断，改动清单可能不完整。' }
+  if (current.indexTruncated) return { state: 'incomplete', message: '当前 Git 索引输出被截断，无法完整识别暂存变化。' }
+  return { state: 'complete' }
+}
+
+/** 服务自己的状态目录不属于用户改动，Git 清单里不展示。 */
+function internalChangePath(path: string): boolean {
+  const first = path.replaceAll('\\', '/').split('/')[0]?.toLowerCase()
+  return first === '.mcu-desktop'
+}
+
 /** 一个只存在于 Coding 服务内的审批队列；不写 Proposal，不复用 task ApprovalService。 */
 class CodingApprovalGate implements ApprovalGate {
   private readonly pending = new Map<string, PendingApproval>()
@@ -536,11 +681,55 @@ export function createCodingService(
   const changedFiles = new Set<string>()
   const fileBackups = new Map<string, Buffer | null | 'directory'>()
   const fileAfterChanges = new Map<string, Buffer | null>()
+  const fileConflicts = new Set<string>()
+  const movePairs: Array<{ from: string; to: string }> = []
   let fileSnapshotVersion = 0
-  const clearFileSnapshots = (): void => {
+  /** 每轮 submit 开始时的 Git 工作区状态；非 Git 工作区也可能是 unavailable/not-repository。 */
+  let turnBaseline: GitWorktreeSnapshot | undefined
+  /** 轮次结算时的 Git 工作区快照；用于固定本轮改动归类，后续刷新不能把它改成“本轮出现”。 */
+  let turnEndSnapshot: GitWorktreeSnapshot | undefined
+  const clearFileSnapshots = (keepBaseline = false): void => {
     fileSnapshotVersion += 1
     fileBackups.clear()
     fileAfterChanges.clear()
+    fileConflicts.clear()
+    movePairs.length = 0
+    // 撤回只结束本轮快照；保留基线和结算快照，面板刷新后仍能正确归类。
+    if (!keepBaseline) {
+      turnBaseline = undefined
+      turnEndSnapshot = undefined
+    }
+  }
+  /** Windows 文件系统大小写不敏感：同一文件的不同输入大小写必须共用一份备份/冲突状态。 */
+  const fileKey = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
+  /** 移动链 a→b→c 必须作为一个连通组检查和恢复；共享路径不能覆盖前一条关系。 */
+  const moveGroups = (): readonly (readonly string[])[] => {
+    const parent = new Map<string, string>()
+    const find = (value: string): string => {
+      const current = parent.get(value)
+      if (current === undefined || current === value) return value
+      const root = find(current)
+      parent.set(value, root)
+      return root
+    }
+    const union = (left: string, right: string): void => {
+      const a = find(left)
+      const b = find(right)
+      if (a !== b) parent.set(a, b)
+    }
+    for (const pair of movePairs) { parent.set(pair.from, parent.get(pair.from) ?? pair.from); parent.set(pair.to, parent.get(pair.to) ?? pair.to); union(pair.from, pair.to) }
+    const groups = new Map<string, string[]>()
+    for (const key of parent.keys()) {
+      const root = find(key)
+      groups.set(root, [...(groups.get(root) ?? []), key])
+    }
+    return [...groups.values()].filter(group => group.length > 1)
+  }
+  /** 当前内容是否仍等于上次文件工具写入后的快照；无法核对一律视为不等。 */
+  const sameSnapshotContent = (before: Buffer | null | 'directory', expected: Buffer | null | undefined): boolean => {
+    if (expected === undefined || before === 'directory') return false
+    if (before === null || expected === null) return before === expected
+    return before.equals(expected)
   }
   let session: HostSessionHandle | undefined
   let unsubscribeEvents: (() => void) | undefined
@@ -569,6 +758,14 @@ export function createCodingService(
   let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
   let lastError: string | undefined
   let turn: Promise<void> | undefined
+/** 回合结束后的清理；不计入“仍在执行”，但 prompt 要等它完成再返回。 */
+let turnEnding: Promise<void> | undefined
+/** 仅在结算扫描 Git 结束快照期间存在；运行中的模型回合不设置。 */
+let turnEndScan: Promise<void> | undefined
+  /** 新轮次正在捕获 Git 基线；此时不能把 run 标成 running，也不能接收下一条消息。 */
+  let turnStarting = false
+  /** 等待基线期间到达的停止请求；基线结束后必须让本次提交失效。 */
+  let pendingTurnStart: { aborted: boolean } | undefined
   let capabilitiesRefreshPending = false
   let compacting = false
   let refreshingResources = false
@@ -687,6 +884,7 @@ export function createCodingService(
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })
+    const todos = session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos'))
     const visibleRecovery = queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined
       ? queueRecovery : submissionRecovery ?? queueRecovery
     const visibleQueue = [...[...durableSteering].map(([requestId, { token, text }]) => ({ id: 's:' + token, requestId, text, lane: 'steer' as const })),
@@ -744,6 +942,7 @@ export function createCodingService(
         ...(compacting ? { compacting: true } : {}),
         goal,
         planMode,
+        ...(todos === undefined ? {} : { todos }),
         ...(terminal?.view() === undefined ? {} : { terminal: terminal?.view() as CodingTerminalView }),
         ...(streamingAssistant === '' ? {} : { streamingText: streamingAssistant }),
         ...(visibleQueue.length === 0 && visibleRecovery === undefined ? {} : { queue: { items: visibleQueue.map(item => ({ ...item })), ...(visibleRecovery === undefined ? {} : { recovery: visibleRecovery }) } }),
@@ -1089,23 +1288,44 @@ export function createCodingService(
           ...(trustedPath === undefined ? {} : { trustedPath }),
           ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
           onFileChanged: (path) => {
-            changedFiles.add(path)
+            const key = fileKey(path)
+            changedFiles.add(key)
             fileSnapshotVersion += 1
             try {
-              const absolute = visiblePath(path)
+              const absolute = visiblePath(key)
               const current = lstatSync(absolute, { throwIfNoEntry: false })
-              if (current === undefined) fileAfterChanges.set(path, null)
-              else if (current.isFile()) fileAfterChanges.set(path, readFileSync(absolute))
-              else fileAfterChanges.delete(path)
+              if (current === undefined) fileAfterChanges.set(key, null)
+              else if (current.isFile()) fileAfterChanges.set(key, readFileSync(absolute))
+              else fileAfterChanges.delete(key)
             } catch {
-              fileAfterChanges.delete(path)
+              fileAfterChanges.delete(key)
             }
           },
           onFileBeforeChange: (path, before) => {
-            if (!fileBackups.has(path)) {
+            const key = fileKey(path)
+            if (!fileBackups.has(key)) {
               fileSnapshotVersion += 1
-              fileBackups.set(path, before)
+              fileBackups.set(key, before)
+              return true
             }
+            // 同一路径已有首次备份时必须核对本次修改前内容；不相等/无法核对说明中间有外部修改，
+            // 保留第一次备份但标记冲突，撤回不得覆盖这些外部内容。
+            const expected = fileAfterChanges.get(key)
+            if (!fileConflicts.has(key) && !sameSnapshotContent(before, expected)) {
+              fileConflicts.add(key)
+              fileSnapshotVersion += 1
+              return false
+            }
+            return true
+          },
+          onFileConflict: (path) => {
+            const key = fileKey(path)
+            if (fileConflicts.has(key)) return
+            fileConflicts.add(key)
+            fileSnapshotVersion += 1
+          },
+          onFileMove: (from, to) => {
+            movePairs.push({ from: fileKey(from), to: fileKey(to) })
           },
           onEnforcement: (value: SandboxEnforcement) => {
             if (enforcementSummary.mode === value.mode && enforcementSummary.level === value.level
@@ -1116,6 +1336,8 @@ export function createCodingService(
           },
           outputs: commandOutputs,
           ticketFor: (toolCallId) => approvals.ticketFor(toolCallId),
+          onTodos: (todos) => session?.appendMetadata('desktop.todos', { todos }),
+          readTodos: () => session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos')),
         })
         if (mcp !== undefined && canMutate) {
           const manager = mcp
@@ -1230,13 +1452,14 @@ export function createCodingService(
   const sameRevertContext = (context: ReturnType<typeof revertContext>): boolean =>
     session === context.session && activeSessionId === context.sessionId && run?.turnId === context.turnId
     && permissionMode === context.permissionMode && fileSnapshotVersion === context.version
-  const revertUnavailableReason = (): string | undefined => {
+  const revertContextReason = (): string | undefined => {
     if (disposed || status.status !== 'ready' || session === undefined) return '当前会话不可用。'
-    if (compacting || turn !== undefined || run?.state === 'running') return '会话仍在执行。'
+    if (compacting || turnStarting || turn !== undefined || run?.state === 'running') return '会话仍在执行。'
     if (permissionRank(permissionMode) < 1) return '当前会话没有写入权限。'
-    if (fileBackups.size === 0) return '当前会话没有可信文件快照，重启后本轮快照不可恢复。'
     return undefined
   }
+  const revertUnavailableReason = (): string | undefined =>
+    revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
   const closeCurrent = (): void => {
     questions.closeAll('invalidated')
@@ -1256,6 +1479,7 @@ export function createCodingService(
     transcript = []
     changedFiles.clear()
     clearFileSnapshots()
+    turnBaseline = undefined
     toolCalls.length = 0
     liveToolCalls.clear()
     streamingAssistant = ''
@@ -1267,7 +1491,7 @@ export function createCodingService(
   }
 
   const switchTo = async (sessionId: string): Promise<boolean> => {
-    if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
+    if (refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running' || !sessions.has(sessionId)) return false
     closeCurrent()
     activeSessionId = sessionId
     commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
@@ -1427,8 +1651,9 @@ export function createCodingService(
     if (prepared === undefined) {
       try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
     }
-    const active = compacting || turn !== undefined || run?.state === 'running'
+    const active = compacting || turn !== undefined || run?.state === 'running' || turnStarting
     if (compacting || (active && delivery === undefined)) return { accepted: false }
+    if (turnStarting) return { accepted: false }
     if (active) {
       return serializeQueueOperation(async () => {
         const handle = session
@@ -1441,6 +1666,17 @@ export function createCodingService(
           return { accepted: true, runId: run?.runId ?? config.runId }
         } catch { return { accepted: false } }
       })
+    }
+    // 本轮开始时的 Git 基线：在任何状态变更和首个模型/工具动作之前捕获一次。
+    // 捕获期间不把 run 标成 running，避免 UI/队列把尚未启动的轮次当成已运行。
+    const start = { aborted: false }
+    pendingTurnStart = start
+    turnStarting = true
+    let baseline: GitWorktreeSnapshot
+    try { baseline = await readGitWorktreeSnapshot(workspaceRoot) } finally { turnStarting = false }
+    if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || run?.state === 'running') {
+      if (pendingTurnStart === start) pendingTurnStart = undefined
+      return { accepted: false }
     }
     const entry = sessions.get(activeSessionId)
     if (history.length === 0 && entry !== undefined && entry.titleSource !== 'user'
@@ -1461,6 +1697,10 @@ export function createCodingService(
       ...(prepared === undefined || identity !== undefined ? {} : { attachmentDisplay: prepared.display }) }
     changedFiles.clear()
     clearFileSnapshots()
+    turnBaseline = baseline
+    turnEndSnapshot = undefined
+    turnEnding = undefined
+    turnEndScan = undefined
     lastError = undefined
     if (status.error !== undefined) {
       const { error: _previousError, ...withoutError } = status
@@ -1472,6 +1712,13 @@ export function createCodingService(
     notify()
     const composed = prepared ?? collectAttachments(text, attachments)
     const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
+    if (start.aborted) {
+      pendingTurnStart = undefined
+      run = { ...run, state: 'cancelled' }
+      notify()
+      return { accepted: false }
+    }
+    pendingTurnStart = undefined
     const startedTurn = (identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)).then(
       () => {
         if (run?.state === 'running') {
@@ -1491,10 +1738,20 @@ export function createCodingService(
         notify()
       },
       )
-    turn = startedTurn
-    void startedTurn.finally(async () => {
-      if (turn !== startedTurn) return
+    const turnCompletion = startedTurn.finally(async () => {
+      if (turnEnding !== turnCompletion) return
       turn = undefined
+      // 结束快照作为一个独立扫描阶段；模型运行期间不设置 turnEndScan，预览不会等待整个回合。
+      const endScan = (async () => {
+        const endSnapshot = disposed ? undefined : await readGitWorktreeSnapshot(workspaceRoot).catch(() => undefined)
+        if (turnEnding !== turnCompletion) return
+        turnEndSnapshot = endSnapshot
+        turnEndScan = undefined
+      })()
+      turnEndScan = endScan
+      await endScan
+      if (turnEnding !== turnCompletion) return
+      turnEnding = undefined
       const journal = submissions
       if (journal !== undefined && !disposed) {
         try {
@@ -1531,6 +1788,8 @@ export function createCodingService(
       void serializeQueueOperation(drainDurableQueue)
       notify()
     })
+    turn = startedTurn
+    turnEnding = turnCompletion
     return { accepted: true, runId }
   }
 
@@ -1590,7 +1849,9 @@ export function createCodingService(
       const result = await submit(text, attachments)
       if (!result.accepted) return false
       const currentTurn = turn
+      const ending = turnEnding
       await currentTurn?.catch(() => undefined)
+      await ending?.catch(() => undefined)
       return !disposed && run?.state !== 'failed' && turnFailure === undefined
     },
     submit: (text, attachments, delivery) => submit(text, attachments, undefined, delivery),
@@ -1676,6 +1937,11 @@ export function createCodingService(
     async abort() {
       questions.closeAll('cancelled')
       if (session === undefined) return false
+      if (pendingTurnStart !== undefined) {
+        pendingTurnStart.aborted = true
+        notify()
+        return true
+      }
       cancelPendingSubmissions = true
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       approvals.cancelAll()
@@ -1693,14 +1959,14 @@ export function createCodingService(
     },
     activeTasks() {
       if (status.status === 'booting') return [{ sessionId: activeSessionId, runId: config.runId, state: 'booting' }]
-      if (compacting || turn !== undefined || run?.state === 'running') return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
+      if (compacting || turnStarting || turn !== undefined || run?.state === 'running') return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
       return []
     },
     buildLog() {
       return undefined
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
-      if (disposed || status.status === 'booting' || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
       closeCurrent()
@@ -1712,7 +1978,7 @@ export function createCodingService(
       return status.status === 'ready'
     },
     async setPermissionMode(mode): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting
+      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || turnStarting
         || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
       const previous = permissionMode
@@ -1771,7 +2037,7 @@ export function createCodingService(
     },
     async selectModel(providerId, modelId, reasoningEffort): Promise<boolean> {
       const selectedSession = session
-      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
+      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
       const currentConfig = modelConfig
       if (currentConfig === undefined) return false
       const sameModel = providerId === currentConfig.providerId && modelId === currentConfig.modelId
@@ -1820,7 +2086,7 @@ export function createCodingService(
       return sessionFeedback(session, request, id => projectCodingMessages(history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
     },
     async createSession(name?: string): Promise<string | undefined> {
-      if (refreshingResources || compacting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
+      if (refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running' || status.status !== 'ready') return undefined
       const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
       const now = Date.now()
       const entry: CodingSessionSummary = { id, name: name?.trim() || `会话 ${sessions.size + 1}`, titleSource: name?.trim() ? 'user' : 'auto', createdAt: now, updatedAt: now, blank: true }
@@ -1862,7 +2128,7 @@ export function createCodingService(
       return true
     },
     async removeSession(sessionId: string): Promise<boolean> {
-      if (refreshingResources || compacting || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
+      if (refreshingResources || compacting || turnStarting || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
       const wasActive = sessionId === activeSessionId
       sessions.delete(sessionId)
       persistCodingSessions(stateRoot, [...sessions.values()])
@@ -1905,7 +2171,7 @@ export function createCodingService(
       return goal
     },
     async startGoal(ref): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || planMode || goal?.id !== ref.id
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || planMode || goal?.id !== ref.id
         || goal.revision !== ref.revision || goal.phase !== 'active' || goal.roundsStarted >= goal.maxGoalRounds) return false
       goal = { ...goal, activation: 'armed' }
       if (turn !== undefined || run?.state === 'running') { notify(); return true }
@@ -1965,7 +2231,7 @@ export function createCodingService(
       return cleared
     },
     async setPlanMode(active): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
       if (planMode === active) return true
       planMode = active
       persistCapabilities()
@@ -1983,7 +2249,7 @@ export function createCodingService(
         const handle = session
         if (disposed || handle === undefined) return { kind: 'error', code: 'unavailable', message: 'No active Pi session.' }
         if (query.refresh) {
-          if (status.status !== 'ready' || refreshingResources || compacting || turn !== undefined || run?.state === 'running') {
+          if (status.status !== 'ready' || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') {
             return { kind: 'error', code: 'unavailable', message: '会话空闲时才能刷新技能资源。' }
           }
           refreshingResources = true
@@ -2088,7 +2354,7 @@ export function createCodingService(
     },
     async compactContext(instructions?: string): Promise<boolean> {
       const handle = session
-      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return false
+      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') return false
       compacting = true
       notify()
       try {
@@ -2174,7 +2440,7 @@ export function createCodingService(
       const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
       try {
         const query = (args: string[], timeout: number, maxBuffer = 1024 * 1024) => execFileAsync('git', [
-          '--no-optional-locks', '--literal-pathspecs', '-c', 'core.fsmonitor=false', '-c', 'color.ui=false', ...args, '--', '.',
+          ...GIT_GLOBAL_ARGS, ...args, '--', '.', ':(exclude).mcu-desktop/**',
         ], { cwd: workspaceRoot, timeout, windowsHide: true, maxBuffer })
         const diffArgs = ['--relative', '--no-ext-diff', '--no-textconv', '--no-renames']
         const [status, diff, staged, untracked] = await Promise.all([
@@ -2183,10 +2449,11 @@ export function createCodingService(
           query(['diff', '--cached', ...diffArgs], 10_000),
           query(['ls-files', '--others', '--exclude-standard', '-z'], 5_000, 256 * 1024),
         ])
-        const s = bounded(status.stdout, 64 * 1024), d = bounded(diff.stdout, 256 * 1024), st = bounded(staged.stdout, 256 * 1024), u = bounded(untracked.stdout, 64 * 1024)
-        // Drop the final empty field (or a partial path when output was clipped).
+        const statusText = status.stdout.split(/\r?\n/u).filter(line => line !== '' && !internalChangePath(line.slice(3))).join('\n')
+        const s = bounded(statusText, 64 * 1024), d = bounded(diff.stdout, 256 * 1024), st = bounded(staged.stdout, 256 * 1024), u = bounded(untracked.stdout, 64 * 1024)
+        // Drop the final empty field (or a partial path when output was clipped); service state is not user content.
         const paths = u.text.split('\0').slice(0, -1)
-        const validPaths = paths.filter(path => path.length > 0 && path.length <= MAX_PATH_CHARS)
+        const validPaths = paths.filter(path => path.length > 0 && path.length <= MAX_PATH_CHARS && !internalChangePath(path))
         return { state: 'available' as const, status: s.text, diff: d.text, stagedDiff: st.text, untracked: validPaths, truncated: s.truncated || d.truncated || st.truncated || u.truncated || validPaths.length !== paths.length }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
@@ -2197,45 +2464,166 @@ export function createCodingService(
       }
     },
     async previewRevert(): Promise<CodingChangePreview> {
+      // 只等待结算扫描阶段；模型仍运行时立即返回当前状态和不可撤回原因，不能挂住面板刷新。
+      const scanning = turnEndScan
+      if (scanning !== undefined) await scanning.catch(() => undefined)
       const context = revertContext()
-      let reason = revertUnavailableReason()
+      const baseline = turnBaseline
+      const current = await readGitWorktreeSnapshot(workspaceRoot)
+      // 归类以回合结束快照为准；实时状态只用于验证文件工具路径现在是否仍可撤回。
+      const classification = turnEndSnapshot ?? current
+      const scan = gitScanOf(baseline, classification)
+      const baselineEntries = baseline?.state === 'available' ? baseline.entries : undefined
+      const endEntries = classification.state === 'available' ? classification.entries : undefined
+      const baselineIndex = baseline?.state === 'available' ? baseline.index : undefined
+      const indexKnown = baseline !== undefined && baseline.state === 'available' && !baseline.indexTruncated && !current.indexTruncated
+      let reason = revertContextReason()
+      let stale = false
       const files: CodingChangePreview['files'][number][] = []
       for (const path of fileBackups.keys()) {
+        const backup = fileBackups.get(path)
+        const conflicted = fileConflicts.has(path)
         let revertible = false
-        if (reason === undefined) {
+        let blockedReason: string | undefined
+        if (reason === undefined && !conflicted) {
           const expected = fileAfterChanges.get(path)
-          try { revertible = expected !== undefined && await matchesFileSnapshot(visiblePath(path), expected) }
-          catch { /* an unverifiable path is not revertible */ }
-          reason = revertUnavailableReason() ?? (sameRevertContext(context) ? undefined : '会话或文件快照已变化，请重新预览。')
-          if (reason !== undefined) { files.length = 0; break }
+          try {
+            if (expected !== undefined) {
+              // 目录只能恢复到“仍然不存在”的状态；若同路径后来变成文件，删除文件会丢失用户内容。
+              revertible = backup === 'directory'
+                ? expected === null && await matchesFileSnapshot(visiblePath(path), null)
+                : await matchesFileSnapshot(visiblePath(path), expected)
+            }
+          } catch { /* 无法核对的内容按不可撤回处理 */ }
+          if (!sameRevertContext(context)) { reason = '会话或文件快照已变化，请重新预览。'; stale = true; break }
         }
-        files.push({ path, revertible, ...(!revertible ? { reason: reason ?? '当前文件内容已变化或快照缺失。' } : {}) })
+        const currentCode = current.state === 'available' ? current.entries.get(path) : undefined
+        // `??` 是未跟踪文件，不属于暂存；索引可用时比较 mode:object:stage，识别已有 M 再次 git add 的漏报。
+        // 索引不可确认时必须禁止候选路径自动撤回，不能用状态字母猜测“未暂存”。
+        const stagedThisTurn = currentCode !== undefined && currentCode !== '??' && (
+          indexKnown
+            ? current.index.get(path) !== baselineIndex?.get(path)
+            : true
+        )
+        if (revertible && stagedThisTurn) {
+          revertible = false
+          blockedReason = indexKnown
+            ? '该文件的暂存区在本轮发生变化，撤回只恢复工作区会留下暂存内容，无法安全撤回。'
+            : 'Git 索引过大或不可读，无法确认暂存状态，不能自动撤回。'
+        }
+        files.push({ path, revertible, origin: 'file-tool',
+          ...(baselineEntries?.has(path) === true ? { preexisting: true } : {}),
+          ...(revertible ? {} : { reason: blockedReason ?? (conflicted
+            ? '该文件在两次文件工具修改之间被命令或外部操作改动，无法安全撤回。'
+            : reason ?? '当前文件内容已变化或快照缺失。') }) })
+      }
+      if (stale) files.length = 0
+      // 移动链是连通组：组内任一路径缺失或不可撤回，所有路径都不能单独删除或覆盖。
+      if (!stale) {
+        const positions = new Map<string, number>()
+        for (let index = 0; index < files.length; index++) if (files[index]!.origin === 'file-tool') positions.set(files[index]!.path, index)
+        for (const group of moveGroups()) {
+          const members = group.flatMap(path => {
+            const index = positions.get(path)
+            return index === undefined ? [] : [{ index, file: files[index]! }]
+          })
+          if (members.length === 0) continue
+          const blocked = members.length !== group.length || members.some(member => !member.file.revertible || fileConflicts.has(member.file.path))
+          if (!blocked) continue
+          for (const { index, file } of members) {
+            if (!file.revertible && file.reason !== undefined) continue
+            files[index] = { ...file, revertible: false, reason: '移动组内有路径无法安全撤回。' }
+          }
+        }
+      }
+      // 结算快照中的其余路径只用于告知用户来源；只有 file-tool 快照可以自动撤回。
+      if (!stale && endEntries !== undefined) {
+        for (const path of endEntries.keys()) {
+          if (fileBackups.has(path) || internalChangePath(path)) continue
+          const preexisting = baseline === undefined || baselineEntries?.has(path) === true
+          files.push({ path, revertible: false, origin: preexisting ? 'preexisting' : 'turn-change',
+            reason: preexisting ? '轮次开始前已有改动，不能自动撤回。'
+              : baselineEntries === undefined ? '本轮 Git 基线不可用，无法确认改动来源，不能自动撤回。'
+              : '该改动不是文件工具写入的，来源不明，不能自动撤回。' })
+        }
+      }
+      const hasRevertible = files.some(file => file.origin === 'file-tool' && file.revertible)
+      if (reason === undefined && !hasRevertible) {
+        reason = fileBackups.size === 0
+          ? files.length === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : '本轮没有可撤回的文件工具改动。'
+          : '没有可撤回的文件工具改动；文件内容可能已变化或快照缺失。'
       }
       const { sessionId, turnId, permissionMode: mode, version } = context
-      const revision = createHash('sha256').update(JSON.stringify({ sessionId, turnId, mode, version, files })).digest('hex')
-      return { revision, allowed: reason === undefined && files.some(file => file.revertible), ...(reason === undefined ? {} : { reason }), files }
+      const revision = createHash('sha256').update(JSON.stringify({ sessionId, turnId, mode, version, files, scan })).digest('hex')
+      return { revision, allowed: hasRevertible && reason === undefined, ...(reason === undefined ? {} : { reason }), files, scan }
     },
     async revertChanges(revision?: string) {
       const context = revertContext()
       const preview = await this.previewRevert()
+      const fileToolFiles = preview.files.filter(file => file.origin === 'file-tool')
       const available = preview.allowed && sameRevertContext(context) && revertUnavailableReason() === undefined
-      if (!available || revision === undefined || revision !== preview.revision) return { reverted: [], conflicts: preview.files.map(file => file.path), code: !available ? 'changes/revert-unavailable' : 'changes/revision-stale' }
+      if (!available || revision === undefined || revision !== preview.revision) {
+        return { reverted: [], conflicts: fileToolFiles.map(file => file.path), code: !available ? 'changes/revert-unavailable' : 'changes/revision-stale' }
+      }
       const reverted: string[] = []
       const conflicts: string[] = []
-      for (const { path, revertible } of preview.files) {
-        const before = fileBackups.get(path)
-        try {
-          if (!revertible || before === undefined) { conflicts.push(path); continue }
-          const absolute = visiblePath(path)
-          const expectedAfter = fileAfterChanges.get(path)
-          if (expectedAfter === undefined || !matchesFileSnapshotForWrite(absolute, expectedAfter)) { conflicts.push(path); continue }
-          if (before === 'directory') { if (expectedAfter !== null) { conflicts.push(path); continue }; mkdirSync(absolute) }
-          else if (before === null) { if (expectedAfter !== null) rmSync(absolute) }
-          else atomicWriteFile(absolute, before)
-          reverted.push(path); changedFiles.delete(path)
-        } catch { conflicts.push(path) }
+      const restoreOne = (file: CodingChangePreview['files'][number]): void => {
+        const backup = fileBackups.get(file.path)
+        const expectedAfter = fileAfterChanges.get(file.path)
+        if (backup === undefined || expectedAfter === undefined) throw new Error('snapshot missing')
+        const absolute = visiblePath(file.path)
+        if (backup === 'directory') mkdirSync(absolute)
+        else if (backup === null) { if (expectedAfter !== null) rmSync(absolute) }
+        else atomicWriteFile(absolute, backup)
+        reverted.push(file.path)
+        changedFiles.delete(file.path)
       }
-      clearFileSnapshots(); notify()
+      const canRestore = (file: CodingChangePreview['files'][number]): boolean => {
+        if (!file.revertible || fileConflicts.has(file.path)) return false
+        const backup = fileBackups.get(file.path)
+        const expectedAfter = fileAfterChanges.get(file.path)
+        if (backup === undefined || expectedAfter === undefined) return false
+        if (backup === 'directory' && expectedAfter !== null) return false
+        return matchesFileSnapshotForWrite(visiblePath(file.path), expectedAfter)
+      }
+      const handledGroups = new Set<string>()
+      const groupFor = new Map<string, readonly string[]>()
+      for (const group of moveGroups()) for (const path of group) groupFor.set(path, group)
+      for (const file of preview.files) {
+        // preexisting / turn-change 不属于文件工具快照，既不撤回也不当作待处理冲突。
+        if (file.origin !== 'file-tool') continue
+        const group = groupFor.get(file.path)
+        if (group !== undefined) {
+          const key = group[0]!
+          if (handledGroups.has(key)) continue
+          handledGroups.add(key)
+          const members = group.map(path => preview.files.find(row => row.origin === 'file-tool' && row.path === path))
+          if (members.some(member => member === undefined) || members.some(member => member !== undefined && !canRestore(member))) {
+            for (const member of members) if (member !== undefined && !conflicts.includes(member.path)) conflicts.push(member.path)
+            continue
+          }
+          try {
+            // 组内先恢复所有源路径，再删除/恢复目标路径；任何一步失败都不遗漏其他路径的备份。
+            for (const member of members) restoreOne(member!)
+          } catch {
+            for (const member of members) if (member !== undefined && !conflicts.includes(member.path)) conflicts.push(member.path)
+          }
+          continue
+        }
+        if (!canRestore(file)) { conflicts.push(file.path); continue }
+        try { restoreOne(file) } catch { conflicts.push(file.path) }
+      }
+      if (conflicts.length === 0) clearFileSnapshots(true)
+      else {
+        // 部分成功时只清掉已恢复路径，冲突路径保留首次备份供用户核对/重试，基线继续保留。
+        for (const path of reverted) {
+          fileBackups.delete(path)
+          fileAfterChanges.delete(path)
+          fileConflicts.delete(path)
+        }
+        fileSnapshotVersion += 1
+      }
+      notify()
       return { reverted, conflicts }
     },
     async dispose() {

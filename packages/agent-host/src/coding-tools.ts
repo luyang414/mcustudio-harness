@@ -33,18 +33,31 @@ export interface CodingToolsOptions {
   planMode?: boolean
   /** 文件改动回调：用于 UI 的 changedFiles 与后续撤回。 */
   onFileChanged?: (path: string) => void
-  /** 首次改动前的快照；null 表示新建文件，directory 表示原空目录。 */
-  onFileBeforeChange?: (path: string, before: Buffer | null | 'directory') => void
+  /** 首次改动前的快照；null 表示新建文件，directory 表示原空目录。返回 false 表示该路径无法安全撤回（已有外部修改）。 */
+  onFileBeforeChange?: (path: string, before: Buffer | null | 'directory') => boolean | void
+  /** 把与某路径关联的另一个路径也标记为不可安全撤回（移动时的成对关系）。 */
+  onFileConflict?: (path: string) => void
+  /** 记录一次成功的移动，供撤回时把源和目标作为一组处理。 */
+  onFileMove?: (from: string, to: string) => void
   /** 已批准命令的冻结可执行文件路径；执行端必须使用该路径。 */
   ticketFor?: (toolCallId: string) => string | undefined
   /** 执行器真实隔离能力变化时回传，供 UI 显示而非猜测。 */
   onEnforcement?: (enforcement: SandboxEnforcement) => void
   /** 保存执行器保留的输出；超出执行器上限的部分无法取回。 */
   outputs?: CommandOutputStore
+  /** 任务清单成功写入后的持久化回调；失败即工具失败，不把未保存的清单当成已更新。 */
+  onTodos?: (todos: readonly TodoItem[]) => void
+  /** 读取当前会话的完整任务清单；用于 todo_read 与压缩后确认。 */
+  readTodos?: () => readonly TodoItem[] | undefined
 }
 
 const READ_OUTPUT_LIMIT = 32_768
 const OUTPUT_PREVIEW_LIMIT = 12_000
+const TODO_LIMIT = 100
+const TODO_CONTENT_LIMIT = 500
+type TodoStatus = 'pending' | 'in_progress' | 'completed'
+interface TodoItem { readonly content: string; readonly status: TodoStatus }
+const TODO_STATUSES: readonly TodoStatus[] = ['pending', 'in_progress', 'completed']
 
 export const DEFAULT_CODING_COMMANDS = [
   'node',
@@ -79,6 +92,24 @@ function schema(value: Record<string, unknown>): never {
 
 function textResult(text: string, details: HostToolResult = {}) {
   return { content: [{ type: 'text' as const, text }], details }
+}
+
+/** Validate a complete replacement list; malformed items never reach the UI projection. */
+function normalizeTodos(value: unknown): TodoItem[] {
+  if (!Array.isArray(value)) throw new Error('todos must be an array')
+  if (value.length > TODO_LIMIT) throw new Error(`todos must contain at most ${TODO_LIMIT} items`)
+  const seen = new Set<string>()
+  return value.map((item, index) => {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) throw new Error(`todos[${index}] must be an object`)
+    const row = item as Record<string, unknown>
+    const content = typeof row['content'] === 'string' ? row['content'].trim() : ''
+    if (content === '' || content.length > TODO_CONTENT_LIMIT) throw new Error(`todos[${index}].content must contain 1 to ${TODO_CONTENT_LIMIT} characters`)
+    if (seen.has(content)) throw new Error(`duplicate todo content: ${content}`)
+    seen.add(content)
+    const status = row['status']
+    if (!TODO_STATUSES.includes(status as TodoStatus)) throw new Error(`todos[${index}].status must be pending, in_progress, or completed`)
+    return { content, status: status as TodoStatus }
+  })
 }
 
 function displayPath(root: string, absolute: string): string {
@@ -395,8 +426,9 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const absolute = pathInside(root, String(p['path'] ?? ''))
         const content = String(p['content'] ?? '')
         const before = existsSync(absolute) ? readFileSync(absolute) : null
-        options.onFileBeforeChange?.(displayPath(root, absolute), before)
         atomicWrite(absolute, content)
+        // 只有实际写入成功后才登记备份；失败写入不能污染撤回快照。
+        options.onFileBeforeChange?.(displayPath(root, absolute), before)
         options.onFileChanged?.(displayPath(root, absolute))
         return textResult(`wrote ${displayPath(root, absolute)} (${Buffer.byteLength(content, 'utf8')} bytes)`, {
           path: displayPath(root, absolute),
@@ -431,7 +463,6 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const p = params as Record<string, unknown>
         const absolute = pathInside(root, String(p['path'] ?? ''))
         const beforeBuffer = readFileSync(absolute)
-        options.onFileBeforeChange?.(displayPath(root, absolute), beforeBuffer)
         const before = beforeBuffer.toString('utf8')
         const edits = Array.isArray(p['edits'])
           ? p['edits'].map((entry) => {
@@ -440,8 +471,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
             })
           : []
         if (edits.length === 0) throw new Error('edit_file requires at least one edit')
+        // 只有完整替换且实际写入成功后才登记备份；oldText 不匹配或写盘失败不能污染撤回快照。
         const after = applyEdits(before, edits)
         atomicWrite(absolute, after)
+        options.onFileBeforeChange?.(displayPath(root, absolute), beforeBuffer)
         options.onFileChanged?.(displayPath(root, absolute))
         return textResult(`edited ${displayPath(root, absolute)}`, {
           path: displayPath(root, absolute),
@@ -465,15 +498,20 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         const p = params as Record<string, unknown>
         const from = pathInside(root, String(p['from'] ?? ''))
         const to = pathInside(root, String(p['to'] ?? ''))
-        options.onFileBeforeChange?.(displayPath(root, from), readFileSync(from))
-        options.onFileBeforeChange?.(
-          displayPath(root, to),
-          existsSync(to) ? readFileSync(to) : null,
-        )
+        const fromBefore = readFileSync(from)
+        const toBefore = existsSync(to) ? readFileSync(to) : null
         mkdirSync(dirname(to), { recursive: true })
         renameSync(from, to)
-        options.onFileChanged?.(displayPath(root, from))
-        options.onFileChanged?.(displayPath(root, to))
+        const fromPath = displayPath(root, from)
+        const toPath = displayPath(root, to)
+        // 移动是一对路径的原子操作：源不可安全撤回时，目标也必须一并标记冲突，避免只撤回目标而丢源内容。
+        const fromSafe = options.onFileBeforeChange?.(fromPath, fromBefore) !== false
+        const toSafe = options.onFileBeforeChange?.(toPath, toBefore) !== false
+        if (!fromSafe) options.onFileConflict?.(toPath)
+        if (!toSafe) options.onFileConflict?.(fromPath)
+        options.onFileMove?.(fromPath, toPath)
+        options.onFileChanged?.(fromPath)
+        options.onFileChanged?.(toPath)
         return textResult(`moved ${displayPath(root, from)} -> ${displayPath(root, to)}`, {
           from: displayPath(root, from),
           to: displayPath(root, to),
@@ -497,11 +535,12 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         if (absolute === root) throw new Error('cannot delete the workspace root')
         if (statSync(absolute).isDirectory()) {
           if (readdirSync(absolute).length !== 0) throw new Error('directory is not empty')
-          options.onFileBeforeChange?.(displayPath(root, absolute), 'directory')
           rmdirSync(absolute)
+          options.onFileBeforeChange?.(displayPath(root, absolute), 'directory')
         } else {
-          options.onFileBeforeChange?.(displayPath(root, absolute), readFileSync(absolute))
+          const before = readFileSync(absolute)
           rmSync(absolute)
+          options.onFileBeforeChange?.(displayPath(root, absolute), before)
         }
         options.onFileChanged?.(displayPath(root, absolute))
         return textResult(`deleted ${displayPath(root, absolute)}`, { path: displayPath(root, absolute) })
@@ -662,6 +701,58 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         return textResult(JSON.stringify({ ...metadata, text: page.text, ...(entry.truncated ? { warning: '输出已截断；超出执行器上限的内容未保留，无法恢复。' } : {}) }), metadata)
       },
     },
+    {
+      name: 'todo_write',
+      label: 'Update Todo List',
+      description: '更新当前会话的任务清单，传入完整列表并替换上一次清单；只用于实施阶段跟踪多步工作，不用于计划阶段。',
+      promptSnippet: 'todo_write(todos) - replace the whole task list; statuses: pending | in_progress | completed',
+      parameters: schema({
+        type: 'object',
+        properties: {
+          todos: {
+            type: 'array',
+            maxItems: TODO_LIMIT,
+            items: {
+              type: 'object',
+              properties: {
+                content: { type: 'string', minLength: 1, maxLength: TODO_CONTENT_LIMIT, description: 'A short imperative task description.' },
+                status: { type: 'string', enum: ['pending', 'in_progress', 'completed'] },
+              },
+              required: ['content', 'status'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['todos'],
+        additionalProperties: false,
+      }),
+      async execute(_toolCallId: string, params: unknown) {
+        const p = params as Record<string, unknown>
+        const todos = normalizeTodos(p['todos'])
+        options.onTodos?.(todos)
+        const completed = todos.filter(todo => todo.status === 'completed').length
+        const active = todos.filter(todo => todo.status === 'in_progress').length
+        const pending = todos.length - completed - active
+        const summary = todos.length === 0 ? '任务清单已清空。'
+          : `任务清单已更新：${completed}/${todos.length} 已完成，${active} 进行中，${pending} 待处理。`
+        return textResult(summary, { todos, total: todos.length, completed, inProgress: active, pending })
+      },
+    },
+    {
+      name: 'todo_read',
+      label: 'Read Todo List',
+      description: '读取当前会话的完整任务清单（不受上下文压缩截断影响）；在更新清单前用它确认所有项目。',
+      promptSnippet: 'todo_read() - read the full current task list, including items omitted from a compacted context',
+      parameters: schema({ type: 'object', properties: {}, additionalProperties: false }),
+      async execute() {
+        const todos = options.readTodos?.() ?? []
+        const completed = todos.filter(todo => todo.status === 'completed').length
+        const active = todos.filter(todo => todo.status === 'in_progress').length
+        const pending = todos.length - completed - active
+        return textResult(JSON.stringify({ todos, total: todos.length, completed, inProgress: active, pending }),
+          { todos, total: todos.length, completed, inProgress: active, pending })
+      },
+    },
   ]
   if (options.askUser !== undefined) tools.push({
     name: 'ask_user', label: 'Ask User',
@@ -670,7 +761,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     execute: (id, params, signal) => options.askUser!(id, params, signal),
   })
   if (!readOnly) return tools
-  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files',
+  const readOnlyNames = new Set(['ask_user', 'read_file', 'list_files', 'find_files', 'search_files', 'todo_read',
     ...(options.planMode === true ? [] : ['read_output'])])
   const visible = tools.filter((tool) => readOnlyNames.has(tool.name))
   if (options.planMode === true) visible.push({

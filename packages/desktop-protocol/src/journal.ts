@@ -1,4 +1,4 @@
-import type { CodingMessageBlock, CodingMessageView } from './coding.js'
+import { codingTodosAt, type CodingMessageBlock, type CodingMessageView, type CodingTodoItem } from './coding.js'
 import { withJournalContentRef } from './record-content.js'
 
 export interface CodingJournalEvent { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
@@ -158,6 +158,15 @@ export function journalToolResultPresentation(block: ToolBlock) {
     meta: { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
       ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) } }
 }
+/** Parse the complete list carried by a todo_write call; malformed calls never become durable writes. */
+function todoWriteTodos(argsRaw: string): readonly CodingTodoItem[] | undefined {
+  try {
+    const parsed = JSON.parse(argsRaw) as unknown
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return undefined
+    return codingTodosAt((parsed as Record<string, unknown>)['todos'], 'todos')
+  } catch { return undefined }
+}
+
 function blockContent(block: CodingMessageBlock): Record<string, unknown> {
   switch (block.type) {
     case 'text': return { type: 'text', text: block.text }
@@ -207,7 +216,14 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       append('assistant/message', time, { ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
         ...(message.usage === undefined ? {} : { usage: message.usage }), ...(message.state === 'interrupted' ? { interrupted: true } : {}) }, true)
       const tools = message.blocks.filter((block): block is ToolBlock => block.type === 'tool-call')
-      for (const block of tools) append('tool/call', time, { ...position, timingRecorded: message.completedAt !== undefined, callId: toolCallKey(block), ...journalToolPresentation(block) })
+      for (const block of tools) {
+        append('tool/call', time, { ...position, timingRecorded: message.completedAt !== undefined, callId: toolCallKey(block), ...journalToolPresentation(block) })
+        // 只有成功完成的 todo_write 才产生历史写入；失败、取消、未执行只保留 tool/call。
+        if (block.name === 'todo_write' && block.status === 'completed') {
+          const todos = todoWriteTodos(block.args)
+          if (todos !== undefined) append('todo/write', block.completedAt ?? time, { ...position, todos })
+        }
+      }
       let pending = false
       for (const block of tools) {
         if (block.status === 'queued' || block.status === 'running'

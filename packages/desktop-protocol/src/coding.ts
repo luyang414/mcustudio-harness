@@ -206,6 +206,32 @@ export function codingContextSourceAt(value: unknown, at: string, fullText = fal
   }
 }
 
+export const CODING_TODO_STATUSES = ['pending', 'in_progress', 'completed'] as const
+export type CodingTodoStatus = typeof CODING_TODO_STATUSES[number]
+
+/** One item in the session's current task list; the list is always a complete replacement. */
+export interface CodingTodoItem {
+  readonly content: string
+  readonly status: CodingTodoStatus
+}
+
+/** Validate a complete todo list from a tool call or snapshot. */
+export function codingTodosAt(value: unknown, path: string): readonly CodingTodoItem[] {
+  const items = arrayAt(value, path, (entry, entryPath) => {
+    const row = recordAt(entry, entryPath)
+    const content = stringAt(row['content'], child(entryPath, 'content'), { min: 1, max: 500 })
+    if (content.trim() === '') fail(child(entryPath, 'content'), 'expected non-blank todo content')
+    return { content: content.trim(), status: enumAt(row['status'], child(entryPath, 'status'), CODING_TODO_STATUSES) }
+  })
+  if (items.length > 100) fail(path, 'too many todo items')
+  const seen = new Set<string>()
+  for (const item of items) {
+    if (seen.has(item.content)) fail(path, 'duplicate todo content')
+    seen.add(item.content)
+  }
+  return items
+}
+
 export interface CodingMessageView {
   readonly id: string
   readonly requestId?: string
