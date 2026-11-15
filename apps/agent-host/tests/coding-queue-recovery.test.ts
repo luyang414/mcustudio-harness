@@ -101,6 +101,23 @@ it('排队正文不随附件 15 分钟过期：恢复项仍提供原文', () => 
   } finally { vi.useRealTimers() }
 })
 
+it('过期附件不会静默降级为纯正文：投递失败并留下可读恢复项', () => {
+  vi.useFakeTimers()
+  try {
+    vi.setSystemTime(new Date('2026-01-01T00:00:00Z'))
+    const root = fixture.temp()
+    const submissions = new CodingSubmissions(join(root, '.mcu-desktop'), 'test-session')
+    const display = { text: '附件正文', attachments: [{ kind: 'file' as const,
+      attachment: { attachmentId: 'a', name: 'a.txt', bytes: 1 } }] }
+    const row = submissions.accept({ requestId: 'attachment-expired', text: '' },
+      { text: '', attachment: { text: '', images: [], display } }, 'follow-up')!
+    vi.setSystemTime(new Date('2026-01-01T00:16:00Z'))
+    expect(() => submissions.payload(row)).toThrow(/expired/u)
+    submissions.requireRecovery(row, true)
+    expect(submissions.recovery()?.items[0]?.text).toBe('附件正文')
+  } finally { vi.useRealTimers() }
+})
+
 describe('queue recovery journal', () => {
   it('acknowledges only the current failed recovery without changing its delivery evidence', () => {
     const recovery = {

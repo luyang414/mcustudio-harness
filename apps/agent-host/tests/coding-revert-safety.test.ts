@@ -101,6 +101,31 @@ describe('撤回安全：外部修改与冲突', () => {
     } finally { await service.dispose() }
   })
 
+  it('新仓库首次 commit 后也不再声称可撤回旧快照', async () => {
+    const root = fixture.temp()
+    git(root, 'init', '-q')
+    git(root, 'config', 'user.name', 'test')
+    git(root, 'config', 'user.email', 'test@example.invalid')
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'first-write', name: 'write_file', arguments: { path: 'first.txt', content: 'first' } },
+        { id: 'first-add', name: 'exec_command', arguments: { command: 'git', args: ['add', 'first.txt'] } },
+        { id: 'first-commit', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'first'] } },
+      ] },
+      { text: 'done' },
+    ])
+    await service.start()
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    try {
+      expect(await service.prompt('首次提交')).toBe(true)
+      const preview = await service.previewRevert()
+      expect(preview.allowed).toBe(false)
+      expect(preview.files.find(row => row.path === 'first.txt')).toMatchObject({ origin: 'file-tool', revertible: false })
+      expect((await service.revertChanges(preview.revision)).reverted).toEqual([])
+      expect(readFileSync(join(root, 'first.txt'), 'utf8')).toBe('first')
+    } finally { await service.dispose() }
+  })
+
   it('失败的 edit_file 不留下备份，也不会出现在撤回清单', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'failed.txt'), 'before')

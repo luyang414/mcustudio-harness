@@ -1,4 +1,4 @@
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -34,6 +34,26 @@ describe('只读 Git 扫描不执行仓库配置的程序', () => {
     try {
       expect(await service.prompt('只读检查')).toBe(true)
       await service.gitStatus()
+      expect(existsSync(marker)).toBe(false)
+    } finally { await service.dispose() }
+  })
+
+  it('linked worktree 读取公共 .git/info/attributes 并拒绝 filter', async () => {
+    const base = fixture.temp()
+    initRepository(base)
+    const linked = join(base, 'linked')
+    git(base, 'worktree', 'add', '-q', linked, '-b', 'linked-branch')
+    mkdirSync(join(base, '.git', 'info'), { recursive: true })
+    writeFileSync(join(base, '.git', 'info', 'attributes'), '* filter=evil\n')
+    const marker = join(linked, 'linked-filter-ran.txt')
+    const script = `require('node:fs').writeFileSync(${JSON.stringify(marker)}, 'ran')`
+    git(base, 'config', 'filter.evil.clean', `"${process.execPath}" -e "${script.replaceAll('"', '\\"')}"`)
+    writeFileSync(join(linked, 'a.txt'), 'linked changed\n')
+    const service = await fixture.open(linked, [{ text: 'inspect' }])
+    await service.start()
+    try {
+      expect(await service.prompt('只读检查 linked worktree')).toBe(true)
+      expect((await service.gitStatus()).state).toBe('failed')
       expect(existsSync(marker)).toBe(false)
     } finally { await service.dispose() }
   })

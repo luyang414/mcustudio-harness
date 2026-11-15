@@ -203,6 +203,24 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
   return next
 }
 
+/** 重启 Host 必须重建客户端：createClient 会重新读取 uiEnvironment.agentDir。 */
+async function restartHostClient(): Promise<boolean> {
+  if (workspaceBusy) return false
+  // 断连状态下无法查询任务，但重启按钮正是为这种情况提供的；有连接时才阻止运行中重启。
+  if (client.connected) {
+    const { tasks, known } = await activeTasks()
+    if (!known || tasks.length > 0) return false
+  }
+  const next = createClient(sessionMode)
+  try {
+    client = await startReplacementHost(client, next)
+    pushView()
+    return client.connected
+  } catch {
+    return false
+  }
+}
+
 /** 退出前任务查询：查询失败按“无法确认”处理，仍要询问。 */
 async function activeTasks(): Promise<{ tasks: { sessionId: string; runId: string; state: string }[]; known: boolean }> {
   try {
@@ -550,10 +568,11 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       if (mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') return false
       if (process.env.MCU_SANDBOX_MODE === 'read-only' && mode !== 'read-only') return false
-      const current = readPreferences(userDataPath)
-      if (mode === 'danger-full-access' && current.defaultPermissionMode !== mode && !await confirmFullAccess()) return false
+      const before = readPreferences(userDataPath)
+      if (mode === 'danger-full-access' && before.defaultPermissionMode !== mode && !await confirmFullAccess()) return false
       try {
-        writePreferences(userDataPath, { ...current, defaultPermissionMode: mode })
+        // 确认对话框期间其它设置仍可能被写入；重新读取后只覆盖本字段。
+        writePreferences(userDataPath, { ...readPreferences(userDataPath), defaultPermissionMode: mode })
         return true
       } catch {
         return false
@@ -907,10 +926,7 @@ if (!gotLock) {
     })
     ipcMain.handle('desktop:host-restart', async event => {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
-      if (workspaceBusy) return false
-      await client.restart()
-      pushView()
-      return client.connected
+      return restartHostClient()
     })
   } else {
 
@@ -1137,11 +1153,7 @@ if (!gotLock) {
     return true
   })
 
-  ipcMain.handle('desktop:host-restart', async () => {
-    await client.restart()
-    pushView()
-    return client.connected
-  })
+  ipcMain.handle('desktop:host-restart', async () => restartHostClient())
   }
 
   app.whenReady().then(async () => {

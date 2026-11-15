@@ -102,8 +102,10 @@ export interface HostSessionSpec {
 export type HostMessageEntry = Pick<SessionMessageEntry, 'id' | 'message'> & Partial<Pick<SessionMessageEntry, 'timestamp'>> & { readonly submission?: SubmissionIdentity }
 
 /** Reuse Pi's branch serialization without moving the live parent's leaf or file. */
-export function forkHostSession(sourceFile: string, targetFile: string, leafId: string, cwd: string): void {
+export async function forkHostSession(sourceFile: string, targetFile: string, leafId: string, cwd: string): Promise<void> {
   if (existsSync(targetFile)) throw new Error('Fork target already exists')
+  // Forking walks the same parent graph as active recovery; validate before Pi.
+  await readAndValidateSessionLog(sourceFile)
   const manager = SessionManager.open(sourceFile, undefined, cwd)
   const branchFile = manager.createBranchedSession(leafId)
   if (branchFile === undefined) throw new Error('Fork was not persisted')

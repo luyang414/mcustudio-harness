@@ -348,14 +348,15 @@ async function gitAttributeSourceArgs(workspaceRoot: string): Promise<string[] |
     return /not a git repository/iu.test(text) ? ['--attr-source', GIT_EMPTY_TREE.sha1!] : undefined
   }
 }
-/** `.git/info/attributes` 无法通过配置或 `--attr-source` 关闭；含 filter 时拒绝自动扫描。 */
+/** `info/attributes` 无法通过配置或 `--attr-source` 关闭；含 filter 时拒绝自动扫描。 */
 async function gitInfoAttributesUnsafe(workspaceRoot: string): Promise<boolean> {
   try {
-    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'rev-parse', '--git-dir'], {
+    // `--git-path` 会解析 linked worktree 的公共目录；只看 `--git-dir`
+    // 会漏掉 `<main>/.git/info/attributes`，而 Git 实际读取的是后者。
+    const { stdout } = await execFileAsync('git', [...GIT_GLOBAL_ARGS, 'rev-parse', '--git-path', 'info/attributes'], {
       cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 64 * 1024, env: GIT_SAFE_ENV,
     })
-    const gitDir = isAbsolute(stdout.trim()) ? stdout.trim() : join(workspaceRoot, stdout.trim())
-    const file = join(gitDir, 'info', 'attributes')
+    const file = isAbsolute(stdout.trim()) ? stdout.trim() : join(workspaceRoot, stdout.trim())
     return existsSync(file) && /(?:^|\s)filter\s*=/iu.test(readFileSync(file, 'utf8'))
   } catch { return false }
 }
@@ -507,7 +508,8 @@ function gitScanOf(baseline: GitWorktreeSnapshot | undefined, current: GitWorktr
   if (baseline.indexTruncated) return { state: 'incomplete', message: '本轮开始时的 Git 索引输出被截断，无法完整识别暂存变化。' }
   if (current.truncated) return { state: 'incomplete', message: '当前 Git 状态输出被截断，改动清单可能不完整。' }
   if (current.indexTruncated) return { state: 'incomplete', message: '当前 Git 索引输出被截断，无法完整识别暂存变化。' }
-  if (baseline.head !== undefined && current.head !== undefined && baseline.head !== current.head) {
+  // 首次提交场景基线没有 HEAD；用 null 统一表示 unborn，任何一侧变化都算提交。
+  if ((baseline.head ?? null) !== (current.head ?? null)) {
     return { state: 'incomplete', message: '本轮期间创建了 Git 提交；撤回旧快照会与提交内容冲突，不能自动撤回。' }
   }
   return { state: 'complete' }
@@ -1890,9 +1892,9 @@ const settleFinalizing = async (): Promise<void> => {
     return { accepted: true, runId }
   }
 
-  const failSubmission = (id: string) => {
+  const failSubmission = (id: string, attempted = true) => {
     const row = submissions?.find(id)
-    if (row !== undefined) submissions?.requireRecovery(row, true)
+    if (row !== undefined) submissions?.requireRecovery(row, attempted)
     dispatchedSubmissions.delete(id)
     durableSteering.delete(id)
     submissionRecovery = submissions?.recovery()
@@ -1903,17 +1905,20 @@ const settleFinalizing = async (): Promise<void> => {
     const row = submissions?.find(id)
     const handle = session
     if (row === undefined || submissions === undefined || handle === undefined || row.state !== 'accepted') return false
+    let attempted = false
     try {
       const { text, attachment } = submissions.payload(row)
       if (attachment !== undefined && attachment.images.length > 0 && !supportsImages()) throw new Error('Model cannot receive images')
       const normalized = handle.normalizeSkillCommand(text)
       submissions.markAttempted(row)
+      attempted = true
       dispatchedSubmissions.add(id)
       const prepared = attachment === undefined ? undefined : { ...attachment, text: normalized + attachment.text.slice(text.length) }
       const result = await submit(normalized, undefined, prepared, undefined, submissionIdentity(row))
       if (result.accepted) return true
     } catch { /* An invalid asset or failed handoff needs explicit recovery. */ }
-    failSubmission(id)
+    // payload/normalize failure happens before markAttempted: nothing was handed to Pi.
+    failSubmission(id, attempted)
     return false
   }
   const drainDurableQueue = async () => {
@@ -2214,7 +2219,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (turnMessages.at(-1) !== boundary || turnMessages.some(row => row.blocks.some(block => block.type === 'tool-call' && (block.status === 'queued' || block.status === 'running')))) return undefined
       const id = `session-${randomUUID()}`
       const file = sessionFileFor(agentDir, id)
-      forkHostSession(sessionFile, file, sourceMessageId, workspaceRoot)
+      await forkHostSession(sessionFile, file, sourceMessageId, workspaceRoot)
       const now = Date.now()
       sessions.set(id, { id, name: `${sessions.get(activeSessionId)?.name ?? '会话'} · 分支`, titleSource: 'user', createdAt: now, updatedAt: now, blank: false })
       persistCodingSessions(stateRoot, [...sessions.values()])
@@ -2590,7 +2595,7 @@ const settleFinalizing = async (): Promise<void> => {
       const indexKnown = baseline !== undefined && baseline.state === 'available' && !baseline.indexTruncated
         && current.state === 'available' && !current.indexTruncated
       const headChanged = baseline?.state === 'available' && current.state === 'available'
-        && baseline.head !== undefined && current.head !== undefined && baseline.head !== current.head
+        && (baseline.head ?? null) !== (current.head ?? null)
       let reason = headChanged ? '本轮期间创建了 Git 提交；撤回旧快照会与提交内容冲突，不能自动撤回。' : revertContextReason()
       let stale = false
       const files: CodingChangePreview['files'][number][] = []

@@ -18,7 +18,7 @@ export interface CodingSubmission {
   readonly receipts?: readonly string[]
   readonly delivery?: 'queue' | 'steer'
 }
-export type SubmissionPayload = { text: string; attachment?: PreparedAttachments }
+export type SubmissionPayload = { text: string; attachment?: PreparedAttachments; attachmentExpired?: boolean }
 type Receipt = {
   requestId: string; inputDigest: string; token: string; createdAt: number
   lane: 'follow-up' | 'steer'; state: 'accepted' | 'consumed' | 'recovery_required'
@@ -132,14 +132,20 @@ export class CodingSubmissions {
     return row
   }
 
-  payload(row: Receipt, now = Date.now()): SubmissionPayload {
+  payload(row: Receipt, now = Date.now(), options: { allowExpiredAttachment?: boolean } = {}): SubmissionPayload {
     if (row.payloadDigest === undefined) throw new Error('Coding submission asset missing')
     const serialized = readBounded(this.path(row), ASSET_LIMIT)
     if (digest(serialized) !== row.payloadDigest) throw new Error('Coding submission asset changed')
     const payload = JSON.parse(serialized) as SubmissionPayload
     if (typeof payload.text !== 'string' || payload.text.length > MAX_PROMPT_CHARS) throw new Error('Invalid Coding submission')
-    // 附件 15 分钟后不可投递，但纯文本正文在回执保留期内始终可恢复。
-    if (payload.attachment !== undefined && now - row.createdAt > ASSET_TTL) return { text: payload.text }
+    // 附件 15 分钟后不可投递；纯文本正文在回执保留期内始终可恢复。
+    // 过期附件不能静默降级为纯正文：投递路径必须失败并留下恢复项，
+    // 只有恢复展示允许读取正文并标记附件已过期。
+    if (payload.attachment !== undefined && now - row.createdAt > ASSET_TTL) {
+      if (options.allowExpiredAttachment !== true) throw new Error('Coding submission attachment expired')
+      // 只保留展示元数据供恢复项说明附件曾存在；正文与图片不再进入投递。
+      return { text: payload.text, attachment: { text: '', images: [], display: payload.attachment.display }, attachmentExpired: true }
+    }
     return payload
   }
   edit(row: Receipt, payload: SubmissionPayload) {
@@ -189,8 +195,9 @@ export class CodingSubmissions {
     const items = rows.map(row => {
       let text = '原消息已过期或无法读取，请检查会话记录后重新编写。'
       try {
-        const payload = this.payload(row)
-        text = payload.attachment?.display.text || payload.text || '[附件消息]'
+        const payload = this.payload(row, Date.now(), { allowExpiredAttachment: true })
+        text = payload.attachment?.display.text || payload.text
+          || (payload.attachmentExpired === true ? '附件已过期，请重新添加附件。' : '[附件消息]')
       } catch { /* Do not reconstruct from an unverified asset. */ }
       return { id: row.token, text, lane: row.lane, status: row.attempted === false ? 'not-restored' as const : 'delivery-unknown' as const }
     })

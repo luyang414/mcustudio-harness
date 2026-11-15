@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterEach, expect, it } from 'vitest'
 import { readAndValidateSessionLog, readHostSessionHistory } from '../src/session-history.ts'
+import { forkHostSession } from '../src/session.ts'
 
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
@@ -70,6 +71,12 @@ it.each([
 it('active recovery shares the same graph validation and rejects a self-parent', async () => {
   const file = fixture([header, msg('a', 'a', 'cycle')])
   await expect(readAndValidateSessionLog(file)).rejects.toMatchObject({ code: 'invalid-log' })
+})
+
+it('fork validates the parent graph before Pi traverses it', async () => {
+  const file = fixture([header, msg('a', 'a', 'cycle')])
+  const target = join(join(file, '..'), 'fork.jsonl')
+  await expect(forkHostSession(file, target, 'a', '.')).rejects.toMatchObject({ code: 'invalid-log' })
 })
 
 it.each([
