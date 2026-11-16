@@ -1,9 +1,10 @@
 import { createDshTransport, type LocalDshBridge } from './transport'
 import { createLiveCommandOutputSource, type LiveCommandOutputSource } from './live-command-output'
 import { createLiveContextPressure, type LiveContextPressure } from './live-context-pressure'
+import { createLiveSubagentStatusSource, type LiveSubagentStatusSource } from './live-subagent-status'
 import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
-import { createRecordContentController, mountRecordContentReader, recordContentRef } from './record-content'
+import { createRecordContentController, mountRecordContentReader, recordContentOmitted, recordContentRef, subagentTaskContent } from './record-content'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -11,16 +12,19 @@ const page = window as unknown as {
   __DSH_MODELS_ONBOARDING__?: { credentialOnboarding: false }
   __DSH_COMMAND_OUTPUT__?: LiveCommandOutputSource
   __DSH_CONTEXT_PRESSURE__?: LiveContextPressure
+  __DSH_SUBAGENT_STATUS__?: LiveSubagentStatusSource
   __DSH_FILE_UPLOAD__?: { fetch: ReturnType<typeof createDshTransport>['uploadFetch'] }
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
-  __DSH_RECORD_CONTENT__?: { open(value: unknown, seq?: number): Promise<void> }
+  __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
 const commandOutput = createLiveCommandOutputSource()
 page.__DSH_COMMAND_OUTPUT__ = commandOutput
 const contextPressure = createLiveContextPressure()
 page.__DSH_CONTEXT_PRESSURE__ = contextPressure
+const subagentStatus = createLiveSubagentStatusSource()
+page.__DSH_SUBAGENT_STATUS__ = subagentStatus
 let latestContext: import('@agent-desktop/desktop-protocol').CodingActionContext | undefined
 let permissionNoticeKey: string | undefined
 let dismissedPermissionNoticeKey: string | undefined
@@ -99,6 +103,7 @@ const transport = createDshTransport(page.localDshHost, (view) => {
   recordContent.setContext(latestContext === undefined ? undefined : JSON.stringify(latestContext))
   commandOutput.accept(view)
   contextPressure.accept(view)
+  subagentStatus.accept(view)
   updatePermissionNotice(view)
   for (const event of notificationObserver.observe(view)) {
     void page.localDshHost?.notifications?.({ op: 'event', event })?.catch(() => undefined)
@@ -109,6 +114,10 @@ page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch }
 page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.saveExport }
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
 page.__DSH_RECORD_CONTENT__ = {
+  subagentTask: subagentTaskContent,
+  visible(value) {
+    return recordContentOmitted(value)
+  },
   async open(value, seq) {
     const request = ++recordContentRequest
     const context = JSON.stringify(latestContext)

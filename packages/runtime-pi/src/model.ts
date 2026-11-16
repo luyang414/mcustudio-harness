@@ -21,6 +21,14 @@ export interface ModelPrice {
   cacheWrite: number
 }
 
+export interface ModelMetadataOverride {
+  readonly name?: string
+  readonly contextWindow?: number
+  readonly maxTokens?: number
+  readonly vision?: boolean
+  readonly reasoning?: false | Readonly<Record<string, string>>
+}
+
 export interface ModelProviderConfig {
   providerId: string
   modelId: string
@@ -42,11 +50,15 @@ export interface ModelProviderConfig {
   thinkingLevels?: Record<string, string | null>
   /** 选定的推理等级（重开会话时恢复）。 */
   reasoningEffort?: string
+  /** Desktop settings; changes catalog metadata without creating a new route. */
+  metadataOverride?: ModelMetadataOverride
 }
 
 export interface ModelBinding {
   runtime: ModelRuntime
   model: NonNullable<CreateAgentSessionOptions['model']>
+  /** Catalog model with launch-time settings, before local model overrides. */
+  baseModel?: NonNullable<CreateAgentSessionOptions['model']>
   config: ModelProviderConfig
   /** 价目是否已知；未知时成本恒为 0，不能假装预算生效。 */
   costKnown: boolean
@@ -76,6 +88,39 @@ export function thinkingLevelsOf(model: { reasoning?: boolean; thinkingLevelMap?
     return ['minimal', 'low', 'medium', 'high']
   }
   return Object.entries(map).flatMap(([level, value]) => (value === null || value === undefined ? [] : [level]))
+}
+
+type ChatModel = ModelBinding['model']
+
+export function applyModelMetadata(model: ChatModel, override: ModelMetadataOverride | undefined): ChatModel {
+  if (override === undefined) return model
+  const { name, contextWindow, maxTokens, vision, reasoning } = override
+  const context = contextWindow ?? model.contextWindow
+  return {
+    ...model,
+    ...(name === undefined ? {} : { name }),
+    contextWindow: context,
+    ...(maxTokens === undefined && contextWindow === undefined ? {} : { maxTokens: Math.min(maxTokens ?? model.maxTokens, context) }),
+    ...(vision === undefined ? {} : { input: vision ? ['text', 'image'] : ['text'] }),
+    ...(reasoning === undefined ? {} : {
+      reasoning: reasoning !== false,
+      ...(reasoning === false ? {} : { thinkingLevelMap: {
+        off: null, minimal: null, low: null, medium: null, high: null, xhigh: null, max: null, ...reasoning,
+      } }),
+    }),
+  }
+}
+
+/** Replace only metadata, preserving the provider runtime, credentials, and route. */
+export function reconfigureModelMetadata(binding: ModelBinding, override: ModelMetadataOverride | undefined): ModelBinding {
+  const baseModel = binding.baseModel ?? binding.model
+  const model = applyModelMetadata(baseModel, override)
+  const { metadataOverride: _old, ...config } = binding.config
+  const { defaultEffort: _previous, ...rest } = binding
+  const thinkingLevels = thinkingLevelsOf(model)
+  const defaultEffort = defaultEffortOf(thinkingLevels)
+  return { ...rest, baseModel, model, config: override === undefined ? config : { ...config, metadataOverride: override },
+    thinkingLevels, ...(defaultEffort === undefined ? {} : { defaultEffort }) }
 }
 
 const DEFAULT_API = 'anthropic-messages'
@@ -201,18 +246,15 @@ export async function createModelBinding(config: ModelProviderConfig, opts: { ag
   if (model === undefined) {
     throw new Error(`model not registered: ${config.providerId}/${config.modelId}`)
   }
-  // 设置页的上下文窗口覆盖只作用于本次绑定，不修改 Pi 的 models.json；新会话/新绑定重新读取。
-  const effectiveModel = config.contextWindow === undefined ? model : { ...model, contextWindow: config.contextWindow }
-  const thinkingLevels = thinkingLevelsOf(effectiveModel)
-  return {
+  const baseModel = config.contextWindow === undefined ? model : { ...model, contextWindow: config.contextWindow }
+  return reconfigureModelMetadata({
     runtime,
-    model: effectiveModel,
+    model: baseModel,
     config,
     costKnown: config.price !== undefined,
-    thinkingLevels,
-    ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }),
+    thinkingLevels: [],
     dispose: () => {
       // ModelRuntime 没有显式关闭协议；凭据与目录由调用方管理，这里保持幂等空实现。
     },
-  }
+  }, config.metadataOverride)
 }

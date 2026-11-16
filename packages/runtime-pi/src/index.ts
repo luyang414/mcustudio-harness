@@ -66,11 +66,25 @@ export {
   defaultAgentDir,
   defaultEffortOf,
   readModelConfig,
+  reconfigureModelMetadata,
   thinkingLevelsOf,
   type ModelBinding,
   type ModelProviderConfig,
 } from './model.js'
 export { normalizeCodingImage } from './prompt-image.js'
+export { createReadOnlySubagentsExtension, createSubagentService, ensureSubagentDirectory, READ_ONLY_SUBAGENT_ROLES, removeSubagentDirectory, subagentDirectory, subagentDirectoryName, subagentRole } from './subagents/index.js'
+export type {
+  ReadOnlySubagentRole,
+  ReadOnlySubagentsOptions,
+  SubagentChild,
+  SubagentChildSpec,
+  SubagentRunDetails,
+  SubagentRunOptions,
+  SubagentRunOutcome,
+  SubagentService,
+  SubagentStatus,
+  SubagentUsage,
+} from './subagents/index.js'
 export type { ProjectResourceGrant } from './project-resources.js'
 export {
   clearProviderCredential,

@@ -15,6 +15,30 @@ function tempFile(name: string, lines: readonly unknown[]): string {
   return path
 }
 
+it('exports child usage separately from parent statistics and includes cancelled consumption', () => {
+  const pi = tempFile('delegation.jsonl', [
+    { type: 'message', message: { role: 'assistant', content: [{ type: 'toolCall', id: 'child-call', name: 'Agent' }],
+      usage: { input: 10, output: 2, cacheRead: 3, cacheWrite: 0, totalTokens: 15 } } },
+    { type: 'message', message: { role: 'toolResult', toolName: 'Agent', toolCallId: 'child-call', details: {
+      childSessionId: 'child', status: 'aborted', usage: { input: 20, output: 4, cacheRead: 6, cacheWrite: 0, cost: 0, turns: 2, modelAttempts: 2, toolCalls: 1, measured: true },
+    } } },
+  ])
+  const result = analyzeTrajectory({ format: 'pi', input: pi })
+  expect(result.usage?.totalTokens).toBe(15)
+  expect(result.delegation?.combined.totalTokens).toBe(45)
+  expect(result.delegation?.children.toolCalls).toBe(1)
+  expect(result.delegation?.statuses).toEqual({ aborted: 1 })
+})
+
+it('does not aggregate a known child total with an unknown child total', () => {
+  const base = { format: 'pi', conditions: { model: 'fixed', question: 'fixed-task' }, counts: {}, latency: {}, delegation: { combined: { totalTokens: 45 }, children: { toolCalls: 1 }, delegations: 1 } }
+  const complete = tempFile('complete.json', [base])
+  const partial = tempFile('partial.json', [{ ...base, delegation: { ...base.delegation, combined: {}, children: {} } }])
+  const summary = compareSummaries([complete, partial])
+  expect(summary.aggregates['parentAndChildTokens']).toBeUndefined()
+  expect(summary.aggregates['childToolCalls']).toBeUndefined()
+})
+
 it('汇总 Pi 步骤、工具分布、重复读取窗口、用量和有证据的延迟', () => {
   const pi = tempFile('session.jsonl', [
     { type: 'session', id: 'sess-1' },

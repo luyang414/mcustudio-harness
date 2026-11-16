@@ -43,7 +43,9 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
     const content = [{ type: 'text', text: notice }]
     const identity = Object.fromEntries(Object.entries(row.event.data).filter(([key]) =>
       ['id', 'role', 'source', 'turn', 'step', 'callId', 'name', 'retryId', 'timingRecorded', 'usage', 'interrupted',
-        'localSourceId', 'localIndependentRetry', 'provider', 'model', 'retry', 'maxRetries', 'mode', 'delayMs', 'localDelayUnknown', 'localContent'].includes(key)))
+        'localSourceId', 'localIndependentRetry', 'provider', 'model', 'retry', 'maxRetries', 'mode', 'delayMs', 'localDelayUnknown', 'localContent',
+        'status'].includes(key)))
+    if (object(row.event.data['subagent'])) identity['subagent'] = compactJournalSubagent(row.event.data['subagent'])
     // Source catalogs can themselves exceed the wire cap. Dropping their optional
     // shape makes upstream fall back to the honest text preview, never a partial list.
     const smallSource = (value: unknown) => {
@@ -56,16 +58,8 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
       ? { ...Object.fromEntries(Object.entries(nested).filter(([key]) => ['id', 'role', 'toolCallId', 'source', 'isError'].includes(key)).map(([key, value]) => [key, key === 'source' ? smallSource(value) : value])), content }
       : undefined
     const meta: Record<string, unknown> | undefined = typeof rawMeta === 'object' && rawMeta !== null
-      ? { ...Object.fromEntries(Object.entries(rawMeta).filter(([key]) => ['localToolName', 'localToolCallId', 'localFailed', 'cwd', 'localContent'].includes(key))), omitted: true }
+      ? { ...Object.fromEntries(Object.entries(rawMeta).filter(([key]) => ['localToolName', 'localToolCallId', 'localFailed', 'localSubagentStatus', 'cwd', 'localContent'].includes(key))), omitted: true }
       : undefined
-    const fallback: CodingJournalRecord = { ...row, event: { ...row.event, data: { ...identity, ...(message === undefined ? {} : { message }), omitted: true,
-      ...(row.event.type === 'user/message' ? { content } : {}),
-      ...(row.event.type === 'assistant/message' ? { stream: [] } : {}),
-      ...(row.event.type === 'tool/call' ? { arguments: JSON.stringify({ omitted: notice }) } : {}),
-      ...(meta === undefined ? {} : { meta }),
-      ...(row.event.data['failure'] === undefined ? {} : { failure: { code: 'UNKNOWN', message: notice } }),
-      ...(row.event.data['reason'] === undefined ? {} : { reason: { kind: 'error', error: { code: 'UNKNOWN', message: notice } } }),
-      omission: 'record content omitted because it exceeds display limit' } } }
     // Keep block types and tool-call identities so Chat and Trajectory can still
     // connect tools to results. Binary search the preview size in encoded bytes.
     const sourceContent = row.event.type === 'user/message' ? row.event.data['content']
@@ -77,15 +71,35 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
       if (tail < text.length && /[\uDC00-\uDFFF]/u.test(text[tail]!)) tail++
       return text.slice(0, head) + '\n[' + notice + ']\n' + text.slice(tail)
     }
-    const argumentsPreview = (text: string, chars: number) => text.length <= chars ? text
-      : JSON.stringify({ omitted: true, preview: clip(text, chars) })
+    const argumentsPreview = (text: string, chars: number, name: unknown, localContent?: unknown) => {
+      if (text.length <= chars) return text
+      if (name === 'subagent') {
+        try {
+          const args = JSON.parse(text) as unknown
+          if (object(args) && typeof args['localSubagentRole'] === 'string' && typeof args['description'] === 'string' && typeof args['prompt'] === 'string') {
+            return JSON.stringify({ localSubagentRole: args['localSubagentRole'], description: args['description'],
+              prompt: chars === 0 ? notice : clip(args['prompt'], chars), omitted: true, localContent })
+          }
+        } catch { /* Preserve malformed arguments as a generic preview. */ }
+      }
+      return chars === 0 ? JSON.stringify({ omitted: notice }) : JSON.stringify({ omitted: true, preview: clip(text, chars) })
+    }
+    const fallback: CodingJournalRecord = { ...row, event: { ...row.event, data: { ...identity, ...(message === undefined ? {} : { message }), omitted: true,
+      ...(row.event.type === 'user/message' ? { content } : {}),
+      ...(row.event.type === 'assistant/message' ? { stream: [] } : {}),
+      ...(row.event.type === 'tool/call' ? { arguments: argumentsPreview(String(row.event.data['arguments'] ?? ''), 0, row.event.data['name'], identity['localContent']) } : {}),
+      ...(meta === undefined ? {} : { meta }),
+      ...(row.event.data['failure'] === undefined ? {} : { failure: { code: 'UNKNOWN', message: notice } }),
+      ...(row.event.data['reason'] === undefined ? {} : { reason: { kind: 'error', error: { code: 'UNKNOWN', message: notice } } }),
+      omission: 'record content omitted because it exceeds display limit' } } }
     const preview = (chars: number): CodingJournalRecord => {
       const blocks = Array.isArray(sourceContent) ? sourceContent.map(block => {
         if (typeof block !== 'object' || block === null) return block
         const value = block as Record<string, unknown>
         return { ...value,
+          ...(object(value['subagent']) ? { subagent: compactJournalSubagent(value['subagent']) } : {}),
           ...(typeof value['text'] === 'string' ? { text: clip(value['text'], chars) } : {}),
-          ...(typeof value['arguments'] === 'string' ? { arguments: argumentsPreview(value['arguments'], chars) } : {}),
+          ...(typeof value['arguments'] === 'string' ? { arguments: argumentsPreview(value['arguments'], chars, value['name']) } : {}),
         }
       }) : content
       // Keep a shell's authoritative trailing exit marker even if the body is clipped.
@@ -99,7 +113,7 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
         ...(row.event.type === 'user/message' ? { content: blocks } : {}),
         ...(message === undefined ? {} : { message: { ...message, content: blocks } }),
         ...(row.event.type === 'tool/call' && typeof row.event.data['arguments'] === 'string'
-          ? { arguments: argumentsPreview(row.event.data['arguments'], chars) } : {}),
+          ? { arguments: argumentsPreview(row.event.data['arguments'], chars, row.event.data['name'], identity['localContent']) } : {}),
       } } }
     }
     let low = 0, high = maxBytes
@@ -117,9 +131,34 @@ type ToolBlock = Extract<CodingMessageBlock, { type: 'tool-call' }>
 const toolCallKey = (block: ToolBlock) => block.name === 'ask_user' ? block.toolCallId : block.id
 const object = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
+function compactJournalSubagent(value: Record<string, unknown>) {
+  // Activity and abort detail can themselves exceed the cap once JSON escaped.
+  const { childSessionId, roleName, status, model, thinkingLevel, usage, durationMs } = value
+  return { childSessionId, roleName, status, model, thinkingLevel, usage, durationMs }
+}
+
+function journalSubagent(block: ToolBlock) {
+  // The task is already recoverable in the call's arguments.
+  if (block.subagent === undefined) return {}
+  const { task: _task, ...subagent } = block.subagent
+  return { subagent }
+}
+
+function journalSubagentStatus(block: ToolBlock) {
+  return block.subagent?.status ?? (block.status === 'failed' ? 'error' : block.status === 'cancelled' ? 'aborted' : block.status)
+}
+
 export function journalToolPresentation(block: ToolBlock) {
   try {
     const input = JSON.parse(block.args) as Record<string, unknown>
+    if (block.name === 'Agent') {
+      const role = block.subagent?.roleName ?? (typeof input['subagent_type'] === 'string' ? Array.from(input['subagent_type']).slice(0, 128).join('') : 'subagent')
+      const task = block.subagent?.task ?? (typeof input['task'] === 'string' ? input['task'] : '')
+      const first = Array.from((task.trimStart().split(/\r?\n/u, 1)[0] ?? '').slice(0, 482))
+      const description = first.slice(0, 240).join('') + (first.length > 240 ? '…' : '')
+      return { name: 'subagent', arguments: JSON.stringify({ description, prompt: task, localSubagentRole: role }),
+        status: journalSubagentStatus(block), ...journalSubagent(block) }
+    }
     if (block.name === 'exec_command' && typeof input['command'] === 'string' && input['command'].trim() !== '') {
       const args = input['args'] ?? []
       if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string')) throw new Error('invalid command args')
@@ -154,9 +193,11 @@ export function journalToolResultPresentation(block: ToolBlock) {
       + (block.truncated ? '\n[输出已截断，可用 read_output 读取已保留内容；超出执行器上限的部分无法恢复]' : '')
       + (block.status === 'cancelled' ? '\n[命令已停止]' : '') + (output.timedOut ? '\n[命令超时]' : '') + '\n[exit code: ' + (block.exitCode ?? 'null') + ']'
     : block.result?.startsWith(prefix) === true && block.result.endsWith(suffix) ? block.result.slice(prefix.length, -suffix.length) : block.result
+  const meta = block.name === 'Agent' ? { localSubagentStatus: journalSubagentStatus(block) }
+    : { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
+    ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) }
   return { content: text === undefined ? [] : [{ type: 'text', text }], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
-    meta: { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
-      ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) } }
+    ...(meta === undefined ? {} : { meta }) }
 }
 /** Parse the complete list carried by a todo_write call; malformed calls never become durable writes. */
 function todoWriteTodos(argsRaw: string): readonly CodingTodoItem[] | undefined {
@@ -233,8 +274,9 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
         }
         const { meta, ...result } = journalToolResultPresentation(block)
         const callId = toolCallKey(block)
-        append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta, message: {
-          id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
+        append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta,
+          ...(block.name === 'Agent' ? { status: journalSubagentStatus(block), ...journalSubagent(block) } : {}),
+          message: { id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
       }
       if (message.retry !== undefined) {
         const retry = message.retry

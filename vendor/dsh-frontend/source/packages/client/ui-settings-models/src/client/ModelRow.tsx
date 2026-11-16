@@ -25,10 +25,13 @@ interface ModelRowProps {
   model: DeepSeekModelDraft
   rowKey: number
   position: number
-  order: ModelRowOrder
+  order?: ModelRowOrder
+  /** Existing catalog models may edit metadata, but keep their routing identity. */
+  fixedIdentity?: boolean
   inputField: 'inputModalities' | 'input'
   inputFallback?: readonly string[] | undefined
   inputLoading?: boolean
+  requireText?: boolean
   /** Levels the row's `reasoningEfforts` may declare; absent or empty shows no reasoning control. */
   reasoningLevels?: readonly string[] | undefined
   expanded: boolean
@@ -40,7 +43,7 @@ interface ModelRowProps {
   onIdBlur?: (value: string) => void
   onChange: (model: DeepSeekModelDraft) => void
   onToggle: () => void
-  onRemove: () => void
+  onRemove?: () => void
 }
 
 function rowHalf(event: DragEvent<HTMLElement>): 'before' | 'after' {
@@ -54,7 +57,7 @@ function rowHalf(event: DragEvent<HTMLElement>): 'before' | 'after' {
  * @returns one expandable model entry.
  */
 export function ModelRow(props: ModelRowProps): ReactNode {
-  const { model, position, t, disabled } = props
+  const { model, position, t, disabled, order } = props
   const preview = useRowDragPreview(styles['modelDragPreview'] as string)
   const modelField = (field: 'id' | 'name') => (
     <label className={`${styles['modelField']} ${field === 'name' ? styles['modelName'] : ''}`}>
@@ -68,6 +71,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         placeholder={t(field === 'id' ? 'modelId' : 'modelName')}
         aria-label={`${t(field === 'id' ? 'modelId' : 'modelName')} ${String(position)}`}
         disabled={disabled}
+        readOnly={field === 'id' && props.fixedIdentity}
         onFocus={field === 'name' && !props.expanded ? props.onToggle : undefined}
         onChange={(event) => {
           const value = event.target.value
@@ -81,26 +85,26 @@ export function ModelRow(props: ModelRowProps): ReactNode {
     <div
       className={styles['modelEntry']}
       data-row-key={props.rowKey}
-      data-dragging={props.order.dragging || undefined}
-      data-drop-target={props.order.dragging ? undefined : props.order.target}
+      data-dragging={order?.dragging || undefined}
+      data-drop-target={order?.dragging ? undefined : order?.target}
       onDragOver={(event) => {
-        if (!props.order.canDrop) return
+        if (!order?.canDrop) return
         event.preventDefault()
         event.dataTransfer.dropEffect = 'move'
-        props.order.onOver(rowHalf(event))
+        order.onOver(rowHalf(event))
       }}
       onDragLeave={(event) => {
         if (event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget)) return
-        props.order.onLeave()
+        order?.onLeave()
       }}
       onDrop={(event) => {
-        if (!props.order.canDrop) return
+        if (!order?.canDrop) return
         event.preventDefault()
-        props.order.onDrop(rowHalf(event))
+        order.onDrop(rowHalf(event))
       }}
     >
-      <div className={styles['modelRow']} data-expanded={props.expanded || undefined}>
-        <Tooltip label={t('reorderModelHelp')} portal>
+      <div className={styles['modelRow']} data-expanded={props.expanded || undefined} data-fixed-identity={props.fixedIdentity || undefined}>
+        {order === undefined ? null : <Tooltip label={t('reorderModelHelp')} portal>
           <button
             type="button"
             className={`${styles['iconButton']} ${styles['modelDragHandle']}`}
@@ -112,20 +116,20 @@ export function ModelRow(props: ModelRowProps): ReactNode {
             onDragStart={(event) => {
               event.dataTransfer.effectAllowed = 'move'
               event.dataTransfer.setData('application/x-dsh-model-order', String(position))
-              props.order.onStart()
+              order.onStart()
               preview.start(event, event.currentTarget.closest('[data-row-key]') as HTMLElement)
             }}
-            onDragEnd={() => { if (preview.clear()) props.order.onEnd() }}
+            onDragEnd={() => { if (preview.clear()) order.onEnd() }}
             onKeyDown={(event) => {
               if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
               event.preventDefault()
               event.stopPropagation()
-              props.order.onMove(event.key === 'ArrowUp' ? -1 : 1)
+              order.onMove(event.key === 'ArrowUp' ? -1 : 1)
             }}
           >
             <IconDragHandleOutlineRegular size={14} />
           </button>
-        </Tooltip>
+        </Tooltip>}
         {modelField('id')}
         <button
           type="button"
@@ -137,7 +141,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
         >
           {props.expanded ? <IconChevronDownOutlineRegular /> : <IconChevronRightOutlineRegular />}
         </button>
-        <button
+        {props.onRemove === undefined ? null : <button
           type="button"
           className={`${styles['iconButton']} ${styles['iconButtonDanger']}`}
           aria-label={`${t('removeModel')} ${String(position)}`}
@@ -146,7 +150,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
           onClick={props.onRemove}
         >
           <IconTrashOutlineRegular size={14} />
-        </button>
+        </button>}
         {modelField('name')}
         {props.expanded
           ? (
@@ -169,7 +173,7 @@ export function ModelRow(props: ModelRowProps): ReactNode {
               ))}
               <ModelInputTypes
                 model={model} field={props.inputField} position={position}
-                fallback={props.inputFallback} disabled={disabled || props.inputLoading === true} t={t} onChange={props.onChange}
+                fallback={props.inputFallback} requireText={props.requireText} disabled={disabled || props.inputLoading === true} t={t} onChange={props.onChange}
               />
               {props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
                 ? (

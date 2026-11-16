@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { build } from 'esbuild'
-import type { CodingMessageView, CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingMessageBlock, CodingMessageView, CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
 import { boundJournalRecords, projectJournalMessages } from '@agent-desktop/desktop-protocol'
 import { SessionJournal, sessionProjection } from '../src/adapters/desktop-client/projection'
 import { createLiveCommandOutputSource } from '../src/adapters/desktop-client/live-command-output'
+import { createLiveSubagentStatusSource, recordedSubagentStatus } from '../src/adapters/desktop-client/live-subagent-status'
 import { toolPresentation } from '../src/adapters/desktop-client/tool-presentation'
 
 const user: CodingMessageView = { id: 'u1', sourceId: 'u1', turnId: 'u1', role: 'user', state: 'complete', timestamp: 1, blocks: [{ id: 'u1:0', type: 'text', text: 'read file' }] }
@@ -44,6 +45,84 @@ describe('DSH journal projection', () => {
       }
     }
   })
+  it('maps an Agent call to the DSH subagent card and keeps the child report', () => {
+    const message: CodingMessageView = { ...final, blocks: [{ id: 'agent', type: 'tool-call', toolCallId: 'agent-1', name: 'Agent',
+      args: '{"subagent_type":"scout","task":"inspect the workspace"}', status: 'completed', result: 'child report',
+      subagent: { childSessionId: 'child-1', roleName: 'scout', task: 'inspect the workspace', status: 'completed',
+        usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 1, contextTokens: 10 }, durationMs: 20 } }] }
+    const rows = projectJournalMessages([user, message])
+    const call = rows.find(row => row.event.type === 'tool/call')!.event.data
+    const result = rows.find(row => row.event.type === 'tool/result')!.event.data
+    expect(call['name']).toBe('subagent')
+    expect(JSON.parse(call['arguments'] as string)).toEqual({
+      description: 'inspect the workspace', prompt: 'inspect the workspace', localSubagentRole: 'scout',
+    })
+    expect(recordedSubagentStatus(result['meta'])).toBe('completed')
+    expect(JSON.stringify(result)).toContain('child report')
+    expect(result['subagent']).toMatchObject({ status: 'completed', roleName: 'scout' })
+
+    const agentBlock = message.blocks[0] as Extract<CodingMessageBlock, { type: 'tool-call' }>
+    const { result: _result, ...agentWithoutResult } = agentBlock
+    const running = projectJournalMessages([user, { ...message, blocks: [{ ...agentWithoutResult, status: 'running',
+      subagent: { ...agentBlock.subagent!, status: 'running' } }] }])
+      .find(row => row.event.type === 'tool/call')!.event.data
+    const queued = projectJournalMessages([user, { ...message, blocks: [{ ...agentWithoutResult, status: 'queued',
+      subagent: { ...agentBlock.subagent!, status: 'queued' } }] }])
+      .find(row => row.event.type === 'tool/call')!.event.data
+    expect(running['status']).toBe('running')
+    expect(queued['status']).toBe('queued')
+    expect(running['arguments']).toBe(queued['arguments'])
+    expect(call['arguments']).toBe(queued['arguments'])
+    for (const [status, terminal] of [['failed', 'error'], ['cancelled', 'aborted']] as const) {
+      const rows = projectJournalMessages([user, { ...message, blocks: [{ ...agentBlock, status,
+        subagent: { ...agentBlock.subagent!, status: terminal } }] }])
+      const reopened = rows.find(row => row.event.type === 'tool/result')?.event.data
+      expect(recordedSubagentStatus(reopened?.['meta'])).toBe(terminal)
+    }
+  })
+
+  it('updates a subagent card by the DSH call ID without replacing the journal window', () => {
+    const block = (status: 'queued' | 'running'): CodingMessageBlock => ({
+      id: 'agent-live', type: 'tool-call', toolCallId: 'pi-tool-id', name: 'Agent',
+      args: '{"subagent_type":"scout","task":"inspect the live state"}', status,
+      subagent: { childSessionId: 'child-live', roleName: 'scout', task: 'inspect the live state', status,
+        usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost: 0, turns: 0, contextTokens: 0 },
+        durationMs: status === 'queued' ? 1 : 2 },
+    })
+    const view = (status: 'queued' | 'running'): CodingView => {
+      const messages = [user, { ...final, blocks: [block(status)] }]
+      const records = projectJournalMessages(messages, new Map(), { activeTurnId: 'turn', activeMessageTurnId: user.turnId })
+      return { ...coding(messages, true), journal: { cursor: records.at(-1)?.event.seq ?? -1, records, hasMore: false, createdAt: 1 } }
+    }
+    const journal = new SessionJournal()
+    const source = createLiveSubagentStatusSource()
+    const seen: unknown[] = []
+    const unsubscribe = source.subscribe(() => seen.push(source.getSnapshot('ws:s', 'agent-live')))
+    const accept = (c: CodingView, revision: number, hostInstanceId = 'host') => source.accept({
+      viewRevision: revision, connection: 'connected', hostInstanceId,
+      snapshot: { connected: true, session: { mode: 'coding', status: 'ready' }, runState: 'idle',
+        enforcement: { mode: 'read-only', level: 'denied', reasons: [] }, coding: c,
+        transcript: [], pending: [], changedFiles: [], mcp: [], recovery: { orphanRuns: [], unknownExecutions: [] } },
+    })
+    accept(view('queued'), 1)
+    const [opening] = journal.update(view('queued'))
+    if (opening?.type !== 'snapshot') throw new Error('missing snapshot')
+    expect(opening.records.find(row => row.event.type === 'tool/call')?.event.data).toMatchObject({
+      status: 'queued', subagent: { status: 'queued' },
+    })
+    expect(journal.update(view('running'))).toEqual([])
+    accept(view('running'), 2)
+    accept(view('running'), 3)
+    expect(source.getSnapshot('ws:s', 'pi-tool-id')).toBeUndefined()
+    expect(source.getSnapshot('another:s', 'agent-live')).toBeUndefined()
+    accept({ ...view('queued'), workspaceId: 'another' }, 4)
+    expect(source.getSnapshot('another:s', 'agent-live')).toBe('queued')
+    accept(coding([]), 5, 'replacement-host')
+    expect(source.getSnapshot('another:s', 'agent-live')).toBeUndefined()
+    expect(seen).toEqual(['queued', 'running', undefined, undefined])
+    unsubscribe()
+  })
+
   it('retains readable excerpts and tool identities when a journal record exceeds the display budget', () => {
     const text = 'BEGIN正文\n' + '中文'.repeat(18000) + '\nEND正文'
     const message: CodingMessageView = { ...final, blocks: [{ id: 'long-text', type: 'text', text },

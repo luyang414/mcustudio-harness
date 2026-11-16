@@ -5,6 +5,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { zstdDecompressSync } from 'node:zlib'
+import { summarizeDelegation } from './lib/subagent-evaluation.ts'
 
 const MAX_INPUT_BYTES = 64 * 1024 * 1024
 
@@ -56,6 +57,8 @@ export function conditionsFrom(value: unknown): ComparisonConditions | undefined
 }
 
 export interface TrajectorySummary {
+  /** Separate from existing parent usage; missing child telemetry keeps combined totals unknown. */
+  delegation?: ReturnType<typeof summarizeDelegation>
   format: 'pi' | 'dsh'
   sessionId?: string
   runId?: string
@@ -518,6 +521,10 @@ export function analyzeTrajectory(input: {
   }
   const eventData = input.events === undefined ? undefined : readBounded(input.events)
   const result = classifyPi(records, eventData === undefined ? [] : parseLines(eventData.text))
+  const messages = records.filter(row => row.value['type'] === 'message').map(row => row.value['message'])
+  if (messages.some(value => typeof value === 'object' && value !== null && (value as { toolName?: unknown }).toolName === 'Agent')) {
+    result.delegation = summarizeDelegation(messages)
+  }
   result.incompleteTail = inputData.incompleteTail || (eventData?.incompleteTail ?? false)
   return attach(result)
 }
@@ -549,6 +556,9 @@ const COMPARE_METRICS: Readonly<Record<string, (summary: TrajectorySummary) => n
   toolCalls: summary => summary.counts.toolCalls,
   failedAttempts: summary => summary.counts.failedAttempts,
   totalWallMs: summary => summary.latency.totalWallMs,
+  parentAndChildTokens: summary => summary.delegation?.combined.totalTokens,
+  childToolCalls: summary => summary.delegation?.children.toolCalls,
+  delegations: summary => summary.delegation?.delegations,
 }
 
 /** 09′：汇总多轮已生成的只读结果；不同固定条件的结果只标记、不混算。 */
@@ -580,6 +590,7 @@ export function compareSummaries(paths: readonly string[]): ComparisonSummary {
   const aggregates: Record<string, ComparisonAggregate> = {}
   for (const [name, get] of Object.entries(COMPARE_METRICS)) {
     const values = summaries.map(get).filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
+    if (['parentAndChildTokens', 'childToolCalls', 'delegations'].includes(name) && values.length !== summaries.length) continue
     const result = aggregate(values)
     if (result !== undefined) aggregates[name] = result
   }

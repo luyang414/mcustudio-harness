@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,6 +12,88 @@ interface WireRequest {
   messages: Array<{ role: string; content?: unknown; tool_call_id?: string }>
   tools: Array<{ function: { name: string; parameters: { properties: Record<string, unknown> } } }>
 }
+
+it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默认后立即拒绝图片', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'coding-model-settings-wire-'))
+  const agentDir = join(root, 'agent')
+  const preferencesDir = join(root, 'preferences')
+  const providerId = 'commandcode'
+  const modelId = 'deepseek/deepseek-v4.1-flash'
+  const key = randomUUID()
+  const captured: { authorization?: string | undefined; body: unknown }[] = []
+  let releaseResponse!: () => void
+  const responseGate = new Promise<void>(resolve => { releaseResponse = resolve })
+  const server = createServer(async (req, res) => {
+    const chunks: Buffer[] = []
+    for await (const chunk of req) chunks.push(Buffer.from(chunk))
+    captured.push({ authorization: req.headers.authorization, body: JSON.parse(Buffer.concat(chunks).toString('utf8')) })
+    const frame = (delta: unknown, finish_reason: string | null) => `data: ${JSON.stringify({
+      id: 'fixture', object: 'chat.completion.chunk', created: 1, model: modelId, choices: [{ index: 0, delta, finish_reason }],
+    })}\n\n`
+    await responseGate
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(frame({ role: 'assistant', content: 'ok' }, null) + frame({}, 'stop') + 'data: [DONE]\n\n')
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  const address = server.address()
+  if (address === null || typeof address === 'string') throw new Error('Missing loopback port')
+  mkdirSync(agentDir)
+  mkdirSync(preferencesDir)
+  const modelsDocument = JSON.stringify({ providers: { [providerId]: {
+    baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: key,
+    compat: { supportsReasoningEffort: true, maxTokensField: 'max_tokens' },
+    models: [{ id: modelId, name: 'Directory Flash', input: ['text'], reasoning: false, contextWindow: 100_000, maxTokens: 2048 }],
+  } } })
+  writeFileSync(join(agentDir, 'models.json'), modelsDocument)
+  const prefs = join(preferencesDir, 'preferences.json')
+  const service = createCodingService({ workspaceRoot: root, sessionId: 'model-settings', runId: 'model-settings',
+    model: { providerId, modelId, api: 'openai-completions' } },
+  { MCU_SANDBOX_MODE: 'read-only', MCU_PREFERENCE_DIR: preferencesDir, MCU_PI_AGENT_DIR: agentDir })
+  const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=='
+  const upload = { name: 'pixel.png', mediaType: 'image/png', data } as const
+  try {
+    await service.start()
+    expect(await service.stageAttachment(upload)).toEqual({ kind: 'error', reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })
+    writeFileSync(prefs, JSON.stringify({ uiModels: { overrides: [{ providerId, modelId,
+      name: 'My Flash', contextWindow: 200_000, maxTokens: 4096, vision: true, reasoning: { high: 'provider-high' },
+    }] } }))
+    const attachment = await service.stageAttachment(upload)
+    if (attachment.kind !== 'image') throw new Error('Expected image receipt')
+    expect(await service.modelCatalog()).toContainEqual(expect.objectContaining({
+      providerId, modelId, modelName: 'My Flash', reasoningEfforts: ['high'],
+      defaults: { name: 'Directory Flash', contextWindow: 100_000, maxTokens: 2048, vision: false, reasoning: false },
+    }))
+    expect(await service.selectModel(providerId, modelId, 'high')).toBe(true)
+    expect(service.snapshot().coding?.sessionId).toBe('model-settings')
+    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['high'] })
+    expect(await service.submitAttachments('Inspect the picture', [attachment.receiptId])).toMatchObject({ accepted: true })
+    await expect.poll(() => captured.length).toBe(1)
+    expect(captured).toEqual([{ authorization: `Bearer ${key}`, body: expect.objectContaining({
+      model: modelId, max_tokens: 4096, reasoning_effort: 'provider-high',
+      messages: expect.arrayContaining([expect.objectContaining({ role: 'user', content: expect.arrayContaining([
+        expect.objectContaining({ type: 'image_url', image_url: { url: `data:image/png;base64,${data}` } }),
+      ]) })]),
+    }) }])
+    writeFileSync(prefs, '{}')
+    expect(await service.selectModel(providerId, modelId)).toBe(false)
+    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['high'] })
+    releaseResponse()
+    await expect.poll(() => service.snapshot().coding?.settlement?.outcome).toBe('completed')
+    expect(await service.stageAttachment(upload)).toEqual({ kind: 'error', reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })
+    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'Directory Flash', reasoningEfforts: [] })
+    expect(service.snapshot().coding?.sessionId).toBe('model-settings')
+    expect(readFileSync(join(agentDir, 'models.json'), 'utf8')).toBe(modelsDocument)
+  } finally {
+    releaseResponse()
+    await service.dispose()
+    const closed = once(server, 'close')
+    server.close()
+    server.closeAllConnections()
+    await closed
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
 
 it.each([
   { label: 'ASCII', line: 'x'.repeat(1000), end: 48 },

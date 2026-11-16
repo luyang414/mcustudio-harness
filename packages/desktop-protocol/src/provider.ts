@@ -2,6 +2,7 @@
  * 提供方（provider）设置契约。借 ThinkRail（Apache-2.0）的命名与字段精简而来，
  * 仅保留 McuStudio 需要的部分；解析与合并算法见 runtime-pi/providers。
  */
+import type { ModelMetadataOverride } from './model-overrides.js'
 
 /** 提供方认证类型。首期只做 api-key / models-json（OAuth/central 后续）。 */
 export type ProviderAuthKind = 'api-key' | 'oauth' | 'env' | 'models-json' | 'other'
@@ -66,6 +67,8 @@ export interface ModelCatalogEntryView {
   readonly baseUrl?: string
   readonly reasoningEfforts: readonly string[]
   readonly defaultEffort?: string
+  /** Original Pi metadata for the editor (before local overrides). */
+  readonly defaults?: ModelMetadataOverride
 }
 
 /** 单个 provider 操作请求（Host `providers` 方法按 op 分发）。 */

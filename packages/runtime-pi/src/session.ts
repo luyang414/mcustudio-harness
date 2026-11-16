@@ -34,6 +34,7 @@ import { scopedInstructions } from './scoped-instructions.js'
 import { createSubmissionIdentity, type SubmissionIdentity } from './submission-identity.js'
 import { codingRepeatReminder } from './repeat-tool-reminder.js'
 import { ApprovalLedger, createHostTools, HOST_TOOL_NAMES, READ_ONLY_HOST_TOOLS, type ExternalToolBinding } from './tools.js'
+import { createReadOnlySubagentsExtension, createSubagentService } from './subagents/index.js'
 
 export interface HostSessionSpec {
   cwd: string
@@ -73,6 +74,15 @@ export interface HostSessionSpec {
   handlers?: HostToolHandlers
   /** Coding 模式的自定义工具工厂；工具会拿到同一次会话的审批账本。 */
   codingTools?: (ledger: ApprovalLedger) => readonly ToolDefinition[]
+  /** 受控只读子智能体；未提供时不注册 Agent 工具。 */
+  subagents?: {
+    readonly enabled: boolean
+    readonly maxConcurrent?: 1 | 2
+    readonly maxPerTurn?: number
+    readonly maxTurns?: number
+    readonly readOnlyTools: (cwd: string) => readonly ToolDefinition[]
+    readonly readOnlyToolNames: readonly string[]
+  }
   sink: SemanticEventSink
   approval: ApprovalGate
   descriptor: ApprovalDescriptor
@@ -125,6 +135,8 @@ export interface HostSessionHandle {
   messageHistory(): readonly HostMessageEntry[]
   appendMetadata(type: string, data: unknown): void
   readMetadata(type: string): readonly unknown[]
+  /** Update the metadata of the already authenticated route without changing the transcript. */
+  updateModelMetadata(model: NonNullable<AgentSession['model']>): boolean
   contextUsage(): { tokens: number | null; contextWindow: number; percent: number | null;
     breakdown?: { systemTokens: number; toolsTokens: number; messageTokens: number } } | undefined
   compact(instructions?: string): Promise<unknown>
@@ -227,6 +239,22 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   const dynamicSuffix = [...(spec.dynamicSuffix ?? [])]
   const ledger = new ApprovalLedger()
   const submissions = createSubmissionIdentity()
+  const subagentService = spec.subagents?.enabled === true
+    ? createSubagentService({ maxConcurrentPerParent: spec.subagents.maxConcurrent ?? 2 })
+    : undefined
+  const subagentExtension = subagentService === undefined || spec.subagents === undefined ? undefined
+    : createReadOnlySubagentsExtension({
+        service: subagentService,
+        isEnabled: () => spec.subagents?.enabled === true,
+        hostSessionId: spec.sessionId,
+        agentDir: spec.agentDir,
+        modelRuntime: spec.modelRuntime,
+        readOnlyTools: spec.subagents.readOnlyTools,
+        readOnlyToolNames: spec.subagents.readOnlyToolNames,
+        ...(spec.subagents.maxPerTurn === undefined ? {} : { maxPerTurn: spec.subagents.maxPerTurn }),
+        ...(spec.subagents.maxTurns === undefined ? {} : { maxTurns: spec.subagents.maxTurns }),
+        ...(spec.codingTurnId === undefined ? {} : { turnId: spec.codingTurnId }),
+      })
   const codingTools = mode === 'coding' ? [...(spec.codingTools?.(ledger) ?? [])] : []
   let requestSystems: AgentSession['messages'] | undefined
   if (mode === 'coding' && codingTools.length === 0) {
@@ -294,12 +322,13 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
 
   // 基线 §4.13：只读工具必须随 hostTools 一起进白名单，否则「读取 → 提案」第一步就走不通。
   // chat 模式只暴露只读工具，不注册任何写/执行/完成工具；coding 模式只暴露自己的工具集。
-  const toolNames: readonly string[] =
+  const baseToolNames: readonly string[] =
     mode === 'chat'
       ? [...READ_ONLY_HOST_TOOLS]
       : mode === 'coding'
         ? codingTools.map((tool) => tool.name)
         : [...READ_ONLY_HOST_TOOLS, ...HOST_TOOL_NAMES, ...extraTools.map((tool) => tool.name)]
+  const toolNames: readonly string[] = spec.subagents?.enabled === true ? [...baseToolNames, 'Agent'] : baseToolNames
   const systemPrompt = spec.context === undefined
     ? buildStaticSystemPrompt(spec.systemPrompt, toolNames, spec.mode ?? 'task')
     : spec.context.staticPrefix
@@ -377,7 +406,11 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         }),
       }),
     }),
-    extensionFactories: [...(resources === undefined ? [] : [resources.extension, submissions.extension, codingRepeatReminder()]), createHostExtension(bridge)],
+    extensionFactories: [
+      ...(resources === undefined ? [] : [resources.extension, submissions.extension, codingRepeatReminder()]),
+      ...(subagentExtension === undefined ? [] : [subagentExtension]),
+      createHostExtension(bridge),
+    ],
   })
   await loader.reload()
 
@@ -412,6 +445,15 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     steerSubmission: (text, identity) => submissions.steer(session, text, identity),
     appendMetadata(type, data) { sessionManager.appendCustomEntry(type, data) },
     readMetadata: type => sessionManager.getBranch().flatMap(entry => entry.type === 'custom' && entry.customType === type ? [entry.data] : []),
+    updateModelMetadata(model) {
+      const current = session.model
+      if (session.isStreaming || current?.provider !== model.provider || current.id !== model.id
+        || current.api !== model.api || current.baseUrl !== model.baseUrl) return false
+      // Pi's full setModel also reauthenticates and appends a model-selection record;
+      // this is a metadata change on the same authenticated route.
+      session.agent.state.model = model
+      return true
+    },
     contextUsage: () => {
       const usage = session.getContextUsage()
       if (usage === undefined || usage.tokens === null || session.messages.length === 0) return usage
@@ -475,6 +517,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     },
     dispose: () => {
       unsubscribe()
+      void subagentService?.dispose()
       session.dispose()
     },
   }

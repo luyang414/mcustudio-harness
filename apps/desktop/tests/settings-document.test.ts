@@ -38,7 +38,8 @@ describe('settings document', () => {
   it('applies model, terminal, chat and notification sections through strict validation', async () => {
     const f = fixture()
     await f.manager.handle({ op: 'open' })
-    const valid = { uiModels: { hidden: [{ providerId: 'local', modelId: 'default' }] },
+    const valid = { uiModels: { hidden: [{ providerId: 'local', modelId: 'default' }],
+      overrides: [{ providerId: 'local', modelId: 'default', vision: true, reasoning: false }] },
       uiTerminal: { shell: 'pwsh', scrollbackLines: 16000 }, uiChat: { composerSize: 'roomy' }, uiNotifications: { approval: false } }
     for (const invalid of [{ uiModels: { hidden: [{ providerId: '', modelId: 'default' }] } },
       { uiTerminal: { shell: 'invalid' } }, { uiChat: { composerSize: 'invalid' } }, { uiNotifications: { approval: 'no' } }]) {

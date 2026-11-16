@@ -32,7 +32,7 @@ Coding 桌面提交以 Pi 会话 ID 和 `requestId` 绑定原提交正文、附�
 
 权限选择立即持久化到当前会话；运行中降权会取消当前轮次并撤销待审批动作，运行中升权不会扩大当前轮次权限；空闲切换立即重建会话应用新工具集。工作区替换期间屏蔽旧 Host 通知，待新 Host 就绪后统一发布视图。注入式工作区依赖由 pnpm 硬链安装，变更源码后重新构建再启动。
 
-**设置分区（借鉴 ThinkRail，见 vendor-provenance THINKRAIL-003/004/005/006）**：设置按模块拆分为「模型设置」「会话」「终端」「环境」「Prompt 模板」「MCP 服务器」「通知」七个独立分区，不再把所有能力挤在一个「本地设置」页；主题、字体、语言和 Enter 行为继续由 DSH 通用设置提供，不重复产品设置页。所有产品设置页复用 DSH 通用设置的 SettingsRow 节奏（标题/说明在左、36px 输入/选择控件在右、操作按钮使用 28px 紧凑规格、整行 hairline 分隔），表单使用 DSH Button、SegmentedControl、Switch 等 primitives，不另造视觉层级。通知写入 `uiNotifications`；renderer 按当前活动会话的最终 `settlement` 发送本轮通知，区分正常结束、失败、截断和取消；同轮不重复通知，旧快照仅报告会话结束。新增 `pending` 审批仍单独通知；renderer 只把事件发给 Main；Main 以 Electron 原生 `Notification` 展示，窗口在前台时抑制，点击通知恢复并聚焦窗口，开发与打包共用 `app.setAppUserModelId('cn.mcustudio.harness')`。通知只覆盖当前活动会话，不提供跨会话通知中心。模型设置页同时提供可见性与上下文窗口覆盖；覆盖只作用于 ModelBinding 的运行时 contextWindow，不写回 Pi 的 models.json。模型可见性列表来自 `providers.modelCatalog`，隐藏集合写入 `userData/preferences.json` 的 `uiModels.hidden`，只影响选择器目录，当前模型始终保留；输入框大小写入 `uiChat.composerSize`，通过 `--dsh-composer-text-max-height` 立即应用；终端偏好写入 `uiTerminal.shell` / `scrollbackLines`，Main 在创建 PTY 时按 `auto → cmd → powershell → pwsh` 探测默认 shell 并设置 xterm 回滚；环境分组写入 `uiEnvironment.agentDir`，重启 Host 后由 Main 以 `MCU_PI_AGENT_DIR` 注入，模型凭据、models.json、全局 Prompt 模板与提供方设置共用该目录。MCP 管理为工作区 `.mcu-desktop/mcp.json`（`{servers:[...]}`，仅 stdio）：Main 是唯一写入者，Host 启动时经 `MCU_MCP_CONFIG` 读取；保存/删除后需重启 Host 生效。信任需在设置页确认后写入用户级 `mcp-trust.json`（绑定工作区、服务器 id 与配置哈希），未授权服务器不启动。Prompt 模板由 Main 管理全局 Pi `prompts/` 与项目 `.pi/prompts/` 的 Markdown 文件，DSH `commands/list` 暴露模板名；执行时原文交给 Host，由 Pi 在进入模型前展开参数，Coding 会话启用 Pi prompt templates。
+**设置分区（借鉴 ThinkRail，见 vendor-provenance THINKRAIL-003/004/005/006）**：设置按模块拆分为「模型设置」「会话」「终端」「环境」「Prompt 模板」「MCP 服务器」「通知」七个独立分区，不再把所有能力挤在一个「本地设置」页；主题、字体、语言和 Enter 行为继续由 DSH 通用设置提供，不重复产品设置页。所有产品设置页复用 DSH 通用设置的 SettingsRow 节奏（标题/说明在左、36px 输入/选择控件在右、操作按钮使用 28px 紧凑规格、整行 hairline 分隔），表单使用 DSH Button、SegmentedControl、Switch 等 primitives，不另造视觉层级。通知写入 `uiNotifications`；renderer 按当前活动会话的最终 `settlement` 发送本轮通知，区分正常结束、失败、截断和取消；同轮不重复通知，旧快照仅报告会话结束。新增 `pending` 审批仍单独通知；renderer 只把事件发给 Main；Main 以 Electron 原生 `Notification` 展示，窗口在前台时抑制，点击通知恢复并聚焦窗口，开发与打包共用 `app.setAppUserModelId('cn.mcustudio.harness')`。通知只覆盖当前活动会话，不提供跨会话通知中心。模型配置方式见[桌面渲染适配](subsystems/desktop-renderer.md#模型高级配置)。模型可见性列表来自 `providers.modelCatalog`，隐藏集合写入 `userData/preferences.json` 的 `uiModels.hidden`，只影响选择器目录，当前模型始终保留；输入框大小写入 `uiChat.composerSize`，通过 `--dsh-composer-text-max-height` 立即应用；终端偏好写入 `uiTerminal.shell` / `scrollbackLines`，Main 在创建 PTY 时按 `auto → cmd → powershell → pwsh` 探测默认 shell 并设置 xterm 回滚；环境分组写入 `uiEnvironment.agentDir`，重启 Host 后由 Main 以 `MCU_PI_AGENT_DIR` 注入，模型凭据、models.json、全局 Prompt 模板与提供方设置共用该目录。MCP 管理为工作区 `.mcu-desktop/mcp.json`（`{servers:[...]}`，仅 stdio）：Main 是唯一写入者，Host 启动时经 `MCU_MCP_CONFIG` 读取；保存/删除后需重启 Host 生效。信任需在设置页确认后写入用户级 `mcp-trust.json`（绑定工作区、服务器 id 与配置哈希），未授权服务器不启动。Prompt 模板由 Main 管理全局 Pi `prompts/` 与项目 `.pi/prompts/` 的 Markdown 文件，DSH `commands/list` 暴露模板名；执行时原文交给 Host，由 Pi 在进入模型前展开参数，Coding 会话启用 Pi prompt templates。
 
 目标和计划状态按 Pi 会话 ID 存于 `.mcu-desktop/config/coding-capabilities.json`；包括尚无消息的会话，重开一律解除目标自动续跑。目标变更绑定当前实例、工作区、会话与 revision；默认最多 50 轮，可设置 1–1000 轮，达到上限转受阻。暂停只解除自动续跑，当前模型或工具轮次继续；暂停后可立即编辑、恢复或清除，无需额外点击停止。恢复重新启用当前 Pi 轮次的自动续跑，不复制正在运行的请求。状态先持久化，工具集在当前轮次结束后刷新；`update_goal` 绑定每次模型请求实际获得的目标版本，变更前的回复不能完成新版本，后续请求可完成当前目标。原版 GoalBar 读取投影与 `goal/activation-changed`。自动续跑通过 Pi 公开 `agent_before_settle` 边界追加隐藏上下文，不另建循环；动态目标约束在原 ResourceLoader 系统提示后追加。`update_goal` 只记录模型报告，兼容 task 的 Verifier 完成语义不变。
 
@@ -41,3 +41,19 @@ Coding 桌面提交以 Pi 会话 ID 和 `requestId` 绑定原提交正文、附�
 原版日志下载接固定 preload IPC 与系统保存对话框，保存取消关闭弹窗；导出只包含当前会话的 `session.jsonl`、`conversation.md` 和公开 `session.json`，会话摘要过滤为当前会话，原始日志最多 32 MiB。Markdown 附件仅列名称，不打包文件本体；不遍历工作区或导出配置和凭据存储。上下文在异步读取与对话框后重校验；不开放任意网络下载。Markdown 复制沿用 256 Ki 字符的固定剪贴板写入上限，超限明确失败。
 
 启动和退出诊断独立保存在 Electron `userData/logs/desktop-lifecycle.jsonl`（Windows 开发入口默认为 `%APPDATA%/@agent-desktop/desktop/logs/`）。记录主进程启动/退出、关窗与退出确认、Host PID 与退出码、渲染进程退出原因，以及目标操作的受理边界；异常只记类型、代码和调用位置，不记错误正文、目标内容、消息、参数或凭据。同步写入便于追查窗口突然消失，超过 512 KiB 轮换到 `desktop-lifecycle.previous.jsonl`，只保留两份；日志写入失败不影响应用。`dsh-lifecycle.spec.ts` 覆盖重开历史后恢复暂停目标、Host 异常退出及渲染崩溃的分类证据，不能据此宣称已复现任意真实环境闪退。
+
+## 子智能体灰度对照
+
+`MCU_CODING_SUBAGENTS=1` 为 Coding Host 显式启用只读委派，默认关闭；`MCU_CODING_SUBAGENTS_MAX_CONCURRENT=1|2` 控制父会话并发。范围见[产品要求](product.md#子智能体受控首版)，工具、报告和统计口径见[运行时契约](subsystems/runtime-pi.md#只读子智能体)。
+
+真实模型对照必须由用户授权后显式运行，使用 Command Go / DeepSeek V4.1 Flash；读取 `COMMAND_GO_API_KEY` 或 Pi 已保存的同 provider 凭据。下列脚本仅启动无界面的 Coding Host，在新建合成工程中以只读权限运行，不执行工程命令，不启动 Electron，不使用真实工程内容。
+
+```sh
+pnpm exec tsx scripts/evaluate-coding-subagents.ts --repetitions 3
+pnpm exec tsx scripts/summarize-subagent-evaluation.ts <结果目录>
+pnpm exec tsx scripts/evaluate-coding-subagents.ts --mode roles
+```
+
+可用 `--output <新目录>`、`--tasks "simple,trace-ingest"` 限定样本；任务 ID 从 `scripts/lib/subagent-evaluation-fixture.ts` 读取。`--provider commandcode` 可选已配置的同路由 provider 别名，`--agent-dir <Pi用户目录>` 只改变模型凭据读取位置，提示模板和偏好仍隔离。每次运行使用全新项目和会话，拒绝覆盖同名样本；单样本 120 秒后取消，连续两次未完成则停止。默认任务与重复数对应 60 次真实模型运行，会产生 API 用量；基线/候选按任务交错，每轮交换先后顺序。
+
+结果默认保存在被 Git 忽略的本地评估目录，包含输入指纹、Harness 源码哈希、固定条件、每次报告、子报告及父/子/合计统计。缓存由提供方管理，未强制冷缓存；价目未知时不输出费用。汇总先校验相同条件和配对次数，再给出各任务的最小值、中位数、最大值；任一用量不完整时不生成该组完整 token 汇总。`qualityGate: not-evaluated` 和机械事实命中不能冒充质量通过，需另行对照源码核查结论、引用、未确认项、虚构实测与委派合理性。`--mode roles` 单独检查三个角色、两个 scout 同步提交、reviewer 缺 diff 返回、父取消和子提供方故障，默认每项一次，仅运行候选；故障项由运行器注入子请求错误，父模型仍是真实提供方，明确记录 `injectedChildError`；取消项在子会话运行后取消父轮次，缺失的中断用量保持未知。它们是显式委派的能力与生命周期检查，不与自主委派收益混算。小型合成工程不能证明真实复杂工程的生产力收益。

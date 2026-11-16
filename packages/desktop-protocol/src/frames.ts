@@ -9,6 +9,7 @@ import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
+import type { ModelMetadataOverride } from './model-overrides.js'
 import {
   parseSnapshot,
   SESSION_MODES,
@@ -773,6 +774,18 @@ function endpointsAt(value: unknown, path: string) {
   return arrayAt(value, path, (entry, p) => customEndpointViewAt(entry, p))
 }
 
+function modelDefaultsAt(value: unknown, path: string): ModelMetadataOverride {
+  const row = recordAt(value, path)
+  const name = optionalAt(row['name'], child(path, 'name'), textAt)
+  const contextWindow = optionalAt(row['contextWindow'], child(path, 'contextWindow'), (item, p) => intAt(item, p, { min: 1 }))
+  const maxTokens = optionalAt(row['maxTokens'], child(path, 'maxTokens'), (item, p) => intAt(item, p, { min: 0 }))
+  const vision = optionalAt(row['vision'], child(path, 'vision'), boolAt)
+  const reasoning = optionalAt(row['reasoning'], child(path, 'reasoning'), (item, p) => item === false ? false as const
+    : Object.fromEntries(Object.entries(recordAt(item, p)).map(([key, wire]) => [key, textAt(wire, child(p, key))])))
+  return { ...(name === undefined ? {} : { name }), ...(contextWindow === undefined ? {} : { contextWindow }),
+    ...(maxTokens === undefined ? {} : { maxTokens }), ...(vision === undefined ? {} : { vision }), ...(reasoning === undefined ? {} : { reasoning }) }
+}
+
 function providerResponseAt(value: unknown, path: string): ProviderResponse {
   const record = recordAt(value, path)
   const op = enumAt(presentAt(record, 'op', path), child(path, 'op'), PROVIDER_OPS)
@@ -825,6 +838,7 @@ function providerResponseAt(value: unknown, path: string): ProviderResponse {
             ...(view['baseUrl'] === undefined ? {} : { baseUrl: textAt(view['baseUrl'], child(p, 'baseUrl')) }),
             reasoningEfforts: stringArrayAt(presentAt(view, 'reasoningEfforts', p), child(p, 'reasoningEfforts')),
             ...(view['defaultEffort'] === undefined ? {} : { defaultEffort: textAt(view['defaultEffort'], child(p, 'defaultEffort')) }),
+            ...(view['defaults'] === undefined ? {} : { defaults: modelDefaultsAt(view['defaults'], child(p, 'defaults')) }),
           }
         }),
       }

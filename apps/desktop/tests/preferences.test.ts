@@ -186,6 +186,33 @@ it('清空最后一个模型上下文窗口覆盖会删除旧值', () => {
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('高级模型设置按提供方与模型写入，恢复默认同时移除同一模型的旧上下文覆盖', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-model-advanced-'))
+  try {
+    const ref = { providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash' }
+    const other = { ...ref, providerId: 'other', contextWindow: 64000 }
+    writePreferences(root, { developerToolsEnabled: true, uiModels: { hidden: [other], contextOverrides: [
+      { ...ref, contextWindow: 500_000 }, other,
+    ] } })
+    const advanced = { ...ref, contextWindow: 500_000, name: 'Flash', vision: true, maxTokens: 8192, reasoning: { xhigh: 'api-xhigh' } }
+    const next = validatePreferencesPatch(readPreferences(root), { uiModels: { updateOverride: advanced } })
+    expect(next).toBeDefined()
+    writePreferences(root, next!)
+    expect(readPreferences(root).uiModels).toEqual({
+      hidden: [{ providerId: 'other', modelId: ref.modelId }], contextOverrides: [other], overrides: [advanced],
+    })
+    for (const patch of [{ apiKey: 'not-a-metadata-field' }, { vision: 'true' }, { maxTokens: 0 }, { reasoning: { unknown: 'low' } }]) {
+      expect(validatePreferencesPatch(readPreferences(root), { uiModels: { updateOverride: { ...ref, ...patch } } })).toBeUndefined()
+    }
+    const reset = validatePreferencesPatch(readPreferences(root), { uiModels: { updateOverride: ref } })
+    expect(reset).toBeDefined()
+    writePreferences(root, reset!)
+    expect(readPreferences(root).uiModels).toEqual({
+      hidden: [{ providerId: 'other', modelId: ref.modelId }], contextOverrides: [other],
+    })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-environment-'))
   try {

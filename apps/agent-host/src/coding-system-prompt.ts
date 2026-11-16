@@ -8,10 +8,14 @@
  */
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
 
-export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean): string {
+export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean, subagents = false): string {
   const writable = mode !== 'read-only' && !planMode
   return [
     'You are an AI coding agent powered by McuStudio Harness. Work with the user to understand, change, and verify real code in the selected workspace.',
+
+    ...(subagents ? [
+      'Use the Agent tool only for broad, self-contained read-only reconnaissance, independent investigations, or a review of a specific diff/area that benefits from fresh context. The child cannot edit files, execute commands, use MCP, ask questions, or delegate again. Do not delegate small edits or tasks that need user interaction. At most two Agent calls per turn; give each task its scope, known paths/symbols, expected evidence, and explicit limits. Do not claim a subagent verified something it could not run.',
+    ] : []),
 
     'Carry an authorized task through implementation and relevant verification. Follow project instructions loaded from AGENTS.md and applicable skills. Preserve concurrent edits. Ask for clarification when missing information prevents a correct decision; otherwise proceed using the available evidence.',
 

@@ -9,7 +9,7 @@
 import { readFileSync, writeFileSync, mkdirSync, existsSync, renameSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ModelRuntime, getAgentDir } from '@earendil-works/pi-coding-agent'
-import { defaultEffortOf } from './model.js'
+import { applyModelMetadata, defaultEffortOf, thinkingLevelsOf, type ModelMetadataOverride } from './model.js'
 
 /** 提供方认证类型。 */
 export type ProviderAuthKind = 'api-key' | 'oauth' | 'env' | 'models-json' | 'other'
@@ -261,23 +261,27 @@ export interface ModelCatalogEntryView {
   reasoningEfforts: readonly string[]
   /** 默认推理等级（若该模型支持推理）。 */
   defaultEffort?: string
+  defaults?: ModelMetadataOverride
 }
 
 /**
  * 列出所有"已配置凭据"的 provider 及其模型，供会话模型下拉使用。
  * 只包含可实际调用的（有凭据的 provider）；模型 reasoning 等级取自 Pi 真实 thinkingLevelMap。
  */
-export async function listModelCatalog(runtime: ModelRuntime): Promise<ModelCatalogEntryView[]> {
+export async function listModelCatalog(
+  runtime: ModelRuntime, metadataFor?: (providerId: string, modelId: string) => ModelMetadataOverride | undefined,
+): Promise<ModelCatalogEntryView[]> {
   const credentials = await runtime.listCredentials().catch(() => [])
   const configured = new Set(credentials.map((row) => row.providerId))
   const entries: ModelCatalogEntryView[] = []
   for (const provider of runtime.getProviders()) {
     const providerConfigured = configured.has(provider.id) || runtime.getProviderAuthStatus(provider.id).configured
     if (!providerConfigured) continue
-    for (const model of runtime.getModels(provider.id)) {
-      const map = (model as { thinkingLevelMap?: Record<string, string | null> | null }).thinkingLevelMap
-      const reasoning = (model as { reasoning?: boolean }).reasoning === true
-      const efforts = reasoningLevels(map, reasoning)
+    for (const original of runtime.getModels(provider.id)) {
+      const model = applyModelMetadata(original, metadataFor?.(provider.id, original.id))
+      const originalEfforts = thinkingLevelsOf(original)
+      const originalMappings = new Map(Object.entries(original.thinkingLevelMap ?? {}))
+      const efforts = thinkingLevelsOf(model)
       entries.push({
         providerId: provider.id,
         providerName: provider.name,
@@ -288,6 +292,12 @@ export async function listModelCatalog(runtime: ModelRuntime): Promise<ModelCata
         ...(typeof (model as { contextWindow?: unknown }).contextWindow === 'number' ? { contextWindow: (model as { contextWindow: number }).contextWindow } : {}),
         reasoningEfforts: efforts,
         ...(defaultEffortOf(efforts) === undefined ? {} : { defaultEffort: defaultEffortOf(efforts)! }),
+        defaults: {
+          name: original.name ?? original.id, contextWindow: original.contextWindow, maxTokens: original.maxTokens,
+          vision: original.input.includes('image'),
+          reasoning: originalEfforts.length === 0 ? false
+            : Object.fromEntries(originalEfforts.map(level => [level, originalMappings.get(level) ?? level])),
+        },
       })
     }
   }
@@ -324,12 +334,6 @@ export async function resolveDefaultModel(runtime: ModelRuntime): Promise<{ prov
     ...(pick.api === undefined ? {} : { api: pick.api }),
     ...(pick.baseUrl === undefined ? {} : { baseUrl: pick.baseUrl }),
   }
-}
-
-function reasoningLevels(map: Record<string, string | null> | null | undefined, reasoning: boolean): string[] {
-  if (!reasoning) return []
-  if (map === null || map === undefined) return ['minimal', 'low', 'medium', 'high']
-  return Object.entries(map).flatMap(([level, value]) => (value === null ? [] : [level]))
 }
 
 /** 探测一个 OpenAI 兼容端点：GET {baseUrl}/models，归一化为模型列表。 */

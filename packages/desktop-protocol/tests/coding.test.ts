@@ -47,6 +47,21 @@ describe('Coding message projection', () => {
     expect(expectOk(parseSnapshot(snapshot([message]))).coding?.messages).toEqual([message])
   })
 
+  it('round-trips bounded subagent details and rejects negative usage', () => {
+    const subagent = {
+      childSessionId: 'child-1', roleName: 'scout', task: 'inspect', status: 'completed',
+      usage: { input: 1, output: 2, cacheRead: 0, cacheWrite: 0, cost: 0.25, turns: 1, contextTokens: 10 }, durationMs: 20,
+    }
+    const block = { ...call, id: 'block-3', name: 'Agent', subagent }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [block] }]))).coding?.messages[0]?.blocks[0]).toEqual(block)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...block, subagent: { ...subagent, usage: { ...subagent.usage, input: -1 } } }] }])).ok).toBe(false)
+    const measured = { ...block, subagent: { ...subagent, usage: { ...subagent.usage, modelAttempts: 2, toolCalls: 3, measured: true } } }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [measured] }]))).coding?.messages[0]?.blocks[0]).toEqual(measured)
+    for (const invalid of [{ toolCalls: -1 }, { modelAttempts: 0.5 }, { measured: 'true' }]) {
+      expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...block, subagent: { ...subagent, usage: { ...subagent.usage, ...invalid } } }] }])).ok).toBe(false)
+    }
+  })
+
   it.each([
     ['messages', undefined],
     ['messages[0].id', [{ ...message, id: '' }]],

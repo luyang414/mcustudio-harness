@@ -185,6 +185,20 @@ export class SessionJournal {
   private live: Live | undefined
   private chunkIndex = 0
 
+  private snapshot(coding: CodingView, records: readonly CodingJournalRecord[], cursor: number, sessionId: string,
+    projectionRevision: number | undefined, queueRpcIds: ReadonlyMap<string, string>, continuedQuestionCalls: ReadonlySet<string>,
+    live: Live | undefined): SnapshotFrame {
+    const stream = live === undefined ? [] : chunks(undefined, live)
+    this.chunkIndex = stream.length
+    return { type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.journal?.createdAt ?? coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
+      cursor, records: coding.journal === undefined ? records.slice(-100) : records, hasMore: coding.journal?.hasMore ?? records.length > 100, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds, continuedQuestionCalls), assistantStream: {
+        revision: this.revision, ...(live === undefined ? {} : { activeAttempt: {
+          attemptId: live.message.id, turn: live.turn, step: live.step, startedAfterSeq: cursor, nextIndex: this.chunkIndex, stream,
+        } }),
+      },
+    }
+  }
+
   update(coding: CodingView, requestIds: ReadonlyMap<string, string> = new Map(), sessionId = coding.sessionId, projectionRevision?: number, queueRpcIds: ReadonlyMap<string, string> = new Map(), continuedQuestionCalls: ReadonlySet<string> = new Set()): readonly JournalFrame[] {
     const projected = project(coding, requestIds)
     const records = coding.journal === undefined ? projected.records : coding.journal.records.map(row => journalRequestId(row, requestIds))
@@ -200,15 +214,7 @@ export class SessionJournal {
     if (this.cursor === undefined) {
       this.cursor = cursor
       this.live = live
-      const stream = live === undefined ? [] : chunks(undefined, live)
-      this.chunkIndex = stream.length
-      return [{ type: 'snapshot', header: { id: sessionId, version: 3, createdAt: coding.journal?.createdAt ?? coding.messages[0]?.timestamp ?? 0, cwd: coding.workspaceRoot, isSeeded: false },
-        cursor, records: coding.journal === undefined ? records.slice(-100) : records, hasMore: coding.journal?.hasMore ?? records.length > 100, projections: sessionProjection(coding, projectionRevision ?? cursor, queueRpcIds, continuedQuestionCalls), assistantStream: {
-          revision: this.revision, ...(live === undefined ? {} : { activeAttempt: {
-            attemptId: live.message.id, turn: live.turn, step: live.step, startedAfterSeq: cursor, nextIndex: this.chunkIndex, stream,
-          } }),
-        },
-      }]
+      return [this.snapshot(coding, records, cursor, sessionId, projectionRevision, queueRpcIds, continuedQuestionCalls, live)]
     }
     if (cursor < this.cursor) throw new Error('Session history changed while following it')
     const frames: JournalFrame[] = []

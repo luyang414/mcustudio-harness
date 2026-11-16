@@ -1,4 +1,4 @@
-import { codingContextSourceAt, codingTodosAt, MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { codingContextSourceAt, codingSubagentAt, codingTodosAt, MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
@@ -93,8 +93,12 @@ export function toolViewArgs(name: string, value: unknown, fullText = false): st
   return text.length <= MAX_TEXT_CHARS ? text : toolViewText(value)
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput'> {
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'subagent'> {
   const details = result.details as Record<string, unknown> | undefined
+  let subagent: CodingToolCallView['subagent']
+  if (details !== undefined && typeof details['childSessionId'] === 'string' && typeof details['roleName'] === 'string') {
+    try { subagent = codingSubagentAt(details, 'subagent') } catch { /* Malformed child details stay a generic tool card. */ }
+  }
   const exitCode = details?.['exitCode']
   const text = result.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
   const fileDiffs = details?.['fileDiffs'] as CodingToolCallView['fileDiffs']
@@ -106,14 +110,16 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
     ? { stdout: toolViewText(stdout, fullText), stderr: toolViewText(stderr, fullText), cwd, timedOut: details?.['timedOut'] === true,
       ...(boundary === undefined ? {} : { executionBoundary: boundary }) } : undefined
   const truncated = details?.['truncated'] === true
+  const subagentStatus = subagent?.status === 'error' ? 'failed' : subagent?.status === 'aborted' ? 'cancelled' : subagent?.status === 'completed' ? 'completed' : undefined
   return {
-    status: details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed',
+    status: subagentStatus ?? (details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed'),
     result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
     ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode >= -0x8000_0000 && exitCode <= 0xffff_ffff ? { exitCode } : {}),
     ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff'], fullText) } : {}),
     ...(truncated ? { truncated: true } : {}),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
+    ...(subagent === undefined ? {} : { subagent }),
   }
 }
 
@@ -316,7 +322,7 @@ export function projectCodingMessages(
   for (const call of liveCalls) {
     const pending = unresolved.get(call.id)
     if (!active || pending?.turnId !== turnId) continue
-    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput } = call
+    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput, subagent } = call
     Object.assign(pending.block, { status,
       ...(result === undefined ? {} : { result }),
       ...(diff === undefined ? {} : { diff }),
@@ -324,6 +330,7 @@ export function projectCodingMessages(
       ...(truncated === undefined ? {} : { truncated }),
       ...(fileDiffs === undefined ? {} : { fileDiffs }),
       ...(commandOutput === undefined ? {} : { commandOutput }),
+      ...(subagent === undefined ? {} : { subagent }),
     })
   }
   for (const pending of unresolved.values()) {

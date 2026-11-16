@@ -18,6 +18,18 @@
 
 技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。
 
+## 只读子智能体
+
+`packages/runtime-pi/src/subagents` 提供受控首版的子会话能力：`createSubagentService` 负责创建、运行、取消、并发排队和清理，`createReadOnlySubagentsExtension` 只向主 Agent 注册 `Agent` 工具。子会话是独立的 Pi `AgentSession`，使用父会话的 `cwd`、模型和思考等级，但不继承父对话、目标、计划、队列或项目上下文；子会话目录在父 `agentDir` 的 `delegation/<Host 会话 ID 的 SHA-256 前缀>/` 下，创建和删除共用同一安全目录名；两条路径都从已确认的工作区根逐级拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。
+
+子会话以 `noTools: 'builtin'` 启动，只注入 `read_file`、`list_files`、`find_files`、`search_files` 四个只读 `ToolDefinition`；不注入写、执行、MCP、提问、计划、目标或递归工具。子会话使用 `SettingsManager.inMemory({}, { projectTrusted: false })` 和空的项目附加提示，不解析或安装工程设置的包，也不加载项目 `APPEND_SYSTEM.md`。首版只做前台运行：每父轮次按 Host `turnId` 最多 2 个 `Agent` 调用，父会话并发 1–2，`maxConcurrent=1` 时第二个调用排队，第三个调用在运行时直接拒绝；父信号连接到子 Pi 会话的 abort，运行中与排队中两条路径都会收敛。子会话最多 8 个模型轮次，达到上限在发出下一次 provider 请求前停止并标记 `turn-limit`。`MCU_CODING_SUBAGENTS=0` 默认关闭，`MCU_CODING_SUBAGENTS_MAX_CONCURRENT` 只接受 1 或 2。
+
+`Agent` 工具仅接受 `subagent_type` 与 `task`；角色和参数边界见[产品要求](../product.md#子智能体受控首版)。结果携带 `childSessionId`、角色、状态、任务、用量和耗时；父会话只接收有界报告，子会话完整记录留在 delegation 目录。报告结构和 reviewer 的 diff 证据判据由角色提示约束，运行时不以关键词或格式检查替代内容审查；空回复按错误处理，正常返回不表示报告正确或父任务完成。错误与取消仍保存终态 details。子智能体没有独立的 Agent Loop 或会话真源，仍由 Pi 执行。
+
+服务关闭时同步停止接收子会话，父会话关闭递增创建代次；资源加载和 Pi 会话创建两个异步边界后重新检查所有者。清理会等待在途创建结束，迟到的 Pi 会话先销毁再返回错误；新的父生命周期可以创建新子会话，历史子会话不重投。
+
+`usage` 的输入、输出、缓存读写和成本是子 Pi 会话相对运行起点的增量，`turns` 是模型轮次数，`modelAttempts` 是实际 provider 请求数，`toolCalls` 按工具开始事件计数（含失败工具），`contextTokens` 是上下文估算，不能与累计 token 相加。`measured` 仅在每次请求都有非占位用量时为真；历史记录缺少新字段时保持未知。父会话界面统计仍只计父模型，离线分析的 `delegation` 单独输出父、子及合计，按 `childSessionId` 去重且包含失败/取消前消耗；缺记录不发布完整合计，未知价目不输出美元成本。评估入口见[开发运行](../development.md#子智能体灰度对照)。
+
 ## 压缩与会话
 
 Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影；语义事件是审计/回放依据，不能用 Pi 会话日志替代。压缩默认值、`/compact` 调用条件和成功事件见[总架构的压缩说明](../architecture.md#架构)。

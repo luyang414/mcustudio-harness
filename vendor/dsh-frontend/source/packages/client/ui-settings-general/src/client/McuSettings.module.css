@@ -187,6 +187,18 @@
   border-bottom: 0;
 }
 
+.modelItem:not(:last-child) {
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.modelItem > .listRow {
+  border-bottom: 0;
+}
+
+.modelItem > .group {
+  margin: 0 12px 10px;
+}
+
 .listText {
   display: flex;
   flex-direction: column;

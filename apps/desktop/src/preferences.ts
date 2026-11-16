@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
-import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
+import { parseModelOverride, readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
 
 /** DSH `ui-theme` 命名空间对应的主题偏好。 */
 export interface ThemePreferences {
@@ -64,6 +64,7 @@ export interface ModelContextOverride {
 export interface ModelVisibilityPreferences {
   hidden: readonly HiddenModelRef[]
   contextOverrides?: readonly ModelContextOverride[]
+  overrides?: readonly ModelOverride[]
 }
 
 /** Windows 新终端默认 shell：auto 按 pwsh → powershell → cmd 探测。 */
@@ -256,7 +257,9 @@ function sanitizeModelVisibility(raw: unknown): ModelVisibilityPreferences | und
       overrides.push({ providerId, modelId, contextWindow })
     }
   }
-  return { hidden: result, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
+  const advanced = readModelOverrides(record['overrides'])
+  return { hidden: result, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }),
+    ...(advanced.length === 0 ? {} : { overrides: advanced }) }
 }
 
 /** 终端偏好：shell 只接受四个枚举；回滚行数限制在 0–200000 的整数。 */
@@ -405,6 +408,7 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
       if (namespace === 'locale' && !('preference' in next)) delete kept['preference']
       if (namespace === 'uiEnvironment' && !('agentDir' in next)) delete kept['agentDir']
       if (namespace === 'uiModels' && !('contextOverrides' in next)) delete kept['contextOverrides']
+      if (namespace === 'uiModels' && !('overrides' in next)) delete kept['overrides']
       merged[namespace] = { ...kept, ...next }
     }
   }
@@ -478,7 +482,8 @@ export function validatePreferencesPatch(current: DesktopPreferences, patch: unk
           const section = input['uiModels']
           if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
           const record = section as Record<string, unknown>
-          if (!Object.keys(record).every(key => key === 'hidden' || key === 'contextOverrides')) return undefined
+          if (!Object.keys(record).every(key => key === 'hidden' || key === 'contextOverrides' || key === 'overrides' || key === 'updateOverride')
+            || ('overrides' in record && 'updateOverride' in record)) return undefined
           const parsed: HiddenModelRef[] = []
           if ('hidden' in record) {
             const hidden = record['hidden']
@@ -515,7 +520,27 @@ export function validatePreferencesPatch(current: DesktopPreferences, patch: unk
           } else {
             overrides.push(...(current.uiModels?.contextOverrides ?? []))
           }
-          next.uiModels = { hidden: parsed, ...(overrides.length === 0 ? {} : { contextOverrides: overrides }) }
+          let legacy = overrides
+          let advanced = current.uiModels?.overrides ?? []
+          if ('overrides' in record) {
+            const rows = record['overrides']
+            if (!Array.isArray(rows) || rows.length > 2_000) return undefined
+            advanced = readModelOverrides(rows)
+            if (advanced.length !== rows.length) return undefined
+          }
+          if ('updateOverride' in record) {
+            const update = parseModelOverride(record['updateOverride'])
+            if (update === undefined) return undefined
+            const otherModel = (row: HiddenModelRef) => row.providerId !== update.providerId || row.modelId !== update.modelId
+            legacy = legacy.filter(otherModel)
+            advanced = advanced.filter(otherModel)
+            if (Object.keys(update).length > 2) {
+              if (advanced.length >= 2_000) return undefined
+              advanced = [...advanced, update]
+            }
+          }
+          next.uiModels = { hidden: parsed, ...(legacy.length === 0 ? {} : { contextOverrides: legacy }),
+            ...(advanced.length === 0 ? {} : { overrides: advanced }) }
         }
         if ('uiTerminal' in input) {
           const section = input['uiTerminal']

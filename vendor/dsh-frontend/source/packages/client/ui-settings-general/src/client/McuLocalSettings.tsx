@@ -1,11 +1,16 @@
 /**
  * McuStudio 本地设置（ThinkRail 设置页设计参考，Apache-2.0）：
- * 模型可见性/上下文、会话输入、终端、环境、Prompt 模板与工作区 MCP 服务器（stdio）。
+ * 模型可见性与能力、会话输入、终端、环境、Prompt 模板与工作区 MCP 服务器（stdio）。
  * 版式复用 DSH 通用设置的 SettingsRow 节奏；该组件只通过 `window.localDshHost`
  * 访问受控桥，不直接接触 Node/FS。
  */
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Button, SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
+import type { ModelMetadataOverride, ModelOverride } from '@agent-desktop/desktop-protocol'
+import { formatCapacity, parseCapacity, type DeepSeekModelDraft } from '../../../ui-settings-models/src/client/DeepSeekModelsEditor.tsx'
+import { ModelRow } from '../../../ui-settings-models/src/client/ModelRow.tsx'
+import { validateReasoningEfforts } from '../../../ui-settings-models/src/client/ModelReasoningEfforts.tsx'
+import { zh as modelCopy } from '../../../ui-settings-models/src/client/locales.ts'
 import css from './McuSettings.module.css'
 
 type TerminalShell = 'auto' | 'pwsh' | 'powershell' | 'cmd'
@@ -14,7 +19,7 @@ type ComposerSize = 'compact' | 'roomy' | 'half-chat'
 interface HiddenModelRef { providerId: string; modelId: string }
 interface ModelContextOverride { providerId: string; modelId: string; contextWindow: number }
 interface LocalPreferences {
-  uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[] }
+  uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[]; overrides?: readonly ModelOverride[] }
   uiTerminal?: { shell?: TerminalShell; scrollbackLines?: number }
   uiChat?: { composerSize?: ComposerSize }
   uiEnvironment?: { agentDir?: string }
@@ -24,8 +29,7 @@ interface ModelEntry {
   providerName: string
   modelId: string
   modelName: string
-  contextWindow?: number
-  reasoningEfforts?: readonly string[]
+  defaults?: ModelMetadataOverride
 }
 interface McpServer {
   id: string
@@ -58,7 +62,7 @@ interface LocalDshHostBridge {
   promptTemplates?: (request: unknown) => Promise<unknown>
   restartHost?: () => Promise<boolean>
   settingsDocument?: (request: { op: 'open' | 'apply' | 'refresh' }) => Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
-  getView?: () => Promise<{ snapshot?: { mcp?: readonly McpHealth[] } }>
+  getView?: () => Promise<{ snapshot?: { mcp?: readonly McpHealth[]; coding?: { model?: HiddenModelRef } } }>
 }
 
 declare global {
@@ -134,14 +138,90 @@ function SegmentedRow<T extends string>({ id, labelText, hint, value, options, o
 
 export type McuLocalSection = 'models' | 'chat' | 'terminal' | 'environment' | 'templates' | 'mcp'
 
+const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
+
+function ModelSettingsCard({ entry, override, busy, save, cancel }: {
+  entry: ModelEntry
+  override?: ModelMetadataOverride | undefined
+  busy: boolean
+  save: (override: ModelMetadataOverride) => void
+  cancel: () => void
+}) {
+  const defaults = entry.defaults ?? {}
+  const defaultReasoning = defaults.reasoning ?? false
+  const [expanded, setExpanded] = useState(true)
+  const [draft, setDraft] = useState<DeepSeekModelDraft>(() => {
+    const reasoning = override?.reasoning ?? defaultReasoning
+    return {
+      id: entry.modelId,
+      name: override?.name ?? defaults.name ?? entry.modelName,
+      input: (override?.vision ?? defaults.vision) === true ? ['text', 'image'] : ['text'],
+      ...(reasoning === false ? {} : { reasoningEfforts: reasoning }),
+    }
+  })
+  const spelling = (value: number | undefined) => value === undefined ? '' : formatCapacity(value)
+  const [context, setContext] = useState(() => spelling(override?.contextWindow))
+  const [output, setOutput] = useState(() => spelling(override?.maxTokens))
+  const [failure, setFailure] = useState<string | undefined>()
+  const apply = () => {
+    const contextWindow = parseCapacity(context)
+    const maxTokens = parseCapacity(output)
+    const effectiveContext = contextWindow ?? defaults.contextWindow
+    if (contextWindow !== undefined && (!Number.isSafeInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000)) {
+      setFailure('上下文窗口须为 1,024–4,000,000 之间的整数。'); return
+    }
+    if (maxTokens !== undefined && (!Number.isSafeInteger(maxTokens) || maxTokens < 1 || maxTokens > 4_000_000
+      || (effectiveContext !== undefined && maxTokens > effectiveContext))) {
+      setFailure('最大输出 token 数须为正整数，且不超过上下文窗口或 4,000,000。'); return
+    }
+    const name = typeof draft['name'] === 'string' ? draft['name'].trim() : ''
+    if (name.length > 200) { setFailure('模型显示名称最多 200 个字符。'); return }
+    const invalid = validateReasoningEfforts([draft])
+    if (invalid !== undefined) { setFailure(modelCopy[invalid.key]); return }
+    const vision = Array.isArray(draft['input']) && draft['input'].includes('image')
+    const input = draft['reasoningEfforts'] as Record<string, string | null> | undefined
+    const reasoning = input === undefined ? false : Object.fromEntries(Object.entries(input)
+      .filter((item): item is [string, string] => typeof item[1] === 'string'))
+    if (reasoning !== false && Object.values(reasoning).some(wire => wire.length > 128)) {
+      setFailure('API 参数值最多 128 个字符。'); return
+    }
+    const effortKey = (value: typeof reasoning) => value === false ? '' : JSON.stringify(Object.entries(value).sort())
+    setFailure(undefined)
+    save({
+      ...(name === '' || name === (defaults.name ?? entry.modelName) ? {} : { name }),
+      ...(contextWindow === undefined || contextWindow === defaults.contextWindow ? {} : { contextWindow }),
+      ...(maxTokens === undefined || maxTokens === defaults.maxTokens ? {} : { maxTokens }),
+      ...(vision === (defaults.vision ?? false) ? {} : { vision }),
+      ...(effortKey(reasoning) === effortKey(defaultReasoning) ? {} : { reasoning }),
+    })
+  }
+  return (
+    <div className={css.group} data-testid="mcu-model-settings-editor">
+      <ModelRow model={draft} rowKey={1} position={1} fixedIdentity requireText inputField="input"
+        reasoningLevels={REASONING_LEVELS} expanded={expanded} disabled={busy} t={key => modelCopy[key]}
+        contextWindow={{ value: context, placeholder: spelling(defaults.contextWindow), onChange: setContext }}
+        maxTokens={{ value: output, placeholder: spelling(defaults.maxTokens), onChange: setOutput }}
+        onFieldChange={(field, value) => { if (field === 'name') setDraft(current => ({ ...current, name: value })) }}
+        onChange={setDraft} onToggle={() => setExpanded(value => !value)} />
+      {failure === undefined ? null : <p className={css.error} role="alert">{failure}</p>}
+      <div className={css.control}>
+        <Button variant="outline" size="sm" disabled={busy} onClick={apply}>保存</Button>
+        <Button variant="outline" size="sm" disabled={busy || override === undefined} onClick={() => save({})}>恢复目录默认</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={cancel}>取消</Button>
+      </div>
+    </div>
+  )
+}
+
 export function McuLocalSettings({ section }: { section: McuLocalSection }) {
   const [preferences, setPreferences] = useState<LocalPreferences>({})
   const [models, setModels] = useState<readonly ModelEntry[]>([])
+  const [currentModelKey, setCurrentModelKey] = useState<string | undefined>()
   const [query, setQuery] = useState('')
   const [mcp, setMcp] = useState<McpStatus | undefined>(undefined)
   const [templates, setTemplates] = useState<PromptTemplatesStatus | undefined>(undefined)
   const [environmentDir, setEnvironmentDir] = useState('')
-  const [contextDrafts, setContextDrafts] = useState<Record<string, string>>({})
+  const [editingModel, setEditingModel] = useState<string | undefined>()
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | undefined>(undefined)
   const [failure, setFailure] = useState<string | undefined>(undefined)
@@ -154,22 +234,19 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
     const host = window.localDshHost
     if (host === undefined) { setFailure('本地 Host 桥不可用。'); return }
     try {
-      const [nextPreferences, catalog, nextMcp, nextTemplates] = await Promise.all([
+      const [nextPreferences, catalog, nextMcp, nextTemplates, view] = await Promise.all([
         host.getPreferences?.() ?? Promise.resolve({}),
-        host.providers?.({ op: 'modelCatalog' }) ?? Promise.resolve({ models: [] }),
-        host.mcp?.({ op: 'status' }) ?? Promise.resolve(undefined),
-        host.promptTemplates?.({ op: 'list' }) ?? Promise.resolve(undefined),
+        section === 'models' ? host.providers?.({ op: 'modelCatalog' }) ?? Promise.resolve({ models: [] }) : undefined,
+        section === 'mcp' ? host.mcp?.({ op: 'status' }) : undefined,
+        section === 'templates' ? host.promptTemplates?.({ op: 'list' }) : undefined,
+        section === 'models' ? host.getView?.().catch(() => undefined) : undefined,
       ])
       setPreferences(nextPreferences)
       setEnvironmentDir(nextPreferences.uiEnvironment?.agentDir ?? '')
-      const entries = (catalog as { models?: readonly ModelEntry[] }).models ?? []
+      const entries = (catalog as { models?: readonly ModelEntry[] } | undefined)?.models ?? []
       setModels(entries)
-      const overrides = nextPreferences.uiModels?.contextOverrides ?? []
-      setContextDrafts(Object.fromEntries(entries.map(entry => {
-        const key = `${entry.providerId}\u0000${entry.modelId}`
-        const override = overrides.find(item => item.providerId === entry.providerId && item.modelId === entry.modelId)
-        return [key, override === undefined ? '' : String(override.contextWindow)]
-      })))
+      const current = view?.snapshot?.coding?.model
+      setCurrentModelKey(current === undefined ? undefined : `${current.providerId}\u0000${current.modelId}`)
       if (nextMcp !== undefined) setMcp(nextMcp as McpStatus)
       if (nextTemplates !== undefined) setTemplates(nextTemplates as PromptTemplatesStatus)
       setFailure(undefined)
@@ -183,9 +260,11 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
   const hidden = useMemo(() => new Set((preferences.uiModels?.hidden ?? []).map(ref => `${ref.providerId}\u0000${ref.modelId}`)), [preferences.uiModels])
   const filteredModels = useMemo(() => {
     const text = query.trim().toLowerCase()
-    if (text === '') return models
-    return models.filter(entry => `${entry.providerName} ${entry.providerId} ${entry.modelName} ${entry.modelId}`.toLowerCase().includes(text))
-  }, [models, query])
+    const matches = models.filter(entry => text === '' || `${entry.providerName} ${entry.providerId} ${entry.modelName} ${entry.modelId}`.toLowerCase().includes(text))
+    const current = matches.findIndex(entry => `${entry.providerId}\u0000${entry.modelId}` === currentModelKey)
+    if (current > 0) matches.unshift(...matches.splice(current, 1))
+    return matches
+  }, [models, query, currentModelKey])
 
   const persist = async (patch: LocalPreferences): Promise<void> => {
     const host = window.localDshHost
@@ -213,23 +292,25 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
     void persist({ uiModels: { hidden: next } })
   }
 
-  const applyContext = (entry: ModelEntry): void => {
-    const key = `${entry.providerId}\u0000${entry.modelId}`
-    const raw = (contextDrafts[key] ?? '').trim()
-    const current = preferences.uiModels?.contextOverrides ?? []
-    const without = current.filter(item => !(item.providerId === entry.providerId && item.modelId === entry.modelId))
-    if (raw === '') {
-      void persist({ uiModels: { hidden: preferences.uiModels?.hidden ?? [], contextOverrides: without } })
-      return
+  const saveModel = async (entry: ModelEntry, metadata: ModelMetadataOverride): Promise<void> => {
+    const host = window.localDshHost
+    if (busy) return
+    if (host?.setPreferences === undefined) { setFailure('当前未连接本地偏好存储。'); return }
+    setBusy(true)
+    setFailure(undefined)
+    setMessage(undefined)
+    try {
+      const updateOverride = { ...metadata, providerId: entry.providerId, modelId: entry.modelId }
+      if (!await host.setPreferences({ uiModels: { updateOverride } })) throw new Error('模型设置保存失败。')
+      setEditingModel(undefined)
+      setMessage('模型设置已保存。空闲会话立即使用新配置，正在运行的请求结束后应用。')
+      window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
+      await load()
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
     }
-    const contextWindow = Number(raw)
-    if (!Number.isInteger(contextWindow) || contextWindow < 1_024 || contextWindow > 4_000_000) {
-      setFailure('上下文窗口必须是 1,024–4,000,000 之间的整数。')
-      return
-    }
-    void persist({ uiModels: { hidden: preferences.uiModels?.hidden ?? [], contextOverrides: [...without, {
-      providerId: entry.providerId, modelId: entry.modelId, contextWindow,
-    }] } })
   }
 
   const setComposerSize = (composerSize: ComposerSize): void => {
@@ -422,7 +503,7 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
       {section === 'models' ? (
         <>
           <section className={css.group} data-testid="mcu-model-visibility">
-            <SectionHeading title="模型可见性" hint="只影响模型选择器；隐藏的模型仍保留在真实目录中，新模型会自动显示。" />
+            <SectionHeading title="模型可见性和高级配置" hint="隐藏只影响模型选择器；高级配置只影响本应用，不改 Pi 的 models.json。容量留空时跟随目录，支持 K / M 写法。" />
             <div className={css.row}>
               <input className={`${css.input} ${css.searchInput}`} value={query} onChange={event => { setQuery(event.currentTarget.value) }} placeholder="搜索模型、provider 或 id…" aria-label="搜索模型" />
               <span className={css.meta}>已隐藏 {hidden.size} 个</span>
@@ -431,35 +512,25 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
               {filteredModels.length === 0 ? <p className={css.empty}>没有匹配的模型。</p> : filteredModels.map(entry => {
                 const key = `${entry.providerId}\u0000${entry.modelId}`
                 const visible = !hidden.has(key)
+                const matches = (row: HiddenModelRef) => row.providerId === entry.providerId && row.modelId === entry.modelId
+                const override = preferences.uiModels?.overrides?.find(matches) ?? preferences.uiModels?.contextOverrides?.find(matches)
                 return (
-                  <div key={key} className={css.listRow}>
-                    <span className={css.listText}>
-                      <span className={css.title}>{entry.modelName}</span>
-                      <span className={css.path}>{entry.providerName} · {entry.modelId}</span>
-                    </span>
-                    <Switch checked={visible} label={`显示模型 ${entry.modelName}`} onChange={() => { toggleModel(entry) }} />
-                  </div>
-                )
-              })}
-            </div>
-            <SectionHeading title="上下文窗口" hint="只影响本应用的新会话/新绑定，不修改 Pi 的 models.json；留空表示使用模型目录默认值。" />
-            <div className={css.list}>
-              {filteredModels.map(entry => {
-                const key = `${entry.providerId}\u0000${entry.modelId}`
-                const override = (preferences.uiModels?.contextOverrides ?? []).find(item => item.providerId === entry.providerId && item.modelId === entry.modelId)
-                return (
-                  <div key={`context:${key}`} className={css.listRow}>
-                    <span className={css.listText}>
-                      <span className={css.title}>{entry.modelName}</span>
-                      <span className={css.path}>
-                        {entry.providerName} · 目录默认 {entry.contextWindow === undefined ? '未知' : entry.contextWindow.toLocaleString()}
-                        {override === undefined ? '' : ` · 已覆盖 ${override.contextWindow.toLocaleString()}`}
+                  <div key={key} className={css.modelItem}>
+                    <div className={css.listRow}>
+                      <span className={css.listText}>
+                        <span className={css.title}>{entry.modelName}</span>
+                        <span className={css.path} title={`${entry.providerName} · ${entry.modelId}`}>{entry.providerName} · {entry.modelId}</span>
+                        {key === currentModelKey || override !== undefined ? <span className={css.meta}>
+                          {[key === currentModelKey ? '当前会话模型' : undefined, override === undefined ? undefined : '已自定义'].filter(Boolean).join(' · ')}
+                        </span> : null}
                       </span>
-                    </span>
-                    <input className={`${css.input} ${css.shortInput}`} inputMode="numeric" placeholder={entry.contextWindow === undefined ? '目录默认' : String(entry.contextWindow)}
-                      aria-label={`上下文窗口 ${entry.modelName}`} value={contextDrafts[key] ?? ''}
-                      onChange={event => { setContextDrafts(current => ({ ...current, [key]: event.currentTarget.value })) }} />
-                    <Button variant="outline" size="sm" disabled={busy} onClick={() => { applyContext(entry) }}>应用</Button>
+                      <Button variant="outline" size="sm" disabled={busy || entry.defaults === undefined}
+                        aria-label={`高级配置 ${entry.modelName}`} aria-expanded={editingModel === key}
+                        onClick={() => setEditingModel(editingModel === key ? undefined : key)}>高级配置</Button>
+                      <Switch checked={visible} label={`显示模型 ${entry.modelName}`} disabled={busy} onChange={() => { toggleModel(entry) }} />
+                    </div>
+                    {editingModel === key ? <ModelSettingsCard entry={entry} override={override} busy={busy}
+                      save={metadata => { void saveModel(entry, metadata) }} cancel={() => setEditingModel(undefined)} /> : null}
                   </div>
                 )
               })}

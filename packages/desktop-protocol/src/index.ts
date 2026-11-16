@@ -1,6 +1,7 @@
 /** 桌面 main ↔ Host 协议的公开入口；两侧只从这里取类型与校验函数。 */
 
 export { commandGoModel } from './command-go.js'
+export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type ModelMetadataOverride, type ModelOverride } from './model-overrides.js'
 
 export {
   MAX_FRAME_BYTES,
@@ -103,7 +104,7 @@ export {
   type WireErrorCode,
 } from './validation.js'
 
-export { codingContextSourceAt, codingTodosAt, CODING_TODO_STATUSES, type CodingContextSource, type CodingTodoItem, type CodingTodoStatus, matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingSubmissionError, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction } from './coding.js'
+export { codingContextSourceAt, codingSubagentAt, codingTodosAt, CODING_TODO_STATUSES, type CodingContextSource, type CodingTodoItem, type CodingTodoStatus, matchesCodingContext, type CodingAction, type CodingActionContext, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CodingSubmissionError, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction, type CodingSubagentStatus, type CodingSubagentView } from './coding.js'
 export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
 export { codingQueryAt, codingQueryResultAt, RECORD_CONTENT_PAGE_CHARS, type CodingRecordContentRef, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
 export { journalRecordIdentity, journalRecordText } from './record-content.js'

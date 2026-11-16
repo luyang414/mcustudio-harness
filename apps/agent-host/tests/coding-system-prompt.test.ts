@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import { createCodingService } from '../src/coding-service.ts'
+import { buildCodingSystemPrompt } from '../src/coding-system-prompt.ts'
 import { createFakeModel } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
 function systemText(request: unknown): string {
@@ -21,6 +22,14 @@ function systemText(request: unknown): string {
   }
   return [...content, ...sections.values()].join('\n')
 }
+
+it('only advertises Agent delegation policy when subagents are enabled', () => {
+  const without = buildCodingSystemPrompt('workspace-write', false)
+  const withAgents = buildCodingSystemPrompt('workspace-write', false, true)
+  expect(without).not.toContain('Use the Agent tool')
+  expect(withAgents).toContain('Use the Agent tool')
+  expect(withAgents).toContain('At most two Agent calls per turn')
+})
 
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {
   const root = mkdtempSync(join(tmpdir(), 'coding-prompt-'))

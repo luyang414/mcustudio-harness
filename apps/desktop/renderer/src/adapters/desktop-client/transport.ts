@@ -260,8 +260,8 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
   low: 'Low',
   medium: 'Medium',
   high: 'High',
+  xhigh: 'Extra High',
   max: 'Max',
-  xhigh: 'Max',
 }
 
 /** 把 Pi 的推理等级 id 转为 DSH 选择器展示名；未知值只首字母大写，保留原 id 给 Host。 */
@@ -320,8 +320,12 @@ async function liveCatalog(api: LocalDshBridge, coding: CodingView) {
       api.getPreferences?.().catch(() => undefined) ?? Promise.resolve(undefined),
     ])
     const hidden = new Set((preferences?.uiModels?.hidden ?? []).map(ref => `${ref.providerId}\u0000${ref.modelId}`))
-    const entries = [...res.models ?? []].filter(entry => !hidden.has(`${entry.providerId}\u0000${entry.modelId}`))
     const current = coding.model
+    const currentKey = current?.configured === true ? `${current.providerId}\u0000${current.modelId}` : undefined
+    const entries = [...res.models ?? []].filter(entry => {
+      const key = `${entry.providerId}\u0000${entry.modelId}`
+      return key === currentKey || !hidden.has(key)
+    })
     if (current?.configured === true && !entries.some(entry => entry.providerId === current.providerId && entry.modelId === current.modelId)) {
       entries.push({ providerId: current.providerId, providerName: current.providerId, modelId: current.modelId,
         modelName: current.displayName ?? current.modelId, reasoningEfforts: current.reasoningEfforts ?? [] })
@@ -1797,7 +1801,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           let frames
           try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision, queueRpcIds(), continuedQuestionsFor(coding)) }
           catch { throw streamLost() }
-          yield* frames
+          for (const frame of frames) yield frame
           break
         }
         case 'session/control': {

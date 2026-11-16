@@ -25,7 +25,9 @@ const sourcePaths = new Set(manifest.files.map(({ path }) => path))
 const normalize = path => path.replaceAll('\\', '/')
 const liveCommandHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-command-output.ts')
 const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-context-pressure.ts')
-const firstPartyInputs = new Set([liveCommandHook, liveContextHook,
+const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
+const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
+const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
@@ -202,6 +204,25 @@ function browserInputs({ shell = false } = {}) {
       : { ...model, card: { ...model.card, output: liveOutput.output, cwd: liveOutput.cwd } }
   }, [block, cwd, liveOutput])`)
         return `import { useLiveCommandOutput } from ${JSON.stringify(liveCommandHook)}\n${text}`
+      }
+      if (file === 'packages/client/ui-tool/src/client/tool/toolviews/details-row.tsx') {
+        let text = replaceOnce(readFileSync(id, 'utf8'), 'toolName, block, cwd, home, openFile, inspect, useDisclosure, t',
+          'toolName, block, sessionId, cwd, home, openFile, inspect, useDisclosure, t')
+        text = replaceOnce(text, "const taskSummary = toolName === 'subagent' || toolName === 'subagent_fork' ? subagentSummary(block) : undefined",
+          `const localRole = toolName === 'subagent' ? block.args.text('localSubagentRole') : undefined
+  const settled = 'kind' in block
+  const liveStatus = useLiveSubagentStatus(sessionId, block.callId, localRole !== undefined && !settled)
+  const recordedStatus = settled ? recordedSubagentStatus(block.meta) : undefined
+  const status = settled ? recordedStatus : liveStatus
+  const task = toolName === 'subagent' || toolName === 'subagent_fork' ? subagentSummary(block) : undefined
+  const taskSummary = localRole === undefined ? task : localRole + (status === undefined ? '' : ' · ' + status) + (task ? ': ' + task : '')`)
+        text = replaceOnce(text, 'const result = detailsCardModel(block, t, locale)',
+          'const result = detailsCardModel(settled && recordedStatus !== undefined ? { ...block, meta: undefined } : block, t, locale)')
+        text = replaceOnce(text, '[block, t, locale, taskSummary]', '[block, t, locale, taskSummary, settled, recordedStatus]')
+        text = replaceOnce(text, 'errorSummary={model.errorSummary}',
+          "errorSummary={localRole !== undefined && taskSummary !== undefined && model.errorSummary ? taskSummary + ' — ' + model.errorSummary : model.errorSummary}")
+        text = replaceOnce(text, 'state={model.state}', "state={settled && status === 'aborted' ? 'stopped' : model.state}")
+        return `import { useLiveSubagentStatus } from ${JSON.stringify(liveSubagentHook)}\nimport { recordedSubagentStatus } from ${JSON.stringify(liveSubagentSource)}\n${text}`
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />', '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')

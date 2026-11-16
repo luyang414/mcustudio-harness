@@ -2,7 +2,7 @@ import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, ty
 import { MAX_PROMPT_CHARS } from './constants.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
-import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
+import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, numberAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
 
 export interface CodingActionContext {
   readonly hostInstanceId: string
@@ -142,6 +142,32 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
 const TOOL_STATES = ['running', 'completed', 'failed', 'cancelled'] as const
 export type CodingToolStatus = typeof TOOL_STATES[number]
 
+export type CodingSubagentStatus = 'queued' | 'running' | 'completed' | 'error' | 'aborted'
+
+export interface CodingSubagentView {
+  readonly childSessionId: string
+  readonly roleName: string
+  readonly task: string
+  readonly status: CodingSubagentStatus
+  readonly model?: string
+  readonly thinkingLevel?: string
+  readonly usage: {
+    readonly input: number
+    readonly output: number
+    readonly cacheRead: number
+    readonly cacheWrite: number
+    readonly cost: number
+    readonly turns: number
+    readonly toolCalls?: number
+    readonly modelAttempts?: number
+    readonly measured?: boolean
+    readonly contextTokens: number
+  }
+  readonly durationMs: number
+  readonly activity?: string
+  readonly abortReason?: string
+}
+
 interface ToolFields {
   readonly completedAt?: number
   readonly name: string
@@ -152,6 +178,7 @@ interface ToolFields {
   readonly truncated?: boolean
   readonly fileDiffs?: readonly { readonly path: string; readonly oldText: string | null; readonly newText: string }[]
   readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
+  readonly subagent?: CodingSubagentView
 }
 
 export interface CodingToolCallView extends ToolFields {
@@ -269,6 +296,28 @@ function usageAt(value: unknown, path: string): CodingTokenUsage {
   return usage
 }
 
+export function codingSubagentAt(value: unknown, path: string): CodingSubagentView {
+  const record = recordAt(value, path)
+  const usage = recordAt(record['usage'], child(path, 'usage'))
+  const count = (name: string) => intAt(usage[name], child(child(path, 'usage'), name), { min: 0 })
+  return {
+    childSessionId: idAt(record['childSessionId'], child(path, 'childSessionId')),
+    roleName: stringAt(record['roleName'], child(path, 'roleName'), { min: 1, max: 128 }),
+    task: stringAt(record['task'], child(path, 'task'), { min: 1, max: 16_000 }),
+    status: enumAt(record['status'], child(path, 'status'), ['queued', 'running', 'completed', 'error', 'aborted']),
+    ...(record['model'] === undefined ? {} : { model: stringAt(record['model'], child(path, 'model'), { min: 1, max: 512 }) }),
+    ...(record['thinkingLevel'] === undefined ? {} : { thinkingLevel: stringAt(record['thinkingLevel'], child(path, 'thinkingLevel'), { min: 1, max: 64 }) }),
+    usage: { input: count('input'), output: count('output'), cacheRead: count('cacheRead'), cacheWrite: count('cacheWrite'),
+      cost: numberAt(usage['cost'], child(child(path, 'usage'), 'cost'), { min: 0 }), turns: count('turns'), contextTokens: count('contextTokens'),
+      ...(usage['toolCalls'] === undefined ? {} : { toolCalls: count('toolCalls') }),
+      ...(usage['modelAttempts'] === undefined ? {} : { modelAttempts: count('modelAttempts') }),
+      ...(usage['measured'] === undefined ? {} : { measured: boolAt(usage['measured'], child(child(path, 'usage'), 'measured')) }) },
+    durationMs: intAt(record['durationMs'], child(path, 'durationMs'), { min: 0 }),
+    ...(record['activity'] === undefined ? {} : { activity: stringAt(record['activity'], child(path, 'activity'), { min: 1, max: 2048 }) }),
+    ...(record['abortReason'] === undefined ? {} : { abortReason: stringAt(record['abortReason'], child(path, 'abortReason'), { min: 1, max: 2048 }) }),
+  }
+}
+
 function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields {
   const result = optionalAt(record['result'], child(path, 'result'), textAt)
   const exitCode = optionalAt(record['exitCode'], child(path, 'exitCode'), (entry, entryPath) =>
@@ -290,6 +339,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
       cwd: textAt(output['cwd'], child(valuePath, 'cwd')), timedOut: boolAt(output['timedOut'], child(valuePath, 'timedOut')),
       ...(output['executionBoundary'] === undefined ? {} : { executionBoundary: stringAt(output['executionBoundary'], child(valuePath, 'executionBoundary'), { min: 1, max: 2048 }) }) }
   })
+  const subagent = optionalAt(record['subagent'], child(path, 'subagent'), codingSubagentAt)
   return {
     name: idAt(presentAt(record, 'name', path), child(path, 'name')),
     args: textAt(presentAt(record, 'args', path), child(path, 'args')),
@@ -300,6 +350,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
     ...(truncated === undefined ? {} : { truncated }),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
+    ...(subagent === undefined ? {} : { subagent }),
   }
 }
 

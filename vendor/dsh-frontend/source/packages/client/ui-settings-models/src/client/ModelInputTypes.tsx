@@ -16,6 +16,7 @@ interface ModelInputTypesProps {
   position: number
   /** Prevent changes while read-only or saving. */
   disabled: boolean
+  requireText?: boolean | undefined
   /** Installed model or provider defaults when the row does not declare input types. */
   fallback?: readonly string[] | undefined
   /** Section copy. */
@@ -29,7 +30,7 @@ interface ModelInputTypesProps {
  * @param props - model declaration and row replacement action.
  * @returns the labeled text and image checkboxes.
  */
-export function ModelInputTypes({ model, field, position, disabled, fallback, t, onChange }: ModelInputTypesProps): ReactNode {
+export function ModelInputTypes({ model, field, position, disabled, requireText, fallback, t, onChange }: ModelInputTypesProps): ReactNode {
   const modalities = model[field]
   const selected = Array.isArray(modalities) && modalities.length > 0 ? modalities : fallback ?? ['text']
   return (
@@ -41,7 +42,7 @@ export function ModelInputTypes({ model, field, position, disabled, fallback, t,
             key={modality}
             label={t(modality === 'text' ? 'modelInputText' : 'modelInputImage')}
             checked={selected.includes(modality)}
-            disabled={disabled || (selected.length === 1 && selected.includes(modality))}
+            disabled={disabled || (requireText === true && modality === 'text') || (selected.length === 1 && selected.includes(modality))}
             onChange={(checked) => {
               const nextSelected = (['text', 'image'] as const).filter(value =>
                 value === modality ? checked : selected.includes(value))

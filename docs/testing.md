@@ -37,11 +37,16 @@
 
 `dsh-alignment-controls.spec.ts` 检查三档权限的确认/取消、原版推理 Default、反馈保存/恢复/撤回、消息计费与 composer 统计栏、分支截止与原历史、顶部视图与应用入口，以及统计表在常规和最小窗口中的数值完整性、步骤标签不重叠和横向滚动；执行使用可控 provider，不代替真实模型验收。`dsh-running-conversation.spec.ts` 验证回复中改变完全权限、steer 先于 follow-up 进入真实 Pi、提交回显清理、时间线区间重载一致和权限重启恢复。`dsh-queue-dock.spec.ts` 在第一轮挂起时连发三条排队消息，断言原版队列条出现（非「发送中」回声）、Host 队列镜像可见，并真实点击删除（该消息不进入历史）与插话（转 steering 通道、先于 follow-up 送达 Pi）。`dsh-session-chrome.spec.ts` 通过真实 Electron/Host 检查首条消息命名、原版菜单手动改名与重启后历史、权限往返、模型菜单、欢迎占位及原布局，检查 1024×768 与最小 860×560 窗口。与 `dsh-desktop-ui.spec.ts`、`dsh-workspace-history.spec.ts`、`dsh-terminal.spec.ts` 一起运行可覆盖当前 DSH 交互回归；使用可控 provider，不等同于新的真实模型验收。
 
+只读子智能体由 `packages/runtime-pi/tests/subagents-delegation.test.ts`、`subagents-roles.test.ts` 和 `apps/agent-host/tests/coding-subagents.test.ts` 覆盖：子会话创建、真实 Pi 父→子报告、只读工具注入、未知角色、并发排队、父信号取消（运行中与排队中）、八轮硬上限、工程附加提示隔离、删除父会话清理子 transcript、父子路径链接拒绝、错误结果和 DSH `subagent` 卡片投影；在途创建关闭、父取消/关闭后重开与会话切换均不重投。另有协议与 renderer 回归验证同序号状态变化时会话流持续接收结果、切换会话清理实时状态、多字节正文裁剪保留身份和状态、任务与报告分别恢复。默认关闭路径、每轮最多 2 个调用、并发 1/2 的运行时限制及子会话写/执行/MCP 负向控制仍是必跑门禁；桌面 E2E 仍按显式请求规则执行。
+
+`tests/subagent-evaluation*.test.ts` 覆盖父子用量分离、去重、失败/取消消费、未知统计、固定条件拒绝、交错配对、原始报告保留、取消/故障注入探针与合成工程完整性。`coding-subagent-security.test.ts` 实际尝试禁用工具、越界与保护路径读取，验证拒绝且父权限和文件不变。真实模型评估按[运行说明](development.md#子智能体灰度对照)显式执行；机械事实检查、可控 provider 和合成任务都不能代替复杂真实工程的报告质量与收益判断。
+
 CI 的 `static` 检查格式、类型、依赖、来源、文档、凭据；`test` 与 `build` 在 Ubuntu / Windows 运行，build 同时构建 DSH 并在 **Windows** 上增量跑队列条 CDP e2e（`dsh-queue-dock.spec.ts`，Windows runner 带交互桌面；Ubuntu 无图形会话跳过）。此处描述现有 CI 配置，不作为本地自动运行桌面测试的要求；本地遵守 AGENTS 的显式请求规则。已通过的检查仅在新变更影响结果时重跑。
 
 ## 当前证据缺口
 
 - DESK-06、DESK-07、DESK-08、DESK-09、DESK-11：已有单元或投影覆盖，未做桌面交互验收。
 - DESK-10：已有历史记录覆盖队列条显示、删除和插话；故障恢复、Host 重启与重开、送达未知、失败日志重建和确认版本路径仍缺桌面 E2E。
-- HAR-06：分析工具与固定条件清单已实现，完整交错对照与质量核对尚未完成。
+- HAR-06：分析工具与固定条件清单有离线覆盖；[子智能体合成对照](research/2026-11-15-subagents-evaluation.md)不替代真实复杂工程的完整交错对照与质量验收。
+- 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
 - COD-10 / Windows 安装包：未运行安装包 E2E。

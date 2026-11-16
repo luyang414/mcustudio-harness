@@ -59,10 +59,15 @@ async function main() {
     const prefsAfterModel = await readPreferences(userData)
     record('隐藏模型写入偏好', (prefsAfterModel?.uiModels?.hidden?.length ?? 0) === 1, JSON.stringify(prefsAfterModel?.uiModels ?? null))
     record('模型行有名称', (firstModel.value ?? '').length > 0, String(firstModel.value ?? ''))
-    await setNativeValue(cdp, '[aria-label^="上下文窗口 "]', '500000')
-    await evalIn(cdp, `(async()=>{const b=[...document.querySelectorAll('[data-testid="mcu-model-visibility"] button')].find(x=>(x.textContent||'').trim()==='应用');if(!b)return false;b.click();await new Promise(r=>setTimeout(r,500));return true})()`)
+    record('打开模型高级配置', (await clickText(cdp, '高级配置')).value === true)
+    const modelEditor = '[data-testid="mcu-model-settings-editor"]'
+    const contextInput = `${modelEditor} [aria-label^="上下文窗口 "]`
+    const placeholder = await evalIn(cdp, `document.querySelector(${JSON.stringify(contextInput)})?.placeholder`)
+    const contextWindow = placeholder.value === '500K' ? 600000 : 500000
+    await setNativeValue(cdp, contextInput, String(contextWindow))
+    await evalIn(cdp, `(async()=>{const b=[...document.querySelectorAll('${modelEditor} button')].find(x=>(x.textContent||'').trim()==='保存');if(!b)return false;b.click();await new Promise(r=>setTimeout(r,500));return true})()`)
     const prefsAfterContext = await readPreferences(userData)
-    record('上下文窗口覆盖写入偏好', (prefsAfterContext?.uiModels?.contextOverrides?.length ?? 0) === 1 && prefsAfterContext.uiModels.contextOverrides[0].contextWindow === 500000, JSON.stringify(prefsAfterContext?.uiModels?.contextOverrides ?? null))
+    record('上下文窗口覆盖写入偏好', (prefsAfterContext?.uiModels?.overrides?.length ?? 0) === 1 && prefsAfterContext.uiModels.overrides[0].contextWindow === contextWindow, JSON.stringify(prefsAfterContext?.uiModels?.overrides ?? null))
 
     // 2) 会话输入：紧凑
     record('进入会话页', (await clickText(cdp, '会话', 800)).value === true)

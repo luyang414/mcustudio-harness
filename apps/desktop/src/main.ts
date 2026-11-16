@@ -566,10 +566,8 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, window?.webContents)) throw new Error('Untrusted DSH frame')
       if (mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') return false
       if (process.env.MCU_SANDBOX_MODE === 'read-only' && mode !== 'read-only') return false
-      const before = readPreferences(userDataPath)
-      if (mode === 'danger-full-access' && before.defaultPermissionMode !== mode && !await confirmFullAccess()) return false
       try {
-        // 确认对话框期间其它设置仍可能被写入；重新读取后只覆盖本字段。
+        // 原版设置行已持有完全权限风险确认；这里只重读并覆盖本字段，避免二次弹窗。
         writePreferences(userDataPath, { ...readPreferences(userDataPath), defaultPermissionMode: mode })
         return true
       } catch {
@@ -876,11 +874,7 @@ if (!gotLock) {
       if (!input.ok) throw new Error(input.error.message)
       if (input.value.kind === 'revertChanges') throw new Error('Use the Git changes confirmation to revert')
       if (!matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
-      // 会话级完全权限也必须经过用户确认；Host 侧只信任 Main 确认后写入的外部授权。
-      if (input.value.kind === 'setPermissionMode' && input.value.mode === 'danger-full-access'
-        && client.snapshot()?.coding?.permissionMode !== 'danger-full-access' && !await confirmFullAccess()) {
-        throw new Error('已取消完全权限确认。')
-      }
+      // 原版权限选择器已持有完全权限风险确认；这里只校验可信 DSH 帧与会话上下文。
       const owner = client
       const details = { ...input.value.context, operation: input.value.kind === 'goal' ? input.value.operation : undefined, hostPid: owner.pid }
       if (input.value.kind === 'goal') diagnostic('goal.request', details)

@@ -7,7 +7,7 @@
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
+import { readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
 import type { ProjectResourceGrant } from '@agent-desktop/runtime-pi'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */
@@ -126,8 +126,8 @@ export interface HostPreferences {
   readonly defaultPermissionMode?: CodingPermissionMode
   /** 全局默认模型选择（最近一次 selectModel 即默认）；缺省时使用旧工作区 model.json 或自动挑选。 */
   readonly defaultModelSelection?: ModelSelectionPreference
-  /** 模型上下文窗口覆盖；只影响本应用新绑定。 */
-  readonly uiModels?: { readonly contextOverrides?: readonly HostModelContextOverride[] }
+  /** 模型配置只影响本应用；旧版上下文覆盖作为兼容来源。 */
+  readonly uiModels?: { readonly contextOverrides?: readonly HostModelContextOverride[]; readonly overrides?: readonly ModelOverride[] }
 }
 
 const PERMISSION_MODES: readonly CodingPermissionMode[] = ['read-only', 'workspace-write', 'danger-full-access']
@@ -178,7 +178,9 @@ export function readHostPreferences(env: NodeJS.ProcessEnv = process.env): HostP
     const selection = modelSelectionOf(record['defaultModelSelection'])
     const uiModels = record['uiModels']
     const contextOverrides: HostModelContextOverride[] = []
+    let overrides: readonly ModelOverride[] = []
     if (typeof uiModels === 'object' && uiModels !== null && !Array.isArray(uiModels)) {
+      overrides = readModelOverrides((uiModels as Record<string, unknown>)['overrides'])
       const rawOverrides = (uiModels as Record<string, unknown>)['contextOverrides']
       if (Array.isArray(rawOverrides)) {
         for (const entry of rawOverrides.slice(0, 2000)) {
@@ -197,7 +199,7 @@ export function readHostPreferences(env: NodeJS.ProcessEnv = process.env): HostP
     return {
       ...(isPermissionMode(mode) ? { defaultPermissionMode: mode } : {}),
       ...(selection === undefined ? {} : { defaultModelSelection: selection }),
-      ...(contextOverrides.length === 0 ? {} : { uiModels: { contextOverrides } }),
+      ...(contextOverrides.length === 0 && overrides.length === 0 ? {} : { uiModels: { contextOverrides, overrides } }),
     }
   } catch {
     return {}

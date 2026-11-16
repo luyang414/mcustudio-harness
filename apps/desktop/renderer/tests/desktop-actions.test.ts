@@ -28,6 +28,40 @@ function boundedView(c: CodingView, records: readonly CodingJournalRecord[]): Co
 }
 
 describe('DSH transport actions', () => {
+  it('appends a subagent result on the same follow stream after it leaves the queue', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const state = (status: 'queued' | 'running' | 'completed') => {
+      const current: CodingView = { ...coding, activeTurnId: 'live', activeMessageTurnId: 'subagent-turn',
+        messages: [...longHistory().messages, { id: 'subagent-message', turnId: 'subagent-turn', role: 'assistant',
+          state: 'complete', timestamp: 121, blocks: [{ id: 'child-block', type: 'tool-call', toolCallId: 'pi-call', name: 'Agent',
+            args: '{"subagent_type":"scout","task":"inspect code"}', status,
+            ...(status === 'completed' ? { result: 'child report', completedAt: 122 } : {}),
+          }] }] }
+      return boundedView(current, projectJournalMessages(current.messages, undefined,
+        { activeTurnId: 'live', activeMessageTurnId: 'subagent-turn' }))
+    }
+    const queued = state('queued')
+    const running = state('running')
+    expect(running.journal?.cursor).toBe(queued.journal?.cursor)
+    const carrier = createDshTransport({ getView: async () => view(queued),
+      onView: listener => { push = listener; return () => {} }, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: session }, activate: true } }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', hasMore: true, cursor: queued.journal!.cursor })
+      // Observe rejections immediately so a broken stream fails this assertion.
+      const next = follow.next().catch((error: unknown) => ({ value: error }))
+      push?.(view(running, 2))
+      // Let the running view reach the waiting stream before the result arrives.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      push?.(view(state('completed'), 3))
+      expect((await next).value).toMatchObject({ type: 'event', event: {
+        type: 'tool/result', seq: queued.journal!.cursor + 1,
+        data: { message: { toolCallId: 'child-block', content: [{ type: 'text', text: 'child report' }] } },
+      } })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('reconciles the first prompt echo when a Host journal already includes tool calls', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const user: CodingMessageView = { id: 'pi-user', turnId: 'pi-user', role: 'user', state: 'complete', timestamp: 1,
@@ -519,6 +553,26 @@ describe('DSH transport actions', () => {
       const catalog = await carrier.rpc.call('/api', 'session/modelCatalog', {}) as { ok: boolean; value: { groups: { id: string; models: { id: string }[] }[] } }
       expect(catalog.ok).toBe(true)
       expect(catalog.value.groups.flatMap(group => group.models.map(entry => entry.id))).toEqual(['current-model'])
+    } finally { carrier.dispose() }
+  })
+
+  it('当前模型菜单使用刚保存的目录档位而非上一份会话快照', async () => {
+    const model = { configured: true, providerId: 'commandcode', modelId: 'deepseek/deepseek-v4.1-flash', reasoningEfforts: ['low', 'high'] }
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const args = { sessionId: session, provider: model.providerId, model: model.modelId }
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, model }), onView: () => () => {},
+      getPreferences: async () => ({ developerToolsEnabled: true, uiModels: { hidden: [{ providerId: model.providerId, modelId: model.modelId }] } }),
+      providers: async () => ({ models: [{ providerId: model.providerId, providerName: 'Command Go', modelId: model.modelId,
+        modelName: 'Flash', reasoningEfforts: ['high', 'xhigh', 'max'] }] }), codingAction: action })
+    try {
+      expect(await carrier.rpc.call('/api', 'session/modelCatalog', {})).toMatchObject({ ok: true, value: { groups: [{ models: [{
+        reasoning: { efforts: [{ id: 'high', name: 'High' }, { id: 'xhigh', name: 'Extra High' }, { id: 'max', name: 'Max' }] },
+      }] }] } })
+      expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { ...args, reasoningEffort: 'xhigh' } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectModel', reasoningEffort: 'xhigh' }))
+      expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { ...args, reasoningEffort: 'max' } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectModel', reasoningEffort: 'max' }))
+      expect(await carrier.rpc.call('/api', 'session/selectModel', { args: { ...args, reasoningEffort: 'low' } })).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
   })
 

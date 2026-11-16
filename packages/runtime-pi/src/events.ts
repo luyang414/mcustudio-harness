@@ -296,6 +296,7 @@ interface ToolState {
     isError: boolean
     exitCode?: number
     resultBytes: number
+    subagent?: Record<string, unknown>
   }
 }
 
@@ -345,6 +346,21 @@ function resultDetails(result: unknown): Record<string, unknown> | undefined {
   if (typeof result !== 'object' || result === null) return undefined
   const details = (result as { details?: unknown }).details
   return typeof details === 'object' && details !== null ? details as Record<string, unknown> : undefined
+}
+
+function subagentEventDetails(details: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (details === undefined || typeof details['childSessionId'] !== 'string' || typeof details['roleName'] !== 'string'
+    || typeof details['status'] !== 'string') return undefined
+  const usage = details['usage']
+  return {
+    childSessionId: details['childSessionId'],
+    roleName: details['roleName'],
+    status: details['status'],
+    ...(typeof details['model'] === 'string' ? { model: details['model'] } : {}),
+    ...(typeof details['durationMs'] === 'number' && Number.isFinite(details['durationMs']) ? { durationMs: details['durationMs'] } : {}),
+    ...(typeof usage === 'object' && usage !== null && !Array.isArray(usage) ? { usage } : {}),
+    ...(typeof details['abortReason'] === 'string' ? { abortReason: details['abortReason'] } : {}),
+  }
 }
 
 /**
@@ -587,6 +603,7 @@ export class ModelEventTracker {
     const state = toolCallId === undefined ? undefined : this.toolRuns.get(toolCallId)
     if (state === undefined) return
     const details = resultDetails(event.result)
+    const subagent = subagentEventDetails(details)
     const exitCode = details === undefined ? undefined : numberField(details['exitCode'])
     const aborted = details?.['aborted'] === true
     const status: 'completed' | 'failed' | 'cancelled' = aborted ? 'cancelled' : event.isError === true ? 'failed' : 'completed'
@@ -598,6 +615,7 @@ export class ModelEventTracker {
       isError: event.isError === true,
       ...(exitCode === undefined ? {} : { exitCode }),
       resultBytes,
+      ...(subagent === undefined ? {} : { subagent }),
     }
     this.emitToolResult(state)
   }
@@ -629,6 +647,7 @@ export class ModelEventTracker {
       resultBytes: state.ended.resultBytes,
       durationMs: state.ended.durationMs,
       endedAt: state.ended.endedAt,
+      ...(state.ended.subagent === undefined ? {} : { subagent: state.ended.subagent }),
     })
     this.toolRuns.delete(state.toolCallId)
   }

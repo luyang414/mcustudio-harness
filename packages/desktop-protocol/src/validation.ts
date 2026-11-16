@@ -133,6 +133,13 @@ export interface IntOptions {
   readonly max?: number
 }
 
+export function numberAt(value: unknown, path: string, options: { min?: number; max?: number } = {}): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) fail(path, 'expected finite number')
+  if (options.min !== undefined && value < options.min) fail(path, `expected >= ${options.min}`)
+  if (options.max !== undefined && value > options.max) fail(path, `expected <= ${options.max}`)
+  return value
+}
+
 export function intAt(value: unknown, path: string, options: IntOptions = {}): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value)) fail(path, 'expected a safe integer')
   const min = options.min ?? Number.MIN_SAFE_INTEGER

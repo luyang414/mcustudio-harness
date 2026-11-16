@@ -4,7 +4,7 @@ import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef
   type CodingQuestionView, type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
-import { MAX_PATH_CHARS } from '@agent-desktop/desktop-protocol'
+import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
 
 import { execFile } from 'node:child_process'
@@ -36,6 +36,9 @@ import {
   forkHostSession,
   openHostSession,
   readModelConfig,
+  reconfigureModelMetadata,
+  ApprovalLedger,
+  removeSubagentDirectory,
   clearProviderCredential,
   createProviderRuntime,
   defaultProviderPaths,
@@ -213,7 +216,7 @@ function readCodingCapabilities(stateRoot: string): Map<string, CodingSessionCap
       if (row === undefined) return []
       // `permissionMode` from the workspace-writable file is intentionally ignored:
       // authorization lives in the user-level permission-grants.json written on a
-      // Main-confirmed setPermissionMode call.
+      // setPermissionMode call from the trusted local DSH frame.
       return [[id, { goal: row['goal'] === null ? null : decodeGoal(row['goal']), planMode: row['planMode'] === true } as CodingSessionCapabilities]]
     }))
   } catch { return new Map() }
@@ -620,6 +623,16 @@ function trustedPathOf(env: NodeJS.ProcessEnv): string | undefined {
   return raw
 }
 
+const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files'] as const
+
+function subagentMaxConcurrent(env: NodeJS.ProcessEnv): 1 | 2 {
+  const raw = env.MCU_CODING_SUBAGENTS_MAX_CONCURRENT?.trim()
+  if (raw === undefined || raw === '') return 2
+  if (raw === '1') return 1
+  if (raw === '2') return 2
+  throw new Error('MCU_CODING_SUBAGENTS_MAX_CONCURRENT must be 1 or 2')
+}
+
 interface CodingRunState {
   runId: string
   turnId?: string
@@ -997,7 +1010,7 @@ const settleFinalizing = async (): Promise<void> => {
                 ...(explicitReasoning(session) === undefined ? {} : { reasoningEffort: explicitReasoning(session)! }),
                 api: modelConfig.api,
                 ...(modelConfig.baseUrl === undefined ? {} : { baseUrl: modelConfig.baseUrl }),
-                ...(modelConfig.displayName === undefined ? {} : { displayName: modelConfig.displayName }),
+                displayName: binding?.config.metadataOverride?.name ?? modelConfig.displayName ?? binding?.model.name ?? modelConfig.modelId,
                 configured: binding !== undefined && bindingConfigured,
               },
             }),
@@ -1096,15 +1109,37 @@ const settleFinalizing = async (): Promise<void> => {
     const picked = await resolveDefaultModel(await getProviderRuntime()).catch(() => undefined)
     return picked === undefined ? undefined : { ...picked, api: picked.api ?? 'openai-completions' }
   }
+  const currentModelOverrides = () => {
+    const preferences = readHostPreferences(env).uiModels
+    const byRoute = new Map<string, ModelMetadataOverride>()
+    for (const row of [...(preferences?.contextOverrides ?? []), ...(preferences?.overrides ?? [])]) {
+      const { providerId, modelId, ...metadata } = row
+      byRoute.set(`${providerId}\u0000${modelId}`, metadata)
+    }
+    return (providerId: string, modelId: string) => byRoute.get(`${providerId}\u0000${modelId}`)
+  }
+  const configuredCatalog = async () => listModelCatalog(await getProviderRuntime(), currentModelOverrides())
+  const refreshModelMetadata = (): void => {
+    const handle = session
+    const current = binding
+    if (disposed || status.status !== 'ready' || handle === undefined || current === undefined
+      || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return
+    const override = currentModelOverrides()(current.config.providerId, current.config.modelId)
+    if (JSON.stringify(current.config.metadataOverride) === JSON.stringify(override)) return
+    const next = reconfigureModelMetadata(current, override)
+    if (!handle.updateModelMetadata(next.model)) return
+    binding = next
+    handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
+    notify()
+  }
   /** 装配模型 binding；无凭据时保留 modelConfig 供 UI 显示未配置原因，但不保留 binding。 */
   const bindModel = async (next: ModelProviderConfig): Promise<boolean> => {
     binding?.dispose()
     binding = undefined
     bindingConfigured = false
     modelConfig = next
-    const contextOverride = readHostPreferences(env).uiModels?.contextOverrides?.find(item =>
-      item.providerId === next.providerId && item.modelId === next.modelId)
-    const effective = contextOverride === undefined ? next : { ...next, contextWindow: contextOverride.contextWindow }
+    const override = currentModelOverrides()(next.providerId, next.modelId)
+    const effective = override === undefined ? next : { ...next, metadataOverride: override }
     const created = await (deps.createModel ?? (model => createModelBinding(model,
       env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(effective)
     const hasCredential = next.apiKey !== undefined
@@ -1307,7 +1342,7 @@ const settleFinalizing = async (): Promise<void> => {
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
-      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode),
+      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1'),
       dynamicSuffix: codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
@@ -1346,6 +1381,27 @@ const settleFinalizing = async (): Promise<void> => {
         ? {} : { evidenceKeyDir: env.MCU_PREFERENCE_DIR }),
       projectResourceGrants: deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env)),
       codingToolAllowed: allowsTool,
+      ...(env.MCU_CODING_SUBAGENTS === '1' ? {
+        subagents: {
+          enabled: true,
+          maxConcurrent: subagentMaxConcurrent(env),
+          maxPerTurn: 2,
+          maxTurns: 8,
+          readOnlyToolNames: READ_ONLY_SUBAGENT_TOOL_NAMES,
+          readOnlyTools: () => {
+            const names = new Set<string>(READ_ONLY_SUBAGENT_TOOL_NAMES)
+            const trustedPath = trustedPathOf(env)
+            return createCodingTools({
+              workspaceRoot,
+              ledger: new ApprovalLedger(),
+              mode: 'read-only',
+              planMode: false,
+              ...(trustedPath === undefined ? {} : { trustedPath }),
+              ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
+            }).filter(tool => names.has(tool.name))
+          },
+        },
+      } : {}),
       ...(existsSync(sessionFile) ? { resume: true } : {}),
       modelRuntime: binding.runtime,
       model: binding.model,
@@ -1597,7 +1653,8 @@ const settleFinalizing = async (): Promise<void> => {
         notify()
         return false
       }
-      if (binding === undefined || modelConfig === undefined || !sameModelRoute(modelConfig, target)) {
+      if (binding === undefined || modelConfig === undefined || !sameModelRoute(modelConfig, target)
+        || JSON.stringify(binding.config.metadataOverride) !== JSON.stringify(currentModelOverrides()(target.providerId, target.modelId))) {
         if (!await bindModel(target)) {
           status = { status: 'idle', mode: 'coding', reason: 'model-credential-missing' }
           notify()
@@ -1766,6 +1823,7 @@ const settleFinalizing = async (): Promise<void> => {
         } catch { return { accepted: false } }
       })
     }
+    refreshModelMetadata()
     // 本轮开始时的 Git 基线：在任何状态变更和首个模型/工具动作之前捕获一次。
     // 捕获期间不把 run 标成 running，避免 UI/队列把尚未启动的轮次当成已运行。
     const start = { aborted: false }
@@ -1884,6 +1942,7 @@ const settleFinalizing = async (): Promise<void> => {
         catch (error) { status = { status: 'failed', mode: 'coding', error: errorText(error) } }
         notify()
       }
+      refreshModelMetadata()
       void serializeQueueOperation(drainDurableQueue)
       notify()
     })
@@ -1961,6 +2020,7 @@ const settleFinalizing = async (): Promise<void> => {
     submitRequest(input) {
       const origin = activeSessionId
       return serializeQueueOperation(async () => {
+        if (finalizing()) await settleFinalizing()
         const unavailable = { accepted: false, submissionError: 'submission-unavailable' } as const
         const recovery = { accepted: false, submissionError: 'recovery-required' } as const
         const journal = submissions
@@ -1994,6 +2054,7 @@ const settleFinalizing = async (): Promise<void> => {
           catch { return { accepted: false, skillError: 'skill-unavailable' } }
           if (steer && (!handle.session.isStreaming || text.startsWith('/'))) return unavailable
           if (durableQueue.size >= SUBMISSION_LIMIT) return { accepted: false, submissionError: 'queue-full' }
+          refreshModelMetadata()
           const attachment = input.receipts === undefined ? undefined : attachmentDrafts.consume(input.text, input.receipts, supportsImages(), false)
           if (typeof attachment === 'string') return { accepted: false, attachmentError: attachment }
           const row = journal.accept(input, { text: input.text, ...(attachment === undefined ? {} : { attachment }) }, steer ? 'steer' : 'follow-up')
@@ -2023,14 +2084,22 @@ const settleFinalizing = async (): Promise<void> => {
         }
       })
     },
-    stageAttachment(upload) {
+    async stageAttachment(upload) {
+      const owner = session
+      if (finalizing()) await settleFinalizing()
+      if (disposed || owner !== session) return { kind: 'error', reason: 'FILE_NOT_STAGED' }
+      refreshModelMetadata()
       return attachmentDrafts.stage(upload, supportsImages())
     },
     readImageAttachment(attachmentId) {
       return committedImage(history, attachmentMetadata, attachmentId)
     },
     async submitAttachments(text, receipts) {
+      const owner = session
+      if (finalizing()) await settleFinalizing()
+      if (owner !== session) return { accepted: false }
       if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
+      refreshModelMetadata()
       const sourceText = text
       try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
       const prepared = attachmentDrafts.consume(sourceText, receipts, supportsImages())
@@ -2148,10 +2217,11 @@ const settleFinalizing = async (): Promise<void> => {
       if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       const currentConfig = modelConfig
       if (currentConfig === undefined) return false
+      refreshModelMetadata()
       const sameModel = providerId === currentConfig.providerId && modelId === currentConfig.modelId
       if (!sameModel) {
         // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
-        const catalog = await listModelCatalog(await getProviderRuntime())
+        const catalog = await configuredCatalog()
         if (session !== selectedSession || refreshingResources || compacting || turn !== undefined || finalizing() || status.status !== 'ready') return false
         const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
         if (entry === undefined) return false
@@ -2245,6 +2315,8 @@ const settleFinalizing = async (): Promise<void> => {
       persistCodingSessions(stateRoot, [...sessions.values()])
       if (sessionCapabilities.delete(sessionId)) writeCapabilities()
       try {
+        // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
+        removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
         rmSync(sessionFileFor(agentDir, sessionId), { force: true })
       } catch {
         // 文件删除失败不改变内存索引；下次启动仍会忽略不存在的会话文件。
@@ -2515,7 +2587,9 @@ const settleFinalizing = async (): Promise<void> => {
       return listProviderStatus(await getProviderRuntime(), providerPaths)
     },
     async modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]> {
-      return listModelCatalog(await getProviderRuntime())
+      if (finalizing()) await settleFinalizing()
+      refreshModelMetadata()
+      return configuredCatalog()
     },
     async setProviderApiKey(providerId: string, apiKey: string): Promise<boolean> {
       const saved = await setProviderApiKey(await getProviderRuntime(), providerId, apiKey)

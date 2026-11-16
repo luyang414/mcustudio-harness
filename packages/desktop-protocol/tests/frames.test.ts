@@ -233,10 +233,12 @@ describe('parseHostResult', () => {
       models: [{
         providerId: 'local', providerName: 'Local', modelId: 'test-model', modelName: 'Test model',
         reasoningEfforts: ['low'], apiKey: 'must-not-cross-the-protocol',
+        defaults: { name: 'Original', contextWindow: 100_000, maxTokens: 4096, vision: false, reasoning: { low: 'api-low' }, apiKey: 'must-not-cross-the-protocol' },
       }],
     }))
     expect(result).toEqual({ op: 'modelCatalog', models: [{
       providerId: 'local', providerName: 'Local', modelId: 'test-model', modelName: 'Test model', reasoningEfforts: ['low'],
+      defaults: { name: 'Original', contextWindow: 100_000, maxTokens: 4096, vision: false, reasoning: { low: 'api-low' } },
     }] })
     expect(JSON.stringify(result)).not.toContain('must-not-cross-the-protocol')
     expect(parseHostResult('providers', { op: 'modelCatalog', models: [{ providerId: 'local' }] }).ok).toBe(false)

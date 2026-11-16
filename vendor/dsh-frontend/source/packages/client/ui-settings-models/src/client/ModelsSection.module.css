@@ -530,9 +530,25 @@
   display: none;
 }
 
+.modelRow[data-fixed-identity] {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+}
+
+.modelRow[data-fixed-identity] .modelName {
+  grid-column: 2;
+}
+
 @container model-row (max-width: 440px) {
   .modelRow {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
+  }
+
+  .modelRow[data-fixed-identity] {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .modelRow[data-fixed-identity] .modelName {
+    grid-column: 1 / -1;
   }
 
   .modelRow .modelName {

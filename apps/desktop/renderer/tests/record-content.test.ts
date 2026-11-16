@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { createRecordContentController, recordContentRef } from '../src/adapters/desktop-client/record-content'
+import { createRecordContentController, recordContentOmitted, recordContentRef, subagentTaskContent } from '../src/adapters/desktop-client/record-content'
 import type { CodingQueryResult } from '@agent-desktop/desktop-protocol'
 
 it('replaces each page and pins subsequent reads to the first revision', async () => {
@@ -52,6 +52,27 @@ it('finds only bounded known metadata paths, not arbitrary nested objects', () =
   expect(recordContentRef({ data: { source: { localContent: ref } } })).toEqual(ref)
   expect(recordContentRef({ data: { root: { kind: 'tool-result', seq: 3, meta: { localContent: ref } } } })).toEqual(ref)
   expect(recordContentRef({ payload: { localContent: ref } })).toBeUndefined()
+})
+
+it('reads the task locator from clipped subagent arguments independently of the report locator', () => {
+  const taskRef = { seq: 3, recordId: 'call' }
+  const reportRef = { seq: 4, recordId: 'result' }
+  const args = { localSubagentRole: 'scout', omitted: true, localContent: taskRef }
+  const settled = { meta: { localContent: reportRef }, call: { argsRaw: JSON.stringify(args) } }
+  expect(recordContentRef(settled)).toEqual(reportRef)
+  expect(recordContentRef(subagentTaskContent(settled.call.argsRaw))).toEqual(taskRef)
+  expect(subagentTaskContent(JSON.stringify({ ...args, omitted: false }))).toBeUndefined()
+  expect(subagentTaskContent(JSON.stringify({ omitted: true, localContent: taskRef }))).toBeUndefined()
+})
+
+it('offers the reader only when the displayed record carries the bounded-preview notice', () => {
+  expect(recordContentOmitted({ data: { content: [{ type: 'text', text: '部分内容超过显示上限，已省略中间部分；以下为首尾预览' }] } })).toBe(true)
+  expect(recordContentOmitted({ kind: 'assistant-step', data: { blocks: [{ kind: 'text', text: '部分内容超过显示上限，已省略中间部分；以下为首尾预览' }] } })).toBe(true)
+  expect(recordContentOmitted({ data: { omitted: true } })).toBe(true)
+  expect(recordContentOmitted({ data: { content: [{ type: 'text', text: 'v24.22.1' }] } })).toBe(false)
+  const cyclic: Record<string, unknown> = { text: 'v24.22.1' }
+  cyclic['self'] = cyclic
+  expect(recordContentOmitted(cyclic)).toBe(false)
 })
 
 it('a late previous-session page cannot add navigation history to a newly opened record', async () => {

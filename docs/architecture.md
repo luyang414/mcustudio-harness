@@ -23,7 +23,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
-| `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射与资源接入 |
+| `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射、资源接入与受控只读子智能体 |
 | `packages/agent-host` / `context-engine` | 工具、命令输出、上下文和兼容 Host 组合能力 |
 | `packages/sandbox` | 路径防护、受控命令、Windows ACL / Job 进程管理 |
 | `packages/event-store` | 只追加语义事件、索引、完整性检查与只读回放 |
@@ -31,7 +31,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `packages/mcp-client` | Coding / 兼容 Host 的可信 MCP 客户端 |
 | `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和 CI |
 
-Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影。Agent Loop、Compaction、ResourceLoader 复用 Pi，不另写一套。语义事件是审计/回放依据，不能用 Pi 会话日志替代；事件追加 `fsync`、索引原子替换、单写锁与 hash 链保护完整性，不提供保密性。
+Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影。Agent Loop、Compaction、ResourceLoader 复用 Pi，不另写一套。语义事件是审计/回放依据，不能用 Pi 会话日志替代；事件追加 `fsync`、索引原子替换、单写锁与 hash 链保护完整性，不提供保密性。Coding Host 可显式启用受控只读子智能体：子会话也是 Pi `AgentSession`，但使用独立上下文和只读工具白名单，细节见[Pi 运行时边界](subsystems/runtime-pi.md#只读子智能体)。
 
 原版 DSH 上下文仪表读取当前 Pi 会话的估算值；压缩后读数未知时隐藏，直到收到可计算的新回复。`/compact` 只在空闲会话调用 Pi 压缩，原始历史仍可查看；压缩期间不接受并发会话变更。Coding 不覆盖 Pi 自动压缩默认值（启用、预留 16384 tokens、保留最近 20000 tokens，阈值结合当前模型上下文窗口计算）——源码不传 `spec.compaction`，实际阈值取决于 `getAgentDir()/settings.json` 现状；若该文件写入 `enabled:false`，自动压缩会被关闭，「不覆盖」不等于「保证启用」。工程规则、本地 Skill 由 DefaultResourceLoader 加载。成功压缩在 Pi 会话文件追加 `compaction`，语义事件 `context.compacted.summaryRef` 指向该条目；取消或失败不产生成功事件。
 

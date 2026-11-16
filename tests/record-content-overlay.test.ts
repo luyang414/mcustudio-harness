@@ -9,14 +9,16 @@ it('adds recovery actions to the original Chat and Trajectory seats without repl
   const chat = localRecordContentChatSource(readFileSync(`${base}ui-chat/src/client/chat/ChatNodeSeat.tsx`, 'utf8'))
   const trajectory = localRecordContentTrajectorySource(readFileSync(`${base}ui-trajectory/src/client/TrajectoryTable.tsx`, 'utf8'))
   expect(chat).toContain('查看完整内容')
+  expect(chat).toContain('<Button')
+  expect(chat).toContain('visible?.(')
   expect(chat).toContain("renderSlot('conversation.chat.node', routedOwner")
   expect(trajectory).toContain('selected.cell.resultSeq ?? selected.cell.sourceSeq')
   expect(() => localRecordContentChatSource('changed upstream')).toThrow('no longer matches')
 })
 
 /** Exercise the actual injected click expression against upstream's TableRecord/ChatNode shapes. */
-function runInjectedOpen(source: string, variable: string, value: unknown) {
-  const expression = source.match(/__DSH_RECORD_CONTENT__\.open\((.*?)\) \}\}/)?.[1]
+function runInjectedOpen(source: string, variable: string, value: unknown, action = 0) {
+  const expression = Array.from(source.matchAll(/__DSH_RECORD_CONTENT__\.open\((.*?)\) \}\}/g))[action]?.[1]
   if (!expression) throw new Error('Missing full-content click action')
   const javascript = ts.transpile(`return [${expression}]`, { target: ts.ScriptTarget.ES2022 })
   return new Function(variable, javascript)(value)
@@ -35,4 +37,12 @@ it('Chat opens assistant finalNode and tool root results rather than their earli
   const tool = { kind: 'tool-call', anchorSeq: 11, data: { root: { kind: 'tool-result', seq: 12 } } }
   expect(runInjectedOpen(source, 'routedNode', assistant)).toEqual([assistant, 10])
   expect(runInjectedOpen(source, 'routedNode', tool)).toEqual([tool, 12])
+})
+
+it('keeps the clipped subagent task action separate from the result action in Chat and Trajectory', () => {
+  const task = { localContent: { seq: 11, recordId: 'task-record' }, omitted: true }
+  const base = 'vendor/dsh-frontend/source/packages/client/'
+  const chat = localRecordContentChatSource(readFileSync(`${base}ui-chat/src/client/chat/ChatNodeSeat.tsx`, 'utf8'))
+  const trajectory = localRecordContentTrajectorySource(readFileSync(`${base}ui-trajectory/src/client/TrajectoryTable.tsx`, 'utf8'))
+  for (const source of [chat, trajectory]) expect(runInjectedOpen(source, 'subagentTask', task, 1)).toEqual([task, undefined])
 })

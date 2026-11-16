@@ -5,6 +5,34 @@ import { describe, expect, it } from 'vitest'
 import { createModelBinding, defaultEffortOf, readModelConfig } from '../src/model.ts'
 
 describe('模型上下文窗口覆盖', () => {
+  it('按模型覆盖能力，同时保留 Pi 目录的路由和其他元数据', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-model-metadata-'))
+    const route = { providerId: 'fixture', modelId: 'flash', api: 'openai-completions' }
+    try {
+      writeFileSync(join(root, 'models.json'), JSON.stringify({ providers: { fixture: {
+        baseUrl: 'http://127.0.0.1:9', api: route.api,
+        models: [{ id: 'flash', name: 'Original', input: ['text'], contextWindow: 100_000, maxTokens: 2048,
+          reasoning: true, thinkingLevelMap: { high: 'original-high' }, cost: { input: 2, output: 3, cacheRead: 0, cacheWrite: 0 } }],
+      } } }))
+      const binding = await createModelBinding({ ...route, metadataOverride: {
+        name: 'Custom', vision: true, contextWindow: 200_000, maxTokens: 4096, reasoning: { low: 'api-low', xhigh: 'api-xhigh' },
+      } }, { agentDir: root })
+      expect(binding.model).toMatchObject({
+        provider: 'fixture', id: 'flash', api: route.api, baseUrl: 'http://127.0.0.1:9',
+        name: 'Custom', input: ['text', 'image'], contextWindow: 200_000, maxTokens: 4096,
+        reasoning: true, cost: { input: 2, output: 3 },
+      })
+      expect(binding.thinkingLevels).toEqual(['low', 'xhigh'])
+      expect(binding.model.thinkingLevelMap?.high).toBeNull()
+      expect(binding.model.thinkingLevelMap?.xhigh).toBe('api-xhigh')
+      binding.dispose()
+      const restored = await createModelBinding(route, { agentDir: root })
+      expect(restored.model).toMatchObject({ name: 'Original', input: ['text'], contextWindow: 100_000, maxTokens: 2048 })
+      expect(restored.thinkingLevels).toEqual(['high'])
+      restored.dispose()
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('已存在的 models.json 模型可按配置覆盖 contextWindow，不修改文件', async () => {
     const root = mkdtempSync(join(tmpdir(), 'mcu-model-context-'))
     try {

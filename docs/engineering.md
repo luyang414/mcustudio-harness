@@ -9,6 +9,7 @@
 | 安装、启动、模型与会话配置、常用命令、CI | [development.md](development.md) |
 | 检查矩阵、证据层级、桌面 E2E 授权 | [testing.md](testing.md) |
 | 共享协议、工具和 Pi 运行时的具体契约 | [subsystems/README.md](subsystems/README.md) |
+| 子智能体后续范围与验收 | [产品后续范围](product.md#子智能体后续范围待排期)；排期估算见[2026-11-16 历史快照](research/2026-11-16-subagents-dsh-alignment-plan.md) |
 | 从真实缺陷提炼、评审必须执行的规则 | [defensive-patterns/README.md](defensive-patterns/README.md) |
 | 真实事故的机制、时间线与护栏 | [postmortem/README.md](postmortem/README.md) |
 | 历史实施状态、审查修复项和实验证据 | [Coding 能力补齐快照](research/2026-11-15-coding-capability-status.md)、[HAR 快照](research/2026-11-15-har-experiments.md) |

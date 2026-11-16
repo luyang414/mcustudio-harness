@@ -4,7 +4,7 @@
 
 ## 常驻规则
 
-1. 只交付完整单 Agent Coding 桌面。先从原 HTML 和注册图整体复用 DSH 前端，再做减法、连接 Pi；停止扩建旧简易工作台。见[产品目标](docs/product.md#产品目标)。
+1. 只交付完整单主 Agent Coding 桌面；受控首版允许只读子智能体，不提供多主 Agent/团队编排。先从原 HTML 和注册图整体复用 DSH 前端，再做减法、连接 Pi；停止扩建旧简易工作台。见[产品目标](docs/product.md#产品目标)与[子智能体受控范围](docs/product.md#子智能体受控首版)。
 2. Agent Loop、会话、Compaction 和 ResourceLoader 复用 Pi；只有 `packages/runtime-pi` 可以 import Pi SDK，领域代码不得依赖 Pi。见[架构](docs/architecture.md#架构)。
 3. 基础 Coding 不要求契约、Proposal 或 Verifier；兼容 task 的 `done` 仍只由 Verifier 批准，模型轮次结束不代表任务验收。见[完成语义](docs/product.md#完成语义)。
 4. 应用和工作区包禁止 import `@deepseek-ai/*` 运行时依赖；vendor 内部 ID 仅构建时解析到本地源码。移植同步 JSON/Markdown 来源台账并保留许可。见[复用边界](docs/architecture.md#dsh-复用边界)。
