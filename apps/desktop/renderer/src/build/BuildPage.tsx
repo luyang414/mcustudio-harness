@@ -32,6 +32,10 @@ export function BuildPage() {
   const [notice, setNotice] = useState<string | undefined>(undefined)
   const pollTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const selectedId = useRef<string | undefined>(undefined)
+  // 「查看详情」通过查询参数指定要打开的记录；构建结论仍以操作库为准。
+  const requestedOperationId = useRef(
+    typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('operationId') ?? undefined,
+  ).current
 
   const loadList = useCallback(async () => {
     try {
@@ -93,7 +97,9 @@ export function BuildPage() {
     void (async () => {
       await loadConfig()
       const listed = await loadList()
-      const first = listed[0]
+      const first = requestedOperationId === undefined
+        ? listed[0]
+        : listed.find(record => record.operationId === requestedOperationId) ?? listed[0]
       if (first !== undefined) {
         const view = await loadRecord(first.operationId, undefined, true)
         if (view !== undefined) schedulePoll(view)

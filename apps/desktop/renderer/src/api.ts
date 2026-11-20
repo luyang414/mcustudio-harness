@@ -88,7 +88,7 @@ export interface McuDesktopApi {
     listOperations(input?: BuildListQuery): Promise<BuildListResult>
     buildAction(input: BuildActionRequest): Promise<BuildActionResponse>
     confirmOperation(input: BuildConfirmRequest): Promise<BuildSubmitResult>
-    openBuildWindow(): Promise<boolean>
+    openBuildWindow(operationId?: string): Promise<boolean>
     confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
     configInfo(): Promise<BuildConfigInfo>
   }

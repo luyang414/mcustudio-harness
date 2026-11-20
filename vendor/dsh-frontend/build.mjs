@@ -27,7 +27,8 @@ const liveCommandHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-context-pressure.ts')
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
-const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
+const buildDock = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/build-dock.tsx')
+const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource, buildDock,
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
@@ -225,7 +226,10 @@ function browserInputs({ shell = false } = {}) {
         return `import { useLiveSubagentStatus } from ${JSON.stringify(liveSubagentHook)}\nimport { recordedSubagentStatus } from ${JSON.stringify(liveSubagentSource)}\n${text}`
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx') {
-        return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />', '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
+        let text = `import { BuildDock } from ${JSON.stringify(normalize(buildDock))}\n${readFileSync(id, 'utf8')}`
+        text = replaceOnce(text, '<ContextMeter useProjection={useProjection} t={t} />', '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
+        return replaceOnce(text, '<div className={css.dock} data-composer-dock>', `<div className={css.dock} data-composer-dock>
+        {sessionId === undefined ? null : <BuildDock sessionId={sessionId} />}`)
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ContextMeter.tsx') {
         let text = replaceOnce(readFileSync(id, 'utf8'), 'export function ContextMeter({ useProjection, t }: ContextMeterProps) {\n  const pressure = useProjection(\'contextPressure\')',

@@ -357,10 +357,11 @@ if (process.argv.includes('--local-dsh-host')) {
       confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
         ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
       /** 打开独立构建记录窗；工程归属由主进程按发送窗口登记，页面不传路径。 */
-      openBuildWindow: (): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:open-build-window') as Promise<boolean>,
+      openBuildWindow: (operationId?: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
       confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
         ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
+      configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
     }))
   }
 } else {

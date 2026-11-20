@@ -1138,6 +1138,128 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
 })
 
 /**
+ * DSH 会话内的构建入口、结果卡与详情。
+ *
+ * 入口沿用页面构建的配置/提交/确认流程；结果卡只在发起会话出现，详情复用同一
+ * 构建记录页并按 operationId 选中。覆盖 1440/1024、A/B 会话与关窗后主页找回。
+ */
+test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
+  expect(process.platform).toBe('win32')
+  const { root, projectRoot } = prepareProject()
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({
+      args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
+      cwd: repo,
+      env: {
+        ...inheritedEnv(),
+        MCU_WORKSPACE_ROOT: projectRoot,
+        MCU_MODEL_PROVIDER: modelProvider,
+        MCU_MODEL_ID: modelId,
+        MCU_BUILD_MAKE: makePath,
+        GCC_PATH: gccPath,
+        MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+      },
+    })
+    const shell = await app.firstWindow()
+    await shell.waitForLoadState('domcontentloaded')
+    await waitForReadySession(shell)
+    const sessionA = await readCodingSession(shell)
+    const resize = async (width: number, height: number): Promise<void> => {
+      await app?.evaluate(({ BrowserWindow }, size) => {
+        for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setContentSize(size.width, size.height)
+      }, { width, height })
+    }
+
+    await resize(1440, 900)
+    const dock = shell.locator('[data-local-build-dock]')
+    await expect(dock).toBeVisible({ timeout: 60_000 })
+    const buildButton = dock.getByRole('button', { name: '构建' })
+    await expect(buildButton).toBeEnabled({ timeout: 60_000 })
+
+    const buildWindowPromise = app.waitForEvent('window')
+    await buildButton.click()
+    const build = await buildWindowPromise
+    await build.waitForLoadState('domcontentloaded')
+    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
+    const pending = await readFirstOperation(build)
+    await build.getByRole('button', { name: '确认并派发' }).click()
+    await expect.poll(async () => (await readOperationById(build, pending.operationId)).lifecycle, {
+      timeout: 240_000, intervals: [500, 1000, 2000],
+    }).toBe('ended')
+    expect((await readOperationById(build, pending.operationId)).outcome).toBe('succeeded')
+    await build.close()
+
+    const card = dock.locator('[data-build-card]')
+    await expect(card).toHaveAttribute('data-operation-id', pending.operationId, { timeout: 60_000 })
+    await expect(dock.getByText('构建成功').first()).toBeVisible()
+    await expect(dock.getByText(/可用 HEX/u).first()).toBeVisible()
+
+    // 1024：折叠侧栏后入口与卡片仍可见，主视图无横向溢出。
+    await resize(1024, 800)
+    await expect(dock).toBeVisible()
+    expect(await shell.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+    // 查看详情：同一 operationId；关闭详情后焦点与页面滚动回到原处。
+    const detailButton = dock.getByRole('button', { name: '查看详情' })
+    await detailButton.focus()
+    const scrollBefore = await shell.evaluate(() => window.scrollY)
+    const detailWindowPromise = app.waitForEvent('window')
+    await detailButton.click()
+    const detail = await detailWindowPromise
+    await detail.waitForLoadState('domcontentloaded')
+    await expect(detail.getByText(pending.operationId, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await detail.close()
+    await expect.poll(async () => await shell.evaluate(() => window.scrollY)).toBe(scrollBefore)
+    expect(await shell.evaluate(() => document.activeElement?.textContent ?? '')).toContain('查看详情')
+
+    // B 会话不显示 A 的结果卡；切回 A 后同一 operationId 恢复。
+    const sessionB = await createDesktopSession(shell)
+    await expect.poll(async () => await readCodingSession(shell)).toBe(sessionB)
+    await waitForReadySession(shell)
+    await expect(dock.locator('[data-build-card]')).toHaveCount(0, { timeout: 30_000 })
+    const context = await readCodingContext(shell)
+    await shell.evaluate(async input => {
+      const api = (window as unknown as { localDshHost: { codingAction(value: unknown): Promise<unknown> } }).localDshHost
+      await api.codingAction({ kind: 'switchSession', context: input.context, targetSessionId: input.target })
+    }, {
+      context: { hostInstanceId: context.hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId },
+      target: sessionA,
+    })
+    await expect.poll(async () => await readCodingSession(shell)).toBe(sessionA)
+    await waitForReadySession(shell)
+    await expect(dock.locator('[data-build-card]')).toHaveAttribute('data-operation-id', pending.operationId, { timeout: 60_000 })
+
+    // 关窗后任务主页按同一 operationId 找回。
+    const homePromise = app.waitForEvent('window')
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) window.close()
+    })
+    const home = await homePromise
+    await home.waitForLoadState('domcontentloaded')
+    await expect(home.getByText(new RegExp(shortIdOf(pending.operationId), 'u')).first()).toBeVisible({ timeout: 60_000 })
+    console.log('MCU_SESSION_BUILD_EVIDENCE', JSON.stringify({
+      operationId: pending.operationId,
+      sessionA,
+      sessionB,
+      widths: [1440, 1024],
+    }))
+  } finally {
+    if (app !== undefined) {
+      const closed = await Promise.race([
+        app.close().then(() => true).catch(() => true),
+        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
+      ])
+      if (!closed) {
+        const pid = app.process().pid
+        if (pid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
+      }
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
+  }
+})
+
+/**
  * G17-C5：在另一目录顺序打开工程副本，再切回原工程。
  *
  * 验收点：原工程完整历史归档可读；副本的构建重新登记/核对工具并成功；A 的旧队列

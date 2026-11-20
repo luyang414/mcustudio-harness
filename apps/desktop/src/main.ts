@@ -1057,11 +1057,17 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
 /** 独立构建记录窗：同一时刻只保留一个，切换工程时重建归属。 */
 let buildWindow: InstanceType<typeof BrowserWindow> | undefined
 
-async function openBuildWindow(projectRoot: string): Promise<boolean> {
+async function openBuildWindow(projectRoot: string, operationId?: string): Promise<boolean> {
   try {
     if (buildWindow !== undefined && !buildWindow.isDestroyed()) {
       const windowId = idOf(buildWindow)
       if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
+      if (operationId !== undefined) {
+        // 指定记录时重载页面并带上查询参数；构建记录仍来自同一操作库。
+        await buildWindow.loadFile(join(here, '..', 'renderer-dist', 'index.html'), {
+          hash: 'build', query: { operationId },
+        })
+      }
       buildWindow.show()
       buildWindow.focus()
       return true
@@ -1096,7 +1102,9 @@ async function openBuildWindow(projectRoot: string): Promise<boolean> {
       if (buildWindow === created) buildWindow = undefined
     })
     created.once('ready-to-show', () => { if (!created.isDestroyed()) created.show() })
-    await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'build' })
+    await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), {
+      hash: 'build', ...(operationId === undefined ? {} : { query: { operationId } }),
+    })
     buildWindow = created
     return true
   } catch (error) {
@@ -1595,10 +1603,13 @@ if (!gotLock) {
       }
     })
 
-    ipcMain.handle('desktop:open-build-window', async (event) => {
+    ipcMain.handle('desktop:open-build-window', async (event, selection: unknown) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      return openBuildWindow(projectRoot)
+      if (selection !== undefined && (typeof selection !== 'string' || selection.length > 128 || !/^op-[A-Za-z0-9-]+$/u.test(selection))) {
+        throw new Error('Invalid build operation')
+      }
+      return openBuildWindow(projectRoot, selection)
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。
