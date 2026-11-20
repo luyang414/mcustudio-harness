@@ -15,7 +15,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 | 命令 | 用途 |
 |---|---|
-| `pnpm desktop:dsh:host` | 构建并启动默认 DSH；启动先进入 MCU Studio 平台工程页，`MCU_PLATFORM_START=0` 保留通用 Coding 首页，通用 Coding 也可从「开发会话」打开；显式 `MCU_MODEL_*` 配置可覆盖默认模型 |
+| `pnpm desktop:dsh:host` | 构建并启动默认 DSH；工程根有 `mcustudio.json` 或设置 `MCU_PLATFORM_START=1` 时先进入 MCU Studio 平台工程页，`MCU_PLATFORM_START=0` 保留通用 Coding 首页；通用 Coding 也可从「开发会话」打开；显式 `MCU_MODEL_*` 配置可覆盖默认模型 |
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |

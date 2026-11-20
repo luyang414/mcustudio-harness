@@ -1257,6 +1257,28 @@ async function openProjectSession(projectRoot: string): Promise<boolean> {
   return true
 }
 
+/** 平台切换与 DSH 切换共用：有未完成构建/确认时不能替换活动 Host。 */
+async function assertNoPendingBuildSwitch(projectRoot: string): Promise<void> {
+  if ((client.snapshot()?.pending?.length ?? 0) > 0) {
+    throw new Error('当前会话仍有待处理确认，不能切换工程')
+  }
+  const builds = await collectBuildPending({ projectRoot })
+  if (!builds.known) throw new Error('无法核对当前工程的构建状态，不能切换工程')
+  if (builds.items.length > 0) throw new Error('当前工程仍有未完成的构建，请先处理后再切换')
+}
+
+/** DSH 切换工作区后，把平台窗同步到同一当前工程，不抢焦点。 */
+async function syncPlatformProject(projectRoot: string): Promise<void> {
+  if (platformWindow === undefined || platformWindow.isDestroyed()) return
+  const windowId = idOf(platformWindow)
+  if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
+  const changed = platformProjectRoot === undefined || platformProjectRoot.toLowerCase() !== projectRoot.toLowerCase()
+  platformProjectRoot = projectRoot
+  if (changed) {
+    await platformWindow.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'platform' })
+  }
+}
+
 /**
  * 平台页切换当前工程：没有工程窗时替换活动 Coding client，让后续会话和
  * 构建归属新工程；已有工程窗或待处置构建时拒绝，避免旧窗继续使用被替换的 client。
@@ -1279,10 +1301,7 @@ async function switchPlatformProject(projectRoot: string): Promise<boolean> {
     const { tasks, known } = await activeTasks()
     if (!acceptingOperations) throw new Error('应用正在退出，不能切换工程')
     if (!known || tasks.length > 0) throw new Error('停止当前活动任务后才能切换平台工程')
-    if ((client.snapshot()?.pending?.length ?? 0) > 0) throw new Error('当前会话仍有待处理确认，不能切换工程')
-    const builds = await collectBuildPending({ projectRoot: workspaceRoot })
-    if (!builds.known) throw new Error('无法核对当前工程的构建状态，不能切换工程')
-    if (builds.items.length > 0) throw new Error('当前工程仍有未完成的构建，请先处理后再切换')
+    await assertNoPendingBuildSwitch(workspaceRoot)
     if (!acceptingOperations) throw new Error('应用正在退出，不能切换工程')
     const replacement = await startReplacementHost(client, createClient('coding', target))
     workspaceRoot = target
@@ -2152,6 +2171,10 @@ if (!gotLock) {
         const { tasks, known } = await activeTasks()
         fileContext(input['context'])
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
+        if (buildWindow !== undefined && !buildWindow.isDestroyed()) {
+          throw new Error('请先关闭构建记录窗口，再切换工作区')
+        }
+        await assertNoPendingBuildSwitch(workspaceRoot)
         const entry = input['path'] !== undefined && typeof input['path'] === 'string'
           ? registry().adopt(input['path'], workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
         if (entry === undefined) throw new Error('Unknown workspace')
@@ -2168,6 +2191,11 @@ if (!gotLock) {
         // 切换后同步窗口归属：之后按新工程查操作、提示与退出清单。
         const switched = windowIdForSender(event.sender)
         if (switched !== undefined && shellWiring) shell.moveWindowToProject(switched, workspaceRoot)
+        try {
+          await syncPlatformProject(workspaceRoot)
+        } catch (error) {
+          diagnostic('platform.sync-after-dsh-switch-failed', diagnosticError(error))
+        }
         pushView()
         return entry
       } finally { workspaceBusy = false }
@@ -2504,6 +2532,7 @@ if (!gotLock) {
     }
     if (localDsh && process.platform === 'win32') installWindowsApplicationMenu()
     platformHome = localDsh && shellWiring && process.env.MCU_PLATFORM_START !== '0'
+      && (process.env.MCU_PLATFORM_START === '1' || existsSync(join(workspaceRoot, 'mcustudio.json')))
     if (platformHome) {
       // 产品启动页是 MCU Studio 平台入口；通用 Coding 仍从“开发会话”打开。
       const opened = await openPlatformWindow(workspaceRoot)

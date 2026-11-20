@@ -97,9 +97,13 @@ export function BuildPage() {
     void (async () => {
       await loadConfig()
       const listed = await loadList()
-      const first = requestedOperationId === undefined
-        ? listed[0]
-        : listed.find(record => record.operationId === requestedOperationId) ?? listed[0]
+      // 指定编号必须直接按 ID 查询；列表是最近窗口，未命中时不能退回最新记录。
+      if (requestedOperationId !== undefined) {
+        const view = await loadRecord(requestedOperationId, undefined, true)
+        if (view !== undefined) schedulePoll(view)
+        return
+      }
+      const first = listed[0]
       if (first !== undefined) {
         const view = await loadRecord(first.operationId, undefined, true)
         if (view !== undefined) schedulePoll(view)

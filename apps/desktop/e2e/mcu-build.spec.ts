@@ -1179,21 +1179,21 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     const buildButton = dock.getByRole('button', { name: '构建' })
     await expect(buildButton).toBeEnabled({ timeout: 60_000 })
 
-    const buildWindowPromise = app.waitForEvent('window')
+    const detailPanel = shell.locator('[data-build-detail-panel]')
     await buildButton.click()
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const pending = await readFirstOperation(build)
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, pending.operationId)).lifecycle, {
+    await expect(detailPanel).toBeVisible({ timeout: 90_000 })
+    await expect(detailPanel.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
+    const operationId = await detailPanel.getAttribute('data-operation-id')
+    if (operationId === null) throw new Error('missing operation id in build detail')
+    await detailPanel.getByRole('button', { name: '确认并派发' }).click()
+    await expect.poll(async () => await detailPanel.locator('[data-build-detail-status]').innerText(), {
       timeout: 240_000, intervals: [500, 1000, 2000],
-    }).toBe('ended')
-    expect((await readOperationById(build, pending.operationId)).outcome).toBe('succeeded')
-    await build.close()
+    }).toContain('构建成功')
+    await detailPanel.getByRole('button', { name: '关闭' }).click()
+    await expect(detailPanel).toBeHidden()
 
     const card = dock.locator('[data-build-card]')
-    await expect(card).toHaveAttribute('data-operation-id', pending.operationId, { timeout: 60_000 })
+    await expect(card).toHaveAttribute('data-operation-id', operationId, { timeout: 60_000 })
     await expect(dock.getByText('构建成功').first()).toBeVisible()
     await expect(dock.getByText(/可用 HEX/u).first()).toBeVisible()
 
@@ -1205,15 +1205,16 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     // 查看详情：同一 operationId；关闭详情后焦点与页面滚动回到原处。
     const detailButton = dock.getByRole('button', { name: '查看详情' })
     await detailButton.focus()
-    const scrollBefore = await shell.evaluate(() => window.scrollY)
-    const detailWindowPromise = app.waitForEvent('window')
+    const scrollBefore = await shell.evaluate(() => document.querySelector<HTMLElement>('[data-conversation-scroll]')?.scrollTop ?? window.scrollY)
     await detailButton.click()
-    const detail = await detailWindowPromise
-    await detail.waitForLoadState('domcontentloaded')
-    await expect(detail.getByText(pending.operationId, { exact: true })).toBeVisible({ timeout: 30_000 })
-    await detail.close()
-    await expect.poll(async () => await shell.evaluate(() => window.scrollY)).toBe(scrollBefore)
-    expect(await shell.evaluate(() => document.activeElement?.textContent ?? '')).toContain('查看详情')
+    await expect(detailPanel).toBeVisible({ timeout: 30_000 })
+    await expect(detailPanel.getByText(operationId, { exact: true })).toBeVisible({ timeout: 30_000 })
+    const panelBox = await detailPanel.boundingBox()
+    expect(panelBox?.width ?? 0).toBeGreaterThanOrEqual(1000)
+    await detailPanel.getByRole('button', { name: '关闭' }).click()
+    await expect(detailPanel).toBeHidden()
+    await expect.poll(async () => await shell.evaluate(() => document.querySelector<HTMLElement>('[data-conversation-scroll]')?.scrollTop ?? window.scrollY)).toBe(scrollBefore)
+    await expect.poll(async () => await shell.evaluate(() => document.activeElement?.textContent ?? '')).toContain('查看详情')
 
     // B 会话不显示 A 的结果卡；切回 A 后同一 operationId 恢复。
     const sessionB = await createDesktopSession(shell)
@@ -1230,7 +1231,7 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     })
     await expect.poll(async () => await readCodingSession(shell)).toBe(sessionA)
     await waitForReadySession(shell)
-    await expect(dock.locator('[data-build-card]')).toHaveAttribute('data-operation-id', pending.operationId, { timeout: 60_000 })
+    await expect(dock.locator('[data-build-card]')).toHaveAttribute('data-operation-id', operationId, { timeout: 60_000 })
 
     // 关窗后任务主页按同一 operationId 找回。
     const homePromise = app.waitForEvent('window')
@@ -1239,9 +1240,9 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     })
     const home = await homePromise
     await home.waitForLoadState('domcontentloaded')
-    await expect(home.getByText(new RegExp(shortIdOf(pending.operationId), 'u')).first()).toBeVisible({ timeout: 60_000 })
+    await expect(home.getByText(new RegExp(shortIdOf(operationId), 'u')).first()).toBeVisible({ timeout: 60_000 })
     console.log('MCU_SESSION_BUILD_EVIDENCE', JSON.stringify({
-      operationId: pending.operationId,
+      operationId,
       sessionA,
       sessionB,
       widths: [1440, 1024],
