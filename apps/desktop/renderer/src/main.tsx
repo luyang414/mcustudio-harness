@@ -7,7 +7,6 @@ import './styles/vendor/scrollbar.css'
 import './styles/app.css'
 import { App } from './App'
 import { BuildPage } from './build/BuildPage'
-import { ProjectOverviewPage } from './overview/ProjectOverviewPage'
 import { PlatformHomePage } from './platform/PlatformHomePage'
 import { bindView } from './state/view-store'
 
@@ -23,6 +22,6 @@ if (container === null) throw new Error('missing #root')
 
 createRoot(container).render(
   <StrictMode>
-    {platformPage ? <PlatformHomePage /> : overviewPage ? <ProjectOverviewPage /> : buildPage ? <BuildPage /> : <App />}
+    {platformPage || overviewPage ? <PlatformHomePage /> : buildPage ? <BuildPage /> : <App />}
   </StrictMode>,
 )

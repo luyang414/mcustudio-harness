@@ -1,25 +1,161 @@
 /**
- * MCU Studio 平台主页（独立窗口）。
+ * MCU Studio 平台入口 / 工程概览（独立窗口）。
  *
- * 只列已登记工程及其默认构建配置；工程概览与开发会话是后续动作。
- * 通用 Coding 首页不在此页内，也不被替换。
+ * 视觉按设计原型 V-01 实现；数据只读取主进程已登记的工程、构建配置、工具与
+ * 操作记录。硬件资料、知识库与设备页在本切片只保留入口，不伪造事实。
  */
 import { useCallback, useEffect, useState } from 'react'
-import type { PlatformProject } from '../api'
+import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
+import type { OverviewBuildConfig, OverviewInfo, PlatformProject } from '../api'
+import css from './PlatformHomePage.module.css'
+
+type NavId = 'overview' | 'session' | 'knowledge' | 'execution'
+type SectionId = Exclude<NavId, 'session'>
+
+const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
+  { id: 'overview', symbol: '▣', label: '工程概览' },
+  { id: 'session', symbol: '◫', label: '开发会话' },
+  { id: 'knowledge', symbol: '▤', label: '知识库' },
+  { id: 'execution', symbol: '▷', label: '构建与设备' },
+]
+
+function baseName(path: string): string {
+  return path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path
+}
+
+function configLabel(item: OverviewBuildConfig): string {
+  return `${item.displayName}@${item.revision}`
+}
+
+function recentLabel(record: BuildSummaryView | undefined): string {
+  if (record === undefined) return '无记录或未取得'
+  return `${record.shortId} · ${record.lifecycleLabel}${record.outcomeLabel === undefined ? '' : ` · ${record.outcomeLabel}`}${record.hexAvailable ? ' · 可用 HEX' : ''}`
+}
+
+function badgeClass(kind: 'ok' | 'warn' | 'bad' | undefined): string {
+  const base = css.badge ?? ''
+  return kind === 'ok' ? `${base} ${css.badgeOk ?? ''}`
+    : kind === 'warn' ? `${base} ${css.badgeWarn ?? ''}`
+      : kind === 'bad' ? `${base} ${css.badgeBad ?? ''}`
+        : base
+}
+
+function SectionPlaceholder(props: { page: SectionId; onBack: () => void }) {
+  if (props.page === 'knowledge') {
+    return (
+      <>
+        <div className={css.pageHeading}>
+          <div>
+            <div className={css.eyebrow}>KNOWLEDGE / 本地资料与外设资产</div>
+            <h1>知识库</h1>
+            <p>开发者查同一份依据，维护者可独立导入、核对和修正。</p>
+          </div>
+          <div className={css.headingActions}>
+            <button type="button" onClick={props.onBack}>← 返回工程概览</button>
+          </div>
+        </div>
+        <section className={css.card}>
+          <div className={css.cardHeader}>
+            <h2>资料入口</h2>
+            <span className={badgeClass('warn')}>前端骨架</span>
+          </div>
+          <dl className={css.definition}>
+            <dt>本地资料根</dt>
+            <dd><span className={css.subtle}>尚未接入</span><small>本页不扫描目录，也不读取资料正文</small></dd>
+            <dt>外设资产</dt>
+            <dd><span className={css.subtle}>尚未接入</span><small>等待 USART 等外设事实与实例关联</small></dd>
+            <dt>版本与来源</dt>
+            <dd><span className={css.subtle}>尚未取得</span><small>发布版、组件版和实际使用分别记录</small></dd>
+          </dl>
+          <div className={css.actions}>
+            <button type="button" disabled>导入本地资料</button>
+            <button type="button" disabled>打开 USART 资产</button>
+          </div>
+          <p className={css.sectionNote}>知识库页面先占位，功能与数据接入另行切片；不从工程路径推断资料内容。</p>
+        </section>
+        <div className={css.footnote}>页面只展示已接入的事实；未接入的能力保持为空，不伪造资料或结论。</div>
+      </>
+    )
+  }
+  return (
+    <>
+      <div className={css.pageHeading}>
+        <div>
+          <div className={css.eyebrow}>EXECUTION / 构建与板级反馈</div>
+          <h1>构建与设备</h1>
+          <p>原工具链与原工程，关联输入、产物、实际设备和运行观测。</p>
+        </div>
+        <div className={css.headingActions}>
+          <button type="button" onClick={props.onBack}>← 返回工程概览</button>
+        </div>
+      </div>
+      <div className={css.configGrid}>
+        <section className={css.card}>
+          <div className={css.cardHeader}>
+            <h2>01 / 构建固件</h2>
+            <span className={badgeClass('warn')}>前端骨架</span>
+          </div>
+          <dl className={css.definition}>
+            <dt>当前配置</dt>
+            <dd><span className={css.subtle}>工程默认配置</span><small>本会话选择在开发会话内接入</small></dd>
+            <dt>构建输入</dt>
+            <dd><span className={css.subtle}>尚未执行</span><small>不从其他工程或历史记录推断</small></dd>
+            <dt>产物与日志</dt>
+            <dd><span className={css.subtle}>尚未取得</span><small>已结束记录可从最近构建打开详情</small></dd>
+          </dl>
+          <div className={css.actions}>
+            <button type="button" disabled>模拟构建</button>
+            <button type="button" onClick={props.onBack}>查看工程概览</button>
+          </div>
+        </section>
+        <section className={css.card}>
+          <div className={css.cardHeader}>
+            <h2>02 / 指定设备烧录</h2>
+            <span className={badgeClass('warn')}>前端骨架</span>
+          </div>
+          <dl className={css.definition}>
+            <dt>产物身份</dt>
+            <dd><span className={css.subtle}>没有当前可用产物</span><small>不把 DEMO 标识当作实际文件 Hash</small></dd>
+            <dt>目标板</dt>
+            <dd><span className={css.subtle}>尚未提供</span><small>等待硬件目标页登记</small></dd>
+            <dt>探针实例</dt>
+            <dd><span className={css.subtle}>未枚举</span><small>页面不连接或检测设备</small></dd>
+          </dl>
+          <div className={css.actions}>
+            <button type="button" disabled>开始烧录</button>
+            <button type="button" disabled>选择设备</button>
+          </div>
+        </section>
+      </div>
+      <div className={css.footnote}>构建与设备页先占位；真实派发、产物确认和设备操作仍以操作 Host 与后续切片为准。</div>
+    </>
+  )
+}
 
 export function PlatformHomePage() {
   const [projects, setProjects] = useState<readonly PlatformProject[]>([])
+  const [overview, setOverview] = useState<OverviewInfo>()
+  const [records, setRecords] = useState<readonly BuildSummaryView[]>([])
+  const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
-  const [loading, setLoading] = useState(true)
+  const [activeNav, setActiveNav] = useState<SectionId>('overview')
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
     try {
-      setProjects(await window.mcuDesktop.mcu.platform.info())
+      const api = window.mcuDesktop.mcu
+      const listed = await api.platform.info()
+      setProjects(listed)
+      const [info, builds] = await Promise.all([
+        api.overviewInfo().catch(() => undefined),
+        api.listOperations({ limit: 8 }).catch(() => undefined),
+      ])
+      setOverview(info)
+      setRecords(builds?.records ?? [])
       setError(undefined)
     } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '读取平台主页失败')
+      setError(loadError instanceof Error ? loadError.message : '读取平台工程失败')
     } finally {
       setLoading(false)
     }
@@ -27,59 +163,395 @@ export function PlatformHomePage() {
 
   useEffect(() => { void load() }, [load])
 
-  const openOverview = async (root: string): Promise<void> => {
+  const active = projects.find(project => project.root === overview?.root)
+    ?? projects.find(project => project.open)
+    ?? projects[0]
+  const name = overview?.displayName ?? active?.displayName ?? (overview === undefined ? '' : baseName(overview.root))
+  const defaultConfig = overview?.configs?.find(config => config.default)
+    ?? overview?.configs?.find(config => config.id === overview.defaultBuildConfigId)
+    ?? overview?.configs?.[0]
+  const recent = records[0] ?? active?.recent
+  const tool = overview?.tool
+  const activeTitle = activeNav === 'knowledge' ? '知识库' : activeNav === 'execution' ? '构建与设备' : '工程概览'
+
+  const run = async (action: () => Promise<unknown>, message: string): Promise<void> => {
     try {
-      await window.mcuDesktop.mcu.platform.openOverview(root)
-    } catch (openError) {
-      setError(openError instanceof Error ? openError.message : '打开工程概览失败')
+      await action()
+      setNotice(message)
+      setError(undefined)
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : message)
     }
   }
 
-  const focusProject = async (root: string): Promise<void> => {
-    try {
-      const focused = await window.mcuDesktop.mcu.platform.focusProject(root)
-      setNotice(focused ? '已聚焦该工程窗口。' : '该工程当前没有打开窗口。')
-    } catch (focusError) {
-      setError(focusError instanceof Error ? focusError.message : '聚焦工程失败')
+  const openSession = (root: string | undefined): void => {
+    if (root === undefined) return
+    void (async () => {
+      try {
+        const focused = await window.mcuDesktop.mcu.platform.focusProject(root)
+        if (focused) {
+          setNotice('已聚焦当前工程窗口。')
+          setError(undefined)
+          return
+        }
+        const opened = await window.mcuDesktop.mcu.platform.openSession(root)
+        if (!opened) throw new Error('开发会话窗口未打开；请稍后重试。')
+        setNotice('已打开该工程的开发会话。')
+        setError(undefined)
+      } catch (actionError) {
+        setError(actionError instanceof Error ? actionError.message : '打开开发会话失败')
+      }
+    })()
+  }
+
+  const openOverview = (root: string | undefined): void => {
+    if (root === undefined) return
+    void run(
+      () => window.mcuDesktop.mcu.platform.openOverview(root),
+      '已打开该工程的概览窗口。',
+    )
+  }
+
+  const openDetail = (root: string | undefined, operationId: string): void => {
+    if (root === undefined) return
+    void run(
+      () => window.mcuDesktop.mcu.platform.openBuild(root, operationId),
+      '已打开构建详情。',
+    )
+  }
+
+  const chooseNav = (id: NavId): void => {
+    if (id === 'session') {
+      openSession(active?.root)
+      return
+    }
+    setActiveNav(id)
+    if (id === 'knowledge') {
+      setNotice('知识库页面先展示入口与资料位置；导入、扫描和正文尚未接入。')
+      return
+    }
+    if (id === 'execution') {
+      setNotice('构建与设备页面先展示输入、产物和设备位置；派发与连接尚未接入。')
     }
   }
 
   return (
-    <div className="app" data-platform-home="">
-      <header className="topbar">
-        <div className="brand">MCU Studio · 平台主页</div>
-        <span className="muted">{projects.length} 个已登记工程</span>
-        <span className="spacer" />
-        <button type="button" disabled={loading} onClick={() => void load()}>刷新</button>
-      </header>
-      {error === undefined ? null : <div className="banner error">{error}</div>}
-      {notice === undefined ? null : <div className="banner">{notice}</div>}
-      <main className="layout">
-        <div className="column">
-          <section className="panel">
-            <header className="panel-head"><h2>已登记工程</h2></header>
-            <div className="stack">
-              {projects.length === 0 ? <p className="muted">还没有登记工程。打开工程后会在本页出现。</p> : projects.map(project => (
-                <div key={project.root} className="row" data-platform-project={project.root} style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
-                  <span>
-                    <strong>{project.displayName}</strong>
-                    {project.open ? <span className="muted"> · 工程窗口已打开</span> : null}
-                  </span>
-                  <code style={{ wordBreak: 'break-all' }}>{project.root}</code>
-                  <span className="muted">
-                    {project.configLabel === '' ? '没有可用的默认构建配置' : project.configLabel}
-                    {project.configError === undefined ? '' : ` · ${project.configError}`}
-                  </span>
-                  <span className="row">
-                    <button type="button" onClick={() => void openOverview(project.root)}>工程概览</button>
-                    <button type="button" onClick={() => void focusProject(project.root)}>开发会话</button>
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
+    <div className={css.shell} data-platform-home="" data-project-overview="">
+      <aside className={css.sidebar} aria-label="主导航">
+        <div className={css.brand}>
+          <span className={css.brandMark}>M</span>
+          <div>
+            MCU Studio
+            <small>从工程，到实板</small>
+          </div>
         </div>
-      </main>
+        <div className={css.workspaceLabel}>工作区</div>
+        <nav className={css.nav}>
+          {NAV.map(item => (
+            <button
+              key={item.id}
+              type="button"
+              className={`${css.navButton} ${activeNav === item.id ? css.navButtonActive : ''}`}
+              aria-current={activeNav === item.id ? 'page' : undefined}
+              onClick={() => chooseNav(item.id)}
+            >
+              <span className={css.navSymbol} aria-hidden="true">{item.symbol}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+        <div className={css.sidebarProject}>
+          <span className={css.subtle}>当前工程</span>
+          <strong>{name === '' ? '尚未登记工程' : name}</strong>
+          <code>{overview === undefined && active === undefined ? '等待工程登记' : `工程 · ${baseName(overview?.root ?? active?.root ?? '')}`}</code>
+          <div className={css.sidebarBadge}>
+            <span className={badgeClass(active?.open === true ? 'ok' : undefined)}>
+              {active?.open === true ? '工程窗口已打开' : '平台入口 · 单窗口'}
+            </span>
+          </div>
+        </div>
+        {projects.length > 1 ? (
+          <div className={css.projectList}>
+            <div className={css.projectListTitle}>已登记工程 · {projects.length}</div>
+            {projects.map(project => (
+              <button
+                key={project.root}
+                type="button"
+                className={`${css.projectListRow} ${project.root === active?.root ? css.projectListRowCurrent : ''}`}
+                title={project.root}
+                onClick={() => openOverview(project.root)}
+              >
+                {project.displayName}
+              </button>
+            ))}
+          </div>
+        ) : null}
+        <div className={css.sidebarBottom}>
+          <span><span className={css.statusDot} />本地工程</span>
+          <small>构建结论以操作记录为准</small>
+        </div>
+      </aside>
+
+      <div className={css.workspace}>
+        <header className={css.topbar}>
+          <div className={css.breadcrumb}>
+            <span>工作区</span>
+            <span className={css.breadcrumbSep}>/</span>
+            <strong>{activeTitle}</strong>
+            {name === '' ? null : <><span className={css.breadcrumbSep}>/</span><span>{name}</span></>}
+          </div>
+          <div className={css.topbarActions}>
+            <span className={css.topbarLabel}>工程默认</span>
+            <span className={css.configPill} title={defaultConfig === undefined ? '尚未登记构建配置' : configLabel(defaultConfig)}>
+              <span className={css.configPillDot} />
+              {defaultConfig?.displayName ?? active?.configLabel ?? '尚未登记'}
+            </span>
+            <button type="button" onClick={() => void load()} disabled={loading}>刷新</button>
+            <button type="button" onClick={() => void window.mcuDesktop.mcu.openBuildWindow()}>构建记录</button>
+            <button type="button" className={css.primary} onClick={() => openSession(active?.root)} disabled={active === undefined}>
+              进入开发会话
+            </button>
+            <span className={css.avatar} aria-label="本地用户">本</span>
+          </div>
+        </header>
+
+        <div className={css.contextSummary}>
+          <span>工程 <strong>{name === '' ? '尚未登记' : name}</strong></span>
+          <span>构建配置 <strong>{defaultConfig?.displayName ?? '尚未登记'}</strong></span>
+          <span>本机工具 <strong>{tool === undefined ? '未取得' : tool.version}</strong></span>
+          <span>最近构建：<strong>{recentLabel(recent)}</strong></span>
+        </div>
+
+        <main className={css.main} tabIndex={-1}>
+          {loading && active === undefined ? <p className={css.loading}>正在读取工程…</p> : null}
+          {error === undefined ? null : <div className={`${css.alert} ${css.alertError}`} role="alert">{error}</div>}
+          {notice === undefined ? null : <div className={`${css.alert} ${css.alertInfo}`} role="status">{notice}</div>}
+
+          {activeNav === 'overview' ? (
+            active === undefined && !loading ? (
+              <section className={css.card}>
+                <h2>还没有登记工程</h2>
+                <p className={css.subtle}>打开一个固件工程目录后，平台入口会显示工程位置、构建配置和最近构建。</p>
+                <div className={css.actions}>
+                  <button type="button" className={css.primary} onClick={() => void load()}>重新读取</button>
+                </div>
+              </section>
+            ) : (
+              <>
+              <div className={css.pageHeading}>
+                <div>
+                  <div className={css.eyebrow}>PROJECT / 工程入口与目标</div>
+                  <h1>{name === '' ? '读取工程…' : name}</h1>
+                  <p>一个工程一个窗口；会话与构建配置在工程内分别保存。</p>
+                </div>
+                <div className={css.headingActions}>
+                  <button type="button" onClick={() => openOverview(active?.root)} disabled={active === undefined}>工程概览</button>
+                </div>
+              </div>
+
+              <section className={css.card} data-platform-project={active?.root ?? ''}>
+                <div className={css.cardHeader}>
+                  <h2>工程位置</h2>
+                  <button type="button" onClick={() => void load()} disabled={loading}>重新读取</button>
+                </div>
+                <dl className={css.definition}>
+                  <dt>工程根</dt>
+                  <dd>
+                    <code>{overview?.root ?? active?.root ?? '未取得'}</code>
+                    <small>来源：本机工程登记；页面不重新推断路径身份</small>
+                  </dd>
+                  <dt>工程身份</dt>
+                  <dd>
+                    <code>{overview?.projectId ?? active?.projectId ?? '未取得'}</code>
+                    <small>由工程根生成，用于隔离操作记录与构建配置</small>
+                  </dd>
+                  <dt>构建工作目录</dt>
+                  <dd>
+                    {defaultConfig === undefined
+                      ? <span className={css.subtle}>尚未登记构建配置</span>
+                      : <><code>{defaultConfig.workdir}</code><small>{defaultConfig.displayName} · 工程默认配置</small></>}
+                  </dd>
+                  <dt>外部监测根</dt>
+                  <dd>
+                    {(overview?.externalRoots ?? []).length === 0
+                      ? <span className={css.subtle}>未登记</span>
+                      : (overview?.externalRoots ?? []).map(root => <code key={root} style={{ display: 'block' }}>{root}</code>)}
+                  </dd>
+                </dl>
+                {overview?.configError === undefined ? null : <p className={css.alertError}>工程配置：{overview.configError}</p>}
+                <p className={css.subtle}>
+                  工程默认：{defaultConfig === undefined ? '未登记' : configLabel(defaultConfig)} · <span data-platform-recent="">最近构建：{recentLabel(recent)}</span>
+                </p>
+                <div className={css.actions}>
+                  <button type="button" onClick={() => openOverview(active?.root)}>工程概览</button>
+                  <button type="button" onClick={() => openSession(active?.root)}>开发会话</button>
+                  {recent === undefined ? null : (
+                    <button type="button" onClick={() => openDetail(active?.root, recent.operationId)}>查看最近构建</button>
+                  )}
+                </div>
+                <p className={css.sectionNote}>平台入口只读取登记信息；打开另一工程仍走独立窗口，不修改当前工程根。</p>
+              </section>
+
+              <section className={css.card}>
+                <h2>构建配置可以共存</h2>
+                <p>
+                  工程默认：<strong>{defaultConfig?.displayName ?? '尚未登记'}</strong>
+                  <span className={css.subtle}> · 当前会话尚未创建，页面只展示工程默认</span>
+                </p>
+                <p className={css.subtle}>
+                  临时选择只影响本会话；「设为工程默认」是独立动作，不更改已有会话或已提交构建。EIDE 不另算第三种编译器。
+                </p>
+                {(overview?.configs ?? []).length === 0 ? (
+                  <p className={css.subtle}>没有可读取的构建配置。请先补齐工程根的 mcustudio.json。</p>
+                ) : (
+                  <div className={css.configGrid}>
+                    {(overview?.configs ?? []).map(config => (
+                      <article key={config.id} className={css.configCard} data-overview-config={config.id}>
+                        <div className={css.cardHeader}>
+                          <h3>{config.displayName}{config.default ? ' · 默认' : ''}</h3>
+                          <span className={badgeClass(config.default ? 'ok' : undefined)}>
+                            {config.default ? '工程默认' : '可共存'}
+                          </span>
+                        </div>
+                        <dl className={css.definition}>
+                          <dt>原生入口</dt>
+                          <dd>
+                            <code>{config.entryPath}</code>
+                            <small>{config.entryType}</small>
+                          </dd>
+                          <dt>target</dt>
+                          <dd>{config.target}</dd>
+                          <dt>工具链</dt>
+                          <dd>{config.toolchain}</dd>
+                          <dt>工作目录</dt>
+                          <dd><code>{config.workdir}</code></dd>
+                          <dt>可用状态</dt>
+                          <dd>
+                            <span className={badgeClass('ok')}>配置已登记</span>
+                            <small>以操作 Host 的重新校验结果为准</small>
+                          </dd>
+                        </dl>
+                        <div className={css.actions}>
+                          <button type="button" disabled title="会话创建后接入">本会话使用</button>
+                          <button type="button" disabled={config.default} title={config.default ? '已经是工程默认' : '待接入'}>设为工程默认</button>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                <p className={css.sectionNote}>本页只展示配置事实；构建入口、工具和输入是否可用，仍以执行前重新校验为准。</p>
+              </section>
+
+              <section className={css.card}>
+                <h2>构建声明与实际使用</h2>
+                <p className={css.subtle}>声明来自工程配置；实际工具与依赖只在构建执行后记录。没有执行记录时不自动补全。</p>
+                <dl className={css.definition}>
+                  <dt>本机工具</dt>
+                  <dd data-overview-tool="">
+                    {tool === undefined
+                      ? <span className={css.subtle}>{overview?.toolError ?? '尚未读取到本机绑定'}</span>
+                      : <><code>{tool.version}</code><small>{tool.path}</small></>}
+                  </dd>
+                  <dt>配置数量</dt>
+                  <dd>{overview?.configs?.length ?? 0} 套 · 工程默认 <code>{defaultConfig?.id ?? '未登记'}</code></dd>
+                  <dt>SDK 发布版</dt>
+                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>不从工程路径或外部目录推断 SDK 版本</small></dd>
+                  <dt>HAL 组件版</dt>
+                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>等待构建输入或资料页提供事实</small></dd>
+                  <dt>工程声明 Pack</dt>
+                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>工程声明与实际编译 Pack 分开记录</small></dd>
+                  <dt>实际编译依赖</dt>
+                  <dd>
+                    {recent === undefined
+                      ? '本工程尚无本轮构建记录；不能沿用其他工程的结论'
+                      : `最近一次构建：${recent.shortId} · ${recent.configLabel}`}
+                  </dd>
+                  <dt>实际编译工具</dt>
+                  <dd>
+                    {recent === undefined
+                      ? '尚未执行本工程的构建'
+                      : tool === undefined ? '构建记录未提供工具版本' : `${tool.version} · ${tool.path}`}
+                  </dd>
+                </dl>
+                <p className={css.sectionNote}>本页不扫描 SDK、不读取 Pack，也不把工程声明当作实际使用结果。</p>
+              </section>
+
+              <div className={css.targets}>
+                <section className={css.card}>
+                  <div className={css.cardHeader}>
+                    <h2>硬件目标</h2>
+                    <span className={badgeClass('warn')}>待接入</span>
+                  </div>
+                  <dl className={css.definition}>
+                    <dt>完整料号</dt>
+                    <dd><span className={css.subtle}>尚未提供</span><small>本版本未接入硬件资料；不从构建配置推断</small></dd>
+                    <dt>封装</dt>
+                    <dd><span className={css.subtle}>待确认</span><small>没有独立封装证据；不由料号自动补全</small></dd>
+                    <dt>板卡版本</dt>
+                    <dd><span className={css.subtle}>尚未提供</span><small>等待工程资料页登记</small></dd>
+                    <dt>相关接线</dt>
+                    <dd><span className={css.subtle}>尚未提供</span><small>页面不检测当前串口或探针连接</small></dd>
+                    <dt>本轮确认范围</dt>
+                    <dd><span className={css.subtle}>尚未确认</span><small>只保存用户确认的范围，不把未知字段改成已核对</small></dd>
+                  </dl>
+                </section>
+                <section className={css.card}>
+                  <div className={css.cardHeader}>
+                    <h2>实际设备与设备计划</h2>
+                    <span className={badgeClass('warn')}>待接入</span>
+                  </div>
+                  <dl className={css.definition}>
+                    <dt>探针 / 传输</dt>
+                    <dd><span className={css.subtle}>尚未选择</span><small>本页不枚举设备</small></dd>
+                    <dt>识别范围</dt>
+                    <dd><span className={css.subtle}>未知</span><small>等待实际设备识别</small></dd>
+                    <dt>串口</dt>
+                    <dd><span className={css.subtle}>未登记</span><small>COM 号不代表固定实板</small></dd>
+                    <dt>烧录 Pack</dt>
+                    <dd><span className={css.subtle}>尚无记录</span><small>等待具体设备计划</small></dd>
+                    <dt>Flash 算法</dt>
+                    <dd><span className={css.subtle}>尚无记录</span><small>不由工程宏决定</small></dd>
+                  </dl>
+                </section>
+              </div>
+
+              <section className={css.card}>
+                <div className={css.cardHeader}>
+                  <h2>最近构建</h2>
+                  <span className={css.subtle}>{records.length} 条</span>
+                </div>
+                {records.length === 0 ? (
+                  <p className={css.recentEmpty}>还没有构建记录。构建入口会在会话内接入。</p>
+                ) : (
+                  <div className={css.recentList}>
+                    {records.map(record => (
+                      <div key={record.operationId} className={css.recentRow} data-platform-operation={record.operationId}>
+                        <code>{record.shortId}</code>
+                        <span className={css.subtle}>{record.configLabel}</span>
+                        <span>{record.lifecycleLabel}</span>
+                        {record.outcomeLabel === undefined ? null : <span>{record.outcomeLabel}</span>}
+                        {record.hexAvailable ? <span className={badgeClass('ok')}>可用 HEX</span> : null}
+                        <span className={css.recentSpacer} />
+                        <button type="button" onClick={() => openDetail(active?.root, record.operationId)}>查看详情</button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <div className={css.windowNote}>
+                本页是 MCU Studio 平台入口和工程概览；通用 Coding 首页仍保留原页面，可从「开发会话」进入。
+              </div>
+              <div className={css.footnote}>
+                页面只展示主进程登记与操作记录中的事实；模拟或未接入的能力不会显示为已完成。
+              </div>
+              </>
+            )
+          ) : (
+            <SectionPlaceholder page={activeNav} onBack={() => setActiveNav('overview')} />
+          )}
+        </main>
+      </div>
     </div>
   )
 }

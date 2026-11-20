@@ -1360,6 +1360,7 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card).toContainText(projectRoot)
     await expect(card).toContainText('GCC / Make（EIDE）@1')
+    await expect(card.locator('[data-platform-recent]')).toContainText('最近构建：无记录或未取得')
 
     const overviewPromise = app.waitForEvent('window')
     await card.getByRole('button', { name: '工程概览' }).click()

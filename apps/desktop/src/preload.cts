@@ -301,8 +301,12 @@ const api = Object.freeze({
       info: (): Promise<unknown> => ipcRenderer.invoke('desktop:platform-info') as Promise<unknown>,
       openOverview: (root: string): Promise<boolean> =>
         ipcRenderer.invoke('desktop:platform-open-overview', root) as Promise<boolean>,
+      openBuild: (root: string, operationId: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-open-build', root, operationId) as Promise<boolean>,
       focusProject: (root: string): Promise<boolean> =>
         ipcRenderer.invoke('desktop:platform-focus-project', root) as Promise<boolean>,
+      openSession: (root: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-open-session', root) as Promise<boolean>,
     }),
   }),
 })

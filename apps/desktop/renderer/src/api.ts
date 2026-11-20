@@ -2,7 +2,7 @@
 
 import type {
   BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery, BuildRecordResult,
-  BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
+  BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult, BuildSummaryView,
   DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
 
@@ -86,6 +86,7 @@ export interface PlatformProject {
   readonly configLabel: string
   readonly configError?: string
   readonly open: boolean
+  readonly recent?: BuildSummaryView
 }
 
 export interface McuDesktopApi {
@@ -130,7 +131,9 @@ export interface McuDesktopApi {
     platform: {
       info(): Promise<PlatformProject[]>
       openOverview(root: string): Promise<boolean>
+      openBuild(root: string, operationId: string): Promise<boolean>
       focusProject(root: string): Promise<boolean>
+      openSession(root: string): Promise<boolean>
     }
     openBuildWindow(operationId?: string): Promise<boolean>
   }
