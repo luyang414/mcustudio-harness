@@ -651,6 +651,82 @@
   font-size: 10px;
 }
 
+.searchRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.searchRow input {
+  width: min(420px, 100%);
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.searchRow input:focus-visible {
+  outline: 3px solid #9fc6bf;
+  outline-offset: 1px;
+}
+
+.tabs {
+  display: flex;
+  gap: 20px;
+  margin: 0 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tab {
+  padding: 10px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.tab:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
+}
+
+.tabActive {
+  color: var(--accent);
+  font-weight: 600;
+  border-bottom: 2px solid var(--accent);
+}
+
+.empty {
+  padding: 35px;
+  border: 1px dashed #cbd5d6;
+  border-radius: 8px;
+  color: var(--muted);
+  text-align: center;
+}
+
+.empty h2 {
+  margin: 12px 0 7px;
+  color: var(--ink);
+}
+
+.empty p {
+  max-width: 560px;
+  margin: 0 auto 16px;
+  font-size: 12px;
+}
+
+.emptySymbol {
+  color: #8ba19b;
+  font-size: 32px;
+  line-height: 1;
+}
+
 .windowNote {
   margin-top: 17px;
   padding: 13px 16px;

@@ -40,8 +40,20 @@ function badgeClass(kind: 'ok' | 'warn' | 'bad' | undefined): string {
         : base
 }
 
-function SectionPlaceholder(props: { page: SectionId; onBack: () => void }) {
+function SectionPlaceholder(props: {
+  page: SectionId
+  projectName: string
+  externalRoots: readonly string[]
+  onBack: () => void
+}) {
+  const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
+  const [query, setQuery] = useState('')
   if (props.page === 'knowledge') {
+    const tabs: ReadonlyArray<{ id: typeof knowledgeTab; label: string }> = [
+      { id: 'all', label: '全部资料' },
+      { id: 'peripheral', label: '外设资产' },
+      { id: 'review', label: '待核对' },
+    ]
     return (
       <>
         <div className={css.pageHeading}>
@@ -55,25 +67,76 @@ function SectionPlaceholder(props: { page: SectionId; onBack: () => void }) {
           </div>
         </div>
         <section className={css.card}>
-          <div className={css.cardHeader}>
-            <h2>资料入口</h2>
-            <span className={badgeClass('warn')}>前端骨架</span>
+          <div className={css.searchRow}>
+            <input
+              type="search"
+              value={query}
+              placeholder="搜索资料、外设或字段"
+              aria-label="搜索资料"
+              onChange={event => setQuery(event.target.value)}
+            />
+            <button type="button" disabled>搜索</button>
+            <button type="button" disabled title="资料导入尚未接入">导入本地资料</button>
           </div>
-          <dl className={css.definition}>
-            <dt>本地资料根</dt>
-            <dd><span className={css.subtle}>尚未接入</span><small>本页不扫描目录，也不读取资料正文</small></dd>
-            <dt>外设资产</dt>
-            <dd><span className={css.subtle}>尚未接入</span><small>等待 USART 等外设事实与实例关联</small></dd>
-            <dt>版本与来源</dt>
-            <dd><span className={css.subtle}>尚未取得</span><small>发布版、组件版和实际使用分别记录</small></dd>
-          </dl>
-          <div className={css.actions}>
+          <div className={css.tabs} role="tablist" aria-label="知识库范围">
+            {tabs.map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={knowledgeTab === tab.id}
+                className={`${css.tab} ${knowledgeTab === tab.id ? css.tabActive : ''}`}
+                onClick={() => setKnowledgeTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+          <div className={css.empty}>
+            <div className={css.emptySymbol} aria-hidden="true">▤</div>
+            <h2>{query.trim() === '' ? '还没有本地资料' : '没有匹配的资料'}</h2>
+            <p>
+              {query.trim() === ''
+                ? '导入 SDK、参考手册或外设说明后，这里按来源、版本和核对状态展示。'
+                : `当前没有与「${query.trim()}」匹配的本地事实；不会用工程路径或历史结果补全。`}
+            </p>
             <button type="button" disabled>导入本地资料</button>
-            <button type="button" disabled>打开 USART 资产</button>
           </div>
-          <p className={css.sectionNote}>知识库页面先占位，功能与数据接入另行切片；不从工程路径推断资料内容。</p>
+          <p className={css.sectionNote}>知识库页面先完成浏览结构；导入、扫描、正文读取与修正动作尚未接入。</p>
         </section>
-        <div className={css.footnote}>页面只展示已接入的事实；未接入的能力保持为空，不伪造资料或结论。</div>
+        <div className={css.targets}>
+          <section className={css.card}>
+            <h2>工程关联</h2>
+            <dl className={css.definition}>
+              <dt>工程</dt>
+              <dd>{props.projectName === '' ? '尚未登记' : props.projectName}</dd>
+              <dt>工程资料根</dt>
+              <dd><span className={css.subtle}>尚未接入</span><small>知识资料不跟随构建工作目录</small></dd>
+              <dt>外部监测根</dt>
+              <dd>
+                {props.externalRoots.length === 0
+                  ? <span className={css.subtle}>未登记</span>
+                  : props.externalRoots.map(root => <code key={root} style={{ display: 'block' }}>{root}</code>)}
+                <small>仅表示构建监测范围，不当作知识资料根</small>
+              </dd>
+            </dl>
+          </section>
+          <section className={css.card}>
+            <div className={css.cardHeader}>
+              <h2>外设资产</h2>
+              <span className={badgeClass('warn')}>待接入</span>
+            </div>
+            <dl className={css.definition}>
+              <dt>USART</dt>
+              <dd><span className={css.subtle}>尚未导入</span><small>等待实例、引脚和 SDK 映射</small></dd>
+              <dt>GPIO</dt>
+              <dd><span className={css.subtle}>尚未导入</span><small>不从工程源码自动推断</small></dd>
+              <dt>版本差异</dt>
+              <dd><span className={css.subtle}>尚未取得</span><small>发布版与实际使用分开记录</small></dd>
+            </dl>
+          </section>
+        </div>
+        <div className={css.footnote}>页面只展示已接入的事实；未接入的资料保持为空，不伪造来源或结论。</div>
       </>
     )
   }
@@ -561,7 +624,12 @@ export function PlatformHomePage() {
               </>
             )
           ) : (
-            <SectionPlaceholder page={activeNav} onBack={() => setActiveNav('overview')} />
+            <SectionPlaceholder
+              page={activeNav}
+              projectName={name}
+              externalRoots={overview?.externalRoots ?? []}
+              onBack={() => setActiveNav('overview')}
+            />
           )}
         </main>
       </div>
