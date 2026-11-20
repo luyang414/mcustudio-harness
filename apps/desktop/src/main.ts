@@ -1102,6 +1102,7 @@ let buildWindowProjectRoot: string | undefined
 
 async function openBuildWindow(projectRoot: string, operationId?: string): Promise<boolean> {
   try {
+    assertWorkspaceIdle()
     if (buildWindow !== undefined && !buildWindow.isDestroyed()) {
       const windowId = idOf(buildWindow)
       if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
@@ -1137,6 +1138,7 @@ async function openBuildWindow(projectRoot: string, operationId?: string): Promi
     windowsById.set(windowId, created)
     buildWindowProjects.set(windowId, projectRoot)
     buildWindowProjectRoot = projectRoot
+    buildWindow = created
     installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
@@ -1155,7 +1157,6 @@ async function openBuildWindow(projectRoot: string, operationId?: string): Promi
     await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), {
       hash: 'build', ...(operationId === undefined ? {} : { query: { operationId } }),
     })
-    buildWindow = created
     return true
   } catch (error) {
     diagnostic('build.window-create-failed', diagnosticError(error))
@@ -1169,6 +1170,7 @@ let overviewWindowProjectRoot: string | undefined
 
 async function openOverviewWindow(projectRoot: string): Promise<boolean> {
   try {
+    assertWorkspaceIdle()
     if (overviewWindow !== undefined && !overviewWindow.isDestroyed()) {
       const windowId = idOf(overviewWindow)
       if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
@@ -1202,6 +1204,7 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
     // 与构建窗共用“窗口 → 工程”登记：概览页只读配置与记录，仍由主进程校验归属。
     buildWindowProjects.set(windowId, projectRoot)
     overviewWindowProjectRoot = projectRoot
+    overviewWindow = created
     installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
@@ -1215,7 +1218,6 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
     })
     created.once('ready-to-show', () => { if (!created.isDestroyed()) created.show() })
     await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'overview' })
-    overviewWindow = created
     return true
   } catch (error) {
     diagnostic('overview.window-create-failed', diagnosticError(error))
@@ -1227,8 +1229,18 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
 let platformWindow: InstanceType<typeof BrowserWindow> | undefined
 let platformProjectRoot: string | undefined
 
+/** 切换工程期间关闭会创建新窗口/新构建的入口，避免旧根登记后 client 已被替换。 */
+function switchingWorkspace(): boolean {
+  return platformSwitchInFlight || workspaceBusy
+}
+
+function assertWorkspaceIdle(): void {
+  if (switchingWorkspace()) throw new Error('工作区正在切换，请稍后重试')
+}
+
 /** 从平台页打开当前工程的通用 Coding 窗口；同一工程只保留一个窗口。 */
 async function openProjectSession(projectRoot: string): Promise<boolean> {
+  assertWorkspaceIdle()
   if (projectRoot.toLowerCase() !== workspaceRoot.toLowerCase()) return false
   if (window !== undefined && !window.isDestroyed()) {
     focusWindowById(idOf(window))
@@ -1949,12 +1961,12 @@ if (!gotLock) {
       return true
     })
     ipcMain.handle('desktop:platform-open-session', async (event, root: unknown) => {
-      const windowId = windowIdForSender(event.sender)
-      const platformId = platformWindow !== undefined && !platformWindow.isDestroyed() ? idOf(platformWindow) : ''
-      if (windowId === undefined || platformId === '' || windowId !== platformId) throw new Error('Only the platform window can open a session')
+      const senderRoot = buildFrameProject(event)
+      if (senderRoot === undefined) throw new Error('Unregistered platform frame')
       const requested = typeof root === 'string' ? resolve(root) : ''
-      const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
-      if (!known) throw new Error('Unknown project')
+      if (requested === '' || requested.toLowerCase() !== senderRoot.toLowerCase()) {
+        throw new Error('Session 只能打开发送窗口归属的工程')
+      }
       return openProjectSession(requested)
     })
     ipcMain.handle('desktop:platform-select-project', async (event, root: unknown) => {
@@ -2008,6 +2020,7 @@ if (!gotLock) {
 
     // GCC 页面提交：工程归属只取发送窗口的登记身份；执行参数只从 Host 已确认的快照解析。
     ipcMain.handle('desktop:submit-build', async (event, payload: unknown) => {
+      assertWorkspaceIdle()
       if (!acceptingOperations) throw new Error('dispatch-closed')
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')

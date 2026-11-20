@@ -54,6 +54,8 @@ const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
   { id: 'execution', symbol: '▷', label: '构建与设备' },
 ]
 
+const overviewRoute = typeof window !== 'undefined' && window.location.hash.replace(/^#\/?/u, '') === 'overview'
+
 function baseName(path: string): string {
   return path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path
 }
@@ -86,6 +88,7 @@ function PlatformSectionPage(props: {
   declaration: DeclarationDraft
   projects: readonly PlatformProject[]
   activeRoot: string
+  canSwitchProjects: boolean
   submitting: boolean
   switching: boolean
   onOpenDeclaration: () => void
@@ -149,7 +152,7 @@ function PlatformSectionPage(props: {
                       <dd>{recentLabel(project.recent)}</dd>
                     </dl>
                     <div className={css.actions}>
-                      <button type="button" onClick={() => props.onSelectProject(project.root)} disabled={props.switching}>
+                      <button type="button" onClick={() => props.onSelectProject(project.root)} disabled={props.switching || !props.canSwitchProjects}>
                         {props.switching ? '切换中…' : '切换为当前工程'}
                       </button>
                       <button type="button" onClick={() => props.onOpenSessionFor(project.root)} disabled={!isActive || props.switching}>
@@ -378,8 +381,8 @@ function PlatformSectionPage(props: {
           <p>原工具链与原工程，关联输入、产物、实际设备和运行观测。</p>
         </div>
         <div className={css.headingActions}>
-          <button type="button" onClick={props.onOpenBuild}>构建记录</button>
-          <button type="button" className={css.primary} onClick={props.onOpenSession}>进入开发会话</button>
+          <button type="button" onClick={props.onOpenBuild} disabled={props.switching}>构建记录</button>
+          <button type="button" className={css.primary} onClick={props.onOpenSession} disabled={props.switching}>进入开发会话</button>
           <button type="button" onClick={props.onBack}>← 返回工程概览</button>
         </div>
       </div>
@@ -428,11 +431,11 @@ function PlatformSectionPage(props: {
             </dd>
           </dl>
           <div className={css.actions}>
-            <button type="button" className={css.primary} onClick={props.onSubmitBuild} disabled={props.submitting || defaultConfig === undefined}>
+            <button type="button" className={css.primary} onClick={props.onSubmitBuild} disabled={props.submitting || props.switching || defaultConfig === undefined}>
               {props.submitting ? '正在提交…' : '发起构建'}
             </button>
-            <button type="button" onClick={props.onOpenBuild}>构建记录</button>
-            <button type="button" onClick={props.onOpenSession}>进入开发会话</button>
+            <button type="button" onClick={props.onOpenBuild} disabled={props.switching}>构建记录</button>
+            <button type="button" onClick={props.onOpenSession} disabled={props.switching}>进入开发会话</button>
           </div>
           <p className={css.sectionNote}>发起后打开构建记录页，由用户在页面上核对实际命令与范围后再确认派发；本页不自行派发。</p>
         </section>
@@ -758,6 +761,7 @@ export function PlatformHomePage() {
               type="button"
               className={`${css.navButton} ${activeNav === item.id ? css.navButtonActive : ''}`}
               aria-current={activeNav === item.id ? 'page' : undefined}
+              disabled={switching}
               onClick={() => chooseNav(item.id)}
             >
               <span className={css.navSymbol} aria-hidden="true">{item.symbol}</span>
@@ -784,7 +788,7 @@ export function PlatformHomePage() {
                 type="button"
                 className={`${css.projectListRow} ${project.root === active?.root ? css.projectListRowCurrent : ''}`}
                 title={project.root}
-                disabled={switching}
+                disabled={switching || overviewRoute}
                 onClick={() => selectProject(project.root)}
               >
                 {project.displayName}
@@ -813,8 +817,8 @@ export function PlatformHomePage() {
               {defaultConfig?.displayName ?? active?.configLabel ?? '尚未登记'}
             </span>
             <button type="button" onClick={() => void load()} disabled={loading}>刷新</button>
-            <button type="button" onClick={() => void window.mcuDesktop.mcu.openBuildWindow()}>构建记录</button>
-            <button type="button" className={css.primary} onClick={() => openSession(active?.root)} disabled={active === undefined}>
+            <button type="button" onClick={() => void window.mcuDesktop.mcu.openBuildWindow()} disabled={switching}>构建记录</button>
+            <button type="button" className={css.primary} onClick={() => openSession(active?.root)} disabled={switching || active === undefined}>
               进入开发会话
             </button>
             <span className={css.avatar} aria-label="本地用户">本</span>
@@ -851,7 +855,7 @@ export function PlatformHomePage() {
                   <p>一个工程一个窗口；会话与构建配置在工程内分别保存。</p>
                 </div>
                 <div className={css.headingActions}>
-                  <button type="button" onClick={() => openOverview(active?.root)} disabled={active === undefined}>工程概览</button>
+                  <button type="button" onClick={() => openOverview(active?.root)} disabled={active === undefined || switching}>工程概览</button>
                 </div>
               </div>
 
@@ -889,10 +893,10 @@ export function PlatformHomePage() {
                   工程默认：{defaultConfig === undefined ? '未登记' : configLabel(defaultConfig)} · <span data-platform-recent="">最近构建：{recentLabel(recent)}</span>
                 </p>
                 <div className={css.actions}>
-                  <button type="button" onClick={() => openOverview(active?.root)}>工程概览</button>
-                  <button type="button" onClick={() => openSession(active?.root)}>开发会话</button>
+                  <button type="button" onClick={() => openOverview(active?.root)} disabled={switching}>工程概览</button>
+                  <button type="button" onClick={() => openSession(active?.root)} disabled={switching}>开发会话</button>
                   {recent === undefined ? null : (
-                    <button type="button" onClick={() => openDetail(active?.root, recent.operationId)}>查看最近构建</button>
+                    <button type="button" onClick={() => openDetail(active?.root, recent.operationId)} disabled={switching}>查看最近构建</button>
                   )}
                 </div>
                 <p className={css.sectionNote}>平台入口只读取登记信息；打开另一工程请从平台首页切换，切换会改变当前活动工程。</p>
@@ -1088,6 +1092,7 @@ export function PlatformHomePage() {
               declaration={declaration}
               projects={projects}
               activeRoot={overview?.root ?? active?.root ?? ''}
+              canSwitchProjects={!overviewRoute}
               submitting={submitting}
               switching={switching}
               onOpenDeclaration={openDeclarationDialog}
