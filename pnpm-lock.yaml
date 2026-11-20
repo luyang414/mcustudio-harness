@@ -136,6 +136,9 @@ importers:
       '@agent-desktop/desktop-protocol':
         specifier: workspace:*
         version: link:../../packages/desktop-protocol
+      '@agent-desktop/knowledge-assets':
+        specifier: workspace:*
+        version: link:../../packages/knowledge-assets
       '@agent-desktop/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client

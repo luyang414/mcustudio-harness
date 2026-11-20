@@ -9,7 +9,7 @@ interface ReleaseCheck {
 }
 
 /** 等待已请求停止的操作落盘。清单读不到或出现释放未知时保留核对入口。 */
-async function checkOperationRelease(check: ReleaseCheck): Promise<ReleaseEvidence> {
+export async function checkOperationRelease(check: ReleaseCheck): Promise<ReleaseEvidence> {
   const deadline = Date.now() + (check.timeoutMs ?? 2500)
   for (;;) {
     const snapshot = await check.readPending()

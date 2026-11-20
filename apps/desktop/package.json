@@ -16,6 +16,7 @@
     "@agent-desktop/agent-host": "workspace:*",
     "@agent-desktop/desktop-host": "workspace:*",
     "@agent-desktop/desktop-protocol": "workspace:*",
+    "@agent-desktop/knowledge-assets": "workspace:*",
     "@agent-desktop/mcp-client": "workspace:*",
     "@agent-desktop/operation-host": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",

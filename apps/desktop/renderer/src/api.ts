@@ -2,9 +2,12 @@
 
 import type {
   BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery, BuildRecordResult,
-  BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult, BuildSummaryView,
+  BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult, BuildSummaryView,
   DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
+import type { PlatformQuitAction, PlatformQuitView } from '../../src/platform-quit-review.js'
+import type { ProjectDetails, ProjectDetailsPatch } from '../../src/project-details.js'
+import type { KnowledgeBrowserApi } from '../../src/knowledge-browser-contract.js'
 
 /** 构建页可引用的配置信息；执行参数不在这里，页面也只能用编号与修订。 */
 export interface BuildConfigInfo {
@@ -70,6 +73,8 @@ export interface OverviewBuildConfig {
 export interface OverviewInfo {
   readonly root: string
   readonly projectId: string
+  readonly openedFile?: string
+  readonly details?: ProjectDetails
   readonly displayName?: string
   readonly defaultBuildConfigId?: string
   readonly configs?: readonly OverviewBuildConfig[]
@@ -126,8 +131,10 @@ export interface McuDesktopApi {
     confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
     configInfo(): Promise<BuildConfigInfo>
     overviewInfo(): Promise<OverviewInfo>
+    saveProjectDetails(input: ProjectDetailsPatch): Promise<ProjectDetails>
     focusProject(): Promise<boolean>
     openPlatformWindow(): Promise<boolean>
+    knowledge: KnowledgeBrowserApi
     platform: {
       info(): Promise<PlatformProject[]>
       openOverview(root: string): Promise<boolean>
@@ -135,6 +142,13 @@ export interface McuDesktopApi {
       focusProject(root: string): Promise<boolean>
       openSession(root: string): Promise<boolean>
       selectProject(root: string): Promise<boolean>
+      pickProject(kind: 'directory' | 'file'): Promise<boolean>
+      onProjectChange(listener: () => void): () => void
+      requestQuit(): Promise<void>
+      quitState(): Promise<PlatformQuitView | null>
+      onQuitView(listener: (view: PlatformQuitView | null) => void): () => void
+      quitAction(id: string, action: PlatformQuitAction): Promise<void>
+      quitRecord(id: string, operationId: string): Promise<BuildRecordView>
     }
     openBuildWindow(operationId?: string): Promise<boolean>
   }

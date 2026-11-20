@@ -245,7 +245,7 @@ export function validateHardwarePackage(context: PackageValidationContext): void
         const exists = asArray(system['clock_gates']).some(record => isObject(record) && record['id'] === gate)
         if (!exists) context.issues.error('reference_missing', `${instance} references missing clock gate ${gate}`, instance)
       }
-      const clock = text(resource['clock_node'])
+      const clock = text(resource['clock_input_ref']) ?? text(resource['clock_node'])
       if (clock !== undefined) {
         const exists = asArray(system['clock_nodes']).some(record => isObject(record) && record['id'] === clock)
         if (!exists) context.issues.error('reference_missing', `${instance} references missing clock node ${clock}`, instance)

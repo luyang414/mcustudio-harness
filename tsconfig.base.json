@@ -26,6 +26,9 @@
       "@agent-desktop/desktop-protocol": [
         "./packages/desktop-protocol/src/index.ts"
       ],
+      "@agent-desktop/desktop-protocol/mcu-build": [
+        "./packages/desktop-protocol/src/mcu-build.ts"
+      ],
       "@agent-desktop/verifier": [
         "./packages/verifier/src/index.ts"
       ],

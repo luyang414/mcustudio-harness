@@ -1,13 +1,20 @@
 /**
  * 工程入口：读取并校验工程根的 `mcustudio.json`。
  *
- * 共享声明只描述“这个工程怎么构建”，不授予任何权限，也不包含本机工具路径。
+ * 共享配置包含构建定义和用户登记的工程资料，不授予任何权限，也不包含本机工具路径。
  * 本机路径、工具身份与环境值属于本机绑定，由 `local-binding.ts` 解析并登记到
  * 操作 Host；两者都不来自页面。
  */
-import { createHash } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { isUtf8 } from 'node:buffer'
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
+import {
+  PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
+  type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
+} from './project-details.js'
+
+export type { DeclarationDraft, HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
 
 export interface ProjectBuildConfig {
   id: string
@@ -65,6 +72,10 @@ export function parseProjectConfig(source: string): ProjectConfigResult {
   } catch {
     return { ok: false, code: 'invalid', error: 'mcustudio.json is not valid JSON' }
   }
+  return validateProjectConfig(parsed, source)
+}
+
+function validateProjectConfig(parsed: unknown, source: string): ProjectConfigResult {
   if (!isRecord(parsed)) return { ok: false, code: 'invalid', error: 'mcustudio.json must be an object' }
   const schemaVersion = parsed['schemaVersion']
   if (schemaVersion !== 1) {
@@ -139,6 +150,163 @@ export function readProjectConfig(projectRoot: string): ProjectConfigResult {
   } catch (error) {
     return { ok: false, code: 'invalid', error: error instanceof Error ? error.message : 'mcustudio.json is unreadable' }
   }
+}
+
+type DetailFields<T> = { [K in keyof T]: T[K] extends boolean ? 'boolean' : number }
+
+const HARDWARE_FIELDS: DetailFields<HardwareDraft> = {
+  part: PROJECT_DETAIL_TEXT_LIMIT,
+  packageName: PROJECT_DETAIL_TEXT_LIMIT,
+  board: PROJECT_DETAIL_TEXT_LIMIT,
+  note: PROJECT_DETAIL_LONG_TEXT_LIMIT,
+  wire: 'boolean',
+  target: 'boolean',
+}
+
+const DECLARATION_FIELDS: DetailFields<DeclarationDraft> = {
+  sdk: PROJECT_DETAIL_TEXT_LIMIT,
+  hal: PROJECT_DETAIL_TEXT_LIMIT,
+  pack: PROJECT_DETAIL_TEXT_LIMIT,
+  macros: PROJECT_DETAIL_LONG_TEXT_LIMIT,
+  note: PROJECT_DETAIL_LONG_TEXT_LIMIT,
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false
+  const prototype: unknown = Object.getPrototypeOf(value)
+  return prototype === Object.prototype || prototype === null
+}
+
+function readDraft<T>(input: unknown, fields: DetailFields<T>): T | undefined {
+  const limits = Object.entries<number | 'boolean'>(fields)
+  if (!isPlainRecord(input) || Reflect.ownKeys(input).length !== limits.length) return undefined
+  const entries: Array<[string, string | boolean]> = []
+  for (const [field, limit] of limits) {
+    const value: unknown = Object.getOwnPropertyDescriptor(input, field)?.value
+    if (limit === 'boolean') {
+      if (typeof value !== 'boolean') return undefined
+      entries.push([field, value])
+    } else {
+      // oxlint-disable-next-line no-control-regex -- 这些字段来自单行输入框。
+      if (typeof value !== 'string' || value.length > limit || /[\u0000-\u001f\u007f]/u.test(value)) return undefined
+      entries.push([field, value.trim()])
+    }
+  }
+  return Object.fromEntries(entries) as T
+}
+
+function detailsFrom(config: Record<string, unknown>): ProjectDetails {
+  const hardware = readDraft(config['hardware'], HARDWARE_FIELDS)
+  const declaration = readDraft(config['declaration'], DECLARATION_FIELDS)
+  return {
+    ...(hardware === undefined ? {} : { hardware }),
+    ...(declaration === undefined ? {} : { declaration }),
+  }
+}
+
+function validateDetailsPatch(input: unknown): ProjectDetailsPatch {
+  if (isPlainRecord(input) && Reflect.ownKeys(input).length === 1) {
+    const hardware = readDraft(Object.getOwnPropertyDescriptor(input, 'hardware')?.value, HARDWARE_FIELDS)
+    if (hardware !== undefined) return { hardware }
+    const declaration = readDraft(Object.getOwnPropertyDescriptor(input, 'declaration')?.value, DECLARATION_FIELDS)
+    if (declaration !== undefined) return { declaration }
+  }
+  throw new Error('工程资料格式无效，请检查字段及长度。')
+}
+
+function sameFile(left: BigIntStats, right: BigIntStats): boolean {
+  return left.dev === right.dev && left.ino === right.ino
+}
+
+function unchangedConfig(before: BigIntStats, current: BigIntStats): boolean {
+  return current.isFile() && current.nlink === 1n && sameFile(before, current)
+    && before.size === current.size && before.mtimeNs === current.mtimeNs && before.ctimeNs === current.ctimeNs
+}
+
+function readDetailsConfig(projectRoot: string) {
+  const root = realpathSync.native(projectRoot)
+  const directory = lstatSync(root, { bigint: true })
+  if (!directory.isDirectory()) throw new Error('工程根目录不可用。')
+  const path = projectConfigPath(root)
+  const file = lstatSync(path, { bigint: true })
+  if (!file.isFile() || file.nlink !== 1n) throw new Error('mcustudio.json 必须是工程根目录中的普通文件。')
+
+  const fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+  let source: string
+  try {
+    if (!unchangedConfig(file, fstatSync(fd, { bigint: true }))) throw new Error('mcustudio.json 已变更，请重试。')
+    const bytes = readFileSync(fd)
+    if (!isUtf8(bytes)) throw new Error('mcustudio.json 必须使用 UTF-8 编码。')
+    if (!unchangedConfig(file, fstatSync(fd, { bigint: true }))) throw new Error('mcustudio.json 已变更，请重试。')
+    source = bytes.toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(source) as unknown
+  } catch {
+    throw new Error('mcustudio.json is not valid JSON')
+  }
+  const result = validateProjectConfig(parsed, source)
+  if (!result.ok) throw new Error(result.error)
+  return { root, directory, path, file, source, config: parsed as Record<string, unknown> }
+}
+
+/** 缺少或无法读取的工程资料显示为空，构建配置错误由原入口报告。 */
+export function readProjectDetails(root: string): ProjectDetails {
+  try {
+    return detailsFrom(readDetailsConfig(root).config)
+  } catch {
+    return {}
+  }
+}
+
+// Node's JSON reviver exposes the numeric source so future config fields keep their full precision.
+const losslessJson = JSON as JSON & {
+  parse(source: string, reviver: (key: string, value: unknown, context: { source?: string }) => unknown): unknown
+  rawJSON(source: string): unknown
+}
+
+/** 只更新一个资料节。调用者提供已登记的工程根，失败通过异常报告。 */
+export function saveProjectDetails(root: string, input: unknown): ProjectDetails {
+  const patch = validateDetailsPatch(input)
+  const current = readDetailsConfig(root)
+  const key = patch.hardware === undefined ? 'declaration' : 'hardware'
+  const previousDetails = detailsFrom(current.config)
+  if (JSON.stringify(previousDetails[key]) === JSON.stringify(patch[key])) return previousDetails
+
+  const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
+    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
+  )) as Record<string, unknown>
+  const next = `${JSON.stringify({ ...preserved, ...patch }, null, 2)}\n`
+  const assertCurrent = (): void => {
+    const directory = lstatSync(current.root, { bigint: true })
+    if (!directory.isDirectory() || !sameFile(current.directory, directory)
+      || !unchangedConfig(current.file, lstatSync(current.path, { bigint: true }))) {
+      throw new Error('工程目录或 mcustudio.json 已变更，请重新读取后重试。')
+    }
+  }
+
+  assertCurrent()
+  const temporary = join(current.root, `.mcustudio-${randomUUID()}.tmp`)
+  const mode = Number(current.file.mode & 0o777n)
+  const fd = openSync(temporary, 'wx', mode)
+  try {
+    try {
+      if (process.platform !== 'win32') fchmodSync(fd, mode)
+      writeFileSync(fd, next, 'utf8')
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    assertCurrent()
+    renameSync(temporary, current.path)
+  } catch (error) {
+    try { rmSync(temporary, { force: true }) } catch { /* Preserve the write failure. */ }
+    throw error
+  }
+  return { ...previousDetails, ...patch }
 }
 
 /**

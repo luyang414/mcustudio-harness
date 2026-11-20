@@ -42,7 +42,7 @@ class Harness {
   stopThrows = false
   readonly lifecycle: ShellLifecycle
 
-  constructor() {
+  constructor(reviewQuitRelease?: (snapshot: PendingSnapshot) => Promise<boolean>) {
     this.lifecycle = new ShellLifecycle({
       windows: this.registry,
       ensureHome: async () => { this.homeCalls += 1; return this.homeOk },
@@ -60,6 +60,7 @@ class Harness {
       projectReleaseEvidence: async (_root, items) => { this.evidenceItems.push([...items]); return this.evidence },
       exitReleaseEvidence: async items => { this.evidenceItems.push([...items]); return this.evidence },
       confirmQuit: async () => { this.quitConfirmCalls += 1; return this.quitChoice },
+      ...(reviewQuitRelease === undefined ? {} : { reviewQuitRelease }),
       closeWindow: id => { this.closed.push(id) },
       focusWindow: id => { this.focused.push(id) },
       beginShutdown: () => { this.shutdownCalls += 1 },
@@ -165,6 +166,22 @@ describe('关闭工程窗口', () => {
 })
 
 describe('显式退出', () => {
+  it('返回任务时保留已发出的停止请求，且不关闭宿主', async () => {
+    const reviewed: PendingSnapshot[] = []
+    const harness = new Harness(async snapshot => {
+      reviewed.push(snapshot)
+      return false
+    })
+    harness.allPending = { known: true, items: [OPERATION] }
+    harness.quitChoice = 'stop'
+    expect(await harness.lifecycle.requestQuit()).toBe(false)
+    expect(reviewed).toEqual([harness.allPending])
+    expect(harness.exitStopCalls).toEqual([[OPERATION]])
+    expect(harness.evidenceItems).toEqual([])
+    expect(harness.endShutdownCalls).toBe(1)
+    expect(harness.allowed).toBe(0)
+  })
+
   it('退出枚举用全机清单，而不是只查当前工程', async () => {
     const harness = new Harness()
     harness.lifecycle.openProjectWindow('D:/Work/A', 'w1')

@@ -2,11 +2,13 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery,
-  BuildRecordResult, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
+  BuildRecordResult, BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
+import type { PlatformQuitAction, PlatformQuitView } from './platform-quit-review.js'
+import type { KnowledgeBrowserApi } from './knowledge-browser-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
@@ -293,10 +295,17 @@ const api = Object.freeze({
       ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
     configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
     overviewInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:overview-info') as Promise<unknown>,
+    saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
     focusProject: (): Promise<boolean> => ipcRenderer.invoke('desktop:overview-focus-project') as Promise<boolean>,
     openBuildWindow: (operationId?: string): Promise<boolean> =>
       ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
     openPlatformWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-platform-window') as Promise<boolean>,
+    knowledge: Object.freeze<KnowledgeBrowserApi>({
+      list: () => ipcRenderer.invoke('desktop:knowledge-list'),
+      read: (ref, document) => ipcRenderer.invoke('desktop:knowledge-read', ref, document),
+      evidence: (ref, id) => ipcRenderer.invoke('desktop:knowledge-evidence', ref, id),
+      importPackage: () => ipcRenderer.invoke('desktop:knowledge-import'),
+    }),
     platform: Object.freeze({
       info: (): Promise<unknown> => ipcRenderer.invoke('desktop:platform-info') as Promise<unknown>,
       openOverview: (root: string): Promise<boolean> =>
@@ -309,20 +318,50 @@ const api = Object.freeze({
         ipcRenderer.invoke('desktop:platform-open-session', root) as Promise<boolean>,
       selectProject: (root: string): Promise<boolean> =>
         ipcRenderer.invoke('desktop:platform-select-project', root) as Promise<boolean>,
+      pickProject: (kind: 'directory' | 'file'): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-pick-project', kind) as Promise<boolean>,
+      onProjectChange: (listener: () => void): (() => void) => {
+        const handler = (): void => listener()
+        ipcRenderer.on('desktop:platform-project-changed', handler)
+        return () => { ipcRenderer.removeListener('desktop:platform-project-changed', handler) }
+      },
+      requestQuit: (): Promise<void> => ipcRenderer.invoke('desktop:platform-request-quit') as Promise<void>,
+      quitState: (): Promise<PlatformQuitView | null> =>
+        ipcRenderer.invoke('desktop:platform-quit-state') as Promise<PlatformQuitView | null>,
+      onQuitView: (listener: (view: PlatformQuitView | null) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, view: PlatformQuitView | null): void => listener(view)
+        ipcRenderer.on('desktop:platform-quit-view', handler)
+        return () => { ipcRenderer.removeListener('desktop:platform-quit-view', handler) }
+      },
+      quitAction: (id: string, action: PlatformQuitAction): Promise<void> =>
+        ipcRenderer.invoke('desktop:platform-quit-action', id, action) as Promise<void>,
+      quitRecord: (id: string, operationId: string): Promise<BuildRecordView> =>
+        ipcRenderer.invoke('desktop:platform-quit-record', id, operationId) as Promise<BuildRecordView>,
     }),
   }),
 })
 
 if (process.argv.includes('--local-dsh-host')) {
   if (process.isMainFrame && location.protocol === 'dsh-local:' && location.host === 'app') {
+    const studioDesktop = process.argv.includes('--mcu-studio-shell')
+    if (studioDesktop) contextBridge.exposeInMainWorld('mcuDesktop', Object.freeze({ mcu: api.mcu }))
+    let platformWorkspaceId: string | undefined
     try {
-      const initialSelection = ipcRenderer.sendSync('desktop:dsh-initial-selection') as unknown
-      if (typeof initialSelection === 'string' && initialSelection.trim() !== '') {
-        window.localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: initialSelection }))
+      const initial = ipcRenderer.sendSync('desktop:dsh-initial-selection') as { workspaceId: string; sessionId?: string } | undefined
+      if (process.argv.includes('--dsh-platform-session')) platformWorkspaceId = initial?.workspaceId
+      if (initial?.sessionId !== undefined) {
+        window.localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: initial.sessionId }))
       }
-    } catch { /* A fresh workspace has no historical selection. */ }
+    } catch { /* DSH can still open without a saved selection. */ }
     syncWindowsAppearance()
     contextBridge.exposeInMainWorld('localDshHost', Object.freeze({
+      platformWorkspaceId,
+      studioDesktop,
+      onShowPlatform: (listener: () => void): (() => void) => {
+        const handler = (): void => listener()
+        ipcRenderer.on('desktop:platform-show', handler)
+        return () => { ipcRenderer.removeListener('desktop:platform-show', handler) }
+      },
       getView: api.getView,
       onView: api.onView,
       userTerminal: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-terminal', input),

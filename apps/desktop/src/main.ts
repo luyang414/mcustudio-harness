@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
-import { startReplacementHost } from './workspace-host.js'
+import { startReplacementHost, waitForWorkspaceBoot } from './workspace-host.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
 import { UserTerminals } from './user-terminals.js'
@@ -38,17 +38,20 @@ import { createWindowsOperationJobControl, OperationJobRegistry } from './operat
 import { ProjectWindowRegistry } from './project-window-registry.js'
 import { mergePendingSources, projectIdForRoot, type PendingSource } from './pending-sources.js'
 import { parseBuildSubmission, parseOperationListQuery, parseOperationQuery } from './build-submission.js'
-import { readProjectConfig, ProjectConfigRevisions, type ProjectConfig } from './project-config.js'
+import { readProjectConfig, readProjectDetails, saveProjectDetails, ProjectConfigRevisions, type ProjectConfig } from './project-config.js'
+import { resolvePlatformProjectEntry } from './platform-project-entry.js'
+import { allowsPlatformQuitAction, type PlatformQuitAction, type PlatformQuitView } from './platform-quit-review.js'
 import { resolveBuildBinding } from './local-binding.js'
 import { createBuildSnapshot, parseExternalRoots, parseMacros } from './build-snapshot.js'
 import { buildRecordView, summarizeOperation } from './build-record-view.js'
 import { resolveBuildFrameProject } from './build-frame.js'
 import { resolveProjectSession, type ProjectSessionContext } from './session-binding.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
-import { confirmJobRelease, releaseForApplicationExit, releaseForProjectClose } from './operation-release.js'
+import { checkOperationRelease, confirmJobRelease, releaseForApplicationExit, releaseForProjectClose } from './operation-release.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { packagedKnowledgeEnvironment } from './knowledge-resources.js'
+import { importKnowledgePackage, listKnowledgePackages, openKnowledgeBrowserStore, readKnowledgeDocument, readKnowledgeEvidence } from './knowledge-browser.js'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
@@ -158,6 +161,7 @@ const operationHost = new OperationHostLifecycle({
 })
 
 let client: HostClient
+let initialCodingStart: Promise<void> | undefined
 let viewRevision = 0
 let window: InstanceType<typeof BrowserWindow> | undefined
 // 模型配置统一走 Pi 原生目录（~/.pi/agent/auth.json / models.json）与工作区 config/model.json；
@@ -246,7 +250,7 @@ const projectRoots = new Set<string>()
 let acceptingOperations = true
 /** Playwright 门禁与冒烟仍按单窗旧行为跑：它们依赖「关窗即退出」，不在本切片改。 */
 const shellWiring = !e2e && !smoke
-/** 有工程配置或显式要求时，本地 DSH 先进入平台工程页；否则保留通用 Coding 首页。 */
+/** 本地 DSH 默认在同一窗口显示平台首页。 */
 let platformHome = false
 
 const shell = new ShellLifecycle({
@@ -260,6 +264,7 @@ const shell = new ShellLifecycle({
   projectReleaseEvidence: (root, items) => collectProjectReleaseEvidence(root, items),
   exitReleaseEvidence: () => collectExitReleaseEvidence(),
   confirmQuit: input => confirmExplicitQuit(input),
+  reviewQuitRelease: snapshot => reviewPlatformQuitRelease(snapshot),
   closeWindow: windowId => {
     const target = windowsById.get(windowId)
     if (target !== undefined && !target.isDestroyed()) target.destroy()
@@ -513,11 +518,18 @@ const buildWindowProjects = new Map<string, string>()
 function buildFrameProject(event: Electron.IpcMainInvokeEvent): string | undefined {
   const windowId = windowIdForSender(event.sender)
   if (windowId === undefined) return undefined
-  const projectRoot = buildWindowProjects.get(windowId)
+  const embedded = platformHome && platformWindow?.webContents === event.sender
+  if (embedded && !isLocalDshFrame(event, registeredFrame(event))) return undefined
+  const projectRoot = embedded ? projectWindows.projectRootForWindow(windowId) : buildWindowProjects.get(windowId)
   if (projectRoot === undefined) return undefined
   const frame = event.senderFrame
   if (frame === null || frame !== event.sender.mainFrame) return undefined
   return projectRoot
+}
+
+function isPlatformFrame(event: Electron.IpcMainInvokeEvent): boolean {
+  return platformWindow !== undefined && !platformWindow.isDestroyed()
+    && platformWindow.webContents === event.sender && buildFrameProject(event) !== undefined
 }
 
 /**
@@ -752,9 +764,15 @@ async function stopProjectOperations(items: readonly PendingOperation[]): Promis
 }
 
 async function stopForExit(items: readonly PendingOperation[]): Promise<void> {
-  if (workspaceBusy) throw new Error('工作区正在切换，请完成后重试退出')
-  for (const item of items) {
-    if (item.kind === 'build') await stopBuildOperation(item)
+  try {
+    if (workspaceBusy) throw new Error('工作区正在切换，请完成后重试退出')
+    for (const item of items) {
+      if (item.kind === 'build') await stopBuildOperation(item)
+    }
+  } catch (error) {
+    if (platformQuitOwner !== undefined) sendPlatformQuitView(platformQuitOwner, null)
+    platformQuitOwner = undefined
+    throw error
   }
 }
 
@@ -885,6 +903,13 @@ async function confirmCloseProjectWindow(input: { projectRoot: string; pending: 
 
 /** 显式退出确认：返回等待不停止任何东西。 */
 async function confirmExplicitQuit(input: { known: boolean; items: readonly PendingOperation[] }): Promise<'return' | 'stop'> {
+  if (localDsh && (platformHome || platformWindow !== undefined) && await openPlatformWindow()) {
+    const target = platformWindow
+    if (target !== undefined) {
+      const action = await askPlatformQuit(target, 'confirm', input)
+      return action === 'stop' ? 'stop' : 'return'
+    }
+  }
   const detail = input.items.map(item => `${item.projectRoot} · ${describePending(item)}`)
   if (!input.known) detail.push('无法确认操作 Host 或 Agent 状态，未完成清单可能不完整')
   const options = {
@@ -984,7 +1009,7 @@ async function runSmoke(created: InstanceType<typeof BrowserWindow>): Promise<vo
   app.quit()
 }
 
-function createWindow(): InstanceType<typeof BrowserWindow> {
+function createWindow(options: { fromPlatform?: boolean; studioDesktop?: boolean } = {}): InstanceType<typeof BrowserWindow> {
   // 同一工程只保留一个窗口；重复打开只聚焦原窗口，不再新建。
   const existingId = shellWiring ? projectWindows.windowForProject(workspaceRoot) : undefined
   if (existingId !== undefined) {
@@ -1018,7 +1043,11 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
       sandbox: true,
       webviewTag: false,
       ...(localDsh ? { session: electron.session.fromPartition(localDshPartition),
-        additionalArguments: ['--local-dsh-host'] } : {}),
+        additionalArguments: [
+          '--local-dsh-host',
+          ...(options.fromPlatform === true || options.studioDesktop === true ? ['--dsh-platform-session'] : []),
+          ...(options.studioDesktop === true ? ['--mcu-studio-shell'] : []),
+        ] } : {}),
     },
   })
 
@@ -1097,6 +1126,10 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     windowsById.delete(windowId)
     projectWindows.detach(windowId)
     if (window === created) window = undefined
+    if (platformWindow === created) {
+      platformWindow = undefined
+      platformProjectRoot = undefined
+    }
   })
 
   if (localDsh) void created.loadURL(localDshEntry)
@@ -1235,6 +1268,114 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
 /** 独立平台主页：列出已登记工程；与通用 Coding 首页并存。 */
 let platformWindow: InstanceType<typeof BrowserWindow> | undefined
 let platformProjectRoot: string | undefined
+const platformOpenedFiles = new Map<string, string>()
+let platformQuitPrompt: {
+  readonly owner: InstanceType<typeof BrowserWindow>
+  readonly view: PlatformQuitView
+  decide(action: PlatformQuitAction): void
+} | undefined
+let platformQuitOwner: InstanceType<typeof BrowserWindow> | undefined
+let platformQuitView: PlatformQuitView | null = null
+
+function sendPlatformQuitView(target: InstanceType<typeof BrowserWindow>, view: PlatformQuitView | null): void {
+  platformQuitView = view
+  if (!target.isDestroyed()) target.webContents.send('desktop:platform-quit-view', view)
+}
+
+function askPlatformQuit(
+  owner: InstanceType<typeof BrowserWindow>,
+  phase: PlatformQuitView['phase'],
+  snapshot: PendingSnapshot,
+  detail?: string,
+): Promise<PlatformQuitAction> {
+  if (owner.isDestroyed()) return Promise.resolve('return')
+  return new Promise(resolveAction => {
+    const view: PlatformQuitView = {
+      id: randomUUID(),
+      phase,
+      snapshot: {
+        known: snapshot.known,
+        items: snapshot.items.map(({ operationId, projectRoot, phase: status, kind }) => ({
+          operationId, projectRoot, phase: status, ...(kind === undefined ? {} : { kind }),
+        })),
+      },
+      ...(detail === undefined ? {} : { detail }),
+    }
+    const cancel = (): void => decide('return')
+    function decide(action: PlatformQuitAction): void {
+      owner.removeListener('closed', cancel)
+      platformQuitPrompt = undefined
+      if (action === 'stop' || action === 'recheck') {
+        platformQuitOwner = owner
+        sendPlatformQuitView(owner, { ...view, phase: 'checking' })
+      } else {
+        platformQuitOwner = undefined
+        sendPlatformQuitView(owner, null)
+      }
+      resolveAction(action)
+    }
+    platformQuitPrompt = { owner, view, decide }
+    owner.once('closed', cancel)
+    sendPlatformQuitView(owner, view)
+  })
+}
+
+async function reviewPlatformQuitRelease(initial: PendingSnapshot): Promise<boolean> {
+  const owner = platformQuitOwner
+  if (owner === undefined) return true
+  try {
+    const attempts = new Map(initial.items.map(item => [item.operationId, item]))
+    let errors: string[] = []
+    while (!owner.isDestroyed()) {
+      const evidence = await checkOperationRelease({
+        readPending: () => collectBuildPending({ all: true }),
+        retainedJobs: () => operationJobs?.listOperationIds() ?? [],
+      })
+      const pending = await collectBuildPending({ all: true })
+      for (const item of pending.items) attempts.set(item.operationId, item)
+      const ready = evidence.known && pending.known && evidence.unresolved.length === 0 && pending.items.length === 0
+      const snapshot = { known: evidence.known && pending.known, items: [...attempts.values()] }
+      const detail = [
+        !snapshot.known ? '无法核对最新的操作状态。' : undefined,
+        evidence.unresolved.length === 0 ? undefined : `待核对：${evidence.unresolved.join('、')}`,
+        ...errors,
+      ].filter((line): line is string => line !== undefined).join('\n')
+      const action = await askPlatformQuit(owner, ready ? 'ready' : 'blocked', snapshot, detail)
+      if (action !== 'recheck') return action === 'continue'
+      errors = []
+      for (const item of pending.items) {
+        if (item.phase !== 'result_unknown') continue
+        try {
+          await recheckBuildRelease(item.projectRoot, item.operationId)
+        } catch (error) {
+          errors.push(`${item.operationId}：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+    }
+    return false
+  } finally {
+    platformQuitOwner = undefined
+    sendPlatformQuitView(owner, null)
+  }
+}
+
+async function recheckBuildRelease(projectRoot: string, operationId: string, stillOwned = (): boolean => true) {
+  const projectId = projectIdForRoot(projectRoot)
+  const record = await operationRequest<{
+    operation?: { projectId?: unknown; lifecycle?: unknown }
+    occupancy?: { state?: unknown; evidence?: unknown }
+  }>('getOperation', { projectId, operationId, limit: 1 }, 5000)
+  if (record.operation?.projectId !== projectId || !stillOwned()) throw new Error('Operation belongs to another project')
+  if (record.operation.lifecycle !== 'result_unknown') throw new Error('Only operations with unknown results can be rechecked')
+  if (record.occupancy?.state === 'released') {
+    return { released: true, evidence: typeof record.occupancy.evidence === 'string' ? record.occupancy.evidence : 'already-released' }
+  }
+  const evidence = await confirmJobRelease(operationJobs, operationId, async releaseEvidence => {
+    await operationRequest('confirmResourcesReleased', { operationId, evidence: releaseEvidence }, 5000)
+  })
+  diagnostic('operation.release-confirmed', { operation: operationId })
+  return { released: true, evidence }
+}
 
 /** 切换工程期间关闭会创建新窗口/新构建的入口，避免旧根登记后 client 已被替换。 */
 function switchingWorkspace(): boolean {
@@ -1253,7 +1394,7 @@ async function openProjectSession(projectRoot: string): Promise<boolean> {
     focusWindowById(idOf(window))
     return true
   }
-  window = createWindow()
+  window = createWindow({ fromPlatform: true })
   return true
 }
 
@@ -1275,7 +1416,7 @@ async function syncPlatformProject(projectRoot: string): Promise<void> {
   const changed = platformProjectRoot === undefined || platformProjectRoot.toLowerCase() !== projectRoot.toLowerCase()
   platformProjectRoot = projectRoot
   if (changed) {
-    await platformWindow.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'platform' })
+    platformWindow.webContents.send('desktop:platform-project-changed')
   }
 }
 
@@ -1285,10 +1426,11 @@ async function syncPlatformProject(projectRoot: string): Promise<void> {
  */
 async function switchPlatformProject(projectRoot: string): Promise<boolean> {
   const target = resolve(projectRoot)
-  if (target.toLowerCase() === workspaceRoot.toLowerCase()) return openPlatformWindow(target)
   if (!acceptingOperations || quitConfirmed) throw new Error('应用正在退出，不能切换工程')
   if (platformSwitchInFlight || workspaceBusy) throw new Error('工作区正在切换，请稍后重试')
-  if (projectWindows.projectWindowIds().length > 0) {
+  if (target.toLowerCase() === workspaceRoot.toLowerCase()) return openPlatformWindow(target)
+  const embeddedId = platformHome && platformWindow !== undefined ? idOf(platformWindow) : ''
+  if (projectWindows.projectWindowIds().some(id => id !== embeddedId)) {
     throw new Error('请先关闭当前开发会话窗口，再切换平台工程')
   }
   if (buildWindow !== undefined && !buildWindow.isDestroyed()) {
@@ -1298,21 +1440,27 @@ async function switchPlatformProject(projectRoot: string): Promise<boolean> {
   platformSwitchInFlight = true
   workspaceBusy = true
   try {
+    await initialCodingStart
+    if (client.connected) await waitForWorkspaceBoot(client)
     const { tasks, known } = await activeTasks()
     if (!acceptingOperations) throw new Error('应用正在退出，不能切换工程')
-    if (!known || tasks.length > 0) throw new Error('停止当前活动任务后才能切换平台工程')
+    if (!known) throw new Error('暂时无法核对当前会话的活动任务，请稍后重试')
+    if (tasks.length > 0) throw new Error('停止当前活动任务后才能切换平台工程')
     await assertNoPendingBuildSwitch(workspaceRoot)
     if (!acceptingOperations) throw new Error('应用正在退出，不能切换工程')
     const replacement = await startReplacementHost(client, createClient('coding', target))
     workspaceRoot = target
     client = replacement
+    if (embeddedId !== '') shell.moveWindowToProject(embeddedId, target)
     rememberProjectRoot(target)
     try {
       workspaceRegistry().registerActive(target)
     } catch (error) {
       diagnostic('platform.workspace-register-failed', diagnosticError(error))
     }
-    return await openPlatformWindow(target)
+    const opened = await openPlatformWindow(target)
+    pushView()
+    return opened
   } finally {
     platformSwitchInFlight = false
     workspaceBusy = false
@@ -1321,14 +1469,14 @@ async function switchPlatformProject(projectRoot: string): Promise<boolean> {
 
 async function openPlatformWindow(projectRoot = workspaceRoot): Promise<boolean> {
   try {
-    if (platformWindow !== undefined && !platformWindow.isDestroyed()) {
-      const windowId = idOf(platformWindow)
-      if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
-      const changed = platformProjectRoot !== undefined && platformProjectRoot.toLowerCase() !== projectRoot.toLowerCase()
+    if (platformHome && (platformWindow === undefined || platformWindow.isDestroyed())) {
       platformProjectRoot = projectRoot
-      if (changed) {
-        await platformWindow.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'platform' })
-      }
+      window = platformWindow = createWindow({ studioDesktop: true })
+      return true
+    }
+    if (platformWindow !== undefined && !platformWindow.isDestroyed()) {
+      await syncPlatformProject(projectRoot)
+      if (platformHome) platformWindow.webContents.send('desktop:platform-show')
       platformWindow.show()
       platformWindow.focus()
       return true
@@ -1354,6 +1502,7 @@ async function openPlatformWindow(projectRoot = workspaceRoot): Promise<boolean>
     // 平台页只读该工程的登记配置与记录；概览/详情请求仍由主进程校验归属。
     buildWindowProjects.set(windowId, projectRoot)
     platformProjectRoot = projectRoot
+    platformWindow = created
     installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
@@ -1367,7 +1516,6 @@ async function openPlatformWindow(projectRoot = workspaceRoot): Promise<boolean>
     })
     created.once('ready-to-show', () => { if (!created.isDestroyed()) created.show() })
     await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'platform' })
-    platformWindow = created
     return true
   } catch (error) {
     diagnostic('platform.window-create-failed', diagnosticError(error))
@@ -1467,12 +1615,11 @@ if (!gotLock) {
     // The DSH renderer persists its selected session in localStorage; a stale blank
     // desktop-session there must not hide every older conversation on restart.
     ipcMain.on('desktop:dsh-initial-selection', (event) => {
-      if (registeredFrame(event) === undefined) { event.returnValue = undefined; return }
+      if (!isLocalDshFrame(event, registeredFrame(event))) { event.returnValue = undefined; return }
       try {
-        const activeId = workspaceIdForPath(workspaceRoot)
-        const all = [...registry().list(), ...registry().listDetached()]
-          .filter(entry => entry.workspaceId === activeId)
-        event.returnValue = bestHistoricalSessionId(all.map(entry => ({ workspaceId: entry.workspaceId, path: entry.path })))
+        const workspaceId = workspaceIdForPath(workspaceRoot)
+        const sessionId = bestHistoricalSessionId([{ workspaceId, path: workspaceRoot }])
+        event.returnValue = { workspaceId, sessionId }
       } catch {
         event.returnValue = undefined
       }
@@ -1881,19 +2028,24 @@ if (!gotLock) {
     ipcMain.handle('desktop:open-overview-window', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
+      if (platformHome && platformWindow?.webContents === event.sender) return openPlatformWindow(projectRoot)
       return openOverviewWindow(projectRoot)
     })
     ipcMain.handle('desktop:overview-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
       const read = readProjectConfig(projectRoot)
-      if (!read.ok) return { root: projectRoot, projectId: projectIdForRoot(projectRoot), configError: read.error }
+      const openedFile = platformOpenedFiles.get(projectIdForRoot(projectRoot))
+      const source = openedFile === undefined ? {} : { openedFile }
+      if (!read.ok) return { root: projectRoot, projectId: projectIdForRoot(projectRoot), configError: read.error, ...source }
       const selected = read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId)
         ?? read.config.buildConfigs[0]
       const binding = selected === undefined ? undefined : resolveBuildBinding({ projectRoot, config: selected })
       return {
         root: projectRoot,
         projectId: projectIdForRoot(projectRoot),
+        ...source,
+        details: readProjectDetails(projectRoot),
         displayName: read.config.displayName,
         defaultBuildConfigId: read.config.defaultBuildConfigId,
         configs: read.config.buildConfigs.map(config => ({
@@ -1905,6 +2057,15 @@ if (!gotLock) {
         externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
       }
     })
+    ipcMain.handle('desktop:project-details-save', (event, input: unknown) => {
+      const projectRoot = buildFrameProject(event)
+      const overviewFrame = overviewWindow !== undefined && !overviewWindow.isDestroyed() && overviewWindow.webContents === event.sender
+      if (projectRoot === undefined || (!isPlatformFrame(event) && !overviewFrame)) {
+        throw new Error('Unregistered project details frame')
+      }
+      if (!acceptingOperations || switchingWorkspace()) throw new Error('当前无法保存工程资料')
+      return saveProjectDetails(projectRoot, input)
+    })
     ipcMain.handle('desktop:overview-focus-project', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
@@ -1912,6 +2073,48 @@ if (!gotLock) {
       if (windowId === undefined) return false
       focusWindowById(windowId)
       return true
+    })
+
+    const knowledgeStoreFor = (event: Electron.IpcMainInvokeEvent) => {
+      if (!isPlatformFrame(event)) throw new Error('只有平台窗口可以读取知识库')
+      return openKnowledgeBrowserStore(userDataPath, process.env)
+    }
+    ipcMain.handle('desktop:knowledge-list', event => listKnowledgePackages(knowledgeStoreFor(event)))
+    ipcMain.handle('desktop:knowledge-read', (event, ref: unknown, document: unknown) =>
+      readKnowledgeDocument(knowledgeStoreFor(event), ref, document))
+    ipcMain.handle('desktop:knowledge-evidence', (event, ref: unknown, id: unknown) =>
+      readKnowledgeEvidence(knowledgeStoreFor(event), ref, id))
+    let knowledgeImportActive = false
+    ipcMain.handle('desktop:knowledge-import', async (event) => {
+      const owner = platformWindow
+      if (!isPlatformFrame(event) || owner === undefined) throw new Error('只有平台窗口可以导入知识包')
+      if (knowledgeImportActive) throw new Error('已有知识包正在导入')
+      knowledgeImportActive = true
+      try {
+        const selected = await dialog.showOpenDialog(owner, { title: '选择包含 manifest.json 的系列包目录', properties: ['openDirectory'] })
+        const directory = selected.filePaths[0]
+        if (selected.canceled || directory === undefined || !isPlatformFrame(event)) return { status: 'cancelled' }
+        const store = knowledgeStoreFor(event)
+        return await importKnowledgePackage(store, directory, async (plan, record) => {
+          if (!isPlatformFrame(event)) return false
+          const title = record.package?.title ?? record.id
+          const details = [
+            title + ' · ' + record.version,
+            record.content_fingerprint,
+            record.distribution.status === 'local_only' ? '仅限本机使用' : '来源允许分发',
+            String(plan.staged_files) + ' 个文件',
+            ...plan.issues.slice(0, 6).map(issue => issue.message),
+          ]
+          const { response } = await dialog.showMessageBox(owner, {
+            title: '确认导入知识包', type: 'question',
+            message: plan.action === 'reuse' ? '使用已安装的相同版本？' : '将此系列包加入本地知识库？',
+            detail: details.join('\n'), buttons: ['取消', '确认'], cancelId: 0, defaultId: 0,
+          })
+          return response === 1 && isPlatformFrame(event)
+        })
+      } finally {
+        knowledgeImportActive = false
+      }
     })
 
     // 平台主页：只列已登记工程；打开概览/聚焦会话都按登记根校验。
@@ -1922,7 +2125,8 @@ if (!gotLock) {
       if (windowId === undefined || (!dshFrame && windowId !== platformId)) throw new Error('Only a DSH or platform window can open the platform')
       return openPlatformWindow(buildProjectForSender(event) ?? workspaceRoot)
     })
-    ipcMain.handle('desktop:platform-info', async () => {
+    ipcMain.handle('desktop:platform-info', async (event) => {
+      if (buildFrameProject(event) === undefined) throw new Error('Unregistered platform frame')
       const rootsByKey = new Map<string, string>()
       for (const root of [workspaceRoot, ...projectRoots]) {
         const absolute = resolve(root)
@@ -1996,13 +2200,82 @@ if (!gotLock) {
       return openProjectSession(requested)
     })
     ipcMain.handle('desktop:platform-select-project', async (event, root: unknown) => {
-      const windowId = windowIdForSender(event.sender)
-      const platformId = platformWindow !== undefined && !platformWindow.isDestroyed() ? idOf(platformWindow) : ''
-      if (windowId === undefined || platformId === '' || windowId !== platformId) throw new Error('Only the platform window can switch projects')
+      if (!isPlatformFrame(event)) throw new Error('Only the platform window can switch projects')
       const requested = typeof root === 'string' ? resolve(root) : ''
       const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
       if (!known) throw new Error('Unknown project')
       return switchPlatformProject(requested)
+    })
+    ipcMain.handle('desktop:platform-pick-project', async (event, kind: unknown) => {
+      if (!isPlatformFrame(event) || platformWindow === undefined) throw new Error('Unregistered platform frame')
+      if (kind !== 'directory' && kind !== 'file') throw new Error('Invalid project entry')
+      if (!acceptingOperations) throw new Error('应用正在退出，不能打开工程')
+      assertWorkspaceIdle()
+      const owner = platformWindow
+      workspaceBusy = true
+      const checkFrame = (): void => {
+        if (!isPlatformFrame(event) || !acceptingOperations) throw new Error('工程选择已失效')
+      }
+      let entry: ReturnType<typeof resolvePlatformProjectEntry>
+      try {
+        const selected = await dialog.showOpenDialog(owner, {
+          title: kind === 'directory' ? '打开工程目录' : '打开工程文件',
+          properties: [kind === 'directory' ? 'openDirectory' : 'openFile'],
+        })
+        checkFrame()
+        if (selected.canceled || selected.filePaths[0] === undefined) return false
+        entry = resolvePlatformProjectEntry(selected.filePaths[0], kind)
+        if (entry.root === undefined) {
+          const confirmed = await dialog.showOpenDialog(owner, {
+            title: '未识别出工程根，请选择包含该文件的工程目录',
+            defaultPath: dirname(entry.file),
+            properties: ['openDirectory'],
+          })
+          checkFrame()
+          if (confirmed.canceled || confirmed.filePaths[0] === undefined) return false
+          entry = resolvePlatformProjectEntry(entry.file, 'file', confirmed.filePaths[0])
+        }
+      } finally {
+        workspaceBusy = false
+      }
+      if (entry.root === undefined) throw new Error('未能确认工程根')
+      const switched = await switchPlatformProject(entry.root)
+      if (!switched) return false
+      rememberProjectRoot(entry.root)
+      const key = projectIdForRoot(entry.root)
+      if (entry.file === undefined) platformOpenedFiles.delete(key)
+      else platformOpenedFiles.set(key, entry.file)
+      return true
+    })
+    ipcMain.handle('desktop:platform-request-quit', (event) => {
+      if (!isPlatformFrame(event)) throw new Error('Unregistered platform frame')
+      app.quit()
+    })
+    ipcMain.handle('desktop:platform-quit-state', (event) => {
+      if (!isPlatformFrame(event)) throw new Error('Unregistered platform frame')
+      return platformQuitView
+    })
+    ipcMain.handle('desktop:platform-quit-action', (event, id: unknown, action: unknown) => {
+      const prompt = platformQuitPrompt
+      if (!isPlatformFrame(event) || prompt === undefined || prompt.owner.webContents !== event.sender
+        || id !== prompt.view.id || !allowsPlatformQuitAction(prompt.view.phase, action)) {
+        throw new Error('退出核对已变化，请使用当前页面上的操作')
+      }
+      prompt.decide(action)
+    })
+    ipcMain.handle('desktop:platform-quit-record', async (event, id: unknown, operationId: unknown) => {
+      const prompt = platformQuitPrompt
+      if (!isPlatformFrame(event) || prompt === undefined || prompt.owner.webContents !== event.sender || id !== prompt.view.id) {
+        throw new Error('退出核对已变化')
+      }
+      const item = prompt.view.snapshot.items.find(value => value.kind === 'build' && value.operationId === operationId)
+      if (item === undefined) throw new Error('该构建不在本次退出清单中')
+      const projectId = projectIdForRoot(item.projectRoot)
+      const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
+        projectId, operationId: item.operationId, limit: 200,
+      }, 5000)
+      if (platformQuitPrompt !== prompt || record.operation?.projectId !== projectId) throw new Error('退出核对已变化')
+      return buildRecordView(record)
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。
@@ -2143,23 +2416,7 @@ if (!gotLock) {
       if (!parsed.ok) throw new Error(parsed.error)
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const owner = projectIdForRoot(projectRoot)
-      const record = await operationRequest<{
-        operation?: { projectId?: unknown; lifecycle?: unknown }
-        occupancy?: { state?: unknown; evidence?: unknown }
-      }>('getOperation', { projectId: owner, operationId: parsed.operationId, limit: 1 }, 5000)
-      if (record.operation?.projectId !== owner || buildProjectForSender(event) !== projectRoot) {
-        throw new Error('Operation belongs to another project')
-      }
-      if (record.operation.lifecycle !== 'result_unknown') throw new Error('Only operations with unknown results can be rechecked')
-      if (record.occupancy?.state === 'released') {
-        return { released: true, evidence: typeof record.occupancy.evidence === 'string' ? record.occupancy.evidence : 'already-released' }
-      }
-      const evidence = await confirmJobRelease(operationJobs, parsed.operationId, async releaseEvidence => {
-        await operationRequest('confirmResourcesReleased', { operationId: parsed.operationId, evidence: releaseEvidence }, 5000)
-      })
-      diagnostic('operation.release-confirmed', { operation: parsed.operationId })
-      return { released: true, evidence }
+      return recheckBuildRelease(projectRoot, parsed.operationId, () => buildProjectForSender(event) === projectRoot)
     })
     ipcMain.handle('desktop:dsh-open-workspace', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || configuringModel || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
@@ -2171,14 +2428,14 @@ if (!gotLock) {
         const { tasks, known } = await activeTasks()
         fileContext(input['context'])
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
+        const entry = input['path'] !== undefined && typeof input['path'] === 'string'
+          ? registry().adopt(input['path'], workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
+        if (entry === undefined) throw new Error('Unknown workspace')
+        if (entry.path.toLowerCase() === workspaceRoot.toLowerCase()) return entry
         if (buildWindow !== undefined && !buildWindow.isDestroyed()) {
           throw new Error('请先关闭构建记录窗口，再切换工作区')
         }
         await assertNoPendingBuildSwitch(workspaceRoot)
-        const entry = input['path'] !== undefined && typeof input['path'] === 'string'
-          ? registry().adopt(input['path'], workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
-        if (entry === undefined) throw new Error('Unknown workspace')
-        if (entry.path === workspaceRoot) return entry
         // 目标工程已经开着窗口时只聚焦，不再替换全局 client 换掉当前窗口归属。
         const openWindow = projectWindows.windowForProject(entry.path)
         if (openWindow !== undefined && openWindow !== windowIdForSender(event.sender)) {
@@ -2531,8 +2788,13 @@ if (!gotLock) {
       client = createClient(sessionMode)
     }
     if (localDsh && process.platform === 'win32') installWindowsApplicationMenu()
-    platformHome = localDsh && shellWiring && process.env.MCU_PLATFORM_START !== '0'
-      && (process.env.MCU_PLATFORM_START === '1' || existsSync(join(workspaceRoot, 'mcustudio.json')))
+    platformHome = localDsh && shellWiring && !smoke && process.env.MCU_PLATFORM_START !== '0'
+    // 先启动 Host 但不等待开窗。平台首次切换可以等待同一次握手后再核对待办。
+    initialCodingStart = client.start().catch((error: unknown) => {
+      diagnostic('host.start-failed', diagnosticError(error))
+      console.error('HOST_START_FAILED', error instanceof Error ? error.message : String(error))
+      pushView()
+    })
     if (platformHome) {
       // 产品启动页是 MCU Studio 平台入口；通用 Coding 仍从“开发会话”打开。
       const opened = await openPlatformWindow(workspaceRoot)
@@ -2540,12 +2802,6 @@ if (!gotLock) {
     } else {
       window = createWindow()
     }
-    // Host 启动失败不阻塞开窗：状态只体现在视图的 connection 字段里。
-    void client.start().catch((error: unknown) => {
-      diagnostic('host.start-failed', diagnosticError(error))
-      console.error('HOST_START_FAILED', error instanceof Error ? error.message : String(error))
-      pushView()
-    })
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (platformHome) {

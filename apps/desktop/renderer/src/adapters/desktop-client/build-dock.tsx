@@ -1,53 +1,8 @@
-/**
- * 会话内构建入口、结果卡与详情/确认面板。
- *
- * 挂在 DSH 的 conversation.input.dock：按钮沿用页面构建的配置/提交流程，
- * 提交后在当前会话打开详情面板（1440 右侧、1024 主区）完成确认；关闭恢复
- * 来源焦点与会话滚动位置。会话、构建面板和任务主页都按同一个 operationId
- * 读取，不各自生成结论。
- */
+import type {
+  BuildActionRequest, BuildListQuery, BuildRecordQuery, BuildRecordView, BuildSubmitRequest,
+  BuildConfirmRequest, BuildRecheckRequest, BuildSummaryView,
+} from '@agent-desktop/desktop-protocol'
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react'
-import { createPortal } from 'react-dom'
-
-interface BuildSummary {
-  operationId: string
-  shortId: string
-  sessionId: string
-  lifecycle: string
-  lifecycleLabel: string
-  outcomeLabel?: string
-  configLabel: string
-  hexAvailable: boolean
-}
-
-interface BuildView {
-  operationId: string
-  shortId: string
-  lifecycle: string
-  outcome?: string
-  failureLabel?: string
-  failureCode?: string | null
-  reason?: string
-  notices: string[]
-  hexAvailable: boolean
-  configLabel: string
-  artifacts: Array<{ sha256: string; size: number; label?: string }>
-  logs: Array<{ seq: number; text: string; createdAt: string }>
-  canConfirm?: boolean
-  pendingPlan?: {
-    planDigest: string
-    executable: string
-    argv: string[]
-    cwd: string
-    writeScopes: string[]
-    outputScope: string
-    requiredConfirmation: string
-    inputFileCount: number
-    evidenceGaps: string[]
-    isolation?: { level: string; reasons: string[] }
-  }
-  isolation?: { level: string; reasons: string[] }
-}
 
 interface BuildConfigInfo {
   available: boolean
@@ -60,58 +15,32 @@ interface BuildConfigInfo {
 interface LocalBuildHost {
   getView(): Promise<{ snapshot?: { coding?: { workspaceId?: string; sessionId?: string } } } | undefined>
   configInfo(): Promise<BuildConfigInfo>
-  listOperations(input: { limit: number }): Promise<{ records: BuildSummary[] }>
-  getOperation(input: { operationId: string }): Promise<{ view: BuildView }>
-  confirmOperation(input: { operationId: string; planDigest: string }): Promise<unknown>
-  submitBuild(input: { configId: string; revision: number; requestId: string }): Promise<{ operationId: string }>
-  openBuildWindow(operationId?: string): Promise<boolean>
+  listOperations(input: BuildListQuery): Promise<{ records: BuildSummaryView[] }>
+  getOperation(input: BuildRecordQuery): Promise<{ view: BuildRecordView }>
+  confirmOperation(input: BuildConfirmRequest): Promise<unknown>
+  buildAction?(input: BuildActionRequest): Promise<unknown>
+  confirmRelease?(input: BuildRecheckRequest): Promise<unknown>
+  submitBuild(input: BuildSubmitRequest): Promise<{ operationId: string }>
   openOverviewWindow(): Promise<boolean>
 }
 
-const LIFECYCLE_LABELS: Record<string, string> = {
-  waiting: '等待派发',
-  awaiting_confirmation: '待确认',
-  running: '运行中',
-  stopping: '停止中',
-  ended: '已结束',
-  cancelled: '已取消',
-  stopped: '已停止',
-  result_unknown: '结果未知',
-}
+export type OpenBuildDetails = (operationId: string, restoreFocus: () => void) => void
 
-const OUTCOME_LABELS: Record<string, string> = {
-  blocked: '被阻塞',
-  succeeded: '构建成功',
-  failed: '构建失败',
-  partial_success: '部分完成',
-  unverified: '产物未确认',
-  unknown: '结果未知',
-  not_evaluated: '未执行',
-}
-
-function host(): LocalBuildHost | undefined {
-  return (globalThis as { localDshHost?: LocalBuildHost }).localDshHost
-}
-
-function sessionKey(coding: { workspaceId?: string; sessionId?: string } | undefined): string | undefined {
-  return coding?.workspaceId === undefined || coding?.sessionId === undefined
-    ? undefined
-    : `${coding.workspaceId}:${coding.sessionId}`
-}
-
-function shortHash(value: string): string {
-  return value.length > 12 ? `${value.slice(0, 12)}…` : value
+const activeLifecycles = new Set(['waiting', 'awaiting_confirmation', 'running', 'stopping'])
+const releaseLabels: Record<BuildRecordView['release']['state'], string> = {
+  active: '未涉及',
+  none: '未涉及',
+  release_pending: '待核对',
+  released: '已核实释放',
 }
 
 const dockStyle: CSSProperties = {
   display: 'flex',
-  flexDirection: 'column',
-  gap: 6,
-  margin: '0 0 8px',
-  padding: '8px 10px',
-  border: '1px solid var(--dsw-alias-stroke-base, rgba(0, 0, 0, 0.14))',
-  borderRadius: 10,
-  background: 'var(--dsw-alias-bg-layer-1, rgba(255, 255, 255, 0.72))',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  gap: '4px 12px',
+  padding: '6px 20px',
+  borderBottom: '1px solid var(--dsw-alias-border-l3, rgba(0, 0, 0, 0.12))',
   color: 'var(--dsw-alias-label-primary, inherit)',
   fontSize: 12,
   lineHeight: 1.5,
@@ -124,320 +53,382 @@ const buttonStyle: CSSProperties = {
   background: 'var(--dsw-alias-bg-layer-2, transparent)',
   color: 'inherit',
   padding: '3px 10px',
-  cursor: 'pointer',
   font: 'inherit',
 }
 
 const rowStyle: CSSProperties = { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 }
+const errorStyle: CSSProperties = { color: 'var(--dsw-alias-state-error-primary, #c62828)' }
 
-export function BuildDock({ sessionId }: { sessionId: string }): React.JSX.Element | null {
+function host(): LocalBuildHost | undefined {
+  return (globalThis as { localDshHost?: LocalBuildHost }).localDshHost
+}
+
+function matchesSession(coding: { workspaceId?: string; sessionId?: string } | undefined, sessionId: string): boolean {
+  return coding?.workspaceId !== undefined && coding.sessionId !== undefined
+    && `${coding.workspaceId}:${coding.sessionId}` === sessionId
+}
+
+function captureOpeningPosition(button: HTMLButtonElement): () => void {
+  const scroller = button.closest('[data-conversation-content]')?.querySelector<HTMLElement>('[data-conversation-scroll]')
+  const scrollTop = scroller?.scrollTop
+  return () => {
+    if (!button.isConnected) return
+    if (scroller !== null && scroller !== undefined && scrollTop !== undefined) scroller.scrollTop = scrollTop
+    button.focus({ preventScroll: true })
+  }
+}
+
+function errorText(error: unknown, fallback: string): string {
+  return error instanceof Error ? error.message : fallback
+}
+
+const buildStatus = (view: BuildRecordView): string => view.outcomeLabel ?? view.lifecycleLabel
+
+export async function readBuildDetail(
+  getOperation: LocalBuildHost['getOperation'],
+  sessionId: string,
+  operationId: string,
+  previous?: BuildRecordView,
+): Promise<BuildRecordView> {
+  const { view } = await getOperation({
+    operationId,
+    ...(previous === undefined ? {} : { afterLogSeq: previous.nextAfterLogSeq }),
+  })
+  if (view.sessionId !== sessionId || view.operationId !== operationId) {
+    throw new Error('操作不属于当前会话或与请求的记录不一致')
+  }
+  return previous === undefined ? view : { ...view, logs: [...previous.logs, ...view.logs] }
+}
+
+export function BuildDock({ sessionId, openDetails }: { sessionId: string; openDetails: OpenBuildDetails }): React.JSX.Element | null {
   const [active, setActive] = useState(false)
   const [config, setConfig] = useState<BuildConfigInfo>()
-  const [view, setView] = useState<BuildView>()
-  const [detail, setDetail] = useState<BuildView>()
-  const [detailOpen, setDetailOpen] = useState(false)
-  const [detailBusy, setDetailBusy] = useState(false)
-  const [narrow, setNarrow] = useState(typeof window !== 'undefined' && window.innerWidth <= 1100)
-  const detailRestore = useRef<{ element: HTMLElement | null; scroller: HTMLElement | null; scrollTop: number }>()
-  const [error, setError] = useState<string>()
+  const [view, setView] = useState<BuildRecordView>()
+  const [loadError, setLoadError] = useState<string>()
+  const [submitError, setSubmitError] = useState<string>()
   const [busy, setBusy] = useState(false)
-  const liveView = useRef<BuildView>()
-
-  const openBuildDetail = useCallback(async (operationId: string): Promise<void> => {
-    const api = host()
-    if (api === undefined) return
-    const active = document.activeElement instanceof HTMLElement ? document.activeElement : null
-    const scroller = document.querySelector<HTMLElement>('[data-conversation-scroll]')
-    detailRestore.current = { element: active, scroller, scrollTop: scroller?.scrollTop ?? window.scrollY }
-    setDetailBusy(true)
-    setError(undefined)
-    try {
-      const result = await api.getOperation({ operationId })
-      setDetail(result.view)
-      setDetailOpen(true)
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '读取构建详情失败')
-    } finally {
-      setDetailBusy(false)
-    }
-  }, [])
-
-  const closeDetail = useCallback((): void => {
-    const restore = detailRestore.current
-    detailRestore.current = undefined
-    setDetailOpen(false)
-    setDetail(undefined)
-    requestAnimationFrame(() => {
-      if (restore?.scroller !== null && restore?.scroller !== undefined) restore.scroller.scrollTop = restore.scrollTop
-      else window.scrollTo({ top: restore?.scrollTop ?? window.scrollY })
-      restore?.element?.focus({ preventScroll: true })
-    })
-  }, [])
-
-  const refreshDetail = useCallback(async (): Promise<void> => {
-    const api = host()
-    if (api === undefined || detail === undefined) return
-    try {
-      const result = await api.getOperation({ operationId: detail.operationId })
-      setDetail(result.view)
-    } catch (refreshError) {
-      setError(refreshError instanceof Error ? refreshError.message : '刷新构建详情失败')
-    }
-  }, [detail])
-
-  const load = useCallback(async (): Promise<void> => {
-    const api = host()
-    if (api === undefined) return
-    try {
-      const desktop = await api.getView()
-      const coding = desktop?.snapshot?.coding
-      if (sessionKey(coding) !== sessionId) {
-        setActive(false)
-        liveView.current = undefined
-        setView(undefined)
-        return
-      }
-      // 先让入口出现；配置/记录读取失败时在卡片位置显示原因，而不是整块消失。
-      setActive(true)
-      const info = await api.configInfo()
-      const listed = await api.listOperations({ limit: 20 })
-      const summary = listed.records.find(record => record.sessionId === coding?.sessionId)
-      const full = summary === undefined ? undefined : (await api.getOperation({ operationId: summary.operationId })).view
-      liveView.current = full
-      setConfig(info)
-      setView(full)
-      setError(undefined)
-    } catch (loadError) {
-      setError(loadError instanceof Error ? loadError.message : '构建记录不可用')
-    }
-  }, [sessionId])
 
   useEffect(() => {
-    let stopped = false
+    const api = host()
+    if (api === undefined) return
+    let disposed = false
     let timer: ReturnType<typeof setTimeout> | undefined
     const tick = async (): Promise<void> => {
-      await load()
-      if (stopped) return
-      const transient = liveView.current !== undefined
-        && ['waiting', 'awaiting_confirmation', 'running', 'stopping'].includes(liveView.current.lifecycle)
-      timer = setTimeout(() => { void tick() }, transient ? 1_000 : 3_000)
+      let delay = 3_000
+      try {
+        const coding = (await api.getView())?.snapshot?.coding
+        if (disposed) return
+        if (!matchesSession(coding, sessionId) || coding?.sessionId === undefined) {
+          setActive(false)
+          setView(undefined)
+          setConfig(undefined)
+          return
+        }
+        setActive(true)
+        const [info, listed] = await Promise.all([api.configInfo(), api.listOperations({ limit: 20 })])
+        const summary = listed.records.find(record => record.sessionId === coding.sessionId)
+        const full = summary === undefined ? undefined
+          : (await api.getOperation({ operationId: summary.operationId, limit: 1 })).view
+        if (disposed) return
+        setConfig(info)
+        setView(full?.sessionId === coding.sessionId ? full : undefined)
+        setLoadError(undefined)
+        if (full !== undefined && activeLifecycles.has(full.lifecycle)) delay = 1_000
+      } catch (error) {
+        if (!disposed) setLoadError(errorText(error, '构建记录不可用'))
+      } finally {
+        if (!disposed) timer = setTimeout(() => { void tick() }, delay)
+      }
     }
     void tick()
     return () => {
-      stopped = true
-      if (timer !== undefined) clearTimeout(timer)
+      disposed = true
+      clearTimeout(timer)
     }
-  }, [load])
+  }, [sessionId])
 
-  useEffect(() => {
-    if (!detailOpen) return
-    const onResize = (): void => setNarrow(window.innerWidth <= 1100)
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [detailOpen])
-
-  useEffect(() => {
-    if (!detailOpen) return
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') closeDetail()
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [closeDetail, detailOpen])
-
-  useEffect(() => {
-    if (!detailOpen || detail === undefined) return
-    const transient = ['waiting', 'awaiting_confirmation', 'running', 'stopping'].includes(detail.lifecycle)
-    if (!transient) return
-    const timer = setTimeout(() => { void refreshDetail() }, 1_000)
-    return () => clearTimeout(timer)
-  }, [detail, detailOpen, refreshDetail])
-
-  const confirmDetail = useCallback(async (): Promise<void> => {
-    const api = host()
-    if (api === undefined || detail?.pendingPlan === undefined) return
-    setDetailBusy(true)
-    setError(undefined)
-    try {
-      await api.confirmOperation({ operationId: detail.operationId, planDigest: detail.pendingPlan.planDigest })
-      const result = await api.getOperation({ operationId: detail.operationId })
-      setDetail(result.view)
-      await load()
-    } catch (confirmError) {
-      setError(confirmError instanceof Error ? confirmError.message : '确认派发失败')
-    } finally {
-      setDetailBusy(false)
-    }
-  }, [detail, load])
-
-  const submit = useCallback(async (): Promise<void> => {
+  async function submit(button: HTMLButtonElement): Promise<void> {
     const api = host()
     if (api === undefined || config?.available !== true || config.configId === undefined || config.revision === undefined) return
+    const restore = captureOpeningPosition(button)
     setBusy(true)
-    setError(undefined)
+    setSubmitError(undefined)
     try {
       const desktop = await api.getView()
-      if (sessionKey(desktop?.snapshot?.coding) !== sessionId) throw new Error('当前会话已切换，构建未提交')
+      if (!matchesSession(desktop?.snapshot?.coding, sessionId)) throw new Error('当前会话已切换，构建未提交')
       const receipt = await api.submitBuild({
         configId: config.configId,
         revision: config.revision,
         requestId: `req-${crypto.randomUUID()}`,
       })
-      // 确认与详情在当前会话的右侧/主区面板完成，不再另开窗口。
-      await openBuildDetail(receipt.operationId)
-      await load()
-    } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : '提交构建失败')
+      if (button.isConnected) openDetails(receipt.operationId, restore)
+    } catch (error) {
+      setSubmitError(errorText(error, '提交构建失败'))
     } finally {
       setBusy(false)
     }
-  }, [config, load, openBuildDetail, sessionId])
+  }
 
-  const openDetail = useCallback((): void => {
-    if (view === undefined) return
-    void openBuildDetail(view.operationId)
-  }, [openBuildDetail, view])
+  if (!active || (config?.available !== true && view === undefined)) return null
 
-  if (!active) return null
-
-  const status = view === undefined ? undefined : LIFECYCLE_LABELS[view.lifecycle] ?? view.lifecycle
-  const outcome = view?.outcome === undefined ? undefined : OUTCOME_LABELS[view.outcome] ?? view.outcome
-  const canBuild = config?.available === true && !busy
-  const summary = view === undefined ? undefined : view.hexAvailable
-    ? `可用 HEX · ${shortHash(view.artifacts[0]?.sha256 ?? '')} · ${view.artifacts[0]?.size ?? 0} B`
-    : [outcome, view.failureLabel, view.notices[0] ?? view.reason].filter(Boolean).join(' · ')
-
-  const detailStatus = detail === undefined ? undefined : LIFECYCLE_LABELS[detail.lifecycle] ?? detail.lifecycle
-  const detailOutcome = detail?.outcome === undefined ? undefined : OUTCOME_LABELS[detail.outcome] ?? detail.outcome
+  // The bridge exposes one configured build profile for this session.
+  const configLabel = config?.displayName ?? config?.configId ?? '构建配置'
+  const reason = view?.release.state === 'release_pending' ? '资源释放仍待核对'
+    : view?.hexAvailable ? '可用 HEX' : view?.failureLabel ?? view?.reason ?? view?.notices[0]
 
   return (
-    <>
-      <div data-local-build-dock="" style={dockStyle}>
-        <div style={rowStyle}>
-          <button
-            type="button" aria-label="构建" style={buttonStyle}
-            disabled={!canBuild} onClick={() => { void submit() }}
-          >
-            {busy ? '提交中…' : '构建'}
-          </button>
-          <button type="button" aria-label="工程概览" style={buttonStyle} onClick={() => { void host()?.openOverviewWindow() }}>
-            工程概览
-          </button>
-          <span className="muted" style={{ opacity: 0.72 }}>
-            {config === undefined ? '读取构建配置…'
-              : config.available === true ? `${config.displayName ?? config.configId ?? '构建配置'} @${config.revision ?? '?'}`
-                : `构建不可用：${config.reason ?? '未知原因'}`}
-          </span>
-          {error === undefined ? null : <span style={{ color: 'var(--dsw-alias-state-error-primary, #c62828)' }}>{error}</span>}
-        </div>
-        {view === undefined ? null : (
-          <div data-build-card="" data-operation-id={view.operationId} style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-            <div style={rowStyle}>
-              <strong>{view.shortId}</strong>
-              <span style={{ opacity: 0.8 }}>{view.configLabel} · 页面构建</span>
-              <span data-build-status="">{status}{outcome === undefined ? '' : ` · ${outcome}`}</span>
-            </div>
-            {summary === undefined || summary === '' ? null : (
-              <div data-build-summary="" style={{ opacity: 0.9, wordBreak: 'break-all' }}>{summary}</div>
-            )}
-            <div style={rowStyle}>
-              <button type="button" style={buttonStyle} onClick={openDetail}>查看详情</button>
-              <code style={{ opacity: 0.62, fontSize: 11 }}>{view.operationId}</code>
-            </div>
+    <div data-local-build-dock="" style={dockStyle}>
+      <div style={rowStyle}>
+        <button type="button" aria-label="构建" style={buttonStyle} disabled={config?.available !== true || busy}
+          onClick={event => { void submit(event.currentTarget) }}>
+          {busy ? '提交中…' : '构建'}
+        </button>
+        <button type="button" style={buttonStyle} onClick={() => { void host()?.openOverviewWindow() }}>工程概览</button>
+        <span>
+          {config === undefined ? '读取构建配置…'
+            : config.available ? `工程默认：${configLabel} @${config.revision ?? '?'}`
+              : `构建不可用：${config.reason ?? '未知原因'}`}
+        </span>
+      </div>
+      {submitError === undefined && loadError === undefined ? null : <div role="status" style={errorStyle}>{submitError ?? loadError}</div>}
+      {view === undefined ? null : (
+        <div data-build-card="" data-operation-id={view.operationId} style={rowStyle}>
+          <strong>{view.shortId}</strong>
+          <span>{view.configLabel} · 页面构建</span>
+          <span data-build-status="">{buildStatus(view)}</span>
+          {reason === undefined ? null : <div data-build-summary="" style={{ overflowWrap: 'anywhere' }}>{reason}</div>}
+          <div>
+            <button type="button" style={buttonStyle} onClick={event => {
+              setSubmitError(undefined)
+              try { openDetails(view.operationId, captureOpeningPosition(event.currentTarget)) }
+              catch (error) { setSubmitError(errorText(error, '打开构建详情失败')) }
+            }}>查看详情</button>
           </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+type DetailAction = 'confirm' | 'cancel' | 'stop' | 'recheck' | 'logs'
+
+export async function requestBuildAction(
+  api: Pick<LocalBuildHost, 'confirmOperation' | 'buildAction' | 'confirmRelease'>,
+  record: BuildRecordView,
+  action: DetailAction,
+): Promise<void> {
+  const { operationId } = record
+  if (action === 'confirm' && record.canConfirm && record.pendingPlan !== undefined) {
+    await api.confirmOperation({ operationId, planDigest: record.pendingPlan.planDigest })
+  } else if ((action === 'cancel' && record.canCancel) || (action === 'stop' && record.canStop)) {
+    await api.buildAction?.({ operationId, action })
+  } else if (action === 'recheck' && record.canRecheckRelease) {
+    await api.confirmRelease?.({ operationId })
+  }
+}
+
+export function BuildRecordDetails({ view, busy, onAction, canAct = true, canRecheck = true }: {
+  view: BuildRecordView
+  busy: boolean
+  onAction: (action: DetailAction) => void
+  canAct?: boolean
+  canRecheck?: boolean
+}): React.JSX.Element {
+  const plan = view.pendingPlan
+  const isolation = view.isolation ?? plan?.isolation
+  const release = view.release
+  // The Host also provides a legacy unknown-result notice that predates release verification.
+  const notices = release.state === 'released'
+    ? view.notices.filter(notice => !notice.startsWith('结果未知：执行链是否完全释放尚未核实'))
+    : view.notices
+  return (
+    <>
+      <dl style={{ display: 'grid', gridTemplateColumns: '88px minmax(0, 1fr)', gap: '8px 12px', margin: 0, overflowWrap: 'anywhere' }}>
+        <dt>操作编号</dt><dd style={{ margin: 0 }}><code>{view.operationId}</code></dd>
+        <dt>生命周期</dt><dd style={{ margin: 0 }}>{view.lifecycleLabel}</dd>
+        <dt>构建结果</dt><dd style={{ margin: 0 }}>{view.outcomeLabel ?? '尚未产生'}</dd>
+        <dt>资源释放</dt>
+        <dd style={{ margin: 0 }}>{releaseLabels[release.state]}{release.evidence === undefined ? null : ` · ${release.evidence}`}</dd>
+        {view.failureLabel === undefined ? null : <><dt>失败原因</dt><dd style={{ margin: 0 }}>{view.failureLabel}</dd></>}
+        {view.reason === undefined ? null : <><dt>说明</dt><dd style={{ margin: 0 }}>{view.reason}</dd></>}
+        {isolation === undefined ? null : <><dt>Windows ACL</dt><dd style={{ margin: 0 }}>
+          {isolation.level === 'acl-partial' ? '部分生效（DACL-only）' : '已启用'}
+          {isolation.reasons.length === 0 ? null : ` · ${isolation.reasons.join('；')}`}
+        </dd></>}
+        {notices.length === 0 ? null : <><dt>提示</dt><dd style={{ margin: 0 }}>{notices.join('；')}</dd></>}
+      </dl>
+
+      {plan === undefined ? null : (
+        <section data-build-pending-plan="" style={{ ...dockStyle, margin: 0 }}>
+          <h3 style={{ margin: 0, fontSize: 13 }}>待确认的执行计划</h3>
+          <div>确认绑定到以下计划。计划或输入变化后需要重新确认。</div>
+          <code style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{[plan.executable, ...plan.argv].join(' ')}</code>
+          <div style={{ display: 'grid', gap: 4, overflowWrap: 'anywhere' }}>
+            <span>工作目录：<code>{plan.cwd}</code></span>
+            <span>输出范围：<code>{plan.outputScope}</code></span>
+            <span>写入范围：{plan.writeScopes.length === 0 ? '未登记' : plan.writeScopes.join('、')}</span>
+            <span>输入文件：{plan.inputFileCount} 个 · 确认等级：{plan.requiredConfirmation}</span>
+            {plan.evidenceGaps.length === 0 ? null : <span>证据缺口：{plan.evidenceGaps.join('；')}</span>}
+          </div>
+          <div>
+            <button type="button" style={buttonStyle} disabled={busy || !view.canConfirm} onClick={() => { onAction('confirm') }}>
+              确认并派发
+            </button>
+          </div>
+        </section>
+      )}
+
+      {(canAct && (view.canCancel || view.canStop)) || (canRecheck && view.canRecheckRelease) ? <div style={rowStyle}>
+        {canAct && view.canCancel && <button type="button" style={buttonStyle} disabled={busy}
+          onClick={() => { onAction('cancel') }}>取消构建</button>}
+        {canAct && view.canStop && <button type="button" style={buttonStyle} disabled={busy}
+          onClick={() => { onAction('stop') }}>停止构建</button>}
+        {canRecheck && view.canRecheckRelease && <button type="button" style={buttonStyle} disabled={busy}
+          onClick={() => { onAction('recheck') }}>重新核对释放</button>}
+      </div> : null}
+
+      <section>
+        <h3 style={{ margin: '0 0 6px', fontSize: 13 }}>产物</h3>
+        {!view.hexAvailable || view.artifacts.length === 0 ? <div>暂无已确认产物</div> : view.artifacts.map(artifact => (
+          <div key={artifact.artifactId} style={{ overflowWrap: 'anywhere' }}>
+            HEX · {artifact.size} B · <code>{artifact.sha256}</code>
+          </div>
+        ))}
+      </section>
+
+      {view.evidence.length === 0 ? null : (
+        <section>
+          <h3 style={{ margin: '0 0 6px', fontSize: 13 }}>构建证据</h3>
+          <ul style={{ margin: 0, overflowWrap: 'anywhere' }}>
+            {view.evidence.map(item => <li key={item.evidenceId}>{item.kind} · {item.locator ?? item.source}</li>)}
+          </ul>
+        </section>
+      )}
+
+      <section>
+        <h3 style={{ margin: '0 0 6px', fontSize: 13 }}>日志</h3>
+        {view.logs.length === 0 ? <div>还没有日志。</div> : (
+          <pre style={{ margin: 0, fontSize: 11, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+            background: 'var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.04))', padding: 8, borderRadius: 6 }}>
+            {view.logs.map(line => `${line.seq}  ${line.text}`).join('\n')}
+          </pre>
+        )}
+        <div style={{ ...rowStyle, marginTop: 8 }}>
+          <button type="button" style={buttonStyle} disabled={busy} onClick={() => { onAction('logs') }}>
+            {view.hasMoreLogs ? '加载更多日志' : '刷新日志'}
+          </button>
+        </div>
+      </section>
+    </>
+  )
+}
+
+export function BuildDetailPanel({ sessionId, operationId, visible, close, openRevision }: {
+  sessionId: string
+  operationId: string
+  visible: boolean
+  close: () => void
+  openRevision: number
+}): React.JSX.Element {
+  const [view, setView] = useState<BuildRecordView>()
+  const [readError, setReadError] = useState<string>()
+  const [actionError, setActionError] = useState<string>()
+  const [busy, setBusy] = useState(false)
+  const latest = useRef<BuildRecordView>()
+  const actionInFlight = useRef(false)
+  const readInFlight = useRef<Promise<void>>()
+  const closeButton = useRef<HTMLButtonElement>(null)
+
+  const refresh = useCallback(async (): Promise<void> => {
+    const api = host()
+    if (api === undefined) return
+    try {
+      const coding = (await api.getView())?.snapshot?.coding
+      if (!matchesSession(coding, sessionId) || coding?.sessionId === undefined) return
+      const updated = await readBuildDetail(api.getOperation, coding.sessionId, operationId, latest.current)
+      latest.current = updated
+      setView(updated)
+      setReadError(undefined)
+    } catch (error) {
+      setReadError(errorText(error, '读取构建详情失败'))
+    }
+  }, [sessionId, operationId])
+
+  const refreshIfIdle = useCallback((): void => {
+    if (actionInFlight.current || readInFlight.current !== undefined) return
+    readInFlight.current = refresh().finally(() => { readInFlight.current = undefined })
+  }, [refresh])
+
+  useEffect(() => {
+    if (!visible) return
+    void refreshIfIdle()
+    const timer = setInterval(() => {
+      const current = latest.current
+      if (current === undefined || activeLifecycles.has(current.lifecycle)) void refreshIfIdle()
+    }, 1_000)
+    return () => { clearInterval(timer) }
+  }, [openRevision, refreshIfIdle, visible])
+
+  useEffect(() => {
+    if (!visible) return
+    // The native tab activation may focus its pane first.
+    const frame = requestAnimationFrame(() => { closeButton.current?.focus({ preventScroll: true }) })
+    return () => { cancelAnimationFrame(frame) }
+  }, [openRevision, visible])
+
+  async function act(action: DetailAction): Promise<void> {
+    const api = host()
+    const record = view
+    if (api === undefined || !visible || actionInFlight.current) return
+    actionInFlight.current = true
+    setBusy(true)
+    setActionError(undefined)
+    try {
+      await readInFlight.current
+      const coding = (await api.getView())?.snapshot?.coding
+      if (!matchesSession(coding, sessionId)) throw new Error('当前会话已切换')
+      // Use the plan and state from the control the user clicked, even if a poll has just advanced the record.
+      if (record !== undefined) await requestBuildAction(api, record, action)
+    } catch (error) {
+      setActionError(errorText(error, '构建操作失败'))
+    } finally {
+      await refresh()
+      actionInFlight.current = false
+      setBusy(false)
+    }
+  }
+
+  return (
+    <aside data-build-detail-panel="" data-operation-id={operationId} aria-label="构建详情"
+      onKeyDown={event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+        event.preventDefault()
+        event.stopPropagation()
+        close()
+      }}
+      style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', height: '100%', minWidth: 0, minHeight: 0,
+        background: 'var(--dsw-alias-bg-base, #fff)', color: 'var(--dsw-alias-label-primary, inherit)', fontSize: 12 }}>
+      <header style={{ ...rowStyle, justifyContent: 'space-between', padding: '12px 16px',
+        borderBottom: '1px solid var(--dsw-alias-stroke-base, rgba(0,0,0,0.12))' }}>
+        <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+          <h2 style={{ margin: 0, fontSize: 15 }}>{view === undefined ? '构建详情' : `${view.shortId} · ${view.configLabel}`}</h2>
+          <div data-build-detail-status="" aria-live="polite">{view === undefined ? null : buildStatus(view)}</div>
+        </div>
+        <button ref={closeButton} type="button" style={buttonStyle} onClick={close}>
+          <span data-build-close-label="">关闭</span>
+          <span data-build-back-label="" style={{ display: 'none' }}>返回会话</span>
+        </button>
+      </header>
+      <div style={{ overflow: 'auto', padding: '12px 16px 20px', display: 'flex', flexDirection: 'column', gap: 12 }}>
+        {actionError === undefined && readError === undefined ? null : <div role="status" style={errorStyle}>{actionError ?? readError}</div>}
+        {view === undefined ? (
+          readError === undefined ? <div role="status">读取构建详情…</div>
+            : <button type="button" style={buttonStyle} disabled={busy} onClick={() => { void act('logs') }}>重新读取</button>
+        ) : (
+          <BuildRecordDetails view={view} busy={busy} canAct={host()?.buildAction !== undefined}
+            canRecheck={host()?.confirmRelease !== undefined} onAction={action => { void act(action) }} />
         )}
       </div>
-      {detailOpen && detail !== undefined && typeof document !== 'undefined' ? createPortal(
-        <div
-          data-build-detail-backdrop=""
-          style={{ position: 'fixed', inset: 0, zIndex: 1200, display: 'flex', justifyContent: 'flex-end', background: 'rgba(18, 26, 32, 0.32)' }}
-          onMouseDown={event => { if (event.target === event.currentTarget) closeDetail() }}
-        >
-          <aside
-            data-build-detail-panel=""
-            data-operation-id={detail.operationId}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`构建详情 ${detail.shortId}`}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              width: narrow ? '100%' : 'min(520px, 44vw)',
-              height: '100%',
-              minWidth: 0,
-              background: 'var(--dsw-alias-bg-layer-1, #fff)',
-              color: 'var(--dsw-alias-label-primary, inherit)',
-              borderLeft: narrow ? '0' : '1px solid var(--dsw-alias-stroke-base, rgba(0,0,0,0.16))',
-              boxShadow: '-12px 0 32px rgba(0, 0, 0, 0.16)',
-            }}
-          >
-            <header style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '16px 18px', borderBottom: '1px solid var(--dsw-alias-stroke-base, rgba(0,0,0,0.12))' }}>
-              <div style={{ minWidth: 0 }}>
-                <div style={{ opacity: 0.65, fontSize: 11 }}>构建详情 · 同一条操作记录</div>
-                <h2 style={{ margin: '4px 0 0', fontSize: 16 }}>{detail.shortId} · {detail.configLabel}</h2>
-                <div data-build-detail-status="" style={{ marginTop: 4, fontSize: 12 }}>
-                  {detailStatus}{detailOutcome === undefined ? '' : ` · ${detailOutcome}`}
-                </div>
-              </div>
-              <button type="button" autoFocus style={buttonStyle} onClick={closeDetail}>关闭</button>
-            </header>
-            <div style={{ overflow: 'auto', padding: '14px 18px 24px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {error === undefined ? null : <div style={{ color: 'var(--dsw-alias-state-error-primary, #c62828)', fontSize: 12 }}>{error}</div>}
-              <dl style={{ display: 'grid', gridTemplateColumns: '88px minmax(0, 1fr)', gap: '8px 12px', margin: 0, fontSize: 12 }}>
-                <dt style={{ opacity: 0.65 }}>操作编号</dt>
-                <dd style={{ margin: 0, overflowWrap: 'anywhere' }}><code>{detail.operationId}</code></dd>
-                <dt style={{ opacity: 0.65 }}>生命周期</dt>
-                <dd style={{ margin: 0 }}>{detailStatus}</dd>
-                <dt style={{ opacity: 0.65 }}>结果</dt>
-                <dd style={{ margin: 0 }}>{detailOutcome ?? '尚未产生'}</dd>
-                {detail.failureLabel === undefined ? null : <><dt style={{ opacity: 0.65 }}>失败原因</dt><dd style={{ margin: 0 }}>{detail.failureLabel}</dd></>}
-                {detail.reason === undefined ? null : <><dt style={{ opacity: 0.65 }}>说明</dt><dd style={{ margin: 0, overflowWrap: 'anywhere' }}>{detail.reason}</dd></>}
-                {detail.notices.length === 0 ? null : <><dt style={{ opacity: 0.65 }}>提示</dt><dd style={{ margin: 0 }}>{detail.notices.join('；')}</dd></>}
-              </dl>
-
-              {detail.pendingPlan === undefined ? null : (
-                <section data-build-pending-plan="" style={{ border: '1px solid var(--dsw-alias-stroke-base, rgba(0,0,0,0.16))', borderRadius: 8, padding: 12 }}>
-                  <h3 style={{ margin: '0 0 8px', fontSize: 13 }}>待确认的执行计划</h3>
-                  <div style={{ fontSize: 11, opacity: 0.72, marginBottom: 8 }}>确认对象是下面这份计划；计划或输入变化后会退回待确认。</div>
-                  <code style={{ display: 'block', fontSize: 11, overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{detail.pendingPlan.executable} {detail.pendingPlan.argv.join(' ')}</code>
-                  <div style={{ marginTop: 8, fontSize: 11, display: 'grid', gap: 4 }}>
-                    <span>工作目录：<code>{detail.pendingPlan.cwd}</code></span>
-                    <span>输出范围：<code>{detail.pendingPlan.outputScope}</code></span>
-                    <span>写入范围：{detail.pendingPlan.writeScopes.length === 0 ? '未登记' : detail.pendingPlan.writeScopes.join('、')}</span>
-                    <span>输入文件：{detail.pendingPlan.inputFileCount} 个；确认等级：{detail.pendingPlan.requiredConfirmation}</span>
-                    {detail.pendingPlan.isolation === undefined ? null : <span>隔离：{detail.pendingPlan.isolation.level}{detail.pendingPlan.isolation.reasons.length === 0 ? '' : `（${detail.pendingPlan.isolation.reasons.join('；')}）`}</span>}
-                    {detail.pendingPlan.evidenceGaps.length === 0 ? null : <span>证据缺口：{detail.pendingPlan.evidenceGaps.join('；')}</span>}
-                  </div>
-                  <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
-                    <button type="button" style={buttonStyle} disabled={detailBusy || detail.canConfirm !== true} onClick={() => { void confirmDetail() }}>
-                      {detailBusy ? '确认中…' : '确认并派发'}
-                    </button>
-                  </div>
-                </section>
-              )}
-
-              <section>
-                <h3 style={{ margin: '0 0 6px', fontSize: 13 }}>产物</h3>
-                {detail.artifacts.length === 0 ? <div style={{ fontSize: 11, opacity: 0.72 }}>没有可用产物指纹。</div> : detail.artifacts.map(artifact => (
-                  <div key={artifact.sha256} style={{ fontSize: 11, overflowWrap: 'anywhere' }}>
-                    {artifact.label ?? '产物'} · {artifact.size} B · <code>{artifact.sha256}</code>
-                  </div>
-                ))}
-              </section>
-
-              <section>
-                <h3 style={{ margin: '0 0 6px', fontSize: 13 }}>日志</h3>
-                {detail.logs.length === 0 ? <div style={{ fontSize: 11, opacity: 0.72 }}>还没有日志。</div> : (
-                  <pre style={{ margin: 0, maxHeight: 220, overflow: 'auto', fontSize: 11, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', background: 'var(--dsw-alias-bg-layer-2, rgba(0,0,0,0.04))', padding: 8, borderRadius: 6 }}>
-                    {detail.logs.slice(-12).map(line => `${line.seq}  ${line.text}`).join('\n')}
-                  </pre>
-                )}
-              </section>
-            </div>
-          </aside>
-        </div>,
-        document.body,
-      ) : null}
-    </>
+    </aside>
   )
 }

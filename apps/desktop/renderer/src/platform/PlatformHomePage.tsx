@@ -1,25 +1,25 @@
 /**
- * MCU Studio 平台入口 / 工程概览（独立窗口）。
+ * MCU Studio 平台入口与工程概览。
  *
  * 视觉按设计原型 V-01 实现；数据只读取主进程已登记的工程、构建配置、工具与
- * 操作记录。硬件资料、知识库与设备页在本切片只保留入口，不伪造事实。
+ * 操作记录。工程资料中的硬件目标和 SDK/Pack 声明来自用户登记。
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
+import {
+  PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
+  type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
+} from '../../../src/project-details'
 import type { OverviewBuildConfig, OverviewInfo, PlatformProject } from '../api'
+import { BuildPage } from '../build/BuildPage'
+import type { PlatformQuitView } from '../../../src/platform-quit-review.js'
+import { PlatformQuitReview } from './PlatformQuitReview'
+import { PlatformKnowledgePage } from './PlatformKnowledgePage'
+import { studioSessionList, studioWorkspace, type StudioSessionCatalog, type StudioWorkspace } from './studio-sessions'
 import css from './PlatformHomePage.module.css'
 
 type NavId = 'home' | 'overview' | 'project' | 'session' | 'knowledge' | 'execution'
 type SectionId = Exclude<NavId, 'session'>
-
-interface HardwareDraft {
-  part: string
-  packageName: string
-  board: string
-  note: string
-  wire: boolean
-  target: boolean
-}
 
 const EMPTY_HARDWARE: HardwareDraft = {
   part: '',
@@ -30,14 +30,6 @@ const EMPTY_HARDWARE: HardwareDraft = {
   target: false,
 }
 
-interface DeclarationDraft {
-  sdk: string
-  hal: string
-  pack: string
-  macros: string
-  note: string
-}
-
 const EMPTY_DECLARATION: DeclarationDraft = {
   sdk: '',
   hal: '',
@@ -46,11 +38,28 @@ const EMPTY_DECLARATION: DeclarationDraft = {
   note: '',
 }
 
+interface DetailsEditor {
+  project: string
+  opener: HTMLButtonElement
+  patch: ProjectDetailsPatch
+}
+
+function detailsProjectKey(overview: OverviewInfo | undefined): string | undefined {
+  return overview === undefined ? undefined : JSON.stringify([overview.projectId, overview.root])
+}
+
+function declaredFact(value: string, fallback = '尚未提供') {
+  return value === ''
+    ? <span className={css.subtle}>{fallback}</span>
+    : <>{value}<small>用户登记于 mcustudio.json</small></>
+}
+
 const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
   { id: 'home', symbol: '⌂', label: '平台首页' },
   { id: 'overview', symbol: '▣', label: '工程概览' },
   { id: 'project', symbol: '▧', label: '工程资料' },
   { id: 'session', symbol: '◫', label: '开发会话' },
+  { id: 'knowledge', symbol: '▤', label: '知识库' },
   { id: 'execution', symbol: '▷', label: '构建与设备' },
 ]
 
@@ -86,12 +95,13 @@ function PlatformSectionPage(props: {
   records: readonly BuildSummaryView[]
   recordsKnown: boolean
   declaration: DeclarationDraft
+  canEditDetails: boolean
   projects: readonly PlatformProject[]
   activeRoot: string
   canSwitchProjects: boolean
   submitting: boolean
   switching: boolean
-  onOpenDeclaration: () => void
+  onOpenDeclaration: (opener: HTMLButtonElement) => void
   onSubmitBuild: () => void
   onSelectProject: (root: string) => void
   onOpenSessionFor: (root: string) => void
@@ -101,8 +111,6 @@ function PlatformSectionPage(props: {
   onOpenDetail: (operationId: string) => void
   onOpenSession: () => void
 }) {
-  const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
-  const [query, setQuery] = useState('')
   if (props.page === 'home') {
     return (
       <>
@@ -176,13 +184,7 @@ function PlatformSectionPage(props: {
   }
   if (props.page === 'project') {
     const declared = props.declaration
-    const hasDeclaration = [declared.sdk, declared.hal, declared.pack, declared.macros]
-      .some(value => value.trim() !== '')
-    const declarationFact = (value: string, fallback: string, source: string): React.ReactNode => (
-      value.trim() === ''
-        ? <><span className={css.subtle}>{fallback}</span><small>{source}</small></>
-        : <>{value.trim()}<small>本页录入；未写入工程</small></>
-    )
+    const hasDeclaration = props.overview?.details?.declaration !== undefined
     return (
       <>
         <div className={css.pageHeading}>
@@ -192,7 +194,10 @@ function PlatformSectionPage(props: {
             <p>工程位置、构建配置、SDK/Pack 声明与本机工具分开记录。</p>
           </div>
           <div className={css.headingActions}>
-            <button type="button" onClick={props.onBack}>← 返回工程概览</button>
+            <button type="button" onClick={event => {
+              event.currentTarget.closest('main')?.focus()
+              props.onBack()
+            }}>← 返回工程概览</button>
           </div>
         </div>
         <section className={css.card}>
@@ -222,25 +227,29 @@ function PlatformSectionPage(props: {
             <h2>SDK / Pack 声明</h2>
             <div className={css.cardHeaderActions}>
               <span className={badgeClass(hasDeclaration ? 'ok' : 'warn')}>
-                {hasDeclaration ? '本页已记录' : '尚未接入'}
+                {hasDeclaration ? '已登记' : '尚未登记'}
               </span>
-              <button type="button" onClick={props.onOpenDeclaration}>登记声明</button>
+              <button
+                type="button"
+                disabled={!props.canEditDetails}
+                onClick={event => props.onOpenDeclaration(event.currentTarget)}
+              >登记声明</button>
             </div>
           </div>
           <dl className={css.definition}>
             <dt>SDK 发布版</dt>
-            <dd>{declarationFact(declared.sdk, '尚未提供', '不从工程目录名或外部监测根推断')}</dd>
+            <dd>{declaredFact(declared.sdk)}</dd>
             <dt>HAL 组件版</dt>
-            <dd>{declarationFact(declared.hal, '尚未提供', '等待实际编译输入或资料页登记')}</dd>
+            <dd>{declaredFact(declared.hal)}</dd>
             <dt>工程声明 Pack</dt>
-            <dd>{declarationFact(declared.pack, '尚未提供', '工程声明与实际使用分开记录')}</dd>
+            <dd>{declaredFact(declared.pack)}</dd>
             <dt>构建宏</dt>
-            <dd>{declarationFact(declared.macros, '尚未取得', '不能从宏推出实物完整料号')}</dd>
+            <dd>{declaredFact(declared.macros, '尚未登记')}</dd>
             <dt>实际编译依赖</dt>
             <dd><span className={css.subtle}>尚无本工程记录</span><small>不沿用其他工程的历史结果；声明不等于实际使用</small></dd>
           </dl>
-          {declared.note.trim() === '' ? null : <p className={css.sectionNote}>声明依据：{declared.note.trim()}</p>}
-          <p className={css.sectionNote}>声明只保存在本页；SDK/Pack 读取、版本识别和工程写入尚未接入。</p>
+          {declared.note === '' ? null : <p className={`${css.sectionNote} ${css.detailsNote}`}>声明依据：{declared.note}</p>}
+          <p className={css.sectionNote}>实际使用的 SDK / Pack 与宏以构建输入和日志为准。</p>
         </section>
         <section className={css.card}>
           <h2>本机工具与监测范围</h2>
@@ -265,102 +274,10 @@ function PlatformSectionPage(props: {
             </dd>
           </dl>
         </section>
-        <div className={css.footnote}>工程资料页只展示已登记事实；未接入的 SDK/Pack 与硬件信息保持未取得。</div>
       </>
     )
   }
-  if (props.page === 'knowledge') {
-    const tabs: ReadonlyArray<{ id: typeof knowledgeTab; label: string }> = [
-      { id: 'all', label: '全部资料' },
-      { id: 'peripheral', label: '外设资产' },
-      { id: 'review', label: '待核对' },
-    ]
-    return (
-      <>
-        <div className={css.pageHeading}>
-          <div>
-            <div className={css.eyebrow}>KNOWLEDGE / 本地资料与外设资产</div>
-            <h1>知识库</h1>
-            <p>开发者查同一份依据，维护者可独立导入、核对和修正。</p>
-          </div>
-          <div className={css.headingActions}>
-            <button type="button" onClick={props.onBack}>← 返回工程概览</button>
-          </div>
-        </div>
-        <section className={css.card}>
-          <div className={css.searchRow}>
-            <input
-              type="search"
-              value={query}
-              placeholder="搜索资料、外设或字段"
-              aria-label="搜索资料"
-              onChange={event => setQuery(event.target.value)}
-            />
-            <button type="button" disabled>搜索</button>
-            <button type="button" disabled title="资料导入尚未接入">导入本地资料</button>
-          </div>
-          <div className={css.tabs} role="tablist" aria-label="知识库范围">
-            {tabs.map(tab => (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={knowledgeTab === tab.id}
-                className={`${css.tab} ${knowledgeTab === tab.id ? css.tabActive : ''}`}
-                onClick={() => setKnowledgeTab(tab.id)}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-          <div className={css.empty}>
-            <div className={css.emptySymbol} aria-hidden="true">▤</div>
-            <h2>{query.trim() === '' ? '还没有本地资料' : '没有匹配的资料'}</h2>
-            <p>
-              {query.trim() === ''
-                ? '导入 SDK、参考手册或外设说明后，这里按来源、版本和核对状态展示。'
-                : `当前没有与「${query.trim()}」匹配的本地事实；不会用工程路径或历史结果补全。`}
-            </p>
-            <button type="button" disabled>导入本地资料</button>
-          </div>
-          <p className={css.sectionNote}>知识库页面先完成浏览结构；导入、扫描、正文读取与修正动作尚未接入。</p>
-        </section>
-        <div className={css.targets}>
-          <section className={css.card}>
-            <h2>工程关联</h2>
-            <dl className={css.definition}>
-              <dt>工程</dt>
-              <dd>{props.projectName === '' ? '尚未登记' : props.projectName}</dd>
-              <dt>工程资料根</dt>
-              <dd><span className={css.subtle}>尚未接入</span><small>知识资料不跟随构建工作目录</small></dd>
-              <dt>外部监测根</dt>
-              <dd>
-                {props.externalRoots.length === 0
-                  ? <span className={css.subtle}>未登记</span>
-                  : props.externalRoots.map(root => <code key={root} style={{ display: 'block' }}>{root}</code>)}
-                <small>仅表示构建监测范围，不当作知识资料根</small>
-              </dd>
-            </dl>
-          </section>
-          <section className={css.card}>
-            <div className={css.cardHeader}>
-              <h2>外设资产</h2>
-              <span className={badgeClass('warn')}>待接入</span>
-            </div>
-            <dl className={css.definition}>
-              <dt>USART</dt>
-              <dd><span className={css.subtle}>尚未导入</span><small>等待实例、引脚和 SDK 映射</small></dd>
-              <dt>GPIO</dt>
-              <dd><span className={css.subtle}>尚未导入</span><small>不从工程源码自动推断</small></dd>
-              <dt>版本差异</dt>
-              <dd><span className={css.subtle}>尚未取得</span><small>发布版与实际使用分开记录</small></dd>
-            </dl>
-          </section>
-        </div>
-        <div className={css.footnote}>页面只展示已接入的事实；未接入的资料保持为空，不伪造来源或结论。</div>
-      </>
-    )
-  }
+  if (props.page === 'knowledge') return <PlatformKnowledgePage onBack={props.onBack} />
   const defaultConfig = props.overview?.configs?.find(config => config.default)
     ?? props.overview?.configs?.find(config => config.id === props.overview?.defaultBuildConfigId)
     ?? props.overview?.configs?.[0]
@@ -507,7 +424,175 @@ function PlatformSectionPage(props: {
   )
 }
 
-export function PlatformHomePage() {
+function ProjectDetailsDialog({ editor, onDismiss, onSaved }: {
+  editor: DetailsEditor
+  onDismiss: () => void
+  onSaved: (details: ProjectDetails) => void
+}) {
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const submitRef = useRef<HTMLButtonElement>(null)
+  const errorRef = useRef<HTMLParagraphElement>(null)
+  const savingRef = useRef(false)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string>()
+  const { hardware, declaration } = editor.patch
+  const titleId = hardware === undefined ? 'declaration-dialog-title' : 'hardware-dialog-title'
+
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current
+    if (dialog === null) return
+    const main = editor.opener.closest('main')
+    dialog.showModal()
+    dialog.querySelector('input')?.focus()
+    return () => {
+      dialog.close()
+      if (editor.opener.isConnected && !editor.opener.disabled) editor.opener.focus()
+      else if (main?.isConnected) main.focus()
+    }
+  }, [editor.opener])
+
+  useEffect(() => {
+    if (error !== undefined) errorRef.current?.focus()
+  }, [error])
+
+  const submit = async (event: FormEvent<HTMLFormElement>): Promise<void> => {
+    event.preventDefault()
+    if (savingRef.current) return
+    const fields = new FormData(event.currentTarget)
+    const field = (name: string): string => String(fields.get(name) ?? '')
+    const patch: ProjectDetailsPatch = hardware === undefined
+      ? { declaration: { sdk: field('sdk'), hal: field('hal'), pack: field('pack'), macros: field('macros'), note: field('note') } }
+      : { hardware: {
+          part: field('part'), packageName: field('packageName'), board: field('board'), note: field('note'),
+          wire: fields.has('wire'), target: fields.has('target'),
+        } }
+    savingRef.current = true
+    submitRef.current?.focus()
+    setSaving(true)
+    setError(undefined)
+    try {
+      const details = await window.mcuDesktop.mcu.saveProjectDetails(patch)
+      if (dialogRef.current !== null) onSaved(details)
+    } catch (saveError) {
+      if (dialogRef.current !== null) {
+        setError(saveError instanceof Error ? `保存失败：${saveError.message}` : '工程资料保存失败，请重试。')
+      }
+    } finally {
+      savingRef.current = false
+      if (dialogRef.current !== null) setSaving(false)
+    }
+  }
+
+  return (
+    <dialog
+      ref={dialogRef}
+      className={`${css.modal} ${css.detailsDialog}`}
+      aria-labelledby={titleId}
+      data-hardware-dialog={hardware === undefined ? undefined : ''}
+      data-declaration-dialog={declaration === undefined ? undefined : ''}
+      onCancel={event => {
+        event.preventDefault()
+        if (!savingRef.current) onDismiss()
+      }}
+    >
+      <div className={css.modalHeader}>
+        <h2 id={titleId}>{hardware === undefined ? '登记 SDK / Pack 声明' : '核对目标与 UART 接线'}</h2>
+        <button type="button" className={css.textButton} disabled={saving} aria-label="关闭" onClick={onDismiss}>×</button>
+      </div>
+      <p className={css.subtle}>
+        {hardware === undefined
+          ? '声明保存到 mcustudio.json。实际使用以构建输入和日志为准。'
+          : '已知项和勾选结果保存到 mcustudio.json。实际连接需独立检查。'}
+      </p>
+      <form onSubmit={event => { void submit(event) }}>
+        <fieldset className={css.detailsFields} disabled={saving}>
+          {hardware !== undefined ? (
+            <>
+              <div className={css.formGrid}>
+                <label className={css.field}>
+                  完整料号
+                  <input name="part" defaultValue={hardware.part} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="尚未提供" />
+                  <small>以用户提供的料号为准</small>
+                </label>
+                <label className={css.field}>
+                  封装
+                  <input name="packageName" defaultValue={hardware.packageName} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="待确认" />
+                  <small>有独立封装证据时填写</small>
+                </label>
+                <label className={css.field}>
+                  板卡版本
+                  <input name="board" defaultValue={hardware.board} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="尚未提供" />
+                </label>
+                <label className={css.field}>
+                  更正依据
+                  <input name="note" defaultValue={hardware.note} maxLength={PROJECT_DETAIL_LONG_TEXT_LIMIT} placeholder="可选，记录来源或更正依据" />
+                </label>
+              </div>
+              <div className={css.evidenceBox}>
+                <strong>UART 路径（历史示例）</strong>
+                <p>USART2，CH340 / COM8，TXD → PA3，RXD → PA2。板载 VCP 的 PA9/PA10 是另一条候选路径。</p>
+              </div>
+              <label className={css.checkbox}>
+                <input name="target" type="checkbox" defaultChecked={hardware.target} />
+                <span>记录本轮硬件适用范围，未填封装仍保留「待确认」</span>
+              </label>
+              <label className={css.checkbox}>
+                <input name="wire" type="checkbox" defaultChecked={hardware.wire} />
+                <span>记录本轮使用上述 COM8 / PA2、PA3 路径，并核对共地、3.3V TTL</span>
+              </label>
+            </>
+          ) : (
+            <>
+              <div className={css.formGrid}>
+                <label className={css.field}>
+                  SDK 发布版
+                  <input name="sdk" defaultValue={declaration.sdk} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="例如 Firmware V1.1.4" />
+                </label>
+                <label className={css.field}>
+                  HAL 组件版
+                  <input name="hal" defaultValue={declaration.hal} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="例如 1.0.0" />
+                </label>
+                <label className={css.field}>
+                  工程声明 Pack
+                  <input name="pack" defaultValue={declaration.pack} maxLength={PROJECT_DETAIL_TEXT_LIMIT} placeholder="例如 Puya.PY32F0xx_DFP 1.2.6" />
+                </label>
+                <label className={css.field}>
+                  构建宏
+                  <input name="macros" defaultValue={declaration.macros} maxLength={PROJECT_DETAIL_LONG_TEXT_LIMIT} placeholder="例如 USE_HAL_DRIVER · PY32F072xB" />
+                </label>
+              </div>
+              <label className={css.field}>
+                声明依据
+                <input name="note" defaultValue={declaration.note} maxLength={PROJECT_DETAIL_LONG_TEXT_LIMIT} placeholder="可选，记录来源或登记依据" />
+              </label>
+            </>
+          )}
+        </fieldset>
+        {error === undefined ? null : <p ref={errorRef} className={css.detailsError} role="alert" tabIndex={-1}>{error}</p>}
+        <div className={css.actions}>
+          <button ref={submitRef} type="submit" className={css.primary} aria-disabled={saving}>{saving ? '正在保存…' : '保存到工程'}</button>
+          <button type="button" disabled={saving} onClick={onDismiss}>取消</button>
+        </div>
+      </form>
+    </dialog>
+  )
+}
+
+interface StudioNavigation {
+  workspaces: readonly StudioWorkspace[]
+  archivedIds: readonly string[]
+  catalog: StudioSessionCatalog
+  loading: boolean
+  unavailable: boolean
+  panel?: ReactNode
+  conversation: boolean
+  showPlatform: () => void
+  openSession: (root: string, sessionId: string) => void
+  newSession: (root: string) => Promise<void>
+}
+
+export function PlatformHomePage({ studio }: { studio?: StudioNavigation } = {}) {
+  const inStudioWindow = studio !== undefined
   const [projects, setProjects] = useState<readonly PlatformProject[]>([])
   const [overview, setOverview] = useState<OverviewInfo>()
   const [records, setRecords] = useState<readonly BuildSummaryView[]>([])
@@ -515,12 +600,16 @@ export function PlatformHomePage() {
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [activeNav, setActiveNav] = useState<SectionId>('overview')
-  const [hardware, setHardware] = useState<HardwareDraft>(EMPTY_HARDWARE)
-  const [hardwareDraft, setHardwareDraft] = useState<HardwareDraft>(EMPTY_HARDWARE)
-  const [hardwareOpen, setHardwareOpen] = useState(false)
-  const [declaration, setDeclaration] = useState<DeclarationDraft>(EMPTY_DECLARATION)
-  const [declarationDraft, setDeclarationDraft] = useState<DeclarationDraft>(EMPTY_DECLARATION)
-  const [declarationOpen, setDeclarationOpen] = useState(false)
+  const [sessionsExpanded, setSessionsExpanded] = useState(false)
+  const [openingSession, setOpeningSession] = useState(false)
+  const sessionsListId = useId()
+  const [buildRecords, setBuildRecords] = useState<{ operationId?: string }>()
+  const mainPanel = useRef<HTMLElement>(null)
+  const [quitView, setQuitView] = useState<PlatformQuitView | null>(null)
+  const exitButton = useRef<HTMLButtonElement | null>(null)
+  const wasReviewingQuit = useRef(false)
+  const [detailsEditor, setDetailsEditor] = useState<DetailsEditor>()
+  const detailsVersion = useRef(0)
   const [submitting, setSubmitting] = useState(false)
   const [switching, setSwitching] = useState(false)
   const [recordsKnown, setRecordsKnown] = useState(true)
@@ -534,14 +623,20 @@ export function PlatformHomePage() {
       const listed = await api.platform.info()
       if (seq !== loadSeq.current) return
       setProjects(listed)
+      const detailsReadVersion = detailsVersion.current
       const [infoResult, buildsResult] = await Promise.allSettled([
         api.overviewInfo(),
         api.listOperations({ limit: 8 }),
       ])
       if (seq !== loadSeq.current) return
       const failures: string[] = []
-      if (infoResult.status === 'fulfilled') setOverview(infoResult.value)
-      else failures.push(infoResult.reason instanceof Error ? infoResult.reason.message : '工程信息读取失败')
+      if (infoResult.status === 'fulfilled') {
+        const next = infoResult.value
+        const staleDetails = detailsReadVersion !== detailsVersion.current
+        setOverview(current => staleDetails && current?.details !== undefined && detailsProjectKey(current) === detailsProjectKey(next)
+          ? { ...next, details: current.details }
+          : next)
+      } else failures.push(infoResult.reason instanceof Error ? infoResult.reason.message : '工程信息读取失败')
       if (buildsResult.status === 'fulfilled') {
         setRecords(buildsResult.value.records)
         setRecordsKnown(true)
@@ -561,30 +656,77 @@ export function PlatformHomePage() {
   useEffect(() => { void load() }, [load])
 
   useEffect(() => {
+    if (overviewRoute) return
+    const platform = window.mcuDesktop.mcu.platform
+    let disposed = false
+    let viewChanged = false
+    const unbindProject = platform.onProjectChange(() => {
+      setBuildRecords(undefined)
+      setSessionsExpanded(false)
+      setActiveNav('overview')
+      setOverview(undefined)
+      setRecords([])
+      setRecordsKnown(false)
+      void load()
+    })
+    const unbindQuit = platform.onQuitView(view => {
+      viewChanged = true
+      setQuitView(view)
+      if (view?.phase === 'confirm') setActiveNav('home')
+    })
+    void platform.quitState().then(view => {
+      if (!disposed && !viewChanged && view !== null) {
+        setQuitView(view)
+        setActiveNav('home')
+      }
+    }).catch(() => { /* A platform window can be closing before the initial state is read. */ })
+    return () => {
+      disposed = true
+      unbindProject()
+      unbindQuit()
+    }
+  }, [load])
+
+  const reviewingQuit = quitView !== null
+  useLayoutEffect(() => {
+    if (!reviewingQuit && wasReviewingQuit.current) exitButton.current?.focus()
+    wasReviewingQuit.current = reviewingQuit
+  }, [reviewingQuit])
+
+  useEffect(() => {
     const refreshOnFocus = (): void => { void load() }
     window.addEventListener('focus', refreshOnFocus)
     return () => window.removeEventListener('focus', refreshOnFocus)
   }, [load])
 
   useEffect(() => {
+    if (inStudioWindow) return
     const previous = document.title
     document.title = 'MCU Studio'
     return () => { document.title = previous }
-  }, [])
+  }, [inStudioWindow])
+
+  const detailsProject = detailsProjectKey(overview)
+  const hardware = overview?.details?.hardware ?? EMPTY_HARDWARE
+  const declaration = overview?.details?.declaration ?? EMPTY_DECLARATION
+  const canEditDetails = detailsProject !== undefined && overview?.configError === undefined && !switching
+  const detailsView = quitView === null && buildRecords === undefined ? activeNav : undefined
 
   useEffect(() => {
-    if (!hardwareOpen && !declarationOpen) return
-    const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key !== 'Escape') return
-      if (hardwareOpen) setHardwareOpen(false)
-      if (declarationOpen) setDeclarationOpen(false)
-    }
-    window.addEventListener('keydown', closeOnEscape)
-    return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [hardwareOpen, declarationOpen])
+    setDetailsEditor(current => current !== undefined && current.project === detailsProject
+      && detailsView === (current.patch.hardware === undefined ? 'project' : 'overview') ? current : undefined)
+  }, [detailsProject, detailsView])
 
   const active = projects.find(project => project.root.toLowerCase() === overview?.root.toLowerCase())
     ?? (overview === undefined ? projects.find(project => project.open) ?? projects[0] : undefined)
+  const sessionRoot = overview?.root
+  const sessionWorkspace = studioWorkspace(studio?.workspaces ?? [], sessionRoot)
+  const { rows: sessionRows, selectedId: selectedSessionId } = studioSessionList(
+    sessionWorkspace, studio?.catalog ?? { byId: {} }, studio?.archivedIds ?? [],
+  )
+  const showStudioPanel = studio?.panel != null && !switching && quitView === null && buildRecords === undefined
+    && (!studio.conversation || sessionWorkspace !== undefined)
+  const showConversation = showStudioPanel && studio?.conversation === true
   const name = overview?.displayName ?? active?.displayName ?? (overview === undefined ? '' : baseName(overview.root))
   const defaultConfig = overview?.configs?.find(config => config.default)
     ?? overview?.configs?.find(config => config.id === overview.defaultBuildConfigId)
@@ -607,8 +749,42 @@ export function PlatformHomePage() {
     }
   }
 
+  const pickSession = (sessionId: string): void => {
+    if (studio === undefined || sessionRoot === undefined || switching || openingSession) return
+    try {
+      studio.openSession(sessionRoot, sessionId)
+      setBuildRecords(undefined)
+      setError(undefined)
+      setNotice(undefined)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '打开开发会话失败')
+    }
+  }
+
+  const createSession = async (): Promise<void> => {
+    if (studio === undefined || sessionRoot === undefined || switching || openingSession) return
+    setOpeningSession(true)
+    setError(undefined)
+    try {
+      await studio.newSession(sessionRoot)
+      setBuildRecords(undefined)
+      setNotice(undefined)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '新建开发会话失败')
+    } finally {
+      setOpeningSession(false)
+    }
+  }
+
   const openSession = (root: string | undefined): void => {
     if (root === undefined) return
+    if (studio !== undefined) {
+      setSessionsExpanded(true)
+      if (sessionWorkspace === undefined || studioWorkspace([sessionWorkspace], root) === undefined) return
+      const row = sessionRows.find(session => session.id === selectedSessionId) ?? sessionRows[0]
+      if (row !== undefined) pickSession(row.id)
+      return
+    }
     void (async () => {
       try {
         const focused = await window.mcuDesktop.mcu.platform.focusProject(root)
@@ -630,6 +806,12 @@ export function PlatformHomePage() {
 
   const openOverview = (root: string | undefined): void => {
     if (root === undefined) return
+    if (inStudioWindow) {
+      studio.showPlatform()
+      setBuildRecords(undefined)
+      setActiveNav('overview')
+      return
+    }
     void run(
       () => window.mcuDesktop.mcu.platform.openOverview(root),
       '已打开该工程的概览窗口。',
@@ -637,13 +819,14 @@ export function PlatformHomePage() {
   }
 
   const selectProject = (root: string): void => {
-    if (switching) return
+    if (switching || openingSession) return
     setSwitching(true)
     setError(undefined)
     void (async () => {
       try {
         const selected = await window.mcuDesktop.mcu.platform.selectProject(root)
         if (!selected) throw new Error('切换工程失败')
+        await load()
         setActiveNav('overview')
         setNotice('已切换平台工程。')
       } catch (switchError) {
@@ -654,42 +837,45 @@ export function PlatformHomePage() {
     })()
   }
 
+  const pickProject = async (kind: 'directory' | 'file'): Promise<void> => {
+    if (switching || openingSession) return
+    setSwitching(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      if (await window.mcuDesktop.mcu.platform.pickProject(kind)) {
+        await load()
+        setActiveNav('overview')
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '打开工程失败')
+    } finally {
+      setSwitching(false)
+    }
+  }
+
   const openDetail = (root: string | undefined, operationId: string): void => {
     if (root === undefined) return
+    if (inStudioWindow) {
+      setBuildRecords({ operationId })
+      return
+    }
     void run(
       () => window.mcuDesktop.mcu.platform.openBuild(root, operationId),
       '已打开构建详情。',
     )
   }
 
-  const openHardwareDialog = (): void => {
-    setHardwareDraft(hardware)
-    setHardwareOpen(true)
+  const openBuildRecords = (): void => {
+    if (inStudioWindow) setBuildRecords({})
+    else void run(async () => {
+      if (!await window.mcuDesktop.mcu.openBuildWindow()) throw new Error('构建记录未打开')
+    }, '已打开构建记录。')
   }
 
-  const saveHardware = (): void => {
-    setHardware(hardwareDraft)
-    setHardwareOpen(false)
-    setNotice('目标信息已记录到本页；未写入工程或设备。')
-  }
-
-  const updateHardwareDraft = (patch: Partial<HardwareDraft>): void => {
-    setHardwareDraft(current => ({ ...current, ...patch }))
-  }
-
-  const openDeclarationDialog = (): void => {
-    setDeclarationDraft(declaration)
-    setDeclarationOpen(true)
-  }
-
-  const saveDeclaration = (): void => {
-    setDeclaration(declarationDraft)
-    setDeclarationOpen(false)
-    setNotice('SDK/Pack 声明已记录到本页；未写入工程配置。')
-  }
-
-  const updateDeclarationDraft = (patch: Partial<DeclarationDraft>): void => {
-    setDeclarationDraft(current => ({ ...current, ...patch }))
+  const openDetails = (opener: HTMLButtonElement, patch: ProjectDetailsPatch): void => {
+    if (!canEditDetails || detailsProject === undefined) return
+    setDetailsEditor({ project: detailsProject, opener, patch })
   }
 
   const submitBuild = async (): Promise<void> => {
@@ -700,7 +886,7 @@ export function PlatformHomePage() {
       const api = window.mcuDesktop.mcu
       const projectRoot = active?.root
       if (projectRoot === undefined) throw new Error('尚未登记工程')
-      if (active?.open !== true) {
+      if (!inStudioWindow && active?.open !== true) {
         const opened = await api.platform.openSession(projectRoot)
         if (!opened) throw new Error('开发会话窗口未打开')
         setNotice('已打开开发会话；进入会话后可再次发起构建。')
@@ -716,8 +902,8 @@ export function PlatformHomePage() {
         revision: config.revision,
         requestId: `req-${crypto.randomUUID()}`,
       })
-      const opened = await api.openBuildWindow(receipt.operationId)
-      if (!opened) throw new Error('构建记录窗口未打开')
+      if (inStudioWindow) setBuildRecords({ operationId: receipt.operationId })
+      else if (!await api.openBuildWindow(receipt.operationId)) throw new Error('构建记录窗口未打开')
       setNotice(`已提交 ${receipt.operationId}；请在构建记录中核对计划后再确认派发。`)
       await load()
     } catch (submitError) {
@@ -730,22 +916,25 @@ export function PlatformHomePage() {
 
   const chooseNav = (id: NavId): void => {
     if (id === 'session') {
-      openSession(active?.root)
+      if (studio === undefined) openSession(active?.root)
+      else setSessionsExpanded(expanded => !expanded)
       return
     }
+    studio?.showPlatform()
+    setBuildRecords(undefined)
     setActiveNav(id)
-    if (id === 'knowledge') {
-      setNotice('知识库页面先展示入口与资料位置；导入、扫描和正文尚未接入。')
-      return
-    }
-    if (id === 'execution') {
-      setNotice('构建与设备页面先展示输入、产物和设备位置；派发与连接尚未接入。')
-    }
+    setNotice(undefined)
+  }
+
+  const exitApp = (): void => {
+    void window.mcuDesktop.mcu.platform.requestQuit().catch((cause: unknown) => {
+      setError(cause instanceof Error ? cause.message : '退出应用失败')
+    })
   }
 
   return (
-    <div className={css.shell} data-platform-home="" data-project-overview="">
-      <aside className={css.sidebar} aria-label="主导航">
+    <div className={css.shell} data-platform-home="" data-project-overview="" data-platform-in-window={inStudioWindow || undefined}>
+      <aside className={css.sidebar} aria-label="主导航" {...(quitView === null ? {} : { inert: '' })}>
         <div className={css.brand}>
           <span className={css.brandMark}>M</span>
           <div>
@@ -755,19 +944,47 @@ export function PlatformHomePage() {
         </div>
         <div className={css.workspaceLabel}>工作区</div>
         <nav className={css.nav}>
-          {NAV.map(item => (
-            <button
-              key={item.id}
-              type="button"
-              className={`${css.navButton} ${activeNav === item.id ? css.navButtonActive : ''}`}
-              aria-current={activeNav === item.id ? 'page' : undefined}
-              disabled={switching}
-              onClick={() => chooseNav(item.id)}
-            >
-              <span className={css.navSymbol} aria-hidden="true">{item.symbol}</span>
-              {item.label}
-            </button>
-          ))}
+          {NAV.filter(item => !overviewRoute || item.id !== 'knowledge').map(item => {
+            const disclosure = item.id === 'session' && inStudioWindow
+            const current = !showStudioPanel && activeNav === item.id
+            return (
+              <Fragment key={item.id}>
+                <button
+                  type="button"
+                  className={`${css.navButton} ${current || (disclosure && showConversation) ? css.navButtonActive : ''}`}
+                  aria-current={current ? 'page' : undefined}
+                  aria-expanded={disclosure ? sessionsExpanded : undefined}
+                  aria-controls={disclosure ? sessionsListId : undefined}
+                  disabled={switching}
+                  onClick={() => chooseNav(item.id)}
+                >
+                  <span className={css.navSymbol} aria-hidden="true">{item.symbol}</span>
+                  {item.label}
+                  {disclosure ? <span className={css.sessionChevron} aria-hidden="true">{sessionsExpanded ? '▾' : '▸'}</span> : null}
+                </button>
+                {disclosure ? (
+                  <div id={sessionsListId} className={css.sessionList} hidden={!sessionsExpanded}
+                    role="group" aria-label="当前工程会话">
+                    {studio?.unavailable === true ? <span role="status">暂时无法读取会话</span>
+                      : switching || studio?.loading === true || (loading && sessionRoot === undefined) ? <span role="status">正在读取会话…</span>
+                        : sessionRows.length === 0 ? <span>{sessionRoot === undefined ? '请先打开工程' : '暂无会话'}</span>
+                          : sessionRows.map(session => (
+                            <button key={session.id} type="button" title={session.title} data-studio-session={session.id}
+                              aria-current={showConversation && session.id === selectedSessionId ? 'page' : undefined}
+                              disabled={openingSession}
+                              onClick={() => pickSession(session.id)}>
+                              {session.title}
+                            </button>
+                          ))}
+                    {sessionWorkspace === undefined || switching ? null : (
+                      <button type="button" disabled={openingSession || studio?.unavailable === true}
+                        onClick={() => void createSession()}>{openingSession ? '正在打开会话…' : '+ 新建会话'}</button>
+                    )}
+                  </div>
+                ) : null}
+              </Fragment>
+            )
+          })}
         </nav>
         <div className={css.sidebarProject}>
           <span className={css.subtle}>当前工程</span>
@@ -788,7 +1005,7 @@ export function PlatformHomePage() {
                 type="button"
                 className={`${css.projectListRow} ${project.root === active?.root ? css.projectListRowCurrent : ''}`}
                 title={project.root}
-                disabled={switching || overviewRoute}
+                disabled={switching || openingSession || overviewRoute}
                 onClick={() => selectProject(project.root)}
               >
                 {project.displayName}
@@ -797,13 +1014,22 @@ export function PlatformHomePage() {
           </div>
         ) : null}
         <div className={css.sidebarBottom}>
+          {overviewRoute ? null : (
+            <button type="button" ref={exitButton} onClick={exitApp}>退出应用</button>
+          )}
           <span><span className={css.statusDot} />本地工程</span>
           <small>构建结论以操作记录为准</small>
         </div>
       </aside>
 
-      <div className={css.workspace}>
-        <header className={css.topbar}>
+      <div className={css.workspace} data-studio-content={showStudioPanel || undefined}>
+        {showStudioPanel ? (
+          <main className={css.studioPanel}>
+            {error === undefined ? null : <div className={`${css.alert} ${css.alertError}`} role="alert">{error}</div>}
+            {studio?.panel}
+          </main>
+        ) : <>
+        <header className={css.topbar} {...(quitView === null ? {} : { inert: '' })}>
           <div className={css.breadcrumb}>
             <span>工作区</span>
             <span className={css.breadcrumbSep}>/</span>
@@ -811,13 +1037,19 @@ export function PlatformHomePage() {
             {name === '' ? null : <><span className={css.breadcrumbSep}>/</span><span>{name}</span></>}
           </div>
           <div className={css.topbarActions}>
+            {overviewRoute ? null : (
+              <>
+                <button type="button" disabled={switching || openingSession} onClick={() => void pickProject('directory')}>打开工程目录</button>
+                <button type="button" disabled={switching || openingSession} onClick={() => void pickProject('file')}>打开工程文件</button>
+              </>
+            )}
             <span className={css.topbarLabel}>工程默认</span>
             <span className={css.configPill} title={defaultConfig === undefined ? '尚未登记构建配置' : configLabel(defaultConfig)}>
               <span className={css.configPillDot} />
               {defaultConfig?.displayName ?? active?.configLabel ?? '尚未登记'}
             </span>
             <button type="button" onClick={() => void load()} disabled={loading}>刷新</button>
-            <button type="button" onClick={() => void window.mcuDesktop.mcu.openBuildWindow()} disabled={switching}>构建记录</button>
+            <button type="button" onClick={openBuildRecords} disabled={switching}>构建记录</button>
             <button type="button" className={css.primary} onClick={() => openSession(active?.root)} disabled={switching || active === undefined}>
               进入开发会话
             </button>
@@ -832,12 +1064,20 @@ export function PlatformHomePage() {
           <span>最近构建：<strong>{recentLabel(recent)}</strong></span>
         </div>
 
-        <main className={css.main} tabIndex={-1}>
+        <main className={css.main} ref={mainPanel} tabIndex={-1}>
           {loading && active === undefined ? <p className={css.loading}>正在读取工程…</p> : null}
           {error === undefined ? null : <div className={`${css.alert} ${css.alertError}`} role="alert">{error}</div>}
           {notice === undefined ? null : <div className={`${css.alert} ${css.alertInfo}`} role="status">{notice}</div>}
 
-          {activeNav === 'overview' ? (
+          {quitView !== null ? <PlatformQuitReview key={quitView.id} view={quitView} /> : buildRecords !== undefined ? (
+            <div className={css.buildRecords}>
+              <BuildPage key={buildRecords.operationId ?? 'all'} operationId={buildRecords.operationId} onBack={() => {
+                setBuildRecords(undefined)
+                mainPanel.current?.focus()
+                void load()
+              }} />
+            </div>
+          ) : activeNav === 'overview' ? (
             active === undefined && !loading ? (
               <section className={css.card}>
                 <h2>还没有登记工程</h2>
@@ -875,6 +1115,10 @@ export function PlatformHomePage() {
                     <code>{overview?.projectId ?? active?.projectId ?? '未取得'}</code>
                     <small>由工程根生成，用于隔离操作记录与构建配置</small>
                   </dd>
+                  <dt>打开的工程文件</dt>
+                  <dd>{overview?.openedFile === undefined ? '从工程目录进入' : <code>{overview.openedFile}</code>}</dd>
+                  <dt>构建入口</dt>
+                  <dd>{defaultConfig === undefined ? '尚未登记构建配置' : <code>{defaultConfig.entryPath}</code>}</dd>
                   <dt>构建工作目录</dt>
                   <dd>
                     {defaultConfig === undefined
@@ -894,7 +1138,7 @@ export function PlatformHomePage() {
                 </p>
                 <div className={css.actions}>
                   <button type="button" onClick={() => openOverview(active?.root)} disabled={switching}>工程概览</button>
-                  <button type="button" onClick={() => openSession(active?.root)} disabled={switching}>开发会话</button>
+                  <button type="button" onClick={() => openSession(active?.root)} disabled={switching}>打开会话</button>
                   {recent === undefined ? null : (
                     <button type="button" onClick={() => openDetail(active?.root, recent.operationId)} disabled={switching}>查看最近构建</button>
                   )}
@@ -965,11 +1209,13 @@ export function PlatformHomePage() {
                   <dt>配置数量</dt>
                   <dd>{overview?.configs?.length ?? 0} 套 · 工程默认 <code>{defaultConfig?.id ?? '未登记'}</code></dd>
                   <dt>SDK 发布版</dt>
-                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>不从工程路径或外部目录推断 SDK 版本</small></dd>
+                  <dd>{declaredFact(declaration.sdk)}</dd>
                   <dt>HAL 组件版</dt>
-                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>等待构建输入或资料页提供事实</small></dd>
+                  <dd>{declaredFact(declaration.hal)}</dd>
                   <dt>工程声明 Pack</dt>
-                  <dd><span className={badgeClass('warn')}>尚未接入</span><small>工程声明与实际编译 Pack 分开记录</small></dd>
+                  <dd>{declaredFact(declaration.pack)}</dd>
+                  <dt>构建宏</dt>
+                  <dd>{declaredFact(declaration.macros, '尚未登记')}</dd>
                   <dt>实际编译依赖</dt>
                   <dd>
                     {recent === undefined
@@ -987,44 +1233,47 @@ export function PlatformHomePage() {
                   <div className={css.cardHeader}>
                     <h2>硬件目标</h2>
                     <div className={css.cardHeaderActions}>
-                      <span className={badgeClass(hardware.target ? 'ok' : 'warn')}>
-                        {hardware.target ? '本页已确认' : '待接入'}
+                      <span className={badgeClass(overview?.details?.hardware === undefined ? 'warn' : 'ok')}>
+                        {overview?.details?.hardware === undefined ? '尚未登记' : '已登记'}
                       </span>
-                      <button type="button" onClick={openHardwareDialog}>核对目标信息</button>
+                      <button
+                        type="button"
+                        disabled={!canEditDetails}
+                        onClick={event => openDetails(event.currentTarget, { hardware })}
+                      >核对目标信息</button>
                     </div>
                   </div>
                   <dl className={css.definition}>
                     <dt>完整料号</dt>
                     <dd>
-                      {hardware.part.trim() === '' ? <span className={css.subtle}>尚未提供</span> : hardware.part.trim()}
-                      <small>{hardware.part.trim() === '' ? '本版本未接入硬件资料；不从构建配置推断' : '本页录入；未写入工程'}</small>
+                      {hardware.part === '' ? <span className={css.subtle}>尚未提供</span> : hardware.part}
+                      <small>{hardware.part === '' ? '等待用户登记' : '用户登记于 mcustudio.json'}</small>
                     </dd>
                     <dt>封装</dt>
                     <dd>
-                      {hardware.packageName.trim() === '' ? <span className={css.subtle}>待确认</span> : hardware.packageName.trim()}
-                      <small>{hardware.packageName.trim() === '' ? '没有独立封装证据；不由料号自动补全' : '本页录入；未写入工程'}</small>
+                      {hardware.packageName === '' ? <span className={css.subtle}>待确认</span> : hardware.packageName}
+                      <small>{hardware.packageName === '' ? '等待独立封装证据' : '用户登记于 mcustudio.json'}</small>
                     </dd>
                     <dt>板卡版本</dt>
                     <dd>
-                      {hardware.board.trim() === '' ? <span className={css.subtle}>尚未提供</span> : hardware.board.trim()}
-                      <small>{hardware.board.trim() === '' ? '等待工程资料页登记' : '本页录入；未写入工程'}</small>
+                      {hardware.board === '' ? <span className={css.subtle}>尚未提供</span> : hardware.board}
+                      <small>{hardware.board === '' ? '等待用户登记' : '用户登记于 mcustudio.json'}</small>
                     </dd>
                     <dt>相关接线</dt>
                     <dd>
                       {hardware.wire
-                        ? '本页确认：USART2；CH340 TXD → PA3，RXD → PA2；共地、3.3V TTL'
-                        : <span className={css.subtle}>尚未提供</span>}
-                      <small>{hardware.wire ? '本页确认；未检测当前串口或探针连接' : '页面不检测当前串口或探针连接'}</small>
+                        ? '用户已登记 UART 接线核对'
+                        : <span className={css.subtle}>尚未核对</span>}
+                      <small>实际连接状态尚未检测</small>
                     </dd>
                     <dt>本轮确认范围</dt>
                     <dd>
                       {hardware.target
-                        ? <span className={badgeClass('ok')}>已在本页记录本轮硬件适用范围</span>
+                        ? <span className={badgeClass('ok')}>用户已登记硬件适用范围</span>
                         : <span className={css.subtle}>尚未确认</span>}
-                      <small>{hardware.target ? '只记录本页勾选范围，不把未知字段改成已核对' : '只保存用户确认的范围，不把未知字段改成已核对'}</small>
                     </dd>
                   </dl>
-                  {hardware.note.trim() === '' ? null : <p className={css.sectionNote}>更正依据：{hardware.note.trim()}</p>}
+                  {hardware.note === '' ? null : <p className={`${css.sectionNote} ${css.detailsNote}`}>更正依据：{hardware.note}</p>}
                 </section>
                 <section className={css.card}>
                   <div className={css.cardHeader}>
@@ -1090,194 +1339,42 @@ export function PlatformHomePage() {
               records={records}
               recordsKnown={recordsKnown}
               declaration={declaration}
+              canEditDetails={canEditDetails}
               projects={projects}
               activeRoot={overview?.root ?? active?.root ?? ''}
               canSwitchProjects={!overviewRoute}
               submitting={submitting}
-              switching={switching}
-              onOpenDeclaration={openDeclarationDialog}
+              switching={switching || openingSession}
+              onOpenDeclaration={opener => openDetails(opener, { declaration })}
               onSubmitBuild={() => { void submitBuild() }}
               onSelectProject={selectProject}
               onOpenSessionFor={root => openSession(root)}
               onRefresh={() => { void load() }}
               onBack={() => setActiveNav('overview')}
-              onOpenBuild={() => { void window.mcuDesktop.mcu.openBuildWindow() }}
+              onOpenBuild={openBuildRecords}
               onOpenDetail={operationId => openDetail(active?.root, operationId)}
               onOpenSession={() => openSession(active?.root)}
             />
           )}
         </main>
+        </>}
       </div>
-      {hardwareOpen ? (
-        <div
-          className={css.modalBackdrop}
-          role="presentation"
-          onMouseDown={event => {
-            if (event.target === event.currentTarget) setHardwareOpen(false)
+      {detailsEditor !== undefined && detailsEditor.project === detailsProject
+        && detailsView === (detailsEditor.patch.hardware === undefined ? 'project' : 'overview') ? (
+        <ProjectDetailsDialog
+          editor={detailsEditor}
+          onDismiss={() => setDetailsEditor(undefined)}
+          onSaved={details => {
+            detailsVersion.current += 1
+            setOverview(current => current !== undefined && detailsProjectKey(current) === detailsEditor.project
+              ? { ...current, details }
+              : current)
+            setDetailsEditor(undefined)
+            setNotice(detailsEditor.patch.hardware === undefined
+              ? 'SDK / Pack 声明已保存到 mcustudio.json。'
+              : '目标信息已保存到 mcustudio.json。')
           }}
-        >
-          <section
-            className={css.modal}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="hardware-dialog-title"
-            data-hardware-dialog=""
-          >
-            <div className={css.modalHeader}>
-              <div>
-                <div className={css.eyebrow}>PROJECT / 目标核对</div>
-                <h2 id="hardware-dialog-title">核对目标与 UART 接线</h2>
-              </div>
-              <button type="button" className={css.textButton} aria-label="关闭" onClick={() => setHardwareOpen(false)}>×</button>
-            </div>
-            <p className={css.subtle}>
-              只把已知项记录到本页，不写入工程，也不探测当前连接。料号、封装、板卡和接线的来源分别保留。
-            </p>
-            <div className={css.formGrid}>
-              <label className={css.field}>
-                完整料号
-                <input
-                  value={hardwareDraft.part}
-                  placeholder="尚未提供"
-                  onChange={event => updateHardwareDraft({ part: event.target.value })}
-                />
-                <small>用户报告；不从构建配置或历史结果推断</small>
-              </label>
-              <label className={css.field}>
-                封装
-                <input
-                  value={hardwareDraft.packageName}
-                  placeholder="待确认；不要根据料号自行补全"
-                  onChange={event => updateHardwareDraft({ packageName: event.target.value })}
-                />
-                <small>没有独立证据时继续保持待确认</small>
-              </label>
-              <label className={css.field}>
-                板卡版本
-                <input
-                  value={hardwareDraft.board}
-                  placeholder="尚未提供"
-                  onChange={event => updateHardwareDraft({ board: event.target.value })}
-                />
-                <small>只记录本页输入</small>
-              </label>
-              <label className={css.field}>
-                更正依据
-                <input
-                  value={hardwareDraft.note}
-                  placeholder="可选；说明来源或本次更正依据"
-                  onChange={event => updateHardwareDraft({ note: event.target.value })}
-                />
-                <small>保留为页内说明，不写入工程配置</small>
-              </label>
-            </div>
-            <div className={css.evidenceBox}>
-              <strong>UART 路径（历史示例）</strong>
-              <p>USART2；CH340 / COM8；TXD → PA3，RXD → PA2。板载 VCP 的 PA9/PA10 是另一条候选路径，不能混用。</p>
-            </div>
-            <label className={css.checkbox}>
-              <input
-                type="checkbox"
-                checked={hardwareDraft.target}
-                onChange={event => updateHardwareDraft({ target: event.target.checked })}
-              />
-              <span>记录本轮硬件适用范围；未填封装仍保留「待确认」</span>
-            </label>
-            <label className={css.checkbox}>
-              <input
-                type="checkbox"
-                checked={hardwareDraft.wire}
-                onChange={event => updateHardwareDraft({ wire: event.target.checked })}
-              />
-              <span>记录本轮使用上述 COM8 / PA2、PA3 路径，并核对共地、3.3V TTL</span>
-            </label>
-            <div className={css.actions}>
-              <button type="button" className={css.primary} onClick={saveHardware}>保存到本页</button>
-              <button type="button" onClick={() => setHardwareOpen(false)}>取消</button>
-            </div>
-            <p className={css.sectionNote}>这是前端页内记录，刷新或重开窗口后不会保留；真实资料与设备核对仍需后续接入。</p>
-          </section>
-        </div>
-      ) : null}
-      {declarationOpen ? (
-        <div
-          className={css.modalBackdrop}
-          role="presentation"
-          onMouseDown={event => {
-            if (event.target === event.currentTarget) setDeclarationOpen(false)
-          }}
-        >
-          <section
-            className={css.modal}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="declaration-dialog-title"
-            data-declaration-dialog=""
-          >
-            <div className={css.modalHeader}>
-              <div>
-                <div className={css.eyebrow}>PROJECT / SDK 与 Pack</div>
-                <h2 id="declaration-dialog-title">登记 SDK / Pack 声明</h2>
-              </div>
-              <button type="button" className={css.textButton} aria-label="关闭" onClick={() => setDeclarationOpen(false)}>×</button>
-            </div>
-            <p className={css.subtle}>
-              声明只记录到本页，不读取 SDK、不扫描 Pack、不写入工程配置；实际使用仍要由构建输入和日志证明。
-            </p>
-            <div className={css.formGrid}>
-              <label className={css.field}>
-                SDK 发布版
-                <input
-                  value={declarationDraft.sdk}
-                  placeholder="例如 Firmware V1.1.4"
-                  onChange={event => updateDeclarationDraft({ sdk: event.target.value })}
-                />
-                <small>发布目录名不是 HAL 组件版本</small>
-              </label>
-              <label className={css.field}>
-                HAL 组件版
-                <input
-                  value={declarationDraft.hal}
-                  placeholder="例如 1.0.0"
-                  onChange={event => updateDeclarationDraft({ hal: event.target.value })}
-                />
-                <small>等待实际编译输入核对</small>
-              </label>
-              <label className={css.field}>
-                工程声明 Pack
-                <input
-                  value={declarationDraft.pack}
-                  placeholder="例如 Puya.PY32F0xx_DFP 1.2.6"
-                  onChange={event => updateDeclarationDraft({ pack: event.target.value })}
-                />
-                <small>与烧录 Pack、实际编译 Pack 分开记录</small>
-              </label>
-              <label className={css.field}>
-                构建宏
-                <input
-                  value={declarationDraft.macros}
-                  placeholder="例如 USE_HAL_DRIVER · PY32F072xB"
-                  onChange={event => updateDeclarationDraft({ macros: event.target.value })}
-                />
-                <small>不能从宏推出实物完整料号</small>
-              </label>
-            </div>
-            <label className={css.field}>
-              声明依据
-              <input
-                value={declarationDraft.note}
-                placeholder="可选；记录来源或本次登记依据"
-                onChange={event => updateDeclarationDraft({ note: event.target.value })}
-              />
-              <small>只保存在本页说明中</small>
-            </label>
-            <div className={css.actions}>
-              <button type="button" className={css.primary} onClick={saveDeclaration}>保存到本页</button>
-              <button type="button" onClick={() => setDeclarationOpen(false)}>取消</button>
-            </div>
-            <p className={css.sectionNote}>这是前端页内记录，刷新、重开窗口或切换工程后不会保留。</p>
-          </section>
-        </div>
+        />
       ) : null}
     </div>
   )

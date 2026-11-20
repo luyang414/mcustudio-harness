@@ -20,6 +20,9 @@
       "path": "../../packages/desktop-protocol"
     },
     {
+      "path": "../../packages/knowledge-assets"
+    },
+    {
       "path": "../../packages/mcp-client"
     },
     {

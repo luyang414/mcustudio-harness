@@ -26,6 +26,86 @@
   box-sizing: border-box;
 }
 
+.shell[data-platform-in-window] {
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+.shell[data-platform-in-window] .sidebar {
+  min-height: min(100%, 100vh);
+  max-height: 100%;
+}
+
+.buildRecords {
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+.buildRecords :global(.topbar),
+.buildRecords :global(.panel-head),
+.buildRecords :global(.row) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.buildRecords :global(.topbar) {
+  padding-bottom: 14px;
+}
+
+.buildRecords :global(.brand) {
+  font-weight: 650;
+}
+
+.buildRecords :global(.spacer) {
+  flex: 1;
+}
+
+.buildRecords :global(.layout) {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(0, 2fr);
+  gap: 16px;
+}
+
+.buildRecords :global(.panel) {
+  padding: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  min-width: 0;
+}
+
+.buildRecords :global(li) {
+  margin-block: 6px;
+}
+
+.buildRecords :global(button.active) {
+  background: var(--soft);
+}
+
+.buildRecords :global(.muted) {
+  color: var(--muted);
+}
+
+.buildRecords :global(.error) {
+  color: var(--red);
+}
+
+.buildRecords :global(.log) {
+  max-height: 240px;
+  overflow: auto;
+  background: var(--bg);
+  padding: 8px;
+}
+
+@container (max-width: 640px) {
+  .buildRecords :global(.layout) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .sidebar {
   min-height: 100vh;
   max-height: 100vh;
@@ -120,6 +200,42 @@
   font-size: 16px;
   line-height: 1;
   text-align: center;
+}
+
+.sessionChevron {
+  margin-inline-start: auto;
+}
+
+.sessionList:not([hidden]) {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  margin: 0 0 4px 20px;
+  padding: 1px 0 1px 7px;
+  border-inline-start: 1px solid var(--line);
+}
+
+.sessionList > span {
+  padding: 4px 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.shell .sessionList > button {
+  min-width: 0;
+  overflow: hidden;
+  padding: 5px 6px;
+  border-color: transparent;
+  background: transparent;
+  text-align: start;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shell .sessionList > button[aria-current='page'] {
+  border-color: var(--line);
+  background: var(--soft);
+  color: var(--accent);
 }
 
 .sidebarProject {
@@ -218,6 +334,23 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
+}
+
+.workspace[data-studio-content] {
+  min-height: 0;
+}
+
+.shell:has([data-studio-content]) {
+  grid-template-rows: minmax(0, 1fr);
+  overflow: hidden;
+}
+
+.studioPanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
 }
 
 .topbar {
@@ -370,7 +503,7 @@
   flex-wrap: wrap;
 }
 
-.shell button {
+.shell button:not(:where(.studioPanel *)) {
   font: inherit;
   font-size: 12px;
   line-height: 1.5;
@@ -382,12 +515,12 @@
   cursor: pointer;
 }
 
-.shell button:hover:not(:disabled) {
+.shell button:hover:not(:disabled, :where(.studioPanel *)) {
   border-color: #9aa9ad;
   background: #f6f8f8;
 }
 
-.shell button:disabled {
+.shell button:disabled:not(:where(.studioPanel *)) {
   opacity: 0.42;
   cursor: not-allowed;
 }
@@ -417,8 +550,8 @@
   color: var(--ink);
 }
 
-.shell button:focus-visible,
-.shell a:focus-visible {
+.shell button:focus-visible:not(:where(.studioPanel *)),
+.shell a:focus-visible:not(:where(.studioPanel *)) {
   outline: 3px solid #9fc6bf;
   outline-offset: 2px;
 }
@@ -758,6 +891,41 @@
   box-shadow: 0 20px 70px #172c3340;
 }
 
+.detailsDialog.modal {
+  width: min(760px, calc(100% - 24px));
+  max-height: min(86vh, 760px);
+  color: var(--ink);
+}
+
+.detailsDialog::backdrop {
+  background: #1e2c3555;
+  backdrop-filter: blur(2px);
+}
+
+.detailsFields {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.detailsNote,
+.detailsError {
+  overflow-wrap: anywhere;
+}
+
+.detailsError {
+  padding: 9px 13px;
+  border-radius: 6px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 12px;
+}
+
+.detailsDialog button[aria-disabled='true'] {
+  cursor: wait;
+}
+
 .modalHeader {
   display: flex;
   align-items: flex-start;
@@ -961,6 +1129,15 @@
     width: auto;
     padding: 7px 10px;
     font-size: 12px;
+  }
+
+  .shell:has([data-studio-content]) {
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+
+  .sessionList:not([hidden]) {
+    max-height: 25vh;
+    overflow-y: auto;
   }
 
   .navSymbol {

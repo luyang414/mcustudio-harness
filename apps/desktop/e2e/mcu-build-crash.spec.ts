@@ -337,6 +337,28 @@ test('G15-C2 主进程被强制结束后执行子进程收敛，重启保持结�
       const stable = await readOperation(restartedBuild, operationId)
       expect(stable.lifecycle).toBe('result_unknown')
       expect(stable.release?.state).toBe('release_pending')
+
+      const platformWindow = app.waitForEvent('window')
+      await restarted.evaluate(async () => {
+        await (window as unknown as { localDshHost: { openPlatformWindow(): Promise<boolean> } }).localDshHost.openPlatformWindow()
+      })
+      const platform = await platformWindow
+      await platform.getByRole('button', { name: '退出应用' }).click()
+      const review = platform.locator('[data-platform-quit]')
+      await review.getByRole('button', { name: '停止操作后退出' }).click()
+      await expect(review).toHaveAttribute('data-platform-quit', 'blocked')
+      await expect(review.getByRole('button', { name: '继续退出' })).toHaveCount(0)
+      await review.getByRole('button', { name: '查看原操作' }).click()
+      await expect(review.getByText(operationId, { exact: true })).toBeVisible()
+      await review.getByRole('button', { name: '重新核对' }).click()
+      await expect(review.getByText(/Original Job is unavailable/u)).toBeVisible()
+      await expect(review).toHaveAttribute('data-platform-quit', 'blocked')
+      const rechecked = await readOperation(restartedBuild, operationId)
+      expect(rechecked.lifecycle).toBe('result_unknown')
+      expect(rechecked.release?.state).toBe('release_pending')
+      expect(rechecked.hexAvailable).toBe(false)
+      await review.getByRole('button', { name: '返回任务' }).click()
+      await expect(review).toBeHidden()
     } finally {
       if (operationId !== '') killProcessesMatching(operationId)
       if (app !== undefined) {

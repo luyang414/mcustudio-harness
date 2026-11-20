@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
-import { readProjectConfig, ProjectConfigRevisions, parseProjectConfig, projectConfigPath } from '../src/project-config.ts'
+import { createHash } from 'node:crypto'
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  readProjectConfig, ProjectConfigRevisions, parseProjectConfig, projectConfigPath, readProjectDetails, saveProjectDetails,
+} from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -80,5 +86,117 @@ describe('工程配置修订', () => {
     const revisions = new ProjectConfigRevisions(() => ({ 'proj-a': { digest: 'digest-1', revision: 7 } }), () => undefined)
     expect(revisions.revisionFor('proj-a', 'digest-1')).toBe(7)
     expect(revisions.revisionFor('proj-a', 'digest-2')).toBe(8)
+  })
+})
+
+describe('工程资料持久化', () => {
+  const hardware = { part: 'PY32F072', packageName: '', board: 'Rev. B', note: '板卡丝印', wire: false, target: true }
+  const declaration = { sdk: 'Firmware V1.1.4', hal: '', pack: 'Pack 1.2.6', macros: 'USE_HAL_DRIVER', note: '' }
+  let fixture: string
+  let root: string
+  let file: string
+
+  beforeEach(() => {
+    fixture = mkdtempSync(join(tmpdir(), 'mcu-project-details-'))
+    root = join(fixture, 'project')
+    mkdirSync(root)
+    file = projectConfigPath(root)
+  })
+
+  afterEach(() => rmSync(fixture, { recursive: true, force: true }))
+
+  it('按工程保存并重读两类资料，清除字段时不改动另一类资料', () => {
+    writeFileSync(file, JSON.stringify(VALID))
+    const other = join(fixture, 'other')
+    mkdirSync(other)
+    writeFileSync(projectConfigPath(other), JSON.stringify(VALID))
+
+    expect(readProjectDetails(root)).toEqual({})
+    expect(saveProjectDetails(root, { hardware: { ...hardware, part: ' PY32F072 ' } })).toEqual({ hardware })
+    expect(saveProjectDetails(root, { declaration })).toEqual({ hardware, declaration })
+    expect(readProjectDetails(root)).toEqual({ hardware, declaration })
+    expect(readProjectDetails(other)).toEqual({})
+    const updated = { ...hardware, part: '', target: false }
+    expect(saveProjectDetails(root, { hardware: updated })).toEqual({ hardware: updated, declaration })
+  })
+
+  it('保留构建与未知数据，运行修订仍使用整个文件的摘要', () => {
+    const buildConfigs = [{ ...VALID.buildConfigs[0], future: { flags: ['-O2'] } }]
+    const original = { ...VALID, buildConfigs, vendor: { profile: '\\lab', enabled: true } }
+    const source = JSON.stringify(original).replace('"enabled":true', '"enabled":true,"large":9007199254740993')
+    writeFileSync(file, source)
+    const before = readProjectConfig(root)
+    if (!before.ok) throw new Error(before.error)
+    const revisions = new ProjectConfigRevisions()
+    expect(revisions.revisionFor('p', before.config.fileDigest)).toBe(1)
+
+    saveProjectDetails(root, { hardware })
+    const saved = readFileSync(file, 'utf8')
+    expect(JSON.parse(saved)).toMatchObject({ ...original, hardware })
+    expect(saved).toContain('9007199254740993')
+    const after = readProjectConfig(root)
+    if (!after.ok) throw new Error(after.error)
+    expect(after.config.buildConfigs).toEqual(before.config.buildConfigs)
+    expect(after.config.fileDigest).toEqual(createHash('sha256').update(saved, 'utf8').digest('hex'))
+    expect(revisions.revisionFor('p', after.config.fileDigest)).toBe(2)
+    saveProjectDetails(root, { hardware })
+    expect(readFileSync(file, 'utf8')).toBe(saved)
+  })
+
+  it('只接受单个已知节和完整、有界的封闭字段集', () => {
+    const source = JSON.stringify(VALID)
+    writeFileSync(file, source)
+    const invalid = [
+      null, [], {}, { hardware, declaration }, { hardware, root: fixture }, { hardware: [] },
+      { hardware: { part: 'PY32' } }, { hardware: { ...hardware, pin: 'PA2' } },
+      { hardware: { ...hardware, wire: 'true' } }, { hardware: { ...hardware, part: ' '.repeat(2048) } },
+      { declaration: { ...declaration, note: 'x'.repeat(4096) } }, { declaration: { ...declaration, sdk: 'text\u0000' } },
+    ]
+    for (const input of invalid) expect(() => saveProjectDetails(root, input)).toThrow()
+    expect(readFileSync(file, 'utf8')).toBe(source)
+  })
+
+  it('忽略无效的可选节，保留它的原始值与另一个可读节', () => {
+    const malformed = { ...hardware, wire: 1 }
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: malformed, declaration }))
+    expect(readProjectDetails(root)).toEqual({ declaration })
+    const updated = { ...declaration, note: '来自工程说明' }
+    expect(saveProjectDetails(root, { declaration: updated })).toEqual({ declaration: updated })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ hardware: malformed, declaration: updated })
+    expect(saveProjectDetails(root, { hardware })).toEqual({ hardware, declaration: updated })
+  })
+
+  it('拒绝创建或覆盖缺失、无效和高版本工程配置', () => {
+    expect(readProjectDetails(root)).toEqual({})
+    expect(() => saveProjectDetails(root, { declaration })).toThrow()
+    expect(() => readFileSync(file)).toThrow()
+    for (const source of ['{', JSON.stringify({ ...VALID, buildConfigs: [] }), JSON.stringify({ ...VALID, schemaVersion: 2, declaration })]) {
+      writeFileSync(file, source)
+      expect(() => saveProjectDetails(root, { declaration })).toThrow()
+      expect(readProjectDetails(root)).toEqual({})
+      expect(readFileSync(file, 'utf8')).toBe(source)
+    }
+  })
+
+  it('拒绝目录和指向目录的重解析入口', () => {
+    mkdirSync(file)
+    expect(() => saveProjectDetails(root, { hardware })).toThrow()
+    rmSync(file, { recursive: true })
+    const outside = join(fixture, 'outside-directory')
+    mkdirSync(outside)
+    symlinkSync(outside, file, process.platform === 'win32' ? 'junction' : 'dir')
+    expect(readProjectDetails(root)).toEqual({})
+    expect(() => saveProjectDetails(root, { hardware })).toThrow()
+  })
+
+  it('拒绝带外部硬链接的配置，并保持外部文件不变', () => {
+    const outside = join(fixture, 'outside.json')
+    const source = JSON.stringify({ ...VALID, hardware })
+    writeFileSync(outside, source)
+    linkSync(outside, file)
+    expect(readProjectDetails(root)).toEqual({})
+    expect(() => saveProjectDetails(root, { declaration })).toThrow()
+    expect(readFileSync(outside, 'utf8')).toBe(source)
+    expect(readFileSync(file, 'utf8')).toBe(source)
   })
 })

@@ -22,7 +22,10 @@ export function shouldApplyLoadedRecord(currentOperationId: string | undefined, 
   return currentOperationId === loadedOperationId
 }
 
-export function BuildPage() {
+export function BuildPage({ operationId, onBack }: {
+  operationId?: string | undefined
+  onBack?: () => void
+} = {}) {
   const [config, setConfig] = useState<BuildConfigInfo | undefined>(undefined)
   const [records, setRecords] = useState<readonly BuildSummaryView[]>([])
   const [selected, setSelected] = useState<BuildRecordView | undefined>(undefined)
@@ -34,7 +37,8 @@ export function BuildPage() {
   const selectedId = useRef<string | undefined>(undefined)
   // 「查看详情」通过查询参数指定要打开的记录；构建结论仍以操作库为准。
   const requestedOperationId = useRef(
-    typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('operationId') ?? undefined,
+    operationId ?? (onBack !== undefined || typeof window === 'undefined'
+      ? undefined : new URLSearchParams(window.location.search).get('operationId') ?? undefined),
   ).current
 
   const loadList = useCallback(async () => {
@@ -60,7 +64,7 @@ export function BuildPage() {
         ...(afterLogSeq === undefined ? {} : { afterLogSeq, limit: 200 }),
       })
       // 用户已经切到别的记录：这份结果不再写入页面状态。
-      if (!shouldApplyLoadedRecord(selectedId.current, operationId)) return result.view
+      if (!shouldApplyLoadedRecord(selectedId.current, operationId)) return undefined
       setSelected(result.view)
       if (afterLogSeq === undefined) setLog(result.view.logs)
       else setLog(previous => [...previous, ...result.view.logs])
@@ -74,6 +78,7 @@ export function BuildPage() {
   }, [])
 
   const schedulePoll = useCallback((view: BuildRecordView) => {
+    if (!shouldApplyLoadedRecord(selectedId.current, view.operationId)) return
     if (pollTimer.current !== undefined) clearTimeout(pollTimer.current)
     if (!['waiting', 'awaiting_confirmation', 'running', 'stopping'].includes(view.lifecycle)) return
     pollTimer.current = setTimeout(() => {
@@ -94,13 +99,19 @@ export function BuildPage() {
   }, [])
 
   useEffect(() => {
+    let disposed = false
     void (async () => {
       await loadConfig()
+      if (disposed) return
       const listed = await loadList()
+      if (disposed) return
       // 指定编号必须直接按 ID 查询；列表是最近窗口，未命中时不能退回最新记录。
       if (requestedOperationId !== undefined) {
         const view = await loadRecord(requestedOperationId, undefined, true)
-        if (view !== undefined) schedulePoll(view)
+        if (view !== undefined) {
+          setError(undefined)
+          schedulePoll(view)
+        }
         return
       }
       const first = listed[0]
@@ -110,6 +121,8 @@ export function BuildPage() {
       }
     })()
     return () => {
+      disposed = true
+      selectedId.current = undefined
       if (pollTimer.current !== undefined) clearTimeout(pollTimer.current)
     }
   }, [loadList, loadRecord, schedulePoll])
@@ -201,10 +214,12 @@ export function BuildPage() {
     await loadRecord(selected.operationId, selected.nextAfterLogSeq)
   }, [loadRecord, selected])
 
+  const RecordsLayout = onBack === undefined ? 'main' : 'div'
   return (
-    <div className="app">
+    <div className="app" data-build-records="">
       <header className="topbar">
-        <div className="brand">构建记录 · McuStudio Harness</div>
+        {onBack === undefined ? null : <button type="button" onClick={onBack}>返回</button>}
+        <div className="brand">{onBack === undefined ? '构建记录 · McuStudio Harness' : '构建记录'}</div>
         <span className="muted">
           {config === undefined ? '读取配置…'
             : config.available === true ? `配置：${config.displayName ?? config.configId} @${config.revision ?? '?'}`
@@ -220,7 +235,7 @@ export function BuildPage() {
       </header>
       {error === undefined ? null : <div className="banner error">{error}</div>}
       {notice === undefined ? null : <div className="banner">{notice}</div>}
-      <main className="layout">
+      <RecordsLayout className="layout">
         <div className="column">
           <section className="panel">
             <header className="panel-head"><h2>记录</h2><span className="muted">{records.length} 条</span></header>
@@ -249,7 +264,7 @@ export function BuildPage() {
         </div>
         <div className="column">
           {selected === undefined ? <section className="panel"><p className="muted">选择一条记录查看详情。</p></section> : (
-            <section className="panel">
+            <section className="panel" data-build-record-id={selected.operationId}>
               <header className="panel-head">
                 <h2>{selected.shortId}</h2>
                 <span className="muted">{selected.lifecycleLabel}{selected.outcomeLabel === undefined ? '' : ` · ${selected.outcomeLabel}`}</span>
@@ -330,7 +345,7 @@ export function BuildPage() {
             </section>
           )}
         </div>
-      </main>
+      </RecordsLayout>
     </div>
   )
 }

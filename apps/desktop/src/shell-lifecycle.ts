@@ -100,6 +100,7 @@ export interface ShellLifecycleDeps {
   /** 从持久化记录和宿主停机结果核对应用是否可退出。 */
   exitReleaseEvidence(items: readonly PendingOperation[]): Promise<ReleaseEvidence>
   confirmQuit(input: { known: boolean; items: readonly PendingOperation[] }): Promise<QuitChoice>
+  reviewQuitRelease?(snapshot: PendingSnapshot): Promise<boolean>
   closeWindow(windowId: string): void
   focusWindow(windowId: string): void
   /** 进入退出流程后停止接收新操作，用于复查前的派发关口。 */
@@ -317,7 +318,7 @@ export class ShellLifecycle {
     let snapshot = await this.deps.listAllPending()
     let blocking = blockingItems(snapshot)
     this.emit('quit.enumerate', { phase: 'initial', known: snapshot.known, count: blocking.length, total: snapshot.items.length })
-    if (snapshot.known && blocking.length === 0) {
+    if ((snapshot.known && blocking.length === 0) || this.deps.reviewQuitRelease !== undefined) {
       // 同一道派发关口：先停止接收新操作，再复查一次，避免刚好又提交一项。
       this.gate()
       snapshot = await this.deps.listAllPending()
@@ -326,7 +327,8 @@ export class ShellLifecycle {
     }
 
     let choice: QuitChoice = 'stop'
-    if (!snapshot.known || blocking.length > 0) {
+    const needsReview = !snapshot.known || blocking.length > 0
+    if (needsReview) {
       choice = await this.deps.confirmQuit({ known: snapshot.known, items: snapshot.items })
       this.emit('quit.confirm', { choice, known: snapshot.known, count: blocking.length, total: snapshot.items.length })
       if (choice !== 'stop') {
@@ -356,6 +358,11 @@ export class ShellLifecycle {
 
     let evidence: ReleaseEvidence
     try {
+      if (needsReview && this.deps.reviewQuitRelease !== undefined && !(await this.deps.reviewQuitRelease(snapshot))) {
+        this.ungate()
+        this.emit('quit.return', { count: blocking.length })
+        return false
+      }
       evidence = await this.deps.exitReleaseEvidence(blocking)
     } catch (error) {
       this.emit('quit.blocked', { reason: 'release-check-failed' })

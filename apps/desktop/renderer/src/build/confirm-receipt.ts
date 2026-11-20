@@ -1,4 +1,4 @@
-import { MCU_FAILURE_LABELS, type McuFailureCode } from '@agent-desktop/desktop-protocol'
+import { MCU_FAILURE_LABELS, type McuFailureCode } from '@agent-desktop/desktop-protocol/mcu-build'
 
 /** 确认回执的展示语义：派发成功才提示“已派发”，阻塞/结束时显示未派发原因。 */
 export interface ConfirmReceiptLike {
