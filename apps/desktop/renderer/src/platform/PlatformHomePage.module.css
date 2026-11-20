@@ -28,6 +28,7 @@
 
 .sidebar {
   min-height: 100vh;
+  max-height: 100vh;
   padding: 28px 16px;
   background: #fafbfb;
   border-right: 1px solid var(--line);
@@ -36,6 +37,7 @@
   position: sticky;
   top: 0;
   align-self: start;
+  overflow-y: auto;
 }
 
 .brand {
@@ -928,10 +930,12 @@
 
   .sidebar {
     min-height: 0;
+    max-height: none;
     padding: 12px 15px;
     border-right: 0;
     border-bottom: 1px solid var(--line);
     position: static;
+    overflow: visible;
   }
 
   .brand {

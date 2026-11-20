@@ -51,6 +51,22 @@ it('only adopts a directory picked by the native chooser and restores its allowe
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('registers an already authorized active workspace without a native chooser', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-register-'))
+  try {
+    const initial = join(root, 'a')
+    const target = join(root, 'b')
+    mkdirSync(initial); mkdirSync(target)
+    const file = join(root, 'workspaces.json')
+    const registry = new LocalWorkspaces(file, initial)
+    const entry = registry.registerActive(target)
+    expect(entry.path).toBe(target)
+    expect(registry.resolve(entry.workspaceId).path).toBe(target)
+    const reopened = new LocalWorkspaces(file, target)
+    expect(reopened.list().map(item => item.path)).toEqual(expect.arrayContaining([initial, target]))
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('persists display names while preserving stable path identity', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-title-'))
   try {

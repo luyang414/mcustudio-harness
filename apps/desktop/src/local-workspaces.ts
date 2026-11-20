@@ -83,6 +83,11 @@ export class LocalWorkspaces {
   adopt(path: string, activePath = this.initial): LocalWorkspace {
     if (path !== this.pending) throw new Error('Directory was not selected by the native chooser')
     this.pending = undefined
+    return this.registerActive(path, activePath)
+  }
+
+  /** Register a root already authorized by an active platform/DSH workspace switch. */
+  registerActive(path: string, activePath = this.initial): LocalWorkspace {
     const candidate = row(path)
     const entry = this.entries.get(candidate.workspaceId) ?? this.detached.get(candidate.workspaceId) ?? candidate
     this.detached.delete(entry.workspaceId)

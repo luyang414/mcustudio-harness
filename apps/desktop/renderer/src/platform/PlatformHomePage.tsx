@@ -4,7 +4,7 @@
  * 视觉按设计原型 V-01 实现；数据只读取主进程已登记的工程、构建配置、工具与
  * 操作记录。硬件资料、知识库与设备页在本切片只保留入口，不伪造事实。
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
 import type { OverviewBuildConfig, OverviewInfo, PlatformProject } from '../api'
 import css from './PlatformHomePage.module.css'
@@ -82,10 +82,12 @@ function PlatformSectionPage(props: {
   externalRoots: readonly string[]
   overview?: OverviewInfo
   records: readonly BuildSummaryView[]
+  recordsKnown: boolean
   declaration: DeclarationDraft
   projects: readonly PlatformProject[]
   activeRoot: string
   submitting: boolean
+  switching: boolean
   onOpenDeclaration: () => void
   onSubmitBuild: () => void
   onSelectProject: (root: string) => void
@@ -139,13 +141,18 @@ function PlatformSectionPage(props: {
                       <dt>工程根</dt>
                       <dd><code>{project.root}</code></dd>
                       <dt>构建配置</dt>
-                      <dd>{project.configLabel === '' ? <span className={css.subtle}>没有可用的默认配置</span> : <code>{project.configLabel}</code>}</dd>
+                      <dd>
+                        {project.configLabel === '' ? <span className={css.subtle}>没有可用的默认配置</span> : <code>{project.configLabel}</code>}
+                        {project.configError === undefined ? null : <small>{project.configError}</small>}
+                      </dd>
                       <dt>最近构建</dt>
                       <dd>{recentLabel(project.recent)}</dd>
                     </dl>
                     <div className={css.actions}>
-                      <button type="button" onClick={() => props.onSelectProject(project.root)}>查看工程</button>
-                      <button type="button" onClick={() => props.onOpenSessionFor(project.root)} disabled={!isActive}>
+                      <button type="button" onClick={() => props.onSelectProject(project.root)} disabled={props.switching}>
+                        {props.switching ? '切换中…' : '切换为当前工程'}
+                      </button>
+                      <button type="button" onClick={() => props.onOpenSessionFor(project.root)} disabled={!isActive || props.switching}>
                         进入开发会话
                       </button>
                       {isActive && project.recent !== undefined ? (
@@ -160,7 +167,7 @@ function PlatformSectionPage(props: {
           )}
           <p className={css.sectionNote}>当前平台只保持一个活动工程；切换工程后，开发会话和构建提交都归属新的当前工程。</p>
         </section>
-        <div className={css.footnote}>平台首页不启动 Host、不扫描目录，只展示主进程已经登记的工程。</div>
+        <div className={css.footnote}>平台首页只展示主进程已经登记的工程；切换为当前工程时才替换活动 Host。</div>
       </>
     )
   }
@@ -457,7 +464,9 @@ function PlatformSectionPage(props: {
           <span className={css.subtle}>{props.records.length} 条</span>
         </div>
         {props.records.length === 0 ? (
-          <p className={css.recentEmpty}>还没有构建记录。从开发会话的构建入口发起后会出现在这里。</p>
+          <p className={css.recentEmpty}>
+            {props.recordsKnown ? '还没有构建记录。从开发会话的构建入口发起后会出现在这里。' : '构建记录读取失败，不能视为没有记录。'}
+          </p>
         ) : (
           <div className={css.recentList}>
             {props.records.map(record => (
@@ -510,24 +519,39 @@ export function PlatformHomePage() {
   const [declarationDraft, setDeclarationDraft] = useState<DeclarationDraft>(EMPTY_DECLARATION)
   const [declarationOpen, setDeclarationOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [switching, setSwitching] = useState(false)
+  const [recordsKnown, setRecordsKnown] = useState(true)
+  const loadSeq = useRef(0)
 
   const load = useCallback(async (): Promise<void> => {
+    const seq = (loadSeq.current += 1)
     setLoading(true)
     try {
       const api = window.mcuDesktop.mcu
       const listed = await api.platform.info()
+      if (seq !== loadSeq.current) return
       setProjects(listed)
-      const [info, builds] = await Promise.all([
-        api.overviewInfo().catch(() => undefined),
-        api.listOperations({ limit: 8 }).catch(() => undefined),
+      const [infoResult, buildsResult] = await Promise.allSettled([
+        api.overviewInfo(),
+        api.listOperations({ limit: 8 }),
       ])
-      setOverview(info)
-      setRecords(builds?.records ?? [])
-      setError(undefined)
+      if (seq !== loadSeq.current) return
+      const failures: string[] = []
+      if (infoResult.status === 'fulfilled') setOverview(infoResult.value)
+      else failures.push(infoResult.reason instanceof Error ? infoResult.reason.message : '工程信息读取失败')
+      if (buildsResult.status === 'fulfilled') {
+        setRecords(buildsResult.value.records)
+        setRecordsKnown(true)
+      } else {
+        setRecordsKnown(false)
+        failures.push(buildsResult.reason instanceof Error ? buildsResult.reason.message : '构建记录读取失败')
+      }
+      setError(failures.length === 0 ? undefined : failures.join('；'))
     } catch (loadError) {
+      if (seq !== loadSeq.current) return
       setError(loadError instanceof Error ? loadError.message : '读取平台工程失败')
     } finally {
-      setLoading(false)
+      if (seq === loadSeq.current) setLoading(false)
     }
   }, [])
 
@@ -556,9 +580,8 @@ export function PlatformHomePage() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [hardwareOpen, declarationOpen])
 
-  const active = projects.find(project => project.root === overview?.root)
-    ?? projects.find(project => project.open)
-    ?? projects[0]
+  const active = projects.find(project => project.root.toLowerCase() === overview?.root.toLowerCase())
+    ?? (overview === undefined ? projects.find(project => project.open) ?? projects[0] : undefined)
   const name = overview?.displayName ?? active?.displayName ?? (overview === undefined ? '' : baseName(overview.root))
   const defaultConfig = overview?.configs?.find(config => config.default)
     ?? overview?.configs?.find(config => config.id === overview.defaultBuildConfigId)
@@ -576,6 +599,7 @@ export function PlatformHomePage() {
       setNotice(message)
       setError(undefined)
     } catch (actionError) {
+      setNotice(undefined)
       setError(actionError instanceof Error ? actionError.message : message)
     }
   }
@@ -610,11 +634,21 @@ export function PlatformHomePage() {
   }
 
   const selectProject = (root: string): void => {
-    void run(async () => {
-      const selected = await window.mcuDesktop.mcu.platform.selectProject(root)
-      if (!selected) throw new Error('切换工程失败')
-      setActiveNav('overview')
-    }, '已切换平台工程。')
+    if (switching) return
+    setSwitching(true)
+    setError(undefined)
+    void (async () => {
+      try {
+        const selected = await window.mcuDesktop.mcu.platform.selectProject(root)
+        if (!selected) throw new Error('切换工程失败')
+        setActiveNav('overview')
+        setNotice('已切换平台工程。')
+      } catch (switchError) {
+        setError(switchError instanceof Error ? switchError.message : '切换工程失败')
+      } finally {
+        setSwitching(false)
+      }
+    })()
   }
 
   const openDetail = (root: string | undefined, operationId: string): void => {
@@ -656,16 +690,20 @@ export function PlatformHomePage() {
   }
 
   const submitBuild = async (): Promise<void> => {
-    if (active?.open !== true) {
-      openSession(active?.root)
-      setNotice('已打开开发会话；进入会话后可再次发起构建。')
-      return
-    }
     setSubmitting(true)
     setError(undefined)
     setNotice(undefined)
     try {
       const api = window.mcuDesktop.mcu
+      const projectRoot = active?.root
+      if (projectRoot === undefined) throw new Error('尚未登记工程')
+      if (active?.open !== true) {
+        const opened = await api.platform.openSession(projectRoot)
+        if (!opened) throw new Error('开发会话窗口未打开')
+        setNotice('已打开开发会话；进入会话后可再次发起构建。')
+        void load()
+        return
+      }
       const config = await api.configInfo()
       if (config.available !== true || config.configId === undefined || config.revision === undefined) {
         throw new Error(config.reason ?? '构建配置不可用')
@@ -675,10 +713,12 @@ export function PlatformHomePage() {
         revision: config.revision,
         requestId: `req-${crypto.randomUUID()}`,
       })
-      await api.openBuildWindow(receipt.operationId)
+      const opened = await api.openBuildWindow(receipt.operationId)
+      if (!opened) throw new Error('构建记录窗口未打开')
       setNotice(`已提交 ${receipt.operationId}；请在构建记录中核对计划后再确认派发。`)
       await load()
     } catch (submitError) {
+      setNotice(undefined)
       setError(submitError instanceof Error ? submitError.message : '提交构建失败')
     } finally {
       setSubmitting(false)
@@ -744,6 +784,7 @@ export function PlatformHomePage() {
                 type="button"
                 className={`${css.projectListRow} ${project.root === active?.root ? css.projectListRowCurrent : ''}`}
                 title={project.root}
+                disabled={switching}
                 onClick={() => selectProject(project.root)}
               >
                 {project.displayName}
@@ -854,14 +895,14 @@ export function PlatformHomePage() {
                     <button type="button" onClick={() => openDetail(active?.root, recent.operationId)}>查看最近构建</button>
                   )}
                 </div>
-                <p className={css.sectionNote}>平台入口只读取登记信息；打开另一工程仍走独立窗口，不修改当前工程根。</p>
+                <p className={css.sectionNote}>平台入口只读取登记信息；打开另一工程请从平台首页切换，切换会改变当前活动工程。</p>
               </section>
 
               <section className={css.card}>
                 <h2>构建配置可以共存</h2>
                 <p>
                   工程默认：<strong>{defaultConfig?.displayName ?? '尚未登记'}</strong>
-                  <span className={css.subtle}> · 当前会话尚未创建，页面只展示工程默认</span>
+                  <span className={css.subtle}> · {active?.open === true ? '开发会话窗口已打开' : '尚未创建开发会话'}，页面只展示工程默认</span>
                 </p>
                 <p className={css.subtle}>
                   临时选择只影响本会话；「设为工程默认」是独立动作，不更改已有会话或已提交构建。EIDE 不另算第三种编译器。
@@ -911,7 +952,7 @@ export function PlatformHomePage() {
                 <h2>构建声明与实际使用</h2>
                 <p className={css.subtle}>声明来自工程配置；实际工具与依赖只在构建执行后记录。没有执行记录时不自动补全。</p>
                 <dl className={css.definition}>
-                  <dt>本机工具</dt>
+                  <dt>当前绑定工具</dt>
                   <dd data-overview-tool="">
                     {tool === undefined
                       ? <span className={css.subtle}>{overview?.toolError ?? '尚未读取到本机绑定'}</span>
@@ -932,11 +973,7 @@ export function PlatformHomePage() {
                       : `最近一次构建：${recent.shortId} · ${recent.configLabel}`}
                   </dd>
                   <dt>实际编译工具</dt>
-                  <dd>
-                    {recent === undefined
-                      ? '尚未执行本工程的构建'
-                      : tool === undefined ? '构建记录未提供工具版本' : `${tool.version} · ${tool.path}`}
-                  </dd>
+                  <dd><span className={css.subtle}>记录未提供</span><small>构建记录没有工具字段；上方只显示当前绑定工具</small></dd>
                 </dl>
                 <p className={css.sectionNote}>本页不扫描 SDK、不读取 Pack，也不把工程声明当作实际使用结果。</p>
               </section>
@@ -1011,7 +1048,9 @@ export function PlatformHomePage() {
                   <span className={css.subtle}>{records.length} 条</span>
                 </div>
                 {records.length === 0 ? (
-                  <p className={css.recentEmpty}>还没有构建记录。构建入口会在会话内接入。</p>
+                  <p className={css.recentEmpty}>
+                    {recordsKnown ? '还没有构建记录。' : '构建记录读取失败，不能视为没有记录。'}
+                  </p>
                 ) : (
                   <div className={css.recentList}>
                     {records.map(record => (
@@ -1045,10 +1084,12 @@ export function PlatformHomePage() {
               externalRoots={overview?.externalRoots ?? []}
               {...(overview === undefined ? {} : { overview })}
               records={records}
+              recordsKnown={recordsKnown}
               declaration={declaration}
               projects={projects}
               activeRoot={overview?.root ?? active?.root ?? ''}
               submitting={submitting}
+              switching={switching}
               onOpenDeclaration={openDeclarationDialog}
               onSubmitBuild={() => { void submitBuild() }}
               onSelectProject={selectProject}
