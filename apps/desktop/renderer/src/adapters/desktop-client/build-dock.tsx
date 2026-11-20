@@ -47,6 +47,7 @@ interface LocalBuildHost {
   getOperation(input: { operationId: string }): Promise<{ view: BuildView }>
   submitBuild(input: { configId: string; revision: number; requestId: string }): Promise<{ operationId: string }>
   openBuildWindow(operationId?: string): Promise<boolean>
+  openOverviewWindow(): Promise<boolean>
 }
 
 const LIFECYCLE_LABELS: Record<string, string> = {
@@ -208,6 +209,9 @@ export function BuildDock({ sessionId }: { sessionId: string }): React.JSX.Eleme
           disabled={!canBuild} onClick={() => { void submit() }}
         >
           {busy ? '提交中…' : '构建'}
+        </button>
+        <button type="button" aria-label="工程概览" style={buttonStyle} onClick={() => { void host()?.openOverviewWindow() }}>
+          工程概览
         </button>
         <span className="muted" style={{ opacity: 0.72 }}>
           {config === undefined ? '读取构建配置…'

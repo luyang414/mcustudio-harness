@@ -7,17 +7,20 @@ import './styles/vendor/scrollbar.css'
 import './styles/app.css'
 import { App } from './App'
 import { BuildPage } from './build/BuildPage'
+import { ProjectOverviewPage } from './overview/ProjectOverviewPage'
 import { bindView } from './state/view-store'
 
-/** 同一个 renderer 包承载两个入口：默认工作台与独立的构建记录页。 */
-const buildPage = window.location.hash.replace(/^#\/?/u, '') === 'build'
-if (!buildPage) bindView(window.mcuDesktop)
+/** 同一个 renderer 包承载默认工作台、构建记录页与独立的工程概览页。 */
+const hash = window.location.hash.replace(/^#\/?/u, '')
+const buildPage = hash === 'build'
+const overviewPage = hash === 'overview'
+if (!buildPage && !overviewPage) bindView(window.mcuDesktop)
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('missing #root')
 
 createRoot(container).render(
   <StrictMode>
-    {buildPage ? <BuildPage /> : <App />}
+    {overviewPage ? <ProjectOverviewPage /> : buildPage ? <BuildPage /> : <App />}
   </StrictMode>,
 )

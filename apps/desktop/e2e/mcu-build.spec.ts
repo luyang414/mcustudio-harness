@@ -1259,6 +1259,69 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
   }
 })
 
+test('工程概览独立入口与通用 Coding 并存', async () => {
+  expect(process.platform).toBe('win32')
+  const { root, projectRoot } = prepareProject()
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({
+      args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
+      cwd: repo,
+      env: {
+        ...inheritedEnv(),
+        MCU_WORKSPACE_ROOT: projectRoot,
+        MCU_MODEL_PROVIDER: modelProvider,
+        MCU_MODEL_ID: modelId,
+        MCU_BUILD_MAKE: makePath,
+        GCC_PATH: gccPath,
+        MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+      },
+    })
+    const shell = await app.firstWindow()
+    await shell.waitForLoadState('domcontentloaded')
+    await waitForReadySession(shell)
+    const dock = shell.locator('[data-local-build-dock]')
+    await expect(dock).toBeVisible({ timeout: 60_000 })
+
+    const overviewPromise = app.waitForEvent('window')
+    await dock.getByRole('button', { name: '工程概览' }).click()
+    const overview = await overviewPromise
+    await overview.waitForLoadState('domcontentloaded')
+    const page = overview.locator('[data-project-overview]')
+    await expect(page).toBeVisible({ timeout: 30_000 })
+    await expect(overview.getByText(projectRoot, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(overview.getByText('还没有构建记录。')).toBeVisible()
+    // 通用 Coding 会话和旧首页未被替换。
+    await expect(dock.getByRole('button', { name: '构建' })).toBeVisible()
+
+    await app.evaluate(({ BrowserWindow }) => {
+      for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setContentSize(1024, 700)
+    })
+    expect(await overview.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
+
+    const buildWindowPromise = app.waitForEvent('window')
+    await overview.getByRole('button', { name: '构建记录' }).click()
+    const build = await buildWindowPromise
+    await build.waitForLoadState('domcontentloaded')
+    await expect(build.locator('.brand')).toContainText('构建记录')
+    await build.close()
+    await overview.close()
+    await expect(shell.locator('[data-local-build-dock]')).toBeVisible()
+  } finally {
+    if (app !== undefined) {
+      const closed = await Promise.race([
+        app.close().then(() => true).catch(() => true),
+        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
+      ])
+      if (!closed) {
+        const pid = app.process().pid
+        if (pid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
+      }
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
+  }
+})
+
 /**
  * G17-C5：在另一目录顺序打开工程副本，再切回原工程。
  *

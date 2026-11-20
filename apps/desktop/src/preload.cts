@@ -292,6 +292,9 @@ const api = Object.freeze({
     confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
       ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
     configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
+    overviewInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:overview-info') as Promise<unknown>,
+    openBuildWindow: (operationId?: string): Promise<boolean> =>
+      ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
   }),
 })
 
@@ -362,6 +365,7 @@ if (process.argv.includes('--local-dsh-host')) {
       confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
         ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
       configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
+      openOverviewWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-overview-window') as Promise<boolean>,
     }))
   }
 } else {

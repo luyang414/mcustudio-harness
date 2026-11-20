@@ -335,6 +335,11 @@ function installWindowsApplicationMenu(): void {
       visible: false,
       click: () => { void openBuildWindow(workspaceRoot) },
     },
+    {
+      label: '工程概览',
+      accelerator: 'CmdOrCtrl+Shift+O',
+      click: () => { void openOverviewWindow(workspaceRoot) },
+    },
   ]))
 }
 
@@ -1113,6 +1118,55 @@ async function openBuildWindow(projectRoot: string, operationId?: string): Promi
   }
 }
 
+/** 独立工程概览窗：同一时刻只保留一个，切换工程时重建归属。 */
+let overviewWindow: InstanceType<typeof BrowserWindow> | undefined
+
+async function openOverviewWindow(projectRoot: string): Promise<boolean> {
+  try {
+    if (overviewWindow !== undefined && !overviewWindow.isDestroyed()) {
+      const windowId = idOf(overviewWindow)
+      if (windowId !== '') buildWindowProjects.set(windowId, projectRoot)
+      overviewWindow.show()
+      overviewWindow.focus()
+      return true
+    }
+    const created = new BrowserWindow({
+      width: 1000,
+      height: 760,
+      minWidth: 760,
+      minHeight: 520,
+      show: false,
+      backgroundColor: '#f6f7f9',
+      title: '工程概览 · McuStudio Harness',
+      webPreferences: {
+        preload: join(here, 'preload.bundle.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webviewTag: false,
+      },
+    })
+    const windowId = randomUUID()
+    windowsById.set(windowId, created)
+    // 与构建窗共用“窗口 → 工程”登记：概览页只读配置与记录，仍由主进程校验归属。
+    buildWindowProjects.set(windowId, projectRoot)
+    created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    created.webContents.on('will-navigate', event => event.preventDefault())
+    created.on('closed', () => {
+      windowsById.delete(windowId)
+      buildWindowProjects.delete(windowId)
+      if (overviewWindow === created) overviewWindow = undefined
+    })
+    created.once('ready-to-show', () => { if (!created.isDestroyed()) created.show() })
+    await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'overview' })
+    overviewWindow = created
+    return true
+  } catch (error) {
+    diagnostic('overview.window-create-failed', diagnosticError(error))
+    return false
+  }
+}
+
 /** 打开或聚焦唯一首页；返回 false 表示打不开，调用方必须保留现场。 */
 async function showHomeWindow(): Promise<boolean> {
   try {
@@ -1610,6 +1664,18 @@ if (!gotLock) {
         throw new Error('Invalid build operation')
       }
       return openBuildWindow(projectRoot, selection)
+    })
+
+    // 平台工程概览是独立窗口；旧 Coding 首页/会话保持原样，两者互不替换。
+    ipcMain.handle('desktop:open-overview-window', async (event) => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined) throw new Error('Unregistered build frame')
+      return openOverviewWindow(projectRoot)
+    })
+    ipcMain.handle('desktop:overview-info', async (event) => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined) throw new Error('Unregistered build frame')
+      return { root: projectRoot, projectId: projectIdForRoot(projectRoot) }
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。

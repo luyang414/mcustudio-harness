@@ -91,6 +91,8 @@ export interface McuDesktopApi {
     openBuildWindow(operationId?: string): Promise<boolean>
     confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
     configInfo(): Promise<BuildConfigInfo>
+    overviewInfo(): Promise<{ root: string; projectId: string }>
+    openBuildWindow(operationId?: string): Promise<boolean>
   }
 }
 
