@@ -55,6 +55,12 @@
       ],
       "@agent-desktop/mcp-client": [
         "./packages/mcp-client/src/index.ts"
+      ],
+      "@agent-desktop/knowledge-assets": [
+        "./packages/knowledge-assets/src/index.ts"
+      ],
+      "@agent-desktop/knowledge-assets/testing": [
+        "./packages/knowledge-assets/src/testing/index.ts"
       ]
     }
   }

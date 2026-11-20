@@ -90,6 +90,9 @@ importers:
       '@agent-desktop/event-store':
         specifier: workspace:*
         version: link:../../packages/event-store
+      '@agent-desktop/knowledge-assets':
+        specifier: workspace:*
+        version: link:../../packages/knowledge-assets
       '@agent-desktop/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client
@@ -247,6 +250,12 @@ importers:
   packages/desktop-protocol: {}
 
   packages/event-store: {}
+
+  packages/knowledge-assets:
+    dependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   packages/mcp-client: {}
 

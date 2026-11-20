@@ -13,10 +13,13 @@
 | TypeScript / 构建配置 | `pnpm lint`、`pnpm typecheck`、`pnpm test` |
 | 入口 / 包结构 | `pnpm build`；涉及 DSH 再跑 `pnpm desktop:dsh:build` |
 | 依赖 / 包边界 | `pnpm verify:boundaries`、`pnpm verify:workspace-deps` |
+| 知识资产安装 / 索引 / 固定引用 / 受管原件 | `pnpm exec vitest run packages/knowledge-assets/tests`；夹具与接口见[知识资产](subsystems/knowledge-assets.md#夹具与集成入口) |
+| 知识主会话 / 上下文绑定 / 历史重放 / 三层 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
+| 知识运行时随包资源 | `pnpm knowledge:resources:verify`（先 `pnpm knowledge:resources:stage`）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 会核验安装产物 `resources/knowledge`。用随包运行时复跑协议测试时把 `MCU_KB_KNOWLEDGE_ENTRY` / `MCU_KNOWLEDGE_PYTHON` 指向暂存资源。见[随包资源核验](#知识运行时随包资源) |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
 | 文档 / 技能 / 入口 | `pnpm verify:docs` |
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
-| Windows 打包 | `pnpm desktop:pack:win`；`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
+| Windows 打包 | `pnpm desktop:pack:win`（普通交付，不含知识资源）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 构建受控知识包。`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
 | Windows 安装目录 ACL（夹具） | `node scripts/verify-g14-acl-fixture.mjs`（需 `dist/desktop/win-unpacked`；把发布文件集放进 Users 仅 RX 的目录，用 `runas /trustlevel:0x20000` 启动真实应用，验证受限令牌不能写安装目录、数据库落在可写 `userData`）。这是 ACL 夹具轮，不是 NSIS Program Files 安装轮 |
 | Windows 安装 / perUser 实装 | `node scripts/verify-g14-nsis-peruser.mjs`（需先 `pnpm desktop:pack:win` 产出 NSIS 安装包）。用 `runas /trustlevel:0x20000`（Basic User 令牌）静默安装、启动已安装应用的操作 Host、校验 `userData/mcu/operations.sqlite` 与安装目录文件集不变，再静默卸载；证据写入 `dist/evidence/g14/nsis-peruser/`。这不覆盖 `perMachine` 受保护安装目录或独立标准用户账户 |
 | 操作 Host / SQLite / Job 交接 | `node scripts/verify-operation-host-s1.mjs [--packaged]`、`node scripts/verify-operation-host-s2.mjs [--packaged]`（Windows，需 GNU Make）；无窗口探针，不替代桌面 E2E |
@@ -58,6 +61,14 @@
 `tests/subagent-evaluation*.test.ts` 覆盖父子用量分离、去重、失败/取消消费、未知统计、固定条件拒绝、交错配对、原始报告保留、取消/故障注入探针与合成工程完整性。`coding-subagent-security.test.ts` 实际尝试禁用工具、越界与保护路径读取，验证拒绝且父权限和文件不变。真实模型评估按[运行说明](development.md#子智能体灰度对照)显式执行；机械事实检查、可控 provider 和合成任务都不能代替复杂真实工程的报告质量与收益判断。
 
 CI 的 `static` 检查格式、类型、依赖、来源、文档、凭据；`test` 与 `build` 在 Ubuntu / Windows 运行，build 同时构建 DSH 并在 **Windows** 上增量跑队列条 CDP e2e（`dsh-queue-dock.spec.ts`，Windows runner 带交互桌面；Ubuntu 无图形会话跳过）。此处描述现有 CI 配置，不作为本地自动运行桌面测试的要求；本地遵守 AGENTS 的显式请求规则。已通过的检查仅在新变更影响结果时重跑。
+
+## 知识运行时随包资源
+
+`scripts/knowledge-resources.ts` 是随包资源的唯一构建与核验入口：`fetch` 按锁文件取回固定运行时与依赖轮子（哈希不符即拒绝），`stage` 生成安装布局并写清单，`verify` 核对清单、逐文件 SHA-256、未登记文件、入口/解释器/Skill/Schema、两级指纹、解释器隔离与固定入口离线调用；`--sample <local_only 样本>` 追加一次真实 `context`/`facts`/`assess`。失败按 `KNOWLEDGE_RESOURCE_ERROR <code>: <detail>` 输出并退出 1。
+
+`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 在打包前核验暂存资源，打包后核验 `dist/desktop/win-unpacked/resources/knowledge`；`MCU_KB_SAMPLE_ROOT` 给出时安装产物核验也跑样本调用。普通 `pnpm desktop:pack:win` 不暂存、不要求也不内置知识资源，因此普通 Windows 交付不依赖设计仓或知识运行时。用随包运行时复跑协议层：设 `MCU_KB_KNOWLEDGE_ENTRY=<staged>/engine/knowledge/local_query/kb_local_query.py`、`MCU_KNOWLEDGE_PYTHON=<staged>/runtime/python.exe`、`MCU_KB_DESIGN_ROOT=<设计仓>`，再运行上表的 `knowledge-*.test.ts` 与 `coding-knowledge.test.ts`；用例仍从设计仓读 `local_only` 样本，样本不进安装包。
+
+布局、固定版本、指纹与诊断码见[知识运行时随包交付](subsystems/knowledge-packaging.md#构建与核验)。断网且无全局 Python 的实机安装验收是独立验收项，未运行时必须连同产物哈希与复跑步骤一起记录；产物与哈希不进文档，按 `MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 输出与安装目录 `resources/knowledge/manifest.json` 核对。
 
 ## 当前证据缺口
 

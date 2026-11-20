@@ -48,6 +48,7 @@ import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { confirmJobRelease, releaseForApplicationExit, releaseForProjectClose } from './operation-release.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
+import { packagedKnowledgeEnvironment } from './knowledge-resources.js'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
@@ -392,12 +393,18 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
   const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
   const piAgentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim()
   const packagedRg = app.isPackaged ? join(process.resourcesPath, 'rg.exe') : undefined
+  // 打包后知识资源从安装目录读取；缺清单时不注入，知识调用按配置原因失败，普通 Coding 不受影响。
+  const packagedKnowledge = app.isPackaged ? packagedKnowledgeEnvironment(process.resourcesPath, process.env) : { env: {} }
+  if (app.isPackaged && process.env.MCU_KNOWLEDGE?.trim() === '1' && packagedKnowledge.problem !== undefined) {
+    diagnostic('knowledge.resources-unavailable', { reason: packagedKnowledge.problem.slice(0, 300) })
+  }
   const next = createHostClient({
     transport: createElectronHostTransport({
       entry: hostEntry,
       diagnostic,
       env: {
         ...process.env,
+        ...packagedKnowledge.env,
         ...(packagedRg === undefined || !existsSync(packagedRg) ? {} : { MCU_RG_PATH: packagedRg }),
         MCU_SESSION_MODE: mode,
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。

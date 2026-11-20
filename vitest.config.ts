@@ -19,6 +19,7 @@ const workspaceAliases = [
   'agent-host',
   'context-engine',
   'mcp-client',
+  'knowledge-assets',
 ].map((name) => ({
   find: `@agent-desktop/${name}`,
   replacement: join(here, 'packages', name, 'src/index.ts'),
@@ -30,6 +31,8 @@ export default defineConfig({
       { find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') },
       // 应用包只在主进程侧被引用；测试直接跑源码，同样不依赖先执行 tsc -b。
       { find: '@agent-desktop/operation-host/protocol', replacement: join(here, 'apps/operation-host/src/protocol.ts') },
+      // 知识资产夹具走独立子路径，必须先于包根别名匹配。
+      { find: '@agent-desktop/knowledge-assets/testing', replacement: join(here, 'packages/knowledge-assets/src/testing/index.ts') },
       ...workspaceAliases,
     ],
   },

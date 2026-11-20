@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
+import type { KnowledgeRuntimeDeps } from '../src/knowledge/index.ts'
 import { createFakeModel, type FakeModelHandle, type FakeTurn } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
 export function codingFixture() {
@@ -26,7 +27,7 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[] } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; knowledge?: KnowledgeRuntimeDeps; noPreferenceDir?: boolean } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
       const injected = options.model !== null
@@ -50,9 +51,11 @@ export function codingFixture() {
           roots.push(preferences)
         }
       }
-      const env = { ...options.env, MCU_PREFERENCE_DIR: preferences }
+      // 缺省模拟 Main 注入 userData；`noPreferenceDir` 用于验证无用户级目录时的失败关闭。
+      const env = options.noPreferenceDir === true ? { ...options.env } : { ...options.env, MCU_PREFERENCE_DIR: preferences }
       const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
+        ...(options.knowledge === undefined ? {} : { knowledge: options.knowledge }),
       })
       services.push(service)
       return service

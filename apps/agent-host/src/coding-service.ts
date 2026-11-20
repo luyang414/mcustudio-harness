@@ -72,7 +72,18 @@ import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readS
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
+import type { AssetRef, RemoveAssetOptions, RemoveReport } from '@agent-desktop/knowledge-assets'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
+import {
+  KnowledgeRuntime,
+  readKnowledgeSettings,
+  type BindProjectInput,
+  type KnowledgeHistoryRecord,
+  type KnowledgeRuntimeDeps,
+  type KnowledgeSettings,
+  type ProjectKnowledgeBinding,
+  type ReplayResult,
+} from './knowledge/index.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
@@ -96,6 +107,8 @@ export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
   createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
+  /** 知识能力的测试注入点（store/执行器/发布屏障）；生产装配不传。 */
+  knowledge?: KnowledgeRuntimeDeps
 }
 
 /** Coding 服务在通用 HostService 之上的必需能力。 */
@@ -154,6 +167,16 @@ export interface CodingService extends HostService {
   saveCustomEndpoint(input: SaveCustomEndpointInput): CustomEndpointView
   removeCustomEndpoint(id: string): readonly CustomEndpointView[]
   probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
+  /** 知识绑定入口（用户确认导入后由宿主调用）；未启用返回 undefined。 */
+  knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined
+  /** 卸载受管版本；工程/历史/目录登记仍引用时拒绝。未启用返回 undefined。 */
+  knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined
+  /** 知识调用历史（原回执、发起会话与执行档案）；未启用返回空。 */
+  knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[]
+  /** 历史重放：核对原资产/快照/执行环境后重新执行并比较结果。 */
+  knowledgeReplay(recordId: string, sessionId?: string): Promise<ReplayResult | undefined>
+  /** 知识能力当前状态（诊断用）：是否启用、Skill 根与启用配置。 */
+  knowledgeAbout(): { readonly enabled: boolean; readonly skillPaths: readonly string[]; readonly settings?: KnowledgeSettings }
 }
 
 interface PendingApproval {
@@ -165,6 +188,8 @@ interface PendingApproval {
 
 const APPROVAL_TIMEOUT_MS = 60_000
 const CODING_CAPABILITIES_FILE = 'coding-capabilities.json'
+/** Pi 会话元数据：知识调用摘要（完整回执在宿主历史目录）。 */
+const KNOWLEDGE_RECORD_METADATA = 'desktop.knowledge.record'
 const PREFERENCES_MIGRATED_FILE = 'preferences-migrated.json'
 const LEGACY_PERMISSION_FILE = 'permissions.json'
 const GOAL_ROUND_LIMIT = 1000
@@ -670,6 +695,33 @@ export function createCodingService(
   /** 旧工作区权限文件：只读兼容，不再写入（见 PREFERENCES_MIGRATED_FILE）。 */
   const legacyPermissionFile = join(stateRoot, 'config', LEGACY_PERMISSION_FILE)
   const preferencesMigratedFile = join(stateRoot, 'config', PREFERENCES_MIGRATED_FILE)
+  /**
+   * 知识能力默认关闭：`readKnowledgeSettings` 只在 `MCU_KNOWLEDGE=1` 时返回配置。
+   * 关闭时不注册工具、不追加 Skill 路径、不写绑定或历史，启动与会话恢复保持基线。
+   */
+  const knowledgeSettings = readKnowledgeSettings(workspaceRoot, env)
+  const knowledge = knowledgeSettings === undefined ? undefined : new KnowledgeRuntime({
+    workspaceRoot,
+    workspaceId,
+    settings: knowledgeSettings,
+    sessionId: () => activeSessionId,
+    turnId: () => run?.turnId,
+    ...deps.knowledge,
+    onRecord: (record) => {
+      // 会话历史只留证据摘要；完整回执按会话写在宿主历史目录。
+      session?.appendMetadata(KNOWLEDGE_RECORD_METADATA, {
+        record_id: record.record_id,
+        request_id: record.request_id,
+        operation: record.operation,
+        context_ref: record.context_ref,
+        release_id: record.release.id,
+        outcome: record.outcome,
+        reason: record.reason,
+        project_revision: record.project_revision,
+        recorded_at: record.recorded_at,
+      })
+    },
+  })
   let permissionMode: CodingPermissionMode = readOnlyLimit ? 'read-only' : 'workspace-write'
   let permissionSource: PermissionSource = readOnlyLimit ? 'env-ceiling' : 'fallback'
   let permissionNotice: string | undefined
@@ -1407,6 +1459,8 @@ const settleFinalizing = async (): Promise<void> => {
       model: binding.model,
       mode: 'coding',
       promptTemplatePaths: [globalPromptDir, projectPromptDir],
+      // 受控开关：开启时才把三层知识 Skill 追加到既有 Skill 目录（同一 read_skill）。
+      ...(knowledge === undefined || knowledge.skillPaths.length === 0 ? {} : { skillPaths: knowledge.skillPaths }),
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const tools: ToolDefinition[] = createCodingTools({
@@ -1510,6 +1564,8 @@ const settleFinalizing = async (): Promise<void> => {
             })
           }
         }
+        // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
+        if (knowledge !== undefined) tools.push(knowledge.tool())
         if (goal !== null && canMutate) tools.push({
           name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
           parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
@@ -1601,6 +1657,8 @@ const settleFinalizing = async (): Promise<void> => {
     revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
   const closeCurrent = (): void => {
+    // 关闭/切换会话时让知识句柄失效：新会话不得继续使用旧上下文的成功回执。
+    knowledge?.invalidateSession(activeSessionId, 'session closed or switched')
     questions.closeAll('invalidated')
     queueItems = []
     queueRecovery = undefined
@@ -2618,6 +2676,27 @@ const settleFinalizing = async (): Promise<void> => {
     async probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]> {
       return probeCustomEndpoint({ baseUrl, ...(apiKey === undefined ? {} : { apiKey }) })
     },
+    knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined {
+      return knowledge?.bindProject(input)
+    },
+    knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined {
+      return knowledge?.removeAsset(ref, options)
+    },
+    knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[] {
+      return knowledge?.history(sessionId ?? activeSessionId) ?? []
+    },
+    async knowledgeReplay(recordId: string, sessionId?: string): Promise<ReplayResult | undefined> {
+      if (knowledge === undefined) return undefined
+      const record = knowledge.history(sessionId ?? activeSessionId).find(row => row.record_id === recordId)
+      return record === undefined ? undefined : await knowledge.replay(record)
+    },
+    knowledgeAbout() {
+      return {
+        enabled: knowledge !== undefined,
+        skillPaths: knowledge?.skillPaths ?? [],
+        ...(knowledgeSettings === undefined ? {} : { settings: knowledgeSettings }),
+      }
+    },
     async readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined> {
       const entry = commandOutputs.get(toolCallId)
       if (entry === undefined) return undefined
@@ -2841,6 +2920,7 @@ const settleFinalizing = async (): Promise<void> => {
       session = undefined
       binding?.dispose()
       binding = undefined
+      knowledge?.invalidateAll('coding service disposed')
       await mcp?.close()
       mcp = undefined
       listeners.clear()

@@ -1,0 +1,1349 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MCU Studio 本机知识查询接口候选 0.1",
+  "description": "请求与回执的独立契约。注册本目录的判定与硬件 Schema 作为相对引用资源。宿主负责联合校验和上下文绑定。",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/LocalQueryRequest"
+    },
+    {
+      "$ref": "#/$defs/ContextResponse"
+    },
+    {
+      "$ref": "#/$defs/FactsResponse"
+    },
+    {
+      "$ref": "#/$defs/AssessResponse"
+    },
+    {
+      "$ref": "#/$defs/EvidenceResponse"
+    },
+    {
+      "$ref": "#/$defs/ErrorResponse"
+    }
+  ],
+  "$defs": {
+    "ContextRef": {
+      "type": "string",
+      "pattern": "^ctx_[a-f0-9]{32}$"
+    },
+    "QueryTarget": {
+      "type": "object",
+      "properties": {
+        "vendor": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "family": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "part": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "package_definition_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "silicon_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        }
+      },
+      "required": [
+        "vendor",
+        "family",
+        "part",
+        "package_definition_id"
+      ],
+      "additionalProperties": false
+    },
+    "SnapshotRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "content_fingerprint": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "id",
+        "content_fingerprint"
+      ],
+      "additionalProperties": false
+    },
+    "ExecutionProfile": {
+      "type": "object",
+      "properties": {
+        "engine_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "engine_build_fingerprint": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Fingerprint"
+        },
+        "implementation_registry_ref": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssetRef"
+        },
+        "interpreter_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "runtime_fingerprint": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "engine_version",
+        "engine_build_fingerprint",
+        "implementation_registry_ref",
+        "interpreter_version",
+        "runtime_fingerprint"
+      ],
+      "additionalProperties": false
+    },
+    "RequestArguments": {
+      "oneOf": [
+        {
+          "$ref": "#/$defs/ContextRequest"
+        },
+        {
+          "$ref": "#/$defs/FactsRequest"
+        },
+        {
+          "$ref": "#/$defs/AssessRequest"
+        },
+        {
+          "$ref": "#/$defs/EvidenceRequest"
+        }
+      ]
+    },
+    "LocalQueryRequest": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "arguments": {
+          "$ref": "#/$defs/RequestArguments"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "arguments"
+      ],
+      "additionalProperties": false
+    },
+    "ContextRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "const": "context"
+            },
+            "source": {
+              "const": "project"
+            },
+            "assessment_profile": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssessmentProfile"
+            },
+            "target_hint": {
+              "$ref": "#/$defs/QueryTarget"
+            }
+          },
+          "required": [
+            "operation",
+            "source"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "const": "context"
+            },
+            "source": {
+              "const": "catalog"
+            },
+            "assessment_profile": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssessmentProfile"
+            },
+            "target": {
+              "$ref": "#/$defs/QueryTarget"
+            },
+            "hardware_ref": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/PackageRef"
+            }
+          },
+          "required": [
+            "operation",
+            "source",
+            "target",
+            "hardware_ref"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FactsRequest": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "const": "facts"
+        },
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "instance_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "section": {
+          "enum": [
+            "capabilities",
+            "pins",
+            "resources",
+            "clocks"
+          ]
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 64
+        },
+        "cursor": {
+          "type": "string",
+          "pattern": "^page_[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "operation",
+        "context_ref",
+        "instance_ref",
+        "section"
+      ],
+      "additionalProperties": false
+    },
+    "UsartProposal": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "const": "asynchronous"
+        },
+        "baud_rate_bps": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "data_bits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "parity": {
+          "enum": [
+            "none",
+            "even",
+            "odd"
+          ]
+        },
+        "stop_bits": {
+          "enum": [
+            0.5,
+            1,
+            1.5,
+            2
+          ]
+        },
+        "direction": {
+          "enum": [
+            "tx",
+            "rx",
+            "tx_rx"
+          ]
+        },
+        "flow_control": {
+          "enum": [
+            "none",
+            "rts",
+            "cts",
+            "rts_cts"
+          ]
+        },
+        "oversampling": {
+          "enum": [
+            8,
+            16
+          ]
+        },
+        "transfer": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Transfer"
+        },
+        "route_refs": {
+          "type": "object",
+          "properties": {
+            "tx": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Id"
+            },
+            "rx": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Id"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "route_selections": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Id"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "gpio": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/GpioConfiguration"
+          }
+        },
+        "max_abs_baud_error_ppm": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "mode",
+        "baud_rate_bps",
+        "data_bits",
+        "parity",
+        "stop_bits",
+        "direction",
+        "flow_control",
+        "oversampling",
+        "transfer",
+        "route_refs",
+        "route_selections",
+        "gpio"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "direction"
+            ],
+            "properties": {
+              "direction": {
+                "const": "tx"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "transfer": {
+                "required": [
+                  "tx"
+                ],
+                "not": {
+                  "required": [
+                    "rx"
+                  ]
+                }
+              },
+              "route_refs": {
+                "not": {
+                  "required": [
+                    "rx"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "direction"
+            ],
+            "properties": {
+              "direction": {
+                "const": "rx"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "transfer": {
+                "required": [
+                  "rx"
+                ],
+                "not": {
+                  "required": [
+                    "tx"
+                  ]
+                }
+              },
+              "route_refs": {
+                "not": {
+                  "required": [
+                    "tx"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "direction"
+            ],
+            "properties": {
+              "direction": {
+                "const": "tx_rx"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "transfer": {
+                "required": [
+                  "tx",
+                  "rx"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AssessRequest": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "const": "assess"
+            },
+            "context_ref": {
+              "$ref": "#/$defs/ContextRef"
+            },
+            "instance_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            },
+            "assessment_profile": {
+              "enum": [
+                "hardware_config",
+                "sdk_mapping"
+              ]
+            },
+            "assessment_scope": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssessmentScope"
+            },
+            "proposal": {
+              "$ref": "#/$defs/UsartProposal"
+            }
+          },
+          "required": [
+            "operation",
+            "context_ref",
+            "instance_ref",
+            "assessment_profile",
+            "assessment_scope",
+            "proposal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "const": "assess"
+            },
+            "context_ref": {
+              "$ref": "#/$defs/ContextRef"
+            },
+            "instance_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            },
+            "assessment_profile": {
+              "const": "pin_routing"
+            },
+            "assessment_scope": {
+              "const": "package"
+            },
+            "proposal": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/PinRoutingConfiguration"
+            }
+          },
+          "required": [
+            "operation",
+            "context_ref",
+            "instance_ref",
+            "assessment_profile",
+            "assessment_scope",
+            "proposal"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "const": "assess"
+            },
+            "context_ref": {
+              "$ref": "#/$defs/ContextRef"
+            },
+            "instance_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            },
+            "assessment_profile": {
+              "const": "adc_sampling"
+            },
+            "assessment_scope": {
+              "const": "package"
+            },
+            "proposal": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AdcConfiguration"
+            }
+          },
+          "required": [
+            "operation",
+            "context_ref",
+            "instance_ref",
+            "assessment_profile",
+            "assessment_scope",
+            "proposal"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "EvidenceRequest": {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "const": "evidence"
+        },
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "evidence_ref": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "knowledge",
+                "sdk_binding",
+                "board",
+                "project"
+              ]
+            },
+            "ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            }
+          },
+          "required": [
+            "kind",
+            "ref"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "operation",
+        "context_ref",
+        "evidence_ref"
+      ],
+      "additionalProperties": false
+    },
+    "ContextData": {
+      "type": "object",
+      "properties": {
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "source": {
+          "enum": [
+            "project",
+            "catalog"
+          ]
+        },
+        "target": {
+          "$ref": "#/$defs/QueryTarget"
+        },
+        "assessment_profile": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssessmentProfile"
+        },
+        "release": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/KnowledgeRelease"
+        },
+        "context_snapshot_ref": {
+          "$ref": "#/$defs/SnapshotRef"
+        },
+        "scope_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "project_revision": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "capabilities",
+              "pins",
+              "resources",
+              "clocks"
+            ]
+          },
+          "maxItems": 4
+        },
+        "execution_profile": {
+          "$ref": "#/$defs/ExecutionProfile"
+        }
+      },
+      "required": [
+        "context_ref",
+        "source",
+        "target",
+        "assessment_profile",
+        "release",
+        "context_snapshot_ref",
+        "scope_id",
+        "sections",
+        "execution_profile"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "source": {
+                "const": "project"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "project_revision"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "project_revision"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "PagedRecords": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "section": {
+              "const": "capabilities"
+            },
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Capability"
+              },
+              "maxItems": 64
+            }
+          },
+          "required": [
+            "section",
+            "items"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "section": {
+              "const": "pins"
+            },
+            "pads": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Pad"
+              },
+              "maxItems": 64
+            },
+            "routes": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Route"
+              },
+              "maxItems": 64
+            },
+            "selectors": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Selector"
+              },
+              "maxItems": 64
+            },
+            "pad_bonds": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/PadBond"
+              },
+              "maxItems": 64
+            }
+          },
+          "required": [
+            "section",
+            "pads",
+            "routes",
+            "selectors",
+            "pad_bonds"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "section": {
+              "const": "resources"
+            },
+            "resources": {
+              "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/InstanceResources"
+            },
+            "irqs": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/IrqVector"
+              },
+              "maxItems": 64
+            },
+            "dma_requests": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/DmaRequest"
+              },
+              "maxItems": 64
+            },
+            "dma_bindings": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/DmaBinding"
+              },
+              "maxItems": 64
+            },
+            "selectors": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Selector"
+              },
+              "maxItems": 64
+            },
+            "project_resources": {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/ProjectResources"
+            }
+          },
+          "required": [
+            "section",
+            "resources",
+            "irqs",
+            "dma_requests",
+            "dma_bindings",
+            "selectors"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "section": {
+              "const": "clocks"
+            },
+            "nodes": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/ClockNode"
+              },
+              "maxItems": 64
+            },
+            "edges": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/ClockEdge"
+              },
+              "maxItems": 64
+            },
+            "gates": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/ClockGate"
+              },
+              "maxItems": 64
+            },
+            "selectors": {
+              "type": "array",
+              "items": {
+                "$ref": "知识库字段设计-PY32F072E.hardware.schema.json#/$defs/Selector"
+              },
+              "maxItems": 64
+            },
+            "clock_input_ref": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            },
+            "active_path": {
+              "$ref": "#/$defs/ClockPath"
+            }
+          },
+          "required": [
+            "section",
+            "nodes",
+            "edges",
+            "gates",
+            "selectors",
+            "active_path"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "ClockPath": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "const": "known"
+            },
+            "node_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              },
+              "maxItems": 64
+            },
+            "edge_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              },
+              "maxItems": 64
+            },
+            "frequency_hz": {
+              "oneOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Rational",
+                  "properties": {
+                    "num": {
+                      "minimum": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "status",
+            "node_refs",
+            "edge_refs",
+            "frequency_hz"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": [
+                "unknown",
+                "conflict"
+              ]
+            },
+            "reason": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+            },
+            "node_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              },
+              "maxItems": 64
+            },
+            "edge_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              },
+              "maxItems": 64
+            },
+            "missing_selector_refs": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              },
+              "maxItems": 64
+            }
+          },
+          "required": [
+            "status",
+            "reason",
+            "node_refs",
+            "edge_refs"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "FactsData": {
+      "type": "object",
+      "properties": {
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "instance_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "status": {
+          "enum": [
+            "known",
+            "unknown",
+            "conflict",
+            "unsupported"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projection": {
+          "$ref": "#/$defs/PagedRecords"
+        },
+        "gap_refs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+          },
+          "maxItems": 64
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/EvidenceRef"
+          },
+          "maxItems": 64
+        },
+        "next_cursor": {
+          "type": "string",
+          "pattern": "^page_[a-f0-9]{32}$"
+        }
+      },
+      "required": [
+        "context_ref",
+        "instance_ref",
+        "status",
+        "reason",
+        "projection",
+        "gap_refs",
+        "evidence_refs"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "known"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "reason": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "unsupported"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "const": "negative_fact"
+              },
+              "evidence_refs": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "enum": [
+                  "unknown",
+                  "conflict"
+                ]
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "reason": {
+                "not": {
+                  "const": "negative_fact"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "AssessData": {
+      "type": "object",
+      "properties": {
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "context_snapshot_ref": {
+          "$ref": "#/$defs/SnapshotRef"
+        },
+        "snapshot_ref": {
+          "$ref": "#/$defs/SnapshotRef"
+        },
+        "release_ref": {
+          "$ref": "#/$defs/SnapshotRef"
+        },
+        "sdk_binding_ref": {
+          "oneOf": [
+            {
+              "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/AssetRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "execution_profile": {
+          "$ref": "#/$defs/ExecutionProfile"
+        },
+        "result": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/ConfigAssessmentResponse"
+        }
+      },
+      "required": [
+        "context_ref",
+        "context_snapshot_ref",
+        "snapshot_ref",
+        "release_ref",
+        "sdk_binding_ref",
+        "execution_profile",
+        "result"
+      ],
+      "additionalProperties": false
+    },
+    "EvidenceData": {
+      "type": "object",
+      "properties": {
+        "context_ref": {
+          "$ref": "#/$defs/ContextRef"
+        },
+        "evidence_ref": {
+          "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/EvidenceRef"
+        },
+        "source_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "original_status": {
+          "enum": [
+            "available",
+            "missing"
+          ]
+        },
+        "open_ref": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        }
+      },
+      "required": [
+        "context_ref",
+        "evidence_ref",
+        "source_version",
+        "title",
+        "locator",
+        "original_status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "original_status": {
+                "const": "available"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "open_ref"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "open_ref"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ErrorData": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "enum": [
+            "invalid_request",
+            "context_unavailable",
+            "context_stale",
+            "target_ambiguous",
+            "target_out_of_scope",
+            "instance_out_of_scope",
+            "package_unavailable",
+            "package_corrupt",
+            "package_incompatible",
+            "assessment_input_missing",
+            "assessment_profile_unavailable",
+            "cursor_invalid",
+            "evidence_out_of_scope",
+            "execution_profile_unavailable",
+            "cancelled",
+            "timeout",
+            "query_failed",
+            "result_invalid"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "missing_inputs": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+          },
+          "maxItems": 16
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QueryTarget"
+          },
+          "maxItems": 16
+        }
+      },
+      "required": [
+        "code",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "operation": {
+          "enum": [
+            "context",
+            "facts",
+            "assess",
+            "evidence"
+          ]
+        },
+        "error": {
+          "$ref": "#/$defs/ErrorData"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "error"
+      ],
+      "additionalProperties": false
+    },
+    "ContextResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "operation": {
+          "const": "context"
+        },
+        "data": {
+          "$ref": "#/$defs/ContextData"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "operation",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "FactsResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "operation": {
+          "const": "facts"
+        },
+        "data": {
+          "$ref": "#/$defs/FactsData"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "operation",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "AssessResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "operation": {
+          "const": "assess"
+        },
+        "data": {
+          "$ref": "#/$defs/AssessData"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "operation",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "EvidenceResponse": {
+      "type": "object",
+      "properties": {
+        "contract": {
+          "const": "mcu-kb-local-query/0.1"
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$"
+        },
+        "operation": {
+          "const": "evidence"
+        },
+        "data": {
+          "$ref": "#/$defs/EvidenceData"
+        }
+      },
+      "required": [
+        "contract",
+        "request_id",
+        "operation",
+        "data"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

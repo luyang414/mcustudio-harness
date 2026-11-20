@@ -41,6 +41,9 @@
       "path": "./packages/mcp-client"
     },
     {
+      "path": "./packages/knowledge-assets"
+    },
+    {
       "path": "./apps/agent-host"
     },
     {

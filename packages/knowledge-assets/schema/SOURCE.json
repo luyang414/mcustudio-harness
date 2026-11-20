@@ -1,0 +1,8 @@
+{
+  "format": "mcu-desktop-knowledge-schema-source/0.1",
+  "file": "hardware.schema.json",
+  "sha256": "5e4649e9c58d1f37243ccde1d0c23622da2a975b259d4190c60672f8b1949c5a",
+  "source": "chip-knowledge-design/docs/mcu-studio/design/知识库字段设计-PY32F072E.hardware.schema.json",
+  "contract": "mcu-kb-deep/0.5-review",
+  "note": "Vendored byte-for-byte; tests/schema.test.ts pins the digest."
+}
