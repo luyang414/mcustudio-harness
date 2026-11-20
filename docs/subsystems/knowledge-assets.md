@@ -48,6 +48,7 @@
 - 目录树逐级拒绝符号链接与重解析点；候选目录不得位于受管根内。
 - 包内只允许 `.json` 与 `.md`；带 shebang 的文件、二进制内容和其他扩展名按 `script_content`、`binary_content`、`unsupported_extension` 拒绝。
 - 结构 profile 声明可读的格式版本、查询契约、必需文件、必需分区和证据文件；`validateDataFile` 是接入真实 Schema 校验的钩子。0.5 数据文件可省略 `format_version`，方言文件可以是空对象；内建钩子只要求 JSON 对象、`system/core.json` 的 scope 和分区 core 的 `scope_ref`。
+- `ruleset.json` 用 `implementation_registry_ref` 固定执行实现注册表；该三元组只校验形状，不解析为安装依赖，执行器在判定时自行核对。0.5 规则集可省略 `format_version`，由 profile 注册表补齐。
 - `evidence.json` 校验来源/证据结构、`source_ref` 引用和可用定位；`sections[].files`、`sections[].source_refs`、`notice` 与 `dependencies` 必须能在包内或已安装记录中解析，依赖缺失或指纹不符按 `dependency_missing`/`dependency_conflict` 拒绝。
 - `distribution` 只接受 `distributable` 与 `local_only`；`prohibited`、缺失或与来源授权不一致的声明拒绝。`inputs[].redistribution` 在 0.5 契约中可省略：省略视为没有再分发授权，`local_only` 仍可导入，`distributable` 要求所有来源为 `allowed_with_notice`。
 

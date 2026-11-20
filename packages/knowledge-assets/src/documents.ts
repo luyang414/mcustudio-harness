@@ -139,8 +139,9 @@ export function parseSdkBindingDocument(input: SingleDocumentInput): SingleAsset
 
 /**
  * `ruleset.json` locks the rule set and the trusted implementation registry it
- * expects. The registry is not a managed asset, so only its triple shape is
- * checked here; the executor verifies the registry itself.
+ * expects through `implementation_registry_ref`. The registry is not a managed
+ * asset: only the referenced triple's shape is checked, and it never becomes an
+ * install dependency; the executor verifies the registry itself.
  */
 export function parseRulesetDocument(input: SingleDocumentInput): SingleAssetDocument | undefined {
   const { bytes, source, issues, registry } = input
@@ -155,7 +156,7 @@ export function parseRulesetDocument(input: SingleDocumentInput): SingleAssetDoc
   const object = objectOf(document.value, source, issues)
   if (object === undefined) return undefined
   const identity = identityOf(object, source, issues)
-  const registryRef = parseAssetRef(object['implementation_registry'], `${source}:implementation_registry`, issues)
+  const registryRef = parseAssetRef(object['implementation_registry_ref'], `${source}:implementation_registry_ref`, issues)
   const formatVersion = readFormatVersion(object, source, registry.ruleset_formats, issues)
   const contentFingerprint = fingerprintOf(object, document, source, issues)
   if (identity === undefined || registryRef === undefined || formatVersion === undefined || contentFingerprint === undefined) return undefined

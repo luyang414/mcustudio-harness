@@ -75,6 +75,8 @@ export interface SyntheticSingleOptions {
   readonly id?: string
   readonly version?: string
   readonly formatVersion?: string
+  /** The 0.5 prototype rule set omits `format_version`; the profile supplies it. */
+  readonly includeFormatVersion?: boolean
   readonly contentFingerprint?: string
   readonly omitContentFingerprint?: boolean
   readonly extraFields?: Readonly<Record<string, JsonValue>>
@@ -243,7 +245,7 @@ export function buildSyntheticSdkBinding(directory: string, options: SyntheticSd
   const hardwareRef = assertAssetRef(options.hardwareRef, 'hardware_ref')
   const extraFields = options.extraFields ?? {}
   const document: Record<string, JsonValue> = {
-    format_version: options.formatVersion ?? 'mcu-kb-sdk-binding/0.1',
+    ...(options.includeFormatVersion === false ? {} : { format_version: options.formatVersion ?? 'mcu-kb-sdk-binding/0.1' }),
     id: options.id ?? 'demo-sdk-binding',
     version: options.version ?? '1.0.0',
     hardware_ref: { id: hardwareRef.id, version: hardwareRef.version, content_fingerprint: hardwareRef.content_fingerprint },
@@ -269,10 +271,10 @@ export function buildSyntheticRuleset(directory: string, options: SyntheticRules
   }
   const extraFields = options.extraFields ?? {}
   const document: Record<string, JsonValue> = {
-    format_version: options.formatVersion ?? 'mcu-kb-ruleset/0.1',
+    ...(options.includeFormatVersion === false ? {} : { format_version: options.formatVersion ?? 'mcu-kb-ruleset/0.1' }),
     id: options.id ?? 'demo-ruleset',
     version: options.version ?? '1.0.0',
-    implementation_registry: {
+    implementation_registry_ref: {
       id: registry.id,
       version: registry.version,
       content_fingerprint: registry.content_fingerprint,
