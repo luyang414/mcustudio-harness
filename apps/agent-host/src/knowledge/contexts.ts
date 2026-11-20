@@ -6,6 +6,7 @@
  */
 import { randomBytes } from 'node:crypto'
 import type { HostAsset } from './assets.js'
+import { baseSnapshotOfInput } from './binding.js'
 import type { BaseSnapshotInput, EvidenceCatalogEntry, ProtocolRelease } from './binding.js'
 import type { EvidenceRefValue, KnowledgeProfile, KnowledgeSection, QueryTarget } from './protocol.js'
 import { KNOWLEDGE_SECTIONS, KnowledgeError } from './protocol.js'
@@ -83,6 +84,10 @@ function cacheKeyOf(input: CreateContextInput): string {
     target.instance,
     target.silicon_revision ?? '-',
     input.base.id,
+    // The base snapshot's clock/board/project inputs are part of the context
+    // identity: a catalog entry may keep the same release and snapshot id
+    // while dropping or replacing those inputs.
+    baseSnapshotOfInput(input.base).content_fingerprint,
   ].join('\u0000')
 }
 

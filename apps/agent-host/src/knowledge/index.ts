@@ -55,6 +55,7 @@ export {
   historyFile,
   missingAssets,
   readRecords,
+  readWorkspaceReferences,
   KNOWLEDGE_RECORD_FORMAT,
   type KnowledgeHistoryRecord,
   type RecordedAsset,

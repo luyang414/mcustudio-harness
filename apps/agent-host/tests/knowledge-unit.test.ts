@@ -7,16 +7,20 @@ import {
   KnowledgeError,
   adapterErrorCode,
   anchoredExecutionProfile,
+  appendRecord,
   parseProtocolRelease,
   parseRequestArguments,
   readKnowledgeSettings,
   readCatalog,
   readProjectBinding,
+  readRecords,
+  readWorkspaceReferences,
   runLocalQuery,
   verifyAdapterReceipt,
   KnowledgeRuntime,
   writeProjectBinding,
   type AdapterReceipt,
+  type KnowledgeHistoryRecord,
   type ProtocolRelease,
 } from '../src/knowledge/index.ts'
 import { pythonFixture } from './knowledge-fixture.ts'
@@ -314,6 +318,49 @@ describe('上下文注册表', () => {
     expect(registry.invalidateSession('session-a', 'turn cancelled')).toBe(1)
     expect(() => registry.get('session-a', a)).toThrow(/context_stale/u)
     expect(registry.get('session-b', b).contextRef).toBe(b)
+  })
+
+  it('历史超过 4 MiB 时按尾部窗口读取，而不是整体返回空', () => {
+    const hostRoot = temp()
+    const padding = 'x'.repeat(190_000)
+    for (let index = 0; index < 24; index += 1) {
+      const record: KnowledgeHistoryRecord = {
+        format: 'mcu-desktop-knowledge-record/0.1',
+        record_id: `krec-${index}`,
+        request_id: `req-${index}`,
+        session_id: 'session-a',
+        turn_id: null,
+        operation: 'facts',
+        source: 'catalog',
+        context_ref: `ctx_${'a'.repeat(32)}`,
+        project_revision: null,
+        release,
+        assets: index === 0
+          ? [{ kind: 'hardware', ref: hardware, location: 'hardware/puya.demo/1.0.0' }]
+          : [],
+        managed: null,
+        arguments: { operation: 'facts', context_ref: `ctx_${'a'.repeat(32)}`, instance_ref: 'puya:usart1', section: 'pins' },
+        binding: {},
+        host: { cursors: {}, originals: {} },
+        execution_profile: null,
+        receipt: {
+          contract: 'mcu-kb-local-query/0.1',
+          request_id: `req-${index}`,
+          operation: 'facts',
+          data: { padding },
+        },
+        outcome: 'published',
+        reason: null,
+        recorded_at: '2026-11-20T00:00:00.000Z',
+      }
+      appendRecord(hostRoot, 'workspace-a', record)
+    }
+    const records = readRecords(hostRoot, 'workspace-a', 'session-a')
+    expect(records.length).toBeGreaterThan(0)
+    expect(records.at(-1)?.record_id).toBe('krec-23')
+    expect(records.length).toBeLessThanOrEqual(500)
+    // 卸载保护必须看到尾部窗口之外的早期引用。
+    expect(readWorkspaceReferences(hostRoot, 'workspace-a')).toContainEqual(hardware)
   })
 
   it('证据引用去重并封顶，提议快照 ID 每个提议独立', () => {

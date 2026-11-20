@@ -12,6 +12,7 @@ import {
   contentDigest,
   fingerprintInput,
   KnowledgeAssetStore,
+  sha256Hex,
   type AssetRef,
 } from '@agent-desktop/knowledge-assets'
 import {
@@ -119,16 +120,65 @@ interface PrototypeFacts {
   readonly configuration: Record<string, unknown>
 }
 
+/**
+ * Test-only source whose USART1 routes are source_checked.
+ *
+ * The design prototype marks those routes `candidate`; known/BRR assertions
+ * still need a fully verified package.  Flip only the review state and reseal
+ * every dependent fingerprint, leaving the design sample untouched.
+ */
+function verifiedPrototypeRoot(root: string): string {
+  const target = join(root, 'verified-prototype')
+  copyTree(PROTOTYPE, target)
+  const corePath = join(target, 'hardware', 'system', 'core.json')
+  const core = readJson<Record<string, unknown>>(corePath)
+  const routes = core['routes'] as Record<string, unknown>[]
+  for (const route of routes) {
+    if (route['id'] === 'puya:route.usart1.tx.pa9' || route['id'] === 'puya:route.usart1.rx.pa10') {
+      route['review_status'] = 'source_checked'
+      delete route['evidence_gap']
+    }
+  }
+  writeFileSync(corePath, `${canonicalJson(core as never)}\n`, 'utf8')
+  const manifestPath = join(target, 'hardware', 'manifest.json')
+  const manifest = readJson<Record<string, unknown>>(manifestPath)
+  const files = manifest['files'] as { path: string; sha256: string }[]
+  for (const file of files) {
+    file.sha256 = sha256Hex(readFileSync(join(target, 'hardware', ...file.path.split('/'))))
+  }
+  manifest['content_fingerprint'] = contentDigest(fingerprintInput(manifest as never))
+  writeFileSync(manifestPath, `${canonicalJson(manifest as never)}\n`, 'utf8')
+  const releasePath = join(target, 'release.json')
+  const release = readJson<Record<string, unknown>>(releasePath)
+  const packageRef = release['package'] as Record<string, unknown>
+  packageRef['content_fingerprint'] = manifest['content_fingerprint']
+  const sdkPath = join(target, 'sdk-binding.json')
+  const sdk = readJson<Record<string, unknown>>(sdkPath)
+  const hardwareRef = sdk['hardware_ref'] as Record<string, unknown>
+  hardwareRef['content_fingerprint'] = manifest['content_fingerprint']
+  const { content_fingerprint: _fingerprint, ...sdkContent } = sdk
+  sdk['content_fingerprint'] = contentDigest(sdkContent as never)
+  writeFileSync(sdkPath, `${canonicalJson(sdk as never)}\n`, 'utf8')
+  const sdkRef = release['sdk_binding_ref'] as Record<string, unknown>
+  sdkRef['content_fingerprint'] = sdk['content_fingerprint']
+  writeFileSync(releasePath, `${canonicalJson(release as never)}\n`, 'utf8')
+  const snapshotPath = join(target, 'snapshot.json')
+  const snapshot = readJson<Record<string, unknown>>(snapshotPath)
+  snapshot['release_fingerprint'] = contentDigest(release as never)
+  writeFileSync(snapshotPath, `${canonicalJson(snapshot as never)}\n`, 'utf8')
+  return target
+}
+
 /** 设计原型包的真实事实：目标、基础快照、证据导航与 8N1 提议。 */
-function prototypeFacts(): PrototypeFacts {
-  const release = readJson<ProtocolRelease>(join(PROTOTYPE, 'release.json'))
+function prototypeFacts(sourceRoot = PROTOTYPE): PrototypeFacts {
+  const release = readJson<ProtocolRelease>(join(sourceRoot, 'release.json'))
   const snapshot = readJson<{
     target: QueryTarget
     configuration?: Record<string, unknown>
     clock_inputs?: Record<string, unknown>
     board_inputs?: Record<string, unknown>
     project_resources?: Record<string, unknown>
-  }>(join(PROTOTYPE, 'snapshot.json'))
+  }>(join(sourceRoot, 'snapshot.json'))
   const base: BaseSnapshotInput = {
     id: 'basis:puya-usart1',
     ...(snapshot.clock_inputs === undefined ? {} : { clock_inputs: snapshot.clock_inputs }),
@@ -153,14 +203,15 @@ function prototypeFacts(): PrototypeFacts {
  * 原型包提供的是真实 PY32F072E USART1/ADC1 数据，因此 `facts`/`assess` 会经过
  * 完整子进程链路，而不是假回执。
  */
-export function catalogFixture(root: string): CatalogFixture {
+export function catalogFixture(root: string, options: { readonly verifiedRoutes?: boolean } = {}): CatalogFixture {
+  const sourceRoot = options.verifiedRoutes === true ? verifiedPrototypeRoot(root) : PROTOTYPE
   const hardwareDirectory = join(root, 'fixtures', 'puya.py32f072e', 'hardware')
-  copyTree(join(PROTOTYPE, 'hardware'), hardwareDirectory)
+  copyTree(join(sourceRoot, 'hardware'), hardwareDirectory)
   const rulesetPath = join(root, 'fixtures', 'puya.py32f072e', 'ruleset.json')
   const sdkBindingPath = join(root, 'fixtures', 'puya.py32f072e', 'sdk-binding.json')
-  copyFileSync(join(PROTOTYPE, 'ruleset.json'), rulesetPath)
-  copyFileSync(join(PROTOTYPE, 'sdk-binding.json'), sdkBindingPath)
-  const { release, target, contextTarget, base, evidenceCatalog, proposal, configuration } = prototypeFacts()
+  copyFileSync(join(sourceRoot, 'ruleset.json'), rulesetPath)
+  copyFileSync(join(sourceRoot, 'sdk-binding.json'), sdkBindingPath)
+  const { release, target, contextTarget, base, evidenceCatalog, proposal, configuration } = prototypeFacts(sourceRoot)
   const catalogFile = join(root, 'knowledge-catalog.json')
   writeFileSync(catalogFile, `${JSON.stringify({
     format: 'mcu-desktop-knowledge-catalog/0.1',
@@ -216,20 +267,21 @@ function copyHardwareWithVersion(source: string, target: string, version: string
  *
  * 源目录一律先复制到临时工作区：设计仓只读，导入过程会做暂存与发布。
  */
-export async function managedPrototypeFixture(root: string): Promise<ManagedPrototypeFixture> {
-  const facts = prototypeFacts()
+export async function managedPrototypeFixture(root: string, options: { readonly verifiedRoutes?: boolean } = {}): Promise<ManagedPrototypeFixture> {
+  const sourceRoot = options.verifiedRoutes === true ? verifiedPrototypeRoot(root) : PROTOTYPE
+  const facts = prototypeFacts(sourceRoot)
   const assetsRoot = join(root, 'knowledge-assets')
   const sources = join(root, 'knowledge-sources')
   const hardwareV1Source = join(sources, 'hardware-v1')
   const hardwareV2Source = join(sources, 'hardware-v2')
-  copyTree(join(PROTOTYPE, 'hardware'), hardwareV1Source)
+  copyTree(join(sourceRoot, 'hardware'), hardwareV1Source)
   copyHardwareWithVersion(hardwareV1Source, hardwareV2Source, '0.5.0-review.3')
   const rulesetSource = join(sources, 'ruleset')
   const sdkSource = join(sources, 'sdk-binding')
   mkdirSync(rulesetSource, { recursive: true })
   mkdirSync(sdkSource, { recursive: true })
-  copyFileSync(join(PROTOTYPE, 'ruleset.json'), join(rulesetSource, 'ruleset.json'))
-  copyFileSync(join(PROTOTYPE, 'sdk-binding.json'), join(sdkSource, 'sdk-binding.json'))
+  copyFileSync(join(sourceRoot, 'ruleset.json'), join(rulesetSource, 'ruleset.json'))
+  copyFileSync(join(sourceRoot, 'sdk-binding.json'), join(sdkSource, 'sdk-binding.json'))
 
   const store = KnowledgeAssetStore.open({ root: assetsRoot })
   const hardwareV1 = await installSource(store, 'hardware', hardwareV1Source)

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -35,9 +35,9 @@ interface Harness {
   readonly sessionId: { value: string }
 }
 
-function harness(extraEnv: NodeJS.ProcessEnv = {}): Harness {
+function harness(extraEnv: NodeJS.ProcessEnv = {}, options: { readonly verifiedRoutes?: boolean } = {}): Harness {
   const root = temp()
-  const fixture = catalogFixture(root)
+  const fixture = catalogFixture(root, options)
   // 用户级宿主目录必须在工作区外（与 Main 注入的 userData 一致）。
   const preferences = mkdtempSync(join(tmpdir(), 'kb-runtime-prefs-'))
   roots.push(preferences)
@@ -90,6 +90,24 @@ describe.skipIf(skip)('知识 Host 模块（真实固定入口子进程）', () 
     expect(second).toBe(first)
   })
 
+  it('目录登记基础快照变化后不复用旧句柄，旧句柄按 context_stale 拒绝', async () => {
+    const h = harness()
+    const first = await openContext(h)
+    const clock = await h.runtime.invoke({ operation: 'facts', context_ref: first, instance_ref: 'puya:usart1', section: 'clocks' })
+    expect(JSON.stringify(clock.data)).toContain('8000000')
+
+    const catalog = JSON.parse(readFileSync(h.fixture.catalogFile, 'utf8')) as { packages: { base: Record<string, unknown> }[] }
+    delete catalog.packages[0]!.base['clock_inputs']
+    writeFileSync(h.fixture.catalogFile, `${JSON.stringify(catalog, null, 2)}\n`, 'utf8')
+
+    const second = await openContext(h)
+    expect(second).not.toBe(first)
+    const clocks = await h.runtime.invoke({ operation: 'facts', context_ref: second, instance_ref: 'puya:usart1', section: 'clocks' })
+    expect(clocks.data).toMatchObject({ status: 'unknown', reason: 'clock_path_incomplete' })
+    await expect(h.runtime.invoke({ operation: 'facts', context_ref: first, instance_ref: 'puya:usart1', section: 'clocks' }))
+      .rejects.toMatchObject({ code: 'context_stale' })
+  })
+
   it('facts 返回 USART1 的 LQFP64 引脚 42/43 与 8 MHz 工作时钟，并只能回查已发出的证据', async () => {
     const h = harness()
     const contextRef = await openContext(h)
@@ -118,7 +136,7 @@ describe.skipIf(skip)('知识 Host 模块（真实固定入口子进程）', () 
   })
 
   it('assess 用 8 MHz 时钟与 7000 ppm 容差得到 BRR 69，并保留内层结论', async () => {
-    const h = harness()
+    const h = harness({}, { verifiedRoutes: true })
     const contextRef = await openContext(h)
     const receipt = await h.runtime.invoke({
       operation: 'assess',

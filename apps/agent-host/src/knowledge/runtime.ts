@@ -11,7 +11,13 @@
  */
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
-import { KnowledgeAssetStore, contentDigest } from '@agent-desktop/knowledge-assets'
+import {
+  KnowledgeAssetStore,
+  contentDigest,
+  type AssetRef,
+  type RemoveAssetOptions,
+  type RemoveReport,
+} from '@agent-desktop/knowledge-assets'
 import type { ToolDefinition } from '@agent-desktop/runtime-pi'
 import { resolveCatalogAssets, resolveManagedAssets, type ResolvedHostAssets } from './assets.js'
 import {
@@ -34,6 +40,7 @@ import {
   appendRecord,
   missingAssets,
   readRecords,
+  readWorkspaceReferences,
   type KnowledgeHistoryRecord,
   type ReplayResult,
 } from './history.js'
@@ -121,6 +128,12 @@ function executionProfileOf(receipt: AdapterReceipt): Record<string, unknown> | 
   return isRecord(profile) ? profile : null
 }
 
+/** Older records predate `host.proposal_snapshot_id`; the receipt still carries it. */
+function proposalSnapshotOf(receipt: AdapterReceipt | null): string | undefined {
+  const snapshot = receipt?.data?.['snapshot_ref']
+  return isRecord(snapshot) && typeof snapshot['id'] === 'string' ? snapshot['id'] : undefined
+}
+
 /**
  * 把随包分发指纹追加到执行档案（任务 4）。
  *
@@ -199,6 +212,44 @@ export class KnowledgeRuntime {
     })
     this.contexts.invalidateAll(`project binding moved to revision ${binding.revision}`)
     return binding
+  }
+
+  /**
+   * 卸载一个受管版本。卸载保护不能只靠调用方传引用：工程绑定、当前工作区历史
+   * 和目录登记都是宿主侧的持久事实，必须在这里统一收集，再交给 store 判断。
+   */
+  removeAsset(ref: AssetRef, options: RemoveAssetOptions = {}): RemoveReport {
+    const references = [...this.persistentReferences(), ...(options.references ?? [])]
+    return this.store().removeAsset(ref, { ...options, references })
+  }
+
+  /** 工程、历史与目录登记中仍在引用的固定三元组（去重）。 */
+  private persistentReferences(): AssetRef[] {
+    const found = new Map<string, AssetRef>()
+    const add = (ref: AssetRef | null | undefined): void => {
+      if (ref === null || ref === undefined) return
+      const key = `${ref.id}\u0000${ref.version}\u0000${ref.content_fingerprint}`
+      if (!found.has(key)) found.set(key, ref)
+    }
+    const binding = this.projectBinding()
+    if (binding?.status === 'bound') {
+      add(binding.binding.assets.hardware)
+      add(binding.binding.assets.ruleset)
+      add(binding.binding.assets.sdk_binding)
+    }
+    const settings = this.options.settings
+    if (settings.hostRoot !== undefined) {
+      for (const ref of readWorkspaceReferences(settings.hostRoot, this.options.workspaceId)) add(ref)
+    }
+    const catalog = readCatalog(settings.catalogFile)
+    if (catalog.status === 'ok') {
+      for (const entry of catalog.entries) {
+        add(entry.release.package)
+        add(entry.release.ruleset_ref)
+        add(entry.release.sdk_binding_ref)
+      }
+    }
+    return [...found.values()]
   }
 
   /** 工程切换/会话关闭时让本实例的句柄失效。 */
@@ -372,6 +423,10 @@ export class KnowledgeRuntime {
         this.contexts.invalidate(context.contextRef, 'project target changed')
         throw new KnowledgeError('context_stale', 'project target changed; request a new context')
       }
+      if (contentDigest(baseSnapshotOfInput(current.binding.base)) !== contentDigest(baseSnapshotOfInput(context.base))) {
+        this.contexts.invalidate(context.contextRef, 'project base snapshot changed')
+        throw new KnowledgeError('context_stale', 'project base snapshot changed; request a new context')
+      }
       // 资产每次重解析：卸载/改写后会得到 release_unavailable，而不是继续使用旧路径。
       resolveManagedAssets(this.store(), this.assetsRoot(), context.release, current.binding.assets)
     } else {
@@ -379,6 +434,10 @@ export class KnowledgeRuntime {
       if (contentDigest(entry.release) !== contentDigest(context.release)) {
         this.contexts.invalidate(context.contextRef, 'catalog registration changed')
         throw new KnowledgeError('context_stale', 'catalog registration changed; request a new context')
+      }
+      if (contentDigest(baseSnapshotOfInput(entry.base)) !== contentDigest(baseSnapshotOfInput(context.base))) {
+        this.contexts.invalidate(context.contextRef, 'catalog base snapshot changed')
+        throw new KnowledgeError('context_stale', 'catalog base snapshot changed; request a new context')
       }
       resolveCatalogAssets(entry)
     }
@@ -507,6 +566,7 @@ export class KnowledgeRuntime {
         cursors: { ...context.cursors },
         originals: this.originalsFor(context),
         ...(context.evidenceCatalog.length === 0 ? {} : { evidence_catalog: context.evidenceCatalog }),
+        ...(proposalSnapshotId === undefined ? {} : { proposal_snapshot_id: proposalSnapshotId }),
       },
       recorded_at: new Date(this.options.now?.() ?? Date.now()).toISOString(),
     }
@@ -673,6 +733,7 @@ export class KnowledgeRuntime {
     if (record.execution_profile !== null && profile !== null && contentDigest(profile) !== contentDigest(record.execution_profile)) {
       return { status: 'execution_profile_unavailable', detail: 'the executor/interpreter/runtime fingerprint differs from the recorded execution environment' }
     }
+    const proposalSnapshotId = record.host.proposal_snapshot_id ?? proposalSnapshotOf(record.receipt)
     const replayed = await execute({
       python: settings.python,
       entry: settings.entry,
@@ -685,6 +746,7 @@ export class KnowledgeRuntime {
           cursors: record.host.cursors,
           originals: record.host.originals,
           ...(record.host.evidence_catalog === undefined ? {} : { evidence_catalog: record.host.evidence_catalog }),
+          ...(proposalSnapshotId === undefined ? {} : { proposal_snapshot_id: proposalSnapshotId }),
           timeout_s: Math.max(1, Math.ceil(settings.timeoutMs / 1000)),
         },
       },
