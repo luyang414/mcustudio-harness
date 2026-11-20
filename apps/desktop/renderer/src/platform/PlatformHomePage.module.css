@@ -727,6 +727,133 @@
   line-height: 1;
 }
 
+.cardHeaderActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #1e2c3555;
+  backdrop-filter: blur(2px);
+}
+
+.modal {
+  width: min(760px, 100%);
+  max-height: min(86vh, 760px);
+  overflow: auto;
+  padding: 24px 26px;
+  border: 1px solid #d6dfe1;
+  border-radius: 11px;
+  background: var(--surface);
+  box-shadow: 0 20px 70px #172c3340;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 12px;
+}
+
+.modalHeader h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.modalHeader .textButton {
+  padding: 2px 8px;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 18px;
+}
+
+.field {
+  display: block;
+  margin: 16px 0;
+  font-size: 12px;
+}
+
+.field input {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.field input:focus-visible {
+  outline: 3px solid #9fc6bf;
+  outline-offset: 1px;
+}
+
+.field small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.evidenceBox {
+  margin: 17px 0;
+  padding: 12px 15px;
+  border-left: 2px solid #b4c7c1;
+  background: #f7f9f8;
+  font-size: 12px;
+}
+
+.evidenceBox p {
+  margin: 6px 0 0;
+  color: var(--muted);
+}
+
+.checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 16px 0;
+  font-size: 12px;
+}
+
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  margin-top: 4px;
+}
+
+@media (max-width: 760px) {
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .modalBackdrop {
+    padding: 12px;
+  }
+
+  .modal {
+    padding: 18px;
+  }
+}
+
 .windowNote {
   margin-top: 17px;
   padding: 13px 16px;

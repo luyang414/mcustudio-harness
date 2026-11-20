@@ -12,6 +12,24 @@ import css from './PlatformHomePage.module.css'
 type NavId = 'overview' | 'session' | 'knowledge' | 'execution'
 type SectionId = Exclude<NavId, 'session'>
 
+interface HardwareDraft {
+  part: string
+  packageName: string
+  board: string
+  note: string
+  wire: boolean
+  target: boolean
+}
+
+const EMPTY_HARDWARE: HardwareDraft = {
+  part: '',
+  packageName: '',
+  board: '',
+  note: '',
+  wire: false,
+  target: false,
+}
+
 const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
   { id: 'overview', symbol: '▣', label: '工程概览' },
   { id: 'session', symbol: '◫', label: '开发会话' },
@@ -280,6 +298,9 @@ export function PlatformHomePage() {
   const [error, setError] = useState<string>()
   const [notice, setNotice] = useState<string>()
   const [activeNav, setActiveNav] = useState<SectionId>('overview')
+  const [hardware, setHardware] = useState<HardwareDraft>(EMPTY_HARDWARE)
+  const [hardwareDraft, setHardwareDraft] = useState<HardwareDraft>(EMPTY_HARDWARE)
+  const [hardwareOpen, setHardwareOpen] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -308,6 +329,15 @@ export function PlatformHomePage() {
     document.title = 'MCU Studio'
     return () => { document.title = previous }
   }, [])
+
+  useEffect(() => {
+    if (!hardwareOpen) return
+    const closeOnEscape = (event: KeyboardEvent): void => {
+      if (event.key === 'Escape') setHardwareOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [hardwareOpen])
 
   const active = projects.find(project => project.root === overview?.root)
     ?? projects.find(project => project.open)
@@ -371,6 +401,21 @@ export function PlatformHomePage() {
       () => window.mcuDesktop.mcu.platform.openBuild(root, operationId),
       '已打开构建详情。',
     )
+  }
+
+  const openHardwareDialog = (): void => {
+    setHardwareDraft(hardware)
+    setHardwareOpen(true)
+  }
+
+  const saveHardware = (): void => {
+    setHardware(hardwareDraft)
+    setHardwareOpen(false)
+    setNotice('目标信息已记录到本页；未写入工程或设备。')
+  }
+
+  const updateHardwareDraft = (patch: Partial<HardwareDraft>): void => {
+    setHardwareDraft(current => ({ ...current, ...patch }))
   }
 
   const chooseNav = (id: NavId): void => {
@@ -633,20 +678,45 @@ export function PlatformHomePage() {
                 <section className={css.card}>
                   <div className={css.cardHeader}>
                     <h2>硬件目标</h2>
-                    <span className={badgeClass('warn')}>待接入</span>
+                    <div className={css.cardHeaderActions}>
+                      <span className={badgeClass(hardware.target ? 'ok' : 'warn')}>
+                        {hardware.target ? '本页已确认' : '待接入'}
+                      </span>
+                      <button type="button" onClick={openHardwareDialog}>核对目标信息</button>
+                    </div>
                   </div>
                   <dl className={css.definition}>
                     <dt>完整料号</dt>
-                    <dd><span className={css.subtle}>尚未提供</span><small>本版本未接入硬件资料；不从构建配置推断</small></dd>
+                    <dd>
+                      {hardware.part.trim() === '' ? <span className={css.subtle}>尚未提供</span> : hardware.part.trim()}
+                      <small>{hardware.part.trim() === '' ? '本版本未接入硬件资料；不从构建配置推断' : '本页录入；未写入工程'}</small>
+                    </dd>
                     <dt>封装</dt>
-                    <dd><span className={css.subtle}>待确认</span><small>没有独立封装证据；不由料号自动补全</small></dd>
+                    <dd>
+                      {hardware.packageName.trim() === '' ? <span className={css.subtle}>待确认</span> : hardware.packageName.trim()}
+                      <small>{hardware.packageName.trim() === '' ? '没有独立封装证据；不由料号自动补全' : '本页录入；未写入工程'}</small>
+                    </dd>
                     <dt>板卡版本</dt>
-                    <dd><span className={css.subtle}>尚未提供</span><small>等待工程资料页登记</small></dd>
+                    <dd>
+                      {hardware.board.trim() === '' ? <span className={css.subtle}>尚未提供</span> : hardware.board.trim()}
+                      <small>{hardware.board.trim() === '' ? '等待工程资料页登记' : '本页录入；未写入工程'}</small>
+                    </dd>
                     <dt>相关接线</dt>
-                    <dd><span className={css.subtle}>尚未提供</span><small>页面不检测当前串口或探针连接</small></dd>
+                    <dd>
+                      {hardware.wire
+                        ? '本页确认：USART2；CH340 TXD → PA3，RXD → PA2；共地、3.3V TTL'
+                        : <span className={css.subtle}>尚未提供</span>}
+                      <small>{hardware.wire ? '本页确认；未检测当前串口或探针连接' : '页面不检测当前串口或探针连接'}</small>
+                    </dd>
                     <dt>本轮确认范围</dt>
-                    <dd><span className={css.subtle}>尚未确认</span><small>只保存用户确认的范围，不把未知字段改成已核对</small></dd>
+                    <dd>
+                      {hardware.target
+                        ? <span className={badgeClass('ok')}>已在本页记录本轮硬件适用范围</span>
+                        : <span className={css.subtle}>尚未确认</span>}
+                      <small>{hardware.target ? '只记录本页勾选范围，不把未知字段改成已核对' : '只保存用户确认的范围，不把未知字段改成已核对'}</small>
+                    </dd>
                   </dl>
+                  {hardware.note.trim() === '' ? null : <p className={css.sectionNote}>更正依据：{hardware.note.trim()}</p>}
                 </section>
                 <section className={css.card}>
                   <div className={css.cardHeader}>
@@ -715,6 +785,97 @@ export function PlatformHomePage() {
           )}
         </main>
       </div>
+      {hardwareOpen ? (
+        <div
+          className={css.modalBackdrop}
+          role="presentation"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) setHardwareOpen(false)
+          }}
+        >
+          <section
+            className={css.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="hardware-dialog-title"
+            data-hardware-dialog=""
+          >
+            <div className={css.modalHeader}>
+              <div>
+                <div className={css.eyebrow}>PROJECT / 目标核对</div>
+                <h2 id="hardware-dialog-title">核对目标与 UART 接线</h2>
+              </div>
+              <button type="button" className={css.textButton} aria-label="关闭" onClick={() => setHardwareOpen(false)}>×</button>
+            </div>
+            <p className={css.subtle}>
+              只把已知项记录到本页，不写入工程，也不探测当前连接。料号、封装、板卡和接线的来源分别保留。
+            </p>
+            <div className={css.formGrid}>
+              <label className={css.field}>
+                完整料号
+                <input
+                  value={hardwareDraft.part}
+                  placeholder="尚未提供"
+                  onChange={event => updateHardwareDraft({ part: event.target.value })}
+                />
+                <small>用户报告；不从构建配置或历史结果推断</small>
+              </label>
+              <label className={css.field}>
+                封装
+                <input
+                  value={hardwareDraft.packageName}
+                  placeholder="待确认；不要根据料号自行补全"
+                  onChange={event => updateHardwareDraft({ packageName: event.target.value })}
+                />
+                <small>没有独立证据时继续保持待确认</small>
+              </label>
+              <label className={css.field}>
+                板卡版本
+                <input
+                  value={hardwareDraft.board}
+                  placeholder="尚未提供"
+                  onChange={event => updateHardwareDraft({ board: event.target.value })}
+                />
+                <small>只记录本页输入</small>
+              </label>
+              <label className={css.field}>
+                更正依据
+                <input
+                  value={hardwareDraft.note}
+                  placeholder="可选；说明来源或本次更正依据"
+                  onChange={event => updateHardwareDraft({ note: event.target.value })}
+                />
+                <small>保留为页内说明，不写入工程配置</small>
+              </label>
+            </div>
+            <div className={css.evidenceBox}>
+              <strong>UART 路径（历史示例）</strong>
+              <p>USART2；CH340 / COM8；TXD → PA3，RXD → PA2。板载 VCP 的 PA9/PA10 是另一条候选路径，不能混用。</p>
+            </div>
+            <label className={css.checkbox}>
+              <input
+                type="checkbox"
+                checked={hardwareDraft.target}
+                onChange={event => updateHardwareDraft({ target: event.target.checked })}
+              />
+              <span>记录本轮硬件适用范围；未填封装仍保留「待确认」</span>
+            </label>
+            <label className={css.checkbox}>
+              <input
+                type="checkbox"
+                checked={hardwareDraft.wire}
+                onChange={event => updateHardwareDraft({ wire: event.target.checked })}
+              />
+              <span>记录本轮使用上述 COM8 / PA2、PA3 路径，并核对共地、3.3V TTL</span>
+            </label>
+            <div className={css.actions}>
+              <button type="button" className={css.primary} onClick={saveHardware}>保存到本页</button>
+              <button type="button" onClick={() => setHardwareOpen(false)}>取消</button>
+            </div>
+            <p className={css.sectionNote}>这是前端页内记录，刷新或重开窗口后不会保留；真实资料与设备核对仍需后续接入。</p>
+          </section>
+        </div>
+      ) : null}
     </div>
   )
 }

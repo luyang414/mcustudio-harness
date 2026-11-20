@@ -1363,6 +1363,16 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(card).toContainText('GCC / Make（EIDE）@1')
     await expect(card.locator('[data-platform-recent]')).toContainText('最近构建：无记录或未取得')
 
+    await platform.getByRole('button', { name: '核对目标信息' }).click()
+    const hardwareDialog = platform.locator('[data-hardware-dialog]')
+    await expect(hardwareDialog).toBeVisible()
+    await hardwareDialog.getByLabel('完整料号').fill('PY32F072ER1BT7')
+    await hardwareDialog.getByRole('checkbox').first().check()
+    await hardwareDialog.getByRole('button', { name: '保存到本页' }).click()
+    await expect(hardwareDialog).toBeHidden()
+    await expect(platform.getByText('PY32F072ER1BT7').first()).toBeVisible()
+    await expect(platform.getByText('本页已确认')).toBeVisible()
+
     // 平台是启动页；通用 Coding 仍从「进入开发会话」打开原 DSH 页面。
     const sessionPromise = app.waitForEvent('window')
     await platform.getByRole('button', { name: '进入开发会话' }).click()
