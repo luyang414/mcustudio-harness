@@ -293,6 +293,7 @@ const api = Object.freeze({
       ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
     configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
     overviewInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:overview-info') as Promise<unknown>,
+    focusProject: (): Promise<boolean> => ipcRenderer.invoke('desktop:overview-focus-project') as Promise<boolean>,
     openBuildWindow: (operationId?: string): Promise<boolean> =>
       ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
   }),

@@ -1290,7 +1290,12 @@ test('工程概览独立入口与通用 Coding 并存', async () => {
     const page = overview.locator('[data-project-overview]')
     await expect(page).toBeVisible({ timeout: 30_000 })
     await expect(overview.getByText(projectRoot, { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(overview.getByText('GCC / Make（EIDE）').first()).toBeVisible()
+    await expect(overview.locator('[data-overview-config="gcc-make"]')).toContainText('EIDE')
+    await expect(overview.locator('[data-overview-tool]')).toContainText(/GNU Make/u)
     await expect(overview.getByText('还没有构建记录。')).toBeVisible()
+    await overview.getByRole('button', { name: '进入开发会话' }).click()
+    await expect(overview.getByText('已聚焦当前工程窗口。')).toBeVisible({ timeout: 30_000 })
     // 通用 Coding 会话和旧首页未被替换。
     await expect(dock.getByRole('button', { name: '构建' })).toBeVisible()
 

@@ -1675,7 +1675,32 @@ if (!gotLock) {
     ipcMain.handle('desktop:overview-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      return { root: projectRoot, projectId: projectIdForRoot(projectRoot) }
+      const read = readProjectConfig(projectRoot)
+      if (!read.ok) return { root: projectRoot, projectId: projectIdForRoot(projectRoot), configError: read.error }
+      const selected = read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId)
+        ?? read.config.buildConfigs[0]
+      const binding = selected === undefined ? undefined : resolveBuildBinding({ projectRoot, config: selected })
+      return {
+        root: projectRoot,
+        projectId: projectIdForRoot(projectRoot),
+        displayName: read.config.displayName,
+        defaultBuildConfigId: read.config.defaultBuildConfigId,
+        configs: read.config.buildConfigs.map(config => ({
+          ...config,
+          default: config.id === read.config.defaultBuildConfigId,
+        })),
+        ...(binding?.ok === true ? { tool: { path: binding.binding.executable.path, version: binding.binding.executable.version } } : {}),
+        ...(binding?.ok === false ? { toolError: binding.error } : {}),
+        externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
+      }
+    })
+    ipcMain.handle('desktop:overview-focus-project', async (event) => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined) throw new Error('Unregistered build frame')
+      const windowId = projectWindows.windowForProject(projectRoot)
+      if (windowId === undefined) return false
+      focusWindowById(windowId)
+      return true
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。

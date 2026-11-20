@@ -54,6 +54,31 @@ export interface ModelConfigInput {
   displayName?: string
 }
 
+/** 工程概览页从主进程读取的只读事实；不含执行参数或密钥。 */
+export interface OverviewBuildConfig {
+  readonly id: string
+  readonly revision: number
+  readonly displayName: string
+  readonly entryType: string
+  readonly entryPath: string
+  readonly workdir: string
+  readonly target: string
+  readonly toolchain: string
+  readonly default: boolean
+}
+
+export interface OverviewInfo {
+  readonly root: string
+  readonly projectId: string
+  readonly displayName?: string
+  readonly defaultBuildConfigId?: string
+  readonly configs?: readonly OverviewBuildConfig[]
+  readonly tool?: { readonly path: string; readonly version: string }
+  readonly toolError?: string
+  readonly externalRoots?: readonly string[]
+  readonly configError?: string
+}
+
 export interface McuDesktopApi {
   getView(): Promise<DesktopView>
   onView(listener: (view: DesktopView) => void): () => void
@@ -88,10 +113,10 @@ export interface McuDesktopApi {
     listOperations(input?: BuildListQuery): Promise<BuildListResult>
     buildAction(input: BuildActionRequest): Promise<BuildActionResponse>
     confirmOperation(input: BuildConfirmRequest): Promise<BuildSubmitResult>
-    openBuildWindow(operationId?: string): Promise<boolean>
     confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
     configInfo(): Promise<BuildConfigInfo>
-    overviewInfo(): Promise<{ root: string; projectId: string }>
+    overviewInfo(): Promise<OverviewInfo>
+    focusProject(): Promise<boolean>
     openBuildWindow(operationId?: string): Promise<boolean>
   }
 }
