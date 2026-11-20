@@ -37,6 +37,7 @@
     "@agent-desktop/context-engine": "workspace:*",
     "@agent-desktop/desktop-protocol": "workspace:*",
     "@agent-desktop/event-store": "workspace:*",
+    "@agent-desktop/knowledge-assets": "workspace:*",
     "@agent-desktop/mcp-client": "workspace:*",
     "@agent-desktop/policy-engine": "workspace:*",
     "@agent-desktop/proposal-store": "workspace:*",

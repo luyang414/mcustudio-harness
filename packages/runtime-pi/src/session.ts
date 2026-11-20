@@ -68,6 +68,11 @@ export interface HostSessionSpec {
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
   /** 额外提示词模板目录（全局 Pi prompts）；项目 `.pi/prompts` 由 Pi 按 cwd 自动发现。 */
   promptTemplatePaths?: readonly string[]
+  /**
+   * 额外 Skill 根目录（应用交付的 Skill 包）；复用 Pi 的 `additionalSkillPaths` 与同一
+   * `read_skill` 目录，按名称/相对路径加载正文与 Reference。缺省时不改变资源面。
+   */
+  skillPaths?: readonly string[]
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
   model: NonNullable<CreateAgentSessionOptions['model']>
   /** Coding 模式使用独立工具集；task 模式必须提供 handlers。 */
@@ -359,6 +364,9 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     // Coding 会话加载工程规则、本地 Skill 与提示词模板；旧 task/chat 仍保持最小资源面。
     noSkills: mode !== 'coding',
     noPromptTemplates: mode !== 'coding',
+    ...(spec.skillPaths === undefined || spec.skillPaths.length === 0 ? {} : {
+      additionalSkillPaths: [...spec.skillPaths],
+    }),
     ...(spec.promptTemplatePaths === undefined && project === undefined ? {} : {
       additionalPromptTemplatePaths: [
         ...(spec.promptTemplatePaths ?? []).filter(path => project === undefined || !pathWithin(spec.cwd, path)),

@@ -10,3 +10,4 @@
 | [coding-tools.md](coding-tools.md) | 文件、搜索、读取和命令工具的契约、预算与边界 |
 | [runtime-pi.md](runtime-pi.md) | Pi 适配、语义事件、资源加载、技能目录与压缩边界 |
 | [knowledge-assets.md](knowledge-assets.md) | 受管知识资产的预检、暂存、原子发布、可见索引、固定引用与受管原件读取 |
+| [knowledge-session.md](knowledge-session.md) | 知识工具受控启用、工程绑定、上下文生命周期、历史重放与三层 Skill 接线 |

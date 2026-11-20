@@ -21,7 +21,8 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/desktop/src/` | Electron main / preload、Host 客户端、工程窗登记与任务首页、本地 DSH 入口、工作区注册与用户终端 |
 | `apps/desktop/renderer/src/adapters/desktop-client/` | DSH 客户端与本地协议适配，保持浏览器边界 |
 | `apps/desktop/renderer/src/` 其余部分 | 显式兼容 renderer；供兼容入口与 E2E 使用，停止扩建 |
-| `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理 |
+| `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；按受控开关装配知识工具与 Skill |
+| `apps/agent-host/src/knowledge/` | 知识 Host 模块：工程绑定、上下文生命周期、固定入口执行器、历史与重放 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `apps/operation-host/src/` | MCU 操作 Host，负责工程占用、Windows 构建执行，以及 `userData/mcu` 内的 SQLite 状态和日志 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
