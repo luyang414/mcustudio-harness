@@ -72,6 +72,7 @@ import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readS
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
+import type { AssetRef, RemoveAssetOptions, RemoveReport } from '@agent-desktop/knowledge-assets'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions } from './coding-session-catalog.js'
 import {
   KnowledgeRuntime,
@@ -168,6 +169,8 @@ export interface CodingService extends HostService {
   probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
   /** 知识绑定入口（用户确认导入后由宿主调用）；未启用返回 undefined。 */
   knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined
+  /** 卸载受管版本；工程/历史/目录登记仍引用时拒绝。未启用返回 undefined。 */
+  knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined
   /** 知识调用历史（原回执、发起会话与执行档案）；未启用返回空。 */
   knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[]
   /** 历史重放：核对原资产/快照/执行环境后重新执行并比较结果。 */
@@ -2675,6 +2678,9 @@ const settleFinalizing = async (): Promise<void> => {
     },
     knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined {
       return knowledge?.bindProject(input)
+    },
+    knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined {
+      return knowledge?.removeAsset(ref, options)
     },
     knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[] {
       return knowledge?.history(sessionId ?? activeSessionId) ?? []

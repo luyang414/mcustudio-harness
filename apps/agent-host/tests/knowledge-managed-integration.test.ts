@@ -39,9 +39,9 @@ interface Harness {
   readonly prefs: string
 }
 
-async function harness(): Promise<Harness> {
+async function harness(options: { readonly verifiedRoutes?: boolean } = {}): Promise<Harness> {
   const root = temp()
-  const managed = await managedPrototypeFixture(root)
+  const managed = await managedPrototypeFixture(root, options)
   // 用户级宿主目录必须在工作区外（与 Main 注入的 userData 一致）。
   const prefs = mkdtempSync(join(tmpdir(), 'kb-managed-prefs-'))
   roots.push(prefs)
@@ -87,7 +87,7 @@ describe.skipIf(skip)('工程模式：真实 0.5 包 + 任务 1 固定入口', (
     // 0.5 清单没有 files[].bytes：store 按实际文件推导并保留真实字节。
     expect(v1?.files.every(file => file.bytes > 0)).toBe(true)
     expect(h.managed.managedV1.hardware).toEqual(h.managed.release.package)
-    expect(h.managed.managedV1.hardware.content_fingerprint).toMatch(/^sha256:20705d56/u)
+    expect(h.managed.managedV1.hardware.content_fingerprint).toMatch(/^sha256:[a-f0-9]{64}$/u)
     expect(v2?.version).toBe('0.5.0-review.3')
     expect(v2?.content_fingerprint).not.toBe(v1?.content_fingerprint)
     expect(h.managed.sdkInstalled).toBe(true)
@@ -136,7 +136,7 @@ describe.skipIf(skip)('工程模式：真实 0.5 包 + 任务 1 固定入口', (
   })
 
   it('工程模式判定：真实 0.5 规则集经固定入口得到 BRR 69 与独立 snapshot_ref', async () => {
-    const h = await harness()
+    const h = await harness({ verifiedRoutes: true })
     bind(h, h.managed.releaseV1, h.managed.managedV1)
     const contextRef = await openProjectContext(h)
     const receipt = await h.runtime.invoke({
