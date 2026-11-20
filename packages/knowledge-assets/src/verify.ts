@@ -51,7 +51,7 @@ function reportScanError(error: unknown, issues: IssueCollector): void {
   issues.error('io_error', error instanceof Error ? error.message : String(error))
 }
 
-function checkTree(actual: Map<string, SourceFile>, declared: readonly AssetFileRecord[], documents: readonly string[], onError: ErrorSink): void {
+function checkTree(actual: Map<string, SourceFile>, declared: readonly { readonly path: string }[], documents: readonly string[], onError: ErrorSink): void {
   const allowed = new Set<string>([...declared.map(file => file.path), ...documents])
   for (const relativePath of actual.keys()) {
     if (!allowed.has(relativePath)) {
@@ -67,7 +67,7 @@ function checkTree(actual: Map<string, SourceFile>, declared: readonly AssetFile
 }
 
 /** Shared tree comparison for staged and installed packages. */
-export function checkDeclaredTree(actual: Map<string, SourceFile>, declared: readonly AssetFileRecord[], documents: readonly string[], onError: ErrorSink): void {
+export function checkDeclaredTree(actual: Map<string, SourceFile>, declared: readonly { readonly path: string }[], documents: readonly string[], onError: ErrorSink): void {
   checkTree(actual, declared, documents, onError)
 }
 
@@ -136,10 +136,12 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
   if (manifest === undefined) return undefined
   checkTree(actual, manifest.files, ['manifest.json'], (code, message, path) => issues.error(code, message, path))
   let evidence: ParsedEvidenceIndex | undefined
+  const resolved: AssetFileRecord[] = []
   for (const file of manifest.files) {
     const entry = actual.get(file.path)
     if (entry === undefined) continue
-    if (entry.bytes !== file.bytes) {
+    // 0.5 manifests omit `bytes`; the managed record always stores the actual size.
+    if (file.bytes !== undefined && entry.bytes !== file.bytes) {
       issues.error('file_size_mismatch', `${file.path} is ${entry.bytes} bytes but the manifest declares ${file.bytes}`, file.path)
     }
     const bytes = readStagedFile(input.directory, file.path, issues)
@@ -148,6 +150,7 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
       issues.error('file_digest_mismatch', `${file.path} sha256 does not match the manifest`, file.path)
       continue
     }
+    resolved.push({ path: file.path, sha256: file.sha256, bytes: bytes.length })
     const parsedEvidence = checkFileContent({
       path: file.path,
       bytes,
@@ -161,11 +164,11 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
     issues.error('evidence_invalid', `${manifest.profile.evidence_file} is missing or invalid`, manifest.profile.evidence_file)
   }
   if (issues.hasErrors) return undefined
-  return { record: buildHardwareRecord(manifest, input), manifest }
+  return { record: buildHardwareRecord(manifest, resolved, input), manifest }
 }
 
-function buildHardwareRecord(manifest: ParsedHardwareManifest, input: StagedVerifyInput): AssetRecord {
-  const totalBytes = manifest.files.reduce((sum, file) => sum + file.bytes, 0)
+function buildHardwareRecord(manifest: ParsedHardwareManifest, files: readonly AssetFileRecord[], input: StagedVerifyInput): AssetRecord {
+  const totalBytes = files.reduce((sum, file) => sum + file.bytes, 0)
   const descriptor = {
     ...(manifest.package.title === undefined ? {} : { title: manifest.package.title }),
     ...(manifest.package.vendor === undefined ? {} : { vendor: manifest.package.vendor }),
@@ -183,7 +186,7 @@ function buildHardwareRecord(manifest: ParsedHardwareManifest, input: StagedVeri
     distribution: manifest.distribution,
     coverage: manifest.coverage,
     sections: manifest.sections,
-    files: manifest.files,
+    files,
     evidence_file: manifest.profile.evidence_file,
     notice: manifest.notice,
     dependencies: manifest.dependencies,

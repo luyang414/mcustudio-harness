@@ -4,12 +4,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { KnowledgeAssetError, KnowledgeAssetStore, contentDigest, fingerprintInput, sha256Hex, type JsonValue } from '../src/index.ts'
 import { validateAssetPath } from '../src/paths.ts'
 import { buildSyntheticHardwarePackage, buildSyntheticSdkBinding, rewriteManifest, smuggleFile, tamperFile } from '../src/testing/index.ts'
-import { cleanupTemps, counterInstalls, FIXED_NOW, temp } from './helpers.ts'
-
-/** Keep the manifest self-consistent so a deeper check is reached. */
-function refreshFingerprint(manifest: Record<string, JsonValue>): void {
-  manifest['content_fingerprint'] = contentDigest(fingerprintInput(manifest))
-}
+import { cleanupTemps, counterInstalls, FIXED_NOW, refreshFingerprint, temp } from './helpers.ts'
 
 afterEach(() => {
   cleanupTemps()
@@ -224,11 +219,19 @@ describe('preflight verifies actual bytes and the manifest contract', () => {
     buildSyntheticHardwarePackage(inconsistent, { distribution: { status: 'distributable', basis: 'public' } })
     expect(codes((await planFor(inconsistent)).plan)).toContain('license_inconsistent')
 
-    const missingPolicy = join(workspace, 'missing-policy')
-    buildSyntheticHardwarePackage(missingPolicy, {
+    const invalidPolicy = join(workspace, 'invalid-policy')
+    buildSyntheticHardwarePackage(invalidPolicy, {
+      inputs: [{ source_id: 'demo:ds', version: 'V1.0', sha256: 'a'.repeat(64), redistribution: 'bogus' }],
+    })
+    expect(codes((await planFor(invalidPolicy)).plan)).toContain('license_invalid')
+
+    // 0.5 inputs may omit redistribution; that is acceptable only for local_only.
+    const missingGrant = join(workspace, 'missing-grant')
+    buildSyntheticHardwarePackage(missingGrant, {
+      distribution: { status: 'distributable', basis: 'public' },
       inputs: [{ source_id: 'demo:ds', version: 'V1.0', sha256: 'a'.repeat(64) }],
     })
-    expect(codes((await planFor(missingPolicy)).plan)).toContain('license_missing')
+    expect(codes((await planFor(missingGrant)).plan)).toContain('license_inconsistent')
   })
 
   it('rejects a malformed manifest envelope (duplicate keys, NaN, float fingerprint input, BOM)', async () => {
@@ -288,5 +291,51 @@ describe('preflight verifies actual bytes and the manifest contract', () => {
     // Staged but invisible until commit.
     expect(store.list()).toEqual([])
     store.cancelImport(plan.candidate_id)
+  })
+
+  it('derives managed sizes for a 0.5 manifest that omits files[].bytes without touching the fingerprint', async () => {
+    const workspace = temp('kb-src-')
+    const directory = join(workspace, 'no-bytes')
+    const built = buildSyntheticHardwarePackage(directory, { includeBytes: false })
+    const raw = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as Record<string, JsonValue>
+    const rawFiles = raw['files'] as { path: string; sha256: string; bytes?: number }[]
+    expect(rawFiles.every(file => !('bytes' in file))).toBe(true)
+
+    const { plan } = await planFor(directory)
+    expect(plan.action).toBe('install')
+    expect(plan.ref).toEqual(built.ref)
+    for (const file of built.files) {
+      expect(plan.record?.files.find(entry => entry.path === file.path)?.bytes).toBe(file.bytes)
+    }
+    expect(plan.record?.total_bytes).toBe(built.files.reduce((sum, file) => sum + file.bytes, 0))
+    // The fingerprint is the digest of the manifest exactly as written: no derived bytes.
+    expect(contentDigest(fingerprintInput(raw))).toBe(built.ref.content_fingerprint)
+    expect(plan.ref?.content_fingerprint).toBe(built.ref.content_fingerprint)
+  })
+
+  it('still rejects a declared size that differs from the staged bytes or is invalid', async () => {
+    const workspace = temp('kb-src-')
+    const wrong = join(workspace, 'wrong-bytes')
+    buildSyntheticHardwarePackage(wrong)
+    rewriteManifest(wrong, (manifest) => {
+      const files = manifest['files'] as { path: string; bytes?: number }[]
+      const target = files.find(file => file.path === 'system/core.json')!
+      target.bytes = (target.bytes ?? 0) + 3
+      refreshFingerprint(manifest)
+    })
+    const wrongPlan = (await planFor(wrong)).plan
+    expect(wrongPlan.action).toBe('rejected')
+    expect(codes(wrongPlan)).toContain('file_size_mismatch')
+
+    const invalid = join(workspace, 'invalid-bytes')
+    buildSyntheticHardwarePackage(invalid)
+    rewriteManifest(invalid, (manifest) => {
+      const files = manifest['files'] as { path: string; bytes?: number }[]
+      files[0]!.bytes = -1
+      refreshFingerprint(manifest)
+    })
+    const invalidPlan = (await planFor(invalid)).plan
+    expect(invalidPlan.action).toBe('rejected')
+    expect(codes(invalidPlan)).toContain('invalid_manifest')
   })
 })

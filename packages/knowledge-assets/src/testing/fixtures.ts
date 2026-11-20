@@ -65,6 +65,8 @@ export interface SyntheticHardwareOptions {
   readonly missing?: readonly string[]
   readonly contentFingerprint?: string
   readonly omitContentFingerprint?: boolean
+  /** Emit `files[].bytes`; the 0.5 contract omits it, the 0.4 sample carries it. */
+  readonly includeBytes?: boolean
   /** Extra top-level manifest fields, e.g. `counts` or a generator stamp. */
   readonly manifestOverrides?: Readonly<Record<string, JsonValue>>
 }
@@ -195,7 +197,11 @@ export function buildSyntheticHardwarePackage(directory: string, options: Synthe
     format_version: options.formatVersion ?? 'mcu-kb/0.3',
     structure_profile: options.structureProfile ?? 'mcu-kb-deep/0.5-review',
     query_contract: options.queryContract ?? 'mcu-kb-query/0.3',
-    files: files.map(file => ({ path: file.path, sha256: file.sha256, bytes: file.bytes })),
+    files: files.map(file => ({
+      path: file.path,
+      sha256: file.sha256,
+      ...(options.includeBytes === false ? {} : { bytes: file.bytes }),
+    })),
     sections: options.sections ?? defaultSections(),
     inputs: options.inputs ?? defaultInputs(),
     dependencies: options.dependencies ?? [],

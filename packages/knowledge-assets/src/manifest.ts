@@ -4,7 +4,6 @@ import { IssueCollector, type ImportIssue } from './issues.js'
 import { DEFAULT_ASSET_LIMITS, assertDistinctPaths, validateAssetPath, type AssetLimits } from './paths.js'
 import { findHardwareProfile, type AssetSchemaRegistry, type HardwareProfile } from './profiles.js'
 import type {
-  AssetFileRecord,
   AssetRecord,
   AssetRef,
   CoverageSummary,
@@ -46,7 +45,25 @@ export interface InputDeclaration {
   readonly source_id: string
   readonly version: string
   readonly sha256: string
-  readonly redistribution: string
+  /**
+   * Optional in the 0.5 contract (`Manifest.inputs` only requires source_id,
+   * version and sha256). When absent the source carries no redistribution
+   * grant, so a `distributable` package is rejected as inconsistent while a
+   * `local_only` package still imports.
+   */
+  readonly redistribution?: string
+}
+
+/**
+ * One `files[]` manifest entry. `bytes` is present in the 0.4 sample but not in
+ * the 0.5 contract (`AssetFile` only declares `path` and `sha256`); when absent,
+ * the importer derives the managed byte count from the staged file itself.
+ * The content fingerprint is always computed from the manifest entry as written.
+ */
+export interface DeclaredAssetFile {
+  readonly path: string
+  readonly sha256: string
+  readonly bytes?: number
 }
 
 export interface ParsedHardwareManifest {
@@ -56,7 +73,7 @@ export interface ParsedHardwareManifest {
   readonly structure_profile: string
   readonly query_contract: string
   readonly profile: HardwareProfile
-  readonly files: readonly AssetFileRecord[]
+  readonly files: readonly DeclaredAssetFile[]
   readonly sections: readonly SectionRecord[]
   readonly inputs: readonly InputDeclaration[]
   readonly dependencies: readonly AssetRef[]
@@ -167,7 +184,7 @@ function validateIdentity(id: unknown, version: unknown, issues: IssueCollector)
   return { id: parsedId, version: parsedVersion }
 }
 
-function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareProfile | undefined, limits: AssetLimits): readonly AssetFileRecord[] | undefined {
+function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareProfile | undefined, limits: AssetLimits): readonly DeclaredAssetFile[] | undefined {
   if (!Array.isArray(value) || value.length === 0) {
     issues.error('invalid_manifest', 'manifest.json:files must be a non-empty array', 'manifest.json:files')
     return undefined
@@ -176,7 +193,7 @@ function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareP
     issues.error('too_many_files', `manifest declares more than ${limits.maxFiles} files`, 'manifest.json:files')
     return undefined
   }
-  const files: AssetFileRecord[] = []
+  const files: DeclaredAssetFile[] = []
   const declared: { path: string; label: string }[] = []
   let valid = true
   value.forEach((entry, index) => {
@@ -199,12 +216,13 @@ function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareP
       issues.error('invalid_manifest', `${path}.sha256 must be 64 lowercase hex characters`, path)
       valid = false
     }
+    // 0.5 `AssetFile` omits `bytes`; only validate it when the manifest declares it.
     const bytes = object['bytes']
-    if (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0) {
-      issues.error('invalid_manifest', `${path}.bytes must be a non-negative integer`, path)
+    if (bytes !== undefined && (typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 0)) {
+      issues.error('invalid_manifest', `${path}.bytes must be a non-negative integer when present`, path)
       valid = false
     }
-    if (filePath === undefined || sha256 === undefined || typeof bytes !== 'number') return
+    if (filePath === undefined || sha256 === undefined) return
     if (filePath === 'manifest.json') {
       issues.error('invalid_manifest', 'manifest.json must not be listed in its own files array', path)
       valid = false
@@ -219,7 +237,7 @@ function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareP
       }
     }
     declared.push({ path: filePath, label: path })
-    files.push({ path: filePath, sha256, bytes })
+    files.push(typeof bytes === 'number' ? { path: filePath, sha256, bytes } : { path: filePath, sha256 })
   })
   if (!valid) return undefined
   try {
@@ -234,7 +252,7 @@ function parseFiles(value: JsonValue, issues: IssueCollector, profile: HardwareP
 
 function parseSections(
   value: JsonValue,
-  files: readonly AssetFileRecord[],
+  files: readonly DeclaredAssetFile[],
   inputs: readonly InputDeclaration[],
   issues: IssueCollector,
 ): readonly SectionRecord[] | undefined {
@@ -343,8 +361,8 @@ function parseInputs(value: JsonValue, issues: IssueCollector): readonly InputDe
       valid = false
     }
     const redistribution = object['redistribution']
-    if (typeof redistribution !== 'string' || !REDISTRIBUTION_VALUES.has(redistribution)) {
-      issues.error('license_missing', `${path}.redistribution must declare a redistribution policy`, path)
+    if (redistribution !== undefined && (typeof redistribution !== 'string' || !REDISTRIBUTION_VALUES.has(redistribution))) {
+      issues.error('license_invalid', `${path}.redistribution must be a known policy when present`, path)
       valid = false
       return
     }
@@ -352,7 +370,12 @@ function parseInputs(value: JsonValue, issues: IssueCollector): readonly InputDe
       valid = false
       return
     }
-    inputs.push({ source_id: sourceId, version, sha256, redistribution })
+    inputs.push({
+      source_id: sourceId,
+      version,
+      sha256,
+      ...(typeof redistribution === 'string' ? { redistribution } : {}),
+    })
   })
   return valid ? inputs : undefined
 }
@@ -450,7 +473,7 @@ function checkLicensePolicy(inputs: readonly InputDeclaration[], distribution: D
     if (unreviewed.length > 0) {
       issues.error(
         'license_inconsistent',
-        `distribution is distributable but ${unreviewed.map(input => input.source_id).join(', ')} is not allowed_with_notice`,
+        `distribution is distributable but ${unreviewed.map(input => input.source_id).join(', ')} has no allowed_with_notice grant`,
         'manifest.json:distribution',
       )
     }

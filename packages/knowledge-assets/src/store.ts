@@ -37,7 +37,7 @@ import {
   sameRef,
 } from './layout.js'
 import { nextIndex, parseAssetRecord, readIndexFile, sortedAssets, sortedOriginals, writeIndexFile } from './index-file.js'
-import { parseEvidenceIndex, parseHardwareManifest } from './manifest.js'
+import { parseEvidenceIndex, parseHardwareManifest, type DeclaredAssetFile } from './manifest.js'
 import {
   DEFAULT_ASSET_LIMITS,
   candidateDirectoryName,
@@ -684,7 +684,7 @@ export class KnowledgeAssetStore {
         return rejected()
       }
       const installed = this.index().assets
-      let declared: readonly { readonly path: string; readonly sha256: string; readonly bytes: number }[]
+      let declared: readonly DeclaredAssetFile[]
       if (kind === 'hardware') {
         const preIssues = new IssueCollector()
         const manifest = parseHardwareManifest({

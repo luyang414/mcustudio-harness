@@ -41,14 +41,15 @@
 ## 预检项
 
 - 实际文件集合必须与清单完全一致：缺失、额外文件、空目录、非普通文件都拒绝。
-- 文件摘要与字节数按实际字节核对；内容指纹按候选期 Python 规范化字节基准重算：`json.dumps(..., ensure_ascii=False, sort_keys=True, indent=2)` 加末尾换行，对象键按 Unicode 码点排序，仅 `package`、`format_version`、`query_contract`、`structure_profile`、`files`、`sections`、`inputs`、`dependencies`、`distribution`、`notice` 参与。
+- 文件摘要按实际字节核对。`files[].bytes` 是可选字段：0.5 的 `AssetFile` 只有 `path`/`sha256`，0.4 样例带 `bytes`；声明时必须是非负安全整数并与实际大小一致，省略时由暂存文件的实际大小推导并写入受管记录、`files[]` 白名单与 `total_bytes`。内容指纹始终按清单原始字段计算，推导 `bytes` 不会改写 `content_fingerprint`。
+- 内容指纹按候选期 Python 规范化字节基准重算：`json.dumps(..., ensure_ascii=False, sort_keys=True, indent=2)` 加末尾换行，对象键按 Unicode 码点排序，仅 `package`、`format_version`、`query_contract`、`structure_profile`、`files`、`sections`、`inputs`、`dependencies`、`distribution`、`notice` 参与。
 - 清单、`sdk-binding.json` 和 `ruleset.json` 以严格解析读取：重复对象键、`NaN`/`Infinity`、超出安全整数、孤立代理项、BOM、非法 UTF-8 都拒绝。指纹输入中的浮点字面量无法用 IEEE-754 复现，按 `unsupported_number_form` 拒绝。
 - 路径必须是以 `/` 分隔的相对路径：拒绝绝对路径、盘符、UNC、父目录段、空段、反斜杠、冒号别名、Windows 保留设备名、尾点/尾空格和大小写冲突。
 - 目录树逐级拒绝符号链接与重解析点；候选目录不得位于受管根内。
 - 包内只允许 `.json` 与 `.md`；带 shebang 的文件、二进制内容和其他扩展名按 `script_content`、`binary_content`、`unsupported_extension` 拒绝。
-- 结构 profile 声明可读的格式版本、查询契约、必需文件、必需分区和证据文件；profile 的 `validateDataFile` 是接入真实 Schema 校验的钩子。
+- 结构 profile 声明可读的格式版本、查询契约、必需文件、必需分区和证据文件；`validateDataFile` 是接入真实 Schema 校验的钩子。0.5 数据文件可省略 `format_version`，方言文件可以是空对象；内建钩子只要求 JSON 对象、`system/core.json` 的 scope 和分区 core 的 `scope_ref`。
 - `evidence.json` 校验来源/证据结构、`source_ref` 引用和可用定位；`sections[].files`、`sections[].source_refs`、`notice` 与 `dependencies` 必须能在包内或已安装记录中解析，依赖缺失或指纹不符按 `dependency_missing`/`dependency_conflict` 拒绝。
-- `distribution` 只接受 `distributable` 与 `local_only`；`prohibited`、缺失或与来源 `redistribution` 不一致的声明拒绝。
+- `distribution` 只接受 `distributable` 与 `local_only`；`prohibited`、缺失或与来源授权不一致的声明拒绝。`inputs[].redistribution` 在 0.5 契约中可省略：省略视为没有再分发授权，`local_only` 仍可导入，`distributable` 要求所有来源为 `allowed_with_notice`。
 
 ## 固定引用与受管读取
 
@@ -66,7 +67,7 @@
 
 ## 夹具与集成入口
 
-`@agent-desktop/knowledge-assets/testing` 提供 `installSyntheticKnowledgeAssets({root, workspace})`：通过同一预检、确认、发布路径装入合成硬件 V1/V2、对应 SDK 绑定、规则集和一份已登记原件，返回固定三元组、两个 `KnowledgeRelease` 与原件的本机路径。`SYNTHETIC_SOURCE_ID`、`SYNTHETIC_EVIDENCE_ID` 是该夹具的来源与证据标识。
+`@agent-desktop/knowledge-assets/testing` 提供 `installSyntheticKnowledgeAssets({root, workspace})`：通过同一预检、确认、发布路径装入合成硬件 V1/V2、对应 SDK 绑定、规则集和一份已登记原件，返回固定三元组、两个 `KnowledgeRelease` 与原件的本机路径。`SYNTHETIC_SOURCE_ID`、`SYNTHETIC_EVIDENCE_ID` 是该夹具的来源与证据标识。`buildSyntheticHardwarePackage` 传 `includeBytes: false` 可生成与 0.5 清单一致、不含 `files[].bytes` 的夹具。
 
 集成测试入口为 `packages/knowledge-assets/tests/integration.test.ts`；资产预检、生命周期、解析与证据读取分别见同目录 `preflight.test.ts`、`import-lifecycle.test.ts`、`resolution.test.ts`、`canonical.test.ts`。运行：
 

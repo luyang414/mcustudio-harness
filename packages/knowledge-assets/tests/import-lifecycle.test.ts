@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KnowledgeAssetError, KnowledgeAssetStore, createKnowledgeRelease } from '../src/index.ts'
+import { KnowledgeAssetError, KnowledgeAssetStore, contentDigest, createKnowledgeRelease, fingerprintInput, type JsonValue } from '../src/index.ts'
 import {
+  SYNTHETIC_EVIDENCE_ID,
   buildSyntheticHardwarePackage,
   buildSyntheticSdkBinding,
   syntheticConfirmation,
@@ -95,6 +96,67 @@ describe('staging, confirmation and atomic publish', () => {
       confirmation: syntheticConfirmation(),
     })).rejects.toMatchObject({ code: 'candidate_unknown' })
     expect(store.list()).toEqual([])
+  })
+
+  it('installs a package shaped like the 0.5 prototype (no bytes, no input redistribution, bare dialect files)', async () => {
+    const root = temp('kb-root-')
+    const workspace = temp('kb-src-')
+    const built = buildSyntheticHardwarePackage(join(workspace, 'candidate'), {
+      includeBytes: false,
+      files: {
+        'system/core.json': `${JSON.stringify({
+          scope: { scope_id: 'demo:scope.series', vendor: 'puya', family: 'DEMO', part_numbers: [], revisions: [] },
+          pads: [{ id: 'pad:pa9', name: 'PA9' }],
+          routes: [],
+        })}\n`,
+        'system/dialect.json': '{}\n',
+        'peripherals/usart/core.json': `${JSON.stringify({ class: 'usart', scope_ref: 'demo:scope.series', instances: [] })}\n`,
+        'peripherals/usart/dialect.json': '{}\n',
+      },
+      inputs: [{ source_id: 'demo:ds', version: 'V1.0', sha256: 'a'.repeat(64) }],
+      sections: [
+        { id: 'system', kind: 'system', files: ['system/core.json', 'system/dialect.json'], scope_refs: ['demo:scope.series'], source_refs: ['demo:ds'], coverage: 'partial' },
+        { id: 'peripherals/usart', kind: 'peripheral', files: ['peripherals/usart/core.json', 'peripherals/usart/dialect.json'], scope_refs: ['demo:scope.series'], source_refs: ['demo:ds'], coverage: 'partial' },
+      ],
+    })
+    const store = storeAt(root)
+    const { receipt } = await install(store, built.directory)
+    const record = receipt.record!
+    expect(record.content_fingerprint).toBe(built.ref.content_fingerprint)
+    expect(record.files.find(file => file.path === 'system/dialect.json')?.bytes).toBe(3)
+    expect(record.files.find(file => file.path === 'system/core.json')?.bytes)
+      .toBe(built.files.find(file => file.path === 'system/core.json')?.bytes)
+    expect(record.total_bytes).toBe(record.files.reduce((sum, file) => sum + file.bytes, 0))
+    expect(store.verifyAsset(built.ref).status).toBe('ok')
+    expect(store.readEvidence(built.ref, SYNTHETIC_EVIDENCE_ID).status).toBe('ok')
+  })
+
+  it('installs a 0.5 package without files[].bytes and records the actual sizes', async () => {
+    const root = temp('kb-root-')
+    const workspace = temp('kb-src-')
+    const built = buildSyntheticHardwarePackage(join(workspace, 'candidate'), { includeBytes: false })
+    const raw = JSON.parse(readFileSync(join(built.directory, 'manifest.json'), 'utf8')) as Record<string, JsonValue>
+    expect((raw['files'] as { bytes?: number }[]).every(file => !('bytes' in file))).toBe(true)
+    const store = storeAt(root)
+    const { receipt } = await install(store, built.directory)
+    const record = receipt.record!
+    expect(record.content_fingerprint).toBe(built.ref.content_fingerprint)
+    for (const file of built.files) {
+      expect(record.files.find(entry => entry.path === file.path)).toEqual({
+        path: file.path,
+        sha256: file.sha256,
+        bytes: file.bytes,
+      })
+    }
+    expect(record.total_bytes).toBe(built.files.reduce((sum, file) => sum + file.bytes, 0))
+    // Deriving sizes must not change the fingerprint input: the manifest bytes win.
+    expect(contentDigest(fingerprintInput(raw))).toBe(built.ref.content_fingerprint)
+    expect(store.verifyAsset(built.ref)).toMatchObject({ status: 'ok' })
+    const managed = store.readManagedFile(built.ref, 'system/core.json')
+    expect(managed.status).toBe('ok')
+    if (managed.status === 'ok') expect(managed.bytes.length).toBe(record.files.find(file => file.path === 'system/core.json')?.bytes)
+    const again = await store.preflightImport({ kind: 'hardware', sourceDirectory: built.directory })
+    expect(again.action).toBe('reuse')
   })
 
   it('reuses the installed copy for the same identity and fingerprint', async () => {

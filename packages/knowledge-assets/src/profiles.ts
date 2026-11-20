@@ -36,9 +36,9 @@ function objectValue(value: JsonValue): Record<string, JsonValue> | undefined {
 }
 
 /**
- * Generic shape checks for the deep series layout: every data file declares the
- * package format, `system/core.json` carries a scope, and peripheral core files
- * point at that scope. Real JSON-Schema validation can replace this hook.
+ * Generic shape checks for the deep series layout. The 0.5 prototype keeps
+ * `format_version` in the manifest only and lets dialect files be `{}`; the
+ * real data Schema belongs to the executor, so this hook stays conservative.
  */
 function validateDeepDataFile(context: DataFileContext): void {
   const { path, value, issues } = context
@@ -48,8 +48,8 @@ function validateDeepDataFile(context: DataFileContext): void {
     return
   }
   const formatVersion = object['format_version']
-  if (typeof formatVersion !== 'string' || formatVersion.length === 0) {
-    issues.error('data_file_invalid', `${path} is missing format_version`, path)
+  if (formatVersion !== undefined && (typeof formatVersion !== 'string' || formatVersion.length === 0)) {
+    issues.error('data_file_invalid', `${path} format_version must be a non-empty string when present`, path)
   }
   if (path === 'system/core.json') {
     const scope = objectValue(object['scope'] ?? null)
@@ -64,9 +64,6 @@ function validateDeepDataFile(context: DataFileContext): void {
     }
   }
   if (/^peripherals\/[^/]+\/core\.json$/.test(path)) {
-    if (objectValue(object['peripheral'] ?? null) === undefined) {
-      issues.error('structure_profile_violation', `${path} is missing the peripheral object`, path)
-    }
     if (typeof object['scope_ref'] !== 'string' || String(object['scope_ref']).length === 0) {
       issues.error('structure_profile_violation', `${path} is missing scope_ref`, path)
     }
