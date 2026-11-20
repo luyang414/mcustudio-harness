@@ -44,7 +44,12 @@ function SectionPlaceholder(props: {
   page: SectionId
   projectName: string
   externalRoots: readonly string[]
+  overview?: OverviewInfo
+  records: readonly BuildSummaryView[]
   onBack: () => void
+  onOpenBuild: () => void
+  onOpenDetail: (operationId: string) => void
+  onOpenSession: () => void
 }) {
   const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
   const [query, setQuery] = useState('')
@@ -140,6 +145,11 @@ function SectionPlaceholder(props: {
       </>
     )
   }
+  const defaultConfig = props.overview?.configs?.find(config => config.default)
+    ?? props.overview?.configs?.find(config => config.id === props.overview?.defaultBuildConfigId)
+    ?? props.overview?.configs?.[0]
+  const recent = props.records[0]
+  const tool = props.overview?.tool
   return (
     <>
       <div className={css.pageHeading}>
@@ -149,6 +159,8 @@ function SectionPlaceholder(props: {
           <p>原工具链与原工程，关联输入、产物、实际设备和运行观测。</p>
         </div>
         <div className={css.headingActions}>
+          <button type="button" onClick={props.onOpenBuild}>构建记录</button>
+          <button type="button" className={css.primary} onClick={props.onOpenSession}>进入开发会话</button>
           <button type="button" onClick={props.onBack}>← 返回工程概览</button>
         </div>
       </div>
@@ -156,41 +168,106 @@ function SectionPlaceholder(props: {
         <section className={css.card}>
           <div className={css.cardHeader}>
             <h2>01 / 构建固件</h2>
-            <span className={badgeClass('warn')}>前端骨架</span>
+            <span className={badgeClass(defaultConfig === undefined ? 'warn' : 'ok')}>
+              {defaultConfig === undefined ? '缺少配置' : '已登记'}
+            </span>
           </div>
           <dl className={css.definition}>
             <dt>当前配置</dt>
-            <dd><span className={css.subtle}>工程默认配置</span><small>本会话选择在开发会话内接入</small></dd>
-            <dt>构建输入</dt>
-            <dd><span className={css.subtle}>尚未执行</span><small>不从其他工程或历史记录推断</small></dd>
-            <dt>产物与日志</dt>
-            <dd><span className={css.subtle}>尚未取得</span><small>已结束记录可从最近构建打开详情</small></dd>
+            <dd>
+              {defaultConfig === undefined
+                ? <span className={css.subtle}>尚未登记工程默认配置</span>
+                : <><code>{configLabel(defaultConfig)}</code><small>{defaultConfig.displayName}</small></>}
+            </dd>
+            <dt>原生入口</dt>
+            <dd>
+              {defaultConfig === undefined
+                ? <span className={css.subtle}>未取得</span>
+                : <><code>{defaultConfig.entryPath}</code><small>{defaultConfig.entryType} · target {defaultConfig.target}</small></>}
+            </dd>
+            <dt>工作目录</dt>
+            <dd>{defaultConfig === undefined ? <span className={css.subtle}>未取得</span> : <code>{defaultConfig.workdir}</code>}</dd>
+            <dt>本机工具</dt>
+            <dd>
+              {tool === undefined
+                ? <span className={css.subtle}>{props.overview?.toolError ?? '尚未读取到本机绑定'}</span>
+                : <><code>{tool.version}</code><small>{tool.path}</small></>}
+            </dd>
+            <dt>最近构建</dt>
+            <dd>
+              {recent === undefined
+                ? <span className={css.subtle}>还没有构建记录</span>
+                : <>{recent.shortId} · {recent.lifecycleLabel}{recent.outcomeLabel === undefined ? '' : ` · ${recent.outcomeLabel}`}</>}
+            </dd>
           </dl>
           <div className={css.actions}>
-            <button type="button" disabled>模拟构建</button>
-            <button type="button" onClick={props.onBack}>查看工程概览</button>
+            <button type="button" onClick={props.onOpenBuild} disabled={recent === undefined}>查看最近构建</button>
+            <button type="button" onClick={props.onOpenSession}>打开构建入口</button>
           </div>
+          <p className={css.sectionNote}>提交与确认仍在开发会话的构建入口完成；本页只展示已登记配置和操作记录，不自行派发。</p>
         </section>
         <section className={css.card}>
           <div className={css.cardHeader}>
             <h2>02 / 指定设备烧录</h2>
-            <span className={badgeClass('warn')}>前端骨架</span>
+            <span className={badgeClass('warn')}>待接入</span>
           </div>
           <dl className={css.definition}>
             <dt>产物身份</dt>
-            <dd><span className={css.subtle}>没有当前可用产物</span><small>不把 DEMO 标识当作实际文件 Hash</small></dd>
+            <dd><span className={css.subtle}>没有当前可用产物</span><small>不把记录编号或 DEMO 标识当作实际文件 Hash</small></dd>
             <dt>目标板</dt>
-            <dd><span className={css.subtle}>尚未提供</span><small>等待硬件目标页登记</small></dd>
+            <dd><span className={css.subtle}>尚未提供</span><small>等待工程资料页登记硬件目标</small></dd>
             <dt>探针实例</dt>
             <dd><span className={css.subtle}>未枚举</span><small>页面不连接或检测设备</small></dd>
+            <dt>烧录计划</dt>
+            <dd><span className={css.subtle}>尚无记录</span><small>设备接入后再生成</small></dd>
           </dl>
           <div className={css.actions}>
             <button type="button" disabled>开始烧录</button>
             <button type="button" disabled>选择设备</button>
           </div>
+          <p className={css.sectionNote}>设备枚举、烧录与运行观测尚未接入；页面不会把历史设备信息当作当前连接状态。</p>
         </section>
       </div>
-      <div className={css.footnote}>构建与设备页先占位；真实派发、产物确认和设备操作仍以操作 Host 与后续切片为准。</div>
+      <section className={css.card}>
+        <div className={css.cardHeader}>
+          <h2>最近构建</h2>
+          <span className={css.subtle}>{props.records.length} 条</span>
+        </div>
+        {props.records.length === 0 ? (
+          <p className={css.recentEmpty}>还没有构建记录。从开发会话的构建入口发起后会出现在这里。</p>
+        ) : (
+          <div className={css.recentList}>
+            {props.records.map(record => (
+              <div key={record.operationId} className={css.recentRow}>
+                <code>{record.shortId}</code>
+                <span className={css.subtle}>{record.configLabel}</span>
+                <span>{record.lifecycleLabel}</span>
+                {record.outcomeLabel === undefined ? null : <span>{record.outcomeLabel}</span>}
+                {record.hexAvailable ? <span className={badgeClass('ok')}>可用 HEX</span> : null}
+                <span className={css.recentSpacer} />
+                <button type="button" onClick={() => props.onOpenDetail(record.operationId)}>查看详情</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className={css.card}>
+        <h2>工程资料与监测范围</h2>
+        <dl className={css.definition}>
+          <dt>工程</dt>
+          <dd>{props.projectName === '' ? '尚未登记' : props.projectName}</dd>
+          <dt>外部监测根</dt>
+          <dd>
+            {props.externalRoots.length === 0
+              ? <span className={css.subtle}>未登记</span>
+              : props.externalRoots.map(root => <code key={root} style={{ display: 'block' }}>{root}</code>)}
+            <small>构建输入边界以操作 Host 的开始/结束快照为准</small>
+          </dd>
+          <dt>硬件目标与设备</dt>
+          <dd><span className={css.subtle}>尚未接入</span><small>料号、封装、板卡、接线和探针不从构建配置推断</small></dd>
+        </dl>
+      </section>
+      <div className={css.footnote}>本页的构建入口只负责导航；派发、产物确认和设备操作仍以操作 Host 与后续切片为准。</div>
     </>
   )
 }
@@ -628,7 +705,12 @@ export function PlatformHomePage() {
               page={activeNav}
               projectName={name}
               externalRoots={overview?.externalRoots ?? []}
+              {...(overview === undefined ? {} : { overview })}
+              records={records}
               onBack={() => setActiveNav('overview')}
+              onOpenBuild={() => { void window.mcuDesktop.mcu.openBuildWindow() }}
+              onOpenDetail={operationId => openDetail(active?.root, operationId)}
+              onOpenSession={() => openSession(active?.root)}
             />
           )}
         </main>

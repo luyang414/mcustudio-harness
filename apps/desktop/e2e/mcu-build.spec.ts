@@ -1369,6 +1369,8 @@ test('平台主页列出工程并可进入工程概览', async () => {
     const session = await sessionPromise
     await session.waitForLoadState('domcontentloaded')
     await waitForReadySession(session)
+    // 通用 Coding 窗继续使用 DSH 原自绘标题栏菜单；平台窗用原生应用/编辑菜单。
+    await expect(session.locator('[data-windows-menu]')).toBeVisible({ timeout: 10_000 })
     await expect(session.locator('[data-local-build-dock]')).toBeVisible({ timeout: 30_000 })
 
     const overviewPromise = app.waitForEvent('window')
