@@ -1406,6 +1406,7 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(build.locator('.brand')).toContainText('构建记录')
     await expect(platform.getByText(/已提交 op-/u)).toBeVisible({ timeout: 30_000 })
     await build.close()
+    await expect(platform.locator('[data-platform-operation]').first()).toBeVisible({ timeout: 30_000 })
     await platform.getByRole('button', { name: '工程概览', exact: true }).click()
 
     const overviewPromise = app.waitForEvent('window')

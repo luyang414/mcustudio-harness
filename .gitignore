@@ -11,6 +11,7 @@ lib/
 !/scripts/lib/
 !/scripts/lib/cdp-driver.mjs
 coverage/
+.cache/
 apps/desktop/renderer-dist/
 /.dsh-reference/
 .mcu-desktop/

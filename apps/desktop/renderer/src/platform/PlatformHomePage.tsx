@@ -285,6 +285,12 @@ function PlatformSectionPage(props: {
     ?? props.overview?.configs?.[0]
   const recent = props.records[0]
   const tool = props.overview?.tool
+  const activeRecord = props.records.find(record => (
+    record.lifecycle === 'waiting'
+    || record.lifecycle === 'awaiting_confirmation'
+    || record.lifecycle === 'running'
+    || record.lifecycle === 'stopping'
+  ))
   return (
     <>
       <div className={css.pageHeading}>
@@ -299,6 +305,14 @@ function PlatformSectionPage(props: {
           <button type="button" onClick={props.onBack}>← 返回工程概览</button>
         </div>
       </div>
+      {activeRecord === undefined ? null : (
+        <div className={`${css.alert} ${css.alertInfo}`} role="status">
+          <strong>{activeRecord.shortId} · {activeRecord.lifecycleLabel}</strong>
+          {activeRecord.outcomeLabel === undefined ? '' : ` · ${activeRecord.outcomeLabel}`}
+          {' '}
+          <button type="button" onClick={() => props.onOpenDetail(activeRecord.operationId)}>处理这条构建</button>
+        </div>
+      )}
       <div className={css.configGrid}>
         <section className={css.card}>
           <div className={css.cardHeader}>
@@ -376,7 +390,7 @@ function PlatformSectionPage(props: {
         ) : (
           <div className={css.recentList}>
             {props.records.map(record => (
-              <div key={record.operationId} className={css.recentRow}>
+              <div key={record.operationId} className={css.recentRow} data-platform-operation={record.operationId}>
                 <code>{record.shortId}</code>
                 <span className={css.subtle}>{record.configLabel}</span>
                 <span>{record.lifecycleLabel}</span>
@@ -447,6 +461,12 @@ export function PlatformHomePage() {
   }, [])
 
   useEffect(() => { void load() }, [load])
+
+  useEffect(() => {
+    const refreshOnFocus = (): void => { void load() }
+    window.addEventListener('focus', refreshOnFocus)
+    return () => window.removeEventListener('focus', refreshOnFocus)
+  }, [load])
 
   useEffect(() => {
     const previous = document.title
