@@ -52,7 +52,7 @@ import {
   type QueryTargetInput,
   type RequestArguments,
 } from './protocol.js'
-import type { KnowledgeSettings } from './settings.js'
+import type { KnowledgeDistribution, KnowledgeSettings } from './settings.js'
 
 /** 工程知识绑定的写入入口所需事实；调用方已完成用户确认。 */
 export interface BindProjectInput {
@@ -121,6 +121,22 @@ function executionProfileOf(receipt: AdapterReceipt): Record<string, unknown> | 
   return isRecord(profile) ? profile : null
 }
 
+/**
+ * 把随包分发指纹追加到执行档案（任务 4）。
+ *
+ * 固定入口的执行档案覆盖执行器版本/构建指纹、实现注册表、解释器版本和它自己算出的
+ * 运行环境指纹；受管运行时发行物与固定依赖的锁定只在应用资源清单里，因此由 Host
+ * 追加 `distribution`。历史重放比对完整档案，运行时或依赖换版会得到
+ * `execution_profile_unavailable`。没有清单（源码树开发）时保持原档案不动。
+ */
+export function anchoredExecutionProfile(
+  profile: Record<string, unknown> | null,
+  distribution: KnowledgeDistribution | undefined,
+): Record<string, unknown> | null {
+  if (profile === null || distribution === undefined) return profile
+  return { ...profile, distribution }
+}
+
 export class KnowledgeRuntime {
   private readonly contexts: KnowledgeContexts
   private readonly options: KnowledgeRuntimeOptions
@@ -140,6 +156,17 @@ export class KnowledgeRuntime {
       throw new KnowledgeError('knowledge_unavailable', this.options.settings.assetsRootProblem ?? 'knowledge asset root is unavailable')
     }
     return value
+  }
+
+  /** 执行档案：入口回执 + 随包分发指纹（有清单时）。 */
+  private profileOf(receipt: AdapterReceipt): Record<string, unknown> | null {
+    return anchoredExecutionProfile(executionProfileOf(receipt), this.options.settings.distribution)
+  }
+
+  /** 配置了随包清单但清单不可用时失败关闭：不能静默丢掉运行时/依赖锁定。 */
+  private requireDistribution(): void {
+    const problem = this.options.settings.distributionProblem
+    if (problem !== undefined) throw new KnowledgeError('knowledge_unavailable', problem)
   }
 
   constructor(options: KnowledgeRuntimeOptions) {
@@ -429,6 +456,7 @@ export class KnowledgeRuntime {
     if (settings.entryProblem !== undefined || settings.entry === undefined) {
       throw new KnowledgeError('knowledge_unavailable', settings.entryProblem ?? 'knowledge entry is not configured')
     }
+    this.requireDistribution()
     if (existing !== undefined) this.revalidate(context, args)
     const assets = context.assets
     const records: RecordedAssetList = context.resolved
@@ -490,17 +518,17 @@ export class KnowledgeRuntime {
     try {
       verifyAdapterReceipt(receipt, { requestId: request.request_id, operation: args.operation, contextRef: args.operation === 'context' ? undefined : context.contextRef })
     } catch (error) {
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'receipt_invalid' }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'receipt_invalid' }, turn.sessionId)
       throw error
     }
     if (receipt.error !== undefined) {
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: adapterErrorCode(receipt.error.code, outcome.exitCode) }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: adapterErrorCode(receipt.error.code, outcome.exitCode) }, turn.sessionId)
       const code = adapterErrorCode(receipt.error.code, outcome.exitCode)
       const detail = typeof receipt.error.detail === 'string' ? receipt.error.detail : 'knowledge adapter rejected the request'
       throw new KnowledgeError(code, detail)
     }
     if (args.operation === 'context' && receipt.data?.['context_ref'] !== context.contextRef) {
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'receipt_invalid' }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'receipt_invalid' }, turn.sessionId)
       throw new KnowledgeError('receipt_invalid', 'context receipt does not echo the host-generated context_ref')
     }
     // “执行器返回后、发布前”的确定性时序点：取消或工程切换必须阻止成功回执。
@@ -508,21 +536,21 @@ export class KnowledgeRuntime {
     try {
       signal?.throwIfAborted()
     } catch {
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'cancelled' }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'cancelled' }, turn.sessionId)
       throw new KnowledgeError('cancelled', 'the turn was cancelled before the knowledge receipt was published')
     }
     try {
       this.revalidate(context, args)
     } catch (error) {
       const code = error instanceof KnowledgeError ? error.code : 'context_stale'
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: code }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: code }, turn.sessionId)
       throw error
     }
     if (this.options.sessionId() !== turn.sessionId) {
-      this.record({ ...baseRecord, execution_profile: executionProfileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'context_stale' }, turn.sessionId)
+      this.record({ ...baseRecord, execution_profile: this.profileOf(receipt) ?? context.executionProfile, receipt, outcome: 'suppressed', reason: 'context_stale' }, turn.sessionId)
       throw new KnowledgeError('context_stale', 'the active session changed before the knowledge receipt was published')
     }
-    const profile = executionProfileOf(receipt)
+    const profile = this.profileOf(receipt)
     if (profile !== null && context.executionProfile === null) context.executionProfile = profile
     this.publish(context, args, receipt, page)
     this.record({ ...baseRecord, execution_profile: profile ?? context.executionProfile, receipt, outcome: 'published', reason: null }, turn.sessionId)
@@ -590,6 +618,9 @@ export class KnowledgeRuntime {
     if (settings.hostRoot === undefined) {
       return { status: 'error', code: 'knowledge_unavailable', detail: settings.hostRootProblem ?? 'knowledge host directory is unavailable' }
     }
+    if (settings.distributionProblem !== undefined) {
+      return { status: 'error', code: 'knowledge_unavailable', detail: settings.distributionProblem }
+    }
     let current: ResolvedHostAssets
     try {
       current = record.source === 'project'
@@ -638,7 +669,7 @@ export class KnowledgeRuntime {
         detail: typeof probe.receipt.error.detail === 'string' ? probe.receipt.error.detail : 'the recorded context cannot be rebuilt from the current assets',
       }
     }
-    const profile = executionProfileOf(probe.receipt)
+    const profile = this.profileOf(probe.receipt)
     if (record.execution_profile !== null && profile !== null && contentDigest(profile) !== contentDigest(record.execution_profile)) {
       return { status: 'execution_profile_unavailable', detail: 'the executor/interpreter/runtime fingerprint differs from the recorded execution environment' }
     }

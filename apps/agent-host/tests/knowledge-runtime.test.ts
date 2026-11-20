@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -35,14 +35,14 @@ interface Harness {
   readonly sessionId: { value: string }
 }
 
-function harness(): Harness {
+function harness(extraEnv: NodeJS.ProcessEnv = {}): Harness {
   const root = temp()
   const fixture = catalogFixture(root)
   // 用户级宿主目录必须在工作区外（与 Main 注入的 userData 一致）。
   const preferences = mkdtempSync(join(tmpdir(), 'kb-runtime-prefs-'))
   roots.push(preferences)
   mkdirSync(preferences, { recursive: true })
-  const env = knowledgeEnv(root, { MCU_PREFERENCE_DIR: preferences, MCU_KNOWLEDGE_CATALOG: fixture.catalogFile })
+  const env = knowledgeEnv(root, { MCU_PREFERENCE_DIR: preferences, MCU_KNOWLEDGE_CATALOG: fixture.catalogFile, ...extraEnv })
   const settings = readKnowledgeSettings(root, env)
   if (settings === undefined) throw new Error('knowledge settings were not enabled')
   const sessionId = { value: 'session-a' }
@@ -244,6 +244,39 @@ describe.skipIf(skip)('知识 Host 模块（真实固定入口子进程）', () 
       assets: [{ ...record.assets[0]!, ref: { ...record.assets[0]!.ref, content_fingerprint: `sha256:${'1'.repeat(64)}` } }],
     }
     expect((await h.runtime.replay(missing)).status).toBe('asset_unavailable')
+  })
+
+  it('随包清单把分发指纹追加到执行档案，历史重放按完整档案核对', async () => {
+    const manifest = join(temp(), 'manifest.json')
+    const runtimeFingerprint = `sha256:${'1'.repeat(64)}`
+    writeFileSync(manifest, JSON.stringify({
+      format: 'mcu-desktop-knowledge-resources/0.1',
+      id: 'mcu-kb-managed-runtime',
+      version: '1',
+      fingerprints: { distribution: `sha256:${'2'.repeat(64)}`, runtime: runtimeFingerprint },
+    }), 'utf8')
+    const h = harness({ MCU_KNOWLEDGE_MANIFEST: manifest })
+    const contextRef = await openContext(h)
+    await h.runtime.invoke({ operation: 'facts', context_ref: contextRef, instance_ref: 'puya:usart1', section: 'pins' })
+    const record = h.runtime.history('session-a').find(entry => entry.operation === 'facts' && entry.outcome === 'published')
+    expect(record).toBeDefined()
+    // 入口回执本身不带宿主追加字段；历史档案同时覆盖运行时与依赖发行清单。
+    expect(record!.execution_profile?.['distribution']).toEqual({
+      id: 'mcu-kb-managed-runtime',
+      version: '1',
+      content_fingerprint: runtimeFingerprint,
+    })
+    expect(record!.execution_profile?.['engine_version']).toBeTypeOf('string')
+    expect((await h.runtime.replay(record!)).status).toBe('matched')
+
+    const tampered: KnowledgeHistoryRecord = {
+      ...record!,
+      execution_profile: {
+        ...record!.execution_profile,
+        distribution: { id: 'mcu-kb-managed-runtime', version: '1', content_fingerprint: `sha256:${'3'.repeat(64)}` },
+      },
+    }
+    expect((await h.runtime.replay(tampered)).status).toBe('execution_profile_unavailable')
   })
 
   it('工具定义只暴露 RequestArguments，执行失败以知识错误文本返回', async () => {

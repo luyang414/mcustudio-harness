@@ -9,12 +9,15 @@
 | 变量 | 作用 |
 |---|---|
 | `MCU_KNOWLEDGE` | `1` 启用；其它值关闭。缺省关闭 |
-| `MCU_KNOWLEDGE_ENTRY` | `kb_local_query.py` 绝对路径（任务 1 固定入口）；缺失时工具仍注册，调用返回 `knowledge_unavailable` |
-| `MCU_KNOWLEDGE_PYTHON` | 解释器，默认 `python`；不可用时只影响知识调用 |
+| `MCU_KNOWLEDGE_ENTRY` | `kb_local_query.py` 绝对路径（任务 1 固定入口）；打包后默认取安装目录清单里的入口，缺失时工具仍注册，调用返回 `knowledge_unavailable` |
+| `MCU_KNOWLEDGE_PYTHON` | 解释器，默认 `python`；打包后默认取安装目录的受管运行时，不可用时只影响知识调用 |
 | `MCU_KNOWLEDGE_ROOT` | 任务 2 受管资产根，默认 `<宿主目录>/assets`；缺省且无宿主目录时知识调用失败 |
 | `MCU_KNOWLEDGE_CATALOG` | 目录模式登记文件；未配置时目录模式返回 `catalog_unavailable` |
-| `MCU_KNOWLEDGE_SKILLS` | 三层 Skill 根；缺省时用源码树 `apps/agent-host/resources/knowledge-skills`，打包后必须显式给出 |
+| `MCU_KNOWLEDGE_SKILLS` | 三层 Skill 根；源码树缺省用 `apps/agent-host/resources/knowledge-skills`，打包后默认取安装目录 `knowledge/skills` |
+| `MCU_KNOWLEDGE_MANIFEST` | 随包资源清单；给出时其分发指纹进入执行档案，见[运行环境指纹](knowledge-packaging.md#运行环境指纹) |
 | `MCU_KNOWLEDGE_TIMEOUT_MS` | 单次执行时限，默认 30000，范围 1000–120000 |
+
+打包后的默认路径由 Main 从安装目录清单注入；布局、固定版本与核验见[知识运行时随包交付](knowledge-packaging.md#资源布局)。
 
 绑定与历史只落在工作区外：使用 `MCU_PREFERENCE_DIR/knowledge/`（由 Main 注入的 userData 目录）。缺少该变量或它位于工作区内时 `hostRoot` 不可用，知识调用返回 `knowledge_unavailable` 并给出原因；**不回退到工作区目录**，避免把绑定与历史交给模型可写的位置。此时启动、普通 Coding 与会话恢复仍正常。
 
@@ -65,7 +68,7 @@
 
 每次知识调用在 `<宿主目录>/history/<workspaceId>/<sessionHash>.jsonl` 追加一条记录：`request_id`、发起会话与轮次、操作、`context_ref`、工程修订、当时的 `KnowledgeRelease`、解析到的资产位置、交给入口的完整 `host.context`、宿主游标/原件映射、执行档案、原回执与 `published`/`suppressed` 结果。成功调用另在 Pi 会话写 `desktop.knowledge.record` 摘要，两者按 `record_id` 对齐。
 
-历史重放按记录当时固定的三元组（不是当前工程绑定）重解析原资产，再用原上下文与参数重新调用固定入口：资产不再可解析返回 `asset_unavailable`，执行器/解释器/运行环境指纹与记录不符返回 `execution_profile_unavailable`，结果与原回执不一致返回 `mismatch`，一致返回 `matched`。因此工程切到 V2 后，V1 历史仍按 V1 资产与快照重放。重放不覆盖原记录；改用新环境属于新记录。
+历史重放按记录当时固定的三元组（不是当前工程绑定）重解析原资产，再用原上下文与参数重新调用固定入口：资产不再可解析返回 `asset_unavailable`，执行器/解释器/运行环境指纹与记录不符返回 `execution_profile_unavailable`，结果与原回执不一致返回 `mismatch`，一致返回 `matched`。因此工程切到 V2 后，V1 历史仍按 V1 资产与快照重放。重放不覆盖原记录；改用新环境属于新记录。安装资源的分发指纹随档案记录，覆盖受管运行时与依赖发行清单，见[运行环境指纹](knowledge-packaging.md#运行环境指纹)。
 
 ## 三层 Skill
 
@@ -82,5 +85,5 @@
 ## 限制
 
 - 冻结包 `knowledge/deep/puya.py32f072e/0.4.1` 的 `content_fingerprint` 与现行规范化重算不一致，固定入口会按 `package_corrupt` 拒绝；真实样本以 `knowledge/prototype/puya.py32f072e/hardware` 为准。
-- 打包后必须由 `MCU_KNOWLEDGE_SKILLS` 指向随包 Skill 资源，且固定入口、Schema 与执行器保持任务 1 要求的相对布局；随包运行时与离线验收属任务 4。
+- 随包运行时与安装资源的布局、版本和核验见[知识运行时随包交付](knowledge-packaging.md)；断网、无全局 Python 的实机安装验收仍是独立验收项。
 - 工程基础快照中的时钟、板卡与资源输入由宿主提供；读取工程文件、人员确认和切换 UI 不在本切片。

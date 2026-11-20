@@ -4,7 +4,7 @@
  * 受控启用：默认关闭，`MCU_KNOWLEDGE=1` 才由 Coding 组合根装配。关闭时这里不提供
  * 工具、Skill 路径或绑定，调用方保持既有 Coding 工具集与启动路径。
  */
-export { readKnowledgeSettings, insideRoot, type KnowledgeSettings } from './settings.js'
+export { readKnowledgeSettings, insideRoot, type KnowledgeDistribution, type KnowledgeSettings } from './settings.js'
 export {
   assertBindingConsistent,
   baseSnapshotOfInput,
@@ -60,4 +60,4 @@ export {
   type RecordedAsset,
   type ReplayResult,
 } from './history.js'
-export { KnowledgeRuntime, type BindProjectInput, type KnowledgeRuntimeDeps, type KnowledgeRuntimeOptions } from './runtime.js'
+export { anchoredExecutionProfile, KnowledgeRuntime, type BindProjectInput, type KnowledgeRuntimeDeps, type KnowledgeRuntimeOptions } from './runtime.js'

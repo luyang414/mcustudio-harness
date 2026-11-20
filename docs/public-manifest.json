@@ -27,6 +27,7 @@
     "docs/subsystems/runtime-pi.md",
     "docs/subsystems/knowledge-assets.md",
     "docs/subsystems/knowledge-session.md",
+    "docs/subsystems/knowledge-packaging.md",
     "docs/defensive-patterns/README.md",
     "docs/defensive-patterns/general.md",
     "docs/postmortem/README.md",

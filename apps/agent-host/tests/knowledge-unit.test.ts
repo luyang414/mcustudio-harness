@@ -6,6 +6,7 @@ import {
   KnowledgeContexts,
   KnowledgeError,
   adapterErrorCode,
+  anchoredExecutionProfile,
   parseProtocolRelease,
   parseRequestArguments,
   readKnowledgeSettings,
@@ -211,6 +212,70 @@ describe('工程绑定与目录登记', () => {
     if (catalog.status === 'ok') expect(catalog.entries).toHaveLength(2)
     expect(readCatalog(undefined).status).toBe('unavailable')
     expect(readCatalog(join(root, 'missing.json')).status).toBe('unavailable')
+  })
+})
+
+describe('随包分发指纹（任务 4）', () => {
+  const runtimeFingerprint = `sha256:${'f'.repeat(64)}`
+  const distribution = { id: 'mcu-kb-managed-runtime', version: '1', content_fingerprint: runtimeFingerprint }
+
+  function manifest(text: string): string {
+    const path = join(temp(), 'manifest.json')
+    writeFileSync(path, text, 'utf8')
+    return path
+  }
+
+  it('清单声明分发身份；缺失、格式不符与相对路径分别给出结论', () => {
+    const root = temp()
+    const entry = join(temp(), 'kb_local_query.py')
+    writeFileSync(entry, 'pass\n', 'utf8')
+    const base = { MCU_KNOWLEDGE: '1', MCU_KNOWLEDGE_ENTRY: entry }
+
+    const plain = readKnowledgeSettings(root, base)
+    expect(plain?.distribution).toBeUndefined()
+    expect(plain?.distributionProblem).toBeUndefined()
+
+    const good = manifest(JSON.stringify({ format: 'mcu-desktop-knowledge-resources/0.1', id: distribution.id, version: '1', fingerprints: { runtime: runtimeFingerprint } }))
+    const withDistribution = readKnowledgeSettings(root, { ...base, MCU_KNOWLEDGE_MANIFEST: good })
+    expect(withDistribution?.distribution).toEqual(distribution)
+    expect(withDistribution?.distributionProblem).toBeUndefined()
+
+    const invalid = readKnowledgeSettings(root, { ...base, MCU_KNOWLEDGE_MANIFEST: manifest('{"format":"other"}') })
+    expect(invalid?.distribution).toBeUndefined()
+    expect(invalid?.distributionProblem).toMatch(/mcu-desktop-knowledge-resources/u)
+
+    const relative = readKnowledgeSettings(root, { ...base, MCU_KNOWLEDGE_MANIFEST: 'manifest.json' })
+    expect(relative?.distributionProblem).toMatch(/absolute path/u)
+
+    const badFingerprint = readKnowledgeSettings(root, {
+      ...base,
+      MCU_KNOWLEDGE_MANIFEST: manifest(JSON.stringify({ format: 'mcu-desktop-knowledge-resources/0.1', id: distribution.id, version: '1', fingerprints: { runtime: 'sha256:short' } })),
+    })
+    expect(badFingerprint?.distributionProblem).toMatch(/fingerprints\.runtime/u)
+  })
+
+  it('执行档案追加分发指纹，配置了无效清单时重放失败关闭', async () => {
+    expect(anchoredExecutionProfile(null, undefined)).toBeNull()
+    expect(anchoredExecutionProfile(null, distribution)).toBeNull()
+    expect(anchoredExecutionProfile({ engine_version: '0.1.0' }, undefined)).toEqual({ engine_version: '0.1.0' })
+    expect(anchoredExecutionProfile({ engine_version: '0.1.0' }, distribution)).toEqual({ engine_version: '0.1.0', distribution })
+
+    const root = temp()
+    const entry = join(temp(), 'kb_local_query.py')
+    writeFileSync(entry, 'pass\n', 'utf8')
+    const preferences = join(temp(), 'prefs')
+    const settings = readKnowledgeSettings(root, {
+      MCU_KNOWLEDGE: '1',
+      MCU_KNOWLEDGE_ENTRY: entry,
+      MCU_KNOWLEDGE_PYTHON: python.python,
+      MCU_PREFERENCE_DIR: preferences,
+      MCU_KNOWLEDGE_MANIFEST: manifest('{"format":"other"}'),
+    })
+    expect(settings?.distributionProblem).toBeDefined()
+    const runtime = new KnowledgeRuntime({ workspaceRoot: root, workspaceId: 'workspace-a', settings: settings!, sessionId: () => 'session-a', turnId: () => 'turn-1' })
+    const replay = await runtime.replay({} as never)
+    expect(replay).toMatchObject({ status: 'error', code: 'knowledge_unavailable' })
+    expect((replay as { detail?: string }).detail).toMatch(/mcu-desktop-knowledge-resources/u)
   })
 })
 

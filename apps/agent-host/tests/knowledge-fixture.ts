@@ -25,7 +25,11 @@ import {
 
 /** 设计仓位置：任务 1 的固定入口、Schema 与原型包都在这里。 */
 export const DESIGN_ROOT = process.env['MCU_KB_DESIGN_ROOT']?.trim() || 'D:/WorkSpace/AI/chip-knowledge-design'
-export const KNOWLEDGE_ENTRY = join(DESIGN_ROOT, 'knowledge', 'local_query', 'kb_local_query.py')
+/**
+ * 固定入口位置。默认取设计仓；打包验收时用 `MCU_KB_KNOWLEDGE_ENTRY` 指向安装目录
+ * `resources/knowledge/engine/...`，用同一批协议测试核对随包运行时。
+ */
+export const KNOWLEDGE_ENTRY = process.env['MCU_KB_KNOWLEDGE_ENTRY']?.trim() || join(DESIGN_ROOT, 'knowledge', 'local_query', 'kb_local_query.py')
 const PROTOTYPE = join(DESIGN_ROOT, 'knowledge', 'prototype', 'puya.py32f072e')
 
 export interface DesignFixture {

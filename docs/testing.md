@@ -15,6 +15,7 @@
 | 依赖 / 包边界 | `pnpm verify:boundaries`、`pnpm verify:workspace-deps` |
 | 知识资产安装 / 索引 / 固定引用 / 受管原件 | `pnpm exec vitest run packages/knowledge-assets/tests`；夹具与接口见[知识资产](subsystems/knowledge-assets.md#夹具与集成入口) |
 | 知识主会话 / 上下文绑定 / 历史重放 / 三层 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
+| 知识运行时随包资源 | `pnpm knowledge:resources:verify`（先 `pnpm knowledge:resources:stage`）；`pnpm desktop:pack:win` 会核验安装产物 `resources/knowledge`。用随包运行时复跑协议测试时把 `MCU_KB_KNOWLEDGE_ENTRY` / `MCU_KNOWLEDGE_PYTHON` 指向暂存资源。见[随包资源核验](#知识运行时随包资源) |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
 | 文档 / 技能 / 入口 | `pnpm verify:docs` |
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
@@ -58,6 +59,14 @@
 `tests/subagent-evaluation*.test.ts` 覆盖父子用量分离、去重、失败/取消消费、未知统计、固定条件拒绝、交错配对、原始报告保留、取消/故障注入探针与合成工程完整性。`coding-subagent-security.test.ts` 实际尝试禁用工具、越界与保护路径读取，验证拒绝且父权限和文件不变。真实模型评估按[运行说明](development.md#子智能体灰度对照)显式执行；机械事实检查、可控 provider 和合成任务都不能代替复杂真实工程的报告质量与收益判断。
 
 CI 的 `static` 检查格式、类型、依赖、来源、文档、凭据；`test` 与 `build` 在 Ubuntu / Windows 运行，build 同时构建 DSH 并在 **Windows** 上增量跑队列条 CDP e2e（`dsh-queue-dock.spec.ts`，Windows runner 带交互桌面；Ubuntu 无图形会话跳过）。此处描述现有 CI 配置，不作为本地自动运行桌面测试的要求；本地遵守 AGENTS 的显式请求规则。已通过的检查仅在新变更影响结果时重跑。
+
+## 知识运行时随包资源
+
+`scripts/knowledge-resources.ts` 是随包资源的唯一构建与核验入口：`fetch` 按锁文件取回固定运行时与依赖轮子（哈希不符即拒绝），`stage` 生成安装布局并写清单，`verify` 核对清单、逐文件 SHA-256、未登记文件、入口/解释器/Skill/Schema、两级指纹、解释器隔离与固定入口离线调用；`--sample <local_only 样本>` 追加一次真实 `context`/`facts`/`assess`。失败按 `KNOWLEDGE_RESOURCE_ERROR <code>: <detail>` 输出并退出 1。
+
+`pnpm desktop:pack:win` 在打包前核验暂存资源，打包后核验 `dist/desktop/win-unpacked/resources/knowledge`；`MCU_KB_SAMPLE_ROOT` 给出时安装产物核验也跑样本调用。用随包运行时复跑协议层：设 `MCU_KB_KNOWLEDGE_ENTRY=<staged>/engine/knowledge/local_query/kb_local_query.py`、`MCU_KNOWLEDGE_PYTHON=<staged>/runtime/python.exe`、`MCU_KB_DESIGN_ROOT=<设计仓>`，再运行上表的 `knowledge-*.test.ts` 与 `coding-knowledge.test.ts`；用例仍从设计仓读 `local_only` 样本，样本不进安装包。
+
+布局、固定版本、指纹与诊断码见[知识运行时随包交付](subsystems/knowledge-packaging.md#构建与核验)。断网且无全局 Python 的实机安装验收是独立验收项，未运行时必须连同产物哈希与复跑步骤一起记录；产物与哈希不进文档，按 `pnpm desktop:pack:win` 输出与安装目录 `resources/knowledge/manifest.json` 核对。
 
 ## 当前证据缺口
 

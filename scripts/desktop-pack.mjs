@@ -17,6 +17,7 @@ import {
   realpathSync,
   renameSync,
 } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,6 +27,10 @@ const root = resolve(here, '..')
 const builderConfig = 'apps/desktop/electron-builder.config.mjs'
 const desktopPreload = 'lib/preload.bundle.cjs'
 const shell = process.platform === 'win32'
+const require = createRequire(import.meta.url)
+const tsxCli = require.resolve('tsx/cli')
+/** 知识资源脚本：暂存与核验都必须走同一个入口（scripts/knowledge-resources.ts）。 */
+const knowledgeScript = join(root, 'scripts', 'knowledge-resources.ts')
 
 const fail = (message, stage) => {
   console.error(`DESKTOP_PACK_FAILED: ${message}`)
@@ -36,6 +41,12 @@ const fail = (message, stage) => {
 const run = (command, args, env) =>
   spawnSync(command, args, { cwd: root, env: env ?? process.env, stdio: 'inherit', shell })
 
+const runKnowledge = (args) => spawnSync(process.execPath, [tsxCli, knowledgeScript, ...args], {
+  cwd: root,
+  env: process.env,
+  stdio: 'inherit',
+})
+
 for (const artifact of [
   'apps/desktop/lib/main.js',
   `apps/desktop/${desktopPreload}`,
@@ -43,6 +54,7 @@ for (const artifact of [
   'apps/agent-host/lib/entry.js',
   'apps/agent-host/lib/process.js',
   'apps/operation-host/lib/process.js',
+  'scripts/knowledge-resources.ts',
   builderConfig,
 ]) {
   if (!existsSync(join(root, artifact))) {
@@ -100,7 +112,19 @@ if (rgSource !== undefined && existsSync(rgSource)) {
   console.warn('DESKTOP_PACK_RG_MISSING: search will report unavailable until MCU_RG_PATH is set for the packaged app')
 }
 
-// 3. 链接清点：暂存目录必须自包含。
+// 3. 知识能力资源：固定受管 Python、依赖、执行器、本地 Schema 与三层 Skill。
+// 只由 scripts/knowledge-resources.ts 生成，清单与哈希在打包前核验；缺固定发行物时
+// 这里直接失败，而不是打一个没有知识运行时的安装包。
+const knowledgeTarget = join(stage, 'knowledge')
+const stageKnowledge = runKnowledge(['stage', '--target', knowledgeTarget])
+if (stageKnowledge.status !== 0) {
+  fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`, stage)
+}
+const stageVerify = runKnowledge(['verify', '--resources', knowledgeTarget])
+if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification', stage)
+console.log('DESKTOP_PACK_KNOWLEDGE_OK staged and verified from the pinned runtime lock')
+
+// 4. 链接清点：暂存目录必须自包含。
 function verifyStage() {
   const errors = []
   const modules = join(stage, 'node_modules')
@@ -228,4 +252,13 @@ for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
     fail(`packaged output is missing ${required}`, stage)
   }
 }
+
+// 6. 安装产物里的知识资源核验：入口、哈希、运行时隔离、离线执行器。
+// 本机有 local_only 样本时把 context/facts/assess 也跑一遍（MCU_KB_SAMPLE_ROOT）。
+const installedKnowledge = join(output, 'resources', 'knowledge')
+const sampleRoot = process.env.MCU_KB_SAMPLE_ROOT?.trim()
+const verifyArgs = ['verify', '--resources', installedKnowledge, ...(sampleRoot === undefined || sampleRoot === '' ? [] : ['--sample', sampleRoot])]
+const installedVerify = runKnowledge(verifyArgs)
+if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification', stage)
+console.log(`DESKTOP_PACK_KNOWLEDGE_VERIFIED ${installedKnowledge}`)
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

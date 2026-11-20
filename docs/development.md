@@ -20,7 +20,10 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面；仅调试旧入口时传 `--compat-desktop` |
-| `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH |
+| `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH。打包会暂存并核验知识运行时资源（需先 `pnpm knowledge:resources:fetch`） |
+| `pnpm knowledge:resources:fetch` | 按锁文件取回固定版本的受管 Python 与依赖轮子到 `.cache/`（哈希校验） |
+| `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema、三层 Skill 与资源清单 |
+| `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |
 
 兼容桌面通过 `MCU_SESSION_MODE=coding|chat|task` 选择模式，真实工程使用 `MCU_WORKSPACE_ROOT`，task 另需 `MCU_CONTRACT_PATH`。通用模型配置为 `MCU_MODEL_PROVIDER`、`MCU_MODEL_ID`、`MCU_MODEL_BASE_URL`、`MCU_MODEL_API_KEY`、`MCU_MODEL_API`；自定义接口应显式指定 API。可选 `MCU_SESSION_ID` / `MCU_RUN_ID` / `MCU_COMMAND_ALLOWLIST` / `MCU_SANDBOX_MODE` / `MCU_TASK_PROMPT`。MCP 使用 `MCU_MCP_CONFIG`；Coding 模式缺省为工作区 `.mcu-desktop/mcp.json`（文件不存在视为未配置）。文件里的 `trusted` 字段不作为授权；只有用户级 `userData/mcp-trust.json` 中按工作区、服务器 id 与配置哈希匹配的 grant 才会启动。
 
