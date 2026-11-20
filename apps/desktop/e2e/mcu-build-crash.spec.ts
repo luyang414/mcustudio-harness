@@ -25,11 +25,13 @@ const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
 test.describe.configure({ timeout: 360_000 })
 
 function inheritedEnv(): Record<string, string> {
-  return Object.fromEntries(
+  const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0]),
     ),
   )
+  // 崩溃恢复用例从 DSH 会话开始；平台启动页由 mcu-build.spec.ts 单独验证。
+  return { ...inherited, MCU_PLATFORM_START: '0' }
 }
 
 /** 持续运行的工程副本：只保留构建入口和最小输入，Makefile 在构建中等待。 */

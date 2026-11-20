@@ -330,23 +330,6 @@ function installWindowsApplicationMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     { role: 'toggleDevTools', visible: false },
     { role: 'toggleDevTools', visible: false, accelerator: 'F12' },
-    // 构建记录页入口：不放在隐藏菜单之外，避免扩大工作台；快捷键便于验收与日常使用。
-    {
-      label: '构建记录',
-      accelerator: 'CmdOrCtrl+Shift+B',
-      visible: false,
-      click: () => { void openBuildWindow(workspaceRoot) },
-    },
-    {
-      label: '工程概览',
-      accelerator: 'CmdOrCtrl+Shift+O',
-      click: () => { void openOverviewWindow(workspaceRoot) },
-    },
-    {
-      label: 'MCU Studio 主页',
-      accelerator: 'CmdOrCtrl+Shift+M',
-      click: () => { void openPlatformWindow() },
-    },
   ]))
 }
 

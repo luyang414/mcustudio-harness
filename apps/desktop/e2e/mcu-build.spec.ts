@@ -28,11 +28,13 @@ const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
 test.describe.configure({ timeout: 300_000 })
 
 function inheritedEnv(): Record<string, string> {
-  return Object.fromEntries(
+  const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0]),
     ),
   )
+  // 这些用例从 DSH 会话开始；平台启动页单独由后面的用例验证。
+  return { ...inherited, MCU_PLATFORM_START: '0' }
 }
 
 /** 可写 D-04 副本：EXTI 工程 + 同级 Drivers，布局与原 SDK 一致。 */
@@ -1337,6 +1339,7 @@ test('平台主页列出工程并可进入工程概览', async () => {
       cwd: repo,
       env: {
         ...inheritedEnv(),
+        MCU_PLATFORM_START: '1',
         MCU_WORKSPACE_ROOT: projectRoot,
         MCU_MODEL_PROVIDER: modelProvider,
         MCU_MODEL_ID: modelId,
@@ -1345,15 +1348,7 @@ test('平台主页列出工程并可进入工程概览', async () => {
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
       },
     })
-    const shell = await app.firstWindow()
-    await shell.waitForLoadState('domcontentloaded')
-    await waitForReadySession(shell)
-
-    const platformPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openPlatformWindow(): Promise<boolean> } }).localDshHost.openPlatformWindow()
-    })
-    const platform = await platformPromise
+    const platform = await app.firstWindow()
     await platform.waitForLoadState('domcontentloaded')
     await expect(platform.locator('[data-platform-home]')).toBeVisible({ timeout: 30_000 })
     const card = platform.locator('[data-platform-project]').filter({ hasText: 'EXTI_ToggleLed_IT' }).first()
@@ -1361,6 +1356,14 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(card).toContainText(projectRoot)
     await expect(card).toContainText('GCC / Make（EIDE）@1')
     await expect(card.locator('[data-platform-recent]')).toContainText('最近构建：无记录或未取得')
+
+    // 平台是启动页；通用 Coding 仍从「进入开发会话」打开原 DSH 页面。
+    const sessionPromise = app.waitForEvent('window')
+    await platform.getByRole('button', { name: '进入开发会话' }).click()
+    const session = await sessionPromise
+    await session.waitForLoadState('domcontentloaded')
+    await waitForReadySession(session)
+    await expect(session.locator('[data-local-build-dock]')).toBeVisible({ timeout: 30_000 })
 
     const overviewPromise = app.waitForEvent('window')
     await card.getByRole('button', { name: '工程概览' }).click()
