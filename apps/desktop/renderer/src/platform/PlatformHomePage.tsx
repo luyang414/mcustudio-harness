@@ -9,7 +9,7 @@ import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
 import type { OverviewBuildConfig, OverviewInfo, PlatformProject } from '../api'
 import css from './PlatformHomePage.module.css'
 
-type NavId = 'overview' | 'session' | 'knowledge' | 'execution'
+type NavId = 'overview' | 'project' | 'session' | 'knowledge' | 'execution'
 type SectionId = Exclude<NavId, 'session'>
 
 interface HardwareDraft {
@@ -32,6 +32,7 @@ const EMPTY_HARDWARE: HardwareDraft = {
 
 const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
   { id: 'overview', symbol: '▣', label: '工程概览' },
+  { id: 'project', symbol: '▧', label: '工程资料' },
   { id: 'session', symbol: '◫', label: '开发会话' },
   { id: 'knowledge', symbol: '▤', label: '知识库' },
   { id: 'execution', symbol: '▷', label: '构建与设备' },
@@ -61,6 +62,7 @@ function badgeClass(kind: 'ok' | 'warn' | 'bad' | undefined): string {
 function PlatformSectionPage(props: {
   page: SectionId
   projectName: string
+  projectRoot: string
   externalRoots: readonly string[]
   overview?: OverviewInfo
   records: readonly BuildSummaryView[]
@@ -71,6 +73,87 @@ function PlatformSectionPage(props: {
 }) {
   const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
   const [query, setQuery] = useState('')
+  if (props.page === 'project') {
+    return (
+      <>
+        <div className={css.pageHeading}>
+          <div>
+            <div className={css.eyebrow}>PROJECT DATA / 工程资料与依赖</div>
+            <h1>工程资料</h1>
+            <p>工程位置、构建配置、SDK/Pack 声明与本机工具分开记录。</p>
+          </div>
+          <div className={css.headingActions}>
+            <button type="button" onClick={props.onBack}>← 返回工程概览</button>
+          </div>
+        </div>
+        <section className={css.card}>
+          <h2>工程与构建配置</h2>
+          <dl className={css.definition}>
+            <dt>工程</dt>
+            <dd>{props.projectName === '' ? '尚未登记' : props.projectName}</dd>
+            <dt>工程根</dt>
+            <dd><code>{props.projectRoot === '' ? '未取得' : props.projectRoot}</code></dd>
+            <dt>工程身份</dt>
+            <dd><code>{props.overview?.projectId ?? '未取得'}</code><small>用于隔离操作记录与构建配置</small></dd>
+            <dt>构建配置</dt>
+            <dd>
+              {(props.overview?.configs ?? []).length === 0
+                ? <span className={css.subtle}>未登记</span>
+                : (props.overview?.configs ?? []).map(config => (
+                  <div key={config.id} style={{ marginBottom: 8 }}>
+                    <strong>{config.displayName}</strong>{config.default ? ' · 工程默认' : ''}
+                    <small>{config.entryType} · {config.entryPath} · target {config.target} · {config.toolchain}</small>
+                  </div>
+                ))}
+            </dd>
+          </dl>
+        </section>
+        <section className={css.card}>
+          <div className={css.cardHeader}>
+            <h2>SDK / Pack 声明</h2>
+            <span className={badgeClass('warn')}>尚未接入</span>
+          </div>
+          <dl className={css.definition}>
+            <dt>SDK 发布版</dt>
+            <dd><span className={css.subtle}>尚未提供</span><small>不从工程目录名或外部监测根推断</small></dd>
+            <dt>HAL 组件版</dt>
+            <dd><span className={css.subtle}>尚未提供</span><small>等待实际编译输入或资料页登记</small></dd>
+            <dt>工程声明 Pack</dt>
+            <dd><span className={css.subtle}>尚未提供</span><small>工程声明与实际使用分开记录</small></dd>
+            <dt>构建宏</dt>
+            <dd><span className={css.subtle}>尚未取得</span><small>不能从宏推出实物完整料号</small></dd>
+            <dt>实际编译依赖</dt>
+            <dd><span className={css.subtle}>尚无本工程记录</span><small>不沿用其他工程的历史结果</small></dd>
+          </dl>
+          <p className={css.sectionNote}>本页只建立资料位置；SDK/Pack 读取、版本识别和声明登记尚未接入。</p>
+        </section>
+        <section className={css.card}>
+          <h2>本机工具与监测范围</h2>
+          <dl className={css.definition}>
+            <dt>本机工具</dt>
+            <dd>
+              {props.overview?.tool === undefined
+                ? <span className={css.subtle}>{props.overview?.toolError ?? '尚未读取到本机绑定'}</span>
+                : <><code>{props.overview.tool.version}</code><small>{props.overview.tool.path}</small></>}
+            </dd>
+            <dt>工作目录</dt>
+            <dd>
+              {props.overview?.configs?.[0] === undefined
+                ? <span className={css.subtle}>未登记</span>
+                : <code>{props.overview.configs[0].workdir}</code>}
+            </dd>
+            <dt>外部监测根</dt>
+            <dd>
+              {props.externalRoots.length === 0
+                ? <span className={css.subtle}>未登记</span>
+                : props.externalRoots.map(root => <code key={root} style={{ display: 'block' }}>{root}</code>)}
+            </dd>
+          </dl>
+        </section>
+        <div className={css.footnote}>工程资料页只展示已登记事实；未接入的 SDK/Pack 与硬件信息保持未取得。</div>
+      </>
+    )
+  }
   if (props.page === 'knowledge') {
     const tabs: ReadonlyArray<{ id: typeof knowledgeTab; label: string }> = [
       { id: 'all', label: '全部资料' },
@@ -348,7 +431,9 @@ export function PlatformHomePage() {
     ?? overview?.configs?.[0]
   const recent = records[0] ?? active?.recent
   const tool = overview?.tool
-  const activeTitle = activeNav === 'knowledge' ? '知识库' : activeNav === 'execution' ? '构建与设备' : '工程概览'
+  const activeTitle = activeNav === 'project' ? '工程资料'
+    : activeNav === 'knowledge' ? '知识库'
+      : activeNav === 'execution' ? '构建与设备' : '工程概览'
 
   const run = async (action: () => Promise<unknown>, message: string): Promise<void> => {
     try {
@@ -774,6 +859,7 @@ export function PlatformHomePage() {
             <PlatformSectionPage
               page={activeNav}
               projectName={name}
+              projectRoot={overview?.root ?? active?.root ?? ''}
               externalRoots={overview?.externalRoots ?? []}
               {...(overview === undefined ? {} : { overview })}
               records={records}

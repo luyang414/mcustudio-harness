@@ -1373,6 +1373,12 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(platform.getByText('PY32F072ER1BT7').first()).toBeVisible()
     await expect(platform.getByText('本页已确认')).toBeVisible()
 
+    await platform.getByRole('button', { name: '工程资料' }).click()
+    await expect(platform.getByRole('heading', { name: '工程资料' })).toBeVisible()
+    await expect(platform.getByText('SDK / Pack 声明')).toBeVisible()
+    await platform.getByRole('button', { name: /返回工程概览/u }).click()
+    await expect(platform.getByRole('heading', { name: 'EXTI_ToggleLed_IT' })).toBeVisible()
+
     // 平台是启动页；通用 Coding 仍从「进入开发会话」打开原 DSH 页面。
     const sessionPromise = app.waitForEvent('window')
     await platform.getByRole('button', { name: '进入开发会话' }).click()
