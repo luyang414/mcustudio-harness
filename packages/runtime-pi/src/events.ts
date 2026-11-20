@@ -40,6 +40,7 @@ const UNTRUSTED_TOOL_RESULTS: ReadonlySet<string> = new Set([
   'search_files',
   // 回读的是已保存的命令/MCP 正文，同样是外部数据，必须复用同一来源保护。
   'read_output',
+  'job_output',
 ])
 
 /** 外部工具（MCP）的结果全部是外部数据，按前缀判定，避免逐个登记遗漏。 */
@@ -73,6 +74,15 @@ export function wrapReadOutputResult(text: string): string {
 /**
  * 只包裹 stdout/stderr，保留 exitCode、enforcement 等由代码写入的字段。
  */
+/**
+ * 后台任务输出也是外部数据；保留末尾由 Host 生成的状态行供 job 卡解析。
+ */
+export function wrapJobOutputResult(text: string): string {
+  const match = /\n\[status: [^\]\n]+\]$/u.exec(text)
+  if (match === null || match.index === undefined) return wrapUntrusted('tool:job_output', text)
+  return `${wrapUntrusted('tool:job_output', text.slice(0, match.index))}${match[0]}`
+}
+
 export function wrapExecCommandResult(text: string): string {
   let parsed: unknown
   try {
@@ -989,9 +999,11 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
           ? wrapExecCommandResult(block.text)
           : event.toolName === 'read_output'
             ? wrapReadOutputResult(block.text)
-            : event.toolName.startsWith('mcp__')
-              ? wrapMcpToolResult(block.text)
-              : wrapUntrusted(`tool:${event.toolName}`, block.text)
+            : event.toolName === 'job_output'
+              ? wrapJobOutputResult(block.text)
+              : event.toolName.startsWith('mcp__')
+                ? wrapMcpToolResult(block.text)
+                : wrapUntrusted(`tool:${event.toolName}`, block.text)
         return { ...block, text }
       })
       return { content }

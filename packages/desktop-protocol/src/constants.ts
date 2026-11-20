@@ -20,5 +20,8 @@ export const MAX_ID_CHARS = 200
 
 export const MAX_PATH_CHARS = 4096
 
+/** Background command execution deadline; approval displays must match the executor. */
+export const MAX_APPROVAL_TIMEOUT_MS = 24 * 60 * 60 * 1000
+
 /** 单段自由文本（Diff、对话消息）的上限，超出即视为非法帧。 */
 export const MAX_TEXT_CHARS = 1024 * 1024

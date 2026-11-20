@@ -28,7 +28,8 @@
     "@agent-desktop/sandbox": "workspace:*",
     "@agent-desktop/runtime-pi": "workspace:*",
     "@agent-desktop/context-engine": "workspace:*",
-    "@agent-desktop/runtime-contracts": "workspace:*"
+    "@agent-desktop/runtime-contracts": "workspace:*",
+    "image-dimensions": "2.6.0"
   },
   "devDependencies": {
     "@agent-desktop/mcp-client": "workspace:*"

@@ -78,6 +78,24 @@ describe('CommandExecutor policy output', () => {
     } finally { executor.dispose() }
   })
 
+  it.skipIf(process.platform !== 'win32')('策略降级取消清理独立孙进程', async () => {
+    const workspace = temp('mcu-policy-tree-')
+    writeFileSync(join(workspace, 'child.cjs'), "const fs = require('node:fs'); setTimeout(() => fs.writeFileSync('late.txt','bad'), 1600)\n")
+    writeFileSync(join(workspace, 'parent.cjs'), `const { spawn } = require('node:child_process'); const child = spawn(process.execPath, ['child.cjs'], {detached:true,stdio:'ignore'}); child.unref(); console.log('child-ready'); setInterval(() => {}, 1000)\n`)
+    const executor = new CommandExecutor(workspace, { allowlist: ['node'], capability: { available: false, platform: process.platform, ffi: false, reason: 'test policy fallback' } })
+    const controller = new AbortController()
+    let output = ''
+    const running = executor.run('node', ['parent.cjs'], controller.signal, { onOutput: update => { output = update.stdout } })
+    const settled = running.then(result => ({ result }), error => ({ error }))
+    try {
+      await expect.poll(() => output).toContain('child-ready')
+      controller.abort()
+      expect(await settled).toMatchObject({ error: { name: 'CommandAbortedError' } })
+      await new Promise(done => setTimeout(done, 1800))
+      expect(existsSync(join(workspace, 'late.txt'))).toBe(false)
+    } finally { controller.abort(); await settled; executor.dispose() }
+  })
+
   it('streams before exit and marks capped stderr as truncated', async () => {
     const workspace = temp('mcu-policy-stream-')
     writeFileSync(join(workspace, 'stream.cjs'), "const fs = require('node:fs'); console.error('diagnostic-over-limit'); const timer = setInterval(() => { if (fs.existsSync('release.txt')) { clearInterval(timer); console.log('done') } }, 20)\n")

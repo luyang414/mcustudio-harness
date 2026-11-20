@@ -163,7 +163,8 @@ export function journalToolPresentation(block: ToolBlock) {
       const args = input['args'] ?? []
       if (!Array.isArray(args) || !args.every(arg => typeof arg === 'string')) throw new Error('invalid command args')
       const command = [input['command'], ...args].map(value => typeof value === 'string' && value !== '' && /^[\w./:\\=-]+$/u.test(value) ? value : JSON.stringify(value)).join(' ')
-      return { name: 'bash', arguments: JSON.stringify({ command, description: command, ...(typeof input['cwd'] === 'string' ? { workdir: input['cwd'] } : {}) }) }
+      return { name: 'bash', arguments: JSON.stringify({ command, description: command, ...(typeof input['cwd'] === 'string' ? { workdir: input['cwd'] } : {}),
+        ...(input['run_in_background'] === true ? { run_in_background: true } : {}) }) }
     }
     const path = typeof input['path'] === 'string' && input['path'].trim() !== ''
     const write = block.name === 'write_file' && path && typeof input['content'] === 'string'
@@ -195,8 +196,10 @@ export function journalToolResultPresentation(block: ToolBlock) {
     : block.result?.startsWith(prefix) === true && block.result.endsWith(suffix) ? block.result.slice(prefix.length, -suffix.length) : block.result
   const meta = block.name === 'Agent' ? { localSubagentStatus: journalSubagentStatus(block) }
     : { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
+    ...(block.imagePath === undefined ? {} : { path: block.imagePath }),
     ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) }
-  return { content: text === undefined ? [] : [{ type: 'text', text }], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
+  const imageBlocks = (block.images ?? []).map(image => ({ type: 'image', attachment: image }))
+  return { content: [...(text === undefined ? [] : [{ type: 'text', text }]), ...imageBlocks], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
     ...(meta === undefined ? {} : { meta }) }
 }
 /** Parse the complete list carried by a todo_write call; malformed calls never become durable writes. */

@@ -73,7 +73,7 @@ it('计划模式只暴露读取工具和原版 exit_plan_mode 提交入口', () 
   try {
     const names = createCodingTools({ workspaceRoot: root, ledger: new ApprovalLedger(), mode: 'workspace-write', planMode: true })
       .map(tool => tool.name)
-    expect(names).toEqual(['read_file', 'list_files', 'find_files', 'search_files', 'todo_read', 'exit_plan_mode'])
+    expect(names).toEqual(['read_file', 'read_image', 'list_files', 'find_files', 'search_files', 'todo_read', 'exit_plan_mode'])
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

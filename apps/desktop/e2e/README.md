@@ -152,6 +152,8 @@ pnpm test:cdp:advanced  # 命令审批：批准→真实执行 exit0、拒绝→
 pnpm test:cdp:more      # 斜杠命令菜单、/compact 历史短时明确提示、附件入口、工作区列表
 pnpm test:cdp:queue-ui  # 长任务运行中展开排队条，真实点击删除按钮并验证队列变化
 pnpm test:cdp:settings  # 设置分区：通知、模型设置（可见性/上下文）、会话、终端、环境、MCP 服务器、Prompt 模板
+node scripts/cdp-read-image.mjs  # read_image：DeepSeek V4.1 Flash 读取工作区 PNG，核对工具结果与 DSH 图片卡
+node scripts/cdp-background-jobs.mjs  # 后台命令：exec_command run_in_background + job_output 真实模型链路
 pnpm test:cdp:all       # 依次跑上面七套
 ```
 公共连接逻辑在 `scripts/lib/cdp-driver.mjs`（`launchApp` 起 Electron+CDP、`view` 读快照、`waitReady`、`sendMessage`）。所有脚本统一用**真实** Command Code Go 模型 `deepseek/deepseek-v4.1-flash`（`TEST_MODEL`，经进程环境 `MCU_MODEL_*` 覆盖，凭据读 `~/.pi/agent/auth.json`，不改工作区配置）。新增功能照此加断言即可，无需 Playwright、也无需人工点击。注意：此路径接**本机真实模型**（有网络与费用），适合 UI/状态/链路验证；依赖可控 provider 的确定性回归仍用 `dsh-*.spec.ts` 在正常终端跑。

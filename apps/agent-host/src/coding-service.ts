@@ -23,6 +23,7 @@ import {
   searchWorkspace,
   transcriptOf,
   type ApprovalView,
+  type BackgroundJobManager,
   type TranscriptMessage,
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
@@ -66,7 +67,7 @@ import {
   type SaveCustomEndpointInput,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
-import { resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
+import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
@@ -87,7 +88,7 @@ import {
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
-import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
+import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
   type HostService,
@@ -594,6 +595,7 @@ class CodingApprovalGate implements ApprovalGate {
           ...(request.sandboxMode === undefined ? {} : { sandboxMode: request.sandboxMode }),
           ...(request.justification === undefined ? {} : { justification: request.justification }),
           ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
+          ...(request.background === true ? { background: true } : {}),
           external: request.external === undefined || request.external === null
             ? null
             : { server: request.external.server, tool: request.external.tool, arguments: request.external.arguments },
@@ -887,6 +889,7 @@ export function createCodingService(
   let modelRetries = restoreModelRetries([])
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
+  let backgroundJobs: BackgroundJobManager | undefined
   const projectSnapshot = createCodingSnapshotProjection()
   const supportsImages = () => session?.session.model?.input.includes('image') === true
   let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
@@ -1250,6 +1253,7 @@ const settleFinalizing = async (): Promise<void> => {
       const cwdRaw = typeof raw['cwd'] === 'string' && raw['cwd'] !== '' ? raw['cwd'] : null
       const cwd = cwdRaw === null ? null : workspacePath(workspaceRoot, cwdRaw)
       const inputHash = createHash('sha256').update(JSON.stringify(input)).digest('hex')
+      const background = raw['run_in_background'] === true
       return {
         toolCallId,
         toolName,
@@ -1262,7 +1266,8 @@ const settleFinalizing = async (): Promise<void> => {
         args,
         executable,
         ...access,
-        timeoutMs: access.timeoutMs ?? 30_000,
+        timeoutMs: background ? BACKGROUND_COMMAND_TIMEOUT_MS : access.timeoutMs ?? 30_000,
+        ...(background ? { background: true } : {}),
         ...(cwd === null ? {} : { cwd }),
         expiresAt: new Date(Date.now() + APPROVAL_TIMEOUT_MS).toISOString(),
         evidenceRef: 'coding:exec_command',
@@ -1297,7 +1302,7 @@ const settleFinalizing = async (): Promise<void> => {
       const call = liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
         call.args = toolViewArgs(call.name, event.args ?? call.args)
-        Object.assign(call, toolResultFields(event.partialResult, false), { status: 'running' })
+        Object.assign(call, toolResultFields(event.partialResult, false, false, event.toolCallId), { status: 'running' })
       }
       notify()
       return
@@ -1305,7 +1310,7 @@ const settleFinalizing = async (): Promise<void> => {
     if (event.type === 'tool_execution_end') {
       const call = liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
-        Object.assign(call, toolResultFields(event.result, event.isError))
+        Object.assign(call, toolResultFields(event.result, event.isError, false, event.toolCallId))
       }
       notify()
       return
@@ -1469,6 +1474,14 @@ const settleFinalizing = async (): Promise<void> => {
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
+          supportsImages: () => supportsImages(),
+          onBackgroundJobs: manager => {
+            const previous = backgroundJobs
+            backgroundJobs = manager
+            // A rebuild can replace the toolset without going through closeCurrent;
+            // never leave the previous session's process manager unreachable.
+            if (previous !== undefined && previous !== manager) void previous.dispose()
+          },
           ...(env.MCU_COMMAND_ALLOWLIST === undefined || env.MCU_COMMAND_ALLOWLIST.trim() === ''
             ? {}
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
@@ -1656,35 +1669,42 @@ const settleFinalizing = async (): Promise<void> => {
   const revertUnavailableReason = (): string | undefined =>
     revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
-  const closeCurrent = (): void => {
-    // 关闭/切换会话时让知识句柄失效：新会话不得继续使用旧上下文的成功回执。
-    knowledge?.invalidateSession(activeSessionId, 'session closed or switched')
-    questions.closeAll('invalidated')
-    queueItems = []
-    queueRecovery = undefined
-    durableQueue.clear()
-    dispatchedSubmissions.clear()
-    durableSteering.clear()
-    submissions = undefined
-    submissionRecovery = undefined
-    cancelPendingSubmissions = false
-    approvals.cancelAll()
-    unsubscribeEvents?.()
-    unsubscribeEvents = undefined
-    session?.dispose()
-    session = undefined
-    transcript = []
-    changedFiles.clear()
-    clearFileSnapshots()
-    turnBaseline = undefined
-    toolCalls.length = 0
-    liveToolCalls.clear()
-    streamingAssistant = ''
-    history = []
-    modelRetries = restoreModelRetries([])
-    attachmentDrafts.clear()
-    attachmentMetadata = new Map()
-    streamingMessage = undefined
+  let closeCurrentPromise: Promise<void> | undefined
+  const closeCurrent = (): Promise<void> => {
+    if (closeCurrentPromise !== undefined) return closeCurrentPromise
+    closeCurrentPromise = (async (): Promise<void> => {
+      // 关闭或切换会话时先让旧知识句柄失效。
+      knowledge?.invalidateSession(activeSessionId, 'session closed or switched')
+      questions.closeAll('invalidated')
+      queueItems = []
+      queueRecovery = undefined
+      durableQueue.clear()
+      dispatchedSubmissions.clear()
+      durableSteering.clear()
+      submissions = undefined
+      submissionRecovery = undefined
+      cancelPendingSubmissions = false
+      approvals.cancelAll()
+      unsubscribeEvents?.()
+      unsubscribeEvents = undefined
+      await backgroundJobs?.dispose()
+      backgroundJobs = undefined
+      session?.dispose()
+      session = undefined
+      transcript = []
+      changedFiles.clear()
+      clearFileSnapshots()
+      turnBaseline = undefined
+      toolCalls.length = 0
+      liveToolCalls.clear()
+      streamingAssistant = ''
+      history = []
+      modelRetries = restoreModelRetries([])
+      attachmentDrafts.clear()
+      attachmentMetadata = new Map()
+      streamingMessage = undefined
+    })().finally(() => { closeCurrentPromise = undefined })
+    return closeCurrentPromise
   }
 
   /** 会话切换按调用顺序串行：快速连点只会按顺序落到最后一个会话，不会交叉绑定模型。 */
@@ -1697,7 +1717,7 @@ const settleFinalizing = async (): Promise<void> => {
   const switchOne = async (sessionId: string): Promise<boolean> => {
     if (finalizing()) await settleFinalizing()
     if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running' || !sessions.has(sessionId)) return false
-    closeCurrent()
+    await closeCurrent()
     activeSessionId = sessionId
     commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
     loadCapabilities(sessionId)
@@ -1743,6 +1763,8 @@ const settleFinalizing = async (): Promise<void> => {
     }
     unsubscribeEvents?.()
     unsubscribeEvents = undefined
+    await backgroundJobs?.dispose()
+    backgroundJobs = undefined
     session?.dispose()
     session = undefined
     try {
@@ -1993,6 +2015,8 @@ const settleFinalizing = async (): Promise<void> => {
         capabilitiesRefreshPending = false
         status = { status: 'booting', mode: 'coding' }
         unsubscribeEvents?.()
+        await backgroundJobs?.dispose()
+        backgroundJobs = undefined
         session?.dispose()
         session = undefined
         notify()
@@ -2150,7 +2174,7 @@ const settleFinalizing = async (): Promise<void> => {
       return attachmentDrafts.stage(upload, supportsImages())
     },
     readImageAttachment(attachmentId) {
-      return committedImage(history, attachmentMetadata, attachmentId)
+      return committedImage(history, attachmentMetadata, attachmentId) ?? committedToolImage(history, attachmentId)
     },
     async submitAttachments(text, receipts) {
       const owner = session
@@ -2200,7 +2224,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
       modelConfig = next
       persistModel(stateRoot, next)
-      closeCurrent()
+      await closeCurrent()
       binding?.dispose()
       binding = undefined
       status = { status: 'idle', mode: 'coding' }
@@ -2229,6 +2253,8 @@ const settleFinalizing = async (): Promise<void> => {
             const activeSession = session
             if (activeSession === undefined) throw new Error('无法安全停止当前会话轮次。')
             approvals.cancelAll()
+            await backgroundJobs?.dispose()
+            backgroundJobs = undefined
             for (const call of toolCalls) {
               if (call.status === 'running') call.status = 'cancelled'
             }
@@ -2249,6 +2275,8 @@ const settleFinalizing = async (): Promise<void> => {
       status = { status: 'booting', mode: 'coding' }
       notify()
       unsubscribeEvents?.()
+      await backgroundJobs?.dispose()
+      backgroundJobs = undefined
       session?.dispose()
       session = undefined
       attachmentDrafts.clear()
@@ -2297,7 +2325,7 @@ const settleFinalizing = async (): Promise<void> => {
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
         modelConfig = next
         persistModel(stateRoot, next)
-        closeCurrent()
+        await closeCurrent()
         binding?.dispose()
         binding = undefined
         status = { status: 'idle', mode: 'coding' }
@@ -2914,6 +2942,8 @@ const settleFinalizing = async (): Promise<void> => {
       }
       unsubscribeEvents?.()
       unsubscribeEvents = undefined
+      await backgroundJobs?.dispose()
+      backgroundJobs = undefined
       terminal?.dispose()
       terminal = undefined
       session?.dispose()

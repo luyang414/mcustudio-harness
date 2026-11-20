@@ -1,8 +1,8 @@
-import { spawn } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import type { CommandOutputListener } from './command-output.js'
 import { existsSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { isAbsolute, join, relative, resolve } from 'node:path'
 import { resolveExecutable } from './executable.js'
 import { runAsCurrentUser } from './win32/current-user.js'
 import { AclUnavailableError, AclSandbox, detectAclCapability, type AclCapability, type AclEnforcement, type AclMode, type AclRunResult, type IntegrityLevel } from './win32/index.js'
@@ -93,6 +93,8 @@ const METACHARS = /[;&|<>`$]/
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000
 export const MAX_COMMAND_TIMEOUT_MS = 600_000
+/** Background jobs use a long safety deadline; explicit job_kill remains the normal stop path. */
+export const BACKGROUND_COMMAND_TIMEOUT_MS = 24 * 60 * 60 * 1000
 
 export function validateCommandTimeout(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1 || value > MAX_COMMAND_TIMEOUT_MS) {
@@ -114,6 +116,50 @@ export class CommandAbortedError extends Error {
     super(phase)
     this.name = 'CommandAbortedError'
   }
+}
+
+/** Policy-only mode has no Job object: use taskkill /T on Windows so grandchildren die too. */
+function killPolicyTree(child: ChildProcess): Promise<void> {
+  if (process.platform !== 'win32') {
+    try { process.kill(-child.pid!, 'SIGKILL') } catch { child.kill('SIGKILL') }
+    return Promise.resolve()
+  }
+  if (child.pid === undefined) {
+    child.kill('SIGKILL')
+    return Promise.resolve()
+  }
+  return new Promise(resolve => {
+    let settled = false
+    const finish = (): void => {
+      if (settled) return
+      settled = true
+      resolve()
+    }
+    const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe')
+    let killer: ChildProcess
+    try {
+      killer = spawn(taskkill, ['/pid', String(child.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true })
+    } catch {
+      child.kill('SIGKILL')
+      finish()
+      return
+    }
+    killer.on('error', () => {
+      try { child.kill('SIGKILL') } catch { /* already gone */ }
+      finish()
+    })
+    killer.on('close', code => {
+      if (code !== 0) {
+        try { child.kill('SIGKILL') } catch { /* already gone */ }
+      }
+      finish()
+    })
+    // A hung taskkill must not leave the command promise pending forever.
+    setTimeout(() => {
+      try { child.kill('SIGKILL') } catch { /* already gone */ }
+      finish()
+    }, 3000).unref()
+  })
 }
 
 function defaultAclFactory(options: {
@@ -251,9 +297,11 @@ export class CommandExecutor {
     command: string,
     args: readonly string[] = [],
     signal?: AbortSignal,
-    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener; timeoutMs?: number } = {},
+    options: { mode?: SandboxMode; executable?: string; cwd?: string; onOutput?: CommandOutputListener; timeoutMs?: number; background?: boolean } = {},
   ): Promise<CommandResult> {
-    const timeoutMs = options.timeoutMs === undefined ? this.timeoutMs : validateCommandTimeout(options.timeoutMs)
+    const timeoutMs = options.background === true
+      ? BACKGROUND_COMMAND_TIMEOUT_MS
+      : options.timeoutMs === undefined ? this.timeoutMs : validateCommandTimeout(options.timeoutMs)
     const mode = options.mode ?? this.defaultMode
     if (mode !== 'danger-full-access' || !this.allowUnrestrictedCommands) this.validate(command, args)
     if (options.cwd !== undefined) {
@@ -375,6 +423,8 @@ export class CommandExecutor {
       const child = spawn(executable, [...args], {
         cwd: cwd ?? this.root,
         shell: false,
+        // POSIX policy fallback gets its own process group for tree cancellation.
+        detached: process.platform !== 'win32',
         env: {
           // 用构造时的 PATH 快照；跨平台只注入运行所需的最小变量。
           PATH: this.trustedPath,
@@ -415,21 +465,37 @@ export class CommandExecutor {
       child.stdout.on('data', (chunk: Buffer) => collect(chunk, 'stdout'))
       child.stderr.on('data', (chunk: Buffer) => collect(chunk, 'stderr'))
       let finished = false
-      const timer = setTimeout(() => {
-        if (finished) return
-        finished = true
-        child.kill('SIGKILL')
-        done({ exitCode: null, stdout, stderr, timedOut: true, truncated })
-      }, timeoutMs)
-      const onAbort = () => {
+      let termination: 'timeout' | 'abort' | undefined
+      let terminationTimer: ReturnType<typeof setTimeout> | undefined
+      const flushDecoders = (): void => {
+        stdout += decoders.stdout.end().slice(0, Math.max(0, this.outputCapBytes - stdout.length))
+        stderr += decoders.stderr.end().slice(0, Math.max(0, this.outputCapBytes - stderr.length))
+        onOutput?.({ stdout, stderr, truncated })
+      }
+      const settleTermination = (): void => {
         if (finished) return
         finished = true
         clearTimeout(timer)
-        child.kill('SIGKILL')
+        if (terminationTimer !== undefined) clearTimeout(terminationTimer)
         signal?.removeEventListener('abort', onAbort)
-        // 取消必须作为取消返回，不能伪装成一次正常退出的命令结果。
-        fail(new CommandAbortedError('ABORTED'))
+        flushDecoders()
+        if (termination === 'abort') fail(new CommandAbortedError('ABORTED'))
+        else done({ exitCode: null, stdout, stderr, timedOut: true, truncated })
       }
+      const terminate = (kind: 'timeout' | 'abort'): void => {
+        if (finished || termination !== undefined) return
+        termination = kind
+        clearTimeout(timer)
+        signal?.removeEventListener('abort', onAbort)
+        void killPolicyTree(child).then(() => {
+          if (finished) return
+          // Do not let a broken taskkill leave the command promise pending forever.
+          terminationTimer = setTimeout(settleTermination, 3000)
+        })
+      }
+      let timer: ReturnType<typeof setTimeout>
+      function onAbort(): void { terminate('abort') }
+      timer = setTimeout(() => terminate('timeout'), timeoutMs)
       if (signal) {
         if (signal.aborted) onAbort()
         else signal.addEventListener('abort', onAbort, { once: true })
@@ -438,17 +504,20 @@ export class CommandExecutor {
         if (finished) return
         finished = true
         clearTimeout(timer)
+        if (terminationTimer !== undefined) clearTimeout(terminationTimer)
         signal?.removeEventListener('abort', onAbort)
         fail(error)
       })
       child.on('close', (code) => {
         if (finished) return
+        if (termination !== undefined) {
+          settleTermination()
+          return
+        }
         finished = true
         clearTimeout(timer)
         signal?.removeEventListener('abort', onAbort)
-        stdout += decoders.stdout.end().slice(0, Math.max(0, this.outputCapBytes - stdout.length))
-        stderr += decoders.stderr.end().slice(0, Math.max(0, this.outputCapBytes - stderr.length))
-        onOutput?.({ stdout, stderr, truncated })
+        flushDecoders()
         done({ exitCode: code, stdout, stderr, timedOut: false, truncated })
       })
     })

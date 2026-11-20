@@ -936,6 +936,22 @@ describe('DSH transport actions', () => {
     } finally { cancel.abort(); carrier.dispose() }
   })
 
+  it('shows background approval with the actual 24-hour limit instead of the foreground timeout', async () => {
+    const backgroundApproval = { ...approval, background: true, timeoutMs: 86_400_000 }
+    const base = view({ ...coding, permissionMode: 'workspace-write', activeTurnId: 'turn-1' })
+    const carrier = createDshTransport({ getView: async () => ({ ...base, snapshot: { ...base.snapshot!, pending: [backgroundApproval] } }), onView: () => () => {}, codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const cancel = new AbortController()
+    try {
+      await carrier.ready
+      const events = carrier.rpc.open('/api', '$events', {}, cancel.signal)
+      await events.next()
+      const request = (await events.next()).value as { request: { reason: string } }
+      expect(request.request.reason).toContain('后台任务：命令返回后继续运行')
+      expect(request.request.reason).toContain('实际执行时限 24 小时')
+      expect(request.request.reason).not.toContain('86400 秒')
+    } finally { cancel.abort(); carrier.dispose() }
+  })
+
   it('uses the original approval waterfall once and rejects stale answers', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const writable: CodingView = { ...coding, permissionMode: 'workspace-write', activeTurnId: 'turn-1' }

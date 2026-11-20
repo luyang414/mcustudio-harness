@@ -4,7 +4,7 @@ import type { CodingJournalRecord, CodingJournalUsage } from './journal.js'
 /** 只读快照的线格式：从 Host 到 renderer 的全部状态，不含任何模型自述。 */
 
 import { codingMessagesAt, codingTodosAt, codingToolCallAt, type CodingMessageView, type CodingTodoItem, type CodingToolCallView, type CodingPermissionMode } from './coding.js'
-import { MAX_TEXT_CHARS } from './constants.js'
+import { MAX_APPROVAL_TIMEOUT_MS, MAX_TEXT_CHARS } from './constants.js'
 import {
   arrayAt,
   boolAt,
@@ -102,6 +102,7 @@ export interface ApprovalView {
   readonly sandboxMode?: 'workspace-write' | 'danger-full-access'
   readonly justification?: string
   readonly timeoutMs?: number
+  readonly background?: boolean
   readonly external: ExternalCallView | null
   readonly expiresAt: string
   readonly requestedAt: string
@@ -431,7 +432,8 @@ function approvalAt(value: unknown, path: string): ApprovalView {
     ...(cwd === undefined ? {} : { cwd }),
     ...(record['sandboxMode'] === undefined ? {} : { sandboxMode: enumAt(record['sandboxMode'], child(path, 'sandboxMode'), ['workspace-write', 'danger-full-access'] as const) }),
     ...(record['justification'] === undefined ? {} : { justification: textAt(record['justification'], child(path, 'justification')) }),
-    ...(record['timeoutMs'] === undefined ? {} : { timeoutMs: intAt(record['timeoutMs'], child(path, 'timeoutMs'), { min: 1, max: 600_000 }) }),
+    ...(record['timeoutMs'] === undefined ? {} : { timeoutMs: intAt(record['timeoutMs'], child(path, 'timeoutMs'), { min: 1, max: MAX_APPROVAL_TIMEOUT_MS }) }),
+    ...(record['background'] === undefined ? {} : { background: boolAt(record['background'], child(path, 'background')) }),
     external: external ?? null,
     expiresAt: isoAt(presentAt(record, 'expiresAt', path), child(path, 'expiresAt')),
     requestedAt: isoAt(presentAt(record, 'requestedAt', path), child(path, 'requestedAt')),

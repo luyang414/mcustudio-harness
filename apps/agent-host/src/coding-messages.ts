@@ -1,4 +1,4 @@
-import { codingContextSourceAt, codingSubagentAt, codingTodosAt, MAX_TEXT_CHARS, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
@@ -93,7 +93,35 @@ export function toolViewArgs(name: string, value: unknown, fullText = false): st
   return text.length <= MAX_TEXT_CHARS ? text : toolViewText(value)
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'subagent'> {
+function toolImageAttachments(content: unknown, anchor: string | undefined): CodingImageAttachment[] | undefined {
+  if (anchor === undefined || !Array.isArray(content)) return undefined
+  const images: CodingImageAttachment[] = []
+  for (const [index, block] of content.entries()) {
+    if (images.length >= ATTACHMENT_LIMITS.maxImagesPerMessage) break
+    if (typeof block !== 'object' || block === null) continue
+    const record = block as Record<string, unknown>
+    if (record['type'] !== 'image' || typeof record['data'] !== 'string' || typeof record['mimeType'] !== 'string') continue
+    const mediaType = ATTACHMENT_LIMITS.mediaTypes.find(item => item === record['mimeType'])
+    if (mediaType === undefined) continue
+    const bytes = Buffer.from(record['data'], 'base64')
+    if (bytes.byteLength === 0 || bytes.toString('base64') !== record['data'] || bytes.byteLength > ATTACHMENT_LIMITS.maxImageBytes) continue
+    let dimensions
+    try { dimensions = imageDimensionsFromData(bytes) } catch { continue }
+    if (dimensions === undefined || 'image/' + dimensions.type !== mediaType
+      || dimensions.width > ATTACHMENT_LIMITS.maxImageDimension || dimensions.height > ATTACHMENT_LIMITS.maxImageDimension
+      || dimensions.width * dimensions.height > ATTACHMENT_LIMITS.maxImagePixels) continue
+    images.push({
+      attachmentId: `tool-image:${anchor}:${index}`,
+      bytes: bytes.byteLength,
+      mediaType,
+      width: dimensions.width,
+      height: dimensions.height,
+    })
+  }
+  return images.length === 0 ? undefined : images
+}
+
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent'> {
   const details = result.details as Record<string, unknown> | undefined
   let subagent: CodingToolCallView['subagent']
   if (details !== undefined && typeof details['childSessionId'] === 'string' && typeof details['roleName'] === 'string') {
@@ -111,6 +139,7 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
       ...(boundary === undefined ? {} : { executionBoundary: boundary }) } : undefined
   const truncated = details?.['truncated'] === true
   const subagentStatus = subagent?.status === 'error' ? 'failed' : subagent?.status === 'aborted' ? 'cancelled' : subagent?.status === 'completed' ? 'completed' : undefined
+  const images = toolImageAttachments(result.content, anchor)
   return {
     status: subagentStatus ?? (details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed'),
     result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
@@ -120,6 +149,8 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
     ...(subagent === undefined ? {} : { subagent }),
+    ...(images === undefined ? {} : { images }),
+    ...(images !== undefined && typeof details?.['path'] === 'string' ? { imagePath: details['path'] } : {}),
   }
 }
 
@@ -250,7 +281,10 @@ export function projectCodingMessages(
           // The provider may emit a placeholder before the tool id and name arrive.
           if (!block.id || !block.name) return []
           const tool: ToolBlock = { id: blockId, type: 'tool-call', toolCallId: block.id, name: block.name, args: toolViewArgs(block.name, block.arguments, fullText), status: 'queued' }
-          unresolved.set(block.id, { turnId, block: tool })
+          const pending = { turnId, block: tool }
+          // Live tool events use the provider toolCallId; history uses the block id.
+          unresolved.set(blockId, pending)
+          unresolved.set(block.id, pending)
           return [tool]
         }
         default: return []
@@ -287,8 +321,9 @@ export function projectCodingMessages(
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError, fullText), { completedAt: message.timestamp })
+        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
+        unresolved.delete(call.block.id)
       }
     } else if (message.role === 'system') {
       const encoded = message.sections?.['coding_context_sources']
@@ -322,7 +357,7 @@ export function projectCodingMessages(
   for (const call of liveCalls) {
     const pending = unresolved.get(call.id)
     if (!active || pending?.turnId !== turnId) continue
-    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput, subagent } = call
+    const { status, result, diff, exitCode, truncated, fileDiffs, commandOutput, images, imagePath, subagent } = call
     Object.assign(pending.block, { status,
       ...(result === undefined ? {} : { result }),
       ...(diff === undefined ? {} : { diff }),
@@ -331,9 +366,11 @@ export function projectCodingMessages(
       ...(fileDiffs === undefined ? {} : { fileDiffs }),
       ...(commandOutput === undefined ? {} : { commandOutput }),
       ...(subagent === undefined ? {} : { subagent }),
+      ...(images === undefined ? {} : { images }),
+      ...(imagePath === undefined ? {} : { imagePath }),
     })
   }
-  for (const pending of unresolved.values()) {
+  for (const pending of new Set(unresolved.values())) {
     if (pending.block.status === 'queued' && (!active || pending.turnId !== turnId)) {
       Object.assign(pending.block, { status: 'cancelled' })
     }

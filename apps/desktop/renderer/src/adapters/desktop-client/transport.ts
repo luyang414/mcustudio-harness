@@ -748,7 +748,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const tool = live.coding.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call' && block.toolCallId === pending.toolCallId)
           const reason = [`Host 工具：${pending.toolName}`, `命令：${commandLabel(pending.command ?? '', pending.args)}`,
             `参数：${JSON.stringify(pending.args)}`, `可执行文件：${pending.executable ?? '未解析'}`, `工作目录：${pending.cwd ?? live.coding.workspaceRoot}`,
-            ...(pending.timeoutMs === undefined ? [] : [`执行时限：${pending.timeoutMs / 1000} 秒`]),
+            ...(pending.background === true
+              ? ['后台任务：命令返回后继续运行；实际执行时限 24 小时。使用 job_output 查看输出，job_kill 停止。']
+              : pending.timeoutMs === undefined ? [] : [`执行时限：${pending.timeoutMs / 1000} 秒`]),
             pending.sandboxMode === 'danger-full-access'
               ? '本次权限：当前用户权限；无 OS 文件隔离，可修改工作区外文件。仅允许本次命令。'
               : '本次权限：工作区写隔离（partial）；执行后报告实际隔离等级。',

@@ -5,6 +5,7 @@ export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type Mo
 
 export {
   MAX_FRAME_BYTES,
+  MAX_APPROVAL_TIMEOUT_MS,
   MAX_ID_CHARS,
   MAX_LOG_BYTES,
   MAX_PATH_CHARS,
@@ -40,8 +41,8 @@ export {
 } from './frames.js'
 
 export { ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentError, type CodingAttachmentRef,
-  type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageBytes,
-  type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
+  type CodingAttachmentResult, type CodingAttachmentStage, type CodingAttachmentUpload, type CodingFileAttachment,
+  type CodingImageAttachment, type CodingImageBytes, type CodingImageMediaType, type CodingPromptAttachments } from './coding-attachments.js'
 
 
 export {

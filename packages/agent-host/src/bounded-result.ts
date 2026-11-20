@@ -41,10 +41,10 @@ function retentionFailureText(reason: string): string {
  * 反算本页大小，保证 `nextOffset` 对应模型实际看到的全部正文，不会跳字。
  */
 export function pageForUntrustedRead(chars: readonly string[], offset: number,
-  limit: number): { text: string; nextOffset: number } {
+  limit: number, maxBytes = READ_OUTPUT_PAGE_BYTES): { text: string; nextOffset: number } {
   let take = limit
   for (;;) {
-    const page = pageByBytes(chars, offset, take)
+    const page = pageByBytes(chars, offset, take, maxBytes)
     const escapedBytes = Buffer.byteLength(neutralizeReservedMarkers(page.text), 'utf8')
     if (escapedBytes <= MAX_UNTRUSTED_BYTES - 256 || take <= 1) return page
     take = Math.max(1, Math.floor(take * 0.75))

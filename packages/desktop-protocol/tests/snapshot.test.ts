@@ -8,7 +8,9 @@ describe('parseSnapshot', () => {
     const pending = record['pending'] as Record<string, unknown>[]
     pending[0]!['timeoutMs'] = 120000
     expect(expectOk(parseSnapshot(record)).pending[0]?.timeoutMs).toBe(120000)
-    for (const timeoutMs of [0, 1.5, 600001]) {
+    pending[0]!['timeoutMs'] = 86_400_000
+    expect(expectOk(parseSnapshot(record)).pending[0]?.timeoutMs).toBe(86_400_000)
+    for (const timeoutMs of [0, 1.5, 86_400_001]) {
       pending[0]!['timeoutMs'] = timeoutMs
       expect(expectErr(parseSnapshot(record)).path).toBe('snapshot.pending[0].timeoutMs')
     }
