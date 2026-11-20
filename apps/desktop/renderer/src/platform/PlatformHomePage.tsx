@@ -83,7 +83,9 @@ function PlatformSectionPage(props: {
   overview?: OverviewInfo
   records: readonly BuildSummaryView[]
   declaration: DeclarationDraft
+  submitting: boolean
   onOpenDeclaration: () => void
+  onSubmitBuild: () => void
   onBack: () => void
   onOpenBuild: () => void
   onOpenDetail: (operationId: string) => void
@@ -334,10 +336,13 @@ function PlatformSectionPage(props: {
             </dd>
           </dl>
           <div className={css.actions}>
-            <button type="button" onClick={props.onOpenBuild} disabled={recent === undefined}>查看最近构建</button>
-            <button type="button" onClick={props.onOpenSession}>打开构建入口</button>
+            <button type="button" className={css.primary} onClick={props.onSubmitBuild} disabled={props.submitting || defaultConfig === undefined}>
+              {props.submitting ? '正在提交…' : '发起构建'}
+            </button>
+            <button type="button" onClick={props.onOpenBuild}>构建记录</button>
+            <button type="button" onClick={props.onOpenSession}>进入开发会话</button>
           </div>
-          <p className={css.sectionNote}>提交与确认仍在开发会话的构建入口完成；本页只展示已登记配置和操作记录，不自行派发。</p>
+          <p className={css.sectionNote}>发起后打开构建记录页，由用户在页面上核对实际命令与范围后再确认派发；本页不自行派发。</p>
         </section>
         <section className={css.card}>
           <div className={css.cardHeader}>
@@ -419,6 +424,7 @@ export function PlatformHomePage() {
   const [declaration, setDeclaration] = useState<DeclarationDraft>(EMPTY_DECLARATION)
   const [declarationDraft, setDeclarationDraft] = useState<DeclarationDraft>(EMPTY_DECLARATION)
   const [declarationOpen, setDeclarationOpen] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -496,6 +502,7 @@ export function PlatformHomePage() {
         if (!opened) throw new Error('开发会话窗口未打开；请稍后重试。')
         setNotice('已打开该工程的开发会话。')
         setError(undefined)
+        void load()
       } catch (actionError) {
         setError(actionError instanceof Error ? actionError.message : '打开开发会话失败')
       }
@@ -553,6 +560,36 @@ export function PlatformHomePage() {
 
   const updateDeclarationDraft = (patch: Partial<DeclarationDraft>): void => {
     setDeclarationDraft(current => ({ ...current, ...patch }))
+  }
+
+  const submitBuild = async (): Promise<void> => {
+    if (active?.open !== true) {
+      openSession(active?.root)
+      setNotice('已打开开发会话；进入会话后可再次发起构建。')
+      return
+    }
+    setSubmitting(true)
+    setError(undefined)
+    setNotice(undefined)
+    try {
+      const api = window.mcuDesktop.mcu
+      const config = await api.configInfo()
+      if (config.available !== true || config.configId === undefined || config.revision === undefined) {
+        throw new Error(config.reason ?? '构建配置不可用')
+      }
+      const receipt = await api.submitBuild({
+        configId: config.configId,
+        revision: config.revision,
+        requestId: `req-${crypto.randomUUID()}`,
+      })
+      await api.openBuildWindow(receipt.operationId)
+      setNotice(`已提交 ${receipt.operationId}；请在构建记录中核对计划后再确认派发。`)
+      await load()
+    } catch (submitError) {
+      setError(submitError instanceof Error ? submitError.message : '提交构建失败')
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   const chooseNav = (id: NavId): void => {
@@ -916,7 +953,9 @@ export function PlatformHomePage() {
               {...(overview === undefined ? {} : { overview })}
               records={records}
               declaration={declaration}
+              submitting={submitting}
               onOpenDeclaration={openDeclarationDialog}
+              onSubmitBuild={() => { void submitBuild() }}
               onBack={() => setActiveNav('overview')}
               onOpenBuild={() => { void window.mcuDesktop.mcu.openBuildWindow() }}
               onOpenDetail={operationId => openDetail(active?.root, operationId)}

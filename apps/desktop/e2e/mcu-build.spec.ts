@@ -1397,6 +1397,17 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await expect(session.locator('[data-windows-menu]')).toBeVisible({ timeout: 10_000 })
     await expect(session.locator('[data-local-build-dock]')).toBeVisible({ timeout: 30_000 })
 
+    await expect(platform.getByText('工程窗口已打开')).toBeVisible({ timeout: 30_000 })
+    await platform.getByRole('button', { name: '构建与设备' }).click()
+    const buildPromise = app.waitForEvent('window')
+    await platform.getByRole('button', { name: '发起构建' }).click()
+    const build = await buildPromise
+    await build.waitForLoadState('domcontentloaded')
+    await expect(build.locator('.brand')).toContainText('构建记录')
+    await expect(platform.getByText(/已提交 op-/u)).toBeVisible({ timeout: 30_000 })
+    await build.close()
+    await platform.getByRole('button', { name: '工程概览', exact: true }).click()
+
     const overviewPromise = app.waitForEvent('window')
     await card.getByRole('button', { name: '工程概览' }).click()
     const overview = await overviewPromise
