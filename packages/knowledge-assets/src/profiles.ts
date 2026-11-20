@@ -1,11 +1,13 @@
 import type { JsonValue } from './canonical.js'
 import type { IssueCollector } from './issues.js'
+import { validateHardwarePackage, type PackageValidationContext } from './hardware-schema.js'
 
 /**
  * A structure profile tells the importer which formats it can actually read
- * and which shape the data files must have. Schema-level validation of the
- * real package data stays with the query executor (task 1/4); the profile hook
- * is the seam for injecting that validator without changing the store.
+ * and which shape the data files must have. The 0.5 profile carries the full
+ * vendored Schema/reference validator so a bad candidate is rejected before it
+ * enters the visible index; the executor repeats the check when it opens a
+ * package. The 0.4 sample profile keeps the shallow hook.
  */
 export interface DataFileContext {
   readonly path: string
@@ -22,6 +24,8 @@ export interface HardwareProfile {
   readonly evidence_file: string
   readonly allowed_extensions: readonly string[]
   validateDataFile?: (context: DataFileContext) => void
+  /** Full-package validation after every declared file has been parsed. */
+  validatePackage?: (context: PackageValidationContext) => void
 }
 
 export interface AssetSchemaRegistry {
@@ -82,6 +86,7 @@ export const CURRENT_DEEP_PROFILE: HardwareProfile = {
   evidence_file: 'evidence.json',
   allowed_extensions: ['.json', '.md'],
   validateDataFile: validateDeepDataFile,
+  validatePackage: validateHardwarePackage,
 }
 
 /** Design sample layout used by the 0.4.x deep packages. */

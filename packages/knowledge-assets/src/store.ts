@@ -91,6 +91,8 @@ export interface KnowledgeAssetStoreOptions {
   readonly root: string
   readonly registry?: AssetSchemaRegistry
   readonly limits?: Partial<AssetLimits>
+  /** Run the vendored full Schema/reference validation before publishing (default true). */
+  readonly validateDataSchema?: boolean
   readonly now?: () => Date
   readonly installId?: () => string
   /** Deterministic transaction boundaries used to prove crash windows. */
@@ -267,6 +269,7 @@ function directorySegments(relativePath: string): string {
 export class KnowledgeAssetStore {
   readonly root: string
   private readonly registry: AssetSchemaRegistry
+  private readonly validateDataSchema: boolean
   private readonly limits: AssetLimits
   private readonly now: () => Date
   private readonly installId: () => string
@@ -283,6 +286,7 @@ export class KnowledgeAssetStore {
   private constructor(root: string, options: KnowledgeAssetStoreOptions) {
     this.root = root
     this.registry = options.registry ?? DEFAULT_SCHEMA_REGISTRY
+    this.validateDataSchema = options.validateDataSchema !== false
     this.limits = { ...DEFAULT_ASSET_LIMITS, ...options.limits }
     this.now = options.now ?? (() => new Date())
     this.installId = options.installId ?? (() => randomUUID())
@@ -733,6 +737,7 @@ export class KnowledgeAssetStore {
         now: this.now,
         installId: this.installId(),
         issues,
+        ...(this.validateDataSchema ? {} : { validateDataSchema: false }),
       }
       const verified = kind === 'hardware'
         ? verifyStagedHardware(verifyInput)
@@ -929,6 +934,7 @@ export class KnowledgeAssetStore {
         now: this.now,
         installId: this.installId(),
         issues,
+        ...(this.validateDataSchema ? {} : { validateDataSchema: false }),
       }
       const verified = metadata.kind === 'hardware'
         ? verifyStagedHardware(verifyInput)

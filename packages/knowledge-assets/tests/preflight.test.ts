@@ -11,7 +11,7 @@ afterEach(() => {
 })
 
 function storeAt(root: string): KnowledgeAssetStore {
-  return KnowledgeAssetStore.open({ root, now: FIXED_NOW, installId: counterInstalls() })
+  return KnowledgeAssetStore.open({ root, now: FIXED_NOW, installId: counterInstalls(), validateDataSchema: false })
 }
 
 async function planFor(directory: string, kind: 'hardware' | 'sdk-binding' | 'ruleset' = 'hardware', root = temp('kb-root-')) {

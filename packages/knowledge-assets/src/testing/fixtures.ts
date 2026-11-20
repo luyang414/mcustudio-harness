@@ -429,6 +429,8 @@ export async function installSyntheticKnowledgeAssets(options: InstallSyntheticK
     root: options.root,
     now: () => new Date('2026-11-20T00:00:00.000Z'),
     installId: () => `synthetic-install-${++installCounter}`,
+    // Synthetic fixtures are deliberately minimal and are not 0.5 Schema-valid.
+    validateDataSchema: false,
     ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
   })
   const install = async (built: BuiltPackage): Promise<void> => {

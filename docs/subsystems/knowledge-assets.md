@@ -47,7 +47,7 @@
 - 路径必须是以 `/` 分隔的相对路径：拒绝绝对路径、盘符、UNC、父目录段、空段、反斜杠、冒号别名、Windows 保留设备名、尾点/尾空格和大小写冲突。
 - 目录树逐级拒绝符号链接与重解析点；候选目录不得位于受管根内。
 - 包内只允许 `.json` 与 `.md`；带 shebang 的文件、二进制内容和其他扩展名按 `script_content`、`binary_content`、`unsupported_extension` 拒绝。
-- 结构 profile 声明可读的格式版本、查询契约、必需文件、必需分区和证据文件；`validateDataFile` 是接入真实 Schema 校验的钩子。0.5 数据文件可省略 `format_version`，方言文件可以是空对象；内建钩子只要求 JSON 对象、`system/core.json` 的 scope 和分区 core 的 `scope_ref`。
+- 结构 profile 声明可读的格式版本、查询契约、必需文件、必需分区和证据文件。0.5 profile 在**发布前**用仓库 `packages/knowledge-assets/schema/hardware.schema.json` 的完整 `$defs` 校验 `manifest.json`、`system/core.json`、`peripherals/*/core.json` 和 `evidence.json`，并检查证据、scope、pad、selector、route、clock gate/node 引用；Schema 副本的 SHA-256 固定在 `schema/SOURCE.json`。校验失败产生 `structure_profile_violation`，候选不会进入可见索引。`validateDataFile` 仍保留为早期逐文件钩子；测试夹具可显式 `validateDataSchema: false` 使用最小合成包。
 - `ruleset.json` 用 `implementation_registry_ref` 固定执行实现注册表；该三元组只校验形状，不解析为安装依赖，执行器在判定时自行核对。0.5 规则集可省略 `format_version`，由 profile 注册表补齐。
 - `evidence.json` 校验来源/证据结构、`source_ref` 引用和可用定位；`sections[].files`、`sections[].source_refs`、`notice` 与 `dependencies` 必须能在包内或已安装记录中解析，依赖缺失或指纹不符按 `dependency_missing`/`dependency_conflict` 拒绝。
 - `distribution` 只接受 `distributable` 与 `local_only`；`prohibited`、缺失或与来源授权不一致的声明拒绝。`inputs[].redistribution` 在 0.5 契约中可省略：省略视为没有再分发授权，`local_only` 仍可导入，`distributable` 要求所有来源为 `allowed_with_notice`。
@@ -64,11 +64,11 @@
 | `readEvidence(ref, evidence_id)` | 返回证据定位与来源记录；原件未登记或缺失时仍返回定位，只标记 `original` 状态 |
 | `registerSourceOriginal` / `readSourceOriginal` | 宿主登记本机原件（绝对路径、非链接、摘要与大小），读取按不透明 `source_id` 分页；默认校验摘要 |
 | `recover({references})` | 清理暂存与未登记目录；传入的工程/历史/依赖三元组会保护对应目录 |
-| `removeAsset(ref, {references})` | 先更新索引再删目录；被引用或被其他记录依赖时拒绝 |
+| `removeAsset(ref, {references})` | 先更新索引再删目录；被引用或被其他记录依赖时拒绝。宿主必须把工程、历史和目录登记的持久引用传进来；`KnowledgeRuntime.removeAsset` 已统一收集 |
 
 ## 夹具与集成入口
 
-`@agent-desktop/knowledge-assets/testing` 提供 `installSyntheticKnowledgeAssets({root, workspace})`：通过同一预检、确认、发布路径装入合成硬件 V1/V2、对应 SDK 绑定、规则集和一份已登记原件，返回固定三元组、两个 `KnowledgeRelease` 与原件的本机路径。`SYNTHETIC_SOURCE_ID`、`SYNTHETIC_EVIDENCE_ID` 是该夹具的来源与证据标识。`buildSyntheticHardwarePackage` 传 `includeBytes: false` 可生成与 0.5 清单一致、不含 `files[].bytes` 的夹具。
+`@agent-desktop/knowledge-assets/testing` 提供 `installSyntheticKnowledgeAssets({root, workspace})`：通过同一预检、确认、发布路径装入合成硬件 V1/V2、对应 SDK 绑定、规则集和一份已登记原件，返回固定三元组、两个 `KnowledgeRelease` 与原件的本机路径。合成夹具是刻意最小的结构样例，不是 0.5 Schema 合格包，因此夹具 store 显式 `validateDataSchema: false`；生产 store 默认开启完整校验。`SYNTHETIC_SOURCE_ID`、`SYNTHETIC_EVIDENCE_ID` 是该夹具的来源与证据标识。`buildSyntheticHardwarePackage` 传 `includeBytes: false` 可生成与 0.5 清单一致、不含 `files[].bytes` 的夹具。
 
 集成测试入口为 `packages/knowledge-assets/tests/integration.test.ts`；资产预检、生命周期、解析与证据读取分别见同目录 `preflight.test.ts`、`import-lifecycle.test.ts`、`resolution.test.ts`、`canonical.test.ts`。运行：
 
@@ -78,7 +78,7 @@ pnpm exec vitest run packages/knowledge-assets/tests
 
 ## 限制
 
-- `structure_profile` 的钩子只做层内结构检查，真实数据 Schema 校验仍由执行器负责。
+- 0.5 的完整 Schema 与引用校验在导入预检执行；0.4 样例 profile 仍只做浅层结构检查，真实数据语义由对应执行器复核。0.5 数据文件可省略 `format_version`，方言文件可以是空对象。
 - 暂存、提交、回收、原件登记与卸载共用一把索引锁。`preflightImport` 从扫描、复制到计划生成全程持锁，取消或异常在 `finally` 释放；事务钩子运行在锁内，不得重入同一 store。等待超过 `waitMs`（默认 5 秒）返回 `store_busy`。
 - 持有者进程仍存活时，锁不会因文件年龄被抢占，因此长预检不需要心跳也不会让另一个 store 删除正在使用的暂存目录。只有可证明已退出的 pid 会被立即回收；没有可用 pid 的半写锁文件在 `staleMs`（默认 30 秒）后回收。
 - pid 复用是残余风险：崩溃进程的 pid 被无关存活进程复用时，等待者会持续收到 `store_busy`。宿主确认没有导入在运行后删除 `.index.lock`，再调用 `recover()` 清理残留暂存。锁窗口可用 `lock: { staleMs, waitMs }` 调整。

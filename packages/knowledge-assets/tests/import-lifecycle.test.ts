@@ -24,6 +24,7 @@ function storeAt(root: string, options: Options = {}): KnowledgeAssetStore {
     root,
     now: FIXED_NOW,
     installId: counterInstalls(),
+    validateDataSchema: false,
     ...(options.hooks === undefined ? {} : { hooks: options.hooks }),
   })
 }
