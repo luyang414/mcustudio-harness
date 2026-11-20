@@ -163,6 +163,12 @@ export function PlatformHomePage() {
 
   useEffect(() => { void load() }, [load])
 
+  useEffect(() => {
+    const previous = document.title
+    document.title = 'MCU Studio'
+    return () => { document.title = previous }
+  }, [])
+
   const active = projects.find(project => project.root === overview?.root)
     ?? projects.find(project => project.open)
     ?? projects[0]
@@ -209,6 +215,13 @@ export function PlatformHomePage() {
     void run(
       () => window.mcuDesktop.mcu.platform.openOverview(root),
       '已打开该工程的概览窗口。',
+    )
+  }
+
+  const selectProject = (root: string): void => {
+    void run(
+      () => window.mcuDesktop.mcu.platform.selectProject(root),
+      '已切换平台工程。',
     )
   }
 
@@ -279,7 +292,7 @@ export function PlatformHomePage() {
                 type="button"
                 className={`${css.projectListRow} ${project.root === active?.root ? css.projectListRowCurrent : ''}`}
                 title={project.root}
-                onClick={() => openOverview(project.root)}
+                onClick={() => selectProject(project.root)}
               >
                 {project.displayName}
               </button>

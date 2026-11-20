@@ -1351,6 +1351,12 @@ test('平台主页列出工程并可进入工程概览', async () => {
     const platform = await app.firstWindow()
     await platform.waitForLoadState('domcontentloaded')
     await expect(platform.locator('[data-platform-home]')).toBeVisible({ timeout: 30_000 })
+    const menuVisible = await app.evaluate(({ BrowserWindow }) => (
+      BrowserWindow.getAllWindows()
+        .find(candidate => !candidate.isDestroyed() && candidate.getTitle() === 'MCU Studio')
+        ?.isMenuBarVisible() ?? false
+    ))
+    expect(menuVisible).toBe(true)
     const card = platform.locator('[data-platform-project]').filter({ hasText: 'EXTI_ToggleLed_IT' }).first()
     await expect(card).toBeVisible({ timeout: 30_000 })
     await expect(card).toContainText(projectRoot)

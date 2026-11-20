@@ -307,6 +307,8 @@ const api = Object.freeze({
         ipcRenderer.invoke('desktop:platform-focus-project', root) as Promise<boolean>,
       openSession: (root: string): Promise<boolean> =>
         ipcRenderer.invoke('desktop:platform-open-session', root) as Promise<boolean>,
+      selectProject: (root: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-select-project', root) as Promise<boolean>,
     }),
   }),
 })

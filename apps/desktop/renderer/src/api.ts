@@ -134,6 +134,7 @@ export interface McuDesktopApi {
       openBuild(root: string, operationId: string): Promise<boolean>
       focusProject(root: string): Promise<boolean>
       openSession(root: string): Promise<boolean>
+      selectProject(root: string): Promise<boolean>
     }
     openBuildWindow(operationId?: string): Promise<boolean>
   }

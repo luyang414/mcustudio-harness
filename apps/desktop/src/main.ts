@@ -324,6 +324,47 @@ function showDesktopNotification(title: string, body: string): boolean {
   return true
 }
 
+/** 平台窗沿用旧标题栏菜单，只保留应用与编辑；DSH 窗继续使用自己的自绘菜单。 */
+function installPlatformWindowMenu(target: InstanceType<typeof BrowserWindow>): void {
+  if (process.platform !== 'win32') return
+  const labels = captionLabels(app.getLocale())
+  target.setMenu(Menu.buildFromTemplate([
+    {
+      label: labels.application,
+      submenu: [
+        {
+          label: labels.about,
+          click: () => {
+            void dialog.showMessageBox(target, {
+              type: 'info',
+              title: labels.about,
+              message: 'McuStudio Harness',
+              detail: `版本 ${app.getVersion()}`,
+            })
+          },
+        },
+        { type: 'separator' },
+        { label: labels.exit, click: () => { app.quit() } },
+      ],
+    },
+    {
+      label: labels.edit,
+      submenu: [
+        { role: 'undo', label: labels.undo },
+        { role: 'redo', label: labels.redo },
+        { type: 'separator' },
+        { role: 'cut', label: labels.cut },
+        { role: 'copy', label: labels.copy },
+        { role: 'paste', label: labels.paste },
+        { role: 'delete', label: labels.delete },
+        { type: 'separator' },
+        { role: 'selectAll', label: labels.selectAll },
+      ],
+    },
+  ]))
+  target.setMenuBarVisibility(true)
+}
+
 /** Windows DSH 模式用 40 DIP 自绘标题栏，隐藏 Electron 默认菜单行；快捷键仍由隐藏菜单注册。 */
 function installWindowsApplicationMenu(): void {
   if (process.platform !== 'win32') return
@@ -1086,6 +1127,7 @@ async function openBuildWindow(projectRoot: string, operationId?: string): Promi
     const windowId = randomUUID()
     windowsById.set(windowId, created)
     buildWindowProjects.set(windowId, projectRoot)
+    installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
     created.webContents.on('did-fail-load', (_event, code, description) => {
@@ -1140,6 +1182,7 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
     windowsById.set(windowId, created)
     // 与构建窗共用“窗口 → 工程”登记：概览页只读配置与记录，仍由主进程校验归属。
     buildWindowProjects.set(windowId, projectRoot)
+    installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
     created.on('closed', () => {
@@ -1207,6 +1250,7 @@ async function openPlatformWindow(projectRoot = workspaceRoot): Promise<boolean>
     // 平台页只读该工程的登记配置与记录；概览/详情请求仍由主进程校验归属。
     buildWindowProjects.set(windowId, projectRoot)
     platformProjectRoot = projectRoot
+    installPlatformWindowMenu(created)
     created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
     created.webContents.on('will-navigate', event => event.preventDefault())
     created.on('closed', () => {
@@ -1827,6 +1871,13 @@ if (!gotLock) {
       const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
       if (!known) throw new Error('Unknown project')
       return openProjectSession(requested)
+    })
+    ipcMain.handle('desktop:platform-select-project', async (event, root: unknown) => {
+      if (buildFrameProject(event) === undefined) throw new Error('Unregistered platform frame')
+      const requested = typeof root === 'string' ? resolve(root) : ''
+      const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
+      if (!known) throw new Error('Unknown project')
+      return openPlatformWindow(requested)
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。
