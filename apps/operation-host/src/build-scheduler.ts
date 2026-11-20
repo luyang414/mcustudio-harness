@@ -11,7 +11,7 @@
  */
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { isAbsolute, relative, resolve } from 'node:path'
+import { relative, resolve } from 'node:path'
 import { AclSandbox } from '@agent-desktop/sandbox'
 import { BuildArchive } from './build-archive.js'
 import { validateBuildConfigSnapshot, type BuildConfigSnapshot } from './config-snapshot.js'
@@ -1002,9 +1002,8 @@ export class OperationBuildScheduler {
     const monitorOk = seal.complete && !seal.changed && !seal.overflow && rootChanged === undefined && rootEvidence.ok
     const coverageOk = coverage.gap === null
     const artifactOk = hex !== undefined && hex.size > 0 && hexValidation.valid && hex.mtimeMs >= Date.parse(startedAt) - 2_000
-    // 快照缺口（联接、不可读、超限、枚举截断）与无路径事件复核缺口都意味着输入证据不完整，成功判据必须拒绝。
     // 链接输入以实际链接命令为准：快照里“唯一的 .ld”可能并未参与链接。
-    // 找不到 -T 时（例如空目标）才退回快照发现结果。
+    // 没有实际链接命令就没有链接输入证据，不能退回快照候选（静默构建会因此误报成功）。
     let buildLog = ''
     try {
       buildLog = readFileSync(archive.logPath, 'utf8')
@@ -1012,12 +1011,9 @@ export class OperationBuildScheduler {
       buildLog = ''
     }
     const actualLinker = findLinkerScriptInLog(buildLog, snapshot.cwd)
-    const linkerPath = actualLinker ?? (linker === undefined
-      ? undefined
-      : isAbsolute(linker.script) ? linker.script : resolve(plan.inputSnapshot.roots[0] ?? '', linker.script))
-    const linkerGaps = linkerPath === undefined
-      ? ['linker-script-unresolved']
-      : scanLinkerIncludes(linkerPath, plan.inputSnapshot.roots).gaps
+    const linkerGaps = actualLinker === undefined
+      ? ['linker-command-missing', ...(linker === undefined ? ['linker-script-unresolved'] : [])]
+      : scanLinkerIncludes(actualLinker, plan.inputSnapshot.roots).gaps
     const snapshotGaps = [...inputSnapshot.gaps, ...linkerGaps]
     const evidenceGaps = [
       ...snapshotGaps,
@@ -1208,6 +1204,7 @@ export class OperationBuildScheduler {
         this.settle(operationId, archive, downgraded, {
           startedAt, endedAt, archiveVerified: false, exitCode, activeProcesses, launched,
           preparationError, seal, coverage, hex: hex?.relativePath ?? null, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts,
+          linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null,
         })
         this.active.delete(operationId)
         return
@@ -1218,6 +1215,7 @@ export class OperationBuildScheduler {
         this.settle(operationId, archive, result, {
           startedAt, endedAt, archiveVerified, exitCode, activeProcesses, launched,
           preparationError, seal, coverage, hex: hex?.relativePath ?? null, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts,
+          linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null,
         })
         this.active.delete(operationId)
         return
@@ -1230,7 +1228,7 @@ export class OperationBuildScheduler {
         reason: convergenceUnknown ? 'execution did not converge' : 'result could not be established',
         now: endedAt,
         startedAt,
-        facts: { exitCode, activeProcesses, launched, preparationError, seal, coverage, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts, linkerInput: linkerPath ?? null, linkerDiscovered: linker?.script ?? null },
+        facts: { exitCode, activeProcesses, launched, preparationError, seal, coverage, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts, linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null },
         archiveDir: archive.dir,
       })
       // 进程链已归零才交还主进程的 Job 句柄；未收敛时保留，供停止与核对使用。

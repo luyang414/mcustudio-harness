@@ -113,6 +113,8 @@ interface FakeBehavior {
   writeHex?: boolean
   hex?: string
   writeDeps?: boolean
+  /** 静默构建：不输出实际链接命令，模拟 `make -s`。 */
+  silentLinker?: boolean
   /** 根进程退出后 Job 里仍有活跃进程。 */
   activeProcesses?: number
   /** 进程退出前改写输入，模拟复核窗口内的输入变化。 */
@@ -134,7 +136,7 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
 
 function fakeFactory(behavior: FakeBehavior = {}): BuildProcessFactory {
   return {
-    async prepare(request: BuildRequest): Promise<PreparedBuild> {
+    async prepare(request: BuildRequest, onOutput: (stream: 'stdout' | 'stderr', text: string) => void): Promise<PreparedBuild> {
       lastBuildRequest = request
       let resolveStopped!: () => void
       const stopped = new Promise<void>(resolve => { resolveStopped = resolve })
@@ -150,6 +152,11 @@ function fakeFactory(behavior: FakeBehavior = {}): BuildProcessFactory {
           if (behavior.writeDeps !== false) {
             const projectRoot = dirname(request.cwd)
             writeFileSync(join(outputDir, 'main.d'), `main.o: ${join(projectRoot, 'Src', 'main.c')}\n`)
+          }
+          // 普通构建回显实际链接命令；静默构建没有这一行，不能用快照候选补位。
+          const linkerScript = join(request.cwd, 'STM32F072.ld')
+          if (behavior.silentLinker !== true && existsSync(linkerScript)) {
+            onOutput('stdout', `arm-none-eabi-gcc -o Project.elf -T ${linkerScript} Src/main.c\n`)
           }
         },
         async wait() {
@@ -537,6 +544,18 @@ describe('build execution evidence', () => {
     expect((read['result'] as Record<string, unknown>)['outcome']).toBe('unverified')
     const facts = (read['attempt'] as Record<string, unknown>)['facts'] as Record<string, unknown>
     expect(facts['evidenceGaps']).toContain('linker-script-unresolved')
+  })
+
+  it('downgrades to unverified when the log has no actual linker command', async () => {
+    // 静默构建（make -s）没有 -T 回显；工程内未使用的 .ld 不能被当成链接输入。
+    const run = harness({ behavior: { silentLinker: true } })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read['result']).toMatchObject({ outcome: 'unverified', failureCode: 'artifact_missing', artifacts: [] })
+    const facts = (read['attempt'] as Record<string, unknown>)['facts'] as Record<string, unknown>
+    expect(facts['evidenceGaps']).toContain('linker-command-missing')
+    expect(facts['linkerInput']).toBeNull()
+    expect(facts['linkerDiscovered']).toBeTruthy()
   })
 
   it('accepts unattributed root-metadata events when the roots and inputs are unchanged', async () => {

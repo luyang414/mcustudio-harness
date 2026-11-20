@@ -3,9 +3,11 @@
  * G-16 产品层判例：直接驱动产品的 OperationBuildScheduler（真实监测适配层 +
  * 真实 Win32 构建工厂 + 真实 GCC/Make），而不是脚本层监测适配器。
  *
- * 覆盖 clean、sdk-write-revert、boundary-in-review、monitor-overflow、
- * outside-dependency。其余判例（目录联接换目标、链接脚本根外、残留 HEX）由
- * 产品归档隔离与根身份复核另行记录。
+ * 覆盖 12 例：clean、sdk-write-revert、boundary-in-review、monitor-overflow、
+ * outside-dependency、junction-retarget、outside-linker-script、
+ * linker-script-include-outside、linker-script-deep-include-outside、
+ * linker-script-shadowed-outside、linker-script-shadowed-outside-silent、
+ * stale-hex。静默构建（make -s）没有实际链接命令时必须判 unverified，不能退回快照候选。
  *
  * 用法（Harness 仓库根，先 pnpm build）：
  *   node scripts/verify-input-seal-product.mjs --case all --evidence <目录>
@@ -34,7 +36,7 @@ const { configDigestOf } = await import(new URL('../apps/operation-host/lib/conf
 const { createWindowsBuildProcessFactory } = await import(new URL('../apps/operation-host/lib/win32-build-process.js', import.meta.url).href)
 const { defaultMonitorFactory } = await import(new URL('../apps/operation-host/lib/input-monitor.js', import.meta.url).href)
 
-const cases = ['clean', 'sdk-write-revert', 'boundary-in-review', 'monitor-overflow', 'outside-dependency', 'junction-retarget', 'outside-linker-script', 'linker-script-include-outside', 'linker-script-deep-include-outside', 'linker-script-shadowed-outside', 'stale-hex']
+const cases = ['clean', 'sdk-write-revert', 'boundary-in-review', 'monitor-overflow', 'outside-dependency', 'junction-retarget', 'outside-linker-script', 'linker-script-include-outside', 'linker-script-deep-include-outside', 'linker-script-shadowed-outside', 'linker-script-shadowed-outside-silent', 'stale-hex']
 const expected = {
   clean: { outcome: 'succeeded' },
   'sdk-write-revert': { outcome: 'unverified', inputEvidence: true },
@@ -46,6 +48,7 @@ const expected = {
   'linker-script-include-outside': { outcome: 'unverified', linkerOutside: true },
   'linker-script-deep-include-outside': { outcome: 'unverified', linkerDepth: true },
   'linker-script-shadowed-outside': { outcome: 'unverified', linkerOutside: true },
+  'linker-script-shadowed-outside-silent': { outcome: 'unverified', linkerCommandMissing: true, noUsableArtifacts: true },
   'stale-hex': { outcome: 'unverified', noArtifacts: true },
 }
 
@@ -178,8 +181,9 @@ LDSCRIPT = ${outsideScript.split(sep).join('/')}
     const main = join(projectRoot, 'Src', 'main.c')
     writeFileSync(main, `extern unsigned int PROBE_OUTSIDE;\nconst unsigned int probe_outside_reference = (unsigned int)&PROBE_OUTSIDE;\n${readFileSync(main, 'utf8')}`, 'utf8')
   }
-  if (caseName === 'linker-script-shadowed-outside') {
+  if (caseName === 'linker-script-shadowed-outside' || caseName === 'linker-script-shadowed-outside-silent') {
     // 反例：工程内保留一份未参与链接的 .ld，实际链接命令用根外脚本。
+    // silent 变体用 make -s 隐藏命令回显，验证不能退回快照候选。
     const outside = join(scratch, 'outside')
     mkdirSync(outside, { recursive: true })
     const outsideScript = join(outside, 'shadow.ld')
@@ -327,7 +331,8 @@ async function runCase(caseName) {
       read = second.read
       receipt = second.receipt
     } else {
-      const current = await runOne(['-j1', 'all'], 1, 'main', mutationCase ? duringMutation : undefined)
+      const argvList = caseName === 'linker-script-shadowed-outside-silent' ? ['-j1', '-s', 'all'] : ['-j1', 'all']
+      const current = await runOne(argvList, 1, 'main', mutationCase ? duringMutation : undefined)
       read = current.read
       receipt = current.receipt
     }
@@ -362,6 +367,8 @@ async function runCase(caseName) {
     if (want.rootIdentity === true) ok &&= gaps.some(gap => gap.startsWith('root-identity-changed'))
     if (want.linkerGap === true) ok &&= gaps.includes('linker-script-unresolved')
     if (want.linkerOutside === true) ok &&= gaps.some(gap => gap.startsWith('linker-input-outside-monitoring'))
+    if (want.linkerCommandMissing === true) ok &&= gaps.includes('linker-command-missing')
+    if (want.noUsableArtifacts === true) ok &&= (Array.isArray(result.artifacts) ? result.artifacts.length : 0) === 0
     if (want.linkerDepth === true) ok &&= gaps.includes('linker-script-depth-exceeded')
     if (want.reviewWindow === true) {
       const ordered = typeof exitObservedAt === 'number' && typeof mutatedAt === 'number' && typeof sealedAt === 'number'
