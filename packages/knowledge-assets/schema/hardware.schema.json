@@ -1,0 +1,2563 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "系列硬件知识包 Schema 候选",
+  "description": "系列包清单、系统、外设和证据文件按对应 $defs 校验。字段适用性、引用和覆盖由联合校验处理。",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/Manifest"
+    },
+    {
+      "$ref": "#/$defs/SystemSection"
+    },
+    {
+      "$ref": "#/$defs/PeripheralSection"
+    },
+    {
+      "$ref": "#/$defs/EvidenceIndex"
+    }
+  ],
+  "$defs": {
+    "Id": {
+      "type": "string",
+      "pattern": "^\\S+$"
+    },
+    "Fingerprint": {
+      "type": "string",
+      "pattern": "^sha256:[a-f0-9]{64}$"
+    },
+    "PackageRef": {
+      "$ref": "#/$defs/AssetRef"
+    },
+    "AssetRef": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "content_fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "content_fingerprint"
+      ],
+      "additionalProperties": false
+    },
+    "Scalar": {
+      "type": [
+        "string",
+        "boolean",
+        "integer"
+      ]
+    },
+    "ReviewStatus": {
+      "enum": [
+        "candidate",
+        "source_checked"
+      ]
+    },
+    "Rational": {
+      "type": "object",
+      "properties": {
+        "num": {
+          "type": "integer"
+        },
+        "den": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "num",
+        "den"
+      ],
+      "additionalProperties": false
+    },
+    "PeripheralMaturity": {
+      "enum": [
+        "L0",
+        "L1",
+        "L2",
+        "L3",
+        "L4"
+      ]
+    },
+    "Scope": {
+      "type": "object",
+      "properties": {
+        "scope_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "vendor": {
+          "$ref": "#/$defs/Id"
+        },
+        "family": {
+          "$ref": "#/$defs/Id"
+        },
+        "part_numbers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "package_definition_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        },
+        "revisions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "scope_id",
+        "vendor",
+        "family",
+        "part_numbers",
+        "package_definition_ids",
+        "revisions"
+      ],
+      "additionalProperties": false
+    },
+    "FactRecord": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "subject_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "key": {
+          "$ref": "#/$defs/Id"
+        },
+        "value": {
+          "$ref": "#/$defs/Scalar"
+        },
+        "supersedes_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0,
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "subject_ref",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "Route": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance": {
+          "$ref": "#/$defs/Id"
+        },
+        "signal": {
+          "$ref": "#/$defs/Id"
+        },
+        "role": {
+          "$ref": "#/$defs/Id"
+        },
+        "pad_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "tier": {
+          "enum": [
+            "default",
+            "alternate",
+            "remap",
+            "fixed_group"
+          ]
+        },
+        "when": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        },
+        "requires": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "gpio_requirement_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_gap": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance",
+        "signal",
+        "role",
+        "pad_ref",
+        "tier",
+        "when",
+        "requires"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "tier"
+            ],
+            "properties": {
+              "tier": {
+                "const": "remap"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "requires": {
+                "minProperties": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "required": [
+              "review_status"
+            ],
+            "properties": {
+              "review_status": {
+                "const": "candidate"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "evidence_gap"
+            ]
+          },
+          "else": {
+            "not": {
+              "required": [
+                "evidence_gap"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Register": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "access": {
+          "enum": [
+            "read_only",
+            "write_only",
+            "read_write"
+          ]
+        },
+        "reset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "offset_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width_bits": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name",
+        "instance_ref",
+        "offset_bytes",
+        "width_bits"
+      ],
+      "additionalProperties": false
+    },
+    "RegisterField": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "access": {
+          "enum": [
+            "read_only",
+            "write_only",
+            "read_write"
+          ]
+        },
+        "reset": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "register_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "lsb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "native_mask": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name",
+        "register_ref",
+        "lsb",
+        "width"
+      ],
+      "additionalProperties": false
+    },
+    "GpioRequirement": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "controller_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "pad_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "required_parameter_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "fixed_values": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "controller_ref",
+        "pad_ref",
+        "required_parameter_refs",
+        "fixed_values"
+      ],
+      "additionalProperties": false
+    },
+    "AssetFile": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-f0-9]{64}$"
+        }
+      },
+      "required": [
+        "path",
+        "sha256"
+      ],
+      "additionalProperties": false
+    },
+    "Manifest": {
+      "type": "object",
+      "properties": {
+        "package": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "$ref": "#/$defs/Id"
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "id",
+            "version"
+          ],
+          "additionalProperties": false
+        },
+        "format_version": {
+          "const": "mcu-kb/0.3"
+        },
+        "structure_profile": {
+          "const": "mcu-kb-deep/0.5-review"
+        },
+        "query_contract": {
+          "const": "mcu-kb-query/0.3"
+        },
+        "files": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AssetFile"
+          },
+          "minItems": 1
+        },
+        "sections": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "$ref": "#/$defs/Id"
+              },
+              "kind": {
+                "enum": [
+                  "system",
+                  "peripheral"
+                ]
+              },
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1
+              },
+              "scope_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Id"
+                },
+                "minItems": 0
+              },
+              "source_refs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Id"
+                },
+                "minItems": 0
+              },
+              "coverage": {
+                "enum": [
+                  "partial",
+                  "complete"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "files",
+              "scope_refs",
+              "source_refs",
+              "coverage"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 2
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "source_id": {
+                "$ref": "#/$defs/Id"
+              },
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              }
+            },
+            "required": [
+              "source_id",
+              "version",
+              "sha256"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        },
+        "dependencies": {
+          "type": "array",
+          "maxItems": 0
+        },
+        "distribution": {
+          "const": "local_only"
+        },
+        "notice": {
+          "const": "NOTICE.md"
+        },
+        "content_fingerprint": {
+          "$ref": "#/$defs/Fingerprint"
+        }
+      },
+      "required": [
+        "package",
+        "format_version",
+        "structure_profile",
+        "query_contract",
+        "files",
+        "sections",
+        "inputs",
+        "dependencies",
+        "distribution",
+        "notice",
+        "content_fingerprint"
+      ],
+      "additionalProperties": false
+    },
+    "Device": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "native_part_number": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "package_definition_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "native_part_number",
+        "scope_ref",
+        "package_definition_ref",
+        "evidence_refs"
+      ],
+      "additionalProperties": false
+    },
+    "PackageDefinition": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "positions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "coverage": {
+          "enum": [
+            "partial",
+            "complete"
+          ]
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "native_name",
+        "scope_ref",
+        "positions",
+        "coverage",
+        "evidence_refs"
+      ],
+      "additionalProperties": false
+    },
+    "PadBond": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "package_definition_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "position": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "enum": [
+            "pad",
+            "nc",
+            "reserved",
+            "exposed_pad"
+          ]
+        },
+        "pad_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "package_definition_ref",
+        "position",
+        "kind",
+        "evidence_refs"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "pad"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "pad_ref"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "nc",
+                  "reserved"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "pad_ref"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "Pad": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "electrical": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name",
+        "electrical"
+      ],
+      "additionalProperties": false
+    },
+    "Source": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1
+        },
+        "publisher": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        },
+        "fingerprint": {
+          "type": "string",
+          "minLength": 1
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "title",
+        "publisher",
+        "version",
+        "fingerprint",
+        "license"
+      ],
+      "additionalProperties": false
+    },
+    "Evidence": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "locator": {
+          "type": "string",
+          "minLength": 1
+        },
+        "review": {
+          "$ref": "#/$defs/ReviewStatus"
+        }
+      },
+      "required": [
+        "id",
+        "source_ref",
+        "locator",
+        "review"
+      ],
+      "additionalProperties": false
+    },
+    "EvidenceIndex": {
+      "type": "object",
+      "properties": {
+        "sources": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Source"
+          }
+        },
+        "evidence": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Evidence"
+          }
+        }
+      },
+      "required": [
+        "sources",
+        "evidence"
+      ],
+      "additionalProperties": false
+    },
+    "Gap": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        },
+        "status": {
+          "enum": [
+            "pending",
+            "not_covered"
+          ]
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "subjects",
+        "status",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "Selector": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "field_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "allowed_values": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "field_ref",
+        "allowed_values"
+      ],
+      "additionalProperties": false
+    },
+    "SignalGroup": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance": {
+          "$ref": "#/$defs/Id"
+        },
+        "required_roles": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "constraint": {
+          "enum": [
+            "all_roles",
+            "same_selector"
+          ]
+        },
+        "shared_selector_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "alternative_route_sets": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Id"
+            },
+            "minItems": 1
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance",
+        "required_roles",
+        "constraint"
+      ],
+      "additionalProperties": false
+    },
+    "ClockNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "kind": {
+          "enum": [
+            "source",
+            "mux",
+            "divider",
+            "multiplier",
+            "gate",
+            "consumer"
+          ]
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "frequency_hz": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "external_frequency_range_hz": {
+          "type": "object",
+          "properties": {
+            "min": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "max": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          "required": [
+            "min",
+            "max"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "kind",
+        "native_name"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "required": [
+              "external_frequency_range_hz"
+            ]
+          },
+          "then": {
+            "properties": {
+              "kind": {
+                "const": "source"
+              }
+            },
+            "not": {
+              "required": [
+                "frequency_hz"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "ClockEdge": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "from": {
+          "$ref": "#/$defs/Id"
+        },
+        "to": {
+          "$ref": "#/$defs/Id"
+        },
+        "when": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        },
+        "selector_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "ratio": {
+          "$ref": "#/$defs/Rational"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "from",
+        "to",
+        "when"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "selector_ref": [
+          "value"
+        ],
+        "value": [
+          "selector_ref"
+        ]
+      }
+    },
+    "ClockGate": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "field_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_ref",
+        "field_ref"
+      ],
+      "additionalProperties": false
+    },
+    "Reset": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "subject_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "field_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "subject_ref",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "Power": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "rule_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "kind",
+        "native_name"
+      ],
+      "additionalProperties": false
+    },
+    "IrqVector": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "number": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "source_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        },
+        "priority_bits": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name",
+        "number",
+        "source_refs"
+      ],
+      "additionalProperties": false
+    },
+    "ExtiLine": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "line": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "owner": {
+          "$ref": "#/$defs/Id"
+        },
+        "source_selector_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "irq_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "line",
+        "owner",
+        "source_selector_ref",
+        "irq_ref"
+      ],
+      "additionalProperties": false
+    },
+    "DmaController": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "channel_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        },
+        "kind": {
+          "enum": [
+            "register",
+            "descriptor"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "channel_ids",
+        "kind"
+      ],
+      "additionalProperties": false
+    },
+    "DmaRequest": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "signal": {
+          "$ref": "#/$defs/Id"
+        },
+        "direction": {
+          "enum": [
+            "tx",
+            "rx"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_ref",
+        "signal",
+        "direction"
+      ],
+      "additionalProperties": false
+    },
+    "DmaBinding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "controller_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "request_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "selector_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "value": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "completion_irq_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "controller_ref",
+        "request_ref",
+        "channel_id",
+        "kind"
+      ],
+      "additionalProperties": false,
+      "dependentRequired": {
+        "selector_ref": [
+          "value"
+        ],
+        "value": [
+          "selector_ref"
+        ]
+      }
+    },
+    "AdcChannel": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "native_channel": {
+          "$ref": "#/$defs/Id"
+        },
+        "input_kind": {
+          "enum": [
+            "internal",
+            "external"
+          ]
+        },
+        "internal_source_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "pad_route_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "rule_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        },
+        "sample_encoding_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "sample_field_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_ref",
+        "native_channel",
+        "input_kind",
+        "sample_encoding_ref",
+        "sample_field_ref"
+      ],
+      "additionalProperties": false,
+      "oneOf": [
+        {
+          "properties": {
+            "input_kind": {
+              "const": "internal"
+            }
+          },
+          "required": [
+            "internal_source_ref"
+          ],
+          "not": {
+            "required": [
+              "pad_route_ref"
+            ]
+          }
+        },
+        {
+          "properties": {
+            "input_kind": {
+              "const": "external"
+            }
+          },
+          "required": [
+            "pad_route_ref"
+          ],
+          "not": {
+            "required": [
+              "internal_source_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "PeripheralInstance": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "base_address": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name"
+      ],
+      "additionalProperties": false
+    },
+    "InstanceResources": {
+      "type": "object",
+      "properties": {
+        "clock_gate": {
+          "$ref": "#/$defs/Id"
+        },
+        "clock_input_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "irq": {
+          "$ref": "#/$defs/Id"
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        },
+        "dma_requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "routes",
+        "dma_requests"
+      ],
+      "additionalProperties": false
+    },
+    "Capability": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "mode": {
+          "$ref": "#/$defs/Id"
+        },
+        "feature": {
+          "$ref": "#/$defs/Id"
+        },
+        "conclusion": {
+          "enum": [
+            "supported",
+            "unsupported",
+            "unknown",
+            "conflict",
+            "not_applicable"
+          ]
+        },
+        "conditions": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        },
+        "negative_fact_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_refs",
+        "mode",
+        "feature",
+        "conclusion",
+        "conditions"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "conclusion": {
+                "const": "unsupported"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "negative_fact_ref"
+            ]
+          }
+        }
+      ]
+    },
+    "ParameterSet": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "semantic_key": {
+          "$ref": "#/$defs/Id"
+        },
+        "value_type": {
+          "$ref": "#/$defs/Id"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1
+        },
+        "rule_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "encoding_ref": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_refs",
+        "semantic_key",
+        "value_type"
+      ],
+      "additionalProperties": false
+    },
+    "Encoding": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/Id"
+                },
+                "additionalProperties": {
+                  "$ref": "#/$defs/Scalar"
+                }
+              },
+              "value": {
+                "$ref": "#/$defs/Scalar"
+              },
+              "field_values": {
+                "type": "object",
+                "propertyNames": {
+                  "$ref": "#/$defs/Id"
+                },
+                "additionalProperties": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            },
+            "required": [
+              "when",
+              "value",
+              "field_values"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "rows"
+      ],
+      "additionalProperties": false
+    },
+    "AccessPath": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "applies_to": {
+          "$ref": "#/$defs/Id"
+        },
+        "kind": {
+          "$ref": "#/$defs/Id"
+        },
+        "target_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "obligation_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "applies_to",
+        "kind",
+        "target_refs",
+        "obligation_refs"
+      ],
+      "additionalProperties": false
+    },
+    "Obligation": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "phase": {
+          "$ref": "#/$defs/Id"
+        },
+        "condition": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/Scalar"
+          }
+        },
+        "after_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 0
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "phase",
+        "condition"
+      ],
+      "additionalProperties": false
+    },
+    "NegativeFact": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "subject_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "feature": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "subject_ref",
+        "feature"
+      ],
+      "additionalProperties": false
+    },
+    "PeripheralMaturityRecord": {
+      "type": "object",
+      "properties": {
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "scenario": {
+          "$ref": "#/$defs/Id"
+        },
+        "peripheral_maturity": {
+          "$ref": "#/$defs/PeripheralMaturity"
+        },
+        "verification_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        }
+      },
+      "required": [
+        "scope_ref",
+        "instance_ref",
+        "scenario",
+        "peripheral_maturity",
+        "verification_refs"
+      ],
+      "additionalProperties": false
+    },
+    "SystemSection": {
+      "type": "object",
+      "properties": {
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "scopes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Scope"
+          },
+          "minItems": 0
+        },
+        "devices": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Device"
+          },
+          "minItems": 0
+        },
+        "package_definitions": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackageDefinition"
+          },
+          "minItems": 0
+        },
+        "pad_bonds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PadBond"
+          },
+          "minItems": 0
+        },
+        "pads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Pad"
+          },
+          "minItems": 0
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Route"
+          },
+          "minItems": 0
+        },
+        "facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FactRecord"
+          },
+          "minItems": 0
+        },
+        "selectors": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Selector"
+          },
+          "minItems": 0
+        },
+        "signal_groups": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SignalGroup"
+          },
+          "minItems": 0
+        },
+        "gpio_requirements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/GpioRequirement"
+          },
+          "minItems": 0
+        },
+        "clock_nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClockNode"
+          },
+          "minItems": 0
+        },
+        "clock_edges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClockEdge"
+          },
+          "minItems": 0
+        },
+        "clock_gates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ClockGate"
+          },
+          "minItems": 0
+        },
+        "irqs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/IrqVector"
+          },
+          "minItems": 0
+        },
+        "registers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Register"
+          },
+          "minItems": 0
+        },
+        "register_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegisterField"
+          },
+          "minItems": 0
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeripheralInstance"
+          },
+          "minItems": 0
+        },
+        "exti": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ExtiLine"
+          },
+          "minItems": 0
+        },
+        "dma_controllers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DmaController"
+          },
+          "minItems": 0
+        },
+        "dma_requests": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DmaRequest"
+          },
+          "minItems": 0
+        },
+        "dma_bindings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DmaBinding"
+          },
+          "minItems": 0
+        },
+        "reset": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reset"
+          },
+          "minItems": 0
+        },
+        "power": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Power"
+          },
+          "minItems": 0
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Gap"
+          },
+          "minItems": 0
+        },
+        "gpio_parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ParameterSet"
+          }
+        },
+        "gpio_encodings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Encoding"
+          }
+        }
+      },
+      "required": [
+        "scope",
+        "scopes",
+        "devices",
+        "package_definitions",
+        "pad_bonds",
+        "pads",
+        "routes",
+        "facts",
+        "selectors",
+        "signal_groups",
+        "gpio_requirements",
+        "clock_nodes",
+        "clock_edges",
+        "clock_gates",
+        "irqs",
+        "registers",
+        "register_fields",
+        "instances",
+        "gaps",
+        "gpio_parameters",
+        "gpio_encodings"
+      ],
+      "additionalProperties": false
+    },
+    "PeripheralSection": {
+      "type": "object",
+      "properties": {
+        "class": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "resources": {
+          "type": "object",
+          "propertyNames": {
+            "$ref": "#/$defs/Id"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/InstanceResources"
+          }
+        },
+        "instances": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeripheralInstance"
+          },
+          "minItems": 0
+        },
+        "capabilities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Capability"
+          },
+          "minItems": 0
+        },
+        "parameter_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ParameterSet"
+          },
+          "minItems": 0
+        },
+        "encodings": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Encoding"
+          },
+          "minItems": 0
+        },
+        "registers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Register"
+          },
+          "minItems": 0
+        },
+        "register_fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RegisterField"
+          },
+          "minItems": 0
+        },
+        "access_paths": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AccessPath"
+          },
+          "minItems": 0
+        },
+        "obligations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Obligation"
+          },
+          "minItems": 0
+        },
+        "negative_facts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NegativeFact"
+          },
+          "minItems": 0
+        },
+        "adc_channels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdcChannel"
+          },
+          "minItems": 0
+        },
+        "maturity": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PeripheralMaturityRecord"
+          },
+          "minItems": 0
+        },
+        "gaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Gap"
+          },
+          "minItems": 0
+        },
+        "adc_internal_sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdcInternalSource"
+          }
+        },
+        "adc_clock_limits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/AdcClockLimit"
+          }
+        }
+      },
+      "required": [
+        "class",
+        "scope_ref",
+        "resources",
+        "instances",
+        "capabilities",
+        "parameter_sets",
+        "encodings",
+        "registers",
+        "register_fields",
+        "access_paths",
+        "obligations",
+        "negative_facts",
+        "gaps"
+      ],
+      "additionalProperties": false
+    },
+    "AdcInternalSource": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "native_name": {
+          "$ref": "#/$defs/Id"
+        },
+        "enable_field_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "min_startup_wait_us": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "min_sample_time_us": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "native_name",
+        "enable_field_ref",
+        "min_startup_wait_us",
+        "min_sample_time_us"
+      ],
+      "additionalProperties": false
+    },
+    "AdcClockLimit": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "scope_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "evidence_refs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Id"
+          },
+          "minItems": 1
+        },
+        "review_status": {
+          "$ref": "#/$defs/ReviewStatus"
+        },
+        "instance_ref": {
+          "$ref": "#/$defs/Id"
+        },
+        "min_supply_mv": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_supply_mv": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "min_clock_hz": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "max_clock_hz": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": [
+        "id",
+        "scope_ref",
+        "evidence_refs",
+        "review_status",
+        "instance_ref",
+        "min_supply_mv",
+        "max_supply_mv",
+        "min_clock_hz",
+        "max_clock_hz"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

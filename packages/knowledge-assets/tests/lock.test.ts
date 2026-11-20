@@ -74,6 +74,7 @@ function storeAt(root: string, options: { staleMs?: number; waitMs?: number; hoo
     root,
     now: FIXED_NOW,
     installId: counterInstalls(),
+    validateDataSchema: false,
     lock: {
       ...(options.staleMs === undefined ? {} : { staleMs: options.staleMs }),
       ...(options.waitMs === undefined ? {} : { waitMs: options.waitMs }),

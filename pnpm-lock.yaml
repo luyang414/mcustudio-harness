@@ -248,7 +248,11 @@ importers:
 
   packages/event-store: {}
 
-  packages/knowledge-assets: {}
+  packages/knowledge-assets:
+    dependencies:
+      ajv:
+        specifier: 8.20.0
+        version: 8.20.0
 
   packages/mcp-client: {}
 

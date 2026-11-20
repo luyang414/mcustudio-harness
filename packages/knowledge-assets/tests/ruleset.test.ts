@@ -12,7 +12,7 @@ afterEach(() => {
 })
 
 function storeAt(root: string): KnowledgeAssetStore {
-  return KnowledgeAssetStore.open({ root, now: FIXED_NOW, installId: counterInstalls() })
+  return KnowledgeAssetStore.open({ root, now: FIXED_NOW, installId: counterInstalls(), validateDataSchema: false })
 }
 
 function readRuleset(directory: string): Record<string, JsonValue> {

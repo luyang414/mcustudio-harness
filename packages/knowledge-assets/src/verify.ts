@@ -30,6 +30,8 @@ export interface StagedVerifyInput {
   readonly now: () => Date
   readonly installId: string
   readonly issues: IssueCollector
+  /** Full Schema/reference gate; defaults to on. Test fixtures opt out explicitly. */
+  readonly validateDataSchema?: boolean
 }
 
 type ErrorSink = (code: KnowledgeAssetCode, message: string, path?: string) => void
@@ -137,6 +139,7 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
   checkTree(actual, manifest.files, ['manifest.json'], (code, message, path) => issues.error(code, message, path))
   let evidence: ParsedEvidenceIndex | undefined
   const resolved: AssetFileRecord[] = []
+  const dataFiles = new Map<string, JsonValue>()
   for (const file of manifest.files) {
     const entry = actual.get(file.path)
     if (entry === undefined) continue
@@ -151,6 +154,13 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
       continue
     }
     resolved.push({ path: file.path, sha256: file.sha256, bytes: bytes.length })
+    if (file.path.endsWith('.json')) {
+      try {
+        dataFiles.set(file.path, parseStrictJsonBytes(bytes, file.path).value)
+      } catch {
+        // checkFileContent below reports the parse failure once.
+      }
+    }
     const parsedEvidence = checkFileContent({
       path: file.path,
       bytes,
@@ -162,6 +172,14 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
   }
   if (evidence === undefined) {
     issues.error('evidence_invalid', `${manifest.profile.evidence_file} is missing or invalid`, manifest.profile.evidence_file)
+  }
+  if (!issues.hasErrors && input.validateDataSchema !== false && manifest.profile.validatePackage !== undefined) {
+    try {
+      const manifestValue = parseStrictJsonBytes(manifestBytes, 'manifest.json').value
+      manifest.profile.validatePackage({ manifest: manifestValue, files: dataFiles, issues })
+    } catch (error) {
+      issues.error('structure_profile_violation', error instanceof Error ? error.message : String(error))
+    }
   }
   if (issues.hasErrors) return undefined
   return { record: buildHardwareRecord(manifest, resolved, input), manifest }
