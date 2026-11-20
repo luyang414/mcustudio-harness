@@ -248,6 +248,8 @@ importers:
 
   packages/event-store: {}
 
+  packages/knowledge-assets: {}
+
   packages/mcp-client: {}
 
   packages/policy-engine:
