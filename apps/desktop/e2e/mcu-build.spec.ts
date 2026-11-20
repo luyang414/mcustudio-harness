@@ -1387,6 +1387,12 @@ test('平台主页列出工程并可进入工程概览', async () => {
     await platform.getByRole('button', { name: /返回工程概览/u }).click()
     await expect(platform.getByRole('heading', { name: 'EXTI_ToggleLed_IT' })).toBeVisible()
 
+    await platform.getByRole('button', { name: '平台首页' }).click()
+    await expect(platform.getByRole('heading', { name: '平台首页' })).toBeVisible()
+    await expect(platform.getByRole('heading', { name: '已登记工程', exact: true })).toBeVisible()
+    await platform.getByRole('button', { name: '查看工程' }).click()
+    await expect(platform.getByRole('heading', { name: 'EXTI_ToggleLed_IT' })).toBeVisible()
+
     // 平台是启动页；通用 Coding 仍从「进入开发会话」打开原 DSH 页面。
     const sessionPromise = app.waitForEvent('window')
     await platform.getByRole('button', { name: '进入开发会话' }).click()

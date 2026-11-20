@@ -9,7 +9,7 @@ import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
 import type { OverviewBuildConfig, OverviewInfo, PlatformProject } from '../api'
 import css from './PlatformHomePage.module.css'
 
-type NavId = 'overview' | 'project' | 'session' | 'knowledge' | 'execution'
+type NavId = 'home' | 'overview' | 'project' | 'session' | 'knowledge' | 'execution'
 type SectionId = Exclude<NavId, 'session'>
 
 interface HardwareDraft {
@@ -47,10 +47,10 @@ const EMPTY_DECLARATION: DeclarationDraft = {
 }
 
 const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
+  { id: 'home', symbol: '⌂', label: '平台首页' },
   { id: 'overview', symbol: '▣', label: '工程概览' },
   { id: 'project', symbol: '▧', label: '工程资料' },
   { id: 'session', symbol: '◫', label: '开发会话' },
-  { id: 'knowledge', symbol: '▤', label: '知识库' },
   { id: 'execution', symbol: '▷', label: '构建与设备' },
 ]
 
@@ -83,9 +83,14 @@ function PlatformSectionPage(props: {
   overview?: OverviewInfo
   records: readonly BuildSummaryView[]
   declaration: DeclarationDraft
+  projects: readonly PlatformProject[]
+  activeRoot: string
   submitting: boolean
   onOpenDeclaration: () => void
   onSubmitBuild: () => void
+  onSelectProject: (root: string) => void
+  onOpenSessionFor: (root: string) => void
+  onRefresh: () => void
   onBack: () => void
   onOpenBuild: () => void
   onOpenDetail: (operationId: string) => void
@@ -93,6 +98,72 @@ function PlatformSectionPage(props: {
 }) {
   const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
   const [query, setQuery] = useState('')
+  if (props.page === 'home') {
+    return (
+      <>
+        <div className={css.pageHeading}>
+          <div>
+            <div className={css.eyebrow}>PLATFORM / 本机工程入口</div>
+            <h1>平台首页</h1>
+            <p>从已登记工程进入概览、资料、构建记录或开发会话。</p>
+          </div>
+          <div className={css.headingActions}>
+            <button type="button" onClick={props.onRefresh}>刷新列表</button>
+          </div>
+        </div>
+        <section className={css.card}>
+          <div className={css.cardHeader}>
+            <h2>已登记工程</h2>
+            <span className={css.subtle}>{props.projects.length} 个</span>
+          </div>
+          <p className={css.subtle}>工程列表只来自主进程登记；不扫描任意目录。</p>
+          {props.projects.length === 0 ? (
+            <div className={css.empty}>
+              <div className={css.emptySymbol} aria-hidden="true">⌂</div>
+              <h2>还没有已登记工程</h2>
+              <p>打开一个工程目录后，它会出现在这里。</p>
+            </div>
+          ) : (
+            <div className={css.configGrid}>
+              {props.projects.map(project => {
+                const isActive = project.root.toLowerCase() === props.activeRoot.toLowerCase()
+                return (
+                  <article key={project.root} className={css.configCard} data-platform-project-card={project.root}>
+                    <div className={css.cardHeader}>
+                      <h3>{project.displayName}</h3>
+                      <span className={badgeClass(isActive ? 'ok' : project.open ? 'ok' : undefined)}>
+                        {isActive ? '当前工程' : project.open ? '窗口已打开' : '已登记'}
+                      </span>
+                    </div>
+                    <dl className={css.definition}>
+                      <dt>工程根</dt>
+                      <dd><code>{project.root}</code></dd>
+                      <dt>构建配置</dt>
+                      <dd>{project.configLabel === '' ? <span className={css.subtle}>没有可用的默认配置</span> : <code>{project.configLabel}</code>}</dd>
+                      <dt>最近构建</dt>
+                      <dd>{recentLabel(project.recent)}</dd>
+                    </dl>
+                    <div className={css.actions}>
+                      <button type="button" onClick={() => props.onSelectProject(project.root)}>查看工程</button>
+                      <button type="button" onClick={() => props.onOpenSessionFor(project.root)} disabled={!isActive}>
+                        进入开发会话
+                      </button>
+                      {isActive && project.recent !== undefined ? (
+                        <button type="button" onClick={() => props.onOpenDetail(project.recent?.operationId ?? '')}>最近构建详情</button>
+                      ) : null}
+                    </div>
+                    {isActive ? null : <p className={css.sectionNote}>进入开发会话前先把该工程切换为当前工程；当前平台仍只保持一个活动工程。</p>}
+                  </article>
+                )
+              })}
+            </div>
+          )}
+          <p className={css.sectionNote}>当前平台只保持一个活动工程；切换工程后，开发会话和构建提交都归属新的当前工程。</p>
+        </section>
+        <div className={css.footnote}>平台首页不启动 Host、不扫描目录，只展示主进程已经登记的工程。</div>
+      </>
+    )
+  }
   if (props.page === 'project') {
     const declared = props.declaration
     const hasDeclaration = [declared.sdk, declared.hal, declared.pack, declared.macros]
@@ -494,9 +565,10 @@ export function PlatformHomePage() {
     ?? overview?.configs?.[0]
   const recent = records[0] ?? active?.recent
   const tool = overview?.tool
-  const activeTitle = activeNav === 'project' ? '工程资料'
-    : activeNav === 'knowledge' ? '知识库'
-      : activeNav === 'execution' ? '构建与设备' : '工程概览'
+  const activeTitle = activeNav === 'home' ? '平台首页'
+    : activeNav === 'project' ? '工程资料'
+      : activeNav === 'knowledge' ? '知识库'
+        : activeNav === 'execution' ? '构建与设备' : '工程概览'
 
   const run = async (action: () => Promise<unknown>, message: string): Promise<void> => {
     try {
@@ -538,10 +610,11 @@ export function PlatformHomePage() {
   }
 
   const selectProject = (root: string): void => {
-    void run(
-      () => window.mcuDesktop.mcu.platform.selectProject(root),
-      '已切换平台工程。',
-    )
+    void run(async () => {
+      const selected = await window.mcuDesktop.mcu.platform.selectProject(root)
+      if (!selected) throw new Error('切换工程失败')
+      setActiveNav('overview')
+    }, '已切换平台工程。')
   }
 
   const openDetail = (root: string | undefined, operationId: string): void => {
@@ -973,9 +1046,14 @@ export function PlatformHomePage() {
               {...(overview === undefined ? {} : { overview })}
               records={records}
               declaration={declaration}
+              projects={projects}
+              activeRoot={overview?.root ?? active?.root ?? ''}
               submitting={submitting}
               onOpenDeclaration={openDeclarationDialog}
               onSubmitBuild={() => { void submitBuild() }}
+              onSelectProject={selectProject}
+              onOpenSessionFor={root => openSession(root)}
+              onRefresh={() => { void load() }}
               onBack={() => setActiveNav('overview')}
               onOpenBuild={() => { void window.mcuDesktop.mcu.openBuildWindow() }}
               onOpenDetail={operationId => openDetail(active?.root, operationId)}
