@@ -18,6 +18,7 @@
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
 | Windows 打包 | `pnpm desktop:pack:win`；`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
 | Windows 安装目录 ACL（夹具） | `node scripts/verify-g14-acl-fixture.mjs`（需 `dist/desktop/win-unpacked`；把发布文件集放进 Users 仅 RX 的目录，用 `runas /trustlevel:0x20000` 启动真实应用，验证受限令牌不能写安装目录、数据库落在可写 `userData`）。这是 ACL 夹具轮，不是 NSIS Program Files 安装轮 |
+| Windows 安装 / perUser 实装 | `node scripts/verify-g14-nsis-peruser.mjs`（需先 `pnpm desktop:pack:win` 产出 NSIS 安装包）。用 `runas /trustlevel:0x20000`（Basic User 令牌）静默安装、启动已安装应用的操作 Host、校验 `userData/mcu/operations.sqlite` 与安装目录文件集不变，再静默卸载；证据写入 `dist/evidence/g14/nsis-peruser/`。这不覆盖 `perMachine` 受保护安装目录或独立标准用户账户 |
 | 操作 Host / SQLite / Job 交接 | `node scripts/verify-operation-host-s1.mjs [--packaged]`、`node scripts/verify-operation-host-s2.mjs [--packaged]`（Windows，需 GNU Make）；无窗口探针，不替代桌面 E2E |
 | 构建配置 / 派发闸口 / 恢复 | `pnpm test -- apps/operation-host/tests`；摘要黄金值与 DD-06 不变量见 `apps/operation-host/tests/contract.test.ts`，确认、计划/输入变化与归档判定见 `build-scheduler.test.ts`，恢复与重新核对见 `store.test.ts`、`pending-operations.test.ts`；受限令牌集成点见 `win32-enforcement.test.ts`（仅 Windows） |
 | 构建记录页 / 任务主页 | `pnpm test -- apps/desktop/tests/build-record-view.test.ts apps/desktop/tests/home-view.test.ts apps/desktop/renderer/tests/build-page.test.tsx`；真实窗口与点击链路见下一行 |
