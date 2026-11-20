@@ -27,6 +27,9 @@ const root = resolve(here, '..')
 const builderConfig = 'apps/desktop/electron-builder.config.mjs'
 const desktopPreload = 'lib/preload.bundle.cjs'
 const shell = process.platform === 'win32'
+// 知识能力是受控可选项：默认普通 Windows 出包不暂存、不要求、不内置知识资源。
+// 显式设置 MCU_KNOWLEDGE_PACK=1 才走固定运行时锁与仓库内执行器副本的受控构建。
+const knowledgePack = process.env.MCU_KNOWLEDGE_PACK === '1'
 const require = createRequire(import.meta.url)
 const tsxCli = require.resolve('tsx/cli')
 /** 知识资源脚本：暂存与核验都必须走同一个入口（scripts/knowledge-resources.ts）。 */
@@ -112,17 +115,21 @@ if (rgSource !== undefined && existsSync(rgSource)) {
   console.warn('DESKTOP_PACK_RG_MISSING: search will report unavailable until MCU_RG_PATH is set for the packaged app')
 }
 
-// 3. 知识能力资源：固定受管 Python、依赖、执行器、本地 Schema 与三层 Skill。
-// 只由 scripts/knowledge-resources.ts 生成，清单与哈希在打包前核验；缺固定发行物时
-// 这里直接失败，而不是打一个没有知识运行时的安装包。
-const knowledgeTarget = join(stage, 'knowledge')
-const stageKnowledge = runKnowledge(['stage', '--target', knowledgeTarget])
-if (stageKnowledge.status !== 0) {
-  fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`, stage)
+// 3. 知识能力资源（可选）：固定受管 Python、依赖、仓库内执行器副本与三层 Skill。
+// 普通出包不进入这一段；受控构建才由 scripts/knowledge-resources.ts 暂存并核验，
+// 缺固定发行物时直接失败，而不是打一个没有知识运行时的安装包。
+if (knowledgePack) {
+  const knowledgeTarget = join(stage, 'knowledge')
+  const stageKnowledge = runKnowledge(['stage', '--target', knowledgeTarget])
+  if (stageKnowledge.status !== 0) {
+    fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`, stage)
+  }
+  const stageVerify = runKnowledge(['verify', '--resources', knowledgeTarget])
+  if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification', stage)
+  console.log('DESKTOP_PACK_KNOWLEDGE_OK staged and verified from the pinned runtime lock')
+} else {
+  console.log('DESKTOP_PACK_KNOWLEDGE_SKIPPED MCU_KNOWLEDGE_PACK is not 1; this installer carries no knowledge resources')
 }
-const stageVerify = runKnowledge(['verify', '--resources', knowledgeTarget])
-if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification', stage)
-console.log('DESKTOP_PACK_KNOWLEDGE_OK staged and verified from the pinned runtime lock')
 
 // 4. 链接清点：暂存目录必须自包含。
 function verifyStage() {
@@ -253,12 +260,14 @@ for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
   }
 }
 
-// 6. 安装产物里的知识资源核验：入口、哈希、运行时隔离、离线执行器。
+// 6. 受控知识包的安装产物核验：入口、哈希、运行时隔离、离线执行器。
 // 本机有 local_only 样本时把 context/facts/assess 也跑一遍（MCU_KB_SAMPLE_ROOT）。
-const installedKnowledge = join(output, 'resources', 'knowledge')
-const sampleRoot = process.env.MCU_KB_SAMPLE_ROOT?.trim()
-const verifyArgs = ['verify', '--resources', installedKnowledge, ...(sampleRoot === undefined || sampleRoot === '' ? [] : ['--sample', sampleRoot])]
-const installedVerify = runKnowledge(verifyArgs)
-if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification', stage)
-console.log(`DESKTOP_PACK_KNOWLEDGE_VERIFIED ${installedKnowledge}`)
+if (knowledgePack) {
+  const installedKnowledge = join(output, 'resources', 'knowledge')
+  const sampleRoot = process.env.MCU_KB_SAMPLE_ROOT?.trim()
+  const verifyArgs = ['verify', '--resources', installedKnowledge, ...(sampleRoot === undefined || sampleRoot === '' ? [] : ['--sample', sampleRoot])]
+  const installedVerify = runKnowledge(verifyArgs)
+  if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification', stage)
+  console.log(`DESKTOP_PACK_KNOWLEDGE_VERIFIED ${installedKnowledge}`)
+}
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

@@ -13,7 +13,7 @@
 | `runtime/` | 受管 CPython 发行物（`python.exe`、`python312.dll`、`python312.zip` 等）与 `Lib/site-packages/` 下的固定依赖 |
 | `runtime/python312._pth` | 解释器路径清单：只列本资源目录内的 stdlib、`site-packages` 与执行器目录，不读系统 Python、用户 `site-packages` 或 `PYTHONPATH` |
 | `licenses/<发行物>/` | 依赖轮子附带的许可原文 |
-| `engine/` | 任务 1 固定入口 `knowledge/local_query/kb_local_query.py`、`knowledge/tools/` 判定实现与 `docs/mcu-studio/design/` 本地 Schema |
+| `engine/` | 仓库 `resources/knowledge-engine/` 的固定副本：入口 `knowledge/local_query/kb_local_query.py`、`knowledge/tools/` 判定实现与 `docs/mcu-studio/design/` 本地 Schema |
 | `skills/` | `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及 Reference |
 
 `engine/` 保留设计仓的上级目录结构，是因为固定入口用 `Path(__file__).parents[2]` 解析本地 Schema，打包不改执行器源码。`manifest.json` 的 `entry`、`schema`、`skills` 字段记录实际路径，桌面主进程与 Host 都从清单推导，不在别处硬编码。
@@ -26,7 +26,7 @@
 |---|---|
 | 受管运行时 | 官方 CPython `3.12.10` Windows embeddable 发行物；记录下载 URL、SHA-256 与许可（PSF-2.0） |
 | Python 依赖 | `jsonschema 4.26.0` 及其闭包（`attrs`、`jsonschema-specifications`、`referencing`、`rpds-py`、`typing-extensions`）；每个轮子记录文件名、URL 与 SHA-256 |
-| 执行器与 Schema | 设计仓任务 1 的 7 个文件逐个记录 SHA-256（入口、Schema 注册表、`kbq.py`、`kbq_assessment.py`、三份 Schema） |
+| 执行器与 Schema | 仓库 `resources/knowledge-engine/` 的 7 个文件逐个记录 SHA-256（入口、Schema 注册表、`kbq.py`、`kbq_assessment.py`、三份 Schema）；受控构建默认从这里取，不读开发机设计仓 |
 | 三层 Skill | 应用仓库 `apps/agent-host/resources/knowledge-skills/`；文件哈希进清单 |
 
 禁止用系统 Python 或用户 `site-packages` 充当运行环境：解释器隔离由 `_pth` 保证，核验会检查 `sys.path` 全部落在资源目录内。
@@ -63,9 +63,10 @@
 | `pnpm knowledge:resources:fetch` | 按锁文件取回官方发行物与依赖轮子到 `.cache/`（哈希不符即拒绝）；产线可用 `MCU_KNOWLEDGE_RUNTIME_MIRROR` 指向 python.org 镜像 |
 | `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：解压运行时、安装轮子、复制执行器/Schema/Skill、写 `NOTICE.md` 与 `manifest.json` |
 | `pnpm knowledge:resources:verify` | 核验暂存目录：清单、逐文件哈希、未登记文件、入口/解释器/Skill/Schema、指纹、解释器隔离与固定入口离线调用 |
-| `pnpm desktop:pack:win` | 构建、暂存并打包；打包前核验暂存资源，打包后核验安装产物里的 `resources/knowledge` |
+| `pnpm desktop:pack:win` | 普通 Windows 出包：不暂存、不要求、不内置知识资源；普通 Coding 与 D-04 交付不依赖知识能力 |
+| `MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` | 受控知识包构建：先核验暂存资源，打包后再核验安装产物里的 `resources/knowledge` |
 
-`MCU_KB_DESIGN_ROOT` 指向设计仓（默认与测试夹具相同），暂存阶段按锁文件哈希核对执行器与 Schema。`MCU_KB_SAMPLE_ROOT` 指向本机导入的 `local_only` 样本时，打包核验额外跑 `context`、`facts` 与 `assess`；样本不进安装包。
+`MCU_KNOWLEDGE_PACK=1` 时，`stage` 默认从仓库 `resources/knowledge-engine/` 复制执行器与 Schema，并按锁文件 SHA-256 核对；`MCU_KB_DESIGN_ROOT` 只用于显式覆盖，覆盖源同样必须逐文件匹配锁文件哈希。`MCU_KB_SAMPLE_ROOT` 指向本机导入的 `local_only` 样本时，打包核验额外跑 `context`、`facts` 与 `assess`；样本不进安装包。
 
 核验失败按固定前缀给出诊断，退出码 1：
 
@@ -88,4 +89,5 @@ CPython 按 PSF-2.0 随包交付（发行物自带 `LICENSE.txt`）；六个依�
 
 - 受管运行时是 `win-amd64` 发行物，暂存与核验只在 Windows 执行；其他平台打包会以 `unsupported_platform` 失败。
 - 运行时发行物需联网取回一次并缓存到 `.cache/`；离线环境必须预先准备同哈希缓存，不能用系统 Python 顶替。
+- 普通 Windows 出包不内置 `resources/knowledge/`；只有 `MCU_KNOWLEDGE_PACK=1` 的受控构建携带知识资源，因此安装包大小与普通交付路径互不影响。
 - 安装验收（断网、无全局 Python 的实机安装）不在本页流程内；产物与复跑步骤见[测试与检查](../testing.md#知识运行时随包资源)。

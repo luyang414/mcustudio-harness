@@ -56,7 +56,7 @@ SOFTWARE.
 
 - **CPython 3.12.10**（Windows embeddable 发行物）：Python Software Foundation License 2.0；完整许可原文随包交付于 `resources/knowledge/runtime/LICENSE.txt`，发行物来源与哈希记录在安装目录 `knowledge/NOTICE.md`。
 - **jsonschema 4.26.0**、**jsonschema-specifications 2025.9.1**、**referencing 0.37.0**、**attrs 26.1.0**、**rpds-py 2026.9.1**：MIT License；**typing-extensions 4.16.0**：PSF-2.0。各包许可原文随包交付于 `resources/knowledge/licenses/<包名-版本>/`。
-- 执行器（`kb_local_query.py`、`schema_registry.py`、`kbq.py`、`kbq_assessment.py`）与本地 Schema 来自知识库设计仓的任务 1 交付，按固定 SHA-256 随包复制；三层 Skill 来自本仓库 `apps/agent-host/resources/knowledge-skills/`。
+- 执行器（`kb_local_query.py`、`schema_registry.py`、`kbq.py`、`kbq_assessment.py`）与本地 Schema 来自知识库设计仓的任务 1 交付，固定副本在 `resources/knowledge-engine/`，按 `scripts/knowledge-runtime.lock.json` 的 SHA-256 随包复制；三层 Skill 来自本仓库 `apps/agent-host/resources/knowledge-skills/`。
 
 ## ThinkRail（JetBrains/thinkrail）— Apache License 2.0（设计参考）
 

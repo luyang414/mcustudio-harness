@@ -75,11 +75,11 @@
   ],
   "engine": {
     "source_env": "MCU_KB_DESIGN_ROOT",
-    "default_source": "D:/WorkSpace/AI/chip-knowledge-design",
+    "default_source": "resources/knowledge-engine",
     "files": [
       {
         "path": "knowledge/local_query/kb_local_query.py",
-        "sha256": "bb80a622b1d1f9dccdab84c0a47efa3471ec7b979878d99c05b3c5462678766b"
+        "sha256": "4e91f9eedcb4724e58c196fdded58e227cce2881f8481d8f30b51c0b1edb3547"
       },
       {
         "path": "knowledge/local_query/schema_registry.py",

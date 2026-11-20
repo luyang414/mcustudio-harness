@@ -20,7 +20,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面；仅调试旧入口时传 `--compat-desktop` |
-| `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH。打包会暂存并核验知识运行时资源（需先 `pnpm knowledge:resources:fetch`） |
+| `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH。默认不内置知识资源；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 才暂存并核验知识运行时（需先 `pnpm knowledge:resources:fetch`） |
 | `pnpm knowledge:resources:fetch` | 按锁文件取回固定版本的受管 Python 与依赖轮子到 `.cache/`（哈希校验） |
 | `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema、三层 Skill 与资源清单 |
 | `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |

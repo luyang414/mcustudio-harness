@@ -1,7 +1,8 @@
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   KnowledgeResourceError,
@@ -14,6 +15,7 @@ import {
   readLock,
   runtimeFingerprint,
   sealResourceManifest,
+  sha256File,
   verifyKnowledgeResources,
   type KnowledgeRuntimeLock,
   type RuntimeIdentity,
@@ -232,6 +234,35 @@ describe('固定运行时锁', () => {
     expect(lock.engine.files.map(file => file.path)).toContain('knowledge/local_query/kb_local_query.py')
     expect(lock.skills.names).toEqual(['mcu-clock-tree', 'mcu-peripheral-config', 'mcu-project-workflow'])
     expect(pthFileName(lock.runtime.python_version)).toBe('python312._pth')
+  })
+
+  it('执行器默认来自仓库内固定副本，不依赖开发机设计仓路径', () => {
+    const lock = readLock()
+    expect(lock.engine.default_source).toBe('resources/knowledge-engine')
+    for (const file of lock.engine.files) {
+      const path = join(repoRoot, ...lock.engine.default_source.split('/'), ...file.path.split('/'))
+      expect(sha256File(path)).toBe(file.sha256)
+    }
+  })
+
+  it('未启用知识包时 Windows 构建配置不要求 knowledge 清单', () => {
+    const stage = join(temp(), 'stage')
+    mkdirSync(stage, { recursive: true })
+    const config = pathToFileURL(join(repoRoot, 'apps', 'desktop', 'electron-builder.config.mjs')).href
+    const probe = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(config)})`], {
+      cwd: repoRoot,
+      env: { ...process.env, MCU_DESKTOP_STAGE: stage, MCU_KNOWLEDGE_PACK: '' },
+      encoding: 'utf8',
+    })
+    expect(probe.status, probe.stderr).toBe(0)
+
+    const required = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(config)})`], {
+      cwd: repoRoot,
+      env: { ...process.env, MCU_DESKTOP_STAGE: stage, MCU_KNOWLEDGE_PACK: '1' },
+      encoding: 'utf8',
+    })
+    expect(required.status).not.toBe(0)
+    expect(required.stderr).toContain('staged knowledge resources are missing')
   })
 
   it('锁文件拒绝父目录段和不合规哈希', () => {

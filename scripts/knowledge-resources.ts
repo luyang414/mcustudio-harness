@@ -1192,7 +1192,15 @@ async function main(argv: readonly string[]): Promise<number> {
       const target = flag(options, 'target')
       if (target === undefined) throw new KnowledgeResourceError('cli_invalid', 'stage needs --target <resources/knowledge>')
       const lock = readLock()
-      const sourceRoot = resolve(flag(options, 'source', process.env[lock.engine.source_env]?.trim() || lock.engine.default_source)!)
+      // 默认取仓库内固定副本，受控构建不再依赖开发机的设计仓路径；显式 --source
+      // 或 source_env 仍可覆盖，但哈希必须与锁文件一致。
+      const sourceFlag = flag(options, 'source')
+      const sourceEnv = process.env[lock.engine.source_env]?.trim()
+      const sourceRoot = sourceFlag !== undefined
+        ? resolve(sourceFlag)
+        : sourceEnv !== undefined && sourceEnv !== ''
+          ? resolve(sourceEnv)
+          : resolve(repoRoot, lock.engine.default_source)
       const skillsRoot = resolve(flag(options, 'skills', defaultSkillsRoot)!)
       for (const [label, path] of [['engine source root', sourceRoot], ['skills root', skillsRoot]] as const) {
         if (!existsSync(path)) throw new KnowledgeResourceError('missing_input', `${label} does not exist: ${path}`)
