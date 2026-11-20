@@ -40,7 +40,7 @@ function badgeClass(kind: 'ok' | 'warn' | 'bad' | undefined): string {
         : base
 }
 
-function SectionPlaceholder(props: {
+function PlatformSectionPage(props: {
   page: SectionId
   projectName: string
   externalRoots: readonly string[]
@@ -701,7 +701,7 @@ export function PlatformHomePage() {
               </>
             )
           ) : (
-            <SectionPlaceholder
+            <PlatformSectionPage
               page={activeNav}
               projectName={name}
               externalRoots={overview?.externalRoots ?? []}
