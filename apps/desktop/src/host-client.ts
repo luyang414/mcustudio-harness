@@ -68,6 +68,7 @@ export interface HostClient {
   activeTasks(): Promise<readonly ActiveTaskView[]>
   restart(): Promise<void>
   dispose(): Promise<void>
+  shutdownForExit(): Promise<void>
   /** 观测用：跳号次数（帧丢失）；不参与合并决策。 */
   readonly gapCount: number
 }
@@ -85,6 +86,8 @@ export function createHostClient(options: HostClientOptions): HostClient {
   const shutdownTimeoutMs = options.shutdownTimeoutMs ?? 3_000
 
   let process: HostProcessLike | undefined
+  let exited = false
+  let shutdownAcknowledged = false
   let offMessage: (() => void) | undefined
   let offExit: (() => void) | undefined
   let instanceId: string | undefined
@@ -167,9 +170,12 @@ export function createHostClient(options: HostClientOptions): HostClient {
 
   const attach = (spawned: HostProcessLike): void => {
     process = spawned
+    exited = false
+    shutdownAcknowledged = false
     pid = spawned.pid
     offMessage = spawned.onMessage(onFrame)
     offExit = spawned.onExit(() => {
+      exited = true
       const wasConnected = connected
       connected = false
       pid = undefined
@@ -266,12 +272,12 @@ export function createHostClient(options: HostClientOptions): HostClient {
     })
   }
 
-  const teardown = (): void => {
+  const teardown = (kill = true): void => {
     offMessage?.()
     offExit?.()
     offMessage = undefined
     offExit = undefined
-    process?.kill()
+    if (kill) process?.kill()
     process = undefined
   }
 
@@ -284,12 +290,45 @@ export function createHostClient(options: HostClientOptions): HostClient {
         // 关闭失败不阻塞退出：下面还有 kill 兜底。
       }
     }
+    reset()
+  }
+
+  function reset(kill = true): void {
     failPending(new HostRpcError('host-exit', 'host client disposed'))
     connected = false
     instanceId = undefined
     pid = undefined
     snapshot = undefined
-    teardown()
+    teardown(kill)
+  }
+
+  const shutdownForExit = async (): Promise<void> => {
+    if (starting !== undefined) await starting
+    const owner = process
+    if (owner === undefined) return
+    if (!shutdownAcknowledged) {
+      await call('shutdown', undefined)
+      shutdownAcknowledged = true
+    }
+    if (process !== owner) throw new HostRpcError('host-exit', 'Coding Host changed during shutdown')
+    if (!exited) {
+      await new Promise<void>((resolve, reject) => {
+        const off = owner.onExit(() => {
+          clearTimeout(timer)
+          off()
+          resolve()
+        })
+        const timer = setTimeout(() => {
+          off()
+          reject(new HostRpcError('timeout', 'Coding Host did not exit after shutdown'))
+        }, shutdownTimeoutMs)
+        // 清理已由 Host 回执确认。与 dispose 一样收掉进程，再等待实际退出事件。
+        owner.kill()
+      })
+    }
+    if (process !== owner) throw new HostRpcError('host-exit', 'Coding Host changed during shutdown')
+    reset(false)
+    notify()
   }
 
   return {
@@ -313,6 +352,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
       await start()
     },
     dispose,
+    shutdownForExit,
     get gapCount() {
       return gaps
     },

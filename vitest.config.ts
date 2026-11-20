@@ -25,7 +25,14 @@ const workspaceAliases = [
 }))
 
 export default defineConfig({
-  resolve: { alias: [{ find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') }, ...workspaceAliases] },
+  resolve: {
+    alias: [
+      { find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') },
+      // 应用包只在主进程侧被引用；测试直接跑源码，同样不依赖先执行 tsc -b。
+      { find: '@agent-desktop/operation-host/protocol', replacement: join(here, 'apps/operation-host/src/protocol.ts') },
+      ...workspaceAliases,
+    ],
+  },
   // renderer components use the automatic JSX runtime (same as vite.config.ts).
   esbuild: { jsx: 'automatic' },
   test: {

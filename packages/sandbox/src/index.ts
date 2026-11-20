@@ -40,3 +40,4 @@ export {
   type IntegrityLevel,
 } from './win32/index.js'
 export type { CommandOutput, CommandOutputListener } from './command-output.js'
+export { buildCommandLine, buildEnvironmentBlock } from './win32/process.js'

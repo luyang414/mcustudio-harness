@@ -6,15 +6,18 @@ import './styles/vendor/focus.css'
 import './styles/vendor/scrollbar.css'
 import './styles/app.css'
 import { App } from './App'
+import { BuildPage } from './build/BuildPage'
 import { bindView } from './state/view-store'
 
-bindView(window.mcuDesktop)
+/** 同一个 renderer 包承载两个入口：默认工作台与独立的构建记录页。 */
+const buildPage = window.location.hash.replace(/^#\/?/u, '') === 'build'
+if (!buildPage) bindView(window.mcuDesktop)
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('missing #root')
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    {buildPage ? <BuildPage /> : <App />}
   </StrictMode>,
 )

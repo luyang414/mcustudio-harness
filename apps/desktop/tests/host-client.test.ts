@@ -259,6 +259,31 @@ describe('createHostClient', () => {
     expect(host.killed).toBeGreaterThan(0)
   })
 
+  it('应用退出等待 Coding Host 确认清理和进程实际退出', async () => {
+    const host = fakeHost()
+    const { created, instanceId } = await started(host)
+    const closing = created.shutdownForExit()
+    const shutdown = host.sent.at(-1)!
+    const closed = vi.fn()
+    void closing.then(closed)
+    host.toClient({ t: 'result', hostInstanceId: instanceId, id: shutdown['id'], ok: true, value: { disposed: true } })
+    await Promise.resolve()
+    expect(host.killed).toBe(1)
+    expect(closed).not.toHaveBeenCalled()
+    host.exit(0)
+    await closing
+    expect(closed).toHaveBeenCalledOnce()
+  })
+
+  it('Coding Host 仅发 exit 而没有清理回执时，不确认释放', async () => {
+    const host = fakeHost()
+    const { created } = await started(host)
+    const closing = created.shutdownForExit()
+    host.exit(1)
+    await expect(closing).rejects.toThrow(/exited/)
+    await created.dispose()
+  })
+
   it('restart 用新实例重新握手', async () => {
     const host = fakeHost()
     const { created, instanceId } = await started(host)

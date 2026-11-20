@@ -1,6 +1,19 @@
 /** preload 暴露的只读视图与动作；renderer 不接触 Node 或 IPC 细节。 */
 
-import type { DesktopView, FileEntryView, ModelEntryView } from '@agent-desktop/desktop-protocol'
+import type {
+  BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery, BuildRecordResult,
+  BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
+  DesktopView, FileEntryView, ModelEntryView,
+} from '@agent-desktop/desktop-protocol'
+
+/** 构建页可引用的配置信息；执行参数不在这里，页面也只能用编号与修订。 */
+export interface BuildConfigInfo {
+  readonly available: boolean
+  readonly configId?: string
+  readonly revision?: number
+  readonly displayName?: string
+  readonly reason?: string
+}
 
 export interface ApprovalAction {
   readonly hostInstanceId?: string
@@ -69,6 +82,16 @@ export interface McuDesktopApi {
   selectWorkspace(hostInstanceId?: string): Promise<boolean>
   restartHost(): Promise<boolean>
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
+  mcu: {
+    submitBuild(input: BuildSubmitRequest): Promise<BuildSubmitResult>
+    getOperation(input: BuildRecordQuery): Promise<BuildRecordResult>
+    listOperations(input?: BuildListQuery): Promise<BuildListResult>
+    buildAction(input: BuildActionRequest): Promise<BuildActionResponse>
+    confirmOperation(input: BuildConfirmRequest): Promise<BuildSubmitResult>
+    openBuildWindow(): Promise<boolean>
+    confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
+    configInfo(): Promise<BuildConfigInfo>
+  }
 }
 
 declare global {

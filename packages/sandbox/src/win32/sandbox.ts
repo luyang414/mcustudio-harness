@@ -255,6 +255,19 @@ export class AclSandbox {
     }
   }
 
+  /**
+   * 受限令牌句柄（能力凭证）。只给同进程内需要自行 `CreateProcessAsUserW` 的受信模块
+   * 使用（当前是操作 Host 的构建执行）；拿到它就能以该令牌启动进程，不得外传或落盘。
+   */
+  get nativeToken(): bigint {
+    return this.token
+  }
+
+  /** 已授予写权限的临时目录；子进程的 TEMP/TMP 必须指向它，否则写入会被拒绝。 */
+  get nativeTempDir(): string {
+    return this.tempDir
+  }
+
   async run(command: string, args: readonly string[] = [], options: AclRunOptions = {}): Promise<AclRunResult> {
     if (this.disposed) throw new Error('AclSandbox 已 dispose')
     const pathEnv = process.env.PATH ?? ''

@@ -1,7 +1,9 @@
 /** 最小 preload：只暴露视图与动作；参数由主进程用协议再校验一次。 */
 
 import { contextBridge, ipcRenderer } from 'electron'
-import type { CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
+import type { BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery,
+  BuildRecordResult, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
+  CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
@@ -275,6 +277,22 @@ const api = Object.freeze({
   restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
   buildLog: (input: BuildLogAction): Promise<BuildLogResult | undefined> =>
     ipcRenderer.invoke('desktop:build-log', input) as Promise<BuildLogResult | undefined>,
+  /** 构建记录页的入口；配置信息不含任何执行参数。 */
+  mcu: Object.freeze({
+    submitBuild: (input: BuildSubmitRequest): Promise<BuildSubmitResult> =>
+      ipcRenderer.invoke('desktop:submit-build', input) as Promise<BuildSubmitResult>,
+    getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
+      ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
+    listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
+      ipcRenderer.invoke('desktop:list-operations', input) as Promise<BuildListResult>,
+    buildAction: (input: BuildActionRequest): Promise<BuildActionResponse> =>
+      ipcRenderer.invoke('desktop:build-action', input) as Promise<BuildActionResponse>,
+    confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
+      ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
+    confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
+      ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
+    configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
+  }),
 })
 
 if (process.argv.includes('--local-dsh-host')) {
@@ -328,6 +346,21 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>
         ipcRenderer.invoke('desktop:coding-action', input) as Promise<{ sessionId: string }>,
+      submitBuild: (input: BuildSubmitRequest): Promise<BuildSubmitResult> =>
+        ipcRenderer.invoke('desktop:submit-build', input) as Promise<BuildSubmitResult>,
+      getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
+        ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
+      listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
+        ipcRenderer.invoke('desktop:list-operations', input) as Promise<BuildListResult>,
+      buildAction: (input: BuildActionRequest): Promise<BuildActionResponse> =>
+        ipcRenderer.invoke('desktop:build-action', input) as Promise<BuildActionResponse>,
+      confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
+        ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
+      /** 打开独立构建记录窗；工程归属由主进程按发送窗口登记，页面不传路径。 */
+      openBuildWindow: (): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:open-build-window') as Promise<boolean>,
+      confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
+        ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
     }))
   }
 } else {

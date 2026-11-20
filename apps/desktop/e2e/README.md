@@ -26,6 +26,23 @@
 
 可用环境变量：`MCU_WORKSPACE_ROOT`（初始工程）、`COMMAND_GO_API_KEY`（仅真实模型验收批次需要，缺省则自动 skip）。失败时会保留 trace 与截图在系统临时目录 `mcu-playwright-<pid>/`（`npx playwright show-trace <trace.zip>`）。
 
+## MCU 构建切片（真实模型 + 真实 GCC）
+
+`mcu-build.spec.ts` 走本切片的产品路径：启动真实应用（本地 DSH 页面、真实模型），通过 `localDshHost.openBuildWindow()` 打开构建记录窗，提交后在页面上确认实际计划，再由操作 Host 执行真实 GCC。它验证「确认前不派发」「计划事实与范围可见」「只有成功终态提供可用 HEX」；成功路径要求 `ended + succeeded`、`evidenceGaps` 为空、HEX 指纹与 D-04 基线一致，退化回「产物未确认」时用例失败。同一 spec 还覆盖：配置修订变化后的阻塞与重提；页面停止与非零退出；监测事件溢出只给「产物未确认」；失败构建不继承上一轮可用 HEX；同工程 A/B 两会话的排队、待确认后重提替代（旧项显示「已被新提交替代」）以及跨会话按原 `operationId` 查回；关闭应用后以同一 profile、同一工程路径重启仍按原 `operationId` 与同一工程身份读回历史；顺序切换另一目录的工程副本再切回（副本列表为空、旧计划与授权不能跨工程使用、副本重新登记并成功构建、原工程历史与待确认摘要保持不变）；运行中强制结束操作 Host（按 `koffi.node` 识别唯一的 Node utility 进程）后页面报不可用，重启恢复为 `result_unknown`/`release_pending` 并保留部分日志、不重放。`mcu-build-crash.spec.ts` 用持续运行的配方强制结束 Electron 主进程（`taskkill /F` 只杀主进程），验证执行子进程收敛、重启后同一操作保持 `result_unknown` 与 `release_pending`、不自动重放。
+
+DSH 的「新会话」按钮在**空会话**上会复用当前会话（transport 的 `session/create` 短路），因此两个会话的用例用 `localDshHost.codingAction({ kind: 'createSession', context })` 创建并切换到真实的新 `sessionId`，再据此断言提交归属与排队。
+
+```powershell
+$env:MCU_D04_SDK = 'D:/Data/Puya/PY32F072/sdk/PY32F072_Firmware_V1.1.4'
+$env:MCU_D04_MAKE = "$env:USERPROFILE/.eide/bin/builder/msys/bin/make.exe"
+$env:MCU_D04_GCC = "$env:USERPROFILE/.eide/tools/gcc_arm/bin"
+$env:MCU_D04_MODEL_PROVIDER = 'commandcode'      # 可选，默认值
+$env:MCU_D04_MODEL_ID = 'deepseek/deepseek-v4.1-flash'
+pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/mcu-build.spec.ts
+```
+
+该用例把 SDK 根登记为外部监测根（`MCU_BUILD_EXTERNAL_ROOTS`），并把可执行文件与命令固定为登记快照，不经过 renderer 参数。
+
 ## 分批（建议按此顺序逐批跑，先快后慢）
 
 ### 第 1 批：壳体与品牌（快，无需复杂交互）

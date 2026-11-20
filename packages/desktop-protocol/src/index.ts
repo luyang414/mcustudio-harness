@@ -116,6 +116,32 @@ export { boundJournalRecords, journalToolPresentation, journalToolResultPresenta
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 export type {
+  BuildActionRequest,
+  BuildActionResponse,
+  BuildArtifactView,
+  BuildConfirmRequest,
+  BuildEvidenceView,
+  BuildIsolationView,
+  BuildListQuery,
+  BuildListResult,
+  BuildLogLineView,
+  BuildPlanFactsView,
+  BuildRecordQuery,
+  BuildRecordResult,
+  BuildRecordView,
+  BuildRecheckRequest,
+  BuildRecheckResponse,
+  BuildSubmitRequest,
+  BuildSubmitResult,
+  BuildSummaryView,
+  McuFailureCode,
+  McuOperationLifecycle,
+  McuOperationOutcome,
+} from './mcu-build.js'
+
+export { MCU_FAILURE_LABELS } from './mcu-build.js'
+
+export type {
   CustomEndpointModelView,
   CustomEndpointProbeResultView,
   CustomEndpointSaveInput,
