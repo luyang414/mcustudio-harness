@@ -296,6 +296,14 @@ const api = Object.freeze({
     focusProject: (): Promise<boolean> => ipcRenderer.invoke('desktop:overview-focus-project') as Promise<boolean>,
     openBuildWindow: (operationId?: string): Promise<boolean> =>
       ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
+    openPlatformWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-platform-window') as Promise<boolean>,
+    platform: Object.freeze({
+      info: (): Promise<unknown> => ipcRenderer.invoke('desktop:platform-info') as Promise<unknown>,
+      openOverview: (root: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-open-overview', root) as Promise<boolean>,
+      focusProject: (root: string): Promise<boolean> =>
+        ipcRenderer.invoke('desktop:platform-focus-project', root) as Promise<boolean>,
+    }),
   }),
 })
 
@@ -367,6 +375,7 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
       configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
       openOverviewWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-overview-window') as Promise<boolean>,
+      openPlatformWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-platform-window') as Promise<boolean>,
     }))
   }
 } else {

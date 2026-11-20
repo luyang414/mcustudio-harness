@@ -1327,6 +1327,63 @@ test('工程概览独立入口与通用 Coding 并存', async () => {
   }
 })
 
+test('平台主页列出工程并可进入工程概览', async () => {
+  expect(process.platform).toBe('win32')
+  const { root, projectRoot } = prepareProject()
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({
+      args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
+      cwd: repo,
+      env: {
+        ...inheritedEnv(),
+        MCU_WORKSPACE_ROOT: projectRoot,
+        MCU_MODEL_PROVIDER: modelProvider,
+        MCU_MODEL_ID: modelId,
+        MCU_BUILD_MAKE: makePath,
+        GCC_PATH: gccPath,
+        MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+      },
+    })
+    const shell = await app.firstWindow()
+    await shell.waitForLoadState('domcontentloaded')
+    await waitForReadySession(shell)
+
+    const platformPromise = app.waitForEvent('window')
+    await shell.evaluate(async () => {
+      await (window as unknown as { localDshHost: { openPlatformWindow(): Promise<boolean> } }).localDshHost.openPlatformWindow()
+    })
+    const platform = await platformPromise
+    await platform.waitForLoadState('domcontentloaded')
+    await expect(platform.locator('[data-platform-home]')).toBeVisible({ timeout: 30_000 })
+    const card = platform.locator('[data-platform-project]').filter({ hasText: 'EXTI_ToggleLed_IT' }).first()
+    await expect(card).toBeVisible({ timeout: 30_000 })
+    await expect(card).toContainText(projectRoot)
+    await expect(card).toContainText('GCC / Make（EIDE）@1')
+
+    const overviewPromise = app.waitForEvent('window')
+    await card.getByRole('button', { name: '工程概览' }).click()
+    const overview = await overviewPromise
+    await overview.waitForLoadState('domcontentloaded')
+    await expect(overview.locator('[data-project-overview]')).toBeVisible({ timeout: 30_000 })
+    await expect(overview.getByText(projectRoot, { exact: true })).toBeVisible()
+    await overview.close()
+    await platform.close()
+  } finally {
+    if (app !== undefined) {
+      const closed = await Promise.race([
+        app.close().then(() => true).catch(() => true),
+        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
+      ])
+      if (!closed) {
+        const pid = app.process().pid
+        if (pid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
+      }
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
+  }
+})
+
 /**
  * G17-C5：在另一目录顺序打开工程副本，再切回原工程。
  *

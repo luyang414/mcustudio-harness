@@ -340,6 +340,11 @@ function installWindowsApplicationMenu(): void {
       accelerator: 'CmdOrCtrl+Shift+O',
       click: () => { void openOverviewWindow(workspaceRoot) },
     },
+    {
+      label: 'MCU Studio 主页',
+      accelerator: 'CmdOrCtrl+Shift+M',
+      click: () => { void openPlatformWindow() },
+    },
   ]))
 }
 
@@ -1167,6 +1172,50 @@ async function openOverviewWindow(projectRoot: string): Promise<boolean> {
   }
 }
 
+/** 独立平台主页：列出已登记工程；与通用 Coding 首页并存。 */
+let platformWindow: InstanceType<typeof BrowserWindow> | undefined
+
+async function openPlatformWindow(): Promise<boolean> {
+  try {
+    if (platformWindow !== undefined && !platformWindow.isDestroyed()) {
+      platformWindow.show()
+      platformWindow.focus()
+      return true
+    }
+    const created = new BrowserWindow({
+      width: 1040,
+      height: 760,
+      minWidth: 720,
+      minHeight: 480,
+      show: false,
+      backgroundColor: '#f6f7f9',
+      title: 'MCU Studio · 平台主页',
+      webPreferences: {
+        preload: join(here, 'preload.bundle.cjs'),
+        contextIsolation: true,
+        nodeIntegration: false,
+        sandbox: true,
+        webviewTag: false,
+      },
+    })
+    const windowId = randomUUID()
+    windowsById.set(windowId, created)
+    created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    created.webContents.on('will-navigate', event => event.preventDefault())
+    created.on('closed', () => {
+      windowsById.delete(windowId)
+      if (platformWindow === created) platformWindow = undefined
+    })
+    created.once('ready-to-show', () => { if (!created.isDestroyed()) created.show() })
+    await created.loadFile(join(here, '..', 'renderer-dist', 'index.html'), { hash: 'platform' })
+    platformWindow = created
+    return true
+  } catch (error) {
+    diagnostic('platform.window-create-failed', diagnosticError(error))
+    return false
+  }
+}
+
 /** 打开或聚焦唯一首页；返回 false 表示打不开，调用方必须保留现场。 */
 async function showHomeWindow(): Promise<boolean> {
   try {
@@ -1698,6 +1747,41 @@ if (!gotLock) {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
       const windowId = projectWindows.windowForProject(projectRoot)
+      if (windowId === undefined) return false
+      focusWindowById(windowId)
+      return true
+    })
+
+    // 平台主页：只列已登记工程；打开概览/聚焦会话都按登记根校验。
+    ipcMain.handle('desktop:open-platform-window', async () => openPlatformWindow())
+    ipcMain.handle('desktop:platform-info', async () => {
+      const roots = [...new Set([workspaceRoot, ...projectRoots])]
+      return roots.map(root => {
+        const read = readProjectConfig(root)
+        const selected = read.ok
+          ? read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId) ?? read.config.buildConfigs[0]
+          : undefined
+        return {
+          root,
+          projectId: projectIdForRoot(root),
+          displayName: read.ok ? read.config.displayName : (root.split(/[\\/]/u).filter(Boolean).at(-1) ?? root),
+          configLabel: selected === undefined ? '' : `${selected.displayName}@${selected.revision}`,
+          ...(read.ok ? {} : { configError: read.error }),
+          open: projectWindows.windowForProject(root) !== undefined,
+        }
+      })
+    })
+    ipcMain.handle('desktop:platform-open-overview', async (event, root: unknown) => {
+      const requested = typeof root === 'string' ? resolve(root) : ''
+      const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
+      if (!known) throw new Error('Unknown project')
+      return openOverviewWindow(requested)
+    })
+    ipcMain.handle('desktop:platform-focus-project', async (event, root: unknown) => {
+      const requested = typeof root === 'string' ? resolve(root) : ''
+      const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
+      if (!known) throw new Error('Unknown project')
+      const windowId = projectWindows.windowForProject(requested)
       if (windowId === undefined) return false
       focusWindowById(windowId)
       return true

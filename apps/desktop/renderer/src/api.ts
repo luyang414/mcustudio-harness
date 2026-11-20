@@ -79,6 +79,15 @@ export interface OverviewInfo {
   readonly configError?: string
 }
 
+export interface PlatformProject {
+  readonly root: string
+  readonly projectId: string
+  readonly displayName: string
+  readonly configLabel: string
+  readonly configError?: string
+  readonly open: boolean
+}
+
 export interface McuDesktopApi {
   getView(): Promise<DesktopView>
   onView(listener: (view: DesktopView) => void): () => void
@@ -117,6 +126,12 @@ export interface McuDesktopApi {
     configInfo(): Promise<BuildConfigInfo>
     overviewInfo(): Promise<OverviewInfo>
     focusProject(): Promise<boolean>
+    openPlatformWindow(): Promise<boolean>
+    platform: {
+      info(): Promise<PlatformProject[]>
+      openOverview(root: string): Promise<boolean>
+      focusProject(root: string): Promise<boolean>
+    }
     openBuildWindow(operationId?: string): Promise<boolean>
   }
 }
