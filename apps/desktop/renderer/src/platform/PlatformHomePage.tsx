@@ -30,6 +30,22 @@ const EMPTY_HARDWARE: HardwareDraft = {
   target: false,
 }
 
+interface DeclarationDraft {
+  sdk: string
+  hal: string
+  pack: string
+  macros: string
+  note: string
+}
+
+const EMPTY_DECLARATION: DeclarationDraft = {
+  sdk: '',
+  hal: '',
+  pack: '',
+  macros: '',
+  note: '',
+}
+
 const NAV: ReadonlyArray<{ id: NavId; symbol: string; label: string }> = [
   { id: 'overview', symbol: '▣', label: '工程概览' },
   { id: 'project', symbol: '▧', label: '工程资料' },
@@ -66,6 +82,8 @@ function PlatformSectionPage(props: {
   externalRoots: readonly string[]
   overview?: OverviewInfo
   records: readonly BuildSummaryView[]
+  declaration: DeclarationDraft
+  onOpenDeclaration: () => void
   onBack: () => void
   onOpenBuild: () => void
   onOpenDetail: (operationId: string) => void
@@ -74,6 +92,14 @@ function PlatformSectionPage(props: {
   const [knowledgeTab, setKnowledgeTab] = useState<'all' | 'peripheral' | 'review'>('all')
   const [query, setQuery] = useState('')
   if (props.page === 'project') {
+    const declared = props.declaration
+    const hasDeclaration = [declared.sdk, declared.hal, declared.pack, declared.macros]
+      .some(value => value.trim() !== '')
+    const declarationFact = (value: string, fallback: string, source: string): React.ReactNode => (
+      value.trim() === ''
+        ? <><span className={css.subtle}>{fallback}</span><small>{source}</small></>
+        : <>{value.trim()}<small>本页录入；未写入工程</small></>
+    )
     return (
       <>
         <div className={css.pageHeading}>
@@ -111,21 +137,27 @@ function PlatformSectionPage(props: {
         <section className={css.card}>
           <div className={css.cardHeader}>
             <h2>SDK / Pack 声明</h2>
-            <span className={badgeClass('warn')}>尚未接入</span>
+            <div className={css.cardHeaderActions}>
+              <span className={badgeClass(hasDeclaration ? 'ok' : 'warn')}>
+                {hasDeclaration ? '本页已记录' : '尚未接入'}
+              </span>
+              <button type="button" onClick={props.onOpenDeclaration}>登记声明</button>
+            </div>
           </div>
           <dl className={css.definition}>
             <dt>SDK 发布版</dt>
-            <dd><span className={css.subtle}>尚未提供</span><small>不从工程目录名或外部监测根推断</small></dd>
+            <dd>{declarationFact(declared.sdk, '尚未提供', '不从工程目录名或外部监测根推断')}</dd>
             <dt>HAL 组件版</dt>
-            <dd><span className={css.subtle}>尚未提供</span><small>等待实际编译输入或资料页登记</small></dd>
+            <dd>{declarationFact(declared.hal, '尚未提供', '等待实际编译输入或资料页登记')}</dd>
             <dt>工程声明 Pack</dt>
-            <dd><span className={css.subtle}>尚未提供</span><small>工程声明与实际使用分开记录</small></dd>
+            <dd>{declarationFact(declared.pack, '尚未提供', '工程声明与实际使用分开记录')}</dd>
             <dt>构建宏</dt>
-            <dd><span className={css.subtle}>尚未取得</span><small>不能从宏推出实物完整料号</small></dd>
+            <dd>{declarationFact(declared.macros, '尚未取得', '不能从宏推出实物完整料号')}</dd>
             <dt>实际编译依赖</dt>
-            <dd><span className={css.subtle}>尚无本工程记录</span><small>不沿用其他工程的历史结果</small></dd>
+            <dd><span className={css.subtle}>尚无本工程记录</span><small>不沿用其他工程的历史结果；声明不等于实际使用</small></dd>
           </dl>
-          <p className={css.sectionNote}>本页只建立资料位置；SDK/Pack 读取、版本识别和声明登记尚未接入。</p>
+          {declared.note.trim() === '' ? null : <p className={css.sectionNote}>声明依据：{declared.note.trim()}</p>}
+          <p className={css.sectionNote}>声明只保存在本页；SDK/Pack 读取、版本识别和工程写入尚未接入。</p>
         </section>
         <section className={css.card}>
           <h2>本机工具与监测范围</h2>
@@ -384,6 +416,9 @@ export function PlatformHomePage() {
   const [hardware, setHardware] = useState<HardwareDraft>(EMPTY_HARDWARE)
   const [hardwareDraft, setHardwareDraft] = useState<HardwareDraft>(EMPTY_HARDWARE)
   const [hardwareOpen, setHardwareOpen] = useState(false)
+  const [declaration, setDeclaration] = useState<DeclarationDraft>(EMPTY_DECLARATION)
+  const [declarationDraft, setDeclarationDraft] = useState<DeclarationDraft>(EMPTY_DECLARATION)
+  const [declarationOpen, setDeclarationOpen] = useState(false)
 
   const load = useCallback(async (): Promise<void> => {
     setLoading(true)
@@ -414,13 +449,15 @@ export function PlatformHomePage() {
   }, [])
 
   useEffect(() => {
-    if (!hardwareOpen) return
+    if (!hardwareOpen && !declarationOpen) return
     const closeOnEscape = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') setHardwareOpen(false)
+      if (event.key !== 'Escape') return
+      if (hardwareOpen) setHardwareOpen(false)
+      if (declarationOpen) setDeclarationOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [hardwareOpen])
+  }, [hardwareOpen, declarationOpen])
 
   const active = projects.find(project => project.root === overview?.root)
     ?? projects.find(project => project.open)
@@ -501,6 +538,21 @@ export function PlatformHomePage() {
 
   const updateHardwareDraft = (patch: Partial<HardwareDraft>): void => {
     setHardwareDraft(current => ({ ...current, ...patch }))
+  }
+
+  const openDeclarationDialog = (): void => {
+    setDeclarationDraft(declaration)
+    setDeclarationOpen(true)
+  }
+
+  const saveDeclaration = (): void => {
+    setDeclaration(declarationDraft)
+    setDeclarationOpen(false)
+    setNotice('SDK/Pack 声明已记录到本页；未写入工程配置。')
+  }
+
+  const updateDeclarationDraft = (patch: Partial<DeclarationDraft>): void => {
+    setDeclarationDraft(current => ({ ...current, ...patch }))
   }
 
   const chooseNav = (id: NavId): void => {
@@ -863,6 +915,8 @@ export function PlatformHomePage() {
               externalRoots={overview?.externalRoots ?? []}
               {...(overview === undefined ? {} : { overview })}
               records={records}
+              declaration={declaration}
+              onOpenDeclaration={openDeclarationDialog}
               onBack={() => setActiveNav('overview')}
               onOpenBuild={() => { void window.mcuDesktop.mcu.openBuildWindow() }}
               onOpenDetail={operationId => openDetail(active?.root, operationId)}
@@ -959,6 +1013,86 @@ export function PlatformHomePage() {
               <button type="button" onClick={() => setHardwareOpen(false)}>取消</button>
             </div>
             <p className={css.sectionNote}>这是前端页内记录，刷新或重开窗口后不会保留；真实资料与设备核对仍需后续接入。</p>
+          </section>
+        </div>
+      ) : null}
+      {declarationOpen ? (
+        <div
+          className={css.modalBackdrop}
+          role="presentation"
+          onMouseDown={event => {
+            if (event.target === event.currentTarget) setDeclarationOpen(false)
+          }}
+        >
+          <section
+            className={css.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="declaration-dialog-title"
+            data-declaration-dialog=""
+          >
+            <div className={css.modalHeader}>
+              <div>
+                <div className={css.eyebrow}>PROJECT / SDK 与 Pack</div>
+                <h2 id="declaration-dialog-title">登记 SDK / Pack 声明</h2>
+              </div>
+              <button type="button" className={css.textButton} aria-label="关闭" onClick={() => setDeclarationOpen(false)}>×</button>
+            </div>
+            <p className={css.subtle}>
+              声明只记录到本页，不读取 SDK、不扫描 Pack、不写入工程配置；实际使用仍要由构建输入和日志证明。
+            </p>
+            <div className={css.formGrid}>
+              <label className={css.field}>
+                SDK 发布版
+                <input
+                  value={declarationDraft.sdk}
+                  placeholder="例如 Firmware V1.1.4"
+                  onChange={event => updateDeclarationDraft({ sdk: event.target.value })}
+                />
+                <small>发布目录名不是 HAL 组件版本</small>
+              </label>
+              <label className={css.field}>
+                HAL 组件版
+                <input
+                  value={declarationDraft.hal}
+                  placeholder="例如 1.0.0"
+                  onChange={event => updateDeclarationDraft({ hal: event.target.value })}
+                />
+                <small>等待实际编译输入核对</small>
+              </label>
+              <label className={css.field}>
+                工程声明 Pack
+                <input
+                  value={declarationDraft.pack}
+                  placeholder="例如 Puya.PY32F0xx_DFP 1.2.6"
+                  onChange={event => updateDeclarationDraft({ pack: event.target.value })}
+                />
+                <small>与烧录 Pack、实际编译 Pack 分开记录</small>
+              </label>
+              <label className={css.field}>
+                构建宏
+                <input
+                  value={declarationDraft.macros}
+                  placeholder="例如 USE_HAL_DRIVER · PY32F072xB"
+                  onChange={event => updateDeclarationDraft({ macros: event.target.value })}
+                />
+                <small>不能从宏推出实物完整料号</small>
+              </label>
+            </div>
+            <label className={css.field}>
+              声明依据
+              <input
+                value={declarationDraft.note}
+                placeholder="可选；记录来源或本次登记依据"
+                onChange={event => updateDeclarationDraft({ note: event.target.value })}
+              />
+              <small>只保存在本页说明中</small>
+            </label>
+            <div className={css.actions}>
+              <button type="button" className={css.primary} onClick={saveDeclaration}>保存到本页</button>
+              <button type="button" onClick={() => setDeclarationOpen(false)}>取消</button>
+            </div>
+            <p className={css.sectionNote}>这是前端页内记录，刷新、重开窗口或切换工程后不会保留。</p>
           </section>
         </div>
       ) : null}
