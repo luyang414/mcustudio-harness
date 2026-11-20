@@ -1215,6 +1215,31 @@ async function openProjectSession(projectRoot: string): Promise<boolean> {
   return true
 }
 
+/**
+ * 平台页切换当前工程：没有工程窗时替换活动 Coding client，让后续会话和
+ * 构建归属新工程；已有工程窗时拒绝，避免旧窗继续使用被替换的 client。
+ */
+async function switchPlatformProject(projectRoot: string): Promise<boolean> {
+  const target = resolve(projectRoot)
+  if (target.toLowerCase() === workspaceRoot.toLowerCase()) return openPlatformWindow(target)
+  if (workspaceBusy) throw new Error('工作区正在切换，请稍后重试')
+  if (projectWindows.projectWindowIds().length > 0) {
+    throw new Error('请先关闭当前开发会话窗口，再切换平台工程')
+  }
+  const { tasks, known } = await activeTasks()
+  if (!known || tasks.length > 0) throw new Error('停止当前活动任务后才能切换平台工程')
+  workspaceBusy = true
+  try {
+    const replacement = await startReplacementHost(client, createClient('coding', target))
+    workspaceRoot = target
+    client = replacement
+    rememberProjectRoot(target)
+    return await openPlatformWindow(target)
+  } finally {
+    workspaceBusy = false
+  }
+}
+
 async function openPlatformWindow(projectRoot = workspaceRoot): Promise<boolean> {
   try {
     if (platformWindow !== undefined && !platformWindow.isDestroyed()) {
@@ -1877,7 +1902,7 @@ if (!gotLock) {
       const requested = typeof root === 'string' ? resolve(root) : ''
       const known = [...projectRoots, workspaceRoot].some(candidate => candidate.toLowerCase() === requested.toLowerCase() && requested !== '')
       if (!known) throw new Error('Unknown project')
-      return openPlatformWindow(requested)
+      return switchPlatformProject(requested)
     })
 
     // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。
