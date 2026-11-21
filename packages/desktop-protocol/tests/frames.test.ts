@@ -18,6 +18,18 @@ function call(method: string, params?: unknown, overrides: Record<string, unknow
 }
 
 describe('parseMainFrame', () => {
+  it('requires an explicit project knowledge revision and rejects extra change fields', () => {
+    const context = { hostInstanceId: INSTANCE, workspaceId: 'workspace-1', sessionId: 'session-1' }
+    const change = { expectedRevision: null, catalogKey: 'catalog-key', part: 'demo001' }
+    expect(expectOk(parseHostParams('projectKnowledge', { context, change }))).toEqual({ context, change })
+    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { catalogKey: change.catalogKey, part: change.part } })).path)
+      .toBe('params.change.expectedRevision')
+    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { ...change, expectedRevision: 0 } })).path)
+      .toBe('params.change.expectedRevision')
+    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { ...change, base: { id: 'base:a' } } })).path)
+      .toBe('params.change.base')
+  })
+
   it('accepts a hello frame and keeps the handshake fields', () => {
     const frame = expectOk(
       parseMainFrame({

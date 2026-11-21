@@ -143,6 +143,8 @@ const notifyPreferencesChanged = (): void => {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
 }
 const codedFailure = (code: string, message: string, details: RecordValue) => ({ ok: false as const, error: { code, message, details } })
+const unavailableWorkspace = (live: LiveView) => codedFailure('workspace/unavailable',
+  `工程目录不存在或已移动（${live.coding.workspaceRoot}）。请重新打开工程目录。`, {})
 const unavailable = () => failure('此功能尚未接入本地 Host。')
 const attachmentFailure = (reason: CodingAttachmentError) => {
   if (reason === 'TEXT_ATTACHMENT_INVALID') return failure('仅支持有效的 UTF-8 文本文件。')
@@ -1504,6 +1506,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             if (typeof request['workspaceId'] !== 'string') return unavailable()
             live = await changeWorkspace({ workspaceId: request['workspaceId'] }, signal)
           }
+          if (live.view.snapshot?.session.status === 'failed') {
+            return live.view.snapshot.session.reason === 'workspace-unavailable'
+              ? unavailableWorkspace(live) : failure('本地会话初始化失败，请重新打开工程。')
+          }
           const target = request['sessionId']
           if (target !== undefined && target !== live.sessionId) {
             const member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
@@ -1526,7 +1532,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'session/prompt': {
           const live = liveView(current)
-          if (live === undefined || !actionsOf(live).includes(endpoint) || request['sessionId'] !== live.sessionId) return failure('本地会话尚未就绪。')
+          if (live === undefined || request['sessionId'] !== live.sessionId) return failure('本地会话尚未就绪。')
+          if (live.view.snapshot?.session.reason === 'workspace-unavailable') return unavailableWorkspace(live)
+          if (!actionsOf(live).includes(endpoint)) return failure('本地会话尚未就绪。')
           const content = request['content']
           const id = request['requestId']
           if (typeof id !== 'string' || id === '' || id.length > 200 || !['queue', 'steer'].includes(String(request['mode'])) || !Array.isArray(content)) return unavailable()
@@ -1720,6 +1728,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     let allowedWorkspaces = await workspaceList(start.coding, initialCatalog)
     let grantSessions = initialCatalog.flatMap(item => (item.sessions ?? []).map(row => ({ workspaceId: item.workspaceId, id: row.id })))
     let workspaceKey = JSON.stringify(workspaceFor(start.coding).sessionIds)
+    let workspaceOwner = start.context
     let workspaceStateKey = ''
     let accessKey = ''
     let accessSession = start.sessionId
@@ -1762,7 +1771,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       case 'workspace/follow': {
         const state = await sessionStateOf()
         workspaceStateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
-        yield { type: 'baseline', value: { items: await workspaceList(start.coding, initialCatalog), archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
+        yield { type: 'baseline', value: { items: allowedWorkspaces, archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
         break
       }
       case 'session/control': yield { type: 'baseline', value: { projections: { [start.sessionId]: sessionProjectionFor(start.coding, projectionSeq) } } }; break
@@ -1820,6 +1829,19 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           break
         }
         case 'workspace/follow': {
+          // Platform project selection registers the root through Main without a DSH workspace/create reply.
+          if (live.context.hostInstanceId !== workspaceOwner.hostInstanceId || coding.workspaceId !== workspaceOwner.workspaceId) {
+            const items = await workspaceList(coding)
+            const state = await sessionStateOf()
+            signal.throwIfAborted()
+            if (!active(live.context)) break
+            allowedWorkspaces = items
+            workspaceOwner = live.context
+            workspaceKey = JSON.stringify(workspaceFor(coding).sessionIds)
+            workspaceStateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+            yield { type: 'replace', value: { items, archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
+            break
+          }
           // 未分组根不是登记工作区：其会话始终留在 Ungrouped，不能把激活的
           // 已删除工作区重新投影成侧栏分组。
           if (!allowedWorkspaces.some(item => item.workspaceId === coding.workspaceId)) break

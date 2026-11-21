@@ -1,9 +1,9 @@
-export type PlatformQuitPhase = 'confirm' | 'checking' | 'blocked' | 'ready'
-export type PlatformQuitAction = 'return' | 'stop' | 'recheck' | 'continue'
+export type QuitReviewPhase = 'confirm' | 'checking' | 'blocked' | 'ready'
+export type QuitReviewAction = 'return' | 'stop' | 'recheck' | 'continue'
 
-export interface PlatformQuitView {
+export interface QuitReviewView {
   readonly id: string
-  readonly phase: PlatformQuitPhase
+  readonly phase: QuitReviewPhase
   readonly snapshot: {
     readonly known: boolean
     readonly items: readonly {
@@ -16,7 +16,7 @@ export interface PlatformQuitView {
   readonly detail?: string
 }
 
-export function allowsPlatformQuitAction(phase: PlatformQuitPhase, action: unknown): action is PlatformQuitAction {
+export function allowsQuitReviewAction(phase: QuitReviewPhase, action: unknown): action is QuitReviewAction {
   if (phase === 'checking') return false
   if (action === 'return') return true
   return (phase === 'confirm' && action === 'stop')

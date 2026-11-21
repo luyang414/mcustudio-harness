@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
+import type { DocumentReference, ReferenceBundle, ReferenceDocument, ReferenceMatch } from '@agent-desktop/knowledge-assets/reference-types'
 import type {
   KnowledgeBrowserApi, KnowledgeDocument, KnowledgeEvidence, KnowledgeJson, KnowledgePackage, KnowledgePackageRef,
 } from '../../../src/knowledge-browser-contract.js'
-import css from './PlatformHomePage.module.css'
-import styles from './PlatformKnowledgePage.module.css'
+import css from './WorkspacePanels.module.css'
+import styles from './KnowledgeBrowser.module.css'
 
 const GROUPS: Readonly<Record<string, string>> = {
   clock_nodes: '时钟节点', clock_edges: '时钟连接', clock_gates: '时钟门控',
@@ -239,13 +240,133 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-export function PlatformKnowledgePage({ onBack }: { onBack: () => void }) {
+function ReferenceSearch({ api, bundle }: { api: KnowledgeBrowserApi; bundle: ReferenceBundle }) {
+  const [query, setQuery] = useState('')
+  const [matches, setMatches] = useState<readonly ReferenceMatch[]>()
+  const [document, setDocument] = useState<ReferenceDocument>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+
+  async function run(action: () => Promise<void>): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      await action()
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function search(): Promise<void> {
+    setDocument(undefined)
+    setMatches(undefined)
+    await run(async () => setMatches(await api.searchReferences(bundle.id, query)))
+  }
+
+  async function inspect(ref: DocumentReference): Promise<void> {
+    setDocument(undefined)
+    await run(async () => setDocument(await api.readReference(ref)))
+  }
+
+  return (
+    <>
+      <form className={styles.filters} onSubmit={event => { event.preventDefault(); if (!busy) void search() }}>
+        <label>搜索手册、SDK 和系统资源
+          <input type="search" value={query} maxLength={200} placeholder="USART 字符接收、DMA、HAL_UART_Receive"
+            onChange={event => setQuery(event.target.value)} />
+        </label>
+        <button type="submit" disabled={busy || query.trim() === ''}>搜索</button>
+      </form>
+      {busy ? <p role="status">正在读取资料…</p> : null}
+      {error === '' ? null : <p role="alert">{error}</p>}
+      {matches?.length === 0 ? <p role="status">未找到相关资料。</p> : null}
+      <ul className={styles.rows}>
+        {matches?.map(hit => (
+          <li key={hit.ref.chunk}>
+            <button type="button" className={styles.rowButton} disabled={busy}
+              aria-expanded={document?.ref.chunk === hit.ref.chunk} onClick={() => { void inspect(hit.ref) }}>
+              <span><strong>{hit.title}</strong><small>{hit.sourceId} · {hit.location}</small><small>{hit.excerpt}</small></span>
+            </button>
+            {document?.ref.chunk === hit.ref.chunk ? (
+              <div className={styles.recordDetails}>
+                <p>来源版本 {document.sourceVersion} · {document.location}{document.part === undefined ? '' : ' · ' + document.part}</p>
+                {document.canOpenPdf
+                  ? <button type="button" disabled={busy} onClick={() => { void run(() => api.openReferencePdf(hit.ref)) }}>打开 PDF 原件</button>
+                  : document.original === 'missing' ? <p>本机缺少原件，仍可查看索引条目。</p> : null}
+                <pre>{document.text}</pre>
+              </div>
+            ) : null}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
+function SeriesReferences({ api, refreshRevision }: { api: KnowledgeBrowserApi; refreshRevision: number }) {
+  const [bundles, setBundles] = useState<readonly ReferenceBundle[]>()
+  const [selected, setSelected] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const bundle = bundles?.find(item => item.id === selected) ?? bundles?.[0]
+
+  useEffect(() => {
+    let active = true
+    void api.referenceBundles().then(value => { if (active) setBundles(value) }, reason => {
+      if (active) setError(message(reason))
+    })
+    return () => { active = false }
+  }, [api, refreshRevision])
+
+  async function register(): Promise<void> {
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api.registerReferences()
+      if (result !== null) {
+        setBundles(await api.referenceBundles())
+        setSelected(result.id)
+      }
+    } catch (reason) {
+      setError(message(reason))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <section className={css.card} aria-label="系列参考资料">
+      <div className={css.cardHeader}>
+        <h2>系列参考资料</h2>
+        <button type="button" disabled={busy} onClick={() => { void register() }}>登记本机资料</button>
+      </div>
+      {error === '' ? null : <p role="alert">{error}</p>}
+      {bundle === undefined ? (bundles?.length === 0 ? <p>选择包含资料清单和索引的目录。</p> : null) : (
+        <>
+          <div className={styles.filters}>
+            <label>系列与资料版本
+              <select value={bundle.id} disabled={busy} onChange={event => setSelected(event.target.value)}>
+                {bundles?.map(item => <option key={item.id} value={item.id}>{item.series} · {item.version}</option>)}
+              </select>
+            </label>
+          </div>
+          <ReferenceSearch key={bundle.id} api={api} bundle={bundle} />
+        </>
+      )}
+    </section>
+  )
+}
+
+export function KnowledgeBrowser({ onBack }: { onBack: () => void }) {
   const api = window.mcuDesktop.mcu.knowledge
   const [packages, setPackages] = useState<readonly KnowledgePackage[]>()
   const [selected, setSelected] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refreshRevision, setRefreshRevision] = useState(0)
   const loading = packages === undefined && error === ''
   const pkg = packages?.find(entry => identity(entry) === selected) ?? packages?.[0]
   useEffect(() => {
@@ -269,6 +390,7 @@ export function PlatformKnowledgePage({ onBack }: { onBack: () => void }) {
         }
       }
       setPackages(await api.list())
+      setRefreshRevision(revision => revision + 1)
     } catch (reason) {
       setError(message(reason))
     } finally {
@@ -281,13 +403,14 @@ export function PlatformKnowledgePage({ onBack }: { onBack: () => void }) {
       <div className={css.pageHeading}>
         <div><h1>知识库</h1></div>
         <div className={css.headingActions}>
-          <button type="button" onClick={onBack}>← 返回工程概览</button>
+          <button type="button" onClick={onBack}>← 返回工程</button>
           <button type="button" disabled={loading || busy} onClick={() => { void refresh(false) }}>刷新</button>
           <button type="button" className={css.primary} disabled={loading || busy} onClick={() => { void refresh(true) }}>导入本地知识包</button>
         </div>
       </div>
       {error === '' ? null : <p role="alert" className={styles.alert}>{error}</p>}
       {status === '' && !busy ? null : <p role="status">{busy ? '正在处理知识包…' : status}</p>}
+      <SeriesReferences api={api} refreshRevision={refreshRevision} />
       {pkg === undefined ? (
         <section className={css.card}>
           {packages === undefined ? (loading ? <p role="status">正在读取本地知识包…</p> : null)

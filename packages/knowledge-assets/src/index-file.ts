@@ -4,6 +4,8 @@ import { canonicalJson, parseStrictJsonBytes, type JsonValue } from './canonical
 import { KnowledgeAssetError } from './errors.js'
 import { INDEX_FILENAME } from './layout.js'
 import { assertDistinctPaths, validateAssetPath } from './paths.js'
+import { parseEmbeddedDescriptor, UNIFIED_FORMAT } from './unified.js'
+import { UNIFIED_SECTION_KINDS } from './types.js'
 import type {
   AssetFileRecord,
   AssetIndexFile,
@@ -12,6 +14,7 @@ import type {
   AssetRef,
   CoverageSummary,
   DistributionRecord,
+  EmbeddedAssetRecord,
   PackageDescriptor,
   SectionRecord,
   SourceOriginalRecord,
@@ -111,7 +114,10 @@ function parseSections(object: Record<string, JsonValue>, path: string): readonl
     const sectionPath = `${path}.sections[${index}]`
     const section = recordObject(entry, sectionPath)
     const kind = section['kind']
-    if (kind !== 'system' && kind !== 'peripheral') corrupt(`${sectionPath}.kind is invalid`)
+    const unified = object['format_version'] === UNIFIED_FORMAT
+    if (typeof kind !== 'string' || !(unified ? UNIFIED_SECTION_KINDS.some(item => item === kind) : kind === 'system' || kind === 'peripheral')) {
+      corrupt(`${sectionPath}.kind is invalid`)
+    }
     const coverage = section['coverage']
     if (coverage !== 'partial' && coverage !== 'complete') corrupt(`${sectionPath}.coverage is invalid`)
     const files = section['files']
@@ -122,13 +128,25 @@ function parseSections(object: Record<string, JsonValue>, path: string): readonl
     if (!Array.isArray(sourceRefs) || sourceRefs.some(ref => typeof ref !== 'string')) corrupt(`${sectionPath}.source_refs is invalid`)
     return {
       id: requiredString(section, 'id', sectionPath),
-      kind,
+      kind: kind as SectionRecord['kind'],
+      ...(unified ? { schema: requiredString(section, 'schema', sectionPath) } : {}),
       files: files as readonly string[],
       coverage,
       scope_refs: scopeRefs as readonly string[],
       source_refs: sourceRefs as readonly string[],
     }
   })
+}
+
+function parseEmbeddedAssets(object: Record<string, JsonValue>, path: string): readonly EmbeddedAssetRecord[] | undefined {
+  if (object['format_version'] !== UNIFIED_FORMAT) return undefined
+  const rows = object['assets']
+  if (!Array.isArray(rows)) corrupt(`${path}.assets must be an array`)
+  try {
+    return rows.map((row, index) => parseEmbeddedDescriptor(row, `${path}.assets[${index}]`))
+  } catch (error) {
+    corrupt((error as Error).message)
+  }
 }
 
 function parseCoverage(object: Record<string, JsonValue>, path: string): CoverageSummary | undefined {
@@ -142,8 +160,8 @@ function parsePackage(object: Record<string, JsonValue>, path: string): PackageD
   const value = object['package']
   if (value === undefined) return undefined
   const pack = recordObject(value, `${path}.package`)
-  const descriptor: { title?: string; vendor?: string; family?: string } = {}
-  for (const field of ['title', 'vendor', 'family'] as const) {
+  const descriptor: { title?: string; vendor?: string; family?: string; series?: string } = {}
+  for (const field of ['title', 'vendor', 'family', 'series'] as const) {
     const fieldValue = optionalString(pack, field, `${path}.package`)
     if (fieldValue !== undefined) descriptor[field] = fieldValue
   }
@@ -183,6 +201,7 @@ export function parseAssetRecord(value: JsonValue, path: string): AssetRecord {
   }
   const packageDescriptor = parsePackage(object, path)
   const sections = parseSections(object, path)
+  const assets = parseEmbeddedAssets(object, path)
   const coverage = parseCoverage(object, path)
   const formatVersion = optionalString(object, 'format_version', path)
   const structureProfile = optionalString(object, 'structure_profile', path)
@@ -196,6 +215,7 @@ export function parseAssetRecord(value: JsonValue, path: string): AssetRecord {
     ...(structureProfile === undefined ? {} : { structure_profile: structureProfile }),
     ...(queryContract === undefined ? {} : { query_contract: queryContract }),
     ...(sections === undefined ? {} : { sections }),
+    ...(assets === undefined ? {} : { assets }),
     ...(coverage === undefined ? {} : { coverage }),
     ...(evidenceFile === undefined ? {} : { evidence_file: evidenceFile }),
     ...(notice === undefined ? {} : { notice }),

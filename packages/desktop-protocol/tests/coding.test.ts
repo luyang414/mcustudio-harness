@@ -43,6 +43,12 @@ describe('Coding message projection', () => {
     expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [block] }]))).coding?.messages[0]?.blocks[0]).toEqual(block)
     expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...block, fileDiffs: [{ ...block.fileDiffs[0], newText: 'x'.repeat(256 * 1024 + 1) }] }] }])).ok).toBe(false)
   })
+  it('keeps the applied Diff for an approved group of peripheral edits', () => {
+    const fileDiffs = ['src/main.c', 'src/msp.c', 'inc/uart.h'].map(path => ({ path, oldText: 'old', newText: 'new' }))
+    const block = { ...call, name: 'mcu_peripheral_edit', fileDiffs }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, blocks: [block] }]))).coding?.messages[0]?.blocks[0]).toEqual(block)
+    expect(parseSnapshot(snapshot([{ ...message, blocks: [{ ...block, name: 'edit_file' }] }])).ok).toBe(false)
+  })
   it('keeps ordered content and stable IDs across the wire', () => {
     expect(expectOk(parseSnapshot(snapshot([message]))).coding?.messages).toEqual([message])
   })

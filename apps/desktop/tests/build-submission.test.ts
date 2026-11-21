@@ -37,7 +37,7 @@ describe('构建提交校验', () => {
   })
 
   it('拒绝伪造的执行参数', () => {
-    for (const field of ['executable', 'args', 'cwd', 'env', 'projectId']) {
+    for (const field of ['executable', 'args', 'cwd', 'env', 'projectId', 'sessionId']) {
       expect(parseBuildSubmission({ configId: 'gcc-make', revision: 2, requestId: 'req-abcdefgh', [field]: 'x' }, context))
         .toMatchObject({ ok: false, code: 'INVALID_ARGUMENT', error: /unsupported field/ })
     }
@@ -84,5 +84,16 @@ describe('操作查询校验', () => {
     expect(parseOperationListQuery({ limit: 0 })).toMatchObject({ ok: false })
     expect(parseOperationListQuery({ limit: 101 })).toMatchObject({ ok: false })
     expect(parseOperationListQuery({ cursor: 5 })).toMatchObject({ ok: false })
+  })
+
+  it('将 Host 会话编号与列表游标一同传给列表处理器', () => {
+    expect(parseOperationListQuery({ sessionId: ' session-a ', cursor: 'c1', limit: 5 }))
+      .toEqual({ ok: true, sessionId: 'session-a', cursor: 'c1', limit: 5 })
+  })
+
+  it('拒绝无效会话筛选，避免退回工程级列表', () => {
+    for (const sessionId of ['', '  ', 4, null, 'session\0a', 'a'.repeat(129)]) {
+      expect(parseOperationListQuery({ sessionId })).toEqual({ ok: false, error: 'invalid sessionId' })
+    }
   })
 })

@@ -33,10 +33,8 @@ export interface KnowledgeContext {
   readonly assets: readonly HostAsset[]
   readonly resolved: readonly RecordedAsset[]
   readonly createdAt: number
-  issuedEvidenceRefs: EvidenceRefValue[]
+  readonly issuedEvidenceRefs: Set<string>
   cursors: Record<string, unknown>
-  /** 证据原件受管打开引用：`kind:ref` → `open_ref`。 */
-  originals: Record<string, string>
   /** 每个配置提议一个独立 `snapshot_ref`；这里给出下一个提议序号。 */
   proposals: number
   /** 建立该上下文时的执行环境档案；历史记录在没有自身档案时引用它。 */
@@ -133,9 +131,8 @@ export class KnowledgeContexts {
       assets: input.assets,
       resolved: input.resolved,
       createdAt: this.now(),
-      issuedEvidenceRefs: [],
+      issuedEvidenceRefs: new Set(),
       cursors: {},
-      originals: {},
       proposals: 0,
       executionProfile: null,
       stale: false,
@@ -192,11 +189,13 @@ export class KnowledgeContexts {
   /** 记录已发出的证据引用与游标；`evidence` 只解析这个集合。 */
   recordIssued(context: KnowledgeContext, refs: readonly EvidenceRefValue[], cursor?: { readonly token: string; readonly entry: unknown }): void {
     for (const ref of refs) {
-      if (context.issuedEvidenceRefs.length >= 64) break
-      if (context.issuedEvidenceRefs.some(item => item.kind === ref.kind && item.ref === ref.ref)) continue
-      context.issuedEvidenceRefs.push({ kind: ref.kind, ref: ref.ref })
+      context.issuedEvidenceRefs.add(`${ref.kind}:${ref.ref}`)
     }
     if (cursor !== undefined) context.cursors[cursor.token] = cursor.entry
+  }
+
+  hasIssued(context: KnowledgeContext, ref: EvidenceRefValue): boolean {
+    return context.issuedEvidenceRefs.has(`${ref.kind}:${ref.ref}`)
   }
 
   /** 每个配置提议一个序号，用于 `proposal_snapshot_id`；不同提议得到不同快照 ID。 */

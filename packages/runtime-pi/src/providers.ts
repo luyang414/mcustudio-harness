@@ -282,6 +282,7 @@ export async function listModelCatalog(
       const originalEfforts = thinkingLevelsOf(original)
       const originalMappings = new Map(Object.entries(original.thinkingLevelMap ?? {}))
       const efforts = thinkingLevelsOf(model)
+      const defaultEffort = defaultEffortOf(efforts, model.id)
       entries.push({
         providerId: provider.id,
         providerName: provider.name,
@@ -291,7 +292,7 @@ export async function listModelCatalog(
         ...((model as { baseUrl?: string }).baseUrl === undefined ? {} : { baseUrl: (model as { baseUrl?: string }).baseUrl }),
         ...(typeof (model as { contextWindow?: unknown }).contextWindow === 'number' ? { contextWindow: (model as { contextWindow: number }).contextWindow } : {}),
         reasoningEfforts: efforts,
-        ...(defaultEffortOf(efforts) === undefined ? {} : { defaultEffort: defaultEffortOf(efforts)! }),
+        ...(defaultEffort === undefined ? {} : { defaultEffort }),
         defaults: {
           name: original.name ?? original.id, contextWindow: original.contextWindow, maxTokens: original.maxTokens,
           vision: original.input.includes('image'),

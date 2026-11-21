@@ -1,8 +1,9 @@
 import { contentDigest, parseStrictJsonBytes, type JsonValue, type StrictJsonDocument } from './canonical.js'
-import { fail } from './errors.js'
+import { fail, KnowledgeAssetError } from './errors.js'
 import { IssueCollector, type ImportIssue } from './issues.js'
 import { DEFAULT_ASSET_LIMITS, assertDistinctPaths, validateAssetPath, type AssetLimits } from './paths.js'
 import { findHardwareProfile, type AssetSchemaRegistry, type HardwareProfile } from './profiles.js'
+import { parseUnifiedManifest, UNIFIED_FORMAT, UNIFIED_PROFILE, UNIFIED_QUERY, type UnifiedManifest } from './unified.js'
 import type {
   AssetRecord,
   AssetRef,
@@ -67,7 +68,7 @@ export interface DeclaredAssetFile {
 }
 
 export interface ParsedHardwareManifest {
-  readonly package: { readonly id: string; readonly version: string; readonly title?: string; readonly vendor?: string; readonly family?: string }
+  readonly package: { readonly id: string; readonly version: string; readonly title?: string; readonly vendor?: string; readonly family?: string; readonly series?: string }
   readonly identity: ImportIdentity
   readonly format_version: string
   readonly structure_profile: string
@@ -81,6 +82,7 @@ export interface ParsedHardwareManifest {
   readonly coverage: CoverageSummary
   readonly notice: string
   readonly content_fingerprint: string
+  readonly unified?: UnifiedManifest
 }
 
 export interface HardwareManifestInput {
@@ -543,6 +545,47 @@ export function parseHardwareManifest(input: HardwareManifestInput): ParsedHardw
   }
   const manifest = readObject(document.value, source, issues)
   if (manifest === undefined) return undefined
+
+  if (manifest['format_version'] === UNIFIED_FORMAT || manifest['structure_profile'] === UNIFIED_PROFILE) {
+    const profile = findHardwareProfile(registry, UNIFIED_PROFILE)
+    if (manifest['structure_profile'] !== UNIFIED_PROFILE || profile === undefined) {
+      issues.error('unsupported_structure_profile', 'unified package requires the registered ' + UNIFIED_PROFILE + ' profile', source)
+      return undefined
+    }
+    if (manifest['format_version'] !== UNIFIED_FORMAT || !profile.formats.includes(UNIFIED_FORMAT)) {
+      issues.error('unsupported_format', 'series profile requires the ' + UNIFIED_FORMAT + ' format', source)
+      return undefined
+    }
+    const query = manifest['query_contract']
+    if (query !== UNIFIED_QUERY || !profile.query_contracts.includes(query)) {
+      issues.error('unsupported_query_contract', 'series profile requires ' + UNIFIED_QUERY, source)
+      return undefined
+    }
+    try {
+      const unified = parseUnifiedManifest(document.value, document.floatLexemes, limits, input.installed)
+      return {
+        package: unified.package,
+        identity: { id: unified.package.id, version: unified.package.version },
+        format_version: UNIFIED_FORMAT,
+        structure_profile: UNIFIED_PROFILE,
+        query_contract: query,
+        files: unified.files,
+        sections: unified.sections,
+        inputs: [],
+        dependencies: [],
+        coverage: coverageOf(unified.sections),
+        distribution: unified.distribution,
+        notice: 'NOTICE.md',
+        content_fingerprint: unified.content_fingerprint,
+        profile,
+        unified,
+      }
+    } catch (error) {
+      if (!(error instanceof KnowledgeAssetError)) throw error
+      issues.error(error.code, error.message, error.detail.path ?? source)
+      return undefined
+    }
+  }
 
   checkFingerprintNumbers(document, issues)
 

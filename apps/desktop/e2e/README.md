@@ -24,11 +24,11 @@
   ```
 - 跑多批（按 `--grep` 或列多个文件）：见下方「分批」。
 
-默认从 MCU Studio 工程页启动。通用 Coding 用例使用 `MCU_PLATFORM_START=0`。可用环境变量包括 `MCU_WORKSPACE_ROOT`（初始工程）和 `COMMAND_GO_API_KEY`（真实模型验收批次使用，缺省则跳过）。失败时会在系统临时目录 `mcu-playwright-<pid>/` 保留 trace 与截图，通过 `npx playwright show-trace <trace.zip>` 查看。
+默认从 DSH 工作区启动。可用环境变量包括 `MCU_WORKSPACE_ROOT`（初始工程）和 `COMMAND_GO_API_KEY`（真实模型验收批次使用，缺省则跳过）。失败时会在系统临时目录 `mcu-playwright-<pid>/` 保留 trace 与截图，通过 `npx playwright show-trace <trace.zip>` 查看。
 
 ## MCU 构建切片（真实模型 + 真实 GCC）
 
-`mcu-build.spec.ts` 覆盖 MCU Studio 默认启动、单一原型导航、标题栏菜单、同窗进入开发会话、展开工作区并切换历史会话、回到工程页和页内找回构建。会话内构建验证 1440 与 1024 宽度下的确认、产物、同一操作号、焦点和滚动恢复，真实 GCC 成功路径要求 `ended + succeeded`、空的 `evidenceGaps` 和 D-04 基线 HEX 指纹。其他用例用独立记录页验证修订失效、排队和重提、非零退出、停止、监测溢出、跨工程隔离与恢复。 `mcu-build-crash.spec.ts` 强制结束 Electron 主进程，验证执行子进程收敛，重启后同一操作保持 `result_unknown` 和 `release_pending`。
+`mcu-build.spec.ts` 使用 DSH 的工程与构建页签检查工程资料、构建确认、同工程历史查询和退出核对。会话内构建验证 1440 与 1024 宽度下的确认、产物、同一操作号、焦点和滚动恢复，真实 GCC 成功路径要求 `ended + succeeded`、空的 `evidenceGaps` 和 D-04 基线 HEX 指纹。构建详情也用于验证修订失效、排队和重提、非零退出、停止、监测溢出、跨工程隔离与恢复。`mcu-build-crash.spec.ts` 强制结束 Electron 主进程，验证执行子进程收敛，重启后同一操作保持 `result_unknown` 和 `release_pending`。
 
 DSH 的「新会话」按钮在**空会话**上会复用当前会话（transport 的 `session/create` 短路），因此两个会话的用例用 `localDshHost.codingAction({ kind: 'createSession', context })` 创建并切换到真实的新 `sessionId`，再据此断言提交归属与排队。
 
@@ -41,7 +41,11 @@ $env:MCU_D04_MODEL_ID = 'deepseek/deepseek-v4.1-flash'
 pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/mcu-build.spec.ts
 ```
 
-该用例把 SDK 根登记为外部监测根（`MCU_BUILD_EXTERNAL_ROOTS`），并把可执行文件与命令固定为登记快照，不经过 renderer 参数。
+该用例把 SDK 根登记为外部监测根（`MCU_BUILD_EXTERNAL_ROOTS`），并把可执行文件与命令固定为登记快照，不经过 renderer 参数。单窗口用例在同一 DSH 会话切换「对话」「工程」「构建」，核对知识库返回焦点和退出核对期间的窗口数量。
+
+## PY32F072E 知识包
+
+`mcu-knowledge-import.spec.ts` 从「工程 → 浏览知识库」验证取消导入、导入、重复导入和同一用户数据目录重启后的手册与 SDK 检索。运行前在 `MCU_F072E_E2E_PACKAGE` 指定已生成的系列包目录。额外设置 `MCU_F072E_E2E_ENTRY` 与 Command Go 凭据可一并验证工程知识绑定和会话工具调用。
 
 ## 分批（建议按此顺序逐批跑，先快后慢）
 

@@ -4,7 +4,7 @@
 
 ## 受控启用
 
-知识能力默认关闭。只有 `MCU_KNOWLEDGE=1` 时 Coding 组合根才注册 `mcu_knowledge`、追加三层 Skill 路径并读写知识绑定；其它取值或缺省时启动、工具集、Skill 目录、会话恢复和持久历史都保持原路径，不产生知识文件。
+会话知识能力默认关闭。设置 `MCU_KNOWLEDGE=1` 后，Coding 注册 `mcu_knowledge` 和 `mcu_reference`，加载三层 Skill 并启用工程知识绑定。资料浏览和导入使用 DSH 工作区的「工程 → 浏览知识库」。 [桌面入口](desktop-renderer.md#工程资料与知识库)
 
 | 变量 | 作用 |
 |---|---|
@@ -23,16 +23,26 @@
 
 ## 工具契约
 
-模型只调用一个只读工具 `mcu_knowledge`，只传 `mcu-kb-local-query/0.1` 的 `RequestArguments`（`operation` 加该操作的领域字段）。Host 负责固定契约号、`request_id`、上下文记录、资产路径、游标、证据原件映射和 `timeout_s`；模型参数里的未知字段、跨分支字段、越界页大小、非法句柄都在启动子进程前被拒绝。
+`mcu_knowledge` 接收 `mcu-kb-local-query/0.1` 的 `RequestArguments`（`operation` 加该操作的领域字段）。Host 负责固定契约号、`request_id`、上下文记录、资产路径、游标、证据原件映射和 `timeout_s`。Host 在启动子进程前拒绝未知字段、跨分支字段、越界页大小和非法句柄。
 
 | 操作 | 模型字段 | Host 侧行为 |
 |---|---|---|
-| `context` | `source`、`assessment_profile`，目录模式再加 `target`/`hardware_ref`，工程模式可给 `target_hint` | 解析工程绑定或目录登记，解析受管三元组，生成 `context_ref`，返回目标、Profile、`KnowledgeRelease`、基础快照、范围与执行档案 |
-| `facts` | `context_ref`、`instance_ref`、`section`、可选 `limit`/`cursor` | 取事实投影，记账 `next_cursor`（坐标绑定上下文、实例、分区与页大小），累计已发出证据引用；候选路由仍返回结构记录，但 `gap_refs` 保留 `route_evidence_pending` |
+| `context` | `source`、`assessment_profile`，目录模式再加 `target`/`hardware_ref`，工程模式可给 `target_hint` | 解析工程绑定或目录登记与受管三元组，返回 `context_ref`、目标、Profile、`KnowledgeRelease`、基础快照、范围与执行档案。Host 在工具回执 `data.instance_ref` 补入已绑定的实例标识，供 `facts` 和 `assess` 使用。历史保存执行器原始回执。 |
+| `facts` | `context_ref`、`instance_ref`、`section`、可选 `limit`/`cursor` 或 `dma_assignment`、可选 `include_evidence` | 取事实投影并累计已发出的证据引用。`include_evidence=true` 附最多八条来源已核对的出处定位。分页游标绑定上下文、实例、分区与页大小。候选路由在 `gap_refs` 保留 `route_evidence_pending`。 |
 | `assess` | `context_ref`、`instance_ref`、`assessment_profile`、`assessment_scope`、`proposal` | 为每个提议生成独立 `snapshot_ref` 并写入历史，调用判定执行器并原样保留 `known`/`unknown`/`conflict`/`unsupported`；候选路由不得升级为 `known` |
-| `evidence` | `context_ref`、`evidence_ref` | 只解析该上下文已返回过的引用；知识证据按任务 2 的受管原件状态给出 `open_ref` 或仅定位 |
+| `evidence` | `context_ref`、`evidence_ref` | 上下文存续期间保留各页和各分区已经返回的引用。每次回查仅把当前已登记的引用交给执行器，按受管原件状态给出 `open_ref` 或仅定位。 |
 
 适配器回执进入模型前核对契约、`request_id`、操作与 `context_ref`；不一致按 `receipt_invalid` 拒绝。外层错误码直接映射为工具错误文本 `mcu_knowledge failed (<code>): <detail>`；内层判定结论不是错误。
+
+`facts` 的 `section=resources` 可带 `dma_assignment`，提供收发方向 `direction`（`rx` 或 `tx`）和通道原名或固定 ID `channel`。此次调用返回指定通道的简要回执，省略分页参数。系列包须有适用且已核对的映射。工程资源快照记录该通道已用时返回 `conflict/dma_channel_conflict`，用户明确声明已用时可传 `declared_occupied=true`，回执以 `occupancy_source` 区分两种依据。工程快照覆盖该通道且无占用记录时返回 `known`，缺占用覆盖时返回 `unknown/resource_coverage_missing`。设备支持该映射可由回执中的请求、通道和选择值查证。
+
+### 系列参考资料
+
+知识库中的「登记本机资料」选择包含资料清单和检索索引的目录。资料浏览与 `mcu_reference` 使用同一套用户级登记与检索器。引用由清单的内容指纹和条目 ID 组成，回查时核对已登记版本、索引指纹和来源。要保留旧会话的回查能力，升级时登记新版目录并保留原目录。
+
+`mcu_reference.list` 列出版本，`search` 接收 `bundle`、`query` 以及可选的 `context_ref`，`open` 接收命中项的 `ref`。系列模式可直接查手册和 SDK。工程模式校验会话上下文、硬件包指纹、料号和 SDK 指纹。原件缺失时可读取已索引的内容。手册条目显示已核对的 PDF 页，SDK 条目在校验源码文件指纹后显示行号和代码。资料引用保存在会话工具回执中。
+
+导入确认记录对固定内容的安装授权。条目的来源核对状态和适用范围由包内记录给出。外设配置 Skill 直接使用绑定版本中适用的 `source_checked` 事实，保留 `candidate` 和已声明的覆盖缺口。工程源码和资源快照提供当前工程选值与占用。需要引用时，Skill 优先使用事实回执附带的 `evidence_locations`，也可按引用使用 `mcu_knowledge.evidence` 取得定位，按需用 `mcu_reference` 查看原文。
 
 ## 工程绑定与历史工程
 
@@ -41,7 +51,9 @@
 - 相同 release、目标、基础快照只保留原修订号；任何实质变化递增 `revision`，旧句柄在下次使用或发布前按 `context_stale` 失效。
 - 历史工程没有绑定文件时读取为未绑定，知识调用返回 `project_unbound`，普通 Coding 不受影响。
 - 绑定文件损坏按 `project_binding_invalid` 失败关闭，不猜测、不修补。
-- 用户确认导入或切换版本后由宿主调用绑定入口；宿主侧方法见下节，目前不新增 IPC 消息。
+- 在工程资料的「工程知识版本」中选择并确认固定版本。候选来自 `MCU_KNOWLEDGE_CATALOG`，需要完整料号匹配和已安装的硬件包。确认时 Host 重新核对目录条目、资产和当前绑定修订。在知识库导入包后，可以回工程资料重新读取候选。
+
+会话中的 `mcu_peripheral_edit` 复用页内确认卡。Host 展示整组源码替换和涉及的文件，用户批准后才重验并写入，随后返回实际 Diff。确认覆盖一次写入。GCC 从会话内的「构建」入口提交，使用独立的派发确认。
 
 ## 上下文生命周期
 

@@ -11,14 +11,18 @@
  */
 import { randomUUID } from 'node:crypto'
 import { existsSync, statSync } from 'node:fs'
+import { dirname } from 'node:path'
+import type { ProjectKnowledgeChange, ProjectKnowledgeChoice, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
   KnowledgeAssetStore,
+  KnowledgeReferences,
   contentDigest,
   type AssetRef,
   type RemoveAssetOptions,
   type RemoveReport,
 } from '@agent-desktop/knowledge-assets'
 import type { ToolDefinition } from '@agent-desktop/runtime-pi'
+import type { UsartPinChange } from './usart-pin-edit.js'
 import { resolveCatalogAssets, resolveManagedAssets, type ResolvedHostAssets } from './assets.js'
 import {
   baseSnapshotOfInput,
@@ -53,6 +57,8 @@ import {
   parseRequestArguments,
   verifyAdapterReceipt,
   type AdapterReceipt,
+  type AssetRefValue,
+  type EvidenceRefValue,
   type KnowledgeOperation,
   type KnowledgeProfile,
   type QueryTarget,
@@ -69,6 +75,8 @@ export interface BindProjectInput {
   readonly base: BaseSnapshotInput
   readonly defaults?: ProjectKnowledgeBinding['defaults']
   readonly evidenceCatalog?: readonly EvidenceCatalogEntry[]
+  readonly catalogKey?: string
+  readonly expectedRevision?: number | null
 }
 
 export interface KnowledgeRuntimeDeps {
@@ -95,6 +103,58 @@ export interface KnowledgeRuntimeOptions extends KnowledgeRuntimeDeps {
 }
 
 const TOOL_NAME = 'mcu_knowledge'
+
+function knowledgeChoice(catalogKey: string, release: ProtocolRelease, target: QueryTarget): ProjectKnowledgeChoice {
+  const { id, version, content_fingerprint } = release.package
+  return { catalogKey, id, version, contentFingerprint: content_fingerprint,
+    part: target.part, packageDefinitionId: target.package_definition_id, instance: target.instance }
+}
+
+function bindingFacts(binding: Pick<ProjectKnowledgeBinding, 'release' | 'target' | 'base' | 'defaults' | 'evidence_catalog'>): string {
+  return contentDigest({
+    release: binding.release, target: binding.target, base: binding.base,
+    defaults: binding.defaults ?? null, evidence_catalog: binding.evidence_catalog ?? [],
+  })
+}
+
+function catalogChoices(store: KnowledgeAssetStore, assetsRoot: string, entries: readonly CatalogEntry[]) {
+  const candidates = new Map<string, { entry: CatalogEntry; choice: ProjectKnowledgeChoice }>()
+  const hardwareProblems = new Map<string, string | undefined>()
+  let problem: string | undefined
+  for (const entry of entries) {
+    try {
+      const { release, target } = entry
+      const key = contentDigest(entry)
+      const hardwareKey = contentDigest({
+        package: release.package, format: release.format_version, profile: release.structure_profile, contract: release.query_contract,
+      })
+      if (!hardwareProblems.has(hardwareKey)) {
+        let detail: string | undefined
+        try {
+          resolveManagedAssets(store, assetsRoot, release, { hardware: release.package, ruleset: null, sdk_binding: null }, 'content')
+        } catch (error) {
+          detail = error instanceof Error ? error.message : String(error)
+        }
+        hardwareProblems.set(hardwareKey, detail)
+      }
+      const hardwareProblem = hardwareProblems.get(hardwareKey)
+      if (hardwareProblem === undefined) candidates.set(key, { entry, choice: knowledgeChoice(key, release, target) })
+      else problem ??= hardwareProblem
+    } catch (error) {
+      problem ??= error instanceof Error ? error.message : String(error)
+    }
+  }
+  return { candidates, problem }
+}
+
+function optionalAssetProblem(binding: ProjectKnowledgeBinding, sdkResolved: boolean): string | undefined {
+  const problems = []
+  if (binding.assets.ruleset === null) problems.push('The registered ruleset is unavailable. Assessment requires a ruleset.')
+  if (binding.release.sdk_binding_ref !== undefined && !sdkResolved) {
+    problems.push('The registered SDK binding is unavailable. SDK mappings may be incomplete.')
+  }
+  return problems.length === 0 ? undefined : problems.join(' ')
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -199,6 +259,93 @@ export class KnowledgeRuntime {
     return hostRoot === undefined ? undefined : readProjectBinding(hostRoot, this.options.workspaceId)
   }
 
+  projectKnowledge(change?: ProjectKnowledgeChange): ProjectKnowledgeView {
+    const { settings } = this.options
+    const current = this.projectBinding()
+    const saved = current?.status === 'bound' ? current.binding : undefined
+    const revision = saved?.revision ?? null
+    if (change !== undefined) {
+      if (current?.status === 'invalid') throw new Error(`The current project knowledge binding is invalid: ${current.detail}`)
+      if (change.expectedRevision !== revision) {
+        throw new Error('Project knowledge revision changed. Refresh the binding before selecting again.')
+      }
+    }
+
+    let store: KnowledgeAssetStore
+    let assetsRoot: string
+    try {
+      this.hostRoot()
+      assetsRoot = this.assetsRoot()
+      store = this.store()
+    } catch (error) {
+      if (change !== undefined) throw error
+      const problem = error instanceof Error ? error.message : String(error)
+      return current?.status === 'invalid'
+        ? { status: 'invalid', revision, choices: [], problem: current.detail }
+        : { status: 'unavailable', revision, choices: [], problem }
+    }
+
+    const catalog = readCatalog(settings.catalogFile)
+    const { candidates, problem: catalogProblem } = catalog.status === 'ok'
+      ? catalogChoices(store, assetsRoot, catalog.entries)
+      : { candidates: new Map<string, { entry: CatalogEntry; choice: ProjectKnowledgeChoice }>(), problem: catalog.detail }
+    const choices = [...candidates.values()].map(({ choice }) => choice)
+    const runtimeProblem = settings.distributionProblem ?? settings.entryProblem
+
+    // The Host request stays synchronous through validation and persistence.
+    if (change !== undefined) {
+      const selected = candidates.get(change.catalogKey)
+      if (selected === undefined) {
+        throw new Error(choices.length === 0 && catalogProblem !== undefined
+          ? catalogProblem : 'The catalog choice changed or is no longer installed. Refresh the list and select again.')
+      }
+      const { entry, choice } = selected
+      if (choice.part.toLowerCase() !== change.part.toLowerCase()) {
+        throw new Error('The selected catalog part does not match the project declaration.')
+      }
+      const { release } = entry
+      const installed = (kind: 'ruleset' | 'sdk_binding', ref: AssetRefValue) => release.format_version === 'mcu-kb/0.4'
+        ? store.resolveEmbeddedAsset(release.package, kind, ref).status === 'ok'
+        : store.resolve(ref, { kind: kind === 'ruleset' ? 'ruleset' : 'sdk-binding', verify: 'content' }).status === 'ok'
+      const assets: ManagedAssets = {
+        hardware: release.package,
+        ruleset: installed('ruleset', release.ruleset_ref) ? release.ruleset_ref : null,
+        sdk_binding: release.sdk_binding_ref !== undefined
+          && installed('sdk_binding', release.sdk_binding_ref) ? release.sdk_binding_ref : null,
+      }
+      const binding = this.bindProject({
+        release, assets, target: entry.target, base: entry.base, catalogKey: choice.catalogKey, expectedRevision: change.expectedRevision,
+        ...(entry.defaults === undefined ? {} : { defaults: entry.defaults }),
+        ...(entry.evidence_catalog === undefined ? {} : { evidenceCatalog: entry.evidence_catalog }),
+      })
+      const problem = optionalAssetProblem(binding, assets.sdk_binding !== null) ?? runtimeProblem
+      return { status: 'bound', revision: binding.revision, binding: choice, choices, ...(problem === undefined ? {} : { problem }) }
+    }
+
+    if (current?.status === 'invalid') return { status: 'invalid', revision, choices, problem: current.detail }
+    if (saved === undefined) {
+      const problem = choices.length === 0 ? catalogProblem : runtimeProblem
+      return { status: choices.length === 0 ? 'unavailable' : 'unbound', revision, choices, ...(problem === undefined ? {} : { problem }) }
+    }
+    let binding = saved.catalog_key === undefined ? undefined : knowledgeChoice(saved.catalog_key, saved.release, saved.target)
+    try {
+      if (binding === undefined) {
+        const facts = bindingFacts(saved)
+        const matches = [...candidates.values()].filter(({ entry }) => bindingFacts(entry) === facts)
+        if (matches.length === 1) binding = matches[0]?.choice
+      }
+      const resolved = resolveManagedAssets(store, assetsRoot, saved.release, saved.assets, 'content')
+      const problem = optionalAssetProblem(saved, resolved.assets.some(asset => asset.kind === 'sdk_binding'))
+        ?? (binding === undefined ? 'The pinned binding has no unique matching catalog entry.' : undefined)
+        ?? (choices.length === 0 ? catalogProblem : undefined)
+        ?? runtimeProblem
+      return { status: 'bound', revision, choices, ...(binding === undefined ? {} : { binding }), ...(problem === undefined ? {} : { problem }) }
+    } catch (error) {
+      const problem = error instanceof Error ? error.message : String(error)
+      return { status: 'invalid', revision, choices, ...(binding === undefined ? {} : { binding }), problem }
+    }
+  }
+
   /** 用户确认导入后绑定工程固定版本；任何实质变化都会使旧句柄失效。 */
   bindProject(input: BindProjectInput): ProjectKnowledgeBinding {
     const binding = writeProjectBinding(this.hostRoot(), this.options.workspaceId, {
@@ -206,6 +353,8 @@ export class KnowledgeRuntime {
       assets: input.assets,
       target: input.target,
       base: input.base,
+      ...(input.catalogKey === undefined ? {} : { catalog_key: input.catalogKey }),
+      ...(input.expectedRevision === undefined ? {} : { expectedRevision: input.expectedRevision }),
       ...(input.defaults === undefined ? {} : { defaults: input.defaults }),
       ...(input.evidenceCatalog === undefined ? {} : { evidence_catalog: input.evidenceCatalog }),
       ...(this.options.now === undefined ? {} : { now: this.options.now }),
@@ -272,7 +421,7 @@ export class KnowledgeRuntime {
     return {
       name: TOOL_NAME,
       label: 'MCU Knowledge',
-      description: '只读查询本地 MCU 知识包：context 建立绑定，facts 取事实投影，assess 提交配置判定，evidence 回查已返回的证据引用。只传协议领域参数，路径与资产由宿主决定。',
+      description: '只读查询本地 MCU 知识包。工程内先调用 {operation:"context",source:"project"}，再用回执 data 中的 context_ref 和 instance_ref 调用 facts 或 assess。evidence 回查已返回的证据引用。路径与资产由宿主决定。',
       parameters: KNOWLEDGE_TOOL_PARAMETERS as never,
       execute: async (_toolCallId: string, params: unknown, signal?: AbortSignal) => {
         try {
@@ -285,6 +434,70 @@ export class KnowledgeRuntime {
           const failure = error instanceof KnowledgeError ? error : new KnowledgeError('query_failed', error instanceof Error ? error.message : String(error))
           throw new Error(failure.toolMessage)
         }
+      },
+    }
+  }
+
+  referenceTool(): ToolDefinition {
+    const bundleField = { type: 'string', pattern: '^docs_[a-f0-9]{64}$' }
+    const chunkField = { type: 'string', pattern: '^[A-Za-z0-9_.:-]{1,128}$' }
+    return {
+      name: 'mcu_reference',
+      label: 'MCU Reference',
+      description: '按需查阅本机手册与 SDK 原文。适用的 source_checked 事实已有出处定位时，可以直接引用。需要查原文时，list 只传 operation，search 必填 bundle（list 返回的 id）和 query，工程查证带 context_ref，open 只传 operation 和命中的完整 ref。',
+      parameters: {
+        type: 'object', additionalProperties: false, required: ['operation'],
+        properties: {
+          operation: { type: 'string', enum: ['list', 'search', 'open'] },
+          bundle: { ...bundleField, description: 'search 必填，复制 list 返回的 id。' },
+          query: { type: 'string', minLength: 1, maxLength: 200, description: 'search 必填，优先用准确章节名或 SDK 符号。' },
+          context_ref: { type: 'string', pattern: '^ctx_[a-f0-9]{32}$' },
+          ref: { type: 'object', additionalProperties: false, required: ['bundle', 'chunk'], description: 'open 必填，复制命中的 ref。open 的顶层只传 operation 和 ref。',
+            properties: { bundle: bundleField, chunk: chunkField } },
+        },
+      } as never,
+      execute: async (_id, raw, signal) => {
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+          throw new KnowledgeError('invalid_reference_request', '资料操作需要对象参数')
+        }
+        const args = raw as Record<string, unknown>
+        const operation = args['operation']
+        const keys = Object.keys(args)
+        const sessionId = this.options.sessionId()
+        const turnId = this.options.turnId()
+        const reader = new KnowledgeReferences(dirname(this.hostRoot()), () => this.store())
+        signal?.throwIfAborted()
+        let data: unknown
+        if (operation === 'list' && keys.length === 1) {
+          data = await reader.list()
+        } else if (operation === 'open' && keys.length === 2 && Object.hasOwn(args, 'ref')) {
+          data = await reader.open(args['ref'])
+        } else if (operation === 'search' && keys.every(key => ['operation', 'context_ref', 'bundle', 'query'].includes(key))) {
+          if (typeof args['bundle'] !== 'string' || typeof args['query'] !== 'string') {
+            throw new KnowledgeError('invalid_reference_request', 'search 需要 bundle 和 query。bundle 取自 list 返回的 id。')
+          }
+          const handle = args['context_ref']
+          if (handle !== undefined && typeof handle !== 'string') {
+            throw new KnowledgeError('invalid_reference_request', '无效的工程知识上下文')
+          }
+          const context = handle === undefined ? undefined : this.contexts.get(sessionId, handle)
+          if (context !== undefined) this.revalidate(context, { operation: 'facts' })
+          const sdk = context?.release.sdk_ref
+          data = await reader.search(args['bundle'], args['query'], context === undefined ? undefined : {
+            hardwareFingerprint: context.release.package.content_fingerprint,
+            part: context.target.part,
+            ...(sdk === undefined ? {} : { sdkFingerprint: sdk.content_fingerprint }),
+          })
+          if (context !== undefined) this.revalidate(context, { operation: 'facts' })
+        } else {
+          throw new KnowledgeError('invalid_reference_request', 'list 只传 operation，search 传 operation、bundle、query 和可选 context_ref，open 只传 operation 和命中的 ref。')
+        }
+        signal?.throwIfAborted()
+        if (sessionId !== this.options.sessionId() || turnId !== this.options.turnId()) {
+          throw new KnowledgeError('context_stale', '读取资料期间会话发生变化')
+        }
+        const receipt = { operation, data }
+        return { content: [{ type: 'text' as const, text: JSON.stringify(receipt) }], details: receipt }
       },
     }
   }
@@ -306,10 +519,86 @@ export class KnowledgeRuntime {
     if (args.operation === 'context') {
       const context = await this.bindContext(args, sessionId)
       const receipt = await this.dispatch(context, args, signal, { sessionId, turnId })
-      return receipt
+      // The model needs the bound instance for its next call. History retains the raw executor receipt.
+      return { ...receipt, data: { ...receipt.data, instance_ref: context.target.instance } }
     }
     const context = this.contexts.get(sessionId, args.context_ref as string)
     return await this.dispatch(context, args, signal, { sessionId, turnId }, context)
+  }
+
+  async verifyUsartPinChange(change: UsartPinChange, signal?: AbortSignal): Promise<{
+    route: string
+    recheck(): void
+  }> {
+    const sessionId = this.options.sessionId()
+    const turnId = this.options.turnId() ?? null
+    const context = await this.bindContext({ operation: 'context', source: 'project' }, sessionId)
+    if (context.target.family !== 'PY32F072E' || context.target.vendor !== 'puya'
+      || context.target.instance !== `puya:${change.instance.toLowerCase()}`) {
+      throw new Error('当前工程绑定的目标与源码中的 USART 实例不匹配，无法确认换脚。')
+    }
+    const args: RequestArguments = {
+      operation: 'facts', context_ref: context.contextRef, instance_ref: context.target.instance, section: 'pins', limit: 64,
+    }
+    const routes: Record<string, unknown>[] = []
+    const pads: Record<string, unknown>[] = []
+    const bonds: Record<string, unknown>[] = []
+    let cursor: string | undefined
+    do {
+      const receipt = await this.dispatch(context, { ...args, ...(cursor === undefined ? {} : { cursor }) }, signal, { sessionId, turnId }, context)
+      const projection = receipt.data?.['projection']
+      if (receipt.data?.['status'] !== 'known' || !isRecord(projection)) throw new Error('工程知识包没有可核对的 USART 引脚事实。')
+      for (const [key, rows] of [['routes', routes], ['pads', pads], ['pad_bonds', bonds]] as const) {
+        const page = projection[key]
+        if (Array.isArray(page)) rows.push(...page.filter(isRecord))
+      }
+      cursor = cursorOf(receipt)
+    } while (cursor !== undefined)
+    const identifyRoute = (pin: string) => {
+      const pad = pads.find(candidate => candidate['native_name'] === pin)?.['id']
+      const selector = `py:gpio${change.port.toLowerCase()}.afsel${pin.slice(2)}`
+      const matching = routes.filter(route => {
+        const requires = route['requires']
+        const when = route['when']
+        return typeof pad === 'string' && route['pad_ref'] === pad && route['instance'] === context.target.instance
+          && isRecord(when) && Object.keys(when).length === 0 && isRecord(requires)
+          && Object.keys(requires).length === 1 && requires[selector] === change.alternate
+      })
+      const route = matching.length === 1 ? matching[0] : undefined
+      if (route?.['review_status'] !== 'source_checked' || route['evidence_gap'] !== undefined
+        || !Array.isArray(route['evidence_refs']) || route['evidence_refs'].length === 0) {
+        throw new Error(`${pin} 的 ${change.instance} AF${change.alternate} 路由尚无已核对证据，不能提交换脚确认。`)
+      }
+      return route
+    }
+    const previous = identifyRoute(change.previous)
+    const next = identifyRoute(change.next)
+    const role = previous['role']
+    const pad = next['pad_ref']
+    if ((role !== 'rx' && role !== 'tx') || next['role'] !== role
+      || bonds.filter(bond => bond['package_definition_ref'] === context.target.package_definition_id
+        && bond['pad_ref'] === pad).length !== 1) {
+      throw new Error(`${change.next} 的信号方向或封装引出无法确认。`)
+    }
+    const resources = context.base.project_resources
+    const coverage = resources?.['coverage']
+    const usages = resources?.['usages']
+    if (!Array.isArray(coverage) || !coverage.includes(pad) || !Array.isArray(usages)) {
+      throw new Error(`缺少 ${change.next} 的工程占用证据，不能提交换脚确认。`)
+    }
+    if (usages.some(usage => isRecord(usage) && usage['resource_ref'] === pad)) {
+      throw new Error(`${change.next} 已被工程占用，不能提交换脚确认。`)
+    }
+    return {
+      route: `Host 已核对 ${context.target.part} / ${context.target.package_definition_id} · ${change.instance} ${role.toUpperCase()} · ${change.previous} → ${change.next} · AF${change.alternate} · ${String(next['id'])}`,
+      recheck: () => {
+        signal?.throwIfAborted()
+        if (context.stale || sessionId !== this.options.sessionId() || turnId !== (this.options.turnId() ?? null)) {
+          throw new Error('工程知识上下文已变化，请重新核对后再确认。')
+        }
+        this.revalidate(context, args)
+      },
+    }
   }
 
   // ------------------------------------------------------------------ 绑定 ---
@@ -447,34 +736,20 @@ export class KnowledgeRuntime {
   }
 
   /** 证据原件：已发布的 knowledge 引用按任务 2 的受管读取判断可用性。 */
-  private originalsFor(context: KnowledgeContext): Record<string, string> {
-    if (context.source !== 'project') return { ...context.originals }
-    let store: KnowledgeAssetStore
+  private originalsFor(context: KnowledgeContext, ref: EvidenceRefValue | undefined): Record<string, string> {
+    if (context.source !== 'project' || ref?.kind !== 'knowledge') return {}
     try {
-      store = this.store()
+      const read = this.store().readEvidence(context.release.package, ref.ref)
+      if (read.status !== 'ok' || !read.original.available || read.source === null) return {}
+      const openRef = `kbopen_${read.source.id.replace(/[^A-Za-z0-9_.:+-]/gu, '_')}`
+      return { [`${ref.kind}:${ref.ref}`]: openRef }
     } catch {
-      return { ...context.originals }
+      // 原件登记缺失时仍可返回证据定位。
+      return {}
     }
-    for (const ref of context.issuedEvidenceRefs) {
-      if (ref.kind !== 'knowledge') continue
-      const key = `${ref.kind}:${ref.ref}`
-      if (context.originals[key] !== undefined) continue
-      try {
-        const read = store.readEvidence(context.release.package, ref.ref)
-        if (read.status !== 'ok') continue
-        if (!read.original.available) continue
-        const sourceId = read.source?.id
-        if (sourceId === undefined) continue
-        const openRef = `kbopen_${sourceId.replace(/[^A-Za-z0-9_.:+-]/gu, '_')}`
-        context.originals[key] = openRef
-      } catch {
-        // 原件登记缺失只影响“可打开”，证据定位仍可返回。
-      }
-    }
-    return { ...context.originals }
   }
 
-  private hostContext(context: KnowledgeContext): Record<string, unknown> {
+  private hostContext(context: KnowledgeContext, issuedRef: EvidenceRefValue | undefined): Record<string, unknown> {
     const base = baseSnapshotOfInput(context.base)
     return {
       context_ref: context.contextRef,
@@ -486,7 +761,7 @@ export class KnowledgeRuntime {
       base_snapshot: base,
       sections: [...context.sections],
       ...(context.defaults === undefined ? {} : { defaults: context.defaults }),
-      issued_evidence_refs: context.issuedEvidenceRefs.map(ref => ({ kind: ref.kind, ref: ref.ref })),
+      issued_evidence_refs: issuedRef === undefined ? [] : [issuedRef],
     }
   }
 
@@ -526,14 +801,16 @@ export class KnowledgeRuntime {
       request_id: `req-${randomUUID()}`,
       arguments: args as unknown as Record<string, unknown>,
     }
+    const requestedRef = args.evidence_ref
+    const issuedRef = requestedRef !== undefined && this.contexts.hasIssued(context, requestedRef) ? requestedRef : undefined
     const document = {
       contract: LOCAL_QUERY_CONTRACT,
       request,
       host: {
-        context: this.hostContext(context),
+        context: this.hostContext(context, issuedRef),
         assets,
         cursors: { ...context.cursors },
-        originals: this.originalsFor(context),
+        originals: this.originalsFor(context, issuedRef),
         ...(context.evidenceCatalog.length === 0 ? {} : { evidence_catalog: context.evidenceCatalog }),
         ...(proposalSnapshotId === undefined ? {} : { proposal_snapshot_id: proposalSnapshotId }),
         timeout_s: Math.max(1, Math.min(600, Math.ceil(settings.timeoutMs / 1000))),
@@ -563,8 +840,8 @@ export class KnowledgeRuntime {
       arguments: args,
       binding: document.host.context,
       host: {
-        cursors: { ...context.cursors },
-        originals: this.originalsFor(context),
+        cursors: document.host.cursors,
+        originals: document.host.originals,
         ...(context.evidenceCatalog.length === 0 ? {} : { evidence_catalog: context.evidenceCatalog }),
         ...(proposalSnapshotId === undefined ? {} : { proposal_snapshot_id: proposalSnapshotId }),
       },

@@ -56,17 +56,18 @@ it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默�
     await service.start()
     expect(await service.stageAttachment(upload)).toEqual({ kind: 'error', reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })
     writeFileSync(prefs, JSON.stringify({ uiModels: { overrides: [{ providerId, modelId,
-      name: 'My Flash', contextWindow: 200_000, maxTokens: 4096, vision: true, reasoning: { high: 'provider-high' },
+      name: 'My Flash', contextWindow: 200_000, maxTokens: 4096, vision: true,
+      reasoning: { medium: 'provider-medium', high: 'provider-high' },
     }] } }))
     const attachment = await service.stageAttachment(upload)
     if (attachment.kind !== 'image') throw new Error('Expected image receipt')
     expect(await service.modelCatalog()).toContainEqual(expect.objectContaining({
-      providerId, modelId, modelName: 'My Flash', reasoningEfforts: ['high'],
+      providerId, modelId, modelName: 'My Flash', reasoningEfforts: ['medium', 'high'], defaultEffort: 'high',
       defaults: { name: 'Directory Flash', contextWindow: 100_000, maxTokens: 2048, vision: false, reasoning: false },
     }))
-    expect(await service.selectModel(providerId, modelId, 'high')).toBe(true)
+    expect(await service.selectModel(providerId, modelId)).toBe(true)
     expect(service.snapshot().coding?.sessionId).toBe('model-settings')
-    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['high'] })
+    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['medium', 'high'] })
     expect(await service.submitAttachments('Inspect the picture', [attachment.receiptId])).toMatchObject({ accepted: true })
     await expect.poll(() => captured.length).toBe(1)
     expect(captured).toEqual([{ authorization: `Bearer ${key}`, body: expect.objectContaining({
@@ -77,7 +78,7 @@ it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默�
     }) }])
     writeFileSync(prefs, '{}')
     expect(await service.selectModel(providerId, modelId)).toBe(false)
-    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['high'] })
+    expect(service.snapshot().coding?.model).toMatchObject({ displayName: 'My Flash', reasoningEfforts: ['medium', 'high'] })
     releaseResponse()
     await expect.poll(() => service.snapshot().coding?.settlement?.outcome).toBe('completed')
     expect(await service.stageAttachment(upload)).toEqual({ kind: 'error', reason: 'MODEL_DOES_NOT_SUPPORT_IMAGES' })

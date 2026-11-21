@@ -1,7 +1,9 @@
 import type { BuildRecordView } from '@agent-desktop/desktop-protocol'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
-import { BuildRecordDetails, readBuildDetail, requestBuildAction } from '../src/adapters/desktop-client/build-dock'
+import {
+  BuildRecordDetails, readBuildDetail, readSessionBuildPage, requestBuildAction, SessionBuildView, submitSessionBuild,
+} from '../src/adapters/desktop-client/build-dock'
 
 function record(overrides: Partial<BuildRecordView> = {}): BuildRecordView {
   return {
@@ -18,6 +20,89 @@ function record(overrides: Partial<BuildRecordView> = {}): BuildRecordView {
 function render(recordView: BuildRecordView): string {
   return renderToStaticMarkup(<BuildRecordDetails view={recordView} busy={false} onAction={() => {}} />)
 }
+
+function desktopView(sessionId = 'session', workspaceId = 'workspace') {
+  return { snapshot: { coding: { workspaceId, sessionId } } }
+}
+
+describe('session build history', () => {
+  it('offers one build submission control while the first page loads', () => {
+    const html = renderToStaticMarkup(<SessionBuildView sessionId="workspace:session" openDetails={() => {}} />)
+    expect(html.match(/aria-label="构建"/gu)).toHaveLength(1)
+    expect(html).toContain('读取构建记录…')
+    expect(html).toContain('构建记录范围')
+  })
+
+  it('uses the plain Host session ID and keeps the Host cursor across pages', async () => {
+    const recent = record({ operationId: 'recent' })
+    const older = record({ operationId: 'older' })
+    const foreign = record({ operationId: 'foreign', sessionId: 'other' })
+    const api = {
+      getView: async () => desktopView(),
+      configInfo: async () => ({ available: false }),
+      listOperations: async (query: { sessionId?: string; limit?: number; cursor?: string }) => {
+        expect(query.sessionId).toBe('session')
+        expect(query.limit).toBe(20)
+        if (query.cursor === undefined) return { records: [foreign, recent], nextCursor: 'next' }
+        expect(query.cursor).toBe('next')
+        return { records: [older] }
+      },
+      getOperation: async (): Promise<never> => { throw new Error('history renders summary records') },
+    }
+    await expect(readSessionBuildPage(api, 'workspace:session', true))
+      .resolves.toMatchObject({ records: [recent], nextCursor: 'next' })
+    await expect(readSessionBuildPage(api, 'workspace:session', true, 'next'))
+      .resolves.toMatchObject({ records: [older] })
+  })
+
+  it('requests one same-session build for the dock and checks the detail identity', async () => {
+    const latest = record()
+    const api = {
+      getView: async () => desktopView(),
+      configInfo: async () => ({ available: true }),
+      listOperations: async (query: unknown) => {
+        expect(query).toEqual({ sessionId: 'session', limit: 1 })
+        return { records: [latest] }
+      },
+      getOperation: async (query: unknown) => {
+        expect(query).toEqual({ operationId: 'op-build', limit: 1 })
+        return { view: latest }
+      },
+    }
+    await expect(readSessionBuildPage(api, 'workspace:session', false)).resolves.toMatchObject({ latest })
+    await expect(readSessionBuildPage({ ...api, getOperation: async () => ({ view: record({ operationId: 'wrong' }) }) },
+      'workspace:session', false)).resolves.not.toHaveProperty('latest')
+  })
+
+  it('can read the project history without changing the current-session dock', async () => {
+    const foreignSessionRecord = record({ sessionId: 'other' })
+    const api = {
+      getView: async () => desktopView(),
+      configInfo: async () => ({ available: true }),
+      listOperations: async (query: unknown) => {
+        expect(query).toEqual({ limit: 20 })
+        return { records: [foreignSessionRecord] }
+      },
+      getOperation: async (): Promise<never> => { throw new Error('history renders summary records') },
+    }
+    await expect(readSessionBuildPage(api, 'workspace:session', true, undefined, 'project'))
+      .resolves.toMatchObject({ records: [foreignSessionRecord] })
+  })
+
+  it('discards a page that returns after the Host switches sessions', async () => {
+    let sessionId = 'session'
+    const api = {
+      getView: async () => desktopView(sessionId),
+      configInfo: async () => ({ available: true }),
+      listOperations: async () => {
+        sessionId = 'other'
+        return { records: [record()] }
+      },
+      getOperation: async (): Promise<never> => { throw new Error('history renders summary records') },
+    }
+    await expect(readSessionBuildPage(api, 'workspace:session', true)).resolves.toBeUndefined()
+  })
+})
 
 describe('session build details', () => {
   it('shows release evidence separately while the build result stays unknown', () => {
@@ -62,7 +147,11 @@ describe('session build details', () => {
   it('sends the displayed record ID for each enabled bridge action', async () => {
     const requests: unknown[] = []
     const send = async (input: unknown): Promise<void> => { requests.push(input) }
-    const bridge = { confirmOperation: send, buildAction: send, confirmRelease: send }
+    const bridge = {
+      confirmOperation: async (): Promise<never> => { throw new Error('unexpected confirmation') },
+      buildAction: send,
+      confirmRelease: send,
+    }
     await requestBuildAction(bridge, record({ canCancel: true }), 'cancel')
     await requestBuildAction(bridge, record({ canStop: true }), 'stop')
     await requestBuildAction(bridge, record(), 'recheck')
@@ -81,5 +170,30 @@ describe('session build details', () => {
     expect(render(unconfirmed)).not.toContain(artifact.sha256)
     const confirmed = record({ lifecycle: 'ended', outcome: 'succeeded', artifacts: [artifact], hexAvailable: true })
     expect(render(confirmed)).toContain(artifact.sha256)
+  })
+})
+
+describe('session build submission', () => {
+  const input = { configId: 'gcc', revision: 1, requestId: 'req-12345678' }
+
+  it('passes the active Host session ID as a separate bridge argument', async () => {
+    const api = {
+      getView: async () => desktopView(),
+      submitBuild: async (payload: unknown, expectedSessionId?: string) => {
+        expect(payload).toEqual({ configId: 'gcc', revision: 1, requestId: 'req-12345678' })
+        expect(expectedSessionId).toBe('session')
+        return { operationId: 'submitted' }
+      },
+    }
+    await expect(submitSessionBuild(api, 'workspace:session', input, () => true)).resolves.toEqual({ operationId: 'submitted' })
+  })
+
+  it('rejects a different active workspace or a detached submission control', async () => {
+    const api = {
+      getView: async () => desktopView(),
+      submitBuild: async (): Promise<never> => { throw new Error('submission should not reach the bridge') },
+    }
+    await expect(submitSessionBuild(api, 'other:session', input, () => true)).rejects.toThrow('当前会话已切换')
+    await expect(submitSessionBuild(api, 'workspace:session', input, () => false)).rejects.toThrow('当前会话已切换')
   })
 })

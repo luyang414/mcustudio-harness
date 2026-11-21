@@ -28,23 +28,20 @@ const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
 const buildDock = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/build-dock.tsx')
-const platformPage = resolve(root, '../../apps/desktop/renderer/src/platform/PlatformHomePage.tsx')
-const studioDesktopPage = resolve(root, '../../apps/desktop/renderer/src/platform/StudioDesktopPage.tsx')
-const platformPanel = 'mcu-studio-platform'
+const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
+const quitReview = resolve(root, '../../apps/desktop/renderer/src/mcu/QuitReviewOverlay.tsx')
 const buildDetailKind = 'local-build-detail'
 const buildDetailAddress = 'dsh-resource://mcu-build/'
 const buildDetailMainWidth = 1100
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource, buildDock,
-  platformPage, studioDesktopPage,
-  resolve(root, '../../apps/desktop/renderer/src/platform/StudioDesktopPage.module.css'),
-  resolve(root, '../../apps/desktop/renderer/src/platform/studio-sessions.ts'),
-  resolve(root, '../../apps/desktop/renderer/src/build/BuildPage.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/build/confirm-receipt.ts'),
+  projectView, quitReview,
+  resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/confirm-receipt.ts'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
   resolve(root, '../../packages/desktop-protocol/lib/mcu-build.js'),
-  resolve(root, '../../apps/desktop/renderer/src/platform/PlatformHomePage.module.css'),
-  resolve(root, '../../apps/desktop/renderer/src/platform/PlatformQuitReview.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/platform/PlatformKnowledgePage.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/platform/PlatformKnowledgePage.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeCard.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.module.css'),
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
@@ -79,72 +76,13 @@ function browserInputs({ shell = false } = {}) {
           '(() => { throw new Error("Config expressions are disabled") }) as ((ctx: object, expr: string) => never)')
       }
       if (file === 'packages/client/ui-settings-shell/src/client/index.ts') return shellRegistration(readFileSync(id, 'utf8'))
-      if (file === 'packages/client/ui-workspace/src/client/index.ts') {
-        const text = replaceOnce(readFileSync(id, 'utf8'), '  const shortcutControls = createWorkspaceShortcutControls()', `  const platformHost = window.localDshHost
-  if (platformHost?.studioDesktop) {
-    const key = ${JSON.stringify(platformPanel)}
-    ctx.slots.inject('main', () => {
-      const show = () => ctx.layout.selectPanel(key)
-      const subscribeWorkspaces = listener => workspaces.list.subscribe(listener)
-      const getWorkspaces = () => workspaces.list.getSnapshot()
-      const dispose = ctx.slots.register({ name: 'main', key }, function StudioPlatform({ studioPanel, studioConversation }) {
-        const workspaceList = platformUseStore(subscribeWorkspaces, getWorkspaces)
-        const sessionList = platformUseStore(sessions.list.subscribe, sessions.list.getSnapshot)
-        return platformJsx(PlatformHomePage, {
-          studio: {
-            workspaces: workspaceList.items,
-            archivedIds: workspaceList.archivedSessionIds,
-            catalog: sessionList,
-            loading: workspaceList.phase === 'pending' || sessionList.phase === 'pending',
-            unavailable: workspaceList.state === 'error' && workspaceList.phase === 'pending',
-            panel: studioPanel,
-            conversation: studioConversation,
-            showPlatform: show,
-            openSession: (root, id) => {
-              const current = workspaces.list.getSnapshot()
-              const workspace = studioWorkspace(current.items, root)
-              const { rows } = studioSessionList(workspace, sessions.list.getSnapshot(), current.archivedSessionIds)
-              const target = workspace?.sessionIds.find(sessionId => sessionId === id)
-              if (target === undefined || !rows.some(row => row.id === target)) throw new Error('此会话已不在当前工程的会话列表中。')
-              uiWorkspace.openSession(target)
-            },
-            newSession: async root => {
-              const workspace = studioWorkspace(workspaces.list.getSnapshot().items, root)
-              if (workspace === undefined) throw new Error('当前工程尚未载入，请稍后重试。')
-              await uiWorkspace.openWorkspace(workspace.workspaceId)
-            },
-          },
-        })
-      })
-      show()
-      const unbindShow = platformHost.onShowPlatform(show)
-      const unbindQuit = window.mcuDesktop.mcu.platform.onQuitView(view => {
-        if (view?.phase === 'confirm') show()
-      })
-      return () => {
-        unbindShow()
-        unbindQuit()
-        dispose()
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationHeader.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), '{ hideChrome: blank }',
+          '{ hideChrome: blank && !globalThis.localDshHost?.studioDesktop }')
       }
-    })
-  }
-  const shortcutControls = createWorkspaceShortcutControls()`)
-        const sessionsSource = resolve(root, '../../apps/desktop/renderer/src/platform/studio-sessions.ts')
-        return `import { jsx as platformJsx } from 'react/jsx-runtime'\nimport { useSyncExternalStore as platformUseStore } from 'react'\nimport { PlatformHomePage } from ${JSON.stringify(normalize(platformPage))}\nimport { studioWorkspace, studioSessionList } from ${JSON.stringify(normalize(sessionsSource))}\n${text}`
-      }
-      if (file === 'packages/client/ui-workspace/src/client/navigation.ts') {
-        // A window opened from the platform must start in the project selected there.
-        let text = replaceOnce(readFileSync(id, 'utf8'), '    const saved = this.selection.getSnapshot()', `    const platformWorkspaceId = (globalThis as typeof globalThis & {
-      localDshHost?: { platformWorkspaceId?: string }
-    }).localDshHost?.platformWorkspaceId
-    const stored = this.selection.getSnapshot()
-    const saved = platformWorkspaceId === undefined || stored.sessionId?.startsWith(platformWorkspaceId + ':') === true
-      ? stored : {}
-    if (platformWorkspaceId !== undefined) {
-      workspaces = { ...workspaces, items: workspaces.items.filter(item => item.workspaceId === platformWorkspaceId) }
-    }`)
-        return replaceOnce(text, '    if (target === undefined && workspaces.items.length === 0 && sessions.ids.length === 0) {',
-          '    if (platformWorkspaceId === undefined && target === undefined && workspaces.items.length === 0 && sessions.ids.length === 0) {')
+      if (file === 'packages/client/ui-conversation/src/client/skeleton/DefaultConversationViews.tsx') {
+        return replaceOnce(readFileSync(id, 'utf8'), "  if (session.blank && conversationPhase(session, conversation) === 'blank') return null\n  const viewId = view ?? active?.id",
+          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && (viewId === 'mcu-build' || viewId === 'mcu-project')\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
@@ -159,14 +97,33 @@ function browserInputs({ shell = false } = {}) {
     buildSidebar = scope.sidebarRight
     scope.effect(() => () => { buildSidebar = undefined }, 'session build sidebar')
   })`)
-        return replaceOnce(text, '      selectWorkspace: workspaceId => workspaceNavigation.openWorkspace', `      openLocalBuildDetails: (operationId, restoreBuildFocus) => {
-        const sidebar = buildSidebar
-        if (sidebar?.mounted.getSnapshot() !== sessionId) return
-        sidebar.openResource(${JSON.stringify(buildDetailAddress)} + encodeURIComponent(operationId), {
-          kind: ${JSON.stringify(buildDetailKind)}, destination: 'sidebar', params: { restoreBuildFocus },
-        })
-      },
+        text = replaceOnce(text, '  const viewTabs =', `  const openBuildDetails = (sessionId, operationId, restoreBuildFocus) => {
+    const sidebar = buildSidebar
+    if (sidebar?.mounted.getSnapshot() !== sessionId) return
+    sidebar.openResource(${JSON.stringify(buildDetailAddress)} + encodeURIComponent(operationId), {
+      kind: ${JSON.stringify(buildDetailKind)}, destination: 'sidebar', params: { restoreBuildFocus },
+    })
+  }
+  if (globalThis.localDshHost?.studioDesktop) {
+    slots.inject('conversation.view', () => slots.register({
+      name: 'conversation.view', id: 'mcu-build', order: 50, label: '构建',
+      inject: sessionId => ({
+        sessionId, openDetails: (operationId, restoreFocus) => openBuildDetails(sessionId, operationId, restoreFocus),
+      }),
+    }, SessionBuildView))
+    slots.inject('conversation.view', () => slots.register({
+      name: 'conversation.view', id: 'mcu-project', order: 60, label: '工程',
+      inject: sessionId => ({ sessionId }),
+    }, ProjectWorkspaceView))
+    slots.inject('shell.overlay', () => slots.register({
+      name: 'shell.overlay', id: 'mcu-quit-review',
+    }, QuitReviewOverlay))
+  }
+  const viewTabs =`)
+        text = replaceOnce(text, '      selectWorkspace: workspaceId => workspaceNavigation.openWorkspace', `      openLocalBuildDetails: (operationId, restoreBuildFocus) =>
+        openBuildDetails(sessionId, operationId, restoreBuildFocus),
       selectWorkspace: workspaceId => workspaceNavigation.openWorkspace`)
+        return `import { SessionBuildView } from ${JSON.stringify(normalize(buildDock))}\nimport { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\nimport { QuitReviewOverlay } from ${JSON.stringify(normalize(quitReview))}\n${text}`
       }
       if (file === 'packages/client/ui-sidebar-right/src/client/index.ts') {
         let text = `import { jsx as buildJsx } from 'react/jsx-runtime'\nimport { BuildDetailPanel } from ${JSON.stringify(normalize(buildDock))}\n${readFileSync(id, 'utf8')}`
@@ -219,51 +176,20 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
       }
       if (file === 'packages/client/ui-layout/src/client/AppFrame.tsx') {
-        let text = replaceOnce(readFileSync(id, 'utf8'), '  const layoutInfo = useStore(state => state.layoutInfo)', `  const studioDesktop = window.localDshHost?.studioDesktop === true
-  const studioConversation = usePanelInfo(info => info.activePanelId === null)
-  const platformActive = usePanelInfo(info => info.activePanelId === ${JSON.stringify(platformPanel)})
-  const layoutInfo = useStore(state => state.layoutInfo)`)
-        text = replaceOnce(text, "left: number; onStart: () => void;", "left: number | string; onStart: () => void;")
-        text = replaceOnce(text, '      data-sidebar-collapsed={sidebarCollapsed || undefined}', `      data-studio-frame={studioDesktop || undefined}
-      data-sidebar-collapsed={sidebarCollapsed || undefined}`)
+        let text = readFileSync(id, 'utf8')
         text = replaceOnce(text, '        gridTemplateColumns:', `        '--local-build-navigation-width': drawer ? '0px' : Math.max(SIDEBAR_COLLAPSED, cols.sidebar) + 'px',
         gridTemplateColumns:`)
         // A selected Build tab takes the center track at narrow widths without unmounting its conversation.
         text = replaceOnce(text, '      <DocumentTitle', `      {'localDshHost' in globalThis && <style>{[
-        '.' + css.frame + ':not([data-studio-frame]):has([data-build-detail-in-main]){grid-template-columns:var(--local-build-navigation-width) minmax(0,1fr) 0px!important;transition:none}',
-        '.' + css.frame + ':not([data-studio-frame]):has([data-build-detail-in-main]) .' + css.centerCol + '{visibility:hidden;interactivity:inert}',
-        '.' + css.frame + ':not([data-studio-frame]):has([data-build-detail-in-main]) .' + css.rightbarCol + '{grid-column:2 / 4}',
+        '.' + css.frame + ':has([data-build-detail-in-main]){grid-template-columns:var(--local-build-navigation-width) minmax(0,1fr) 0px!important;transition:none}',
+        '.' + css.frame + ':has([data-build-detail-in-main]) .' + css.centerCol + '{visibility:hidden;interactivity:inert}',
+        '.' + css.frame + ':has([data-build-detail-in-main]) .' + css.rightbarCol + '{grid-column:2 / 4}',
         '[data-build-detail-in-main]{width:100%!important;--dsh-sidebar-width:100%!important}',
         '[data-build-detail-in-main] [data-build-close-label], [data-build-detail-shown] [data-sidebar-right-mode]{display:none}',
         '[data-build-detail-in-main] [data-build-back-label]{display:inline!important}',
       ].join('\\n')}</style>}
       <DocumentTitle`)
-        // Give the platform the session seats while keeping its navigation mounted.
-        const seatStart = '      {drawer && <div className={css.drawerMask}'
-        const frameEnd = '    </div>\n  )\n}'
-        const start = text.indexOf(seatStart)
-        const end = text.lastIndexOf(frameEnd)
-        if (start < 0 || end <= start) throw new Error('DSH desktop layout seats not found')
-        const original = text.slice(start, end).trimEnd()
-        return `import { StudioDesktopPage, StudioSessionPane } from ${JSON.stringify(normalize(studioDesktopPage))}\n${text.slice(0, start)}      {studioDesktop
-        ? <StudioDesktopPage page={renderSlot('main', {
-            studioConversation,
-            studioPanel: platformActive ? null : <StudioSessionPane
-            inspectorWidth={rightbarMax}
-            conversation={main}
-            inspector={<RightbarColumn inert={false}>
-              {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
-            </RightbarColumn>}
-            bottom={<div className={css.bottomRow} data-shell-bottom>
-              {renderSlot('shell.bottom', {})}
-            </div>}
-            controls={layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && rightbarMax > 0 && (
-              <DragHandle side="rightbar" left={'calc(100% - ' + rightbarMax + 'px)'} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
-            )}
-          /> }, { entryKey: ${JSON.stringify(platformPanel)} })}
-          overlays={<div className={css.overlayLayer} data-shell-overlay>{overlays}</div>} />
-        : <>\n${original}\n        </>}
-${text.slice(end)}`
+        return text
       }
       if (file === 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx') {
         // Windows normally uses only its caption controls when collapsed. Expose the existing panel rail in this layout.

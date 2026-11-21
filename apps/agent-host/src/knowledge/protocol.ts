@@ -34,7 +34,7 @@ export const MAX_KNOWLEDGE_TIMEOUT_MS = 120_000
 
 const ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$/u
 const FINGERPRINT_PATTERN = /^sha256:[a-f0-9]{64}$/u
-const SDK_FINGERPRINT_PATTERN = /^sha256-tree:[a-f0-9]{64}$/u
+const SDK_FINGERPRINT_PATTERN = /^sha256-tree(?:-v1)?:[a-f0-9]{64}$/u
 export const CONTEXT_REF_PATTERN = /^ctx_[a-f0-9]{32}$/u
 export const CURSOR_PATTERN = /^page_[a-f0-9]{32}$/u
 export const SNAPSHOT_REF_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:+-]{0,159}$/u
@@ -129,6 +129,12 @@ export interface RequestArguments {
   readonly section?: KnowledgeSection
   readonly limit?: number
   readonly cursor?: string
+  readonly include_evidence?: boolean
+  readonly dma_assignment?: {
+    readonly direction: 'rx' | 'tx'
+    readonly channel: string
+    readonly declared_occupied?: true
+  }
   readonly assessment_scope?: 'package'
   readonly proposal?: Record<string, unknown>
   readonly evidence_ref?: EvidenceRefValue
@@ -136,7 +142,7 @@ export interface RequestArguments {
 
 const BRANCH_FIELDS: Readonly<Record<KnowledgeOperation, readonly string[]>> = {
   context: ['operation', 'source', 'assessment_profile', 'target', 'hardware_ref', 'target_hint'],
-  facts: ['operation', 'context_ref', 'instance_ref', 'section', 'limit', 'cursor'],
+  facts: ['operation', 'context_ref', 'instance_ref', 'section', 'limit', 'cursor', 'dma_assignment', 'include_evidence'],
   assess: ['operation', 'context_ref', 'instance_ref', 'assessment_profile', 'assessment_scope', 'proposal'],
   evidence: ['operation', 'context_ref', 'evidence_ref'],
 }
@@ -261,6 +267,24 @@ export function parseRequestArguments(raw: unknown): RequestArguments {
       const page = raw['limit'] as number
       if (page < MIN_PAGE_LIMIT || page > MAX_PAGE_LIMIT) reject('limit is out of range')
     }
+    const includeEvidence = raw['include_evidence']
+    if (includeEvidence !== undefined && typeof includeEvidence !== 'boolean') reject('include_evidence must be a boolean')
+    const dma = raw['dma_assignment']
+    let dmaAssignment: RequestArguments['dma_assignment']
+    if (dma !== undefined) {
+      if (section !== 'resources' || limit !== undefined || cursor !== undefined) {
+        reject('dma_assignment requires section resources without limit or cursor')
+      }
+      if (!isRecord(dma) || Object.keys(dma).some(key => !['direction', 'channel', 'declared_occupied'].includes(key))) {
+        reject('dma_assignment only accepts direction, channel and declared_occupied')
+      }
+      const direction = dma['direction']
+      if (direction !== 'rx' && direction !== 'tx') reject('dma_assignment.direction must be rx or tx')
+      const occupied = dma['declared_occupied']
+      if (occupied !== undefined && occupied !== true) reject('dma_assignment.declared_occupied must be true when supplied')
+      dmaAssignment = { direction, channel: identifier(dma['channel'], 'dma_assignment.channel'),
+        ...(occupied === true ? { declared_occupied: true as const } : {}) }
+    }
     return {
       operation: 'facts',
       context_ref: contextRef,
@@ -268,6 +292,8 @@ export function parseRequestArguments(raw: unknown): RequestArguments {
       section: section as KnowledgeSection,
       ...(limit === undefined ? {} : { limit: limit as number }),
       ...(cursor === undefined ? {} : { cursor: cursor as string }),
+      ...(includeEvidence === undefined ? {} : { include_evidence: includeEvidence }),
+      ...(dmaAssignment === undefined ? {} : { dma_assignment: dmaAssignment }),
     }
   }
 
@@ -346,13 +372,23 @@ export const KNOWLEDGE_TOOL_PARAMETERS = {
     target_hint: { type: 'object', description: '工程模式可选的目标提示；与宿主生效目标不符时按 target_out_of_scope 拒绝。' },
     hardware_ref: { type: 'object', description: '目录模式的知识包固定引用；必须等于绑定 release 的 package。' },
     context_ref: { type: 'string', pattern: '^ctx_[a-f0-9]{32}$', description: 'context 返回的上下文句柄。' },
-    instance_ref: { type: 'string', description: '目标外设实例标识。' },
+    instance_ref: { type: 'string', description: '从同一 context 回执的 data.instance_ref 原样复制，不能用外设显示名代替。' },
     section: { type: 'string', enum: [...KNOWLEDGE_SECTIONS], description: 'facts 投影分区。' },
+    include_evidence: { type: 'boolean', description: '仅 facts。需要资料依据时传 true，回执直接附出处定位 evidence_locations。' },
+    dma_assignment: {
+      type: 'object', additionalProperties: false, required: ['direction', 'channel'],
+      description: '仅 facts/resources。核对当前实例的指定 DMA 通道，省略 limit 和 cursor。',
+      properties: {
+        direction: { type: 'string', enum: ['rx', 'tx'] },
+        channel: { type: 'string', description: '通道原名或知识包 ID，例如 DMA1_Channel2。' },
+        declared_occupied: { type: 'boolean', const: true, description: '用户明确说该通道已占用时传 true。' },
+      },
+    },
     limit: { type: 'integer', minimum: MIN_PAGE_LIMIT, maximum: MAX_PAGE_LIMIT },
     cursor: { type: 'string', pattern: '^page_[a-f0-9]{32}$', description: '上一页返回的 next_cursor。' },
-    assessment_scope: { type: 'string', enum: [...ASSESSMENT_SCOPES] },
-    proposal: { type: 'object', description: '按 Profile 限定的类型化配置提议。' },
-    evidence_ref: { type: 'object', description: '该上下文先前回执中的 {kind, ref}。' },
+    assessment_scope: { type: 'string', enum: [...ASSESSMENT_SCOPES], description: 'assess 必填，当前使用 package。' },
+    proposal: { type: 'object', description: 'assess 按 Profile 接收类型化提议。组织 USART 参数前用 read_skill 读取 mcu-peripheral-config 的 references/configuration-model.md。' },
+    evidence_ref: { type: 'object', description: 'evidence 只接收 context_ref 和先前回执中的 {kind, ref}，不接收 instance_ref。' },
   },
   required: ['operation'],
   additionalProperties: false,

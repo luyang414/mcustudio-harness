@@ -41,6 +41,22 @@ function lastThinkingLevel(root: string): string | undefined {
 }
 
 describe('Coding 模型作用域', () => {
+  it('启动参数未指定协议时在会话中报告 Pi 目录实际使用的协议', async () => {
+    const root = fixture.temp()
+    const agentDir = join(root, 'pi-agent')
+    mkdirSync(agentDir)
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: { 'catalog-provider': {
+      baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+      models: [{ id: 'catalog-model', name: 'Catalog model', input: ['text'], contextWindow: 100_000, maxTokens: 2048 }],
+    } } }))
+    const service = await fixture.open(root, undefined, { model: null, realModelBinding: true, env: {
+      MCU_PI_AGENT_DIR: agentDir, MCU_MODEL_PROVIDER: 'catalog-provider', MCU_MODEL_ID: 'catalog-model', MCU_MODEL_API_KEY: 'test-key',
+    } })
+    await service.start()
+    expect(service.snapshot().session.status).toBe('ready')
+    expect(service.snapshot().coding?.model).toMatchObject({ api: 'openai-completions', configured: true })
+  })
+
   it('新会话使用全局默认模型与默认推理等级', async () => {
     const root = fixture.temp()
     const env = preferencesDir(root, {

@@ -48,6 +48,8 @@ export type { AssetIssue, ImportIssue } from './issues.js'
 
 export { FINGERPRINT_FIELDS, fingerprintInput } from './manifest.js'
 
+export { KnowledgeReferences } from './references.js'
+
 export type {
   AssetFileRecord,
   AssetIndexFile,

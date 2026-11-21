@@ -4,8 +4,10 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import type { BuildListResult, BuildRecordResult, BuildRecordView } from '@agent-desktop/desktop-protocol'
 import { expect, test } from '@playwright/test'
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
+import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id.js'
 
 /**
  * D-04 页面构建切片：真实应用 + 真实 GCC + 用户确认。
@@ -27,14 +29,13 @@ const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
 
 test.describe.configure({ timeout: 300_000 })
 
-function inheritedEnv(useDefaultStartup = false): Record<string, string> {
+function inheritedEnv(): Record<string, string> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0]),
     ),
   )
-  // 这些用例从 DSH 会话开始；平台启动页单独由后面的用例验证。
-  return useDefaultStartup ? inherited : { ...inherited, MCU_PLATFORM_START: '0' }
+  return inherited
 }
 
 /** 可写 D-04 副本：EXTI 工程 + 同级 Drivers，布局与原 SDK 一致。 */
@@ -65,57 +66,93 @@ function prepareProject(): { root: string; projectRoot: string } {
   return { root, projectRoot }
 }
 
-interface BuildView {
-  operationId: string
-  projectId?: string
-  sessionId?: string
-  lifecycle: string
-  outcome?: string
-  failureCode?: string
-  failureLabel?: string
-  executionState?: string
-  replacedBy?: string
-  hexAvailable: boolean
-  artifacts: Array<{ sha256: string; size: number }>
-  logs?: Array<{ seq: number; text: string; createdAt: string }>
-  canConfirm: boolean
-  release?: { state?: string; evidence?: string }
-  recovery?: { reason?: string; conclusion?: string }
-  pendingPlan?: {
-    planDigest?: string
-    executable: string
-    argv: string[]
-    cwd: string
-    writeScopes: string[]
-    outputScope: string
-    requiredConfirmation: string
-  }
+type BuildHost = {
+  getOperation(input: { operationId: string }): Promise<BuildRecordResult>
+  listOperations(input: { limit: number }): Promise<BuildListResult>
 }
 
-interface ReadResult { view: BuildView }
+async function readOperation(page: Page, operationId: string): Promise<BuildRecordResult> {
+  return await page.evaluate(id => {
+    const host = (window as unknown as { localDshHost: BuildHost }).localDshHost
+    return host.getOperation({ operationId: id })
+  }, operationId)
+}
 
-async function readFirstOperation(page: Page): Promise<BuildView> {
+async function readOperationById(page: Page, operationId: string): Promise<BuildRecordView> {
+  return (await readOperation(page, operationId)).view
+}
+
+async function listOperationIds(page: Page): Promise<string[]> {
   return await page.evaluate(async () => {
-    const api = (window as unknown as { mcuDesktop: { mcu: {
-      listOperations(input: { limit: number }): Promise<{ records: Array<{ operationId: string }> }>
-      getOperation(input: { operationId: string }): Promise<unknown>
-    } } }).mcuDesktop.mcu
-    const listed = await api.listOperations({ limit: 5 })
-    const first = listed.records[0]
-    if (first === undefined) throw new Error('no build record')
-    const read = await api.getOperation({ operationId: first.operationId }) as ReadResult
-    return read.view
-  }) as BuildView
+    const host = (window as unknown as { localDshHost: BuildHost }).localDshHost
+    const { records } = await host.listOperations({ limit: 20 })
+    return records.map(record => record.operationId)
+  })
 }
 
-async function readOperationById(page: Page, operationId: string): Promise<BuildView> {
-  return await page.evaluate(async id => {
-    const api = (window as unknown as { mcuDesktop: { mcu: {
-      getOperation(input: { operationId: string }): Promise<unknown>
-    } } }).mcuDesktop.mcu
-    const read = await api.getOperation({ operationId: id }) as ReadResult
-    return read.view
-  }, operationId) as BuildView
+const buildCards = '[data-build-card][data-operation-id]'
+const detailPanels = '[data-build-detail-panel][data-operation-id]'
+
+async function openBuildTab(page: Page): Promise<Locator> {
+  const { workspaceId, sessionId } = await readCodingContext(page)
+  const mountedId = dshSessionId(workspaceId, sessionId)
+  const conversation = page.locator(`[data-conversation-content][data-conversation-session="${mountedId}"]`)
+  if (!await conversation.isVisible()) {
+    // A Host session change can precede the DSH selection.
+    const row = page.locator(`[data-row-key="session:${mountedId}"]`)
+    await expect(conversation.or(row).first()).toBeVisible()
+    if (!await conversation.isVisible()) await row.click()
+  }
+  await expect(conversation).toBeVisible()
+  const tab = page.getByRole('tab', { name: '构建', exact: true })
+  await tab.click()
+  const build = conversation.locator('[data-session-build-view]')
+  await expect(build).toBeVisible()
+  return build
+}
+
+function buildScope(build: Locator): Locator {
+  return build.getByRole('combobox', { name: '构建记录范围', exact: true })
+}
+
+function buildCard(build: Locator, operationId: string): Locator {
+  return build.locator(`[data-build-card][data-operation-id="${operationId}"]`)
+}
+
+function buildDetail(page: Page, operationId: string): Locator {
+  return page.locator(`[data-build-detail-panel][data-operation-id="${operationId}"]:visible`)
+}
+
+async function closeBuildDetail(detail: Locator): Promise<void> {
+  await detail.getByRole('button', { name: /^(关闭|返回会话)$/u }).click()
+  await expect(detail).toBeHidden()
+}
+
+async function openBuildDetail(page: Page, build: Locator, operationId: string): Promise<Locator> {
+  await buildCard(build, operationId).getByRole('button', { name: '查看详情', exact: true }).click()
+  const detail = buildDetail(page, operationId)
+  await expect(detail.getByText(operationId, { exact: true })).toBeVisible({ timeout: 30_000 })
+  return detail
+}
+
+async function submitBuild(page: Page, build: Locator): Promise<{ operationId: string; detail: Locator }> {
+  await expect(page.locator(`${detailPanels}:visible`)).toHaveCount(0)
+  const submit = build.getByRole('button', { name: '构建', exact: true })
+  await expect(submit).toBeEnabled({ timeout: 60_000 })
+  await submit.click()
+  const panel = page.locator(`${detailPanels}:visible`)
+  await expect(panel).toBeVisible({ timeout: 90_000 })
+  const operationId = await panel.getAttribute('data-operation-id')
+  if (!operationId) throw new Error('missing operation id in build detail')
+  const detail = buildDetail(page, operationId)
+  await expect(detail.getByText(operationId, { exact: true })).toBeVisible({ timeout: 90_000 })
+  return { operationId, detail }
+}
+
+async function pendingBuild(page: Page, build: Locator): Promise<{ operationId: string; detail: Locator }> {
+  const submitted = await submitBuild(page, build)
+  await expect(submitted.detail.getByRole('heading', { name: '待确认的执行计划', exact: true })).toBeVisible({ timeout: 90_000 })
+  return submitted
 }
 
 async function readCodingSession(page: Page): Promise<string> {
@@ -199,10 +236,6 @@ async function openWorkspaceError(page: Page, workspaceId: string): Promise<stri
   } catch (error) {
     return error instanceof Error ? error.message : String(error)
   }
-}
-
-function shortIdOf(operationId: string): string {
-  return `#${operationId.replace(/^op-/u, '').slice(0, 8)}`
 }
 
 /** 极简持续构建：先写一行日志（验证部分日志），再睡住等外部终止。 */
@@ -303,26 +336,14 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
     // 等 Coding 会话就绪：构建归属校验要求工程与活动会话是同一工程。
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
+    await waitForReadySession(shell)
 
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.locator('.brand')).toContainText('构建记录')
-
-    const submit = build.getByRole('button', { name: '提交构建' })
-    await expect(submit).toBeEnabled({ timeout: 60_000 })
-    await submit.click()
+    const build = await openBuildTab(shell)
 
     // 1) 必须先停在待确认，并把实际命令与范围交给页面。
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const awaiting = await readFirstOperation(build)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    expect(app.windows()).toEqual([shell])
+    const awaiting = await readOperationById(shell, operationId)
     expect(awaiting.lifecycle).toBe('awaiting_confirmation')
     expect(awaiting.canConfirm).toBe(true)
     expect(awaiting.pendingPlan?.executable.toLowerCase()).toContain('make.exe')
@@ -332,16 +353,19 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
     expect(awaiting.pendingPlan?.outputScope.startsWith(projectRoot)).toBe(true)
     // 确认计划时必须能看到实际隔离等级；partial 必须在页面上显式出现。
     expect(['acl', 'acl-partial']).toContain(awaiting.pendingPlan?.isolation?.level)
-    await expect(build.getByText(/隔离：/u).first()).toBeVisible()
+    await expect(detail.getByText('Windows ACL', { exact: true })).toBeVisible()
+    if (awaiting.pendingPlan?.isolation?.level === 'acl-partial') {
+      await expect(detail.getByText(/部分生效（DACL-only）/u).first()).toBeVisible()
+    }
     expect(awaiting.executionState).toBeUndefined()
     expect(awaiting.artifacts).toEqual([])
 
     // 2) 用户确认后才派发。
-    await build.getByRole('button', { name: '确认并派发' }).click()
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
     // 用记录轮询判定终态，再核对页面显示；避免文本同时出现在列表与详情里造成歧义。
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
-    await expect(build.getByText(/已结束/u).first()).toBeVisible()
-    const finished = await readFirstOperation(build)
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
+    await expect(detail.getByText('已结束', { exact: true })).toBeVisible()
+    const finished = await readOperationById(shell, operationId)
     expect(finished.lifecycle).toBe('ended')
     expect(finished.executionState).toBe('started')
     // 成功路径是本次切片的验收对象：退化回「产物未确认」必须让用例失败。
@@ -349,7 +373,8 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
     expect(finished.hexAvailable).toBe(true)
     expect(finished.artifacts).toHaveLength(1)
     expect(finished.artifacts[0]?.sha256).toBe(HEX_SHA256)
-    await expect(build.getByText('产物未确认', { exact: false })).toHaveCount(0)
+    await expect(detail.getByText('产物未确认', { exact: false })).toHaveCount(0)
+    await expect(detail.getByText(HEX_SHA256, { exact: true })).toBeVisible()
 
     // 3) 归档里确有本次 HEX（与 D-04 基线一致），页面也把同一份产物作为可用结果给出。
     const outputDir = join(projectRoot, '.mcu-desktop', 'mcu', 'builds', finished.operationId, 'output')
@@ -374,7 +399,9 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
       monitor: {
         complete: archiveResult.monitor?.complete,
         changed: archiveResult.monitor?.changed,
-        changes: (archiveResult.monitor?.changes ?? []).map(change => ({ path: change.relativePath, at: change.at, root: change.root })),
+        changes: (archiveResult.monitor?.changes ?? []).map((change: { relativePath: string; at: string; root: string }) => ({
+          path: change.relativePath, at: change.at, root: change.root,
+        })),
       },
       inputsDigest: archiveResult.inputsDigest,
       evidenceGaps: archiveResult.evidenceGaps,
@@ -392,6 +419,7 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 })
+
 
 test('工程配置修订变化后首次确认被阻塞，重新提交后才能派发', async () => {
   expect(process.platform).toBe('win32')
@@ -413,20 +441,10 @@ test('工程配置修订变化后首次确认被阻塞，重新提交后才能�
     })
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const awaiting = await readFirstOperation(build)
+    await waitForReadySession(shell)
+    const build = await openBuildTab(shell)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    const awaiting = await readOperationById(shell, operationId)
     expect(awaiting.lifecycle).toBe('awaiting_confirmation')
 
     // 在待确认期间修改磁盘配置并递增修订；确认入口必须重读它。
@@ -439,24 +457,24 @@ test('工程配置修订变化后首次确认被阻塞，重新提交后才能�
     target.revision += 1
     writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, 'utf8')
 
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    // 页面必须显示未派发与实际原因，而不是“已确认并派发”。
-    await expect(build.getByText(/未派发：被阻塞（工程配置或构建失败）：build config revision is no longer current/u).first())
-      .toBeVisible({ timeout: 60_000 })
-    await expect(build.getByText(/已确认并派发/u)).toHaveCount(0)
-    const blocked = await readFirstOperation(build)
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    // 页面显示阻塞结果和实际原因。
+    await expect(detail.getByText(/未派发：被阻塞（工程配置或构建失败）：build config revision is no longer current/u)).toBeVisible({ timeout: 60_000 })
+    await expect(detail.getByText('被阻塞', { exact: true }).first()).toBeVisible()
+    await expect(detail.getByText(/已确认并派发/u)).toHaveCount(0)
+    const blocked = await readOperationById(shell, operationId)
     expect(blocked.lifecycle).toBe('ended')
     expect(blocked.outcome).toBe('blocked')
     expect(blocked.hexAvailable).toBe(false)
 
     // 用新修订重新提交后再确认，才可能真正构建。
-    await expect(build.getByText(/配置：.*@2/u).first()).toBeVisible({ timeout: 60_000 })
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
-    const finished = await readFirstOperation(build)
+    await closeBuildDetail(detail)
+    await build.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(build.getByText(/^工程默认：.* @2$/u)).toBeVisible({ timeout: 60_000 })
+    const next = await pendingBuild(shell, build)
+    await next.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, next.operationId)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
+    const finished = await readOperationById(shell, next.operationId)
     expect(finished.outcome).toBe('succeeded')
     expect(finished.hexAvailable).toBe(true)
   } finally {
@@ -464,6 +482,7 @@ test('工程配置修订变化后首次确认被阻塞，重新提交后才能�
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 })
+
 
 test('G17-C4 页面停止运行后为 stopped 且不提供可用 HEX', async () => {
   expect(process.platform).toBe('win32')
@@ -491,32 +510,24 @@ test('G17-C4 页面停止运行后为 stopped 且不提供可用 HEX', async () 
     })
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 60_000, intervals: [200, 500, 1000] }).toBe('running')
-    await build.getByRole('button', { name: '停止运行' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('stopped')
-    const stopped = await readFirstOperation(build)
+    await waitForReadySession(shell)
+    const build = await openBuildTab(shell)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, { timeout: 60_000, intervals: [200, 500, 1000] }).toBe('running')
+    await detail.getByRole('button', { name: /^(停止运行|停止构建)$/u }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('stopped')
+    const stopped = await readOperationById(shell, operationId)
     expect(stopped.lifecycle).toBe('stopped')
     expect(stopped.hexAvailable).toBe(false)
     expect(stopped.artifacts).toEqual([])
+    await expect(detail.getByText('暂无已确认产物', { exact: true })).toBeVisible()
   } finally {
     await app?.close().catch(() => undefined)
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 })
+
 
 test('G17-C3 非零退出显示构建失败且不提供可用 HEX', async () => {
   expect(process.platform).toBe('win32')
@@ -539,31 +550,22 @@ test('G17-C3 非零退出显示构建失败且不提供可用 HEX', async () => 
     })
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ended')
-    const failed = await readFirstOperation(build)
+    await waitForReadySession(shell)
+    const build = await openBuildTab(shell)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ended')
+    const failed = await readOperationById(shell, operationId)
     expect(failed.outcome).toBe('failed')
     expect(failed.hexAvailable).toBe(false)
     expect(failed.artifacts).toEqual([])
-    await expect(build.getByText('构建失败').first()).toBeVisible()
+    await expect(detail.getByText('构建失败', { exact: true }).first()).toBeVisible()
   } finally {
     await app?.close().catch(() => undefined)
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 })
+
 
 /**
  * G17-C3：同一工程先成功后失败，失败记录不能继承上一轮的可用 HEX。
@@ -589,51 +591,44 @@ test('G17-C3 页面：失败构建不继承上一轮可用 HEX', async () => {
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
     await waitForReadySession(shell)
-    const next = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await next
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
+    const build = await openBuildTab(shell)
 
     // 第一轮：成功并留下可用 HEX。
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const first = await readFirstOperation(build)
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, first.operationId)).lifecycle, {
+    const first = await pendingBuild(shell, build)
+    await first.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, first.operationId)).lifecycle, {
       timeout: 240_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
-    const succeeded = await readOperationById(build, first.operationId)
+    const succeeded = await readOperationById(shell, first.operationId)
     expect(succeeded.outcome).toBe('succeeded')
     expect(succeeded.hexAvailable).toBe(true)
 
+    await closeBuildDetail(first.detail)
+
     // 第二轮：构建入口改为非零退出；上一轮的 HEX 仍在磁盘上。
     writeFileSync(join(projectRoot, 'EIDE', 'Makefile'), 'all:\n\t@exit 2\n')
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const second = await readFirstOperation(build)
+    const second = await pendingBuild(shell, build)
     expect(second.operationId).not.toBe(first.operationId)
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, second.operationId)).lifecycle, {
+    await second.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, second.operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
-    const failed = await readOperationById(build, second.operationId)
+    const failed = await readOperationById(shell, second.operationId)
     expect(failed.outcome).toBe('failed')
     expect(failed.hexAvailable).toBe(false)
     expect(failed.artifacts).toEqual([])
     // 上一轮记录仍可用；失败记录自己的输出目录里没有 HEX。
-    expect((await readOperationById(build, first.operationId)).hexAvailable).toBe(true)
+    expect((await readOperationById(shell, first.operationId)).hexAvailable).toBe(true)
     const hexes = readdirSync(join(projectRoot, '.mcu-desktop', 'mcu', 'builds', second.operationId, 'output'))
       .filter(name => name.toLowerCase().endsWith('.hex'))
     expect(hexes).toEqual([])
 
-    await build.getByRole('button', { name: new RegExp(shortIdOf(second.operationId), 'u') }).click()
-    await expect(build.getByText('构建失败').first()).toBeVisible({ timeout: 30_000 })
-    await expect(build.getByText('本次产物')).toHaveCount(0)
-    await build.getByRole('button', { name: new RegExp(shortIdOf(first.operationId), 'u') }).click()
-    await expect(build.getByText('本次产物')).toBeVisible({ timeout: 30_000 })
+    await expect(second.detail.getByText('构建失败', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    await expect(second.detail.getByText('暂无已确认产物', { exact: true })).toBeVisible()
+    await expect(second.detail.getByText(HEX_SHA256, { exact: true })).toHaveCount(0)
+    await closeBuildDetail(second.detail)
+    const firstAgain = await openBuildDetail(shell, build, first.operationId)
+    await expect(firstAgain.getByText(HEX_SHA256, { exact: true })).toBeVisible({ timeout: 30_000 })
     console.log('MCU_G17_C3_STALE_HEX_EVIDENCE', JSON.stringify({
       success: first.operationId,
       failed: second.operationId,
@@ -653,6 +648,7 @@ test('G17-C3 页面：失败构建不继承上一轮可用 HEX', async () => {
     rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
   }
 })
+
 
 /**
  * G17-C2：同一工程的 A/B 两个会话。
@@ -694,25 +690,20 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
     const sessionA = await readCodingSession(shell)
     expect(sessionA).not.toBe('')
 
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
+    const build = await openBuildTab(shell)
 
     // 1) A 会话提交并派发到运行中。
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const awaitingA = await readFirstOperation(build)
+    const first = await pendingBuild(shell, build)
+    const awaitingA = await readOperationById(shell, first.operationId)
     expect(awaitingA.lifecycle).toBe('awaiting_confirmation')
     expect(awaitingA.sessionId).toBe(sessionA)
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, awaitingA.operationId)).lifecycle, {
+    await first.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, awaitingA.operationId)).lifecycle, {
       timeout: 60_000, intervals: [200, 500, 1000],
     }).toBe('running')
     console.log('[C2] A running', awaitingA.operationId, 'session', sessionA)
+
+    await closeBuildDetail(first.detail)
 
     // 2) 同一工程的另一个会话 B：A 占用工程时提交只能排队。
     const created = await createDesktopSession(shell)
@@ -726,23 +717,26 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
     expect(sessionB).toBe(created)
     console.log('[C2] B active', sessionB)
 
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, {
+    const buildB = await openBuildTab(shell)
+    const second = await submitBuild(shell, buildB)
+    await expect.poll(async () => (await readOperationById(shell, second.operationId)).lifecycle, {
       timeout: 90_000, intervals: [500, 1000, 2000],
     }).toBe('waiting')
-    const queued = await readFirstOperation(build)
+    const queued = await readOperationById(shell, second.operationId)
+    expect(queued.pendingPlan).toBeUndefined()
+    expect(queued.canConfirm).toBe(false)
     expect(queued.operationId).not.toBe(awaitingA.operationId)
     expect(queued.sessionId).toBe(sessionB)
-    await expect(build.getByText('等待派发').first()).toBeVisible({ timeout: 30_000 })
+    await expect(second.detail.locator('[data-build-detail-status]')).toHaveText('等待派发', { timeout: 30_000 })
     console.log('[C2] B queued', queued.operationId, queued.lifecycle)
 
     // 3) 运行窗口内写入一个输入文件：make 仍以 0 正常退出，但输入证据已变化，
     //    因此只能是「产物未确认」，不能因为退出 0 就给出可用 HEX。
     writeFileSync(join(projectRoot, 'Src', 'c2-input-change.c'), '/* changed while A was running */\n')
-    await expect.poll(async () => (await readOperationById(build, awaitingA.operationId)).lifecycle, {
+    await expect.poll(async () => (await readOperationById(shell, awaitingA.operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
-    const unverified = await readOperationById(build, awaitingA.operationId)
+    const unverified = await readOperationById(shell, awaitingA.operationId)
     if (unverified.outcome !== 'unverified') {
       console.log('[C2] A unexpected result', JSON.stringify({
         outcome: unverified.outcome,
@@ -765,50 +759,61 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
     expect(archive.monitor?.changed).toBe(true)
     expect((archive.monitor?.changes ?? []).length).toBeGreaterThan(0)
 
-    await build.getByRole('button', { name: new RegExp(shortIdOf(awaitingA.operationId), 'u') }).click()
-    await expect(build.getByText('产物未确认：不提供可用 HEX，请查看证据与失败原因。')).toBeVisible({ timeout: 30_000 })
-    await expect(build.getByText('产物缺失或归属不明（artifact_missing）').first()).toBeVisible()
+    await closeBuildDetail(second.detail)
+    await buildScope(buildB).selectOption({ label: '整个工程' })
+    const historyA = await openBuildDetail(shell, buildB, awaitingA.operationId)
+    await expect(historyA.getByText('产物未确认：不提供可用 HEX，请查看证据与失败原因。')).toBeVisible({ timeout: 30_000 })
+    await expect(historyA.getByText('产物缺失或归属不明（artifact_missing）').first()).toBeVisible()
+    await closeBuildDetail(historyA)
+    await buildScope(buildB).selectOption({ label: '当前会话' })
 
     // 4) A 释放工程后 B 才能进入待确认；排在后面的操作没有提前拿到计划。
-    await expect.poll(async () => (await readOperationById(build, queued.operationId)).lifecycle, {
+    await expect.poll(async () => (await readOperationById(shell, queued.operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('awaiting_confirmation')
-    const awaitingB = await readOperationById(build, queued.operationId)
+    const awaitingB = await readOperationById(shell, queued.operationId)
     expect(awaitingB.sessionId).toBe(sessionB)
     expect(awaitingB.canConfirm).toBe(true)
-    await build.getByRole('button', { name: new RegExp(shortIdOf(queued.operationId), 'u') }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 30_000 })
+    const queuedDetail = await openBuildDetail(shell, buildB, queued.operationId)
+    await expect(queuedDetail.getByText('待确认的执行计划', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await closeBuildDetail(queuedDetail)
 
     // 5) B 重提：生成新操作，旧项转 cancelled 并记录替代关系。
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect.poll(async () => ((await readOperationById(build, queued.operationId)).replacedBy ?? '').startsWith('op-'), {
+    const retried = await pendingBuild(shell, buildB)
+    await expect.poll(async () => ((await readOperationById(shell, queued.operationId)).replacedBy ?? '').startsWith('op-'), {
       timeout: 90_000, intervals: [300, 500, 1000],
     }).toBe(true)
-    const replaced = await readOperationById(build, queued.operationId)
+    const replaced = await readOperationById(shell, queued.operationId)
     expect(replaced.lifecycle).toBe('cancelled')
     expect(replaced.outcome).toBe('not_evaluated')
     const replacementId = replaced.replacedBy
     expect(replacementId).toBeTruthy()
     expect(replacementId).not.toBe(queued.operationId)
+    expect(replacementId).toBe(retried.operationId)
 
-    await expect.poll(async () => (await readOperationById(build, replacementId as string)).lifecycle, {
+    await expect.poll(async () => (await readOperationById(shell, retried.operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('awaiting_confirmation')
-    const replacement = await readOperationById(build, replacementId as string)
+    const replacement = await readOperationById(shell, retried.operationId)
     expect(replacement.operationId).not.toBe(queued.operationId)
     expect(replacement.sessionId).toBe(sessionB)
 
     // 页面必须显示替代提示，而不是继续展示旧计划；记录总数不因重提而膨胀。
-    await build.getByRole('button', { name: new RegExp(shortIdOf(queued.operationId), 'u') }).click()
-    await expect(build.getByText(`已被新提交替代（${replacementId}），旧计划不再生效。`)).toBeVisible({ timeout: 30_000 })
-    await expect(build.getByText('已取消').first()).toBeVisible()
-    await expect(build.getByText('3 条')).toBeVisible({ timeout: 30_000 })
+    await closeBuildDetail(retried.detail)
+    const replacedDetail = await openBuildDetail(shell, buildB, queued.operationId)
+    await expect(replacedDetail.getByText(`已被新提交替代（${replacementId}），旧计划不再生效。`)).toBeVisible({ timeout: 30_000 })
+    await expect(replacedDetail.getByText('已取消', { exact: true }).first()).toBeVisible()
+    await closeBuildDetail(replacedDetail)
+    await buildScope(buildB).selectOption({ label: '整个工程' })
+    await expect(buildB.locator(buildCards)).toHaveCount(3, { timeout: 30_000 })
+    expect((await listOperationIds(shell)).sort()).toEqual([awaitingA.operationId, queued.operationId, retried.operationId].sort())
+    await buildScope(buildB).selectOption({ label: '当前会话' })
 
-    // 6) 新计划仍是可取消的待确认项：页面取消后不再拦退出。
-    await build.getByRole('button', { name: new RegExp(shortIdOf(replacementId as string), 'u') }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 30_000 })
-    await build.getByRole('button', { name: '取消等待' }).click()
-    await expect.poll(async () => (await readOperationById(build, replacementId as string)).lifecycle, {
+    // 6) B 取消本会话的待确认计划。
+    const replacementDetail = await openBuildDetail(shell, buildB, retried.operationId)
+    await expect(replacementDetail.getByText('待确认的执行计划', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await replacementDetail.getByRole('button', { name: '取消构建', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, retried.operationId)).lifecycle, {
       timeout: 60_000, intervals: [500, 1000, 2000],
     }).toBe('cancelled')
     console.log('MCU_G17_C2_EVIDENCE', JSON.stringify({
@@ -839,6 +844,7 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
   }
 })
 
+
 test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', async () => {
   expect(process.platform).toBe('win32')
   const { root, projectRoot } = prepareProject()
@@ -860,24 +866,17 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     app = await launch()
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-    const buildWindowPromise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readFirstOperation(build)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
-    const before = await readFirstOperation(build)
+    await waitForReadySession(shell)
+    const build = await openBuildTab(shell)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
+    const { view: before, resultCount } = await readOperation(shell, operationId)
+    expect(resultCount).toBeGreaterThan(0)
     expect(before.outcome).toBe('succeeded')
     expect(typeof before.sessionId).toBe('string')
+
+    await closeBuildDetail(detail)
 
     // 切到真实的新会话：构建记录归属原会话，但跨会话仍必须可查。
     const sessionB = await createDesktopSession(shell)
@@ -889,22 +888,25 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     await waitForReadySession(shell)
     expect(await readCodingSession(shell)).toBe(sessionB)
 
-    const after = await readFirstOperation(build)
+    const buildB = await openBuildTab(shell)
+    await expect(buildScope(buildB).locator('option:checked')).toHaveText('当前会话')
+    await expect(buildB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(buildCard(buildB, operationId)).toHaveCount(0)
+    await buildScope(buildB).selectOption({ label: '整个工程' })
+    const historical = await openBuildDetail(shell, buildB, operationId)
+    await expect(historical.getByText(HEX_SHA256, { exact: true })).toBeVisible()
+    await expect(historical.locator('[data-build-log]')).toContainText(/\S/u)
+    await expect(historical.getByText('此记录由其他会话发起。切换到发起会话可继续操作。', { exact: true })).toBeVisible()
+    const actionButtons = historical.getByRole('button', { name: /^(确认并派发|取消构建|停止运行|停止构建|重新核对|重新核对释放)$/u })
+    await expect(actionButtons.and(historical.locator('button:enabled'))).toHaveCount(0)
+    expect(app.windows()).toEqual([shell])
+
+    const after = await readOperationById(shell, operationId)
     expect(after.operationId).toBe(before.operationId)
     expect(after.sessionId).toBe(before.sessionId)
     expect(after.outcome).toBe('succeeded')
     expect(after.hexAvailable).toBe(true)
     expect((after.logs ?? []).length).toBeGreaterThan(0)
-
-    // 关闭工程窗与构建窗后由任务主页按同一 operationId 找回记录。
-    const homePromise = app.waitForEvent('window')
-    await app.evaluate(({ BrowserWindow }) => {
-      for (const window of BrowserWindow.getAllWindows()) window.close()
-    })
-    const home = await homePromise
-    await home.waitForLoadState('domcontentloaded')
-    const shortId = before.operationId.replace(/^op-/u, '').slice(0, 8)
-    await expect(home.getByText(new RegExp(shortId, 'u')).first()).toBeVisible({ timeout: 60_000 })
 
     // 同路径重开：关闭应用后以同一 profile 和同一工程路径重启。
     // 工程身份与记录必须沿用，不能因为重开生成第二个工程或丢掉历史。
@@ -913,35 +915,32 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     const reopenedShell = await app.firstWindow()
     await reopenedShell.waitForLoadState('domcontentloaded')
     await waitForReadySession(reopenedShell)
-    const reopenedWindow = app.waitForEvent('window')
-    await reopenedShell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const reopenedBuild = await reopenedWindow
-    await reopenedBuild.waitForLoadState('domcontentloaded')
-    const reopened = await readOperationById(reopenedBuild, before.operationId)
+    const reopenedBuild = await openBuildTab(reopenedShell)
+    await buildScope(reopenedBuild).selectOption({ label: '整个工程' })
+    const reopenedDetail = await openBuildDetail(reopenedShell, reopenedBuild, operationId)
+    await expect(reopenedDetail.locator('[data-build-log]')).toContainText(/\S/u)
+    const { view: reopened, resultCount: reopenedResultCount } = await readOperation(reopenedShell, operationId)
+    expect(reopenedResultCount).toBe(resultCount)
     expect(reopened.projectId).toBe(before.projectId)
     expect(reopened.sessionId).toBe(before.sessionId)
     expect(reopened.outcome).toBe('succeeded')
     expect(reopened.hexAvailable).toBe(true)
     expect((reopened.logs ?? []).length).toBeGreaterThan(0)
-    const reopenedCount = await reopenedBuild.evaluate(async () => {
-      const api = (window as unknown as { mcuDesktop: { mcu: { listOperations(input: { limit: number }): Promise<{ records: unknown[] }> } } }).mcuDesktop.mcu
-      return (await api.listOperations({ limit: 20 })).records.length
-    })
-    expect(reopenedCount).toBe(1)
+    const reopenedIds = await listOperationIds(reopenedShell)
+    expect(reopenedIds).toEqual([operationId])
     console.log('MCU_G17_C1_REOPEN_EVIDENCE', JSON.stringify({
       operationId: before.operationId,
       projectId: before.projectId,
       lifecycle: reopened.lifecycle,
       hexAvailable: reopened.hexAvailable,
-      records: reopenedCount,
+      records: reopenedIds.length,
     }))
   } finally {
     await app?.close().catch(() => undefined)
     rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 })
   }
 })
+
 
 /**
  * G17-C3：监测事件溢出（监测丢失）时页面只给「产物未确认」。
@@ -968,37 +967,28 @@ test('G17-C3 页面：监测事件溢出后只给出产物未确认', async () =
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
     await waitForReadySession(shell)
-    const next = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await next
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const awaiting = await readFirstOperation(build)
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, awaiting.operationId)).lifecycle, {
+    const build = await openBuildTab(shell)
+    const { operationId, detail } = await pendingBuild(shell, build)
+    await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
 
-    const view = await readOperationById(build, awaiting.operationId)
+    const view = await readOperationById(shell, operationId)
     expect(view.outcome).toBe('unverified')
     expect(view.failureCode).toBe('artifact_missing')
     expect(view.hexAvailable).toBe(false)
     expect(view.artifacts).toEqual([])
-    const archive = JSON.parse(readFileSync(join(projectRoot, '.mcu-desktop', 'mcu', 'builds', awaiting.operationId, 'result.json'), 'utf8'))
+    const archive = JSON.parse(readFileSync(join(projectRoot, '.mcu-desktop', 'mcu', 'builds', operationId, 'result.json'), 'utf8'))
     expect(archive.outcome).toBe('unverified')
     expect(archive.monitor?.overflow).toBe(true)
     expect(archive.monitor?.changed).toBe(true)
 
-    await build.getByRole('button', { name: new RegExp(shortIdOf(awaiting.operationId), 'u') }).click()
-    await expect(build.getByText('产物未确认：不提供可用 HEX，请查看证据与失败原因。')).toBeVisible({ timeout: 30_000 })
-    await expect(build.getByText('本次产物')).toHaveCount(0)
-    await expect(build.getByText('构建成功')).toHaveCount(0)
+    await expect(detail.getByText('产物未确认：不提供可用 HEX，请查看证据与失败原因。')).toBeVisible({ timeout: 30_000 })
+    await expect(detail.getByText('暂无已确认产物', { exact: true })).toBeVisible()
+    await expect(detail.getByText('构建成功')).toHaveCount(0)
     console.log('MCU_G17_C3_OVERFLOW_EVIDENCE', JSON.stringify({
-      operationId: awaiting.operationId,
+      operationId: operationId,
       outcome: view.outcome,
       failureCode: view.failureCode,
       overflow: archive.monitor?.overflow,
@@ -1018,6 +1008,7 @@ test('G17-C3 页面：监测事件溢出后只给出产物未确认', async () =
     rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
   }
 })
+
 
 /**
  * G17-C4：构建运行中操作 Host 进程被强制结束。
@@ -1048,22 +1039,16 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
     await waitForReadySession(shell)
-    const next = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await next
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    operationId = (await readFirstOperation(build)).operationId
-    await build.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(build, operationId)).lifecycle, {
+    const build = await openBuildTab(shell)
+    const submitted = await pendingBuild(shell, build)
+    operationId = submitted.operationId
+    const sessionId = await readCodingSession(shell)
+    await submitted.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, operationId)).lifecycle, {
       timeout: 60_000, intervals: [200, 500, 1000],
     }).toBe('running')
     // 先确认部分日志已写入，再让 Host 消失。
-    await expect.poll(async () => ((await readOperationById(build, operationId)).logs ?? []).some(line => line.text.includes('partial-log-start')), {
+    await expect.poll(async () => ((await readOperationById(shell, operationId)).logs ?? []).some(line => line.text.includes('partial-log-start')), {
       timeout: 60_000, intervals: [300, 500, 1000],
     }).toBe(true)
 
@@ -1073,9 +1058,9 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
     spawnSync('taskkill', ['/F', '/PID', String(hostPid)], { stdio: 'ignore' })
 
     // Host 不在：页面只能报不可用，不能显示成功或可用 HEX。
-    await expect(build.getByText(/operation host is not running/u).first()).toBeVisible({ timeout: 60_000 })
-    await expect(build.getByText('本次产物')).toHaveCount(0)
-    await expect(build.getByText('构建成功')).toHaveCount(0)
+    await expect(submitted.detail.getByText(/operation host is not running/u).first()).toBeVisible({ timeout: 60_000 })
+    await expect(submitted.detail.getByText('暂无已确认产物', { exact: true })).toBeVisible()
+    await expect(submitted.detail.getByText('构建成功', { exact: true })).toHaveCount(0)
 
     // 结束主进程（Job kill-on-close 收敛执行链），再用同一 profile 重启。
     const launcher = app.process()
@@ -1092,22 +1077,22 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
     const restarted = await app.firstWindow()
     await restarted.waitForLoadState('domcontentloaded')
     await waitForReadySession(restarted)
-    const nextBuild = app.waitForEvent('window')
-    await restarted.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const buildAgain = await nextBuild
-    await buildAgain.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => (await readOperationById(buildAgain, operationId)).lifecycle, {
+    await expect.poll(() => readCodingSession(restarted)).toBe(sessionId)
+    const buildAgain = await openBuildTab(restarted)
+    await expect.poll(async () => (await readOperationById(restarted, operationId)).lifecycle, {
       timeout: 120_000, intervals: [500, 1000, 2000],
     }).toBe('result_unknown')
-    const recovered = await readOperationById(buildAgain, operationId)
+    const recovered = await readOperationById(restarted, operationId)
     expect(recovered.outcome).toBeUndefined()
     expect(recovered.hexAvailable).toBe(false)
     expect(recovered.artifacts).toEqual([])
     expect(recovered.release?.state).toBe('release_pending')
     expect(recovered.recovery?.reason).toBe('host_restart')
     expect((recovered.logs ?? []).some(line => line.text.includes('partial-log-start'))).toBe(true)
+    const recoveredDetail = await openBuildDetail(restarted, buildAgain, operationId)
+    await expect(recoveredDetail.locator('[data-build-detail-status]')).toContainText('结果未知')
+    await expect(recoveredDetail.locator('[data-build-log]')).toContainText('partial-log-start')
+    await expect(recoveredDetail.getByText('暂无已确认产物', { exact: true })).toBeVisible()
     // 归档保持部分状态：日志在，不能凭空出现成功结果。
     const archiveDir = join(projectRoot, '.mcu-desktop', 'mcu', 'builds', operationId)
     expect(readFileSync(join(archiveDir, 'build.log'), 'utf8')).toContain('partial-log-start')
@@ -1115,13 +1100,14 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
 
     // 不自动重放：观察窗口内记录数不变、状态不回退。
     await new Promise(resolve => setTimeout(resolve, 6_000))
-    const count = await buildAgain.evaluate(async () => {
-      const api = (window as unknown as { mcuDesktop: { mcu: { listOperations(input: { limit: number }): Promise<{ records: unknown[] }> } } }).mcuDesktop.mcu
-      const listed = await api.listOperations({ limit: 20 })
-      return listed.records.length
-    })
-    expect(count).toBe(1)
-    expect((await readOperationById(buildAgain, operationId)).lifecycle).toBe('result_unknown')
+    expect(await listOperationIds(restarted)).toEqual([operationId])
+    expect((await readOperationById(restarted, operationId)).lifecycle).toBe('result_unknown')
+    await recoveredDetail.getByRole('button', { name: /^重新核对(?:释放)?$/u }).click()
+    await expect(recoveredDetail.getByText(/Original Job is unavailable/u)).toBeVisible({ timeout: 60_000 })
+    const rechecked = await readOperationById(restarted, operationId)
+    expect(rechecked.lifecycle).toBe('result_unknown')
+    expect(rechecked.release.state).toBe('release_pending')
+    expect(rechecked.hexAvailable).toBe(false)
     console.log('MCU_G17_C4_HOST_LOSS_EVIDENCE', JSON.stringify({
       operationId,
       hostPid,
@@ -1148,11 +1134,12 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
   }
 })
 
+
 /**
  * DSH 会话内的构建入口、结果卡与详情。
  *
- * 入口沿用页面构建的配置/提交/确认流程；结果卡只在发起会话出现，详情复用同一
- * 构建记录页并按 operationId 选中。覆盖 1440/1024、A/B 会话与关窗后主页找回。
+ * 结果卡只在发起会话出现，详情按 operationId 在同一窗口打开。
+ * 检查 1440/1024 下的详情位置、焦点恢复、A/B 会话与构建历史页签。
  */
 test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
   expect(process.platform).toBe('win32')
@@ -1163,7 +1150,7 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
       args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
       cwd: repo,
       env: {
-        ...inheritedEnv(true),
+        ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
         MCU_MODEL_PROVIDER: modelProvider,
         MCU_MODEL_ID: modelId,
@@ -1175,10 +1162,7 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     const shell = await app.firstWindow()
     await shell.waitForLoadState('domcontentloaded')
     await waitForReadySession(shell)
-    await shell.getByRole('complementary', { name: '主导航' })
-      .getByRole('button', { name: '开发会话', exact: true }).click()
-    await shell.getByRole('group', { name: '当前工程会话' }).locator('[data-studio-session]').first().click()
-    await expect(shell.locator('[data-studio-page="session"]')).toBeAttached()
+    await expect(shell.locator('[data-conversation-session]')).toBeVisible()
     const sessionA = await readCodingSession(shell)
     const resize = async (width: number, height: number): Promise<void> => {
       await app?.evaluate(({ BrowserWindow }, size) => {
@@ -1187,69 +1171,63 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     }
 
     await resize(1440, 900)
-    const dock = shell.locator('[data-local-build-dock]')
-    await expect(dock).toBeVisible({ timeout: 60_000 })
-    await expect(shell.locator('[data-composer-seat] [data-local-build-dock]')).toHaveCount(0)
-    const buildButton = dock.getByRole('button', { name: '构建' })
-    await expect(buildButton).toBeEnabled({ timeout: 60_000 })
-
-    const detailPanel = shell.locator('[data-build-detail-panel]')
-    await buildButton.click()
-    await expect(detailPanel).toBeVisible({ timeout: 90_000 })
+    const build = await openBuildTab(shell)
+    await expect(shell.locator('[data-composer-seat] [data-session-build-view]')).toHaveCount(0)
+    const { operationId, detail: detailPanel } = await pendingBuild(shell, build)
     expect(app.windows()).toEqual([shell])
     const rightColumnDetail = shell.locator('[data-rightbar-col] [data-build-detail-panel]')
     await expect(rightColumnDetail).toBeVisible()
-    await expect(dock).toBeVisible()
+    await expect(build).toBeVisible()
     await expect.poll(async () => {
       const panel = await detailPanel.boundingBox()
-      const composer = await dock.boundingBox()
+      const composer = await build.boundingBox()
       return panel !== null && composer !== null && panel.width < 700 && composer.x + composer.width <= panel.x + 1
     }).toBe(true)
-    await expect(detailPanel.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const operationId = await detailPanel.getAttribute('data-operation-id')
-    if (operationId === null) throw new Error('missing operation id in build detail')
-    await detailPanel.getByRole('button', { name: '确认并派发' }).click()
+    await detailPanel.getByRole('button', { name: '确认并派发', exact: true }).click()
     await expect.poll(async () => await detailPanel.locator('[data-build-detail-status]').innerText(), {
       timeout: 240_000, intervals: [500, 1000, 2000],
     }).toContain('构建成功')
     await detailPanel.getByRole('button', { name: '关闭' }).click()
     await expect(detailPanel).toBeHidden()
 
-    const card = dock.locator('[data-build-card]')
-    await expect(card).toHaveAttribute('data-operation-id', operationId, { timeout: 60_000 })
-    await expect(dock.getByText('构建成功').first()).toBeVisible()
-    await expect(dock.getByText(/可用 HEX/u).first()).toBeVisible()
+    const card = buildCard(build, operationId)
+    await expect(card.getByText('构建成功', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(card.getByText('可用 HEX', { exact: true })).toBeVisible()
 
-    // 1024：平台侧栏、会话入口与卡片仍可见，主视图无横向溢出。
+    // 1024：会话入口与卡片仍可见，主视图无横向溢出。
     await resize(1024, 800)
-    await expect(dock).toBeVisible()
+    await expect(build).toBeVisible()
     expect(await shell.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
 
     // 查看详情：同一 operationId；关闭详情后焦点与页面滚动回到原处。
-    const detailButton = dock.getByRole('button', { name: '查看详情' })
+    const detailButton = card.getByRole('button', { name: '查看详情', exact: true })
     await detailButton.focus()
-    const scrollBefore = await shell.evaluate(() => document.querySelector<HTMLElement>('[data-conversation-scroll]')?.scrollTop ?? window.scrollY)
+    const scrollport = shell.locator('[data-conversation-scroll]').filter({
+      has: shell.locator('[data-session-build-view]'),
+    })
+    const scrollBefore = await scrollport.evaluate(view => view.scrollTop)
     await detailButton.click()
     await expect(detailPanel).toBeVisible({ timeout: 30_000 })
     await expect(detailPanel.getByText(operationId, { exact: true })).toBeVisible({ timeout: 30_000 })
     const mainDetail = shell.locator('[data-build-detail-in-main] [data-build-detail-panel]')
     await expect(mainDetail).toBeVisible()
-    await expect(dock).toBeHidden()
-    await expect(shell.getByRole('complementary', { name: '主导航' })).toBeVisible()
+    await expect(build).toBeHidden()
     await expect.poll(async () => await mainDetail.evaluate(panel => {
       const { left, right } = panel.getBoundingClientRect()
       return left >= 56 && Math.abs(right - window.innerWidth) <= 2
     })).toBe(true)
     await mainDetail.getByRole('button', { name: '返回会话' }).click()
     await expect(detailPanel).toBeHidden()
-    await expect.poll(async () => await shell.evaluate(() => document.querySelector<HTMLElement>('[data-conversation-scroll]')?.scrollTop ?? window.scrollY)).toBe(scrollBefore)
-    await expect.poll(async () => await shell.evaluate(() => document.activeElement?.textContent ?? '')).toContain('查看详情')
+    await expect.poll(async () => await scrollport.evaluate(view => view.scrollTop)).toBe(scrollBefore)
+    await expect(detailButton).toBeFocused()
 
     // B 会话不显示 A 的结果卡；切回 A 后同一 operationId 恢复。
     const sessionB = await createDesktopSession(shell)
     await expect.poll(async () => await readCodingSession(shell)).toBe(sessionB)
     await waitForReadySession(shell)
-    await expect(dock.locator('[data-build-card]')).toHaveCount(0, { timeout: 30_000 })
+    const buildB = await openBuildTab(shell)
+    await expect(buildB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(buildB.locator(buildCards)).toHaveCount(0)
     const context = await readCodingContext(shell)
     await shell.evaluate(async input => {
       const api = (window as unknown as { localDshHost: { codingAction(value: unknown): Promise<unknown> } }).localDshHost
@@ -1260,16 +1238,9 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     })
     await expect.poll(async () => await readCodingSession(shell)).toBe(sessionA)
     await waitForReadySession(shell)
-    await expect(dock.locator('[data-build-card]')).toHaveAttribute('data-operation-id', operationId, { timeout: 60_000 })
-
-    // 关窗后任务主页按同一 operationId 找回。
-    const homePromise = app.waitForEvent('window')
-    await app.evaluate(({ BrowserWindow }) => {
-      for (const window of BrowserWindow.getAllWindows()) window.close()
-    })
-    const home = await homePromise
-    await home.waitForLoadState('domcontentloaded')
-    await expect(home.getByText(new RegExp(shortIdOf(operationId), 'u')).first()).toBeVisible({ timeout: 60_000 })
+    const buildA = await openBuildTab(shell)
+    await expect(buildCard(buildA, operationId)).toBeVisible({ timeout: 60_000 })
+    expect(app.windows()).toEqual([shell])
     console.log('MCU_SESSION_BUILD_EVIDENCE', JSON.stringify({
       operationId,
       sessionA,
@@ -1291,7 +1262,8 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
   }
 })
 
-test('工程概览独立入口与通用 Coding 并存', async () => {
+
+test('DSH 工作区在同一窗口切换对话、工程、知识库和构建，并核对退出', async () => {
   expect(process.platform).toBe('win32')
   const { root, projectRoot } = prepareProject()
   let app: ElectronApplication | undefined
@@ -1299,270 +1271,60 @@ test('工程概览独立入口与通用 Coding 并存', async () => {
     app = await electron.launch({
       args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
       cwd: repo,
-      env: {
-        ...inheritedEnv(),
-        MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
-        MCU_BUILD_MAKE: makePath,
-        GCC_PATH: gccPath,
-        MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
-      },
+      env: { ...inheritedEnv(), MCU_WORKSPACE_ROOT: projectRoot, MCU_BUILD_MAKE: makePath,
+        GCC_PATH: gccPath, MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk') },
     })
-    const shell = await app.firstWindow()
-    await shell.waitForLoadState('domcontentloaded')
-    await waitForReadySession(shell)
-    const dock = shell.locator('[data-local-build-dock]')
-    await expect(dock).toBeVisible({ timeout: 60_000 })
+    const page = await app.firstWindow()
+    await waitForReadySession(page)
+    const session = await readCodingContext(page)
+    const conversation = page.locator('[data-conversation-content]')
+    const sessionId = dshSessionId(session.workspaceId, session.sessionId)
+    await expect(conversation).toHaveAttribute('data-conversation-session', sessionId)
+    await expect(page).toHaveURL('dsh-local://app/index.html')
+    await expect(page.locator('[data-row-key^="workspace:"]').first()).toBeVisible()
+    await page.getByRole('tab', { name: '工程', exact: true }).click()
+    const project = page.getByRole('region', { name: '工程', exact: true })
+    await expect(project.getByText(projectRoot, { exact: true })).toBeVisible()
+    await expect(project.getByRole('heading', { name: '构建配置' })).toBeVisible()
+    await expect(project.getByRole('heading', { name: '硬件目标' })).toBeVisible()
+    await expect(project.getByRole('heading', { name: 'SDK / Pack 声明' })).toBeVisible()
+    const browse = project.getByRole('button', { name: '浏览知识库', exact: true })
+    await browse.click()
+    await expect(project.getByRole('heading', { name: '知识库', exact: true })).toBeVisible()
+    expect(app.windows()).toEqual([page])
+    await project.getByRole('button', { name: /返回工程/u }).click()
+    await expect(browse).toBeFocused()
+    await page.getByRole('tab', { name: /^(对话|Chat)$/u }).click()
+    await expect(conversation).toHaveAttribute('data-conversation-session', sessionId)
+    await expect(project).toHaveCount(0)
+    await expect(page).toHaveURL('dsh-local://app/index.html')
+    expect(app.windows()).toEqual([page])
 
-    const overviewPromise = app.waitForEvent('window')
-    await dock.getByRole('button', { name: '工程概览' }).click()
-    const overview = await overviewPromise
-    await overview.waitForLoadState('domcontentloaded')
-    const page = overview.locator('[data-project-overview]')
-    await expect(page).toBeVisible({ timeout: 30_000 })
-    await expect(overview.getByText(projectRoot, { exact: true })).toBeVisible({ timeout: 30_000 })
-    await expect(overview.getByText('GCC / Make（EIDE）').first()).toBeVisible()
-    await expect(overview.locator('[data-overview-config="gcc-make"]')).toContainText('EIDE')
-    await expect(overview.locator('[data-overview-tool]')).toContainText(/GNU Make/u)
-    await expect(overview.getByText('还没有构建记录。')).toBeVisible()
-    await overview.getByRole('button', { name: '进入开发会话' }).click()
-    await expect(overview.getByText('已聚焦当前工程窗口。')).toBeVisible({ timeout: 30_000 })
-    // 通用 Coding 会话和旧首页未被替换。
-    await expect(dock.getByRole('button', { name: '构建' })).toBeVisible()
-
-    await app.evaluate(({ BrowserWindow }) => {
-      for (const window of BrowserWindow.getAllWindows()) if (!window.isDestroyed()) window.setContentSize(1024, 700)
-    })
-    expect(await overview.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(1)
-
-    const buildWindowPromise = app.waitForEvent('window')
-    await overview.getByRole('button', { name: '构建记录' }).click()
-    const build = await buildWindowPromise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.locator('.brand')).toContainText('构建记录')
-    await build.close()
-    await overview.close()
-    await expect(shell.locator('[data-local-build-dock]')).toBeVisible()
-  } finally {
-    if (app !== undefined) {
-      const closed = await Promise.race([
-        app.close().then(() => true).catch(() => true),
-        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
-      ])
-      if (!closed) {
-        const pid = app.process().pid
-        if (pid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
-      }
-    }
-    rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
-  }
-})
-
-test('平台主页列出工程并可进入工程概览', async () => {
-  expect(process.platform).toBe('win32')
-  const { root, projectRoot } = prepareProject()
-  let app: ElectronApplication | undefined
-  try {
-    const sessionIds = ['fixture-session-a', 'fixture-session-b']
-    const agentSessions = join(projectRoot, '.mcu-desktop', 'agent', 'sessions')
-    const sessionIndex = join(projectRoot, '.mcu-desktop', 'config')
-    mkdirSync(agentSessions, { recursive: true })
-    mkdirSync(sessionIndex, { recursive: true })
-    writeFileSync(join(sessionIndex, 'sessions.json'), JSON.stringify(sessionIds.map((id, i) => ({
-      id, name: `构建验收会话 ${i + 1}`, blank: false, titleSource: 'user',
-    }))))
-    for (const [i, id] of sessionIds.entries()) {
-      const timestamp = new Date(Date.now() - 60_000 + i * 1000).toISOString()
-      const file = `${createHash('sha256').update(id).digest('hex').slice(0, 16)}.jsonl`
-      writeFileSync(join(agentSessions, file), [
-        { type: 'session', version: 3, id, timestamp, cwd: projectRoot },
-        { type: 'message', id: 'fixture-user', parentId: null, timestamp, message: {
-          role: 'user', content: [{ type: 'text', text: `会话 ${i + 1} 的历史消息` }], timestamp: Date.parse(timestamp),
-        } },
-      ].map(line => JSON.stringify(line)).join('\n') + '\n')
-    }
-    app = await electron.launch({
-      args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
-      cwd: repo,
-      env: {
-        ...inheritedEnv(true),
-        MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
-        MCU_BUILD_MAKE: makePath,
-        GCC_PATH: gccPath,
-        MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
-      },
-    })
-    const platform = await app.firstWindow()
-    await platform.waitForLoadState('domcontentloaded')
-    await expect(platform.locator('[data-platform-home]')).toBeVisible({ timeout: 30_000 })
-    await expect(platform.locator('[data-studio-page="home"]')).toBeVisible()
-    await expect(platform.locator('[data-windows-menu]')).toBeVisible()
-    await expect(platform.getByRole('complementary', { name: '主导航' })).toBeVisible()
-    await expect(platform.getByRole('tree', { includeHidden: true })).toHaveCount(0)
-    const card = platform.locator('[data-platform-project]').filter({ hasText: 'EXTI_ToggleLed_IT' }).first()
-    await expect(card).toBeVisible({ timeout: 30_000 })
-    await expect(card).toContainText(projectRoot)
-    await expect(card).toContainText('GCC / Make（EIDE）@1')
-    await expect(card.locator('[data-platform-recent]')).toContainText('最近构建：无记录或未取得')
-
-    const makefile = join(projectRoot, 'EIDE', 'Makefile')
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-    }, makefile)
-    await platform.getByRole('button', { name: '打开工程文件' }).click()
-    await expect(card).toContainText(makefile)
-    const otherRoot = join(root, 'project-B')
-    mkdirSync(otherRoot)
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-    }, otherRoot)
-    await platform.getByRole('button', { name: '打开工程目录' }).click()
-    await expect(platform.getByRole('heading', { name: 'project-B', exact: true })).toBeVisible()
-    await app.evaluate(({ dialog }, path) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
-    }, projectRoot)
-    await platform.getByRole('button', { name: '打开工程目录' }).click()
-    await expect(card).toContainText('从工程目录进入')
-
-    const openHardware = platform.getByRole('button', { name: '核对目标信息' })
-    await openHardware.click()
-    const hardwareDialog = platform.locator('[data-hardware-dialog]')
-    await expect(hardwareDialog).toBeVisible()
-    await expect(hardwareDialog.getByLabel('完整料号')).toBeFocused()
-    await hardwareDialog.getByLabel('完整料号').fill('PY32F072ER1BT7')
-    await hardwareDialog.getByRole('checkbox').first().check()
-    await hardwareDialog.getByRole('button', { name: '保存到工程' }).click()
-    await expect(hardwareDialog).toBeHidden()
-    await expect(openHardware).toBeFocused()
-    await expect(platform.getByText('PY32F072ER1BT7').first()).toBeVisible()
-
-    await platform.getByRole('button', { name: '工程资料' }).click()
-    await expect(platform.getByRole('heading', { name: '工程资料' })).toBeVisible()
-    await expect(platform.getByText('SDK / Pack 声明')).toBeVisible()
-    await platform.getByRole('button', { name: '登记声明' }).click()
-    const declarationDialog = platform.locator('[data-declaration-dialog]')
-    await expect(declarationDialog).toBeVisible()
-    await declarationDialog.getByLabel('SDK 发布版').fill('Firmware V1.1.4')
-    await declarationDialog.getByRole('button', { name: '保存到工程' }).click()
-    await expect(declarationDialog).toBeHidden()
-    await expect(platform.getByText('Firmware V1.1.4')).toBeVisible()
-    await platform.getByRole('button', { name: /返回工程概览/u }).click()
-    await expect(platform.getByRole('heading', { name: 'EXTI_ToggleLed_IT' })).toBeVisible()
-    await platform.reload()
-    await expect(platform.getByText('PY32F072ER1BT7').first()).toBeVisible()
-    await expect(platform.getByText('Firmware V1.1.4').first()).toBeVisible()
-
-    await platform.getByRole('button', { name: '平台首页' }).click()
-    await expect(platform.getByRole('heading', { name: '平台首页' })).toBeVisible()
-    await expect(platform.getByRole('heading', { name: '已登记工程', exact: true })).toBeVisible()
-    await platform.locator('[data-platform-project-card]').filter({ hasText: 'EXTI_ToggleLed_IT' })
-      .getByRole('button', { name: '切换为当前工程' }).click()
-    await expect(platform.getByRole('heading', { name: 'EXTI_ToggleLed_IT' })).toBeVisible()
-
-    const navigation = platform.getByRole('complementary', { name: '主导航' })
-    const disclosure = navigation.getByRole('button', { name: '开发会话', exact: true })
-    const group = navigation.getByRole('group', { name: '当前工程会话' })
-    const conversation = platform.locator('[data-studio-page="session"] [data-conversation-content]')
-    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-    await disclosure.press('Enter')
-    await expect(disclosure).toHaveAttribute('aria-expanded', 'true')
-    await expect(card).toBeVisible()
-    for (const [i, id] of sessionIds.entries()) {
-      const row = group.locator(`[data-studio-session$=":${id}"]`)
-      await row.click()
-      await expect(row).toHaveAttribute('aria-current', 'page')
-      await expect(conversation.getByText(`会话 ${i + 1} 的历史消息`, { exact: true })).toBeVisible()
-    }
-    await disclosure.click()
-    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-    await expect(group).toBeHidden()
-    await expect(conversation).toBeVisible()
-    await expect(navigation).toBeVisible()
-    await expect(platform.locator('[data-windows-menu]')).toBeVisible()
-    await expect(platform.locator('[data-local-build-dock]')).toContainText('GCC / Make（EIDE）')
-    expect(app.windows()).toEqual([platform])
-    await navigation.getByRole('button', { name: '工程概览', exact: true }).click()
-
-    await expect(platform.locator('[data-platform-in-window]')).toBeVisible()
-    await expect(conversation).toBeHidden()
-    await expect(platform.getByRole('tree', { includeHidden: true })).toHaveCount(0)
-    await platform.getByRole('button', { name: '构建与设备' }).click()
-    await platform.getByRole('button', { name: '发起构建' }).click({ timeout: 15_000 })
-    await expect(platform.getByText(/已提交 op-/u)).toBeVisible({ timeout: 30_000 })
-    const build = platform.locator('[data-build-records]')
-    await expect(build.getByText('待确认的执行计划')).toBeVisible()
-    expect(app.windows()).toEqual([platform])
-    await build.getByRole('button', { name: '返回', exact: true }).click()
-    await expect(platform.locator('[data-platform-operation]').first()).toBeVisible({ timeout: 30_000 })
-    await navigation.getByRole('button', { name: '工程概览', exact: true }).click()
-
-    await card.getByRole('button', { name: '工程概览' }).click()
-    await expect(card.getByText(projectRoot, { exact: true })).toBeVisible()
-    await expect(platform.getByText('PY32F072ER1BT7').first()).toBeVisible()
-    await expect(platform.getByText('Firmware V1.1.4').first()).toBeVisible()
-
-    const recordLink = platform.locator('[data-platform-operation]').first()
-    const operationId = await recordLink.getAttribute('data-platform-operation')
-    if (operationId === null) throw new Error('构建记录未提供操作编号')
-    await recordLink.getByRole('button', { name: '查看详情' }).click()
-    await expect(build.locator('[data-build-record-id]')).toHaveAttribute('data-build-record-id', operationId)
-    expect(app.windows()).toEqual([platform])
-    await build.getByRole('button', { name: '返回', exact: true }).click()
-    const exit = platform.getByRole('button', { name: '退出应用' })
-    await exit.click()
-    const review = platform.locator('[data-platform-quit]')
-    await expect(review).toHaveAttribute('data-platform-quit', 'confirm')
+    const build = await openBuildTab(page)
+    const { operationId, detail } = await pendingBuild(page, build)
+    expect(app.windows()).toEqual([page])
+    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.close())
+    const review = page.locator('[data-quit-review]')
     await review.getByRole('button', { name: '查看原操作' }).click()
     await expect(review.getByText(operationId, { exact: true })).toBeVisible()
+    expect(app.windows()).toEqual([page])
     await review.getByRole('button', { name: '返回退出核对' }).click()
-    await expect(review.getByRole('button', { name: '查看原操作' })).toBeFocused()
     await review.getByRole('button', { name: '返回等待' }).click()
-    await expect(exit).toBeFocused()
-    expect((await readOperationById(platform, operationId)).lifecycle).toBe('awaiting_confirmation')
-
-    await exit.click()
-    await review.getByRole('button', { name: '停止操作后退出' }).click()
-    await expect(review).toHaveAttribute('data-platform-quit', 'ready')
-    expect((await readOperationById(platform, operationId)).lifecycle).toBe('cancelled')
-    await review.getByRole('button', { name: '返回任务' }).click()
-    await expect(review).toBeHidden()
-
-    // Re-enter with an active operation and let the normal app quit path finish.
-    await platform.getByRole('button', { name: '构建与设备' }).click()
-    await platform.getByRole('button', { name: '发起构建' }).click()
-    await expect(platform.getByText(/已提交 op-/u)).toBeVisible()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible()
-    expect(app.windows()).toEqual([platform])
-    await exit.click()
-    await review.getByRole('button', { name: '停止操作后退出' }).click()
-    await expect(review).toHaveAttribute('data-platform-quit', 'ready')
-    await Promise.all([
-      app.waitForEvent('close'),
-      review.getByRole('button', { name: '继续退出' }).click(),
-    ])
-    app = undefined
+    await expect(review).toHaveCount(0)
+    expect((await readOperationById(page, operationId)).lifecycle).toBe('awaiting_confirmation')
+    await detail.getByRole('button', { name: '取消构建', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(page, operationId)).lifecycle).toBe('cancelled')
   } finally {
-    if (app !== undefined) {
-      const closed = await Promise.race([
-        app.close().then(() => true).catch(() => true),
-        new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
-      ])
-      if (!closed) {
-        const pid = app.process().pid
-        if (pid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(pid)], { stdio: 'ignore' })
-      }
-    }
+    await app?.close().catch(() => undefined)
     rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
   }
 })
+
 
 /**
  * G17-C5：在另一目录顺序打开工程副本，再切回原工程。
  *
- * 验收点：有构建记录窗或未完成待确认构建时 DSH 切换被拒；取消待确认后可以
+ * 验收点：有未完成待确认构建时 DSH 切换被拒；取消待确认后可以
  * 切换到副本，A 的已结束历史在 B 不可见，副本重新登记并成功构建；切回后 A
  * 的历史与已取消记录仍可读，B 的记录不串入。
  */
@@ -1596,52 +1358,27 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     await waitForReadySession(shell)
     const sessionA = await readCodingSession(shell)
 
-    let build: Page | undefined
-    let pageA: Page
-    const ensureBuildWindow = async (): Promise<Page> => {
-      if (build !== undefined) {
-        await shell.evaluate(async () => {
-          await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-        })
-        pageA = build
-        return build
-      }
-      const next = app?.waitForEvent('window')
-      await shell.evaluate(async () => {
-        await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-      })
-      build = await next
-      await build.waitForLoadState('domcontentloaded')
-      pageA = build
-      return build
-    }
-    const listOperationIds = async (page: Page): Promise<string[]> => await page.evaluate(async () => {
-      const api = (window as unknown as { mcuDesktop: { mcu: { listOperations(input: { limit: number }): Promise<{ records: Array<{ operationId: string }> }> } } }).mcuDesktop.mcu
-      const listed = await api.listOperations({ limit: 20 })
-      return listed.records.map(record => record.operationId)
-    })
-
     // 1) 原工程 A：成功构建一次留下历史，再提交一份待确认计划。
-    await ensureBuildWindow()
-    await expect(pageA.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await pageA.getByRole('button', { name: '提交构建' }).click()
-    await expect(pageA.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const buildA1 = await readFirstOperation(pageA)
+    const build = await openBuildTab(shell)
+    const first = await pendingBuild(shell, build)
+    const buildA1 = await readOperationById(shell, first.operationId)
+    expect(buildA1.sessionId).toBe(sessionA)
     expect(buildA1.lifecycle).toBe('awaiting_confirmation')
-    await pageA.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(pageA, buildA1.operationId)).lifecycle, {
+    await first.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, buildA1.operationId)).lifecycle, {
       timeout: 240_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
-    const doneA1 = await readOperationById(pageA, buildA1.operationId)
+    const doneA1 = await readOperationById(shell, buildA1.operationId)
     expect(doneA1.outcome).toBe('succeeded')
     expect(doneA1.hexAvailable).toBe(true)
     expect(doneA1.artifacts[0]?.sha256).toBe(HEX_SHA256)
     const archiveA1 = JSON.parse(readFileSync(join(a.projectRoot, '.mcu-desktop', 'mcu', 'builds', buildA1.operationId, 'result.json'), 'utf8'))
     expect(archiveA1.outcome).toBe('succeeded')
 
-    await pageA.getByRole('button', { name: '提交构建' }).click()
-    await expect(pageA.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const pendingA2 = await readFirstOperation(pageA)
+    await closeBuildDetail(first.detail)
+    const second = await pendingBuild(shell, build)
+    const pendingA2 = await readOperationById(shell, second.operationId)
+    expect(pendingA2.sessionId).toBe(sessionA)
     expect(pendingA2.lifecycle).toBe('awaiting_confirmation')
     const digestA2 = pendingA2.pendingPlan?.planDigest
     expect(digestA2).toBeTruthy()
@@ -1655,24 +1392,16 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     expect(entryA).toBeTruthy()
     expect(entryB).toBeTruthy()
 
-    // 2) 有构建记录窗或未完成待确认构建时，DSH 工作区切换必须被拒绝。
-    const blockedByWindow = await openWorkspaceError(shell, entryB?.workspaceId as string)
-    expect(blockedByWindow).toContain('请先关闭构建记录窗口')
-    await build?.close()
-    build = undefined
+    // 2) 待确认计划阻止切换；取消后方可继续。
     const blockedByPending = await openWorkspaceError(shell, entryB?.workspaceId as string)
     expect(blockedByPending).toContain('未完成的构建')
-
-    // 取消 A 的待确认计划后，才允许切换。
-    build = await ensureBuildWindow()
-    await pageA.getByRole('button', { name: new RegExp(shortIdOf(pendingA2.operationId), 'u') }).click()
-    await expect(pageA.getByText('待确认的执行计划')).toBeVisible({ timeout: 30_000 })
-    await pageA.getByRole('button', { name: '取消等待' }).click()
-    await expect.poll(async () => (await readOperationById(pageA, pendingA2.operationId)).lifecycle, {
+    expect(await readCodingWorkspaceRoot(shell)).toBe(a.projectRoot.toLowerCase())
+    expect(await readCodingSession(shell)).toBe(sessionA)
+    await second.detail.getByRole('button', { name: '取消构建', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, pendingA2.operationId)).lifecycle, {
       timeout: 60_000, intervals: [500, 1000, 2000],
     }).toBe('cancelled')
-    await build.close()
-    build = undefined
+    await closeBuildDetail(second.detail)
 
     await openWorkspaceById(shell, entryB?.workspaceId as string)
     await expect.poll(async () => await readCodingWorkspaceRoot(shell), {
@@ -1680,30 +1409,34 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     }).toBe(b.projectRoot.toLowerCase())
     await waitForReadySession(shell)
 
-    // 3) B 窗口看不到 A 的历史或已取消记录。
-    build = await ensureBuildWindow()
-    await pageA.getByRole('button', { name: '刷新' }).click()
-    await expect(pageA.getByText('还没有构建记录。')).toBeVisible({ timeout: 60_000 })
-    expect(await listOperationIds(pageA)).toEqual([])
+    // 3) 工程 B 的整个工程范围也没有 A 的记录。
+    const buildViewB = await openBuildTab(shell)
+    await buildScope(buildViewB).selectOption({ label: '整个工程' })
+    await buildViewB.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(buildViewB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(buildViewB.locator(buildCards)).toHaveCount(0)
+    expect(await listOperationIds(shell)).toEqual([])
+    await expect(readOperationById(shell, buildA1.operationId)).rejects.toThrow()
+    await expect(readOperationById(shell, pendingA2.operationId)).rejects.toThrow()
 
-    // 4) 副本重新登记配置并核对工具后真实构建成功。
-    await pageA.getByRole('button', { name: '提交构建' }).click()
-    await expect(pageA.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    const buildB = await readFirstOperation(pageA)
+    // 4) 在 B 的当前会话中提交并确认真实构建。
+    const sessionB = await readCodingSession(shell)
+    const submittedB = await pendingBuild(shell, buildViewB)
+    const buildB = await readOperationById(shell, submittedB.operationId)
+    expect(buildB.sessionId).toBe(sessionB)
     expect(buildB.lifecycle).toBe('awaiting_confirmation')
     // 不同工程可以有同名初始会话；工程身份比会话 id 更可靠。
     expect(buildB.projectId).toBeTruthy()
     expect(buildB.projectId).not.toBe(buildA1.projectId)
-    await pageA.getByRole('button', { name: '确认并派发' }).click()
-    await expect.poll(async () => (await readOperationById(pageA, buildB.operationId)).lifecycle, {
+    await submittedB.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+    await expect.poll(async () => (await readOperationById(shell, buildB.operationId)).lifecycle, {
       timeout: 240_000, intervals: [500, 1000, 2000],
     }).toBe('ended')
-    const doneB = await readOperationById(pageA, buildB.operationId)
+    const doneB = await readOperationById(shell, buildB.operationId)
     expect(doneB.outcome).toBe('succeeded')
     expect(doneB.hexAvailable).toBe(true)
     expect(doneB.artifacts[0]?.sha256).toBe(HEX_SHA256)
-    await build.close()
-    build = undefined
+    await closeBuildDetail(submittedB.detail)
 
     // 5) 切回 A：已结束历史与已取消记录都还在，B 的记录不串入。
     await openWorkspaceById(shell, entryA?.workspaceId as string)
@@ -1713,17 +1446,22 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     await waitForReadySession(shell)
     expect(await readCodingSession(shell)).toBe(sessionA)
 
-    build = await ensureBuildWindow()
-    await pageA.getByRole('button', { name: '刷新' }).click()
-    await expect(pageA.getByText('2 条')).toBeVisible({ timeout: 60_000 })
-    expect((await listOperationIds(pageA)).sort()).toEqual([buildA1.operationId, pendingA2.operationId].sort())
+    const backToA = await openBuildTab(shell)
+    await buildScope(backToA).selectOption({ label: '整个工程' })
+    await backToA.getByRole('button', { name: '刷新', exact: true }).click()
+    await expect(buildCard(backToA, buildA1.operationId)).toBeVisible({ timeout: 60_000 })
+    await expect(buildCard(backToA, pendingA2.operationId)).toBeVisible()
+    await expect(backToA.locator(buildCards)).toHaveCount(2)
+    expect((await listOperationIds(shell)).sort()).toEqual([buildA1.operationId, pendingA2.operationId].sort())
+    await expect(readOperationById(shell, buildB.operationId)).rejects.toThrow()
+    expect(app.windows()).toEqual([shell])
 
-    const backA1 = await readOperationById(pageA, buildA1.operationId)
+    const backA1 = await readOperationById(shell, buildA1.operationId)
     expect(backA1.lifecycle).toBe('ended')
     expect(backA1.outcome).toBe('succeeded')
     expect(backA1.hexAvailable).toBe(true)
     expect(backA1.artifacts[0]?.sha256).toBe(HEX_SHA256)
-    const backA2 = await readOperationById(pageA, pendingA2.operationId)
+    const backA2 = await readOperationById(shell, pendingA2.operationId)
     expect(backA2.lifecycle).toBe('cancelled')
     expect(backA2.canConfirm).toBe(false)
     console.log('MCU_G17_C5_EVIDENCE', JSON.stringify({

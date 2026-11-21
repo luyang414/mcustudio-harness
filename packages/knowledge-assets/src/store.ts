@@ -44,12 +44,14 @@ import {
   ensureDirectoryChain,
   prepareManagedRoot,
   removeManagedTree,
+  samePath,
   scanSourceDirectory,
   withinRoot,
   type AssetLimits,
 } from './paths.js'
 import { DEFAULT_SCHEMA_REGISTRY, type AssetSchemaRegistry } from './profiles.js'
 import { assertAssetRef, isAssetRef, parseKnowledgeRelease } from './release.js'
+import { bundledDocumentPath, parseUnifiedEvidence, seriesLimits, UNIFIED_FORMAT, UNIFIED_MAX_FILES, type UnifiedManifest } from './unified.js'
 import { checkDeclaredTree, installedFingerprint, verifyInstalledRecord, verifyStagedHardware, verifyStagedSingle } from './verify.js'
 import type {
   AssetIndexFile,
@@ -59,6 +61,7 @@ import type {
   AssetRef,
   AssetResolution,
   CommitImportRequest,
+  EmbeddedAssetResolution,
   EvidenceRead,
   ImportPlan,
   ImportReceipt,
@@ -130,6 +133,10 @@ export interface ReadSourceOriginalOptions {
   readonly maxBytes?: number
   readonly verify?: boolean
 }
+
+type UnifiedManifestRead =
+  | { readonly status: 'ok'; readonly manifest: UnifiedManifest }
+  | { readonly status: 'error'; readonly code: KnowledgeAssetCode; readonly message: string }
 
 export interface RemoveAssetOptions {
   readonly kind?: AssetKind
@@ -271,6 +278,7 @@ export class KnowledgeAssetStore {
   private readonly registry: AssetSchemaRegistry
   private readonly validateDataSchema: boolean
   private readonly limits: AssetLimits
+  private readonly allowSeriesFileLimit: boolean
   private readonly now: () => Date
   private readonly installId: () => string
   private readonly hooks: ImportTransactionHooks | undefined
@@ -288,6 +296,7 @@ export class KnowledgeAssetStore {
     this.registry = options.registry ?? DEFAULT_SCHEMA_REGISTRY
     this.validateDataSchema = options.validateDataSchema !== false
     this.limits = { ...DEFAULT_ASSET_LIMITS, ...options.limits }
+    this.allowSeriesFileLimit = options.limits?.maxFiles === undefined
     this.now = options.now ?? (() => new Date())
     this.installId = options.installId ?? (() => randomUUID())
     this.hooks = options.hooks
@@ -351,7 +360,7 @@ export class KnowledgeAssetStore {
       return this.resolutionError(ref, 'asset_unavailable', `asset ${ref.id}@${ref.version} is installed with a different content fingerprint`, record.kind)
     }
     if (options.verify === 'content') {
-      const report = verifyInstalledRecord({ root: this.root, record, limits: this.limits, deep: true })
+      const report = verifyInstalledRecord({ root: this.root, record, limits: this.limits, allowSeriesFileLimit: this.allowSeriesFileLimit, deep: true })
       if (report.status !== 'ok') {
         return this.resolutionError(ref, 'asset_corrupt', `asset ${ref.id}@${ref.version} does not match its fingerprint: ${report.issues[0]?.message ?? 'corrupt'}`, record.kind)
       }
@@ -400,10 +409,48 @@ export class KnowledgeAssetStore {
         checked_bytes: 0,
       }
     }
-    return verifyInstalledRecord({ root: this.root, record: candidates[0] as AssetRecord, limits: this.limits, deep: true })
+    return verifyInstalledRecord({ root: this.root, record: candidates[0] as AssetRecord, limits: this.limits, allowSeriesFileLimit: this.allowSeriesFileLimit, deep: true })
   }
 
   // -------------------------------------------------------- managed reads ---
+
+  readUnifiedManifest(ref: AssetRef): UnifiedManifestRead {
+    const resolution = this.resolve(ref, { kind: 'hardware' })
+    if (resolution.status !== 'ok') return { status: 'error', code: resolution.code, message: resolution.message }
+    if (resolution.record.format_version !== UNIFIED_FORMAT) {
+      return { status: 'error', code: 'unsupported_format', message: 'asset is not a unified series package' }
+    }
+    try {
+      const directory = ensureDirectoryChain(this.root, resolution.location, false)
+      const path = join(directory, 'manifest.json')
+      const stat = lstatSync(path)
+      if (!stat.isFile() || !samePath(realpathSync.native(path), path)) fail('asset_corrupt', 'manifest is not a regular managed file')
+      if (stat.size > this.limits.maxFileBytes) fail('too_large', 'manifest exceeds the configured file size limit')
+      const issues = new IssueCollector()
+      const limits = this.allowSeriesFileLimit ? { ...this.limits, maxFiles: UNIFIED_MAX_FILES } : this.limits
+      const parsed = parseHardwareManifest({
+        manifestBytes: readFileSync(path), source: 'manifest.json', registry: this.registry, issues, limits, installed: [],
+      })
+      if (parsed?.unified === undefined || !sameRef(ref, { ...parsed.identity, content_fingerprint: parsed.content_fingerprint })) {
+        return { status: 'error', code: 'asset_corrupt', message: issues.errors[0]?.message ?? 'manifest does not match the installed reference' }
+      }
+      return { status: 'ok', manifest: parsed.unified }
+    } catch (error) {
+      return { status: 'error', code: error instanceof KnowledgeAssetError ? error.code : 'asset_corrupt', message: (error as Error).message }
+    }
+  }
+
+  resolveEmbeddedAsset(hardwareRef: AssetRef, kind: string, assetRef: AssetRef): EmbeddedAssetResolution {
+    if (assetRef === null || typeof assetRef !== 'object' || typeof assetRef.id !== 'string'
+      || typeof assetRef.version !== 'string' || typeof assetRef.content_fingerprint !== 'string') {
+      return { status: 'error', code: 'invalid_ref', message: 'embedded asset reference is invalid' }
+    }
+    const result = this.readUnifiedManifest(hardwareRef)
+    if (result.status !== 'ok') return result
+    const asset = result.manifest.assets.find(asset => asset.kind === kind && sameRef(asset, assetRef))
+    if (asset === undefined) return { status: 'error', code: 'reference_missing', message: 'embedded asset does not match the requested kind and fixed reference' }
+    return { status: 'ok', asset, location: locationFor('hardware', hardwareRef.id, hardwareRef.version) }
+  }
 
   readManagedFile(ref: AssetRef, path: string, options: ReadManagedFileOptions = {}): ManagedFileRead {
     const resolveOptions: ResolveOptions = { verify: 'reference', ...(options.kind === undefined ? {} : { kind: options.kind }) }
@@ -415,6 +462,14 @@ export class KnowledgeAssetStore {
     }
     const maxBytes = options.maxBytes ?? DEFAULT_READ_BYTES
     if (file.bytes > maxBytes) return { status: 'error', code: 'too_large', message: `${path} exceeds the ${maxBytes} byte read limit` }
+    if (resolution.record.format_version === UNIFIED_FORMAT) {
+      const parent = directorySegments(path)
+      try {
+        ensureDirectoryChain(this.root, parent === '' ? resolution.location : resolution.location + '/' + parent, false)
+      } catch (error) {
+        return { status: 'error', code: error instanceof KnowledgeAssetError ? error.code : 'io_error', message: (error as Error).message }
+      }
+    }
     const absolute = join(this.root, ...resolution.location.split('/'), ...path.split('/'))
     return this.readVerifiedFile(absolute, path, file.bytes, file.sha256, options.verify ?? true)
   }
@@ -458,8 +513,17 @@ export class KnowledgeAssetStore {
     if (fileRead.status !== 'ok') return { status: 'error', code: fileRead.code, message: fileRead.message }
     const issues = new IssueCollector()
     let evidenceIndex
+    let unified: UnifiedManifest | undefined
     try {
-      evidenceIndex = parseEvidenceIndex(parseStrictJsonBytes(fileRead.bytes, evidenceFile).value, evidenceFile, issues)
+      const value = parseStrictJsonBytes(fileRead.bytes, evidenceFile).value
+      if (resolution.record.format_version === UNIFIED_FORMAT) {
+        const result = this.readUnifiedManifest(ref)
+        if (result.status !== 'ok') return result
+        unified = result.manifest
+        evidenceIndex = parseUnifiedEvidence(value, unified.inputs)
+      } else {
+        evidenceIndex = parseEvidenceIndex(value, evidenceFile, issues)
+      }
     } catch (error) {
       return { status: 'error', code: 'evidence_invalid', message: (error as Error).message }
     }
@@ -471,13 +535,56 @@ export class KnowledgeAssetStore {
       return { status: 'error', code: 'reference_missing', message: `evidence ${evidenceId} is not declared by ${ref.id}@${ref.version}` }
     }
     const source = evidenceIndex.sources.get(evidence.source_ref) ?? null
-    const original = this.originalAvailability(evidence.source_ref, options.verifyOriginal ?? 'stat')
+    const bundled = unified === undefined ? undefined : this.bundledOriginalFile(ref, evidence.source_ref)
+    const original = bundled?.status === 'ok'
+      ? { available: true, size_bytes: bundled.bytes.length, sha256: bundled.sha256 }
+      : bundled?.status === 'error' && bundled.code !== 'source_missing'
+        ? { available: false, reason: bundled.code === 'asset_corrupt' ? 'file_sha256_mismatch' as const : 'invalid_original' as const }
+        : this.originalAvailability(evidence.source_ref, options.verifyOriginal ?? 'stat', unified === undefined ? undefined : source?.fingerprint)
     return { status: 'ok', ref: refOf(resolution.record), evidence, source, original }
   }
 
-  private originalAvailability(sourceId: string, mode: 'stat' | 'digest'): OriginalAvailability {
+  private bundledOriginalFile(ref: AssetRef, sourceId: string): ManagedFileRead {
+    const index = this.readManagedFile(ref, 'documents/index.json', { kind: 'hardware', maxBytes: this.limits.maxFileBytes })
+    if (index.status !== 'ok') return index.code === 'reference_missing'
+      ? { status: 'error', code: 'source_missing', message: 'package has no document index' }
+      : index
+    try {
+      const path = bundledDocumentPath(parseStrictJsonBytes(index.bytes, index.path).value, sourceId)
+      return path === undefined
+        ? { status: 'error', code: 'source_missing', message: 'no bundled document for ' + sourceId }
+        : this.readManagedFile(ref, path, { kind: 'hardware', maxBytes: this.limits.maxFileBytes })
+    } catch (error) {
+      return { status: 'error', code: 'original_invalid', message: (error as Error).message }
+    }
+  }
+
+  /** Read a range of a package-bundled document after verifying the entire managed file. */
+  readBundledOriginal(ref: AssetRef, sourceId: string, options: Omit<ReadSourceOriginalOptions, 'verify'> = {}): OriginalRead {
+    const resolved = this.resolve(ref, { kind: 'hardware' })
+    if (resolved.status !== 'ok') return resolved
+    if (resolved.record.format_version !== UNIFIED_FORMAT) return { status: 'error', code: 'unsupported_format', message: 'asset is not a unified series package' }
+    const offset = options.offset ?? 0
+    const maxBytes = options.maxBytes ?? 1024 * 1024
+    if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isSafeInteger(maxBytes) || maxBytes <= 0 || maxBytes > DEFAULT_READ_BYTES) {
+      return { status: 'error', code: 'original_invalid', message: 'invalid original read range' }
+    }
+    const file = this.bundledOriginalFile(ref, sourceId)
+    if (file.status !== 'ok') return file
+    if (offset > file.bytes.length) return { status: 'error', code: 'original_invalid', message: 'offset is past the end of the original' }
+    const nextOffset = Math.min(offset + maxBytes, file.bytes.length)
+    return {
+      status: 'ok', source_id: sourceId, bytes: Buffer.from(file.bytes.subarray(offset, nextOffset)),
+      offset, next_offset: nextOffset, size_bytes: file.bytes.length, sha256: file.sha256, integrity: 'verified',
+    }
+  }
+
+  private originalAvailability(sourceId: string, mode: 'stat' | 'digest', fingerprint?: string): OriginalAvailability {
     const registered = this.index().originals.find(original => original.source_id === sourceId)
     if (registered === undefined) return { available: false, reason: 'not_registered' }
+    if (fingerprint !== undefined && fingerprint !== 'sha256:' + registered.sha256) {
+      return { available: false, reason: 'file_sha256_mismatch', size_bytes: registered.bytes, sha256: registered.sha256 }
+    }
     try {
       const stat = lstatSync(registered.path)
       if (stat.isSymbolicLink() || !stat.isFile()) return { available: false, reason: 'invalid_original' }
@@ -680,7 +787,8 @@ export class KnowledgeAssetStore {
       }
     }
     try {
-      const sourceFiles = scanSourceDirectory(sourceReal, this.limits)
+      const limits = seriesLimits(this.limits, sourceReal, kind === 'hardware' && this.allowSeriesFileLimit)
+      const sourceFiles = scanSourceDirectory(sourceReal, limits)
       const documentName = KIND_DOCUMENTS[kind]
       const documentEntry = sourceFiles.get(documentName)
       if (documentEntry === undefined) {
@@ -696,7 +804,7 @@ export class KnowledgeAssetStore {
           source: documentName,
           issues: preIssues,
           registry: this.registry,
-          limits: this.limits,
+          limits,
           installed,
         })
         issues.merge(preIssues.issues)
@@ -732,7 +840,7 @@ export class KnowledgeAssetStore {
       const verifyInput = {
         directory: payloadDirectory,
         registry: this.registry,
-        limits: this.limits,
+        limits,
         installed,
         now: this.now,
         installId: this.installId(),
@@ -837,7 +945,7 @@ export class KnowledgeAssetStore {
       issues.error('asset_conflict', `same identity is already installed with a different fingerprint: ${locationOf(existing)}`, locationOf(existing))
       return { action: 'conflict', reuse: null, indexRevision: index.revision }
     }
-    const report = verifyInstalledRecord({ root: this.root, record: existing, limits: this.limits, deep: true })
+    const report = verifyInstalledRecord({ root: this.root, record: existing, limits: this.limits, allowSeriesFileLimit: this.allowSeriesFileLimit, deep: true })
     if (report.status !== 'ok') {
       issues.error('asset_corrupt', `installed ${identityKey(ref)} no longer matches its fingerprint`, locationOf(existing))
       return { action: 'rejected', reuse: null, indexRevision: index.revision }
@@ -930,6 +1038,7 @@ export class KnowledgeAssetStore {
         directory: payloadDirectory,
         registry: this.registry,
         limits: this.limits,
+        allowSeriesFileLimit: this.allowSeriesFileLimit,
         installed,
         now: this.now,
         installId: this.installId(),
@@ -959,7 +1068,7 @@ export class KnowledgeAssetStore {
           this.removeStaging(metadata.candidate_id)
           return this.receipt('failed', 'asset_conflict', ref, null, index.revision, null, false, [{ code: 'asset_conflict', severity: 'error', message: 'same identity is already installed with a different fingerprint' }])
         }
-        const report = verifyInstalledRecord({ root: this.root, record: existing, limits: this.limits, deep: true })
+        const report = verifyInstalledRecord({ root: this.root, record: existing, limits: this.limits, allowSeriesFileLimit: this.allowSeriesFileLimit, deep: true })
         if (report.status !== 'ok') {
           this.removeStaging(metadata.candidate_id)
           return this.receipt('failed', 'asset_corrupt', ref, null, index.revision, null, false, [{ code: 'asset_corrupt', severity: 'error', message: 'the installed copy no longer matches its fingerprint' }])
@@ -1115,7 +1224,7 @@ export class KnowledgeAssetStore {
               && candidate.id === idName
               && candidate.version === versionName)
             if (record !== undefined) {
-              const report = verifyInstalledRecord({ root: this.root, record, limits: this.limits, deep: false })
+              const report = verifyInstalledRecord({ root: this.root, record, limits: this.limits, allowSeriesFileLimit: this.allowSeriesFileLimit, deep: false })
               if (report.status !== 'ok') {
                 issues.push({ code: 'asset_corrupt', message: `${location} does not match its index record`, path: location })
               }

@@ -226,6 +226,17 @@
         "cursor": {
           "type": "string",
           "pattern": "^page_[a-f0-9]{32}$"
+        },
+        "include_evidence": { "type": "boolean" },
+        "dma_assignment": {
+          "type": "object",
+          "properties": {
+            "direction": { "enum": ["rx", "tx"] },
+            "channel": { "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/Id" },
+            "declared_occupied": { "const": true }
+          },
+          "required": ["direction", "channel"],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -234,7 +245,12 @@
         "instance_ref",
         "section"
       ],
-      "additionalProperties": false
+      "additionalProperties": false,
+      "if": { "required": ["dma_assignment"] },
+      "then": {
+        "properties": { "section": { "const": "resources" } },
+        "not": { "anyOf": [{ "required": ["limit"] }, { "required": ["cursor"] }] }
+      }
     },
     "UsartProposal": {
       "type": "object",
@@ -766,6 +782,24 @@
             },
             "project_resources": {
               "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/ProjectResources"
+            },
+            "dma_assignment": {
+              "type": "object",
+              "properties": {
+                "status": { "enum": ["known", "unknown", "conflict"] },
+                "reason": { "enum": [null, "dma_request_unmapped", "resource_coverage_missing", "dma_channel_conflict"] },
+                "direction": { "enum": ["rx", "tx"] },
+                "channel": { "type": "string" },
+                "request_ref": { "type": "string" },
+                "signal": { "type": "string" },
+                "channel_ref": { "type": "string" },
+                "completion_irq_ref": { "type": "string" },
+                "selector_ref": { "type": "string" },
+                "selector_value": { "type": "integer" },
+                "occupancy_source": { "enum": ["project_snapshot", "user_declaration"] }
+              },
+              "required": ["status", "reason", "direction", "channel"],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -970,6 +1004,21 @@
             "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/EvidenceRef"
           },
           "maxItems": 64
+        },
+        "evidence_locations": {
+          "type": "array",
+          "maxItems": 8,
+          "items": {
+            "type": "object",
+            "properties": {
+              "evidence_ref": { "$ref": "知识库字段设计-PY32F072E.schema.json#/$defs/EvidenceRef" },
+              "title": { "type": "string", "minLength": 1, "maxLength": 300 },
+              "source_version": { "type": "string", "minLength": 1, "maxLength": 160 },
+              "locator": { "type": "string", "minLength": 1, "maxLength": 1000 }
+            },
+            "required": ["evidence_ref", "title", "source_version", "locator"],
+            "additionalProperties": false
+          }
         },
         "next_cursor": {
           "type": "string",

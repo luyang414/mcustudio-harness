@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
-import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 
 /**
  * G15-C2：整应用主进程被独立进程强制结束后的恢复。
@@ -25,13 +25,11 @@ const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
 test.describe.configure({ timeout: 360_000 })
 
 function inheritedEnv(): Record<string, string> {
-  const inherited = Object.fromEntries(
+  return Object.fromEntries(
     Object.entries(process.env).filter(
       (entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0]),
     ),
   )
-  // 崩溃恢复用例从 DSH 会话开始；平台启动页由 mcu-build.spec.ts 单独验证。
-  return { ...inherited, MCU_PLATFORM_START: '0' }
 }
 
 /** 持续运行的工程副本：只保留构建入口和最小输入，Makefile 在构建中等待。 */
@@ -66,6 +64,7 @@ function prepareSlowProject(): { root: string; projectRoot: string } {
 
 interface BuildView {
   operationId: string
+  sessionId: string
   lifecycle: string
   outcome?: string
   hexAvailable: boolean
@@ -73,28 +72,97 @@ interface BuildView {
   canRecheckRelease?: boolean
   release?: { state?: string; evidence?: string }
   recovery?: { reason?: string; conclusion?: string }
-  pendingPlan?: { executable: string }
 }
 
 async function readOperation(page: Page, operationId: string): Promise<BuildView> {
   return await page.evaluate(async id => {
-    const api = (window as unknown as { mcuDesktop: { mcu: {
-      getOperation(input: { operationId: string }): Promise<unknown>
-      listOperations(input: { limit: number }): Promise<{ records: Array<{ operationId: string }> }>
-    } } }).mcuDesktop.mcu
-    const read = await api.getOperation({ operationId: id }) as { view: BuildView }
-    return read.view
-  }, operationId) as BuildView
+    const api = (window as unknown as { localDshHost: {
+      getOperation(input: { operationId: string }): Promise<{ view: BuildView }>
+    } }).localDshHost
+    return (await api.getOperation({ operationId: id })).view
+  }, operationId)
 }
 
 async function countOperations(page: Page): Promise<number> {
   return await page.evaluate(async () => {
-    const api = (window as unknown as { mcuDesktop: { mcu: {
+    const api = (window as unknown as { localDshHost: {
       listOperations(input: { limit: number }): Promise<{ records: unknown[] }>
-    } } }).mcuDesktop.mcu
+    } }).localDshHost
     const listed = await api.listOperations({ limit: 20 })
     return listed.records.length
   })
+}
+
+function launchStudio(root: string, projectRoot: string, profile: string): Promise<ElectronApplication> {
+  return electron.launch({
+    args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
+    cwd: repo,
+    env: {
+      ...inheritedEnv(),
+      MCU_WORKSPACE_ROOT: projectRoot,
+      MCU_BUILD_MAKE: makePath,
+      GCC_PATH: gccPath,
+      MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+    },
+  })
+}
+
+async function readyStudioWindow(app: ElectronApplication): Promise<Page> {
+  const page = await app.firstWindow()
+  await page.waitForLoadState('domcontentloaded')
+  await expect.poll(async () => await page.evaluate(async () => {
+    const view = await (window as unknown as { localDshHost: {
+      getView(): Promise<{ snapshot?: { session?: { status?: string } } }>
+    } }).localDshHost.getView()
+    return view.snapshot?.session?.status ?? 'none'
+  }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
+  expect(app.windows()).toEqual([page])
+  return page
+}
+
+async function openBuildHistory(page: Page): Promise<Locator> {
+  const tab = page.getByRole('tab', { name: '构建', exact: true })
+  await tab.click({ timeout: 60_000 })
+  const history = page.locator('[data-session-build-view]')
+  await expect(history).toBeVisible()
+  return history
+}
+
+function buildDetail(page: Page, operationId: string): Locator {
+  return page.locator(`[data-build-detail-panel][data-operation-id=${JSON.stringify(operationId)}]`)
+}
+
+async function submitBuild(page: Page): Promise<string> {
+  const history = await openBuildHistory(page)
+  const submit = history.getByRole('button', { name: '构建', exact: true })
+  await expect(submit).toBeEnabled({ timeout: 60_000 })
+  await submit.click()
+  const detail = page.locator('[data-build-detail-panel][data-operation-id]')
+  await expect(detail).toBeVisible({ timeout: 90_000 })
+  const operationId = await detail.getAttribute('data-operation-id')
+  if (!operationId) throw new Error('missing operation ID in build details')
+  return operationId
+}
+
+async function openRecoveredBuild(page: Page, record: BuildView): Promise<void> {
+  const history = await openBuildHistory(page)
+  await history.getByRole('combobox', { name: '构建记录范围', exact: true }).selectOption({ label: '整个工程' })
+  const card = history.locator(`[data-build-card][data-operation-id=${JSON.stringify(record.operationId)}]`)
+  await card.getByRole('button', { name: '查看详情', exact: true }).click({ timeout: 60_000 })
+  const detail = buildDetail(page, record.operationId)
+  await expect(detail.getByText(record.operationId, { exact: true })).toBeVisible({ timeout: 60_000 })
+
+  const currentSessionId = await page.evaluate(async () => {
+    const view = await (window as unknown as { localDshHost: {
+      getView(): Promise<{ snapshot?: { coding?: { sessionId?: string } } }>
+    } }).localDshHost.getView()
+    return view.snapshot?.coding?.sessionId
+  })
+  expect(currentSessionId).toBeTruthy()
+  if (currentSessionId !== record.sessionId) {
+    const actions = detail.getByRole('button', { name: /^(?:确认并派发|取消构建|停止(?:运行|构建)|重新核对(?:释放)?)$/u })
+    await expect(actions.and(detail.locator('button:enabled'))).toHaveCount(0)
+  }
 }
 
 const POWERSHELL_FILTER = "$_.Name -ne 'powershell.exe' -and $_.Name -ne 'pwsh.exe'"
@@ -149,45 +217,17 @@ test('G17-C4 待确认期间主进程退出，重启后记录为 cancelled 且�
   expect(process.platform).toBe('win32')
   const { root, projectRoot } = prepareSlowProject()
   const profile = join(root, 'profile')
-  const launchApp = async (): Promise<ElectronApplication> => await electron.launch({
-    args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
-    cwd: repo,
-    env: {
-      ...inheritedEnv(),
-      MCU_WORKSPACE_ROOT: projectRoot,
-      MCU_BUILD_MAKE: makePath,
-      GCC_PATH: gccPath,
-      MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
-    },
-  })
   let app: ElectronApplication | undefined
   let killedPid: number | undefined
   let operationId = ''
   try {
-    app = await launchApp()
-    const shell = await app.firstWindow()
-    await shell.waitForLoadState('domcontentloaded')
-    await expect.poll(async () => await shell.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-    const promise = app.waitForEvent('window')
-    await shell.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await promise
-    await build.waitForLoadState('domcontentloaded')
-    await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-    await build.getByRole('button', { name: '提交构建' }).click()
-    await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-    operationId = await build.evaluate(async () => {
-      const api = (window as unknown as { mcuDesktop: { mcu: {
-        listOperations(input: { limit: number }): Promise<{ records: Array<{ operationId: string }> }>
-      } } }).mcuDesktop.mcu
-      const listed = await api.listOperations({ limit: 5 })
-      return listed.records[0]?.operationId ?? ''
-    })
-    expect(operationId).not.toBe('')
+    app = await launchStudio(root, projectRoot, profile)
+    const shell = await readyStudioWindow(app)
+    operationId = await submitBuild(shell)
+    const detail = buildDetail(shell, operationId)
+    await expect(detail.getByText('待确认的执行计划', { exact: true })).toBeVisible({ timeout: 90_000 })
+    await expect(detail.getByRole('button', { name: '取消构建', exact: true })).toBeEnabled()
+    expect(app.windows()).toEqual([shell])
 
     const launcher = app.process()
     killedPid = await app.evaluate(() => process.pid)
@@ -198,27 +238,15 @@ test('G17-C4 待确认期间主进程退出，重启后记录为 cancelled 且�
     })
     app = undefined
 
-    app = await launchApp()
-    const restarted = await app.firstWindow()
-    await restarted.waitForLoadState('domcontentloaded')
-    const next = app.waitForEvent('window')
-    await restarted.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const buildAgain = await next
-    await buildAgain.waitForLoadState('domcontentloaded')
-    const view = await expect.poll(async () => {
-      try {
-        return (await readOperation(buildAgain, operationId)).lifecycle
-      } catch {
-        return 'unreadable'
-      }
-    }, { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('cancelled')
-    expect(view).toBeUndefined()
-    const record = await readOperation(buildAgain, operationId)
+    app = await launchStudio(root, projectRoot, profile)
+    const restarted = await readyStudioWindow(app)
+    const record = await waitFor('cancelled record', () => readOperation(restarted, operationId),
+      value => value.lifecycle === 'cancelled', 120_000)
     expect(record.lifecycle).toBe('cancelled')
     expect(record.hexAvailable).toBe(false)
     expect(record.artifacts).toEqual([])
+    await openRecoveredBuild(restarted, record)
+    expect(app.windows()).toEqual([restarted])
   } finally {
     if (operationId !== '') killProcessesMatching(operationId)
     if (killedPid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(killedPid)], { stdio: 'ignore' })
@@ -233,57 +261,20 @@ test('G15-C2 主进程被强制结束后执行子进程收敛，重启保持结�
   expect(process.platform).toBe('win32')
   const { root, projectRoot } = prepareSlowProject()
   const profile = join(root, 'profile')
-  const launchApp = async (): Promise<ElectronApplication> => await electron.launch({
-    args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
-    cwd: repo,
-    env: {
-      ...inheritedEnv(),
-      MCU_WORKSPACE_ROOT: projectRoot,
-      MCU_BUILD_MAKE: makePath,
-      GCC_PATH: gccPath,
-      MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
-    },
-  })
-  const waitForSession = async (page: Page): Promise<void> => {
-    await expect.poll(async () => await page.evaluate(async () => {
-      const view = await (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: { session?: { status?: string } } }> } }).localDshHost.getView()
-      return view.snapshot?.session?.status ?? 'none'
-    }), { timeout: 120_000, intervals: [500, 1000, 2000] }).toBe('ready')
-  }
-  const openBuildWindow = async (app: ElectronApplication, page: Page): Promise<Page> => {
-    const next = app.waitForEvent('window')
-    await page.evaluate(async () => {
-      await (window as unknown as { localDshHost: { openBuildWindow(): Promise<boolean> } }).localDshHost.openBuildWindow()
-    })
-    const build = await next
-    await build.waitForLoadState('domcontentloaded')
-    return build
-  }
 
     let app: ElectronApplication | undefined
     let killedPid: number | undefined
     let operationId = ''
     try {
-      app = await launchApp()
-      const shell = await app.firstWindow()
-      await shell.waitForLoadState('domcontentloaded')
-      await waitForSession(shell)
+      app = await launchStudio(root, projectRoot, profile)
+      const shell = await readyStudioWindow(app)
       console.log('[G15] first app ready')
-      const build = await openBuildWindow(app, shell)
-      await expect(build.getByRole('button', { name: '提交构建' })).toBeEnabled({ timeout: 60_000 })
-      await build.getByRole('button', { name: '提交构建' }).click()
-      await expect(build.getByText('待确认的执行计划')).toBeVisible({ timeout: 90_000 })
-      const awaiting = await build.evaluate(async () => {
-        const api = (window as unknown as { mcuDesktop: { mcu: {
-          listOperations(input: { limit: number }): Promise<{ records: Array<{ operationId: string }> }>
-        } } }).mcuDesktop.mcu
-        const listed = await api.listOperations({ limit: 5 })
-        return listed.records[0]?.operationId ?? ''
-      })
-      expect(awaiting).not.toBe('')
-      operationId = awaiting
-      await build.getByRole('button', { name: '确认并派发' }).click()
-      await waitFor('build running', async () => (await readOperation(build, operationId)).lifecycle, lifecycle => lifecycle === 'running', 60_000)
+      operationId = await submitBuild(shell)
+      const detail = buildDetail(shell, operationId)
+      await expect(detail.getByText('待确认的执行计划', { exact: true })).toBeVisible({ timeout: 90_000 })
+      expect(app.windows()).toEqual([shell])
+      await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+      await waitFor('build running', async () => (await readOperation(shell, operationId)).lifecycle, lifecycle => lifecycle === 'running', 60_000)
       console.log('[G15] build running', operationId)
 
       // 配方确实在运行：make 的命令行里有本次操作的 BUILD_DIR。
@@ -309,15 +300,12 @@ test('G15-C2 主进程被强制结束后执行子进程收敛，重启保持结�
       console.log('[G15] execution processes converged')
 
       // 重启同一 userData 与工程：旧操作必须按 host_restart 恢复，而不是自动重放。
-      app = await launchApp()
-      const restarted = await app.firstWindow()
-      await restarted.waitForLoadState('domcontentloaded')
+      app = await launchStudio(root, projectRoot, profile)
+      const restarted = await readyStudioWindow(app)
       console.log('[G15] restarted')
-      // 构建记录的查询桥在构建窗上；重启后重新打开，按同一 userData 读回记录。
-      const restartedBuild = await openBuildWindow(app, restarted)
       const view = await waitFor(
         'recovered record',
-        async () => await readOperation(restartedBuild, operationId),
+        () => readOperation(restarted, operationId),
         record => record.lifecycle === 'result_unknown',
         120_000,
         1000,
@@ -331,33 +319,32 @@ test('G15-C2 主进程被强制结束后执行子进程收敛，重启保持结�
       expect(view.release?.state).toBe('release_pending')
       expect(view.recovery?.reason).toBe('host_restart')
       expect(view.canRecheckRelease).toBe(true)
+      await openRecoveredBuild(restarted, view)
+      expect(app.windows()).toEqual([restarted])
       // 恢复后不能自动重放：等待一段可观察窗口，记录数不变且状态不回退。
       await new Promise(resolve => setTimeout(resolve, 8_000))
-      expect(await countOperations(restartedBuild)).toBe(1)
-      const stable = await readOperation(restartedBuild, operationId)
+      expect(await countOperations(restarted)).toBe(1)
+      const stable = await readOperation(restarted, operationId)
       expect(stable.lifecycle).toBe('result_unknown')
       expect(stable.release?.state).toBe('release_pending')
 
-      const platformWindow = app.waitForEvent('window')
-      await restarted.evaluate(async () => {
-        await (window as unknown as { localDshHost: { openPlatformWindow(): Promise<boolean> } }).localDshHost.openPlatformWindow()
+      await app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows().find(window => window.webContents.getURL().startsWith('dsh-local:'))?.close()
       })
-      const platform = await platformWindow
-      await platform.getByRole('button', { name: '退出应用' }).click()
-      const review = platform.locator('[data-platform-quit]')
-      await review.getByRole('button', { name: '停止操作后退出' }).click()
-      await expect(review).toHaveAttribute('data-platform-quit', 'blocked')
-      await expect(review.getByRole('button', { name: '继续退出' })).toHaveCount(0)
-      await review.getByRole('button', { name: '查看原操作' }).click()
+      const review = restarted.locator('[data-quit-review]')
+      await review.getByRole('button', { name: '停止操作后退出', exact: true }).click()
+      await expect(review).toHaveAttribute('data-quit-review', 'blocked')
+      await expect(review.getByRole('button', { name: '继续退出', exact: true })).toHaveCount(0)
+      await review.getByRole('button', { name: '查看原操作', exact: true }).click()
       await expect(review.getByText(operationId, { exact: true })).toBeVisible()
-      await review.getByRole('button', { name: '重新核对' }).click()
+      await review.getByRole('button', { name: '重新核对', exact: true }).click()
       await expect(review.getByText(/Original Job is unavailable/u)).toBeVisible()
-      await expect(review).toHaveAttribute('data-platform-quit', 'blocked')
-      const rechecked = await readOperation(restartedBuild, operationId)
+      await expect(review).toHaveAttribute('data-quit-review', 'blocked')
+      const rechecked = await readOperation(restarted, operationId)
       expect(rechecked.lifecycle).toBe('result_unknown')
       expect(rechecked.release?.state).toBe('release_pending')
       expect(rechecked.hexAvailable).toBe(false)
-      await review.getByRole('button', { name: '返回任务' }).click()
+      await review.getByRole('button', { name: '返回任务', exact: true }).click()
       await expect(review).toBeHidden()
     } finally {
       if (operationId !== '') killProcessesMatching(operationId)

@@ -1,6 +1,7 @@
 import type { JsonValue } from './canonical.js'
 import type { IssueCollector } from './issues.js'
 import { validateHardwarePackage, type PackageValidationContext } from './hardware-schema.js'
+import { UNIFIED_FORMAT, UNIFIED_PROFILE, UNIFIED_QUERY } from './unified.js'
 
 /**
  * A structure profile tells the importer which formats it can actually read
@@ -101,8 +102,18 @@ export const SAMPLE_DEEP_PROFILE: HardwareProfile = {
   validateDataFile: validateDeepDataFile,
 }
 
+const SERIES_PROFILE: HardwareProfile = {
+  id: UNIFIED_PROFILE,
+  formats: [UNIFIED_FORMAT],
+  query_contracts: [UNIFIED_QUERY],
+  required_files: [...DEEP_REQUIRED_FILES, 'coverage.json'],
+  required_sections: ['system'],
+  evidence_file: 'evidence.json',
+  allowed_extensions: ['.json', '.md', '.jsonl', '.pdf'],
+}
+
 export const DEFAULT_SCHEMA_REGISTRY: AssetSchemaRegistry = {
-  hardware_profiles: [CURRENT_DEEP_PROFILE, SAMPLE_DEEP_PROFILE],
+  hardware_profiles: [CURRENT_DEEP_PROFILE, SAMPLE_DEEP_PROFILE, SERIES_PROFILE],
   sdk_binding_formats: ['mcu-kb-sdk-binding/0.1', 'mcu-kb-sdk/0.1'],
   ruleset_formats: ['mcu-kb-ruleset/0.1'],
 }

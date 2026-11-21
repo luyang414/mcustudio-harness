@@ -1,0 +1,266 @@
+.pageHeading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  margin-bottom: 26px;
+}
+
+.pageHeading h1 {
+  margin: 0 0 9px;
+  font-size: 25px;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.5px;
+  overflow-wrap: anywhere;
+}
+
+.pageHeading h1:last-child {
+  margin-bottom: 0;
+}
+
+.headingActions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.card {
+  min-width: 0;
+  padding: 22px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+}
+
+.card + .card {
+  margin-top: 17px;
+}
+
+.card h2 {
+  margin: 0 0 16px;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.card h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 17px;
+}
+
+.cardHeader h2 {
+  margin: 0;
+}
+
+.definition {
+  display: grid;
+  grid-template-columns: 105px minmax(0, 1fr);
+  gap: 14px 16px;
+  margin: 0;
+  font-size: 12px;
+}
+
+.definition dt {
+  color: var(--muted);
+}
+
+.definition dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.definition dd small {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.definition code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #f2f4f5;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.badge {
+  display: inline-block;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: #f0f2f4;
+  color: #62717b;
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.badgeOk {
+  background: var(--soft);
+  color: var(--accent);
+}
+
+.badgeWarn {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.badgeBad {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
+.subtle {
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 19px;
+}
+.recentRow {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 13px 0;
+  border-bottom: 1px solid #eef0f1;
+  font-size: 12px;
+}
+
+.recentRow:last-child {
+  border-bottom: 0;
+}
+
+.recentRow code {
+  font-family: var(--mono);
+  font-size: 11px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  background: #f2f4f5;
+}
+.cardHeaderActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.detailsError {
+  overflow-wrap: anywhere;
+  padding: 9px 13px;
+  border-radius: 6px;
+  background: var(--red-bg);
+  color: var(--red);
+  font-size: 12px;
+}
+
+.knowledgeReview {
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+
+.knowledgeComparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 250px), 1fr));
+  gap: 16px;
+}
+
+.knowledgeComparison h4 {
+  margin: 0 0 12px;
+  font-size: 12px;
+}
+.field {
+  display: block;
+  margin: 16px 0;
+  font-size: 12px;
+}
+
+.field input,
+.field select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+}
+
+.field input:focus-visible,
+.field select:focus-visible {
+  outline: 3px solid #9fc6bf;
+  outline-offset: 1px;
+}
+
+.field small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.primary {
+  color: white;
+  background: var(--accent, #4d6bfe);
+  border-color: var(--accent, #4d6bfe);
+}
+
+.quitModal {
+  --surface: var(--dsw-alias-bg-layer-1, Canvas);
+  --ink: var(--dsw-alias-label-primary, CanvasText);
+  --muted: var(--dsw-alias-label-secondary, GrayText);
+  --line: var(--dsw-alias-stroke-base, ButtonBorder);
+  --mono: Consolas, monospace;
+
+  width: min(720px, calc(100% - 28px));
+  max-height: calc(100% - 40px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.quitModal::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.quitModal .card {
+  border: 0;
+}
+
+.quitModal ul {
+  padding: 0;
+  list-style: none;
+}
+
+.quitModal button {
+  padding: 5px 11px;
+  color: inherit;
+  background: var(--dsw-alias-bg-layer-2, ButtonFace);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}

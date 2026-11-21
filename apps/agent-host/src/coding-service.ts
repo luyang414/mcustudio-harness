@@ -15,6 +15,8 @@ import { lstat, open } from 'node:fs/promises'
 import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   createCodingTools,
+  PeripheralEditRecoveryError,
+  preparePeripheralEdits,
   codingCommandAccess,
   boundMcpContent,
   createCommandOutputStore,
@@ -29,8 +31,8 @@ import {
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
-import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
-  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
+import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError, ProjectBuildResult,
+  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
   defaultAgentDir,
@@ -71,6 +73,7 @@ import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforceme
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
+import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import type { AssetRef, RemoveAssetOptions, RemoveReport } from '@agent-desktop/knowledge-assets'
@@ -108,6 +111,7 @@ export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
   createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
+  readProjectBuilds?: () => Promise<readonly ProjectBuildResult[]>
   /** 知识能力的测试注入点（store/执行器/发布屏障）；生产装配不传。 */
   knowledge?: KnowledgeRuntimeDeps
 }
@@ -170,6 +174,7 @@ export interface CodingService extends HostService {
   probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
   /** 知识绑定入口（用户确认导入后由宿主调用）；未启用返回 undefined。 */
   knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined
+  projectKnowledge(change?: ProjectKnowledgeChange): ProjectKnowledgeView
   /** 卸载受管版本；工程/历史/目录登记仍引用时拒绝。未启用返回 undefined。 */
   knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined
   /** 知识调用历史（原回执、发起会话与执行档案）；未启用返回空。 */
@@ -668,6 +673,7 @@ interface CodingRunState {
   attachmentDisplay?: CodingPromptAttachments
   state: 'idle' | 'running' | 'cancelled' | 'failed'
   startedAt: number
+  peripheralEditRequested?: true
 }
 
 /** 请求证据密钥目录必须在工作区外；工作区内会把密钥暴露给文件工具。 */
@@ -1015,6 +1021,7 @@ const settleFinalizing = async (): Promise<void> => {
 
   const snapshot = (): HostSnapshot => {
     const contextUsage = session?.contextUsage()
+    const modelApi = modelConfig?.api ?? binding?.model.api
     const runState = run?.state === 'running'
       ? 'running'
       : run?.state === 'cancelled'
@@ -1063,7 +1070,7 @@ const settleFinalizing = async (): Promise<void> => {
                 modelId: modelConfig.modelId,
                 reasoningEfforts: binding?.thinkingLevels ?? [],
                 ...(explicitReasoning(session) === undefined ? {} : { reasoningEffort: explicitReasoning(session)! }),
-                api: modelConfig.api,
+                ...(modelApi === undefined ? {} : { api: modelApi }),
                 ...(modelConfig.baseUrl === undefined ? {} : { baseUrl: modelConfig.baseUrl }),
                 displayName: binding?.config.metadataOverride?.name ?? modelConfig.displayName ?? binding?.model.name ?? modelConfig.modelId,
                 configured: binding !== undefined && bindingConfigured,
@@ -1385,11 +1392,13 @@ const settleFinalizing = async (): Promise<void> => {
     const executionPlanMode = planMode
     const executionModelId = binding.model.id
     const canMutate = executionMode !== 'read-only' && !executionPlanMode
-    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal'])
-    const allowsTool = (name: string): boolean =>
-      !writeTools.has(name) && !name.startsWith('mcp__')
-        || (!disposed && canMutate && !planMode && !cancelPendingSubmissions
-          && permissionRank(permissionMode) >= permissionRank(executionMode))
+    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', 'mcu_peripheral_edit'])
+    const allowsTool = (name: string): boolean => {
+      if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
+      if (run?.peripheralEditRequested === true && name !== 'mcu_peripheral_edit' && name !== 'update_goal') return false
+      return !disposed && canMutate && !planMode && !cancelPendingSubmissions
+        && permissionRank(permissionMode) >= permissionRank(executionMode)
+    }
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
@@ -1399,12 +1408,15 @@ const settleFinalizing = async (): Promise<void> => {
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
-      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1'),
+      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1', knowledge !== undefined),
       dynamicSuffix: codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
         return [
+          ...(knowledge === undefined || !canMutate ? [] : [
+            'For changes to MCU peripheral parameters, first inspect the existing sources and evidence. Submit the concrete parameters, evidence, preserved behavior and exact source edits together through mcu_peripheral_edit before changing any files. The Host requests confirmation and applies only that edit. Do not use generic writes, commands or MCP for these changes. If the user declines or the proposal expires, stop. After success, present the actual changes and the session Build control for build verification.',
+          ]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
         ]
@@ -1578,7 +1590,95 @@ const settleFinalizing = async (): Promise<void> => {
           }
         }
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
-        if (knowledge !== undefined) tools.push(knowledge.tool())
+        if (knowledge !== undefined) tools.push(knowledge.tool(), knowledge.referenceTool())
+        const readProjectBuilds = deps.readProjectBuilds
+        if (readProjectBuilds !== undefined && knowledge !== undefined) tools.push({
+          name: 'mcu_build_results',
+          label: '读取工程构建记录',
+          description: '只读查询当前工程最近的构建记录。回答最近编译是否成功、是否有已确认 HEX 时使用。',
+          parameters: { type: 'object', properties: {}, additionalProperties: false } as never,
+          async execute(_id, input, signal) {
+            const args = recordOf(input)
+            if (args === undefined || Object.keys(args).length !== 0) throw new Error('当前工程由 Host 绑定，读取构建记录无需参数。')
+            const owner = run
+            signal?.throwIfAborted()
+            const records = await readProjectBuilds()
+            signal?.throwIfAborted()
+            if (run !== owner || disposed) throw new Error('读取期间会话已切换。')
+            return { content: [{ type: 'text', text: JSON.stringify({ records }) }], details: { records } }
+          },
+        })
+        if (knowledge !== undefined && canMutate) tools.push({
+          name: 'mcu_peripheral_edit',
+          label: '确认外设改动',
+          description: '提交一组精确的外设源码改动。换脚需要工程绑定下的已核对路由和占用证据。用户确认后 Host 复核并写入，返回实际 Diff。',
+          parameters: {
+            type: 'object', additionalProperties: false, required: ['summary', 'changes'],
+            properties: {
+              summary: { type: 'string', minLength: 1, maxLength: 2000, description: '说明目标、实例和引脚、当前值和目标值、保留行为、依据及缺口' },
+              changes: { type: 'array', minItems: 1, maxItems: 6, items: {
+                type: 'object', additionalProperties: false, required: ['path', 'edits'],
+                properties: {
+                  path: { type: 'string' },
+                  edits: { type: 'array', minItems: 1, items: {
+                    type: 'object', additionalProperties: false, required: ['oldText', 'newText'],
+                    properties: { oldText: { type: 'string' }, newText: { type: 'string' } },
+                  } },
+                },
+              } },
+            },
+          } as never,
+          async execute(toolCallId, input, signal) {
+            const owner = run
+            if (owner?.turnId === undefined || owner.state !== 'running' || owner.peripheralEditRequested === true) {
+              throw new Error('Start a new turn to submit another peripheral edit for review.')
+            }
+            const params = recordOf(input)
+            const summary = typeof params?.['summary'] === 'string' ? params['summary'].trim() : ''
+            if (summary === '' || summary.length > 2000) throw new Error('Peripheral edit summary must contain 1–2000 characters.')
+            const prepared = preparePeripheralEdits(workspaceRoot, params?.['changes'])
+            owner.peripheralEditRequested = true
+            const pin = usartPinChange(prepared.fileDiffs)
+            const pinEvidence = pin === undefined ? undefined : await knowledge.verifyUsartPinChange(pin, signal)
+            if (signal?.aborted || run !== owner || owner.state !== 'running'
+              || !allowsTool('mcu_peripheral_edit') || permissionMode !== executionMode) {
+              throw new Error('The current session context changed before peripheral edit review.')
+            }
+            pinEvidence?.recheck()
+            const preview = ['确认本次外设源码改动', summary, ...(pinEvidence === undefined ? [] : [pinEvidence.route]), prepared.preview].join('\n\n')
+            if (preview.length > 8192) throw new Error('The whole change must fit in the review card.')
+            const decision = await questions.ask(owner.turnId, toolCallId, { questions: [{
+              id: 'peripheral-edit', text: preview, options: [
+                { id: 'approve', label: '确认并写入' },
+                { id: 'deny', label: '拒绝改动' },
+              ],
+            }] }, signal)
+            const approved = ('answers' in decision.details ? decision.details.answers as CodingQuestionSubmission['answers'] : undefined)?.[0]
+            if (decision.details['status'] !== 'answered' || approved?.selected.length !== 1
+              || approved.selected[0] !== 'approve' || approved.custom !== undefined || signal?.aborted
+              || run !== owner || owner.state !== 'running' || !allowsTool('mcu_peripheral_edit') || permissionMode !== executionMode) {
+              throw new Error('Peripheral edit was not approved or the current session context changed.')
+            }
+            let diffs: ReturnType<ReturnType<typeof preparePeripheralEdits>['apply']>['fileDiffs']
+            let message = '已写入本次确认的源码改动，可查看实际 Diff。'
+            try {
+              pinEvidence?.recheck()
+              diffs = prepared.apply().fileDiffs
+            } catch (error) {
+              if (!(error instanceof PeripheralEditRecoveryError) || error.fileDiffs === undefined) throw error
+              diffs = error.fileDiffs
+              message = `源码改动已写入，暂存文件需要核对。请先处理再构建。\n${error.message}`
+            }
+            for (const diff of diffs) {
+              const key = fileKey(diff.path)
+              fileBackups.set(key, diff.oldText === null ? null : Buffer.from(diff.oldText, 'utf8'))
+              fileAfterChanges.set(key, Buffer.from(diff.newText, 'utf8'))
+              changedFiles.add(key)
+              fileSnapshotVersion += 1
+            }
+            return { content: [{ type: 'text', text: message }], details: { fileDiffs: diffs } }
+          },
+        })
         if (goal !== null && canMutate) tools.push({
           name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
           parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
@@ -1784,6 +1884,12 @@ const settleFinalizing = async (): Promise<void> => {
     status = { status: 'booting', mode: 'coding' }
     notify()
     try {
+      if (statSync(workspaceRoot, { throwIfNoEntry: false })?.isDirectory() !== true) {
+        status = { status: 'failed', mode: 'coding', reason: 'workspace-unavailable',
+          error: `工程目录不存在或已移动（${workspaceRoot}）。请重新打开工程目录。` }
+        notify()
+        return
+      }
       const summaries = await readCodingSessionCatalog(workspaceRoot, config.sessionId)
       for (const entry of summaries) sessions.set(entry.id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
@@ -2338,7 +2444,7 @@ const settleFinalizing = async (): Promise<void> => {
       // 同一模型：只调整推理等级；仍然写完整 v2 路由，避免旧记录只有 effort 时无法迁移。
       const levels = binding?.thinkingLevels ?? []
       if (reasoningEffort !== undefined && !levels.includes(reasoningEffort)) return false
-      selectedSession.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: currentConfig.api,
+      selectedSession.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: currentConfig.api ?? binding?.model.api,
         ...(currentConfig.baseUrl === undefined ? {} : { baseUrl: currentConfig.baseUrl }),
         ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
       selectedSession.session.setThinkingLevel(resolvedReasoning(selectedSession) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
@@ -2706,6 +2812,14 @@ const settleFinalizing = async (): Promise<void> => {
     },
     knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined {
       return knowledge?.bindProject(input)
+    },
+    projectKnowledge(change) {
+      if (disposed || closeCurrentPromise !== undefined) throw new Error('Coding session is closing')
+      if (change !== undefined && (compacting || turnStarting || turn !== undefined || run?.state === 'running')) {
+        throw new Error('Wait for the active Coding turn to finish before changing project knowledge.')
+      }
+      return knowledge?.projectKnowledge(change)
+        ?? { status: 'unavailable', revision: null, choices: [], problem: 'MCU_KNOWLEDGE is not enabled.' }
     },
     knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined {
       return knowledge?.removeAsset(ref, options)

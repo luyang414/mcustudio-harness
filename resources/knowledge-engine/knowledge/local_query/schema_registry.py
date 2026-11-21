@@ -23,11 +23,16 @@ SCHEMA_NAMES = (QUERY_SCHEMA, FIELD_SCHEMA, HARDWARE_SCHEMA)
 class SchemaRegistry:
     """Loads the three local schemas and validates against any definition."""
 
-    def __init__(self, directory: Path | None = None):
+    def __init__(self, directory: Path | None = None, *, series: bool = False):
         self.directory = Path(directory) if directory else DESIGN
         self.documents = {}
         for name in SCHEMA_NAMES:
             self.documents[name] = json.loads((self.directory / name).read_bytes())
+        if series:
+            # Public v0.4 releases use the documented SDK tree fingerprint.
+            # The frozen evaluator hashes its own schemas for legacy identity.
+            sdk = self.documents[FIELD_SCHEMA]["$defs"]["SdkRef"]
+            sdk["properties"]["content_fingerprint"]["pattern"] = r"^sha256-tree-v1:[a-f0-9]{64}$"
         self.registry = Registry().with_resources([
             (name, Resource.from_contents(document, default_specification=DRAFT202012))
             for name, document in self.documents.items()

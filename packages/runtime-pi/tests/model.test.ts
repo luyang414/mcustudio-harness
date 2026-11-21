@@ -54,6 +54,12 @@ describe('目录默认推理等级', () => {
     expect(defaultEffortOf(['low', 'high'])).toBe('low')
     expect(defaultEffortOf([])).toBeUndefined()
   })
+  it('优先使用 DeepSeek V4.1 Flash 支持的 high 档', () => {
+    const modelId = 'deepseek/deepseek-v4.1-flash'
+    expect(defaultEffortOf(['low', 'medium', 'high'], modelId)).toBe('high')
+    expect(defaultEffortOf(['low', 'medium'], modelId)).toBe('medium')
+    expect(defaultEffortOf([], modelId)).toBeUndefined()
+  })
 })
 
 describe('模型配置解析', () => {
@@ -95,14 +101,14 @@ describe('模型配置解析', () => {
     expect(config?.contextWindow).toBe(1_000_000)
   })
 
-  it('缺省 api 用 anthropic-messages，空白可选值不进入配置', () => {
+  it('未指定 API 时由模型装配决定协议，空白可选值不进入配置', () => {
     const config = readModelConfig({
       MCU_MODEL_PROVIDER: 'p',
       MCU_MODEL_ID: 'm',
       MCU_MODEL_BASE_URL: '  ',
       MCU_MODEL_API_KEY: '',
     })
-    expect(config).toEqual({ providerId: 'p', modelId: 'm', api: 'anthropic-messages' })
+    expect(config).toEqual({ providerId: 'p', modelId: 'm' })
   })
 
   it('价目四项必须成对出现，负值与非数字都拒绝', () => {
@@ -149,6 +155,21 @@ describe('模型配置解析', () => {
 })
 
 describe('模型绑定装配', () => {
+  it.each([undefined, 'http://127.0.0.1:9/custom'])('retains the catalog protocol when the launch only selects a model and optionally a base URL (%s)', async baseUrl => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-model-route-'))
+    const catalogUrl = 'http://127.0.0.1:9/catalog'
+    try {
+      writeFileSync(join(root, 'models.json'), JSON.stringify({ providers: { fixture: {
+        baseUrl: catalogUrl, api: 'openai-completions',
+        models: [{ id: 'flash', name: 'Flash', contextWindow: 100_000, maxTokens: 2048, input: ['text'] }],
+      } } }))
+      const config = readModelConfig({ MCU_MODEL_PROVIDER: 'fixture', MCU_MODEL_ID: 'flash', MCU_MODEL_BASE_URL: baseUrl })!
+      const binding = await createModelBinding(config, { agentDir: root })
+      expect(binding.model).toMatchObject({ api: 'openai-completions', baseUrl: baseUrl ?? catalogUrl })
+      binding.dispose()
+    } finally { rmSync(root, { recursive: true, force: true }) }
+  })
+
   it('registers the full one-million-token context on the Pi model', async () => {
     const config = readModelConfig({ MCU_MODEL_PROVIDER: 'command-go', MCU_MODEL_ID: 'deepseek/deepseek-v4.1-flash',
       MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'https://api.commandcode.ai/provider/v1',
@@ -182,6 +203,7 @@ describe('模型绑定装配', () => {
       MCU_MODEL_BASE_URL: 'http://127.0.0.1:9', MCU_MODEL_SUPPORTS_IMAGES: '1' })!
     const binding = await createModelBinding(config)
     expect(binding.model.input).toEqual(['text', 'image'])
+    expect(binding.model.api).toBe('anthropic-messages')
     binding.dispose()
   })
 

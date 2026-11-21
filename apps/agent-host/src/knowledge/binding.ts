@@ -63,6 +63,7 @@ export interface EvidenceCatalogEntry {
 export interface ProjectKnowledgeBinding {
   readonly format: typeof PROJECT_BINDING_FORMAT
   readonly revision: number
+  readonly catalog_key?: string
   readonly release: ProtocolRelease
   readonly assets: ManagedAssets
   readonly target: QueryTarget
@@ -128,7 +129,7 @@ function sdkRefOf(value: unknown): ProtocolRelease['sdk_ref'] {
   if (!isRecord(value)) fail('release.sdk_ref must be an object')
   const fingerprint = value['content_fingerprint']
   if (typeof fingerprint !== 'string' || !SDK_FINGERPRINT_PATTERN.test(fingerprint)) {
-    fail('release.sdk_ref.content_fingerprint must be "sha256-tree:<hex>"')
+    fail('release.sdk_ref.content_fingerprint must be "sha256-tree:<hex>" or "sha256-tree-v1:<hex>"')
   }
   return {
     id: text(value['id'], 'release.sdk_ref.id', ID_PATTERN),
@@ -189,17 +190,23 @@ export function parseProtocolRelease(value: unknown): ProtocolRelease {
   }
 }
 
-function baseSnapshotOf(value: unknown): BaseSnapshotInput {
+function baseSnapshotOf(value: unknown, persisted = false): BaseSnapshotInput {
   if (!isRecord(value)) fail('base must be an object')
   const allowed = ['id', 'clock_inputs', 'board_inputs', 'project_resources']
+  if (persisted) allowed.push('content_fingerprint')
   const unknown = Object.keys(value).filter(key => !allowed.includes(key))
   if (unknown.length > 0) fail(`base has unknown fields: ${unknown.sort().join(', ')}`)
-  return {
+  const base = {
     id: text(value['id'], 'base.id', SNAPSHOT_REF_PATTERN),
     ...(value['clock_inputs'] === undefined ? {} : { clock_inputs: value['clock_inputs'] as Record<string, unknown> }),
     ...(value['board_inputs'] === undefined ? {} : { board_inputs: value['board_inputs'] as Record<string, unknown> }),
     ...(value['project_resources'] === undefined ? {} : { project_resources: value['project_resources'] as Record<string, unknown> }),
   }
+  if (persisted && value['content_fingerprint'] !== undefined
+    && value['content_fingerprint'] !== baseSnapshotOfInput(base).content_fingerprint) {
+    fail('base.content_fingerprint does not match the base inputs')
+  }
+  return base
 }
 
 function defaultsOf(value: unknown): ProjectKnowledgeBinding['defaults'] {
@@ -292,16 +299,18 @@ export function readProjectBinding(hostRoot: string, workspaceId: string): Proje
     }
     assertBindingConsistent(release, assets)
     const updatedAt = text(parsed['updated_at'], 'updated_at')
+    const catalogKey = parsed['catalog_key']
     return {
       status: 'bound',
       file,
       binding: {
         format: PROJECT_BINDING_FORMAT,
         revision,
+        ...(catalogKey === undefined ? {} : { catalog_key: text(catalogKey, 'catalog_key', FINGERPRINT_PATTERN) }),
         release,
         assets,
         target: parseTarget(parsed['target']),
-        base: baseSnapshotOf(parsed['base']),
+        base: baseSnapshotOf(parsed['base'], true),
         ...(defaultsOf(parsed['defaults']) === undefined ? {} : { defaults: defaultsOf(parsed['defaults']) as NonNullable<ProjectKnowledgeBinding['defaults']> }),
         ...(evidenceCatalogOf(parsed['evidence_catalog']) === undefined ? {} : { evidence_catalog: evidenceCatalogOf(parsed['evidence_catalog']) as readonly EvidenceCatalogEntry[] }),
         updated_at: updatedAt,
@@ -313,7 +322,7 @@ export function readProjectBinding(hostRoot: string, workspaceId: string): Proje
 }
 
 /**
- * 保存工程绑定。相同 release/target/base 只保留原修订号；任何实质变化递增 `revision`，
+ * 保存工程绑定。相同绑定只保留原修订号；任何实质变化递增 `revision`，
  * 使旧上下文在发布前核对时按 `context_stale` 失效。
  */
 export function writeProjectBinding(hostRoot: string, workspaceId: string, input: {
@@ -323,25 +332,38 @@ export function writeProjectBinding(hostRoot: string, workspaceId: string, input
   readonly base: BaseSnapshotInput
   readonly defaults?: ProjectKnowledgeBinding['defaults']
   readonly evidence_catalog?: readonly EvidenceCatalogEntry[]
+  readonly catalog_key?: string
+  readonly expectedRevision?: number | null
   readonly now?: () => number
 }): ProjectKnowledgeBinding {
   assertBindingConsistent(input.release, input.assets)
   const file = projectBindingFile(hostRoot, workspaceId)
   const current = readProjectBinding(hostRoot, workspaceId)
+  const currentRevision = current.status === 'bound' ? current.binding.revision : null
+  if (input.expectedRevision !== undefined) {
+    if (current.status === 'invalid') fail(`The current project knowledge binding is invalid: ${current.detail}`)
+    if (input.expectedRevision !== currentRevision) fail('Project knowledge revision changed. Refresh the binding before selecting again.')
+  }
+  const { content_fingerprint: _fingerprint, ...base } = baseSnapshotOfInput(input.base)
   const now = input.now ?? (() => Date.now())
   const sameBinding = current.status === 'bound'
+    && current.binding.catalog_key === input.catalog_key
     && contentDigest(current.binding.release) === contentDigest(input.release)
     && contentDigest(current.binding.assets) === contentDigest(input.assets)
     && contentDigest(current.binding.target) === contentDigest(input.target)
-    && contentDigest(current.binding.base) === contentDigest(input.base)
-  const revision = sameBinding ? current.binding.revision : (current.status === 'bound' ? current.binding.revision + 1 : 1)
+    && contentDigest(current.binding.base) === contentDigest(base)
+    && contentDigest(current.binding.defaults ?? null) === contentDigest(input.defaults ?? null)
+    && contentDigest(current.binding.evidence_catalog ?? []) === contentDigest(input.evidence_catalog ?? [])
+  if (sameBinding) return current.binding
+  const revision = (currentRevision ?? 0) + 1
   const binding: ProjectKnowledgeBinding = {
     format: PROJECT_BINDING_FORMAT,
     revision,
+    ...(input.catalog_key === undefined ? {} : { catalog_key: input.catalog_key }),
     release: input.release,
     assets: input.assets,
     target: input.target,
-    base: input.base,
+    base,
     ...(input.defaults === undefined ? {} : { defaults: input.defaults }),
     ...(input.evidence_catalog === undefined ? {} : { evidence_catalog: input.evidence_catalog }),
     updated_at: new Date(now()).toISOString(),

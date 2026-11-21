@@ -46,6 +46,7 @@ if str(TOOLS) not in sys.path:
 
 import kbq_assessment as engine  # noqa: E402
 from kbq import QueryError  # noqa: E402
+from kb_series_package import FORMAT as SERIES_FORMAT, SeriesPackage  # noqa: E402
 from schema_registry import SchemaRegistry, FIELD_SCHEMA  # noqa: E402
 
 CONTRACT = "mcu-kb-local-query/0.1"
@@ -326,6 +327,16 @@ def find_asset(host: dict, kind: str, ref: dict):
     return matches[0] if matches else None
 
 
+def series_call(function, *args):
+    try:
+        return function(*args)
+    except QueryError as exc:
+        code = exc.reason if exc.reason in EXECUTION_ERRORS else "package_corrupt"
+        fail(code, exc.detail)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, engine.ValidationError) as exc:
+        fail("package_corrupt", f"series package rejected: {exc}")
+
+
 def load_hardware_asset(asset: dict) -> tuple[dict, dict, dict, dict]:
     directory = Path(asset["directory"])
     package = directory / "hardware" if (directory / "hardware" / "manifest.json").is_file() else directory
@@ -441,7 +452,12 @@ def resolve_binding(host: dict, registry: SchemaRegistry) -> dict:
     hardware = find_asset(host, "hardware", release["package"])
     if hardware is None:
         fail("package_unavailable", "host does not supply the hardware package named by release.package")
-    pkg, system, peripherals, scopes = load_hardware_asset(hardware)
+    series = None
+    if release["format_version"] == SERIES_FORMAT:
+        series = series_call(SeriesPackage, hardware["directory"], release, base.get("clock_inputs"))
+        pkg, system, peripherals, scopes = series.hardware
+    else:
+        pkg, system, peripherals, scopes = load_hardware_asset(hardware)
     actual = engine.pkg_ref(pkg)
     if actual != release["package"]:
         fail("package_corrupt",
@@ -473,6 +489,14 @@ def resolve_binding(host: dict, registry: SchemaRegistry) -> dict:
     if len(devices) != 1 or len(instances) != 1:
         fail("target_out_of_scope",
              "device, package or instance is outside the package's declared coverage")
+    if series is not None:
+        series_call(series.descriptor, "ruleset", release["ruleset_ref"], target)
+        sdk_ref = release.get("sdk_binding_ref")
+        if ("sdk_ref" in release) != (sdk_ref is not None):
+            fail("invalid_request", "series release must supply sdk_ref and sdk_binding_ref together")
+        if sdk_ref is not None:
+            descriptor = series_call(series.descriptor, "sdk_binding", sdk_ref, target)
+            series_call(series.sdk_source, descriptor, {key: sdk_ref[key] for key in ("id", "version")}, target)
     return {
         "binding": binding,
         "release": release,
@@ -487,6 +511,7 @@ def resolve_binding(host: dict, registry: SchemaRegistry) -> dict:
         "peripheral": peripheral,
         "scopes": scopes,
         "hardware_asset": hardware,
+        "series": series,
     }
 
 
@@ -506,6 +531,7 @@ def execution_profile() -> dict:
     registry = engine.registry_ref()
     build = digest({
         "entry": file_digest(Path(__file__).resolve()),
+        "series_adapter": file_digest(Path(__file__).with_name("kb_series_package.py")),
         "registry": registry,
         "contract": CONTRACT,
     })
@@ -733,6 +759,9 @@ def project_clocks(resolved: dict) -> tuple[dict, str, str | None, list]:
         try:
             context["facts"], context["conflicts"] = engine.active_facts(context)
             check = engine.check_clock(context, "clock")
+            if (resolved["series"] is not None and check["outcome"] == "pass"
+                    and not resolved["series"].clock_within_limits(target, resolved["peripheral"]["class"])):
+                check = {"outcome": "unknown", "reason": "clock_path_incomplete"}
         except (KeyError, ValueError, StopIteration) as exc:
             check = {"outcome": "unknown", "reason": "clock_path_incomplete",
                      "details": {"detail": str(exc)}}
@@ -856,6 +885,58 @@ def resolve_page(request: dict, resolved: dict, host: dict, total: int) -> tuple
     return offset, limit, next_cursor
 
 
+def project_dma_assignment(resolved: dict, query: dict) -> tuple[dict, list]:
+    result = dict(direction=query["direction"], channel=query["channel"],
+                  status="unknown", reason="dma_request_unmapped")
+    series = resolved["series"]
+    if series is None or "resources" not in resolved["binding"]["sections"]:
+        return result, []
+    mapping = series.dma_mapping(resolved["target"], query["direction"], query["channel"])
+    if mapping is None:
+        return result, []
+    request, channel, binding = mapping
+    result.update(channel=channel["native_name"], channel_ref=channel["id"],
+                  request_ref=request["id"], signal=request["signal"])
+    completion_irq = binding.get("completion_irq_ref", channel.get("completion_irq_ref"))
+    if completion_irq is not None:
+        result["completion_irq_ref"] = completion_irq
+    if "selector_ref" in binding:
+        result.update(selector_ref=binding["selector_ref"], selector_value=binding["value"])
+    evidence = knowledge_refs(mapping)
+    snapshot = resolved["base"].get("project_resources", {})
+    uses = [row for row in snapshot.get("usages", []) if row["resource_ref"] == channel["id"]]
+    if uses:
+        result.update(status="conflict", reason="dma_channel_conflict", occupancy_source="project_snapshot")
+        evidence.extend(snapshot["evidence_refs"])
+        for use in uses:
+            evidence.extend(use["evidence_refs"])
+    elif query.get("declared_occupied"):
+        result.update(status="conflict", reason="dma_channel_conflict", occupancy_source="user_declaration")
+    elif channel["id"] in snapshot.get("coverage", []):
+        result.update(status="known", reason=None, occupancy_source="project_snapshot")
+        evidence.extend(snapshot["evidence_refs"])
+    else:
+        result["reason"] = "resource_coverage_missing"
+    return result, evidence
+
+
+def fact_evidence_locations(resolved: dict, refs: list) -> list:
+    index = resolved["pkg"]["evidence"]
+    locations = []
+    for ref in refs:
+        if ref["kind"] != "knowledge":
+            continue
+        record = index["evidence"].get(ref["ref"])
+        if record is None or record["review"] != "source_checked":
+            continue
+        source = index["sources"][record["source_ref"]]
+        locations.append(dict(evidence_ref=ref, title=source["title"],
+                              source_version=source["version"], locator=record["locator"]))
+        if len(locations) == 8:
+            break
+    return locations
+
+
 def operation_facts(request: dict, host: dict, resolved: dict) -> dict:
     require_live_context(request, resolved)
     arguments = request["arguments"]
@@ -863,7 +944,13 @@ def operation_facts(request: dict, host: dict, resolved: dict) -> dict:
     if arguments["instance_ref"] != target["instance"]:
         fail("instance_out_of_scope", "instance_ref is not the instance bound to this context")
     section = arguments["section"]
-    if section not in resolved["binding"]["sections"]:
+    dma_query = arguments.get("dma_assignment")
+    if dma_query is not None:
+        fields = empty_projection(section)
+        assignment, assignment_evidence = project_dma_assignment(resolved, dma_query)
+        projection = dict(fields, dma_assignment=assignment)
+        status, reason, gaps, next_cursor = "known", None, [], None
+    elif section not in resolved["binding"]["sections"]:
         fields, status, reason, gaps = empty_projection(section), "unknown", "section_not_covered", []
         offset, limit, next_cursor = 0, arguments.get("limit", DEFAULT_PAGE_LIMIT), None
         total = 0
@@ -879,7 +966,11 @@ def operation_facts(request: dict, host: dict, resolved: dict) -> dict:
                       for key, value in fields.items()}
         for name in ARRAY_FIELDS[section]:
             projection[name] = [value for field, value in page if field == name]
-    evidence = []
+    include_evidence = arguments.get("include_evidence", False)
+    evidence = assignment_evidence if dma_query is not None else []
+    if include_evidence:
+        # Prefer the actual mux routes on the returned page over other pad metadata.
+        evidence.extend(knowledge_refs(projection.get("routes", [])))
     for name in ARRAY_FIELDS.get(section, []):
         evidence.extend(knowledge_refs(fields.get(name, [])))
     base = resolved["base"]
@@ -894,6 +985,8 @@ def operation_facts(request: dict, host: dict, resolved: dict) -> dict:
         "gap_refs": gaps[:64],
         "evidence_refs": dedupe_evidence(evidence)[:64],
     }
+    if include_evidence:
+        data["evidence_locations"] = fact_evidence_locations(resolved, data["evidence_refs"])
     if next_cursor:
         data["next_cursor"] = next_cursor
     return {
@@ -1064,6 +1157,73 @@ def operation_assess(request: dict, host: dict, resolved: dict, registry: Schema
     if errors:
         fail("assessment_input_missing", "composed assessment request is invalid: " + errors[0])
 
+    if resolved["series"] is None:
+        result = assess_legacy(host, resolved, snapshot, request03)
+    else:
+        result = assess_series(host, resolved, snapshot, request03, registry)
+    verify_assessment_receipt(result, resolved, snapshot, profile, scope, registry)
+    data = {
+        "context_ref": binding["context_ref"],
+        "context_snapshot_ref": {
+            "id": resolved["base"]["id"],
+            "content_fingerprint": resolved["base"]["content_fingerprint"],
+        },
+        "snapshot_ref": {"id": snapshot["id"], "content_fingerprint": snapshot_fingerprint},
+        "release_ref": {"id": resolved["release"]["id"], "content_fingerprint": digest(resolved["release"])},
+        "sdk_binding_ref": resolved["release"].get("sdk_binding_ref"),
+        "execution_profile": execution_profile(),
+        "result": result,
+    }
+    return {
+        "contract": CONTRACT,
+        "request_id": request["request_id"],
+        "operation": "assess",
+        "data": data,
+    }
+
+
+def assess_series(host: dict, resolved: dict, snapshot: dict, request03: dict, registry: SchemaRegistry) -> dict:
+    series = resolved["series"]
+    release = resolved["release"]
+    target = resolved["target"]
+    pinned_ruleset = find_asset(host, "ruleset", release["ruleset_ref"])
+    if pinned_ruleset is None:
+        fail("package_unavailable", "host does not supply the selected series ruleset")
+    ruleset = series_call(series.ruleset, pinned_ruleset, target)
+    sdk_ref = release.get("sdk_binding_ref")
+    pinned_sdk = find_asset(host, "sdk_binding", sdk_ref) if sdk_ref else None
+    if sdk_ref is not None and pinned_sdk is None:
+        fail("package_unavailable", "host does not supply the selected series SDK binding")
+    with series.projected_hardware(target, resolved["peripheral"]["class"]) as (root, projected_package):
+        projected_release = {
+            **release, "package": projected_package, "format_version": engine.FORMAT,
+            "structure_profile": engine.PROFILE, "ruleset_ref": engine.asset_ref(ruleset),
+        }
+        if pinned_sdk is not None:
+            sdk_binding = series_call(series.sdk_binding, pinned_sdk, target, projected_package)
+            projected_release.update(sdk_ref=sdk_binding["sdk_ref"], sdk_binding_ref=engine.asset_ref(sdk_binding))
+            write_input(root, "sdk-binding.json", sdk_binding)
+        else:
+            projected_release.pop("sdk_ref", None)
+            projected_release.pop("sdk_binding_ref", None)
+        projected_snapshot = dict(snapshot, release_fingerprint=digest(projected_release))
+        arguments = request03["arguments"]
+        projected_request = dict(request03, packages=[projected_package],
+                                 arguments=dict(arguments, snapshot_fingerprint=digest(projected_snapshot)))
+        write_input(root, "release.json", projected_release)
+        write_input(root, "snapshot.json", projected_snapshot)
+        write_input(root, "ruleset.json", ruleset)
+        result = engine.assessment(root, projected_request)
+        verify_assessment_receipt(result, dict(resolved, release=projected_release), projected_snapshot,
+                                  arguments["assessment_profile"], arguments["assessment_scope"], registry)
+    result["package"] = release["package"]
+    data = result["data"]
+    data["snapshot_fingerprint"] = request03["arguments"]["snapshot_fingerprint"]
+    data.update(release_ref=release["id"], release_fingerprint=digest(release), ruleset_ref=release["ruleset_ref"])
+    return result
+
+
+def assess_legacy(host: dict, resolved: dict, snapshot: dict, request03: dict) -> dict:
     ruleset_asset = find_asset(host, "ruleset", resolved["release"]["ruleset_ref"])
     if ruleset_asset is None:
         fail("package_unavailable", "host does not supply the ruleset named by release.ruleset_ref")
@@ -1112,25 +1272,7 @@ def operation_assess(request: dict, host: dict, resolved: dict, registry: Schema
         fail("query_failed", f"executor protocol error {code_value}: {detail}")
     if not isinstance(result, dict):
         fail("result_invalid", "assessment executor receipt is not an object")
-    verify_assessment_receipt(result, resolved, snapshot, profile, scope, registry)
-    data = {
-        "context_ref": binding["context_ref"],
-        "context_snapshot_ref": {
-            "id": resolved["base"]["id"],
-            "content_fingerprint": resolved["base"]["content_fingerprint"],
-        },
-        "snapshot_ref": {"id": snapshot["id"], "content_fingerprint": snapshot_fingerprint},
-        "release_ref": {"id": resolved["release"]["id"], "content_fingerprint": digest(resolved["release"])},
-        "sdk_binding_ref": resolved["release"].get("sdk_binding_ref"),
-        "execution_profile": execution_profile(),
-        "result": result,
-    }
-    return {
-        "contract": CONTRACT,
-        "request_id": request["request_id"],
-        "operation": "assess",
-        "data": data,
-    }
+    return result
 
 
 # ---------------------------------------------------------------------------
@@ -1168,7 +1310,11 @@ def operation_evidence(request: dict, host: dict, resolved: dict) -> dict:
         asset = find_asset(host, "sdk_binding", sdk_ref) if sdk_ref else None
         if asset is None:
             fail("evidence_out_of_scope", "no SDK binding asset is available for this context")
-        binding = load_sdk_asset(asset, sdk_ref)
+        if resolved["series"] is None:
+            binding = load_sdk_asset(asset, sdk_ref)
+        else:
+            binding = series_call(resolved["series"].sdk_binding, asset, resolved["target"],
+                                  resolved["release"]["package"])
         record = {item["id"]: item for item in binding["evidence"]}.get(ref["ref"])
         sources = {item["id"]: item for item in binding["sources"]}
         if record is None or record["source_ref"] not in sources:
@@ -1314,6 +1460,10 @@ def main(argv=None) -> int:
         operation = safe_operation(request)
         request = validate_request(request, registry)
         host = load_host(document["host"])
+        context = host["context"]
+        release = context.get("release") if isinstance(context, dict) else None
+        if isinstance(release, dict) and release.get("format_version") == SERIES_FORMAT:
+            registry = SchemaRegistry(series=True)
         receipt = dispatch(request, host, registry)
         problems = verify_receipt(request, receipt, host)
         if problems:

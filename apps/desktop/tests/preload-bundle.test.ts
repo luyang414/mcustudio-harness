@@ -5,6 +5,7 @@ import { runInNewContext } from 'node:vm'
 import type { CodingAction, CodingQuery, DshRevertRequest } from '@agent-desktop/desktop-protocol'
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
+import type { McuDesktopApi } from '../renderer/src/api.js'
 
 const root = resolve(import.meta.dirname, '../../..')
 const desktop = resolve(root, 'apps/desktop')
@@ -71,7 +72,7 @@ describe('sandbox preload bundle', () => {
           return { contextBridge: { exposeInMainWorld: (name: string, value: Record<string, unknown>) => { bridges[name] = value } },
             ipcRenderer: { sendSync: () => undefined, invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() } } }
         },
-        process: { argv: dsh ? ['--local-dsh-host'] : [], platform: 'linux', isMainFrame: true },
+        process: { argv: dsh ? ['--local-dsh-host', '--mcu-studio-shell'] : [], platform: 'linux', isMainFrame: true },
         location: { protocol: 'dsh-local:', host: 'app' }, window: { localStorage: { setItem() {} } },
         console, module: { exports: {} }, exports: {},
       }
@@ -102,6 +103,18 @@ describe('sandbox preload bundle', () => {
         ['desktop:dsh-coding-changes'],
         ['desktop:dsh-revert-changes', revert],
         ['desktop:dsh-settings-document', { op: 'open' }],
+      ])
+
+      expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
+      const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
+      expect(Object.keys(mcu).sort()).toEqual([
+        'knowledge', 'projectInfo', 'projectKnowledge', 'quitReview', 'saveProjectDetails', 'setProjectKnowledge',
+      ])
+      await mcu.projectInfo()
+      await mcu.knowledge.list()
+      await mcu.quitReview.quitState()
+      expect(requests.slice(-3)).toEqual([
+        ['desktop:project-info'], ['desktop:knowledge-list'], ['desktop:quit-review-state'],
       ])
     }
   })

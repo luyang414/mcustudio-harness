@@ -13,6 +13,10 @@
     "./testing": {
       "types": "./lib/testing/index.d.ts",
       "import": "./lib/testing/index.js"
+    },
+    "./reference-types": {
+      "types": "./lib/reference-types.d.ts",
+      "import": "./lib/reference-types.js"
     }
   },
   "files": [

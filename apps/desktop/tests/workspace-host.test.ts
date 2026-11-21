@@ -42,6 +42,23 @@ it('模型未配置的 idle 也是可切换状态：进入目标工作区后再�
   expect(candidate.dispose).not.toHaveBeenCalled()
 })
 
+it('retains the current project while the candidate has only published its initial idle snapshot', async () => {
+  vi.useFakeTimers()
+  try {
+    const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
+    let status = 'idle'
+    const candidate = { start: async () => {}, dispose: vi.fn(async () => {}), view: () => ({ snapshot: { session: { status } } }) }
+    const replacing = startReplacementHost(owner, candidate)
+    const observed = replacing.catch((error: unknown) => error)
+    await vi.advanceTimersByTimeAsync(100)
+    expect.soft(owner.dispose).not.toHaveBeenCalled()
+    status = 'failed'
+    await vi.advanceTimersByTimeAsync(100)
+    expect(await observed).toEqual(new Error('Workspace session failed to start'))
+    expect(candidate.dispose).toHaveBeenCalledOnce()
+  } finally { vi.useRealTimers() }
+})
+
 it.each([
   [{ status: 'failed', error: 'model initialization failed' }, /model initialization failed/u],
 ])('候选 Host 未就绪时保留当前 Host', async (session, error) => {

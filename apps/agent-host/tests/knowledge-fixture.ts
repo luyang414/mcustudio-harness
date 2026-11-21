@@ -129,7 +129,10 @@ interface PrototypeFacts {
  */
 function verifiedPrototypeRoot(root: string): string {
   const target = join(root, 'verified-prototype')
-  copyTree(PROTOTYPE, target)
+  copyTree(join(PROTOTYPE, 'hardware'), join(target, 'hardware'))
+  for (const name of ['release.json', 'ruleset.json', 'sdk-binding.json', 'snapshot.json']) {
+    copyFileSync(join(PROTOTYPE, name), join(target, name))
+  }
   const corePath = join(target, 'hardware', 'system', 'core.json')
   const core = readJson<Record<string, unknown>>(corePath)
   const routes = core['routes'] as Record<string, unknown>[]

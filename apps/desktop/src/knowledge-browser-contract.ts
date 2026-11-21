@@ -1,4 +1,6 @@
-/** JSON responses exposed to the platform renderer by the knowledge browser. */
+import type { DocumentReference, ReferenceBundle, ReferenceDocument, ReferenceMatch } from '@agent-desktop/knowledge-assets/reference-types'
+
+/** JSON responses exposed to the DSH renderer by the knowledge browser. */
 export type KnowledgeJson = null | boolean | number | string | readonly KnowledgeJson[] | { readonly [key: string]: KnowledgeJson }
 
 export interface KnowledgePackageRef {
@@ -44,4 +46,9 @@ export interface KnowledgeBrowserApi {
   read(ref: KnowledgePackageRef, document: string): Promise<KnowledgeDocument>
   evidence(ref: KnowledgePackageRef, id: string): Promise<KnowledgeEvidence>
   importPackage(): Promise<KnowledgeImport>
+  referenceBundles(): Promise<readonly ReferenceBundle[]>
+  registerReferences(): Promise<ReferenceBundle | null>
+  searchReferences(bundle: string, query: string): Promise<readonly ReferenceMatch[]>
+  readReference(ref: DocumentReference): Promise<ReferenceDocument>
+  openReferencePdf(ref: DocumentReference): Promise<void>
 }

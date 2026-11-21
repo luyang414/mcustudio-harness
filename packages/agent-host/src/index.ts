@@ -1,6 +1,7 @@
 export { AgentHost, type AgentHostOptions } from './host.js'
 export { CommandNotFoundError, type CommandNotFoundDetail } from './errors.js'
 export { workspacePath, protectedWorkspaceName } from './workspace-path.js'
+export { PeripheralEditRecoveryError, preparePeripheralEdits } from './peripheral-edits.js'
 export { searchWorkspace, type WorkspaceSearchResult } from './workspace-search.js'
 export { findWorkspaceFiles, searchWorkspaceContent, type SearchStatus, type WorkspaceContentSearchResult, type WorkspaceFindResult, type RipgrepOptions } from './workspace-rg.js'
 export { readWorkspaceFile, type WorkspaceReadResult } from './workspace-read.js'

@@ -79,11 +79,15 @@
     "files": [
       {
         "path": "knowledge/local_query/kb_local_query.py",
-        "sha256": "4e91f9eedcb4724e58c196fdded58e227cce2881f8481d8f30b51c0b1edb3547"
+        "sha256": "365de23a6d1342a296dcd8b8025cea528beb53276df5e342f0c89943866d45f2"
+      },
+      {
+        "path": "knowledge/local_query/kb_series_package.py",
+        "sha256": "91f661c5ce3297722274b34a3faa5cad88714fefb117dcd48c10eba29075274f"
       },
       {
         "path": "knowledge/local_query/schema_registry.py",
-        "sha256": "bff4d734b04006cfcc30adf6fce4328128d0fc4e334f15c309064e2f90904069"
+        "sha256": "1914c4e37283901f71cc71c14917ab7cac770216ceb6cf781349f657a85a19b4"
       },
       {
         "path": "knowledge/tools/kbq.py",
@@ -95,7 +99,7 @@
       },
       {
         "path": "docs/mcu-studio/design/知识库本机查询.schema.json",
-        "sha256": "1b33f4c6b04c098e4ab15fb1950418e1bd8b5d7fc83295f0f5c319feeb8f77ad"
+        "sha256": "c0b9430908fea8e49660c6690090c44e5e9c8861765aa55554b9faff02dfd887"
       },
       {
         "path": "docs/mcu-studio/design/知识库字段设计-PY32F072E.schema.json",

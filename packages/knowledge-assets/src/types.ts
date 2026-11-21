@@ -20,9 +20,13 @@ export interface AssetFileRecord {
   readonly bytes: number
 }
 
+export const UNIFIED_SECTION_KINDS = ['system', 'peripheral', 'documents', 'sdk', 'templates', 'assessment'] as const
+export const EMBEDDED_ASSET_KINDS = ['hardware', 'sdk_binding', 'ruleset', 'template_mapping'] as const
+
 export interface SectionRecord {
   readonly id: string
-  readonly kind: 'system' | 'peripheral'
+  readonly kind: (typeof UNIFIED_SECTION_KINDS)[number]
+  readonly schema?: string
   readonly files: readonly string[]
   readonly coverage: 'partial' | 'complete'
   readonly scope_refs: readonly string[]
@@ -38,7 +42,27 @@ export interface PackageDescriptor {
   readonly title?: string
   readonly vendor?: string
   readonly family?: string
+  readonly series?: string
 }
+
+export interface ImplementationIdentity {
+  readonly kind: string
+  readonly id: string
+  readonly version: string
+}
+
+export interface EmbeddedAssetRecord extends AssetRef {
+  readonly kind: (typeof EMBEDDED_ASSET_KINDS)[number]
+  readonly sections: readonly string[]
+  readonly files: readonly string[]
+  readonly scope_refs: readonly string[]
+  readonly source_refs: readonly string[]
+  readonly dependency_refs: readonly ImplementationIdentity[]
+}
+
+export type EmbeddedAssetResolution =
+  | { readonly status: 'ok'; readonly asset: EmbeddedAssetRecord; readonly location: string }
+  | { readonly status: 'error'; readonly code: KnowledgeAssetCode; readonly message: string }
 
 export interface CoverageSummary {
   readonly complete: number
@@ -62,6 +86,7 @@ export interface AssetRecord {
   readonly distribution: DistributionRecord
   readonly coverage?: CoverageSummary
   readonly sections?: readonly SectionRecord[]
+  readonly assets?: readonly EmbeddedAssetRecord[]
   readonly files: readonly AssetFileRecord[]
   readonly evidence_file?: string
   readonly notice?: string
@@ -228,16 +253,23 @@ export interface EvidenceSource {
   readonly publisher?: string
   readonly version?: string
   readonly sha256?: string
+  readonly fingerprint?: string
   readonly license?: string
   readonly redistribution?: string
   readonly size_bytes?: number
 }
+
+export type EvidenceLocator =
+  | { readonly kind: 'pdf'; readonly page_start: number; readonly page_end: number; readonly printed_page?: string }
+  | { readonly kind: 'sdk'; readonly path: string; readonly line_start: number; readonly line_end: number; readonly file_sha256: string; readonly symbol?: string }
+  | { readonly kind: 'legacy'; readonly text: string }
 
 export interface EvidenceRecord {
   readonly id: string
   readonly source_ref: string
   readonly review?: string
   readonly locator: string
+  readonly typed_locator?: EvidenceLocator
   readonly anchor?: string
   readonly lines?: readonly number[]
   readonly kind?: string

@@ -6,22 +6,15 @@ import './styles/vendor/focus.css'
 import './styles/vendor/scrollbar.css'
 import './styles/app.css'
 import { App } from './App'
-import { BuildPage } from './build/BuildPage'
-import { PlatformHomePage } from './platform/PlatformHomePage'
 import { bindView } from './state/view-store'
 
-/** 同一个 renderer 包承载默认工作台、构建记录、工程概览与平台主页。 */
-const hash = window.location.hash.replace(/^#\/?/u, '')
-const buildPage = hash === 'build'
-const overviewPage = hash === 'overview'
-const platformPage = hash === 'platform'
-if (!buildPage && !overviewPage && !platformPage) bindView(window.mcuDesktop)
+bindView(window.mcuDesktop)
 
 const container = document.getElementById('root')
 if (container === null) throw new Error('missing #root')
 
 createRoot(container).render(
   <StrictMode>
-    {platformPage || overviewPage ? <PlatformHomePage /> : buildPage ? <BuildPage /> : <App />}
+    <App />
   </StrictMode>,
 )

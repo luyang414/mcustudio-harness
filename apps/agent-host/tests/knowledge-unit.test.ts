@@ -7,6 +7,7 @@ import {
   KnowledgeError,
   adapterErrorCode,
   anchoredExecutionProfile,
+  baseSnapshotOfInput,
   appendRecord,
   parseProtocolRelease,
   parseRequestArguments,
@@ -55,6 +56,17 @@ const release: ProtocolRelease = {
 const target = { vendor: 'puya', family: 'DEMO', part: 'DEMO001', package_definition_id: 'DEMO001:LQFP64', instance: 'instance:usart1' }
 
 describe('模型面参数校验（RequestArguments）', () => {
+  it('keeps an explicit DMA assignment check on the resources branch', () => {
+    const request = { operation: 'facts', context_ref: `ctx_${'a'.repeat(32)}`, instance_ref: 'puya:usart2',
+      section: 'resources', dma_assignment: { direction: 'rx', channel: 'DMA1_Channel2', declared_occupied: true } }
+    expect(parseRequestArguments(request)).toEqual(request)
+    expect(parseRequestArguments({ ...request, include_evidence: true })).toEqual({ ...request, include_evidence: true })
+    expect(() => parseRequestArguments({ ...request, include_evidence: 'true' })).toThrow(/include_evidence/u)
+    expect(() => parseRequestArguments({ ...request, section: 'clocks' })).toThrow(/dma_assignment/u)
+    expect(() => parseRequestArguments({ ...request, dma_assignment: { ...request.dma_assignment, declared_occupied: false } })).toThrow(/declared_occupied/u)
+    expect(() => parseRequestArguments({ ...request, dma_assignment: { ...request.dma_assignment, owner: 'adc' } })).toThrow(/dma_assignment/u)
+  })
+
   it('只接受契约分支字段，未知字段在启动子进程前被拒绝', () => {
     expect(() => parseRequestArguments({ operation: 'facts', context_ref: `ctx_${'a'.repeat(32)}`, instance_ref: 'puya:usart1', section: 'pins', package: 'C:/x' }))
       .toThrow(/unknown fields/u)
@@ -100,6 +112,18 @@ describe('模型面参数校验（RequestArguments）', () => {
 })
 
 describe('工程绑定与目录登记', () => {
+  it('keeps the revision when rebinding the same base with a computed fingerprint', () => {
+    const hostRoot = temp()
+    const base = { id: 'basis:a', clock_inputs: { frequency: 8_000_000 } }
+    const input = { release, assets: { hardware, ruleset, sdk_binding: sdkBinding }, target, base }
+    const current = writeProjectBinding(hostRoot, 'workspace-a', input)
+    const fingerprinted = baseSnapshotOfInput(base)
+    expect(writeProjectBinding(hostRoot, 'workspace-a', { ...input, base: fingerprinted }).revision).toBe(1)
+    writeFileSync(join(hostRoot, 'projects', 'workspace-a.json'), JSON.stringify({ ...current, base: fingerprinted }))
+    expect(writeProjectBinding(hostRoot, 'workspace-a', input).revision).toBe(1)
+    expect(readProjectBinding(hostRoot, 'workspace-a')).toMatchObject({ status: 'bound', binding: { base, revision: 1 } })
+  })
+
   it('保存后可读，相同事实不递增修订，切换 release 递增修订', () => {
     const hostRoot = temp()
     const first = writeProjectBinding(hostRoot, 'workspace-a', { release, assets: { hardware, ruleset, sdk_binding: sdkBinding }, target, base: { id: 'basis:a' } })
@@ -363,11 +387,17 @@ describe('上下文注册表', () => {
     expect(readWorkspaceReferences(hostRoot, 'workspace-a')).toContainEqual(hardware)
   })
 
-  it('证据引用去重并封顶，提议快照 ID 每个提议独立', () => {
+  it('引脚回执占用 64 条证据后，仍登记后续资源证据', () => {
     const registry = contexts()
     const context = registry.get('session-a', create(registry))
-    for (let index = 0; index < 80; index += 1) registry.recordIssued(context, [{ kind: 'knowledge', ref: `ev.${index}` }, { kind: 'knowledge', ref: 'ev.0' }])
-    expect(context.issuedEvidenceRefs.length).toBe(64)
+    const pins = Array.from({ length: 64 }, (_, index) => ({ kind: 'knowledge', ref: `ev.pin.${index}` }))
+    const dma = { kind: 'knowledge', ref: 'ev.dma' }
+    registry.recordIssued(context, pins)
+    registry.recordIssued(context, [pins[0]!, dma])
+    expect(context.issuedEvidenceRefs.size).toBe(65)
+    expect(registry.hasIssued(context, dma)).toBe(true)
+    expect(registry.hasIssued(context, { ...dma, kind: 'project' })).toBe(false)
+
     const first = registry.nextProposalId(context)
     const second = registry.nextProposalId(context)
     expect(first).not.toBe(second)

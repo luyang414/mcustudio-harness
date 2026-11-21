@@ -32,8 +32,8 @@ export interface ModelMetadataOverride {
 export interface ModelProviderConfig {
   providerId: string
   modelId: string
-  /** Pi 的 api 标识（如 anthropic-messages / openai-completions）；未知值交由 provider 决定。 */
-  api: string
+  /** Pi 的 API 标识（如 anthropic-messages / openai-completions），缺省沿用目录模型的协议。 */
+  api?: string
   baseUrl?: string
   apiKey?: string
   displayName?: string
@@ -64,18 +64,16 @@ export interface ModelBinding {
   costKnown: boolean
   /** 模型真实支持的推理等级（来自 Pi 的 thinkingLevelMap）；无推理能力时为空。 */
   thinkingLevels: readonly string[]
-  /** 目录默认推理等级：优先 medium，否则第一个真实等级；无推理能力时不出现。 */
+  /** 由模型身份和支持的档位决定的默认推理等级。 */
   defaultEffort?: string
   dispose(): void
 }
 
 /**
- * 目录默认推理等级：模型没有显式 defaultEffort 元数据时，与模型目录展示保持一致。
- * @param levels - 模型真实支持的推理等级。
- * @returns `medium`（若支持）或第一个等级；无等级时 undefined。
+ * DeepSeek V4.1 Flash 支持 high 时默认用 high。通用默认值为 medium 或首个支持的档位。
  */
-export function defaultEffortOf(levels: readonly string[]): string | undefined {
-  if (levels.length === 0) return undefined
+export function defaultEffortOf(levels: readonly string[], modelId?: string): string | undefined {
+  if (modelId === 'deepseek/deepseek-v4.1-flash' && levels.includes('high')) return 'high'
   return levels.includes('medium') ? 'medium' : levels[0]
 }
 
@@ -118,7 +116,7 @@ export function reconfigureModelMetadata(binding: ModelBinding, override: ModelM
   const { metadataOverride: _old, ...config } = binding.config
   const { defaultEffort: _previous, ...rest } = binding
   const thinkingLevels = thinkingLevelsOf(model)
-  const defaultEffort = defaultEffortOf(thinkingLevels)
+  const defaultEffort = defaultEffortOf(thinkingLevels, model.id)
   return { ...rest, baseModel, model, config: override === undefined ? config : { ...config, metadataOverride: override },
     thinkingLevels, ...(defaultEffort === undefined ? {} : { defaultEffort }) }
 }
@@ -161,6 +159,7 @@ export function readModelConfig(env: NodeJS.ProcessEnv): ModelProviderConfig | u
     throw new Error('MCU_MODEL_SUPPORTS_IMAGES must be 0 or 1')
   }
   const baseUrl = env.MCU_MODEL_BASE_URL?.trim()
+  const api = env.MCU_MODEL_API?.trim()
   const apiKey = env.MCU_MODEL_API_KEY?.trim()
   const displayName = env.MCU_MODEL_NAME?.trim()
   const priceParts = {
@@ -185,7 +184,7 @@ export function readModelConfig(env: NodeJS.ProcessEnv): ModelProviderConfig | u
   return {
     providerId,
     modelId,
-    api: env.MCU_MODEL_API?.trim() || DEFAULT_API,
+    ...(api === undefined || api === '' ? {} : { api }),
     ...(baseUrl === undefined || baseUrl === '' ? {} : { baseUrl }),
     ...(apiKey === undefined || apiKey === '' ? {} : { apiKey }),
     ...(displayName === undefined || displayName === '' ? {} : { displayName }),
@@ -219,14 +218,16 @@ export async function createModelBinding(config: ModelProviderConfig, opts: { ag
   if (needsRegister) {
     const name = config.displayName ?? config.modelId
     const reasoning = config.reasoning ?? existingModel?.reasoning ?? false
+    // 只覆盖地址时，仍沿用目录模型的协议。
+    const api = config.api ?? existingModel?.api ?? DEFAULT_API
     runtime.registerProvider(config.providerId, {
       name: config.displayName ?? existing?.name ?? config.providerId,
       ...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
-      ...(config.api === undefined ? {} : { api: config.api }),
+      api,
       models: [{
         id: config.modelId,
         name,
-        ...(config.api === undefined ? {} : { api: config.api }),
+        api,
         reasoning,
         ...(config.thinkingLevels === undefined ? {} : { thinkingLevelMap: config.thinkingLevels }),
         input: config.supportsImages === true ? ['text', 'image'] : ['text'],

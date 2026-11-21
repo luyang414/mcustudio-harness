@@ -334,7 +334,8 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
       const diff = recordAt(entry, entryPath)
       return { path: pathAt(diff['path'], child(entryPath, 'path')), oldText: diff['oldText'] === null ? null : textAt(diff['oldText'], child(entryPath, 'oldText')), newText: textAt(diff['newText'], child(entryPath, 'newText')) }
     })
-    if (diffs.length > 2 || diffs.reduce((size, diff) => size + (diff.oldText?.length ?? 0) + diff.newText.length, 0) > 256 * 1024) fail(valuePath, 'file diff exceeds display limit')
+    if (diffs.length > (record['name'] === 'mcu_peripheral_edit' ? 6 : 2)
+      || diffs.reduce((size, diff) => size + (diff.oldText?.length ?? 0) + diff.newText.length, 0) > 256 * 1024) fail(valuePath, 'file diff exceeds display limit')
     return diffs
   })
   const commandOutput = optionalAt(record['commandOutput'], child(path, 'commandOutput'), (value, valuePath) => {

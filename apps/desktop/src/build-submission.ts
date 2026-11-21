@@ -95,11 +95,15 @@ export function parseOperationQuery(payload: unknown): { ok: true; operationId: 
   }
 }
 
-/** 操作列表查询：游标与筛选绑定工程，避免跨工程翻页。 */
-export function parseOperationListQuery(payload: unknown): { ok: true; cursor?: string; limit: number } | { ok: false; error: string } {
+/** 操作列表查询：在窗口所属工程内，可按 Host 会话筛选。 */
+export function parseOperationListQuery(payload: unknown): { ok: true; sessionId?: string; cursor?: string; limit: number } | { ok: false; error: string } {
   if (payload === undefined) return { ok: true, limit: 20 }
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) return { ok: false, error: 'invalid operation list query' }
   const record = payload as Record<string, unknown>
+  const sessionId = text(record['sessionId'])
+  if (record['sessionId'] !== undefined && (sessionId === undefined || sessionId.length > 128 || sessionId.includes('\0'))) {
+    return { ok: false, error: 'invalid sessionId' }
+  }
   const cursor = record['cursor']
   if (cursor !== undefined && (typeof cursor !== 'string' || cursor.length > 256)) return { ok: false, error: 'invalid cursor' }
   const limit = record['limit']
@@ -108,6 +112,7 @@ export function parseOperationListQuery(payload: unknown): { ok: true; cursor?: 
   }
   return {
     ok: true,
+    ...(sessionId === undefined ? {} : { sessionId }),
     ...(cursor === undefined ? {} : { cursor }),
     limit: limit === undefined ? 20 : limit as number,
   }

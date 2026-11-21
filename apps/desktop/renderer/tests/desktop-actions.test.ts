@@ -656,6 +656,39 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('publishes a newly registered project on the existing workspace stream and can open its first session', async () => {
+    const nextProject = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'D:/Project/B', sessionId: 'desktop-session' }
+    const first = { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'a' }
+    const workspaces = [first]
+    let current = view(coding)
+    let push: ((next: DesktopView) => void) | undefined
+    const carrier = createDshTransport({ getView: async () => current,
+      onView: listener => { push = listener; return () => {} }, listWorkspaces: async () => workspaces,
+      codingAction: async () => { throw new Error('The project Host already has a blank session') },
+    })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', 'workspace/follow', {}, AbortSignal.any([stop.signal, AbortSignal.timeout(2_000)]))
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', value: { items: [first] } })
+
+      // The platform opens the directory through Main. This does not call the DSH workspace/create endpoint.
+      const second = { workspaceId: 'ws-b', path: 'D:/Project/B', title: 'B' }
+      workspaces.push(second)
+      current = { ...view(nextProject, 2), hostInstanceId: 'host-b' }
+      push?.(current)
+
+      expect((await stream.next()).value).toMatchObject({ type: 'replace', value: { items: [first,
+        { ...second, sessionIds: ['ws-b:desktop-session'] },
+      ] } })
+      const create = await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: 'ws-b' } })
+      expect(create).toMatchObject({ ok: true, value: { sessionId: 'ws-b:desktop-session' } })
+      const follow = carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-b:desktop-session' }, activate: true },
+      }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', header: { cwd: 'D:/Project/B' } })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('publishes workspace rename and delete actions for every registered workspace', async () => {
     type WorkspaceRow = { workspaceId: string; path: string; title: string; sessions?: { id: string; name: string }[]; detached?: boolean }
     const workspaces: WorkspaceRow[] = [
@@ -1105,6 +1138,25 @@ describe('DSH transport actions', () => {
       push?.({ ...failed, snapshot: { ...failed.snapshot!, runState: 'failed' } })
       expect(await prompt('second')).toMatchObject({ ok: true })
       expect(action).toHaveBeenCalledTimes(2)
+    } finally { carrier.dispose() }
+  })
+
+  it.each(['session/create', 'session/prompt'])('reports the missing project on %s', async endpoint => {
+    const initial = view(coding)
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => ({ ...initial, snapshot: { ...initial.snapshot!,
+        session: { mode: 'coding', status: 'failed', reason: 'workspace-unavailable' },
+      } }),
+      onView: () => () => {}, codingAction: action,
+    })
+    try {
+      await carrier.ready
+      expect(await carrier.rpc.call('/api', endpoint, {
+        args: { workspaceId: coding.workspaceId, sessionId: session, requestId: 'first', mode: 'queue',
+          content: [{ type: 'text', text: 'hello' }] },
+      })).toMatchObject({ ok: false, error: { code: 'workspace/unavailable', message: expect.stringContaining(coding.workspaceRoot) } })
+      expect(action).not.toHaveBeenCalled()
     } finally { carrier.dispose() }
   })
 

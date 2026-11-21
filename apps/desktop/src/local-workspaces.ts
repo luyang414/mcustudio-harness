@@ -86,7 +86,7 @@ export class LocalWorkspaces {
     return this.registerActive(path, activePath)
   }
 
-  /** Register a root already authorized by an active platform/DSH workspace switch. */
+  /** Register a root authorized by the native workspace chooser. */
   registerActive(path: string, activePath = this.initial): LocalWorkspace {
     const candidate = row(path)
     const entry = this.entries.get(candidate.workspaceId) ?? this.detached.get(candidate.workspaceId) ?? candidate

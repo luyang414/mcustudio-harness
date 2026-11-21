@@ -1,22 +1,11 @@
 /** preload 暴露的只读视图与动作；renderer 不接触 Node 或 IPC 细节。 */
 
 import type {
-  BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery, BuildRecordResult,
-  BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult, BuildSummaryView,
-  DesktopView, FileEntryView, ModelEntryView,
+  BuildRecordView, DesktopView, FileEntryView, ModelEntryView, ProjectKnowledgeView,
 } from '@agent-desktop/desktop-protocol'
-import type { PlatformQuitAction, PlatformQuitView } from '../../src/platform-quit-review.js'
+import type { QuitReviewAction, QuitReviewView } from '../../src/quit-review.js'
 import type { ProjectDetails, ProjectDetailsPatch } from '../../src/project-details.js'
 import type { KnowledgeBrowserApi } from '../../src/knowledge-browser-contract.js'
-
-/** 构建页可引用的配置信息；执行参数不在这里，页面也只能用编号与修订。 */
-export interface BuildConfigInfo {
-  readonly available: boolean
-  readonly configId?: string
-  readonly revision?: number
-  readonly displayName?: string
-  readonly reason?: string
-}
 
 export interface ApprovalAction {
   readonly hostInstanceId?: string
@@ -58,7 +47,7 @@ export interface ModelConfigInput {
 }
 
 /** 工程概览页从主进程读取的只读事实；不含执行参数或密钥。 */
-export interface OverviewBuildConfig {
+export interface ProjectBuildConfig {
   readonly id: string
   readonly revision: number
   readonly displayName: string
@@ -70,28 +59,16 @@ export interface OverviewBuildConfig {
   readonly default: boolean
 }
 
-export interface OverviewInfo {
+export interface ProjectInfo {
   readonly root: string
   readonly projectId: string
-  readonly openedFile?: string
   readonly details?: ProjectDetails
   readonly displayName?: string
-  readonly defaultBuildConfigId?: string
-  readonly configs?: readonly OverviewBuildConfig[]
+  readonly configs?: readonly ProjectBuildConfig[]
   readonly tool?: { readonly path: string; readonly version: string }
   readonly toolError?: string
   readonly externalRoots?: readonly string[]
   readonly configError?: string
-}
-
-export interface PlatformProject {
-  readonly root: string
-  readonly projectId: string
-  readonly displayName: string
-  readonly configLabel: string
-  readonly configError?: string
-  readonly open: boolean
-  readonly recent?: BuildSummaryView
 }
 
 export interface McuDesktopApi {
@@ -123,34 +100,17 @@ export interface McuDesktopApi {
   restartHost(): Promise<boolean>
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
   mcu: {
-    submitBuild(input: BuildSubmitRequest): Promise<BuildSubmitResult>
-    getOperation(input: BuildRecordQuery): Promise<BuildRecordResult>
-    listOperations(input?: BuildListQuery): Promise<BuildListResult>
-    buildAction(input: BuildActionRequest): Promise<BuildActionResponse>
-    confirmOperation(input: BuildConfirmRequest): Promise<BuildSubmitResult>
-    confirmRelease(input: BuildRecheckRequest): Promise<BuildRecheckResponse>
-    configInfo(): Promise<BuildConfigInfo>
-    overviewInfo(): Promise<OverviewInfo>
-    saveProjectDetails(input: ProjectDetailsPatch): Promise<ProjectDetails>
-    focusProject(): Promise<boolean>
-    openPlatformWindow(): Promise<boolean>
+    projectInfo(): Promise<ProjectInfo>
+    saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch }): Promise<ProjectDetails>
+    projectKnowledge(): Promise<ProjectKnowledgeView>
+    setProjectKnowledge(input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }): Promise<ProjectKnowledgeView>
     knowledge: KnowledgeBrowserApi
-    platform: {
-      info(): Promise<PlatformProject[]>
-      openOverview(root: string): Promise<boolean>
-      openBuild(root: string, operationId: string): Promise<boolean>
-      focusProject(root: string): Promise<boolean>
-      openSession(root: string): Promise<boolean>
-      selectProject(root: string): Promise<boolean>
-      pickProject(kind: 'directory' | 'file'): Promise<boolean>
-      onProjectChange(listener: () => void): () => void
-      requestQuit(): Promise<void>
-      quitState(): Promise<PlatformQuitView | null>
-      onQuitView(listener: (view: PlatformQuitView | null) => void): () => void
-      quitAction(id: string, action: PlatformQuitAction): Promise<void>
+    quitReview: {
+      quitState(): Promise<QuitReviewView | null>
+      onQuitView(listener: (view: QuitReviewView | null) => void): () => void
+      quitAction(id: string, action: QuitReviewAction): Promise<void>
       quitRecord(id: string, operationId: string): Promise<BuildRecordView>
     }
-    openBuildWindow(operationId?: string): Promise<boolean>
   }
 }
 

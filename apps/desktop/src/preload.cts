@@ -4,10 +4,10 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery,
   BuildRecordResult, BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectKnowledgeView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
-import type { PlatformQuitAction, PlatformQuitView } from './platform-quit-review.js'
+import type { QuitReviewAction, QuitReviewView } from './quit-review.js'
 import type { KnowledgeBrowserApi } from './knowledge-browser-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 
@@ -279,64 +279,35 @@ const api = Object.freeze({
   restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
   buildLog: (input: BuildLogAction): Promise<BuildLogResult | undefined> =>
     ipcRenderer.invoke('desktop:build-log', input) as Promise<BuildLogResult | undefined>,
-  /** 构建记录页的入口；配置信息不含任何执行参数。 */
   mcu: Object.freeze({
-    submitBuild: (input: BuildSubmitRequest): Promise<BuildSubmitResult> =>
-      ipcRenderer.invoke('desktop:submit-build', input) as Promise<BuildSubmitResult>,
-    getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
-      ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
-    listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
-      ipcRenderer.invoke('desktop:list-operations', input) as Promise<BuildListResult>,
-    buildAction: (input: BuildActionRequest): Promise<BuildActionResponse> =>
-      ipcRenderer.invoke('desktop:build-action', input) as Promise<BuildActionResponse>,
-    confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
-      ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
-    confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
-      ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
-    configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
-    overviewInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:overview-info') as Promise<unknown>,
+    projectInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:project-info') as Promise<unknown>,
     saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
-    focusProject: (): Promise<boolean> => ipcRenderer.invoke('desktop:overview-focus-project') as Promise<boolean>,
-    openBuildWindow: (operationId?: string): Promise<boolean> =>
-      ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
-    openPlatformWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-platform-window') as Promise<boolean>,
+    projectKnowledge: (): Promise<ProjectKnowledgeView> => ipcRenderer.invoke('desktop:project-knowledge'),
+    setProjectKnowledge: (input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }): Promise<ProjectKnowledgeView> =>
+      ipcRenderer.invoke('desktop:project-knowledge-set', input),
     knowledge: Object.freeze<KnowledgeBrowserApi>({
       list: () => ipcRenderer.invoke('desktop:knowledge-list'),
       read: (ref, document) => ipcRenderer.invoke('desktop:knowledge-read', ref, document),
       evidence: (ref, id) => ipcRenderer.invoke('desktop:knowledge-evidence', ref, id),
       importPackage: () => ipcRenderer.invoke('desktop:knowledge-import'),
+      referenceBundles: () => ipcRenderer.invoke('desktop:knowledge-reference-list'),
+      registerReferences: () => ipcRenderer.invoke('desktop:knowledge-reference-register'),
+      searchReferences: (bundle, query) => ipcRenderer.invoke('desktop:knowledge-reference-search', bundle, query),
+      readReference: ref => ipcRenderer.invoke('desktop:knowledge-reference-read', ref),
+      openReferencePdf: ref => ipcRenderer.invoke('desktop:knowledge-reference-pdf', ref),
     }),
-    platform: Object.freeze({
-      info: (): Promise<unknown> => ipcRenderer.invoke('desktop:platform-info') as Promise<unknown>,
-      openOverview: (root: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-open-overview', root) as Promise<boolean>,
-      openBuild: (root: string, operationId: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-open-build', root, operationId) as Promise<boolean>,
-      focusProject: (root: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-focus-project', root) as Promise<boolean>,
-      openSession: (root: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-open-session', root) as Promise<boolean>,
-      selectProject: (root: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-select-project', root) as Promise<boolean>,
-      pickProject: (kind: 'directory' | 'file'): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:platform-pick-project', kind) as Promise<boolean>,
-      onProjectChange: (listener: () => void): (() => void) => {
-        const handler = (): void => listener()
-        ipcRenderer.on('desktop:platform-project-changed', handler)
-        return () => { ipcRenderer.removeListener('desktop:platform-project-changed', handler) }
+    quitReview: Object.freeze({
+      quitState: (): Promise<QuitReviewView | null> =>
+        ipcRenderer.invoke('desktop:quit-review-state') as Promise<QuitReviewView | null>,
+      onQuitView: (listener: (view: QuitReviewView | null) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, view: QuitReviewView | null): void => listener(view)
+        ipcRenderer.on('desktop:quit-review-view', handler)
+        return () => { ipcRenderer.removeListener('desktop:quit-review-view', handler) }
       },
-      requestQuit: (): Promise<void> => ipcRenderer.invoke('desktop:platform-request-quit') as Promise<void>,
-      quitState: (): Promise<PlatformQuitView | null> =>
-        ipcRenderer.invoke('desktop:platform-quit-state') as Promise<PlatformQuitView | null>,
-      onQuitView: (listener: (view: PlatformQuitView | null) => void): (() => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, view: PlatformQuitView | null): void => listener(view)
-        ipcRenderer.on('desktop:platform-quit-view', handler)
-        return () => { ipcRenderer.removeListener('desktop:platform-quit-view', handler) }
-      },
-      quitAction: (id: string, action: PlatformQuitAction): Promise<void> =>
-        ipcRenderer.invoke('desktop:platform-quit-action', id, action) as Promise<void>,
+      quitAction: (id: string, action: QuitReviewAction): Promise<void> =>
+        ipcRenderer.invoke('desktop:quit-review-action', id, action) as Promise<void>,
       quitRecord: (id: string, operationId: string): Promise<BuildRecordView> =>
-        ipcRenderer.invoke('desktop:platform-quit-record', id, operationId) as Promise<BuildRecordView>,
+        ipcRenderer.invoke('desktop:quit-review-record', id, operationId) as Promise<BuildRecordView>,
     }),
   }),
 })
@@ -345,23 +316,16 @@ if (process.argv.includes('--local-dsh-host')) {
   if (process.isMainFrame && location.protocol === 'dsh-local:' && location.host === 'app') {
     const studioDesktop = process.argv.includes('--mcu-studio-shell')
     if (studioDesktop) contextBridge.exposeInMainWorld('mcuDesktop', Object.freeze({ mcu: api.mcu }))
-    let platformWorkspaceId: string | undefined
     try {
-      const initial = ipcRenderer.sendSync('desktop:dsh-initial-selection') as { workspaceId: string; sessionId?: string } | undefined
-      if (process.argv.includes('--dsh-platform-session')) platformWorkspaceId = initial?.workspaceId
-      if (initial?.sessionId !== undefined) {
-        window.localStorage.setItem('dsh.sessions.current', JSON.stringify({ sessionId: initial.sessionId }))
+      const selectionKey = 'dsh.sessions.current'
+      if (window.localStorage.getItem(selectionKey) === null) {
+        const initial = ipcRenderer.sendSync('desktop:dsh-initial-selection') as { sessionId?: string } | undefined
+        if (initial?.sessionId !== undefined) window.localStorage.setItem(selectionKey, JSON.stringify({ sessionId: initial.sessionId }))
       }
     } catch { /* DSH can still open without a saved selection. */ }
     syncWindowsAppearance()
     contextBridge.exposeInMainWorld('localDshHost', Object.freeze({
-      platformWorkspaceId,
       studioDesktop,
-      onShowPlatform: (listener: () => void): (() => void) => {
-        const handler = (): void => listener()
-        ipcRenderer.on('desktop:platform-show', handler)
-        return () => { ipcRenderer.removeListener('desktop:platform-show', handler) }
-      },
       getView: api.getView,
       onView: api.onView,
       userTerminal: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-terminal', input),
@@ -403,8 +367,8 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>
         ipcRenderer.invoke('desktop:coding-action', input) as Promise<{ sessionId: string }>,
-      submitBuild: (input: BuildSubmitRequest): Promise<BuildSubmitResult> =>
-        ipcRenderer.invoke('desktop:submit-build', input) as Promise<BuildSubmitResult>,
+      submitBuild: (input: BuildSubmitRequest, expectedSessionId?: string): Promise<BuildSubmitResult> =>
+        ipcRenderer.invoke('desktop:submit-build', input, expectedSessionId) as Promise<BuildSubmitResult>,
       getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
         ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
       listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
@@ -413,14 +377,9 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:build-action', input) as Promise<BuildActionResponse>,
       confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
         ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
-      /** 打开独立构建记录窗；工程归属由主进程按发送窗口登记，页面不传路径。 */
-      openBuildWindow: (operationId?: string): Promise<boolean> =>
-        ipcRenderer.invoke('desktop:open-build-window', operationId) as Promise<boolean>,
       confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
         ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
       configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
-      openOverviewWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-overview-window') as Promise<boolean>,
-      openPlatformWindow: (): Promise<boolean> => ipcRenderer.invoke('desktop:open-platform-window') as Promise<boolean>,
     }))
   }
 } else {

@@ -15,7 +15,10 @@ export function listKnowledgePackages(store: KnowledgeAssetStore): readonly Know
   return store.list('hardware').map(({ id, version, content_fingerprint, package: descriptor, sections, evidence_file, notice, distribution }) => ({
     id, version, content_fingerprint, distribution,
     ...(descriptor === undefined ? {} : { package: descriptor }),
-    ...(sections === undefined ? {} : { sections }),
+    ...(sections === undefined ? {} : { sections: sections.flatMap(section => {
+      const { kind, id, files, coverage } = section
+      return kind === 'system' || kind === 'peripheral' ? [{ kind, id, files, coverage }] : []
+    }) }),
     ...(evidence_file === undefined ? {} : { evidence_file }),
     ...(notice === undefined ? {} : { notice }),
   }))

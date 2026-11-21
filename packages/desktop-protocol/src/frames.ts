@@ -6,6 +6,7 @@ import { codingQuestionViewAt } from './coding-questions.js'
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
+import { projectKnowledgeRequestAt, projectKnowledgeViewAt, type ProjectKnowledgeRequest, type ProjectKnowledgeView } from './project-knowledge.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
@@ -48,6 +49,7 @@ export const HOST_METHODS = [
   'codingAction',
   'codingQuery',
   'codingChanges',
+  'projectKnowledge',
   'codingAttachment',
   'workspaceFiles',
   'decide',
@@ -101,6 +103,7 @@ export interface MethodParams {
   readonly codingAction: CodingAction
   readonly codingQuery: CodingQuery
   readonly codingChanges: CodingActionContext
+  readonly projectKnowledge: ProjectKnowledgeRequest
   readonly codingAttachment: CodingAttachmentRequest
   readonly workspaceFiles: WorkspaceFileRequest
   readonly decide: {
@@ -148,6 +151,7 @@ export interface MethodResults {
   readonly codingAction: CodingActionResult
   readonly codingQuery: CodingQueryResult
   readonly codingChanges: CodingChangesView
+  readonly projectKnowledge: ProjectKnowledgeView
   readonly codingAttachment: CodingAttachmentResult
   readonly workspaceFiles: WorkspaceFileResult
   readonly decide: boolean
@@ -200,7 +204,21 @@ export interface CallFrame {
   readonly params: unknown
 }
 
-export type MainFrame = HelloFrame | CallFrame
+export interface ProjectBuildResult {
+  operationId: string
+  lifecycle: string
+  outcome?: string
+  hexAvailable: boolean
+}
+
+export interface ProjectBuildReplyFrame {
+  readonly t: 'project-build-reply'
+  readonly hostInstanceId: string
+  readonly id: string
+  readonly records: readonly ProjectBuildResult[] | null
+}
+
+export type MainFrame = HelloFrame | CallFrame | ProjectBuildReplyFrame
 
 /** host → main：就绪、调用结果、快照推送。 */
 export interface ReadyFrame {
@@ -234,7 +252,13 @@ export interface EventFrame {
   readonly snapshot: SnapshotV1
 }
 
-export type HostFrame = ReadyFrame | ResultFrame | EventFrame
+export interface ProjectBuildRequestFrame {
+  readonly t: 'project-build-request'
+  readonly hostInstanceId: string
+  readonly id: string
+}
+
+export type HostFrame = ReadyFrame | ResultFrame | EventFrame | ProjectBuildRequestFrame
 
 const WIRE_ERROR_CODES: readonly WireErrorCode[] = [
   'protocol-mismatch',
@@ -294,6 +318,7 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
     case 'codingAction': return codingActionAt(params, 'params')
     case 'codingQuery': return codingQueryAt(params, 'params')
     case 'codingChanges': return codingContextAt(params, 'params')
+    case 'projectKnowledge': return projectKnowledgeRequestAt(params, 'params')
     case 'codingAttachment': {
       const input = recordAt(params, 'params')
       const kind = enumAt(input['kind'], 'params.kind', ['stage', 'readImage'])
@@ -487,6 +512,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')
     case 'codingChanges': return codingChangesViewAt(value, 'result')
+    case 'projectKnowledge': return projectKnowledgeViewAt(value, 'result')
     case 'decide':
     case 'human':
     case 'abort':
@@ -612,6 +638,25 @@ export function parseMainFrame(value: unknown): Result<MainFrame> {
   return guard(() => {
     const record = recordAt(value, 'frame')
     const kind = record['t']
+    if (kind === 'project-build-reply') {
+      const raw = presentAt(record, 'records', 'frame')
+      if (raw !== null && (!Array.isArray(raw) || raw.length > 8)) fail('frame.records', 'expected up to eight build records or null')
+      return {
+        t: kind,
+        hostInstanceId: idAt(record['hostInstanceId'], 'frame.hostInstanceId'),
+        id: idAt(record['id'], 'frame.id'),
+        records: raw === null ? null : (raw as unknown[]).map((item, index) => {
+          const path = `frame.records[${index}]`
+          const row = recordAt(item, path)
+          return {
+            operationId: idAt(row['operationId'], child(path, 'operationId')),
+            lifecycle: idAt(row['lifecycle'], child(path, 'lifecycle')),
+            ...(row['outcome'] === undefined ? {} : { outcome: idAt(row['outcome'], child(path, 'outcome')) }),
+            hexAvailable: boolAt(row['hexAvailable'], child(path, 'hexAvailable')),
+          }
+        }),
+      }
+    }
     if (kind === 'hello') {
       return {
         t: 'hello',
@@ -640,6 +685,16 @@ export function parseHostFrame(value: unknown): Result<HostFrame> {
   return guard(() => {
     const record = recordAt(value, 'frame')
     const kind = record['t']
+    if (kind === 'project-build-request') {
+      if (Object.keys(record).some(key => key !== 't' && key !== 'hostInstanceId' && key !== 'id')) {
+        fail('frame', 'build read is scoped to the active Host project')
+      }
+      return {
+        t: kind,
+        hostInstanceId: idAt(record['hostInstanceId'], 'frame.hostInstanceId'),
+        id: idAt(record['id'], 'frame.id'),
+      }
+    }
     if (kind === 'ready') {
       return {
         t: 'ready',

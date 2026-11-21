@@ -16,6 +16,8 @@ import {
   type HostMethod,
   type MethodParams,
   type MethodResults,
+  type ProjectBuildReplyFrame,
+  type ProjectBuildResult,
   type SessionMode,
   type SnapshotV1,
 } from '@agent-desktop/desktop-protocol'
@@ -44,6 +46,7 @@ export interface HostClientOptions {
   shutdownTimeoutMs?: number
   nextViewRevision?(): number
   onView?(view: DesktopView): void
+  readProjectBuilds?(): Promise<readonly ProjectBuildResult[]>
 }
 
 export class HostRpcError extends Error {
@@ -101,6 +104,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
   let nextCallId = 0
   let starting: Promise<void> | undefined
   let rejectHandshake: ((error: Error) => void) | undefined
+  let buildReadProcess: HostProcessLike | undefined
 
   const view = (): DesktopView => {
     const connection: DesktopView['connection'] = connected
@@ -158,6 +162,30 @@ export function createHostClient(options: HostClientOptions): HostClient {
     }
     if (frame.t === 'result') {
       settle(frame)
+      return
+    }
+    if (frame.t === 'project-build-request') {
+      const source = process
+      if (!connected || frame.hostInstanceId !== instanceId || source === undefined || buildReadProcess === source) return
+      buildReadProcess = source
+      void (async () => {
+        let records: ProjectBuildReplyFrame['records'] = null
+        try {
+          records = await options.readProjectBuilds?.() ?? null
+        } catch {
+          // A failed read is distinct from a project with no operations.
+        } finally {
+          if (buildReadProcess === source) buildReadProcess = undefined
+        }
+        if (connected && process === source && instanceId === frame.hostInstanceId) {
+          try {
+            const reply: ProjectBuildReplyFrame = { t: 'project-build-reply', hostInstanceId: frame.hostInstanceId, id: frame.id, records }
+            source.postMessage(reply)
+          } catch {
+            // A disconnected Host settles through its request timeout.
+          }
+        }
+      })()
       return
     }
     const decision = decideHostEvent(cursor, frame)

@@ -7,10 +7,11 @@ import { KIND_DOCUMENTS, locationOf, refOf } from './layout.js'
 import type { KnowledgeAssetCode } from './errors.js'
 import { fingerprintInput, parseEvidenceIndex, parseHardwareManifest, type ParsedEvidenceIndex, type ParsedHardwareManifest } from './manifest.js'
 import { parseRulesetDocument, parseSdkBindingDocument, type SingleAssetDocument } from './documents.js'
-import { DEFAULT_ASSET_LIMITS, scanSourceDirectory, type AssetLimits, type SourceFile } from './paths.js'
+import { DEFAULT_ASSET_LIMITS, ensureDirectoryChain, scanSourceDirectory, type AssetLimits, type SourceFile } from './paths.js'
 import type { AssetSchemaRegistry } from './profiles.js'
 import type { AssetIssue } from './issues.js'
 import type { AssetFileRecord, AssetKind, AssetRecord, VerifyReport } from './types.js'
+import { opaqueUnifiedFile, seriesLimits, unifiedFingerprint, UNIFIED_FORMAT, UNIFIED_MAX_FILES, validateUnifiedPayload } from './unified.js'
 
 export interface StagedHardwareResult {
   readonly record: AssetRecord
@@ -26,6 +27,7 @@ export interface StagedVerifyInput {
   readonly directory: string
   readonly registry: AssetSchemaRegistry
   readonly limits?: AssetLimits
+  readonly allowSeriesFileLimit?: boolean
   readonly installed: readonly AssetRecord[]
   readonly now: () => Date
   readonly installId: string
@@ -116,7 +118,7 @@ function checkFileContent(input: ContentCheckInput): ParsedEvidenceIndex | undef
  * Nothing is published here, and the caller owns the issue list.
  */
 export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareResult | undefined {
-  const limits = input.limits ?? DEFAULT_ASSET_LIMITS
+  const limits = seriesLimits(input.limits ?? DEFAULT_ASSET_LIMITS, input.directory, input.allowSeriesFileLimit ?? input.limits === undefined)
   const { issues } = input
   let actual: Map<string, SourceFile>
   try {
@@ -136,6 +138,7 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
     installed: input.installed,
   })
   if (manifest === undefined) return undefined
+  const unified = manifest.unified
   checkTree(actual, manifest.files, ['manifest.json'], (code, message, path) => issues.error(code, message, path))
   let evidence: ParsedEvidenceIndex | undefined
   const resolved: AssetFileRecord[] = []
@@ -144,16 +147,32 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
     const entry = actual.get(file.path)
     if (entry === undefined) continue
     // 0.5 manifests omit `bytes`; the managed record always stores the actual size.
-    if (file.bytes !== undefined && entry.bytes !== file.bytes) {
-      issues.error('file_size_mismatch', `${file.path} is ${entry.bytes} bytes but the manifest declares ${file.bytes}`, file.path)
-    }
     const bytes = readStagedFile(input.directory, file.path, issues)
     if (bytes === undefined) continue
+    if (file.bytes !== undefined && bytes.length !== file.bytes) {
+      issues.error('file_size_mismatch', `${file.path} is ${bytes.length} bytes but the manifest declares ${file.bytes}`, file.path)
+    }
     if (sha256Hex(bytes) !== file.sha256) {
       issues.error('file_digest_mismatch', `${file.path} sha256 does not match the manifest`, file.path)
       continue
     }
     resolved.push({ path: file.path, sha256: file.sha256, bytes: bytes.length })
+    if (unified !== undefined) {
+      try {
+        if (opaqueUnifiedFile(file.path)) {
+          if (file.path.startsWith('documents/originals/') && bytes.subarray(0, 5).toString('ascii') !== '%PDF-') {
+            issues.error('data_file_invalid', file.path + ' does not have a PDF header', file.path)
+          }
+        } else if (file.path.endsWith('.json')) {
+          dataFiles.set(file.path, parseStrictJsonBytes(bytes, file.path).value)
+        } else if (file.path.endsWith('.md') && decodePackageText(bytes, file.path).trim().length === 0) {
+          issues.error('data_file_invalid', file.path + ' is empty', file.path)
+        }
+      } catch (error) {
+        reportScanError(error, issues)
+      }
+      continue
+    }
     if (file.path.endsWith('.json')) {
       try {
         dataFiles.set(file.path, parseStrictJsonBytes(bytes, file.path).value)
@@ -169,6 +188,28 @@ export function verifyStagedHardware(input: StagedVerifyInput): StagedHardwareRe
       evidenceFile: manifest.profile.evidence_file,
     })
     if (parsedEvidence !== undefined) evidence = parsedEvidence
+  }
+  if (unified !== undefined) {
+    if (!issues.hasErrors) {
+      try {
+        const files = new Map(resolved.map(file => [file.path, file]))
+        validateUnifiedPayload({
+          manifest: unified,
+          files,
+          json: dataFiles,
+          read(path) {
+            const bytes = readFileSync(actual.get(path)!.absolute)
+            if (sha256Hex(bytes) !== files.get(path)!.sha256) {
+              throw new KnowledgeAssetError('file_digest_mismatch', path + ' changed during payload validation', { path })
+            }
+            return bytes
+          },
+        })
+      } catch (error) {
+        reportScanError(error, issues)
+      }
+    }
+    return issues.hasErrors ? undefined : { record: buildHardwareRecord(manifest, resolved, input), manifest }
   }
   if (evidence === undefined) {
     issues.error('evidence_invalid', `${manifest.profile.evidence_file} is missing or invalid`, manifest.profile.evidence_file)
@@ -191,6 +232,7 @@ function buildHardwareRecord(manifest: ParsedHardwareManifest, files: readonly A
     ...(manifest.package.title === undefined ? {} : { title: manifest.package.title }),
     ...(manifest.package.vendor === undefined ? {} : { vendor: manifest.package.vendor }),
     ...(manifest.package.family === undefined ? {} : { family: manifest.package.family }),
+    ...(manifest.package.series === undefined ? {} : { series: manifest.package.series, family: manifest.package.series }),
   }
   return {
     kind: 'hardware',
@@ -204,6 +246,7 @@ function buildHardwareRecord(manifest: ParsedHardwareManifest, files: readonly A
     distribution: manifest.distribution,
     coverage: manifest.coverage,
     sections: manifest.sections,
+    ...(manifest.unified === undefined ? {} : { assets: manifest.unified.assets }),
     files,
     evidence_file: manifest.profile.evidence_file,
     notice: manifest.notice,
@@ -263,10 +306,14 @@ export function installedFingerprint(root: string, record: Pick<AssetRecord, 'ki
     return undefined
   }
   try {
-    const value = parseStrictJsonBytes(bytes, documentName).value
+    const { value, floatLexemes } = parseStrictJsonBytes(bytes, documentName)
     if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined
     const object = value as Record<string, JsonValue>
-    if (record.kind === 'hardware') return contentDigest(fingerprintInput(object))
+    if (record.kind === 'hardware') {
+      return object['format_version'] === UNIFIED_FORMAT
+        ? unifiedFingerprint(value, floatLexemes)
+        : contentDigest(fingerprintInput(object))
+    }
     const content: Record<string, JsonValue> = {}
     for (const [key, item] of Object.entries(object)) {
       if (key === 'content_fingerprint') continue
@@ -282,6 +329,7 @@ export interface InstalledVerifyInput {
   readonly root: string
   readonly record: AssetRecord
   readonly limits?: AssetLimits
+  readonly allowSeriesFileLimit?: boolean
   readonly deep: boolean
 }
 
@@ -297,6 +345,14 @@ export function verifyInstalledRecord(input: InstalledVerifyInput): VerifyReport
   }
   const location = locationOf(input.record)
   const directory = join(input.root, ...location.split('/'))
+  if (input.record.format_version === UNIFIED_FORMAT) {
+    try {
+      ensureDirectoryChain(input.root, location, false)
+    } catch (error) {
+      push(error instanceof KnowledgeAssetError ? error.code : 'io_error', (error as Error).message, location)
+      return { status: 'corrupt', ref, issues, checked_files: 0, checked_bytes: 0 }
+    }
+  }
   const fingerprint = installedFingerprint(input.root, input.record)
   if (fingerprint === undefined) {
     push('asset_corrupt', `${location} has no readable package document`, location)
@@ -309,7 +365,11 @@ export function verifyInstalledRecord(input: InstalledVerifyInput): VerifyReport
   if (!input.deep) return { status: 'ok', ref, issues, checked_files: 0, checked_bytes: 0 }
   let actual: Map<string, SourceFile>
   try {
-    actual = scanSourceDirectory(directory, input.limits ?? DEFAULT_ASSET_LIMITS)
+    const limits = input.limits ?? DEFAULT_ASSET_LIMITS
+    const effectiveLimits = input.record.format_version === UNIFIED_FORMAT && (input.allowSeriesFileLimit ?? input.limits === undefined)
+      ? { ...limits, maxFiles: Math.max(limits.maxFiles, UNIFIED_MAX_FILES) }
+      : limits
+    actual = scanSourceDirectory(directory, effectiveLimits)
   } catch (error) {
     push(error instanceof KnowledgeAssetError ? error.code : 'io_error', (error as Error).message, location)
     return { status: 'corrupt', ref, issues, checked_files: 0, checked_bytes: 0 }

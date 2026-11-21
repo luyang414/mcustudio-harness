@@ -1,7 +1,46 @@
 import { useEffect, useRef, useState } from 'react'
 import type { BuildRecordView } from '@agent-desktop/desktop-protocol'
-import type { PlatformQuitAction, PlatformQuitView } from '../../../src/platform-quit-review.js'
-import css from './PlatformHomePage.module.css'
+import type { QuitReviewAction, QuitReviewView } from '../../../src/quit-review.js'
+import css from './WorkspacePanels.module.css'
+
+export function QuitReviewOverlay() {
+  const [view, setView] = useState<QuitReviewView | null>(null)
+  const modal = useRef<HTMLDialogElement>(null)
+
+  useEffect(() => {
+    const api = window.mcuDesktop.mcu.quitReview
+    let current = true
+    let received = false
+    const unsubscribe = api.onQuitView(next => {
+      received = true
+      setView(next)
+    })
+    void api.quitState().then(next => {
+      if (current && !received) setView(next)
+    }).catch(() => { /* A window closing during startup has no review to display. */ })
+    return () => {
+      current = false
+      unsubscribe()
+    }
+  }, [])
+
+  const open = view !== null
+  useEffect(() => {
+    const dialog = modal.current
+    if (open && dialog !== null && !dialog.open) {
+      dialog.showModal()
+      dialog.querySelector<HTMLElement>('h2')?.focus()
+    } else if (!open && dialog?.open) {
+      dialog.close()
+    }
+  }, [open])
+
+  return (
+    <dialog ref={modal} aria-label="退出核对" className={css.quitModal} onCancel={event => event.preventDefault()}>
+      {view === null ? null : <QuitReviewContent key={view.id} view={view} />}
+    </dialog>
+  )
+}
 
 const statusLabel: Record<string, string> = {
   waiting: '等待',
@@ -12,7 +51,7 @@ const statusLabel: Record<string, string> = {
   awaiting_approval: '待确认',
 }
 
-export function PlatformQuitReview({ view }: { view: PlatformQuitView }) {
+function QuitReviewContent({ view }: { view: QuitReviewView }) {
   const [selection, setSelection] = useState<string>()
   const [record, setRecord] = useState<BuildRecordView>()
   const [error, setError] = useState<string>()
@@ -21,7 +60,7 @@ export function PlatformQuitReview({ view }: { view: PlatformQuitView }) {
   const title = useRef<HTMLHeadingElement | null>(null)
   const checkTitle = useRef<HTMLHeadingElement | null>(null)
   const phase = view.phase
-  const api = window.mcuDesktop.mcu.platform
+  const api = window.mcuDesktop.mcu.quitReview
 
   useEffect(() => {
     checkTitle.current?.focus()
@@ -39,7 +78,7 @@ export function PlatformQuitReview({ view }: { view: PlatformQuitView }) {
     return () => { current = false }
   }, [api, selection, view.id])
 
-  async function act(action: PlatformQuitAction): Promise<void> {
+  async function act(action: QuitReviewAction): Promise<void> {
     if (busy) return
     setBusy(true)
     setError(undefined)
@@ -63,7 +102,7 @@ export function PlatformQuitReview({ view }: { view: PlatformQuitView }) {
   }
 
   return (
-    <section className={css.card} aria-label="退出核对" data-platform-quit={phase}>
+    <section className={css.card} aria-label="退出核对" data-quit-review={phase}>
       <div hidden={selection !== undefined}>
         <h2 ref={checkTitle} tabIndex={-1}>退出核对</h2>
         {phase === 'confirm' ? <p>有操作尚未确认结束。可返回等待，或停止操作后退出。</p> : null}

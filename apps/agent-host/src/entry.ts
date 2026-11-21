@@ -1,6 +1,7 @@
 /** Host 进程入口：只负责帧循环与调用分派，装配在 service 侧。 */
 
 import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import {
   PROTOCOL_VERSION,
   matchesCodingContext,
@@ -12,6 +13,7 @@ import {
   type MethodParams,
   type CodingAction,
   type ProviderRequest,
+  type ProjectBuildResult,
   type WireErrorCode,
 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
@@ -54,7 +56,7 @@ class RpcError extends Error {
   }
 }
 
-function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv): HostService {
+function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv, readProjectBuilds: () => Promise<readonly ProjectBuildResult[]>): HostService {
   // 演示模式仍跑在同一个 Host 进程里：main 不需要为了 demo 保留第二条装配路径。
   if (env.MCU_DESKTOP_DEMO === '1') return createDemoService()
   if (hello.mode === 'coding') {
@@ -65,7 +67,7 @@ function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv): HostService 
       ...(env.MCU_TASK_PROMPT?.trim() === undefined || env.MCU_TASK_PROMPT?.trim() === ''
         ? {}
         : { prompt: env.MCU_TASK_PROMPT.trim() }),
-    }, env)
+    }, env, { readProjectBuilds })
   }
   // task 模式必须有契约：缺失时让 start() 以可读错误收敛为 session.status='failed'。
   const contractPath = join(hello.workspaceRoot, 'harness.contract.json')
@@ -109,6 +111,35 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
     if (closing) return
     port.postMessage(frame)
   }
+
+  let pendingBuildRead: {
+    id: string
+    resolve(records: readonly ProjectBuildResult[] | null): void
+    timer: ReturnType<typeof setTimeout>
+  } | undefined
+  const closeBuildRead = (records: readonly ProjectBuildResult[] | null): void => {
+    if (pendingBuildRead === undefined) return
+    const read = pendingBuildRead
+    pendingBuildRead = undefined
+    clearTimeout(read.timer)
+    read.resolve(records)
+  }
+  const readProjectBuilds = async (): Promise<readonly ProjectBuildResult[]> => {
+    if (hello === undefined || closing || pendingBuildRead !== undefined) throw new Error('工程构建记录暂不可读')
+    const hostInstanceId = hello.hostInstanceId
+    const id = randomUUID()
+    const records = await new Promise<readonly ProjectBuildResult[] | null>(resolve => {
+      pendingBuildRead = { id, resolve, timer: setTimeout(() => closeBuildRead(null), 7_000) }
+      try {
+        send({ t: 'project-build-request', hostInstanceId, id })
+      } catch {
+        closeBuildRead(null)
+      }
+    })
+    if (records === null) throw new Error('工程构建记录读取失败，请在构建与设备页查看。')
+    return records
+  }
+  const createService = options.createService ?? ((frame: HelloFrame) => defaultService(frame, env, readProjectBuilds))
 
   const fail = (id: string, error: unknown): void => {
     if (hello === undefined) return
@@ -166,6 +197,20 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         const result = await current.codingQuery(input, [{ workspaceId: input.context.workspaceId, workspaceName: input.context.workspaceId, workspaceRoot: hello.workspaceRoot }])
         if (!matchesCodingContext(hello.hostInstanceId, current.snapshot().coding, input.context)) throw new RpcError('not-found', 'Coding query context changed')
         return result
+      }
+      case 'projectKnowledge': {
+        const input = parsed.value as MethodParams['projectKnowledge']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context)) {
+          throw new RpcError('not-found', 'Inactive project knowledge context')
+        }
+        if (current.projectKnowledge === undefined) {
+          throw new RpcError('not-ready', 'Project knowledge requires a Coding Host')
+        }
+        if (input.change !== undefined && (codingActionInFlight || current.activeTasks().length > 0)) {
+          throw new RpcError('busy', 'Wait for the active Coding turn to finish before changing project knowledge.')
+        }
+        return current.projectKnowledge(input.change)
       }
       case 'codingAttachment': {
         const input = parsed.value as MethodParams['codingAttachment']
@@ -471,7 +516,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (hello === undefined) throw new RpcError('not-ready', 'host is not ready')
         await current.dispose()
         const nextHello: HelloFrame = { ...hello, mode: input.mode }
-        const next = (options.createService ?? ((frame: HelloFrame) => defaultService(frame, env)))(nextHello)
+        const next = createService(nextHello)
         hello = nextHello
         bind(next)
         void next.start()
@@ -505,6 +550,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (frame.method === 'shutdown') {
           closing = true
           off()
+          closeBuildRead(null)
           port.close()
           resolveDone()
         }
@@ -549,10 +595,14 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         pid: options.pid ?? process.pid,
         hostVersion,
       })
-      const next = (options.createService ?? ((value: HelloFrame) => defaultService(value, env)))(frame)
+      const next = createService(frame)
       bind(next)
       resolveReady()
       void next.start()
+      return
+    }
+    if (frame.t === 'project-build-reply') {
+      if (frame.hostInstanceId === hello?.hostInstanceId && frame.id === pendingBuildRead?.id) closeBuildRead(frame.records)
       return
     }
     handleCall(frame)
@@ -567,6 +617,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
       if (!closing) {
         closing = true
         off()
+        closeBuildRead(null)
         await service?.dispose()
         port.close()
         resolveDone()

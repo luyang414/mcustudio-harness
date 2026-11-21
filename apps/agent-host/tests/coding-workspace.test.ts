@@ -7,6 +7,17 @@ import { codingFixture } from './coding-fixture.ts'
 const fixture = codingFixture()
 
 describe('Coding 工程上下文', () => {
+  it('reports a missing project directory without creating session state there', async () => {
+    const root = join(fixture.temp(), 'removed-project')
+    const service = await fixture.open(root)
+    await service.start()
+
+    expect(service.snapshot().session).toMatchObject({
+      status: 'failed', reason: 'workspace-unavailable', error: expect.stringContaining(root),
+    })
+    expect(existsSync(root)).toBe(false)
+  })
+
   it('列出文件、读取预览并在工作区搜索内容', async () => {
     const root = fixture.temp()
     mkdirSync(join(root, 'src'), { recursive: true })

@@ -193,6 +193,8 @@ export interface BuildRecordResult {
 }
 
 export interface BuildListQuery {
+  /** Host 会话编号，用于在工程范围内筛选后分页。 */
+  sessionId?: string
   cursor?: string
   limit?: number
 }

@@ -8,7 +8,8 @@ export async function waitForWorkspaceBoot(host: Required<Pick<Candidate, 'view'
   const deadline = Date.now() + 15_000
   for (;;) {
     const session = host.view().snapshot?.session
-    if (session !== undefined && session.status !== 'booting') return session
+    if (session?.status === 'ready' || session?.status === 'failed'
+      || (session?.status === 'idle' && session.reason !== undefined)) return session
     if (Date.now() >= deadline) throw new Error('Workspace session did not finish starting')
     await new Promise(resolve => setTimeout(resolve, 25))
   }

@@ -49,8 +49,8 @@ function sameRef(left: AssetRefValue, right: AssetRefValue): boolean {
  * 已登记的资产：事实查询不依赖规则集，判定会由固定入口返回 `package_unavailable`，
  * SDK 映射按缺口降级。已登记但已不可用的规则集仍失败关闭。
  */
-export function resolveManagedAssets(store: KnowledgeAssetStore, assetsRoot: string, release: ProtocolRelease, assets: ManagedAssets): ResolvedHostAssets {
-  const hardware = store.resolve(assets.hardware, { kind: 'hardware' })
+export function resolveManagedAssets(store: KnowledgeAssetStore, assetsRoot: string, release: ProtocolRelease, assets: ManagedAssets, verify: 'reference' | 'content' = 'reference'): ResolvedHostAssets {
+  const hardware = store.resolve(assets.hardware, { kind: 'hardware', verify })
   if (hardware.status !== 'ok') {
     throw new KnowledgeError('release_unavailable', `hardware ${assets.hardware.id}@${assets.hardware.version} is not installed: ${hardware.message}`)
   }
@@ -66,8 +66,26 @@ export function resolveManagedAssets(store: KnowledgeAssetStore, assetsRoot: str
   const hostAssets: HostAsset[] = [{ kind: 'hardware', ref: assets.hardware, directory }]
   const locations: { kind: string; ref: AssetRefValue; location: string }[] = [{ kind: 'hardware', ref: assets.hardware, location: hardware.location }]
 
+  if (record.format_version === 'mcu-kb/0.4') {
+    for (const [kind, ref] of [['ruleset', assets.ruleset], ['sdk_binding', assets.sdk_binding]] as const) {
+      if (ref === null) continue
+      const embedded = store.resolveEmbeddedAsset(assets.hardware, kind, ref)
+      if (embedded.status === 'error') throw new KnowledgeError('release_unavailable', embedded.message)
+      const prefix = kind === 'ruleset' ? 'assessment/' : 'sdk/'
+      const filename = `/${ref.id}/${ref.version}.json`
+      const candidates = embedded.asset.files.filter(path => path.startsWith(prefix) && path.endsWith(filename))
+      if (candidates.length !== 1) throw new KnowledgeError('package_incompatible', `embedded ${kind} has no unique document`)
+      const path = candidates[0]!
+      const read = store.readManagedFile(assets.hardware, path, { kind: 'hardware' })
+      if (read.status === 'error') throw new KnowledgeError('release_unavailable', read.message)
+      hostAssets.push({ kind, ref, path: join(directory, path) })
+      locations.push({ kind, ref, location: `${hardware.location}/${path}` })
+    }
+    return { assets: hostAssets, resolved: locations }
+  }
+
   if (assets.ruleset !== null) {
-    const ruleset = store.resolve(assets.ruleset, { kind: 'ruleset' })
+    const ruleset = store.resolve(assets.ruleset, { kind: 'ruleset', verify })
     if (ruleset.status !== 'ok') {
       throw new KnowledgeError('release_unavailable', `ruleset ${assets.ruleset.id}@${assets.ruleset.version} is not available: ${ruleset.message}`)
     }
@@ -82,7 +100,7 @@ export function resolveManagedAssets(store: KnowledgeAssetStore, assetsRoot: str
 
   if (assets.sdk_binding !== null) {
     // SDK 绑定不可用只影响 SDK 映射；硬件事实仍可查询。
-    const sdk = store.resolve(assets.sdk_binding, { kind: 'sdk-binding' })
+    const sdk = store.resolve(assets.sdk_binding, { kind: 'sdk-binding', verify })
     if (sdk.status === 'ok' && sameRef(sdk.ref, assets.sdk_binding)) {
       const path = join(assetsRoot, sdk.location, KIND_DOCUMENTS['sdk-binding'])
       if (isFile(path)) {

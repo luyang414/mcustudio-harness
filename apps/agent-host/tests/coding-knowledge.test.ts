@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { KnowledgeReferences, sha256Hex } from '@agent-desktop/knowledge-assets'
 import { describe, expect, it } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
 import { catalogFixture, designFixture, knowledgeEnv, managedPrototypeFixture } from './knowledge-fixture.ts'
@@ -86,6 +87,39 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 15_000): Promise<
   throw new Error('timed out waiting for condition')
 }
 
+it('loads the peripheral skill and recalls the same pinned series reference as the knowledge page', async () => {
+  const root = fixture.temp()
+  const bundleRoot = fixture.temp()
+  const preferences = fixture.temp()
+  const digest = 'a'.repeat(64)
+  const row = JSON.stringify({ chunk_id: 'rxne', source_id: 'rm', source_sha256: digest,
+    section_slug: '32.3.3.2', title: '字符接收', text: '读 USART_DR 会清除 RXNE。' }) + '\n'
+  writeFileSync(join(bundleRoot, 'chunks.jsonl'), row)
+  writeFileSync(join(bundleRoot, 'manifest.json'), JSON.stringify({
+    series: 'PY32F072E', distribution: 'local_only', hardwareFingerprint: `sha256:${digest}`,
+    sources: { rm: { version: '0.2', fingerprint: `sha256:${digest}`, original: 'manual.pdf' } },
+    retrieval: { path: 'chunks.jsonl', sha256: sha256Hex(Buffer.from(row)), count: 1 },
+  }))
+  const reader = new KnowledgeReferences(preferences)
+  const bundle = await reader.register(bundleRoot)
+  const [hit] = await reader.search(bundle.id, 'USART RXNE')
+  expect(hit).toBeDefined()
+  const service = await fixture.open(root, [
+    callTurn('ref-skill', { name: 'read_skill', arguments: { name: 'mcu-peripheral-config' } }),
+    callTurn('ref-list', { name: 'mcu_reference', arguments: { operation: 'list' } }),
+    callTurn('ref-search', { name: 'mcu_reference', arguments: { operation: 'search', bundle: bundle.id, query: 'USART RXNE' } }),
+    callTurn('ref-open', { name: 'mcu_reference', arguments: { operation: 'open', ref: hit!.ref } }),
+    { text: '结束' },
+  ] as Turn[], { env: { MCU_KNOWLEDGE: '1', MCU_PREFERENCE_DIR: preferences } })
+  await service.start()
+  await service.prompt('查 PY32F072E USART 接收')
+  expect(resultOf(service, 'ref-skill')).toContain('mcu_reference')
+  expect(resultOf(service, 'ref-list')).toContain(bundle.id)
+  expect(resultOf(service, 'ref-search')).toContain(JSON.stringify(hit))
+  expect(resultOf(service, 'ref-open')).toContain('读 USART_DR 会清除 RXNE。')
+  expect(resultOf(service, 'ref-open')).toContain('"original":"missing"')
+})
+
 describe.skipIf(skip)('Coding 主会话知识接线（真实 Pi + 真实子进程）', () => {
   it('默认关闭：不注册 mcu_knowledge，不加载知识 Skill，普通 Coding 原样工作', async () => {
     const root = fixture.temp()
@@ -128,6 +162,7 @@ describe.skipIf(skip)('Coding 主会话知识接线（真实 Pi + 真实子进�
     const contextRef = /ctx_[a-f0-9]{32}/u.exec(contextResult)?.[0]
     expect(contextRef).toBeTruthy()
     expect(contextResult).toContain('"operation":"context"')
+    expect(JSON.parse(contextResult).data).toMatchObject({ context_ref: contextRef, instance_ref: 'puya:usart1' })
     const pins = resultOf(service, 'facts-pins')
     expect(pins).toContain(contextRef!)
     expect(pins).toContain('"pad_bonds"')
@@ -140,6 +175,7 @@ describe.skipIf(skip)('Coding 主会话知识接线（真实 Pi + 真实子进�
     expect(JSON.stringify(requests[3])).toContain('8000000')
     const published = service.knowledgeHistory().filter(record => record.outcome === 'published')
     expect(published.map(record => record.operation)).toEqual(['context', 'facts', 'facts'])
+    expect(published[0]?.receipt?.data).not.toHaveProperty('instance_ref')
     expect(new Set(published.map(record => record.context_ref)).size).toBe(1)
   })
 

@@ -70,47 +70,47 @@ export function parseProjectConfig(source: string): ProjectConfigResult {
   try {
     parsed = JSON.parse(source) as unknown
   } catch {
-    return { ok: false, code: 'invalid', error: 'mcustudio.json is not valid JSON' }
+    return { ok: false, code: 'invalid', error: 'mcustudio.json 不是合法 JSON' }
   }
   return validateProjectConfig(parsed, source)
 }
 
 function validateProjectConfig(parsed: unknown, source: string): ProjectConfigResult {
-  if (!isRecord(parsed)) return { ok: false, code: 'invalid', error: 'mcustudio.json must be an object' }
+  if (!isRecord(parsed)) return { ok: false, code: 'invalid', error: 'mcustudio.json 顶层必须是对象' }
   const schemaVersion = parsed['schemaVersion']
   if (schemaVersion !== 1) {
-    return { ok: false, code: 'unsupported', error: `unsupported mcustudio.json schemaVersion: ${String(schemaVersion)}` }
+    return { ok: false, code: 'unsupported', error: `不支持的 mcustudio.json schemaVersion：${String(schemaVersion)}` }
   }
   const displayName = text(parsed['displayName'], 128) ?? '未命名工程'
   const defaultBuildConfigId = text(parsed['defaultBuildConfigId'], 64)
   if (defaultBuildConfigId === undefined || !ID.test(defaultBuildConfigId)) {
-    return { ok: false, code: 'invalid', error: 'defaultBuildConfigId is required' }
+    return { ok: false, code: 'invalid', error: 'mcustudio.json 缺少 defaultBuildConfigId' }
   }
   if (!Array.isArray(parsed['buildConfigs']) || parsed['buildConfigs'].length === 0) {
-    return { ok: false, code: 'invalid', error: 'buildConfigs must be a non-empty array' }
+    return { ok: false, code: 'invalid', error: 'mcustudio.json 的 buildConfigs 必须是非空数组' }
   }
   const buildConfigs: ProjectBuildConfig[] = []
   for (const entry of parsed['buildConfigs']) {
-    if (!isRecord(entry)) return { ok: false, code: 'invalid', error: 'buildConfigs entries must be objects' }
+    if (!isRecord(entry)) return { ok: false, code: 'invalid', error: 'buildConfigs 的每一项必须是对象' }
     const id = text(entry['id'], 64)
-    if (id === undefined || !ID.test(id)) return { ok: false, code: 'invalid', error: 'buildConfigs[].id is invalid' }
-    if (buildConfigs.some(config => config.id === id)) return { ok: false, code: 'invalid', error: `duplicate build config id: ${id}` }
+    if (id === undefined || !ID.test(id)) return { ok: false, code: 'invalid', error: 'buildConfigs[].id 无效' }
+    if (buildConfigs.some(config => config.id === id)) return { ok: false, code: 'invalid', error: `构建配置编号重复：${id}` }
     const revision = entry['revision']
     if (!Number.isSafeInteger(revision) || (revision as number) < 1) {
-      return { ok: false, code: 'invalid', error: `build config ${id} has an invalid revision` }
+      return { ok: false, code: 'invalid', error: `构建配置 ${id} 的 revision 无效` }
     }
     const entryType = entry['entryType']
     if (entryType !== 'makefile') {
-      return { ok: false, code: 'unsupported', error: `build config ${id} uses an unsupported entryType` }
+      return { ok: false, code: 'unsupported', error: `构建配置 ${id} 的 entryType 不受支持` }
     }
     const entryPath = relativePath(entry['entryPath'])
-    if (entryPath === undefined) return { ok: false, code: 'invalid', error: `build config ${id} has an invalid entryPath` }
+    if (entryPath === undefined) return { ok: false, code: 'invalid', error: `构建配置 ${id} 的 entryPath 无效` }
     const workdir = relativePath(entry['workdir'])
-    if (workdir === undefined) return { ok: false, code: 'invalid', error: `build config ${id} has an invalid workdir` }
+    if (workdir === undefined) return { ok: false, code: 'invalid', error: `构建配置 ${id} 的 workdir 无效` }
     const target = text(entry['target'], 64)
-    if (target === undefined || !TARGET.test(target)) return { ok: false, code: 'invalid', error: `build config ${id} has an invalid target` }
+    if (target === undefined || !TARGET.test(target)) return { ok: false, code: 'invalid', error: `构建配置 ${id} 的 target 无效` }
     const toolchain = entry['toolchain']
-    if (toolchain !== 'gcc') return { ok: false, code: 'unsupported', error: `build config ${id} uses an unsupported toolchain` }
+    if (toolchain !== 'gcc') return { ok: false, code: 'unsupported', error: `构建配置 ${id} 的 toolchain 不受支持` }
     buildConfigs.push({
       id,
       revision: revision as number,
@@ -123,7 +123,7 @@ function validateProjectConfig(parsed: unknown, source: string): ProjectConfigRe
     })
   }
   if (!buildConfigs.some(config => config.id === defaultBuildConfigId)) {
-    return { ok: false, code: 'invalid', error: 'defaultBuildConfigId must reference a declared build config' }
+    return { ok: false, code: 'invalid', error: 'defaultBuildConfigId 必须指向已声明的构建配置' }
   }
   return {
     ok: true,
@@ -144,11 +144,11 @@ export function projectConfigPath(projectRoot: string): string {
 /** 读工程配置；缺失与不可读分开报告，页面据此给出具体缺项。 */
 export function readProjectConfig(projectRoot: string): ProjectConfigResult {
   const path = projectConfigPath(projectRoot)
-  if (!existsSync(path)) return { ok: false, code: 'missing', error: 'mcustudio.json is missing from the project root' }
+  if (!existsSync(path)) return { ok: false, code: 'missing', error: '工程根缺少 mcustudio.json' }
   try {
     return parseProjectConfig(readFileSync(path, 'utf8'))
   } catch (error) {
-    return { ok: false, code: 'invalid', error: error instanceof Error ? error.message : 'mcustudio.json is unreadable' }
+    return { ok: false, code: 'invalid', error: error instanceof Error ? error.message : 'mcustudio.json 无法读取' }
   }
 }
 
