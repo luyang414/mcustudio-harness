@@ -38,7 +38,7 @@ async function main() {
     const model = (await evalIn(cdp, '(async()=>{const v=await window.localDshHost.getView();return v.snapshot?.coding?.model?JSON.stringify(v.snapshot.coding.model):null})()')).value
     let parsed = null
     try { parsed = model ? JSON.parse(model) : null } catch { /* ignore */ }
-    record('当前模型为 command-go v4.1-flash 且已配置', parsed?.configured === true && parsed?.providerId === 'commandcode' && parsed?.modelId === 'deepseek/deepseek-v4.1-flash', parsed ? `${parsed.providerId}/${parsed.modelId}` : '无模型')
+    record('当前模型为 opencode-go deepseek-v4.1-flash 且已配置', parsed?.configured === true && parsed?.providerId === 'opencode-go' && parsed?.modelId === 'deepseek-v4.1-flash', parsed ? `${parsed.providerId}/${parsed.modelId}` : '无模型')
 
     // 4) 模型菜单：点击 composer 里的模型触发器，应展开并列出当前模型的推理等级
     // 4) 模型菜单：点击 composer 里的模型触发器，应展开并列出推理等级（点击偶发被首帧吞掉，轮询重试）

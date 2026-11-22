@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { BuildListResult, BuildRecordResult, BuildRecordView, CodingMessageBlock, SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { opencodeGoModel, opencodeGoPreferences } from '../../../packages/desktop-protocol/src/opencode-go.js'
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id.js'
@@ -23,8 +24,14 @@ const HEX_SHA256 = 'f6228c06ce3669377992998a88862440401b4b3eab5cf4c8e3da731a693e
 const sdkRoot = process.env.MCU_D04_SDK ?? 'D:/Data/Puya/PY32F072/sdk/PY32F072_Firmware_V1.1.4'
 const makePath = process.env.MCU_D04_MAKE ?? join(process.env.USERPROFILE ?? '', '.eide', 'bin', 'builder', 'msys', 'bin', 'make.exe')
 const gccPath = process.env.MCU_D04_GCC ?? join(process.env.USERPROFILE ?? '', '.eide', 'tools', 'gcc_arm', 'bin')
-const modelProvider = process.env.MCU_D04_MODEL_PROVIDER ?? 'commandcode'
-const modelId = process.env.MCU_D04_MODEL_ID ?? 'deepseek/deepseek-v4.1-flash'
+const modelProvider = process.env.MCU_D04_MODEL_PROVIDER ?? opencodeGoModel.providerId
+const modelId = process.env.MCU_D04_MODEL_ID ?? opencodeGoModel.modelId
+const modelEnv = {
+  MCU_MODEL_PROVIDER: modelProvider,
+  MCU_MODEL_ID: modelId,
+  MCU_MODEL_API: opencodeGoModel.api,
+  MCU_MODEL_BASE_URL: opencodeGoModel.baseUrl,
+}
 const cmakePath = process.env.MCU_D04_CMAKE
 const iarPath = process.env.MCU_D04_IAR
 const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
@@ -43,6 +50,8 @@ function inheritedEnv(): Record<string, string> {
 /** 可写 D-04 副本：EXTI 工程 + 同级 Drivers，布局与原 SDK 一致。 */
 function prepareProject(): { root: string; projectRoot: string } {
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-build-'))
+  mkdirSync(join(root, 'profile'), { recursive: true })
+  writeFileSync(join(root, 'profile', 'preferences.json'), `${JSON.stringify(opencodeGoPreferences(), null, 2)}\n`, 'utf8')
   const sdk = join(root, 'sdk')
   const projectRoot = join(sdk, relativeProject)
   cpSync(join(sdkRoot, 'Drivers'), join(sdk, 'Drivers'), { recursive: true })
@@ -341,8 +350,7 @@ test('页面提交必须经用户确认后派发，D-04 真实构建成功并给
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         // 真实 D-04 布局里 Drivers 在工程目录之外；按设计登记为外部监测根。
@@ -448,8 +456,7 @@ test('工程配置修订变化后首次确认被阻塞，重新提交后才能�
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -516,8 +523,7 @@ test('G17-C4 页面停止运行后为 stopped 且不提供可用 HEX', async () 
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -556,8 +562,7 @@ test('G17-C3 非零退出显示构建失败且不提供可用 HEX', async () => 
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -596,8 +601,7 @@ test('G17-C3 页面：失败构建不继承上一轮可用 HEX', async () => {
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -692,8 +696,7 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -868,8 +871,7 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     env: {
       ...inheritedEnv(),
       MCU_WORKSPACE_ROOT: projectRoot,
-      MCU_MODEL_PROVIDER: modelProvider,
-      MCU_MODEL_ID: modelId,
+      ...modelEnv,
       MCU_BUILD_MAKE: makePath,
       GCC_PATH: gccPath,
       MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -1165,8 +1167,7 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
@@ -1364,8 +1365,7 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
       env: {
         ...inheritedEnv(),
         MCU_WORKSPACE_ROOT: a.projectRoot,
-        MCU_MODEL_PROVIDER: modelProvider,
-        MCU_MODEL_ID: modelId,
+        ...modelEnv,
         MCU_BUILD_MAKE: makePath,
         GCC_PATH: gccPath,
         MCU_BUILD_EXTERNAL_ROOTS: `${join(a.root, 'sdk')};${join(b.root, 'sdk')}`,
@@ -1566,14 +1566,14 @@ function prepareCMakeProject(projectRoot: string, configureFails: boolean): stri
 
 async function launchLiveBuildApp(root: string, projectRoot: string): Promise<ElectronApplication> {
   const profile = join(root, 'profile')
-  mkdirSync(profile)
-  writeFileSync(join(profile, 'preferences.json'), JSON.stringify({ defaultPermissionMode: 'danger-full-access' }))
+  mkdirSync(profile, { recursive: true })
+  writeFileSync(join(profile, 'preferences.json'), JSON.stringify({ ...opencodeGoPreferences(), defaultPermissionMode: 'danger-full-access' }))
   return electron.launch({
     args: ['--user-data-dir=' + profile, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
     cwd: repo,
     env: {
-      ...inheritedEnv(), MCU_WORKSPACE_ROOT: projectRoot, MCU_MODEL_PROVIDER: modelProvider,
-      MCU_MODEL_ID: modelId, MCU_BUILD_MAKE: makePath, GCC_PATH: gccPath, MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+      ...inheritedEnv(), MCU_WORKSPACE_ROOT: projectRoot, ...modelEnv,
+      MCU_BUILD_MAKE: makePath, GCC_PATH: gccPath, MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
       ...(process.env.MCU_D04_UV4 === undefined ? {} : { MCU_BUILD_UV4: process.env.MCU_D04_UV4 }),
       ...(cmakePath === undefined ? {} : { MCU_BUILD_CMAKE: cmakePath }),
       ...(iarPath === undefined ? {} : { MCU_BUILD_IAR: iarPath }),

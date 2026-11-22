@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { execFileSync } from 'node:child_process'
-import { commandGoModel } from '../packages/desktop-protocol/src/command-go.ts'
+import { opencodeGoModel, opencodeGoPreferences } from '../packages/desktop-protocol/src/opencode-go.ts'
 import { createModelBinding, type ModelBinding, type ModelProviderConfig } from '../packages/runtime-pi/src/index.ts'
 import { createCodingService, type CodingServiceDeps } from '../apps/agent-host/src/coding-service.ts'
 import { sessionFileFor } from '../apps/agent-host/src/coding-session-catalog.ts'
@@ -48,7 +48,7 @@ function injectChildFailure(binding: ModelBinding): ModelBinding {
 
 export async function runEvaluationCase(options: {
   outputDir: string; task: EvaluationTask; repetition: number; variant: 'baseline' | 'candidate'
-  model: ModelProviderConfig; createModel?: CodingServiceDeps['createModel']; timeoutMs?: number; agentDir?: string
+  model: ModelProviderConfig; modelPreferences?: unknown; createModel?: CodingServiceDeps['createModel']; timeoutMs?: number; agentDir?: string
 }) {
   const id = `${options.task.id}-${options.repetition}-${options.variant}`
   const directory = join(options.outputDir, id)
@@ -62,12 +62,16 @@ export async function runEvaluationCase(options: {
   // Preferences and template discovery are isolated from the actual user's settings.
   const isolatedAgentDir = join(directory, 'empty-global-agent')
   mkdirSync(isolatedAgentDir)
+  const preferenceDir = join(directory, 'preferences')
+  mkdirSync(preferenceDir)
+  writeFileSync(join(preferenceDir, 'preferences.json'), `${JSON.stringify(options.modelPreferences ?? opencodeGoPreferences(), null, 2)}\n`, 'utf8')
   const sessionId = 'evaluation'
   const env: NodeJS.ProcessEnv = {
     ...process.env, MCU_CODING_SUBAGENTS: options.variant === 'candidate' ? '1' : '0',
     MCU_CODING_SUBAGENTS_MAX_CONCURRENT: '2', MCU_SANDBOX_MODE: 'read-only',
-    MCU_PI_AGENT_DIR: isolatedAgentDir, MCU_PREFERENCE_DIR: join(directory, 'preferences'),
+    MCU_PI_AGENT_DIR: isolatedAgentDir, MCU_PREFERENCE_DIR: preferenceDir,
   }
+  delete env.COMMAND_GO_API_KEY
   const service = createCodingService({ workspaceRoot, sessionId, runId: id, model: options.model }, env, {
     createModel: async config => {
       const binding = await (options.createModel ?? (config => createModelBinding(config, options.agentDir === undefined ? {} : { agentDir: options.agentDir })))(config)
@@ -173,14 +177,21 @@ async function main(): Promise<void> {
   const outputDir = resolve(args.get('--output') ?? join('.mcu-desktop', 'evaluations', `subagents-${Date.now()}`))
   mkdirSync(outputDir, { recursive: true })
   const model: ModelProviderConfig = {
-    ...commandGoModel, providerId: args.get('--provider') ?? commandGoModel.providerId, maxTokens: 4096,
-    ...(process.env.COMMAND_GO_API_KEY?.trim() ? { apiKey: process.env.COMMAND_GO_API_KEY.trim() } : {}),
-    reasoning: false,
+    providerId: args.get('--provider') ?? opencodeGoModel.providerId,
+    modelId: opencodeGoModel.modelId,
+    api: opencodeGoModel.api,
+    baseUrl: opencodeGoModel.baseUrl,
+    displayName: opencodeGoModel.displayName,
+    contextWindow: opencodeGoModel.contextWindow,
+    maxTokens: 4096,
+    reasoning: true,
+    thinkingLevels: { ...opencodeGoModel.reasoningLevels },
+    reasoningEffort: opencodeGoModel.reasoningEffort,
   }
   const agentDir = args.get('--agent-dir')
   stage = 'model-binding'
   const binding = await createModelBinding(model, agentDir === undefined ? {} : { agentDir })
-  if (model.apiKey === undefined && !(await binding.runtime.listCredentials()).some(row => row.providerId === model.providerId)) throw new Error('selected provider has no stored credential or COMMAND_GO_API_KEY')
+  if (!(await binding.runtime.listCredentials()).some(row => row.providerId === model.providerId)) throw new Error('selected provider has no stored credential in ~/.pi/agent/auth.json')
   binding.dispose()
   stage = 'manifest'
   const git = (args: string[]) => execFileSync('git', args, { encoding: 'utf8', windowsHide: true }).trim()

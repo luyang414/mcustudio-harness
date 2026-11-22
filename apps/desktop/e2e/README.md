@@ -24,7 +24,7 @@
   ```
 - 跑多批（按 `--grep` 或列多个文件）：见下方「分批」。
 
-默认从 DSH 工作区启动。可用环境变量包括 `MCU_WORKSPACE_ROOT`（初始工程）和 `COMMAND_GO_API_KEY`（真实模型验收批次使用，缺省则跳过）。失败时会在系统临时目录 `mcu-playwright-<pid>/` 保留 trace 与截图，通过 `npx playwright show-trace <trace.zip>` 查看。
+默认从 DSH 工作区启动。可用环境变量包括 `MCU_WORKSPACE_ROOT`（初始工程）；真实模型批次从 `~/.pi/agent/auth.json` 读取 `opencode-go` 凭据，缺失则跳过。失败时会在系统临时目录 `mcu-playwright-<pid>/` 保留 trace 与截图，通过 `npx playwright show-trace <trace.zip>` 查看。
 
 ## MCU 构建切片（真实模型 + 真实 GCC）
 
@@ -36,7 +36,7 @@ DSH 的「新会话」按钮在**空会话**上会复用当前会话（transport
 $env:MCU_D04_SDK = 'D:/Data/Puya/PY32F072/sdk/PY32F072_Firmware_V1.1.4'
 $env:MCU_D04_MAKE = "$env:USERPROFILE/.eide/bin/builder/msys/bin/make.exe"
 $env:MCU_D04_GCC = "$env:USERPROFILE/.eide/tools/gcc_arm/bin"
-$env:MCU_D04_MODEL_PROVIDER = 'commandcode'      # 可选，默认值
+$env:MCU_D04_MODEL_PROVIDER = 'opencode-go'      # 可选，默认值
 $env:MCU_D04_MODEL_ID = 'deepseek/deepseek-v4.1-flash'
 pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/desktop/e2e/mcu-build.spec.ts
 ```
@@ -47,7 +47,7 @@ pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/de
 
 ## PY32F072E 知识包
 
-`mcu-knowledge-import.spec.ts` 从「工程 → 浏览知识库」验证取消导入、导入、重复导入和同一用户数据目录重启后的手册与 SDK 检索。运行前在 `MCU_F072E_E2E_PACKAGE` 指定已生成的系列包目录。额外设置 `MCU_F072E_E2E_ENTRY` 与 Command Go 凭据可一并验证工程知识绑定和会话工具调用。
+`mcu-knowledge-import.spec.ts` 从「工程 → 浏览知识库」验证取消导入、导入、重复导入和同一用户数据目录重启后的手册与 SDK 检索。运行前在 `MCU_F072E_E2E_PACKAGE` 指定已生成的系列包目录。额外设置 `MCU_F072E_E2E_ENTRY` 并备好本地 `opencode-go` 凭据可一并验证工程知识绑定和会话工具调用。
 
 ## 分批（建议按此顺序逐批跑，先快后慢）
 
@@ -116,13 +116,12 @@ pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/de
   ```
 
 ### 第 7 批：真实模型验收（需要密钥，可跳过）
-- **测什么**：真实 Command Go DeepSeek 修复实际工作区路径缺陷并独立复核。
-- **前提**：设置 `COMMAND_GO_API_KEY`；未设置时该 spec 自动 skip。
+- **测什么**：真实 OpenCode Go `deepseek-v4.1-flash`（`high` 推理）双技术栈受控缺陷与跨文件功能、修复实际工作区路径缺陷并独立复核。
+- **前提**：`~/.pi/agent/auth.json` 中有 `opencode-go` 凭据；缺失时该 spec 自动 skip。密钥不会被打印、写入临时 profile 或证据。
 - **spec**：`dsh-coding-live.spec.ts`
 - **命令**：
   ```powershell
-  $env:COMMAND_GO_API_KEY = '<your key>'
-  pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts --grep "Command Go DeepSeek" apps/desktop/e2e/dsh-coding-live.spec.ts
+  pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts --grep "OpenCode Go DeepSeek" apps/desktop/e2e/dsh-coding-live.spec.ts
   ```
 
 ### 第 8 批：Windows 安装包（独立门禁）
@@ -153,7 +152,7 @@ Windows 的 `build` job 会在构建 DSH 后增量跑第 3 批的 `dsh-queue-doc
 ```powershell
 pnpm test:cdp           # 冒烟：node scripts/cdp-smoke.mjs（品牌/composer/模型/设置/上下文）
 pnpm test:cdp:explore   # 功能链路：发真实消息跑一轮，验 running→排队/插话→idle→历史→新建
-pnpm test:cdp:full      # 设置/提供方页、权限三档、模型=command-go v4.1-flash、会话历史
+pnpm test:cdp:full      # 设置/提供方页、权限三档、模型=opencode-go/deepseek-v4.1-flash（high）、会话历史
 pnpm test:cdp:advanced  # 命令审批：批准→真实执行 exit0、拒绝→不执行
 pnpm test:cdp:more      # 斜杠命令菜单、/compact 历史短时明确提示、附件入口、工作区列表
 pnpm test:cdp:queue-ui  # 长任务运行中展开排队条，真实点击删除按钮并验证队列变化
@@ -162,4 +161,4 @@ node scripts/cdp-read-image.mjs  # read_image：DeepSeek V4.1 Flash 读取工作
 node scripts/cdp-background-jobs.mjs  # 后台命令：exec_command run_in_background + job_output 真实模型链路
 pnpm test:cdp:all       # 依次跑上面七套
 ```
-公共连接逻辑在 `scripts/lib/cdp-driver.mjs`（`launchApp` 起 Electron+CDP、`view` 读快照、`waitReady`、`sendMessage`）。所有脚本统一用**真实** Command Code Go 模型 `deepseek/deepseek-v4.1-flash`（`TEST_MODEL`，经进程环境 `MCU_MODEL_*` 覆盖，凭据读 `~/.pi/agent/auth.json`，不改工作区配置）。新增功能照此加断言即可，无需 Playwright、也无需人工点击。注意：此路径接**本机真实模型**（有网络与费用），适合 UI/状态/链路验证；依赖可控 provider 的确定性回归仍用 `dsh-*.spec.ts` 在正常终端跑。
+公共连接逻辑在 `scripts/lib/cdp-driver.mjs`（`launchApp` 起 Electron+CDP、`view` 读快照、`waitReady`、`sendMessage`）。所有脚本统一用**真实** OpenCode Go 模型 `deepseek-v4.1-flash`（`TEST_MODEL`，经进程环境 `MCU_MODEL_*` 覆盖；临时 profile 的 `preferences.json` 固定 `high` 推理档，凭据读 `~/.pi/agent/auth.json`，不改工作区配置）。新增功能照此加断言即可，无需 Playwright、也无需人工点击。注意：此路径接**本机真实模型**（有网络与费用），适合 UI/状态/链路验证；依赖可控 provider 的确定性回归仍用 `dsh-*.spec.ts` 在正常终端跑。

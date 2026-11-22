@@ -1,6 +1,7 @@
 /** 桌面 main ↔ Host 协议的公开入口；两侧只从这里取类型与校验函数。 */
 
 export { commandGoModel } from './command-go.js'
+export { opencodeGoModel, opencodeGoPreferences } from './opencode-go.js'
 export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type ModelMetadataOverride, type ModelOverride } from './model-overrides.js'
 
 export {

@@ -3,7 +3,7 @@
  * 供 cdp-smoke.mjs / cdp-explore.mjs 共用。见 apps/desktop/e2e/README.md「CDP 直连」。
  */
 import { spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRunTemp } from './run-temp.mjs'
@@ -11,8 +11,21 @@ import { createRunTemp } from './run-temp.mjs'
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** CDP 测试统一使用的真实模型：Command Code Go 的 DeepSeek V4.1 Flash。 */
-export const TEST_MODEL = { provider: 'commandcode', id: 'deepseek/deepseek-v4.1-flash', baseUrl: 'https://api.commandcode.ai/provider/v1', api: 'openai-completions' }
+/** CDP 测试统一使用的真实模型：OpenCode Go 的 DeepSeek V4.1 Flash（凭据读 ~/.pi/agent/auth.json）。 */
+export const TEST_MODEL = { provider: 'opencode-go', id: 'deepseek-v4.1-flash', baseUrl: 'https://opencode.ai/inference/go/openai/v1', api: 'openai-completions' }
+
+/** 临时 profile 的模型路由与 high 推理档；不含凭据。与 opencodeGoModel/opencodeGoPreferences 保持一致。 */
+export const TEST_PREFERENCES = {
+  defaultModelSelection: {
+    providerId: TEST_MODEL.provider,
+    modelId: TEST_MODEL.id,
+    api: TEST_MODEL.api,
+    baseUrl: TEST_MODEL.baseUrl,
+    reasoningEffort: 'high',
+  },
+  uiModels: { overrides: [{ providerId: TEST_MODEL.provider, modelId: TEST_MODEL.id,
+    reasoning: { low: 'low', high: 'high', max: 'max' } }] },
+}
 
 export function preflight() {
   const electronBin = process.platform === 'win32'
@@ -32,9 +45,13 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
   const electronBin = preflight()
   temporary ??= createRunTemp('cdp')
   const userData = join(temporary.path, 'user-data')
+  mkdirSync(userData, { recursive: true })
+  writeFileSync(join(userData, 'preferences.json'), `${JSON.stringify(TEST_PREFERENCES, null, 2)}\n`, 'utf8')
   const env = { ...process.env, ...extraEnv }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
+  delete env.MCU_MODEL_API_KEY // 凭据只由 Pi 从 auth.json 读取
+  delete env.COMMAND_GO_API_KEY // 不把旧路由密钥带进子进程
   if (model) {
     env.MCU_MODEL_PROVIDER = model.provider
     env.MCU_MODEL_ID = model.id

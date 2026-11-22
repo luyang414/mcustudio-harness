@@ -41,10 +41,10 @@ async function main() {
     record('权限菜单含三档', /ww/.test(permMenu.value ?? '') && /full/.test(permMenu.value ?? ''), permMenu.value)
     await evalIn(cdp, "document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))")
 
-    // 4) 当前模型 = command-go v4.1-flash
+    // 4) 当前模型 = opencode-go deepseek-v4.1-flash（high 推理）
     const v = await view(cdp)
     const m = v?.snapshot?.coding?.model
-    record('当前模型为 command-go v4.1-flash', m?.providerId === 'commandcode' && m?.modelId === 'deepseek/deepseek-v4.1-flash', m ? `${m.providerId}/${m.modelId}` : '无')
+    record('当前模型为 opencode-go deepseek-v4.1-flash', m?.providerId === 'opencode-go' && m?.modelId === 'deepseek-v4.1-flash' && m?.reasoningEffort === 'high', m ? `${m.providerId}/${m.modelId}` : '无')
 
     // 5) 会话历史侧栏存在（至少当前会话）
     const hasHistory = await evalIn(cdp, `(async()=>{const v=await window.localDshHost.getView();return (v.snapshot?.coding?.sessions?.length||0)>0})()`)

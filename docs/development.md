@@ -59,7 +59,7 @@ Coding 桌面提交以 Pi 会话 ID 和 `requestId` 绑定原提交正文、附�
 
 `MCU_CODING_SUBAGENTS=1` 为 Coding Host 显式启用只读委派，默认关闭；`MCU_CODING_SUBAGENTS_MAX_CONCURRENT=1|2` 控制父会话并发。范围见[产品要求](product.md#子智能体受控首版)，工具、报告和统计口径见[运行时契约](subsystems/runtime-pi.md#只读子智能体)。
 
-真实模型对照必须由用户授权后显式运行，使用 Command Go / DeepSeek V4.1 Flash；读取 `COMMAND_GO_API_KEY` 或 Pi 已保存的同 provider 凭据。下列脚本仅启动无界面的 Coding Host，在新建合成工程中以只读权限运行，不执行工程命令，不启动 Electron，不使用真实工程内容。
+真实模型对照必须由用户授权后显式运行，使用 OpenCode Go / DeepSeek V4.1 Flash，推理档固定为 `high`；凭据从 `~/.pi/agent/auth.json` 的 `opencode-go` 项运行时读取，不打印、不写入结果。下列脚本仅启动无界面的 Coding Host，在新建合成工程中以只读权限运行，不执行工程命令，不启动 Electron，不使用真实工程内容。
 
 ```sh
 pnpm exec tsx scripts/evaluate-coding-subagents.ts --repetitions 3
@@ -67,6 +67,6 @@ pnpm exec tsx scripts/summarize-subagent-evaluation.ts <结果目录>
 pnpm exec tsx scripts/evaluate-coding-subagents.ts --mode roles
 ```
 
-可用 `--output <新目录>`、`--tasks "simple,trace-ingest"` 限定样本；任务 ID 从 `scripts/lib/subagent-evaluation-fixture.ts` 读取。`--provider commandcode` 可选已配置的同路由 provider 别名，`--agent-dir <Pi用户目录>` 只改变模型凭据读取位置，提示模板和偏好仍隔离。每次运行使用全新项目和会话，拒绝覆盖同名样本；单样本 120 秒后取消，连续两次未完成则停止。默认任务与重复数对应 60 次真实模型运行，会产生 API 用量；基线/候选按任务交错，每轮交换先后顺序。
+可用 `--output <新目录>`、`--tasks "simple,trace-ingest"` 限定样本；任务 ID 从 `scripts/lib/subagent-evaluation-fixture.ts` 读取。`--provider` 可选已配置的同路由 provider 别名，`--agent-dir <Pi用户目录>` 只改变模型凭据读取位置，提示模板和偏好仍隔离。每次运行使用全新项目和会话，拒绝覆盖同名样本；单样本 120 秒后取消，连续两次未完成则停止。默认任务与重复数对应 60 次真实模型运行，会产生 API 用量；基线/候选按任务交错，每轮交换先后顺序。
 
 结果默认保存在被 Git 忽略的本地评估目录，包含输入指纹、Harness 源码哈希、固定条件、每次报告、子报告及父/子/合计统计。缓存由提供方管理，未强制冷缓存；价目未知时不输出费用。汇总先校验相同条件和配对次数，再给出各任务的最小值、中位数、最大值；任一用量不完整时不生成该组完整 token 汇总。`qualityGate: not-evaluated` 和机械事实命中不能冒充质量通过，需另行对照源码核查结论、引用、未确认项、虚构实测与委派合理性。`--mode roles` 单独检查三个角色、两个 scout 同步提交、reviewer 缺 diff 返回、父取消和子提供方故障，默认每项一次，仅运行候选；故障项由运行器注入子请求错误，父模型仍是真实提供方，明确记录 `injectedChildError`；取消项在子会话运行后取消父轮次，缺失的中断用量保持未知。它们是显式委派的能力与生命周期检查，不与自主委派收益混算。小型合成工程不能证明真实复杂工程的生产力收益。

@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFil
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { commandGoModel } from '../../../packages/desktop-protocol/src/command-go.js'
+import { opencodeGoModel } from '../../../packages/desktop-protocol/src/opencode-go.js'
+import { hasOpenCodeGoCredential, writeLiveModelPreferences } from './live-model.js'
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const packageDirectory = process.env['MCU_F072E_E2E_PACKAGE']
@@ -11,12 +12,14 @@ const entry = process.env['MCU_F072E_E2E_ENTRY']
 
 test('imports the PY32F072E series once and resolves manual and SDK evidence after restart', async ({}, info) => { // oxlint-disable-line no-empty-pattern
   test.skip(!packageDirectory, 'set MCU_F072E_E2E_PACKAGE to the built PY32F072E directory')
+  test.skip(entry !== undefined && !hasOpenCodeGoCredential(), 'Requires a local opencode-go credential in ~/.pi/agent/auth.json')
   test.setTimeout(300_000)
   const source = resolve(packageDirectory!)
   const root = mkdtempSync(join(tmpdir(), 'mcu-knowledge-import-'))
   const workspace = join(root, 'project')
   const profile = join(root, 'profile')
   mkdirSync(workspace)
+  writeLiveModelPreferences(profile)
   const part = 'PY32F072C1BT7-E'
   const manifest = JSON.parse(readFileSync(join(source, 'manifest.json'), 'utf8')) as {
     package: { id: string; version: string }; content_fingerprint: string
@@ -53,14 +56,13 @@ test('imports the PY32F072E series once and resolves manual and SDK evidence aft
     }))
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined
-    && !['ELECTRON_RUN_AS_NODE', 'MCU_HOST_ENTRY', 'MCU_KNOWLEDGE_ROOT', 'MCU_DESKTOP_E2E'].includes(key))) as Record<string, string>
+    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_KNOWLEDGE_ROOT', 'MCU_DESKTOP_E2E', 'MCU_MODEL_API_KEY'].includes(key))) as Record<string, string>
   const launch = () => electron.launch({
     args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...env, MCU_WORKSPACE_ROOT: workspace, MCU_DESKTOP_DEMO: '',
       ...(entry === undefined ? {} : { MCU_KNOWLEDGE: '1', MCU_KNOWLEDGE_ENTRY: entry, MCU_KNOWLEDGE_CATALOG: catalog,
-        MCU_KNOWLEDGE_TIMEOUT_MS: '45000', MCU_MODEL_PROVIDER: 'commandcode', MCU_MODEL_ID: commandGoModel.modelId,
-        MCU_MODEL_API: commandGoModel.api, MCU_MODEL_BASE_URL: commandGoModel.baseUrl,
-        ...(env[commandGoModel.credentialRef] === undefined ? {} : { MCU_MODEL_API_KEY: env[commandGoModel.credentialRef] }) }) },
+        MCU_KNOWLEDGE_TIMEOUT_MS: '45000', MCU_MODEL_PROVIDER: opencodeGoModel.providerId, MCU_MODEL_ID: opencodeGoModel.modelId,
+        MCU_MODEL_API: opencodeGoModel.api, MCU_MODEL_BASE_URL: opencodeGoModel.baseUrl }) },
   })
   let app = await launch()
   try {

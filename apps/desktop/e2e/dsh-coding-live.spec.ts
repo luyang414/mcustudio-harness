@@ -6,18 +6,21 @@ import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
+import { opencodeGoModel } from '../../../packages/desktop-protocol/src/opencode-go.js'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
+import { hasOpenCodeGoCredential, writeLiveModelPreferences } from './live-model'
 import { liveProject } from './live-projects'
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const digest = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex')
 
-for (const stack of ['typescript', 'python'] as const) test(`Command Go DeepSeek 双技术栈 ${stack} 失败诊断、跨文件功能与独立复核`, async () => {
-  test.skip(!process.env.COMMAND_GO_API_KEY, 'Requires explicitly supplied COMMAND_GO_API_KEY')
+for (const stack of ['typescript', 'python'] as const) test(`OpenCode Go DeepSeek 双技术栈 ${stack} 失败诊断、跨文件功能与独立复核`, async () => {
+  test.skip(!hasOpenCodeGoCredential(), 'Requires a local opencode-go credential in ~/.pi/agent/auth.json')
   test.setTimeout(360_000)
   const project = liveProject(stack)
   const root = mkdtempSync(join(tmpdir(), `mcu-live-${stack}-`))
   const profile = mkdtempSync(join(tmpdir(), 'mcu-live-profile-'))
+  writeLiveModelPreferences(profile)
   const evidence = test.info().outputPath('live-coding-evidence')
   mkdirSync(evidence, { recursive: true })
   const files = Object.keys(project.files)
@@ -40,11 +43,11 @@ for (const stack of ['typescript', 'python'] as const) test(`Command Go DeepSeek
   git(['config', 'core.autocrlf', 'false'])
   git(['add', '.'])
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined
-    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT', 'MCU_TRUSTED_PATH', 'MCU_MODEL_API_KEY'].includes(entry[0])))
+    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT', 'MCU_TRUSTED_PATH', 'MCU_MODEL_API_KEY'].includes(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_SESSION_MODE: 'coding', MCU_WORKSPACE_ROOT: root,
-      MCU_MODEL_PROVIDER: 'command-go', MCU_MODEL_ID: 'deepseek/deepseek-v4.1-flash', MCU_MODEL_NAME: 'deepseek/deepseek-v4.1-flash',
-      MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'https://api.commandcode.ai/provider/v1', MCU_MODEL_API_KEY: process.env.COMMAND_GO_API_KEY!,
+      MCU_MODEL_PROVIDER: opencodeGoModel.providerId, MCU_MODEL_ID: opencodeGoModel.modelId, MCU_MODEL_NAME: opencodeGoModel.displayName,
+      MCU_MODEL_API: opencodeGoModel.api, MCU_MODEL_BASE_URL: opencodeGoModel.baseUrl,
       MCU_SANDBOX_MODE: 'workspace-write', MCU_COMMAND_ALLOWLIST: project.command, MCU_MODEL_MAX_TOKENS: '4096',
       MCU_E2E_USE_LAUNCH_CONTEXT: '1', MCU_MODEL_CONTEXT_WINDOW: '1000000',
       ...(project.trustedPath === undefined ? {} : { MCU_TRUSTED_PATH: project.trustedPath }),
@@ -54,7 +57,8 @@ for (const stack of ['typescript', 'python'] as const) test(`Command Go DeepSeek
   const decisions: { id: string; command: string; args: readonly string[] }[] = []
   try {
     await expect.poll(async () => (await view()).snapshot?.session.status).toBe('ready')
-    expect((await view()).snapshot?.coding?.model?.modelId).toBe('deepseek/deepseek-v4.1-flash')
+    expect((await view()).snapshot?.coding?.model?.modelId).toBe(opencodeGoModel.modelId)
+    expect((await view()).snapshot?.coding?.model?.reasoningEffort).toBe(opencodeGoModel.reasoningEffort)
     expect((await view()).snapshot?.coding?.contextUsage?.contextWindow).toBe(1_000_000)
     const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
     await input.fill(`这是独立 ${stack} 验收工程，含明确的受控缺陷和新功能要求。${project.requirement}
@@ -134,9 +138,9 @@ for (const stack of ['typescript', 'python'] as const) test(`Command Go DeepSeek
   }
 })
 
-// Explicit live gate: provider secrets are injected only into the Electron Host environment.
-test('Command Go DeepSeek 修复实际工作区路径缺陷并独立复核', async () => {
-  test.skip(!process.env.COMMAND_GO_API_KEY, 'Requires explicitly supplied COMMAND_GO_API_KEY')
+// Explicit live gate: the local Pi credential is read by the Host, never printed or persisted here.
+test('OpenCode Go DeepSeek 修复实际工作区路径缺陷并独立复核', async () => {
+  test.skip(!hasOpenCodeGoCredential(), 'Requires a local opencode-go credential in ~/.pi/agent/auth.json')
   test.setTimeout(300_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-live-coding-'))
   const source = join(root, 'workspace-path.ts')
@@ -172,13 +176,14 @@ if (process.platform === 'win32') for (const path of ['file.txt:stream', '.git./
   }
   expect(before.status, before.stdout + before.stderr).not.toBe(0)
   const profile = mkdtempSync(join(tmpdir(), 'mcu-live-profile-'))
+  writeLiveModelPreferences(profile)
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined
-    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT'].includes(entry[0])))
+    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT', 'MCU_MODEL_API_KEY'].includes(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_SESSION_MODE: 'coding', MCU_WORKSPACE_ROOT: root,
-      MCU_MODEL_PROVIDER: 'command-go', MCU_MODEL_ID: 'deepseek/deepseek-v4.1-flash', MCU_MODEL_NAME: 'deepseek/deepseek-v4.1-flash',
-      MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'https://api.commandcode.ai/provider/v1', MCU_MODEL_API_KEY: process.env.COMMAND_GO_API_KEY!,
-      MCU_SANDBOX_MODE: 'workspace-write', MCU_COMMAND_ALLOWLIST: 'node', MCU_MODEL_MAX_TOKENS: '4096' } })
+      MCU_MODEL_PROVIDER: opencodeGoModel.providerId, MCU_MODEL_ID: opencodeGoModel.modelId, MCU_MODEL_NAME: opencodeGoModel.displayName,
+      MCU_MODEL_API: opencodeGoModel.api, MCU_MODEL_BASE_URL: opencodeGoModel.baseUrl,
+      MCU_SANDBOX_MODE: 'workspace-write', MCU_COMMAND_ALLOWLIST: 'node', MCU_MODEL_MAX_TOKENS: '4096', MCU_MODEL_CONTEXT_WINDOW: '1000000' } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
   const evidence = test.info().outputPath('live-coding-evidence')
@@ -187,7 +192,8 @@ if (process.platform === 'win32') for (const path of ['file.txt:stream', '.git./
   writeFileSync(join(evidence, 'before.ts'), readFileSync(source))
   try {
     await expect.poll(async () => (await view()).snapshot?.session.status).toBe('ready')
-    expect((await view()).snapshot?.coding?.model?.modelId).toBe('deepseek/deepseek-v4.1-flash')
+    expect((await view()).snapshot?.coding?.model?.modelId).toBe(opencodeGoModel.modelId)
+    expect((await view()).snapshot?.coding?.model?.reasoningEffort).toBe(opencodeGoModel.reasoningEffort)
     expect((await view()).snapshot?.coding?.contextUsage?.contextWindow).toBe(1_000_000)
     const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
     await input.fill('修复这个仓库真实的 workspacePath 路径处理缺陷。先读 workspace-path.ts 与 workspace-path.test.mjs，再用 exec_command 执行 node --test --test-isolation=none workspace-path.test.mjs 复现。然后仅编辑 workspace-path.ts，使合法 ..notes 名字可用，同时继续阻止真实越界、受保护的 .git/.mcu-desktop/.env*（不分大小写）、Windows ADS 和尾点空格别名。不要改测试或其它文件，不要移除 realpath 边界检查。完成后运行同一条测试确认通过，简要报告。只能使用工作区工具，项目命令每次会出现人工确认。')
