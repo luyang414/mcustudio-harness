@@ -10,7 +10,7 @@
       "sourcePath": ["."],
       "targetPath": ["apps/agent-host/resources/embeddedskills"],
       "kind": "direct-reuse",
-      "changeSummary": "以该提交的 136 个文件为底本，保留全部 11 个原 Skill、模板、配置示例和 MIT 许可。Workflow、CAN 与串口增加执行指导，Workflow 提供工具就绪检查和 GDB 会话说明，串口 Shell 统一 JSON 回执。清理 GCC 与 Keil 移植文件的行尾空白。开发版与打包版均从 Host 包加载，逐文件清单记录上游原件、本地修改与新增文件。修复 probe-rs attach/run 非零退出与 duration 收尾误报成功；Workflow 首屏与回执写明规划范围并分流 IAR/Makefile，Skill 检索补充中文领域词与虚词过滤。",
+      "changeSummary": "以该提交的 136 个文件为底本，保留全部 11 个原 Skill、模板、配置示例和 MIT 许可。Workflow、CAN 与串口增加执行指导，Workflow 提供工具就绪检查和 GDB 会话说明，串口 Shell 统一 JSON 回执。清理 GCC 与 Keil 移植文件的行尾空白。开发版与打包版均从 Host 包加载，逐文件清单记录上游原件、本地修改与新增文件。修复 probe-rs attach/run 非零退出与 duration 收尾误报成功；Workflow 首屏与回执写明规划范围并分流 IAR/Makefile，Skill 检索补充中文领域词与虚词过滤。duration 边界退出竞态按未确认处理。",
       "license": "MIT",
       "maintainer": "project-maintainer",
       "verification": "scripts/embeddedskills-files.json 锁定来源及 SHA-256；verify:vendor 核对源文件，打包核对运行资源，test:skills 运行离线 CLI 用例。本地扩展见 EMBED-AI-TOOL-002。",

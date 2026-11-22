@@ -40,8 +40,9 @@ from probe_rs_runtime import (
 ALL_ACTIONS = ["list", "info", "flash", "erase", "reset", "read-mem", "write-mem", "attach", "run"]
 DURATION_CLEANUP_SECONDS = 5.0
 FORCE_KILL_SECONDS = 2.0
-# terminate() 在 Windows 返回 1，在 POSIX 返回 -SIGTERM；只有这些码才可能是包装器自己的停止。
-TERMINATED_EXIT_CODES = {1, -15}
+# terminate() 在 Windows 返回 1，在 POSIX 返回 -SIGTERM。子进程也可能自然返回这些码，
+# 因此只能视为“可能是终止产生的退出码”，不能据此确认目标被包装器停止。
+POSSIBLE_TERMINATION_EXIT_CODES = {1, -15}
 
 ERROR_PATTERNS = [
     (r"no probes were found", "no_probe_found", "未检测到调试探针，请检查 USB 连接和驱动"),
@@ -298,7 +299,7 @@ def build_command(action: str, params: dict, args) -> list[str]:
 def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
     started = time.time()
     timed = action in {"attach", "run"} and duration > 0
-    terminated = False
+    termination_requested = False
     stop_reason = "natural_exit"
     try:
         if timed:
@@ -315,13 +316,12 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
                 stdout, stderr = proc.communicate(timeout=duration)
             except subprocess.TimeoutExpired:
                 if proc.poll() is None:
-                    stop_reason = "duration_elapsed"
-                    terminated = True
                     try:
                         proc.terminate()
+                        termination_requested = True
                     except OSError:
-                        # 进程在时限边界自行退出或无句柄可终止，按实际退出码继续判定。
-                        pass
+                        # 进程在终止请求前已退出：按实际退出码归类，不能当作已终止。
+                        termination_requested = False
                 cleanup_started = time.monotonic()
                 try:
                     stdout, stderr = proc.communicate(timeout=DURATION_CLEANUP_SECONDS)
@@ -353,7 +353,8 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
                         "details": {
                             "elapsed_ms": elapsed_ms,
                             "returncode": proc.returncode,
-                            "terminated": terminated,
+                            "terminated": False,
+                            "termination_requested": termination_requested,
                             "stop_reason": "cleanup_timeout",
                             "duration": duration,
                             "cleanup_seconds": round(cleanup_waited, 1),
@@ -387,12 +388,17 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
     facts = {
         "elapsed_ms": elapsed_ms,
         "returncode": returncode,
-        "terminated": terminated,
+        # 只有能确认由包装器终止时才为 true。terminate 的典型退出码也可能来自子进程自身，
+        # 无法确认来源时保持 false，并用 termination_requested 记录请求事实。
+        "terminated": False,
+        "termination_requested": termination_requested,
         "stop_reason": stop_reason,
     }
     if timed:
         facts["duration"] = duration
     parsed_details = {key: value for key, value in parsed.items() if key != "raw"}
+
+    # 已知诊断比“退出码可能来自终止”更具体，先返回原结构化错误（含时限路径）。
     if "error_code" in parsed:
         return {
             "status": "error",
@@ -401,7 +407,47 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
             "details": {**facts, **parsed_details, "output": combined},
         }
 
-    if returncode != 0 and not (terminated and returncode in TERMINATED_EXIT_CODES):
+    if termination_requested:
+        if returncode == 0:
+            # terminate 不可能产生 0：进程在收尾窗口内自行退出，属于自然成功。
+            facts["stop_reason"] = "natural_exit"
+            return {
+                "status": "ok",
+                "action": action,
+                "summary": _summary(action, parsed, f"{action} 完成"),
+                "details": {**facts, **parsed_details, "output": combined},
+                "error": None,
+            }
+        elif returncode is None:
+            facts["stop_reason"] = "natural_exit"
+            return {
+                "status": "error",
+                "action": action,
+                "error": {
+                    "code": "exec_error",
+                    "message": f"probe-rs {action} 在终止请求后未返回可用的原生退出码，结果未知",
+                },
+                "details": {**facts, **parsed_details, "output": combined},
+            }
+        elif returncode in POSSIBLE_TERMINATION_EXIT_CODES:
+            facts["stop_reason"] = "termination_unconfirmed"
+            return {
+                "status": "error",
+                "action": action,
+                "error": {
+                    "code": "termination_unconfirmed",
+                    "message": (
+                        f"probe-rs {action} 在 {duration:g}s 观察时限后收到终止请求，原生退出码 {returncode}；"
+                        "无法确认由包装器终止还是子进程自然失败；本地观察结束，目标状态未确认"
+                    ),
+                },
+                "details": {**facts, **parsed_details, "output": combined},
+            }
+        else:
+            # 终止通常只会产生 1 或 -SIGTERM；其他非零码按自然失败处理。
+            facts["stop_reason"] = "natural_exit"
+
+    if returncode != 0:
         return {
             "status": "error",
             "action": action,
@@ -412,17 +458,10 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
             "details": {**facts, **parsed_details, "output": combined},
         }
 
-    if terminated:
-        summary = (
-            f"已到 {duration:g}s 观察时限，包装器已停止 probe-rs；"
-            "仅表示本地观察结束，目标连接和运行状态未确认"
-        )
-    else:
-        summary = _summary(action, parsed, f"{action} 完成")
     return {
         "status": "ok",
         "action": action,
-        "summary": summary,
+        "summary": _summary(action, parsed, f"{action} 完成"),
         "details": {**facts, **parsed_details, "output": combined},
         "error": None,
     }

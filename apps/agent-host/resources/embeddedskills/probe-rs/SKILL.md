@@ -83,12 +83,12 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
 
 ## 回执语义
 
-- 原生进程自然退出时，任何非零退出码都是失败（`error.code=nonzero_exit`）；`details.returncode` 与 `details.output` 保留原生退出码和 stdout/stderr。失败调用不写入工程配置、成功状态或成功产物。
-- `attach`/`run` 使用正数 `--duration` 时，`details.stop_reason` 区分三种结果：
-  - `natural_exit`：进程在时限内自行退出，按正常退出规则判定；
-  - `duration_elapsed`：到时限由本包装器终止（`details.terminated=true`）。此时 `status=ok` 只表示本地观察结束，目标连接和运行状态未确认，也不写工程配置；
-  - `cleanup_timeout`：收尾等待超时（`error.code=cleanup_timeout`），`details.cleanup_seconds` 是实际等待秒数，结果未知。
-- 主动停止不等于目标运行成功。需要判断目标状态时，以该次运行的 stdout/stderr、探针回执和后续调试证据为准。
+- 只有原生进程自然退出 0 才是成功。自然退出非零统一返回 `status=error`、`error.code=nonzero_exit`；`details.returncode` 与 `details.output` 保留原生退出码和 stdout/stderr。失败调用不写入工程配置、成功状态或成功产物。
+- `attach`/`run` 使用正数 `--duration` 时，`details.stop_reason` 只有三种取值：
+  - `natural_exit`：进程自行退出。退出码 0 为成功；非零按自然失败处理。
+  - `termination_unconfirmed`：到时限时进程仍在运行，包装器已请求终止，但原生退出码可能是终止或子进程自然失败（Windows 1 / POSIX -15），无法确认来源。回执为 `status=error`、`error.code=termination_unconfirmed`，保留 `details.returncode`，声明本地观察结束、目标状态未确认；CLI 非零退出，不写配置、状态或产物。
+  - `cleanup_timeout`：收尾等待超时（`status=error`、`error.code=cleanup_timeout`），`details.cleanup_seconds` 是实际等待秒数，结果未知。
+- `details.termination_requested` 记录包装器是否发起过终止请求；`details.terminated` 仅在能确认由包装器终止时为 true，无法确认时必须为 false。主动终止不证明目标运行成功；需要判断目标状态时，以该次运行的 stdout/stderr、探针回执和后续调试证据为准。
 
 ## 典型调用
 
