@@ -1197,8 +1197,8 @@ const settleFinalizing = async (): Promise<void> => {
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
     notify()
   }
-  /** 装配模型 binding；无凭据时保留 modelConfig 供 UI 显示未配置原因，但不保留 binding。 */
-  const bindModel = async (next: ModelProviderConfig): Promise<boolean> => {
+  /** 装配模型 binding；无凭据时回退到目录里已配置凭据的模型，仍失败才保留未配置原因。 */
+  const bindModel = async (next: ModelProviderConfig, allowFallback = true): Promise<boolean> => {
     binding?.dispose()
     binding = undefined
     bindingConfigured = false
@@ -1214,6 +1214,14 @@ const settleFinalizing = async (): Promise<void> => {
       || (await created.runtime.listCredentials().catch(() => [])).some((row) => row.providerId === next.providerId)
     if (!hasCredential) {
       created.dispose()
+      // 全局默认或旧 model.json 可能来自已退出登录的提供方：不能让失效路由挡住已配置目录。
+      if (allowFallback) {
+        const fallback = await resolveDefaultModel(await getProviderRuntime()).catch(() => undefined)
+        if (fallback !== undefined) {
+          const candidate = { ...fallback, api: fallback.api ?? 'openai-completions' }
+          if (!sameModelRoute(next, candidate)) return bindModel(candidate, false)
+        }
+      }
       return false
     }
     binding = created

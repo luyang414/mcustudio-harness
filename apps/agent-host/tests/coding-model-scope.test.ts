@@ -83,6 +83,36 @@ describe('Coding 模型作用域', () => {
     expect(service.snapshot().coding?.model).toMatchObject({ providerId: 'anthropic', configured: true })
   })
 
+  it('全局默认提供方凭据失效时回退到已配置模型并可新建会话', async () => {
+    const root = fixture.temp()
+    const agentDir = join(root, 'pi-agent')
+    mkdirSync(agentDir)
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: {
+      'stale-provider': {
+        baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+        models: [{ id: 'stale-model', name: 'Stale model', input: ['text'], contextWindow: 100_000, maxTokens: 2048 }],
+      },
+      'ready-provider': {
+        baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+        models: [{ id: 'ready-model', name: 'Ready model', input: ['text'], contextWindow: 100_000, maxTokens: 2048 }],
+      },
+    } }))
+    writeFileSync(join(agentDir, 'auth.json'), JSON.stringify({ 'ready-provider': { type: 'api_key', key: 'test-key' } }))
+    const env = {
+      ...preferencesDir(root, { defaultModelSelection: { providerId: 'stale-provider', modelId: 'stale-model', api: 'openai-completions' } }),
+      MCU_PI_AGENT_DIR: agentDir,
+    }
+    const service = await fixture.open(root, undefined, { env, model: null, realModelBinding: true })
+    await service.start()
+    expect(service.snapshot().session.status).toBe('ready')
+    expect(service.snapshot().coding?.model).toMatchObject({ providerId: 'ready-provider', modelId: 'ready-model', configured: true })
+
+    const created = await service.createSession()
+    expect(created).toBeDefined()
+    expect(service.snapshot().session.status).toBe('ready')
+    expect(service.snapshot().coding?.model).toMatchObject({ providerId: 'ready-provider', modelId: 'ready-model' })
+  })
+
   it('没有显式 effort 时使用模型目录 defaultEffort，而不是静默 off', async () => {
     const root = fixture.temp()
     const env = preferencesDir(root, {
