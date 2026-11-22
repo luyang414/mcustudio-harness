@@ -30,7 +30,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 }
 ```
 
-- `uv4_exe`：UV4.exe 完整路径
+- `uv4_exe`：UV4.exe 完整路径。Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`；先查本机配置和 PATH，找不到时用该路径或用户提供的路径。
 - `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
 
 ### 工程级配置（workspace/.embeddedskills/config.json）

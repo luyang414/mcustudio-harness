@@ -13,10 +13,12 @@
 | `flash-keil` | [keil](keil/SKILL.md) | 查同目标的成功构建并使用 UV4 烧录 |
 | `flash-openocd` | [openocd](openocd/SKILL.md) | 绑定板卡和探针配置，烧录与验证 |
 | `flash-jlink` | [jlink](jlink/SKILL.md) | 指定设备与探针，烧录并读取工具结果 |
+| `flash-cmsis-dap` | [pyocd](pyocd/SKILL.md) | 枚举 CMSIS-DAP 探针，按 CMSIS Pack 的 target 烧录、复位和整片擦除 |
 | `flash-platformio` | [platformio](platformio/SKILL.md) | 按构建环境和上传配置上传 |
 | `flash-idf` | [esp-idf](esp-idf/SKILL.md) | 按指定端口下载并打开监视器 |
 | `debug-gdb-openocd` | [openocd](openocd/SKILL.md)、[GDB 会话指南](workflow/references/gdb-sessions.md) | 下载调试、附加、采集异常现场 |
 | `debug-jlink` | [jlink](jlink/SKILL.md)、[GDB 会话指南](workflow/references/gdb-sessions.md) | 下载调试、附加、采集异常现场与 RTT |
+| `debug-cmsis-dap` | [pyocd](pyocd/SKILL.md)、[GDB 会话指南](workflow/references/gdb-sessions.md) | 启动 pyOCD GDB Server 后下载、附加和采集异常现场 |
 | `debug-platformio` | [platformio](platformio/SKILL.md) | 按构建环境启动调试 |
 | `rtos-debug` | [rtos-debug](rtos-debug/SKILL.md) | 用 GDB 和符号文件检查 RTOS 任务和内核证据 |
 | `serial-monitor` | [serial](serial/SKILL.md) | 选择串口、监听、发送、记录 |

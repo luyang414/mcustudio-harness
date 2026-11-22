@@ -429,7 +429,14 @@ export class CommandExecutor {
           // 用构造时的 PATH 快照；跨平台只注入运行所需的最小变量。
           PATH: this.trustedPath,
           ...(process.platform === 'win32'
-            ? { SystemRoot: process.env.SystemRoot ?? '' }
+            ? {
+                SystemRoot: process.env.SystemRoot ?? '',
+                // 工具链按用户级安装解析：Python user site、Keil 默认路径、pyOCD 等。
+                // 只传路径，不传凭据。
+                ...(process.env.APPDATA ? { APPDATA: process.env.APPDATA } : {}),
+                ...(process.env.LOCALAPPDATA ? { LOCALAPPDATA: process.env.LOCALAPPDATA } : {}),
+                ...(process.env.USERPROFILE ? { USERPROFILE: process.env.USERPROFILE } : {}),
+              }
             : { HOME: process.env.HOME ?? this.root }),
           TEMP: this.root,
           TMP: this.root,

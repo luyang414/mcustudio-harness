@@ -97,7 +97,7 @@ npx skills add https://github.com/zhinkgit/embeddedskills -g -y
 
 ## Skill Overview
 
-The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, **rtos-debug**, **memory-analysis**, **static-analysis**, **modbus**, **visa**, and **logic-analyzer**. It also adds device shell commands to **serial** and a GDB session guide to **workflow**. See the [capability index](MCU-STUDIO.md) for the corresponding entry points.
+The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, **rtos-debug**, **memory-analysis**, **static-analysis**, **modbus**, **visa**, and **logic-analyzer**. It also adds device shell commands to **serial**, a GDB session guide to **workflow**, and a local **pyocd** skill for CMSIS-DAP/DAPLink flashing, reset, and mass erase. See the [capability index](MCU-STUDIO.md) for the corresponding entry points.
 
 | Category | Skill | What It Does | Main Subcommands |
 |:---:|:---:|---|---|

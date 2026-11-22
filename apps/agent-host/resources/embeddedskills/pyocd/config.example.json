@@ -1,0 +1,7 @@
+{
+  "pyocd_exe": "",
+  "pack": "",
+  "target": "",
+  "probe": "",
+  "frequency": 1000000
+}

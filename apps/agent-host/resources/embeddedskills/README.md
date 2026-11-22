@@ -97,7 +97,7 @@ npx skills add https://github.com/zhinkgit/embeddedskills -g -y
 
 ## Skill 一览
 
-MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**rtos-debug**、**memory-analysis**、**static-analysis**、**modbus**、**visa** 和 **logic-analyzer**，并为 **serial** 增加了 Shell 功能，为 **workflow** 增加了 GDB 会话指南。各项功能入口见 [能力索引](MCU-STUDIO.md)。
+MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**rtos-debug**、**memory-analysis**、**static-analysis**、**modbus**、**visa** 和 **logic-analyzer**，并为 **serial** 增加了 Shell 功能，为 **workflow** 增加了 GDB 会话指南，另新增 **pyocd**（CMSIS-DAP/DAPLink 烧录、复位与整片擦除）。各项功能入口见 [能力索引](MCU-STUDIO.md)。
 
 | 分类 | Skill | 能做什么 | 主要子命令 |
 |:---:|:---:|---|---|

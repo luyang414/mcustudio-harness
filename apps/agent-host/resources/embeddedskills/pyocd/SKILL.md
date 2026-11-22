@@ -1,0 +1,26 @@
+---
+name: pyocd
+description: >-
+  通过 CMSIS-DAP / DAPLink 探针用 pyOCD 枚举探针、烧录、复位和整片擦除，目标与 Flash 算法来自 CMSIS Pack。
+  用于 J-Link/OpenOCD 不支持的板卡（如 PY32），也用于只提供 CMSIS-DAP 的板载调试器。
+---
+
+# pyOCD / CMSIS-DAP
+
+需要 Python 3.10+ 与 `pyocd`。目标芯片和 Flash 算法来自 CMSIS Pack；探针是 CMSIS-DAP/DAPLink 时使用本 Skill，而不是 `jlink` 或 `openocd`。
+
+```console
+python -B <skill-dir>/scripts/pyocd_tool.py list --json
+python -B <skill-dir>/scripts/pyocd_tool.py flash --file build/app.hex --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --json
+python -B <skill-dir>/scripts/pyocd_tool.py reset --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --json
+python -B <skill-dir>/scripts/pyocd_tool.py erase --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --mass --json
+```
+
+- 先用 `list` 确认探针；`pyocd` 可能把板载 DAPLink 识别成其他开发板（例如 NUCLEO-F103RB），必须用工程 `<Device>` 或 Pack 中的准确 target 覆盖。
+- `--target` 取工程声明的芯片型号（Keil `.uvprojx` 的 `<Device>`），`--pack` 取 SDK 的 `Packs/MDK/*.pack` 或已安装的 DFP。`--pack` 可省略仅当 pyOCD 已内置该 target。
+- 烧录前确认镜像和 target 匹配；`flash` 返回 0 且出现 `programmed`/`identical` 统计才算完成。`identical` 表示板上内容与镜像一致，不表示本次重新写入。
+- 复位会改变目标运行状态；`erase --mass` 清除整片 Flash，仅在用户明确要求时执行。
+- 需要源码级调试时，用 `pyocd gdbserver --pack <pack> -t <target> -p 3333 --elf <elf>` 启动服务，再按 `workflow` 的 GDB 会话指南连接；长时间运行的服务用会话进程管理工具记录 PID 和端口。
+- 失败时保留原生退出码、stdout/stderr 和 `error.code`；`pyocd_not_found` 表示未安装，`nonzero_exit` 表示探针/目标/镜像错误，`timeout` 表示命令超时。
+
+板卡与串口验收的可复现步骤见 [PY32F072-STK 示例](references/py32f072-stk.md)。

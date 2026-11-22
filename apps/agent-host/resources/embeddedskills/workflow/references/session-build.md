@@ -6,7 +6,7 @@
 
 | 工程入口 | 用 `read_skill` 加载 | 核对内容 |
 | --- | --- | --- |
-| Keil MDK `.uvprojx` / `.uvproj` | `keil` | 用脚本枚举 Target，核对 `UV4.exe` 的实际路径。先用当前本机配置或 PATH 解析，其他安装位置通过已核对的 `--uv4` 路径传入。 |
+| Keil MDK `.uvprojx` / `.uvproj` | `keil` | 用脚本枚举 Target，核对 `UV4.exe` 的实际路径。Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`；先查本机配置和 PATH，找不到时用该路径或用户提供的路径。确认 Target 名（常见为 `Project`）和 `MDK-ARM/Output/*.hex` 产物。 |
 | IAR EWARM `.ewp` | `iar` | 用脚本枚举 Configuration 并核对 IarBuild 路径，再运行匹配配置的原生命令。 |
 | CMake 工程 | `gcc` | 核对生成器、工具链、配置和输出目录。配置成功后构建。工程指定 Build Preset 时按其引用的 Configure Preset 配置，再用原生 `cmake --build --preset` 保留 Build Preset 的设置。生成器产生的 Makefile 随 CMake 入口处理。 |
 | 原生 Makefile | `makefile` | 用脚本识别目标与变量，再选择兼容的 Make 和交叉工具链。 |

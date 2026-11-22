@@ -10,7 +10,7 @@ const fixture = codingFixture()
 const bundledNames = [
   'can', 'eide', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil',
   'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd',
-  'platformio', 'probe-rs', 'rtos-debug', 'serial', 'static-analysis',
+  'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis',
   'terminal', 'visa', 'workflow',
 ]
 
@@ -94,6 +94,7 @@ it('discovers every bundled embeddedskills entry without the knowledge or manage
     { toolCalls: [{ id: 'execution-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/execute.md' } }] },
     { toolCalls: [{ id: 'gdb-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/gdb-sessions.md' } }] },
     { toolCalls: [{ id: 'serial-shell-guide', name: 'read_skill', arguments: { name: 'serial', path: 'references/shell.md' } }] },
+    { toolCalls: [{ id: 'pyocd-guide', name: 'read_skill', arguments: { name: 'pyocd' } }] },
     { text: 'Ready.' },
   ], {
     env: { MCU_KNOWLEDGE: '0' },
@@ -124,6 +125,7 @@ it('discovers every bundled embeddedskills entry without the knowledge or manage
     expect.objectContaining({ toolCallId: 'execution-guide', result: expect.stringContaining('构建、烧录和调试的执行顺序') }),
     expect.objectContaining({ toolCallId: 'gdb-guide', result: expect.stringContaining('附加到目标上已有的固件') }),
     expect.objectContaining({ toolCallId: 'serial-shell-guide', result: expect.stringContaining('设备串口 Shell') }),
+    expect.objectContaining({ toolCallId: 'pyocd-guide', result: expect.stringContaining('scripts/pyocd_tool.py') }),
   ]))
 })
 
