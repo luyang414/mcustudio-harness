@@ -38,6 +38,10 @@ from probe_rs_runtime import (
 
 
 ALL_ACTIONS = ["list", "info", "flash", "erase", "reset", "read-mem", "write-mem", "attach", "run"]
+DURATION_CLEANUP_SECONDS = 5.0
+FORCE_KILL_SECONDS = 2.0
+# terminate() 在 Windows 返回 1，在 POSIX 返回 -SIGTERM；只有这些码才可能是包装器自己的停止。
+TERMINATED_EXIT_CODES = {1, -15}
 
 ERROR_PATTERNS = [
     (r"no probes were found", "no_probe_found", "未检测到调试探针，请检查 USB 连接和驱动"),
@@ -293,8 +297,11 @@ def build_command(action: str, params: dict, args) -> list[str]:
 
 def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
     started = time.time()
+    timed = action in {"attach", "run"} and duration > 0
+    terminated = False
+    stop_reason = "natural_exit"
     try:
-        if action in {"attach", "run"} and duration > 0:
+        if timed:
             proc = subprocess.Popen(
                 cmd,
                 stdout=subprocess.PIPE,
@@ -304,10 +311,55 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
                 errors="replace",
                 **hidden_subprocess_kwargs(new_process_group=True),
             )
-            time.sleep(duration)
-            if proc.poll() is None:
-                proc.terminate()
-            stdout, stderr = proc.communicate(timeout=5)
+            try:
+                stdout, stderr = proc.communicate(timeout=duration)
+            except subprocess.TimeoutExpired:
+                if proc.poll() is None:
+                    stop_reason = "duration_elapsed"
+                    terminated = True
+                    try:
+                        proc.terminate()
+                    except OSError:
+                        # 进程在时限边界自行退出或无句柄可终止，按实际退出码继续判定。
+                        pass
+                cleanup_started = time.monotonic()
+                try:
+                    stdout, stderr = proc.communicate(timeout=DURATION_CLEANUP_SECONDS)
+                except subprocess.TimeoutExpired:
+                    cleanup_waited = time.monotonic() - cleanup_started
+                    forced = False
+                    if proc.poll() is None:
+                        try:
+                            proc.kill()
+                            forced = True
+                        except OSError:
+                            pass
+                        try:
+                            proc.wait(timeout=FORCE_KILL_SECONDS)
+                        except subprocess.TimeoutExpired:
+                            pass
+                    elapsed_ms = int((time.time() - started) * 1000)
+                    return {
+                        "status": "error",
+                        "action": action,
+                        "error": {
+                            "code": "cleanup_timeout",
+                            "message": (
+                                f"probe-rs {action} 在 {duration:g}s 观察时限后未能结束："
+                                f"收尾等待 {cleanup_waited:.1f}s 超时"
+                                f"{'，已尝试强制结束进程' if forced else '，进程状态未知'}，结果未知"
+                            ),
+                        },
+                        "details": {
+                            "elapsed_ms": elapsed_ms,
+                            "returncode": proc.returncode,
+                            "terminated": terminated,
+                            "stop_reason": "cleanup_timeout",
+                            "duration": duration,
+                            "cleanup_seconds": round(cleanup_waited, 1),
+                            "forced_kill": forced,
+                        },
+                    }
         else:
             proc = subprocess.run(
                 cmd,
@@ -322,31 +374,57 @@ def run_command(action: str, cmd: list[str], duration: float = 0) -> dict:
         returncode = proc.returncode
     except FileNotFoundError:
         return {"status": "error", "action": action, "error": {"code": "exe_not_found", "message": f"probe-rs 不存在或不在 PATH 中: {cmd[0]}"}}
-    except subprocess.TimeoutExpired:
-        return {"status": "error", "action": action, "error": {"code": "timeout", "message": "probe-rs 执行超时(120s)"}}
+    except subprocess.TimeoutExpired as exc:
+        seconds = exc.timeout
+        suffix = f"({seconds:g}s)" if isinstance(seconds, (int, float)) else ""
+        return {"status": "error", "action": action, "error": {"code": "timeout", "message": f"probe-rs 执行超时{suffix}"}}
     except Exception as exc:
         return {"status": "error", "action": action, "error": {"code": "exec_error", "message": str(exc)}}
 
     elapsed_ms = int((time.time() - started) * 1000)
     combined = "\n".join(part for part in (stdout, stderr) if part)
     parsed = parse_output(combined, action)
+    facts = {
+        "elapsed_ms": elapsed_ms,
+        "returncode": returncode,
+        "terminated": terminated,
+        "stop_reason": stop_reason,
+    }
+    if timed:
+        facts["duration"] = duration
+    parsed_details = {key: value for key, value in parsed.items() if key != "raw"}
     if "error_code" in parsed:
         return {
             "status": "error",
             "action": action,
             "error": {"code": parsed["error_code"], "message": parsed["error_message"]},
-            "details": {"elapsed_ms": elapsed_ms, "returncode": returncode},
+            "details": {**facts, **parsed_details, "output": combined},
         }
 
-    status = "ok"
-    if returncode != 0 and action not in {"attach", "run"}:
-        status = "error"
+    if returncode != 0 and not (terminated and returncode in TERMINATED_EXIT_CODES):
+        return {
+            "status": "error",
+            "action": action,
+            "error": {
+                "code": "nonzero_exit",
+                "message": f"probe-rs {action} 自然退出，原生退出码 {returncode}",
+            },
+            "details": {**facts, **parsed_details, "output": combined},
+        }
+
+    if terminated:
+        summary = (
+            f"已到 {duration:g}s 观察时限，包装器已停止 probe-rs；"
+            "仅表示本地观察结束，目标连接和运行状态未确认"
+        )
+    else:
+        summary = _summary(action, parsed, f"{action} 完成")
     return {
-        "status": status,
+        "status": "ok",
         "action": action,
-        "summary": _summary(action, parsed, f"{action} 完成"),
-        "details": {"elapsed_ms": elapsed_ms, "returncode": returncode, **{k: v for k, v in parsed.items() if k != "raw"}, "output": combined},
-        "error": None if status == "ok" else {"code": "nonzero_exit", "message": combined or f"{action} 失败"},
+        "summary": summary,
+        "details": {**facts, **parsed_details, "output": combined},
+        "error": None,
     }
 
 
@@ -436,19 +514,23 @@ def main() -> None:
 
     raw_result = run_command(args.action, cmd, args.duration)
     elapsed_ms = (time.time() - started_ts) * 1000
+    raw_details = raw_result.get("details") or {}
     if raw_result.get("status") == "ok":
-        save_project_config(str(workspace), {
-            "chip": params["chip"] or "",
-            "protocol": params["protocol"],
-            "probe": params["probe"] or "",
-            "speed": params["speed"],
-            "connect_under_reset": params["connect_under_reset"],
-        })
+        # 只有原生进程自行退出才把本次参数记为已确认；包装器主动停止只说明本地观察结束。
+        confirmed = raw_details.get("stop_reason", "natural_exit") == "natural_exit"
         state_info = {}
-        state_entry = state_payload(args.action, params)
-        if state_entry:
-            state_key, payload = state_entry
-            state_info = update_state_entry(state_key, payload, str(workspace))
+        if confirmed:
+            save_project_config(str(workspace), {
+                "chip": params["chip"] or "",
+                "protocol": params["protocol"],
+                "probe": params["probe"] or "",
+                "speed": params["speed"],
+                "connect_under_reset": params["connect_under_reset"],
+            })
+            state_entry = state_payload(args.action, params)
+            if state_entry:
+                state_key, payload = state_entry
+                state_info = update_state_entry(state_key, payload, str(workspace))
         result = make_result(
             status="ok",
             action=args.action,
@@ -459,10 +541,10 @@ def main() -> None:
                 "protocol": params["protocol"],
                 "speed": params["speed"],
                 "command": cmd,
-                **(raw_result.get("details") or {}),
+                **raw_details,
             },
             context=parameter_context(provider="probe-rs", workspace=str(workspace), parameter_sources=parameter_sources, config_path=config_path),
-            artifacts=build_artifacts(flash_file=params["file"] if args.action == "flash" else "", debug_file=params["file"] if args.action in {"attach", "run"} else ""),
+            artifacts=build_artifacts(flash_file=params["file"] if args.action == "flash" else "", debug_file=params["file"] if args.action in {"attach", "run"} else "") if confirmed else None,
             state=state_info,
             next_actions=["可继续基于 probe-rs 执行 gdb 或 rtt 观测"] if args.action in {"flash", "info"} else None,
             timing=make_timing(started_at, elapsed_ms),
@@ -478,7 +560,7 @@ def main() -> None:
                 "protocol": params["protocol"],
                 "speed": params["speed"],
                 "command": cmd,
-                **(raw_result.get("details") or {}),
+                **raw_details,
             },
             context=parameter_context(provider="probe-rs", workspace=str(workspace), parameter_sources=parameter_sources, config_path=config_path),
             error=raw_result.get("error"),

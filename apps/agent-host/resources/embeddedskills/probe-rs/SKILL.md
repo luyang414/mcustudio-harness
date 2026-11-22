@@ -81,6 +81,15 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
 | `gdb` | 启动 GDB Server 并执行 one-shot 调试 | 低 |
 | `rtt` | 读取 RTT 日志 | 低 |
 
+## 回执语义
+
+- 原生进程自然退出时，任何非零退出码都是失败（`error.code=nonzero_exit`）；`details.returncode` 与 `details.output` 保留原生退出码和 stdout/stderr。失败调用不写入工程配置、成功状态或成功产物。
+- `attach`/`run` 使用正数 `--duration` 时，`details.stop_reason` 区分三种结果：
+  - `natural_exit`：进程在时限内自行退出，按正常退出规则判定；
+  - `duration_elapsed`：到时限由本包装器终止（`details.terminated=true`）。此时 `status=ok` 只表示本地观察结束，目标连接和运行状态未确认，也不写工程配置；
+  - `cleanup_timeout`：收尾等待超时（`error.code=cleanup_timeout`），`details.cleanup_seconds` 是实际等待秒数，结果未知。
+- 主动停止不等于目标运行成功。需要判断目标状态时，以该次运行的 stdout/stderr、探针回执和后续调试证据为准。
+
 ## 典型调用
 
 ```bash

@@ -142,6 +142,8 @@ it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i toke
   const service = await fixture.open(root, [
     { toolCalls: [{ id: 'search-serial', name: 'skill_search', arguments: { query: '串口' } }] },
     { toolCalls: [{ id: 'search-debug', name: 'skill_search', arguments: { query: '固件调试' } }] },
+    { toolCalls: [{ id: 'search-build', name: 'skill_search', arguments: { query: '编译这个工程' } }] },
+    { toolCalls: [{ id: 'search-multistage', name: 'skill_search', arguments: { query: '烧进去然后断在 main' } }] },
     { text: 'Ready.' },
   ], { env: { MCU_EMBED_AI_TOOL_ROOT: preview, MCU_KNOWLEDGE: '1' }, projectResources: grants, requests, contextWindow })
   await service.start()
@@ -162,5 +164,7 @@ it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i toke
   expect(blocks).toEqual(expect.arrayContaining([
     expect.objectContaining({ toolCallId: 'search-serial', result: expect.stringContaining('"name":"serial"') }),
     expect.objectContaining({ toolCallId: 'search-debug', result: expect.stringContaining('"name":"workflow"') }),
+    expect.objectContaining({ toolCallId: 'search-build', result: expect.stringContaining('"name":"workflow"') }),
+    expect.objectContaining({ toolCallId: 'search-multistage', result: expect.stringContaining('"name":"workflow"') }),
   ]))
 })

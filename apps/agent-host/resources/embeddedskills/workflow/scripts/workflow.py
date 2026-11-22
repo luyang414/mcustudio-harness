@@ -185,7 +185,14 @@ def plan_build(args, config, tools, projects) -> dict:
     candidates = {name: list(map(str, paths)) for name, paths in projects.items() if paths}
     step = Step("build", args.workspace, selected, candidates)
     if not selected:
-        step.need("指定 --build-backend；未发现工程时请提供 --project")
+        if available:
+            step.need(f"指定 --build-backend（可选：{'、'.join(available)}）")
+        else:
+            step.need(
+                "未发现 Keil、CMake/GCC 或 EIDE 工程；本命令的工程发现与构建建议只覆盖这三类。"
+                "IAR 工程加载 iar Skill，原生 Makefile 加载 makefile Skill，PlatformIO 和 ESP-IDF 加载各自 Skill；"
+                "确认受支持的工程入口后再用 --project 指定"
+            )
         return step.payload()
     if selected not in BUILD_BACKENDS:
         raise ValueError(f"未知构建后端：{selected}")

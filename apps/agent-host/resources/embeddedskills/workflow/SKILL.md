@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: 嵌入式工程规划、固件调试与多阶段协作。用于识别工程与固件、核对本机工具，串联构建、烧录、调试和观测，或选择 GDB 下载后停机、附加、断点单步和崩溃现场采集流程。
+description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。
 argument-hint: "[plan|diagnose] ..."
 ---
 
@@ -8,13 +8,32 @@ argument-hint: "[plan|diagnose] ..."
 
 支持 Windows 和 Linux，需 Python 3.10+。原生工具由用户按工程选用，规划可在工具缺失时返回缺项。
 
+## 先识别任务与入口
+
+先确认请求属于哪一类，再决定读取哪些内容：
+
+- **只要求编译或构建**：读取 [会话内执行构建](references/session-build.md)，按工程入口加载对应 Skill。
+- **只要求检查、诊断或制定计划**：运行下面的 `plan`/`diagnose`。两条命令只读，不执行构建。
+- **串联多个阶段**：读取 [执行与结果交接](references/execute.md)，按阶段加载 Skill 后逐步执行并核对结果。
+
+`plan`/`diagnose` 的工程发现与构建建议只覆盖 **Keil（.uvprojx/.uvproj）、CMake/GCC、EIDE**。其他入口直接加载各自的 Skill，不要把回执里的「未发现工程」当成工程不存在：
+
+| 工程入口 | 用 `read_skill` 加载 |
+| --- | --- |
+| IAR EWARM `.ewp` | `iar` |
+| 原生 `Makefile`（无 CMake） | `makefile` |
+| PlatformIO `platformio.ini` | `platformio` |
+| ESP-IDF（`project.cmake`、`idf.py`） | `esp-idf` |
+
+同一工程存在多个候选入口或配置时，先用用户指定项和工程信息消歧，仍无法确定再询问。CMake 生成目录中的 Makefile 属于 CMake 工程，按 `gcc` 的 CMake 流程处理。
+
 ```console
 python <skill-dir>/scripts/workflow.py plan --workspace . --json
 python <skill-dir>/scripts/workflow.py diagnose --workspace . --json
 ```
 
 - `plan` 按构建、烧录、调试、观测列出步骤，输出可用的参数数组和工作目录，或列出候选与前置条件。
-- `diagnose` 检查工程文件、产物和工具路径，返回问题及建议，同时列出当前 Python、可发现的依赖模块与本机程序路径。
+- `diagnose` 检查工程文件、产物和工具路径，返回问题及建议，同时列出当前 Python、可发现的依赖模块与本机程序路径。工程发现和构建建议同样只覆盖上述三类。
 
 两条命令只读。支持 `--project`、`--build-profile`、`--firmware`、`--elf` 和各阶段的 `--*-backend`。工程默认值用工作区 `.embeddedskills/config.json` 的 `workflow` 段，桌面传入 `--tool-config` 指定用户级工具路径文件，独立运行使用 Skill 的配置示例。输出是 UTF-8 JSON，基本字段为 `status`、`action`、`summary` 和 `details`。
 
@@ -30,7 +49,7 @@ python <skill-dir>/scripts/workflow.py diagnose --workspace . --json
 
 完整配置与返回约定见 [README](README.md)。
 
-收到「编译」或「构建」请求时，按 [会话内执行构建](references/session-build.md) 识别工程入口并加载对应 Skill。
+收到「编译」或「构建」请求时，按 [会话内执行构建](references/session-build.md) 识别工程入口并加载对应 Skill。IAR、原生 Makefile、PlatformIO、ESP-IDF 直接使用各自 Skill，不受 `plan` 的工程发现范围限制。
 
 用户要求串联多个阶段时，读取 [执行与结果交接](references/execute.md)。按工程和目标分别加载对应 Skill，再逐步执行和核对结果。仅要求检查或制定计划时，使用上面的只读命令。
 

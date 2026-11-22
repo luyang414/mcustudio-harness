@@ -2,6 +2,8 @@
 
 从当前工作区和会话选择识别工程入口。用户指定工具链时只检查该类工程。用户只说「编译」时，读取工程文件和说明，核对入口及目标。存在多个可用入口或目标且会话中还未选定时，列出路径和配置，请用户选择。
 
+`workflow.py plan`/`diagnose` 的工程发现只覆盖 Keil、CMake/GCC 和 EIDE；IAR、原生 Makefile、PlatformIO、ESP-IDF 直接按本表加载各自 Skill，不要把规划回执的「未发现工程」当成工程不存在。
+
 | 工程入口 | 用 `read_skill` 加载 | 核对内容 |
 | --- | --- | --- |
 | Keil MDK `.uvprojx` / `.uvproj` | `keil` | 用脚本枚举 Target，核对 `UV4.exe` 的实际路径。先用当前本机配置或 PATH 解析，其他安装位置通过已核对的 `--uv4` 路径传入。 |

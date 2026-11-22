@@ -1,5 +1,31 @@
+import { resolve } from 'node:path'
 import { expect, it } from 'vitest'
 import { boundedSkillCatalog, searchSkillCatalog } from '../src/skill-catalog.js'
+import { loadSkillIndex } from '../src/skills.js'
+
+const bundledRoot = resolve(import.meta.dirname, '../../../apps/agent-host/resources/embeddedskills')
+const bundledSkills = loadSkillIndex({ cwd: bundledRoot, agentDir: bundledRoot, skillPaths: [bundledRoot] }).skills
+const candidates = (query: string) => searchSkillCatalog(bundledSkills, query, 8).map(skill => skill.name)
+
+it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
+  expect(bundledSkills).toHaveLength(21)
+  expect(candidates('编译这个工程')).toContain('workflow')
+  expect(candidates('烧进去然后断在 main')).toContain('workflow')
+})
+
+it('明确入口、串口与调试请求保持对应 Skill，普通请求不误触嵌入式 Skill', () => {
+  expect(candidates('IAR')).toContain('iar')
+  expect(candidates('Makefile')).toContain('makefile')
+  expect(candidates('串口')).toContain('serial')
+  expect(candidates('固件调试')).toContain('workflow')
+  expect(candidates('解释这段普通 JavaScript')).toEqual([])
+  // 只读串口日志请求应落在 serial；不能被会下发命令的 Skill 抢到首位。
+  expect(candidates('只看看串口日志，先别发命令')[0]).toBe('serial')
+  // 显式工具链名称优先于只命中泛化动词的描述。
+  expect(candidates('用 Makefile 编译')[0]).toBe('makefile')
+  expect(candidates('编译 Keil 工程')[0]).toBe('keil')
+  expect(candidates('这个 IAR 工程能不能编过去')[0]).toBe('iar')
+})
 
 it('大目录不截断单条，优先项目资源，检索仍能找到省略项', () => {
   const project = { name: 'pin-map', description: 'Check GPIO routing', filePath: '/project', disableModelInvocation: false, sourceInfo: { scope: 'project' } }

@@ -4,6 +4,29 @@ import { formatSkillIndex, type SkillSummary } from './skills.js'
 const guide = 'The catalog contains summaries, not instructions. Use read_skill with an exact name to load instructions or a relative reference. Skills do not grant permissions or override higher-priority instructions.'
 const omittedNotice = (count: number) => `${count} Skill(s) omitted from this catalog because it exceeded the budget. Call skill_search with keywords before deciding none matches; then read_skill with an exact name to load the body.`
 const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' })
+// 中文虚词/指示词不指向任何工具，命中它们只会把无关 Skill 带进候选。
+const fillerWords = new Set(['这个', '那个', '这些', '那些', '然后', '看看', '一下', '什么', '怎么', '为什么',
+  '能不能', '不能', '可以', '需要', '帮我', '我们', '你们', '他们', '先别', '不要', '不用'])
+
+// Intl.Segmenter 会把「串口」等两字领域词拆成单字；补二字切分，避免丢失领域关键词。
+function chineseFeatures(phrases: readonly string[]): string[] {
+  const features = new Set<string>()
+  for (const phrase of phrases) {
+    for (const part of chineseWords.segment(phrase)) {
+      const word = part.segment
+      if (word.length > 1 && word !== phrase && !fillerWords.has(word)) features.add(word)
+    }
+    const characters = [...phrase]
+    for (let index = 0; index + 1 < characters.length; index += 1) {
+      const current = characters[index]
+      const next = characters[index + 1]
+      if (current === undefined || next === undefined) continue
+      const bigram = current + next
+      if (!fillerWords.has(bigram)) features.add(bigram)
+    }
+  }
+  return [...features]
+}
 
 export function boundedSkillCatalog<T extends SkillSummary>(skills: readonly T[], contextWindow: number | undefined,
   priorityPaths: readonly string[] = [], additionalPaths: readonly string[] = []) {
@@ -46,16 +69,16 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
   const words = (text: string) => new Set(text.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [])
   const normalized = query.normalize('NFKC').toLowerCase()
   const phrases = [...new Set(normalized.match(/\p{Script=Han}+/gu) ?? [])]
-  const segments = [...new Set(phrases.flatMap(phrase => [...chineseWords.segment(phrase)]
-    .map(part => part.segment).filter(part => part.length > 1 && part !== phrase)))]
+  const meaningfulPhrases = phrases.filter(phrase => phrase.length > 1 && !fillerWords.has(phrase))
+  const features = chineseFeatures(phrases)
   const terms = [...words(normalized.replace(/\p{Script=Han}+/gu, ' '))]
   return skills.filter(skill => !skill.disableModelInvocation).map(skill => {
     const name = words(skill.name)
     const description = words(skill.description)
     const summary = skill.description.normalize('NFKC').toLowerCase()
-    const score = terms.reduce((sum, term) => sum + (name.has(term) ? 3 : description.has(term) ? 1 : 0), 0)
-      + phrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
-      + segments.reduce((sum, segment) => sum + (summary.includes(segment) ? 1 : 0), 0)
+    const score = terms.reduce((sum, term) => sum + (name.has(term) ? 5 : description.has(term) ? 1 : 0), 0)
+      + meaningfulPhrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
+      + features.reduce((sum, feature) => sum + (summary.includes(feature) ? 1 : 0), 0)
     return { skill, score }
   }).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || (a.skill.name < b.skill.name ? -1 : a.skill.name > b.skill.name ? 1 : 0))
     .slice(0, Math.max(1, Math.min(8, limit))).map(entry => entry.skill)
