@@ -16,7 +16,14 @@ it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
 it('明确入口、串口与调试请求保持对应 Skill，普通请求不误触嵌入式 Skill', () => {
   expect(candidates('IAR')).toContain('iar')
   expect(candidates('Makefile')).toContain('makefile')
-  expect(candidates('串口')).toContain('serial')
+  // 裸主题词由所属 Skill 优先，不被同样提到串口的上游/后端 Skill 按字母序抢走。
+  expect(candidates('串口')[0]).toBe('serial')
+  expect(candidates('UART 收不到数据')[0]).toBe('serial')
+  expect(candidates('串行通信异常')[0]).toBe('serial')
+  // 词边界与语境限制：ASCII 子串和“串行执行”不应引入串口误触。
+  expect(candidates('quartz crystal')).toEqual([])
+  expect(candidates('quarter')).toEqual([])
+  expect(candidates('串行执行')[0]).not.toBe('serial')
   expect(candidates('固件调试')).toContain('workflow')
   expect(candidates('解释这段普通 JavaScript')).toEqual([])
   // 只读串口日志请求应落在 serial；不能被会下发命令的 Skill 抢到首位。

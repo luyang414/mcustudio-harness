@@ -8,6 +8,12 @@ const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' })
 const fillerWords = new Set(['这个', '那个', '这些', '那些', '然后', '看看', '一下', '什么', '怎么', '为什么',
   '能不能', '不能', '可以', '需要', '帮我', '我们', '你们', '他们', '先别', '不要', '不用'])
 
+// 裸主题词（如「串口」）会同时命中 serial 之外的多个后端 Skill；主题词明确归属时优先所属 Skill。
+// ASCII 别名用词边界，避免 uart 命中 quartz/quarter；中文只收明确指串口的语境，避免「串行执行」误触。
+const topicSkills: ReadonlyArray<readonly [RegExp, string]> = [
+  [/串口|串行口|串行通信/u, 'serial'], [/\buart\b/iu, 'serial'],
+]
+
 // Intl.Segmenter 会把「串口」等两字领域词拆成单字；补二字切分，避免丢失领域关键词。
 function chineseFeatures(phrases: readonly string[]): string[] {
   const features = new Set<string>()
@@ -72,6 +78,7 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
   const meaningfulPhrases = phrases.filter(phrase => phrase.length > 1 && !fillerWords.has(phrase))
   const features = chineseFeatures(phrases)
   const terms = [...words(normalized.replace(/\p{Script=Han}+/gu, ' '))]
+  const topicTargets = new Set(topicSkills.filter(([topic]) => topic.test(normalized)).map(([, target]) => target))
   return skills.filter(skill => !skill.disableModelInvocation).map(skill => {
     const name = words(skill.name)
     const description = words(skill.description)
@@ -79,6 +86,7 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
     const score = terms.reduce((sum, term) => sum + (name.has(term) ? 5 : description.has(term) ? 1 : 0), 0)
       + meaningfulPhrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
       + features.reduce((sum, feature) => sum + (summary.includes(feature) ? 1 : 0), 0)
+      + (topicTargets.has(skill.name) ? 5 : 0)
     return { skill, score }
   }).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || (a.skill.name < b.skill.name ? -1 : a.skill.name > b.skill.name ? 1 : 0))
     .slice(0, Math.max(1, Math.min(8, limit))).map(entry => entry.skill)
