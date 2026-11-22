@@ -1,7 +1,94 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-11-15",
+  "updatedAt": "2026-11-22",
   "entries": [
+    {
+      "id": "EMBEDDEDSKILLS-002",
+      "sourceRepo": "https://github.com/zhinkgit/embeddedskills",
+      "sourceCommit": "5d61e96268f10249b3dc1513aa253df86c8ef263",
+      "worktreeDiff": "none",
+      "sourcePath": ["."],
+      "targetPath": ["apps/agent-host/resources/embeddedskills"],
+      "kind": "direct-reuse",
+      "changeSummary": "以该提交的 136 个文件为底本，保留全部 11 个原 Skill、模板、配置示例和 MIT 许可。Workflow、CAN 与串口增加执行指导，Workflow 提供工具就绪检查和 GDB 会话说明，串口 Shell 统一 JSON 回执。清理 GCC 与 Keil 移植文件的行尾空白。开发版与打包版均从 Host 包加载，逐文件清单记录上游原件、本地修改与新增文件。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "scripts/embeddedskills-files.json 锁定来源及 SHA-256；verify:vendor 核对源文件，打包核对运行资源，test:skills 运行离线 CLI 用例。本地扩展见 EMBED-AI-TOOL-002。",
+      "date": "2026-11-21",
+      "status": "ported"
+    },
+    {
+      "id": "EMBED-AI-TOOL-002",
+      "sourceRepo": "https://github.com/LeoKemp223/embed-ai-tool",
+      "sourceCommit": "9218f231324f3b21ec485911370d49f1da358c9c",
+      "worktreeDiff": "none",
+      "sourcePath": ["README.md", "skills"],
+      "targetPath": ["apps/agent-host/resources/embeddedskills/MCU-STUDIO.md", "apps/agent-host/resources/embeddedskills"],
+      "kind": "design-reference",
+      "changeSummary": "以 24 项能力清单对照 embeddedskills，复用已有工具能力，并根据原生 CLI 和库接口编写本地补充 Skill 与脚本。串口 Shell 归入 serial。Workflow 提供 GDB 会话指南，并通过分阶段回执交接产物与诊断。",
+      "license": "固定提交未声明许可，仅作功能与流程参考",
+      "maintainer": "project-maintainer",
+      "verification": "embedded-skills.test.ts、补充脚本的离线测试、Host 包清单与来源台账检查。",
+      "date": "2026-11-21",
+      "status": "ported"
+    },
+    {
+      "id": "EMBED-AI-TOOL-001",
+      "sourceRepo": "https://github.com/LeoKemp223/embed-ai-tool",
+      "sourceCommit": "9218f231324f3b21ec485911370d49f1da358c9c",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "shared/contracts.md",
+        "shared/failure-taxonomy.md",
+        "shared/project_detect.py",
+        "skills/build-iar/scripts/iar_builder.py",
+        "skills/build-makefile/scripts/makefile_builder.py",
+        "skills/build-keil/scripts/keil_builder.py",
+        "skills/build-cmake/scripts/cmake_builder.py"
+      ],
+      "targetPath": [
+        "apps/desktop/src/local-binding.ts",
+        "apps/desktop/src/project-config.ts",
+        "apps/desktop/src/iar-build-config.ts",
+        "apps/desktop/src/cmake-build-config.ts",
+        "apps/agent-host/resources/embeddedskills/workflow/references/session-build.md"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考 IAR 安装根发现、IAR 配置枚举、CMake 生成 Makefile 识别、构建失败分流和构建结果交接。桌面构建页用本机绑定、操作编号、阶段诊断与产物指纹承接。会话构建指引按原生命令回执和日志回查。",
+      "license": "固定提交未声明许可，仅作设计参考",
+      "maintainer": "project-maintainer",
+      "verification": "native-build-config.test.ts、project-config.test.ts 和来源台账检查。",
+      "date": "2026-11-21",
+      "status": "ported"
+    },
+    {
+      "id": "EMBEDDEDSKILLS-001",
+      "sourceRepo": "https://github.com/zhinkgit/embeddedskills",
+      "sourceCommit": "5d61e96268f10249b3dc1513aa253df86c8ef263",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "LICENSE",
+        "workflow/SKILL.md",
+        "workflow/scripts/workflow.py",
+        "keil/SKILL.md",
+        "keil/references/compiler-notes.md",
+        "keil/scripts/keil_build.py",
+        "gcc/SKILL.md",
+        "gcc/scripts/gcc_project.py"
+      ],
+      "targetPath": [
+        "apps/agent-host/resources/embeddedskills/workflow/references/session-build.md",
+        "apps/desktop/src/cmake-build-config.ts",
+        "apps/operation-host/src/build-diagnostics.ts"
+      ],
+      "kind": "port",
+      "changeSummary": "将 Workflow 的准备流程、Keil 与 GCC Skill 的选目标、选 Preset 和诊断指导接入 Workflow 的会话构建指引。UV4 编译器参考随 embeddedskills 交付，parse_log 的错误、警告、Flash/RAM 解析由操作 Host 使用。桌面构建页用 TypeScript 适配 Preset 枚举和两阶段规划，并接入操作 Host 的输入指纹、确认、执行及归档。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "定向 build-diagnostics.test.ts、native-build-config.test.ts、frames.test.ts、build-dock.test.tsx，另见 pnpm verify:vendor。",
+      "date": "2026-11-21",
+      "status": "ported"
+    },
     {
       "id": "DSH-029",
       "sourceRepo": "DSH",

@@ -115,7 +115,11 @@ function timeText(now: number, previous?: number): string {
 /** All injections remain Pi-owned durable sections or boundary entries; no second history/loop. */
 export function codingResources(getSkills: () => LoadedSkills, runtime: readonly string[],
   allowsSkill: (path: string, scope: string) => boolean = () => true,
-  scoped?: ReturnType<typeof scopedInstructions>, features = { budget: true, carryover: true }): { tools: ToolDefinition[]; extension: InlineExtension } {
+  scoped?: ReturnType<typeof scopedInstructions>, features = {
+    budget: true, carryover: true, priorityPaths: [] as readonly string[], additionalPaths: [] as readonly string[],
+  }): { tools: ToolDefinition[]; extension: InlineExtension } {
+  const bounded = (skills: LoadedSkills['skills'], contextWindow: number | undefined) =>
+    boundedSkillCatalog(skills, contextWindow, features.priorityPaths, features.additionalPaths)
   let explicitSkill: string | undefined
   let previousInstructions = new Map<string, string>()
   const admittedFiles = new Map<string, { canonical: string; version: string }>()
@@ -144,7 +148,7 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
         pi.appendEntry(SKILL_LOAD_METADATA, { name: invoked.name, version: invokedFile.version })
       }
       const admittedSkills = options.skills.filter(skill => admittedFiles.has(skill.filePath))
-      const catalog = features.budget ? boundedSkillCatalog(admittedSkills, ctx.model?.contextWindow)
+      const catalog = features.budget ? bounded(admittedSkills, ctx.model?.contextWindow)
         : { entries: admittedSkills.filter(skill => !skill.disableModelInvocation), text: formatSkillIndex(admittedSkills) }
       options.sections['skills'] = catalog.text
       options.sections['runtime_context'] = runtime.join('\n\n')
@@ -185,7 +189,7 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       if (revoked.length > 0 && head?.role === 'system') {
         const names = new Set(revoked.map(skill => skill.name))
         const remaining = getSkills().skills.filter(skill => admittedFiles.has(skill.filePath) && !names.has(skill.name))
-        const text = features.budget ? boundedSkillCatalog(remaining, ctx.model?.contextWindow).text : formatSkillIndex(remaining)
+        const text = features.budget ? bounded(remaining, ctx.model?.contextWindow).text : formatSkillIndex(remaining)
         allowedMessages = scopedMessages.map((message, index) => {
           if (message.role !== 'system') return message
           const { skills: _stale, ...sections } = message.sections ?? {}

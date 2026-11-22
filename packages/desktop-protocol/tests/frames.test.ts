@@ -7,6 +7,7 @@ import {
   parseHostParams,
   parseHostResult,
   parseMainFrame,
+  parseProjectBuildSelection,
 } from '@agent-desktop/desktop-protocol'
 import { eventFrame, expectErr, expectOk, snapshotRecord } from './fixture.js'
 
@@ -17,7 +18,34 @@ function call(method: string, params?: unknown, overrides: Record<string, unknow
   return { t: 'call', hostInstanceId: INSTANCE, id: CALL_ID, method, params, ...overrides }
 }
 
+it('accepts only bounded build candidate IDs and known backends for desktop selection', () => {
+  expect(expectOk(parseProjectBuildSelection({ candidateId: 'candidate-42' }))).toEqual({ candidateId: 'candidate-42' })
+  expect(expectOk(parseProjectBuildSelection({ action: 'build', requestedBackend: 'keil' }))).toEqual({ action: 'build', requestedBackend: 'keil' })
+  for (const input of [
+    { candidateId: '../Makefile' }, { candidateId: null }, { candidateId: 'debug', action: 'build' },
+    { action: 'build', requestedBackend: 'shell' }, { action: 'build', argv: ['all'] },
+  ]) expect(parseProjectBuildSelection(input).ok).toBe(false)
+})
+
 describe('parseMainFrame', () => {
+  it('preserves the toolchain in build history and accepts legacy records without it', () => {
+    const legacy = { operationId: 'op-old', lifecycle: 'ended', hexAvailable: false }
+    const keil = { ...legacy, operationId: 'op-keil', toolchain: 'keil-mdk', outcome: 'succeeded',
+      diagnostics: { phase: 'build', logEvidenceId: 'ev-keil', errors: 0, warnings: 1, flashBytes: 13113, ramBytes: 1324 } }
+    const make = { ...legacy, operationId: 'op-make', toolchain: 'gcc', outcome: 'succeeded', hexAvailable: true,
+      artifacts: [{ artifactId: 'hex', label: 'HEX', sha256: '1'.repeat(64), size: 5657 }] }
+    const cmake = { ...legacy, operationId: 'op-cmake', toolchain: 'cmake-gcc', outcome: 'partial_success',
+      phases: [{ phase: 'configure', status: 'succeeded' }, { phase: 'build', status: 'failed' }],
+      diagnostics: { phase: 'build', logEvidenceId: 'ev-log', first: { severity: 'error', message: 'compiler failure' } } }
+    const iar = { ...legacy, operationId: 'op-iar', toolchain: 'iar-ewarm', outcome: 'failed' }
+    const reply = { t: 'project-build-reply', hostInstanceId: INSTANCE, id: CALL_ID, records: [legacy, keil, make, cmake, iar] }
+    expect(expectOk(parseMainFrame(reply))).toEqual(reply)
+    expect(parseMainFrame({ ...reply, records: [{ ...make, hexAvailable: false }] }).ok).toBe(false)
+    expect(parseMainFrame({ ...reply, records: [{ ...keil, toolchain: 'unknown' }] }).ok).toBe(false)
+    expect(parseMainFrame({ ...reply, records: [{ ...keil, diagnostics: { ...keil.diagnostics, ramBytes: -1 } }] }).ok).toBe(false)
+    expect(parseMainFrame({ ...reply, records: [{ ...cmake, phases: [cmake.phases[0], cmake.phases[0]] }] }).ok).toBe(false)
+  })
+
   it('requires an explicit project knowledge revision and rejects extra change fields', () => {
     const context = { hostInstanceId: INSTANCE, workspaceId: 'workspace-1', sessionId: 'session-1' }
     const change = { expectedRevision: null, catalogKey: 'catalog-key', part: 'demo001' }

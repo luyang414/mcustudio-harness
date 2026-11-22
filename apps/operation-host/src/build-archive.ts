@@ -8,12 +8,15 @@
  */
 import {
   closeSync,
+  constants,
   existsSync,
+  fstatSync,
   fsyncSync,
   lstatSync,
   mkdirSync,
   openSync,
   readFileSync,
+  readSync,
   readdirSync,
   realpathSync,
   renameSync,
@@ -26,6 +29,11 @@ import { createHash } from 'node:crypto'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 
 export const ARCHIVE_RELATIVE_ROOT = join('.mcu-desktop', 'mcu', 'builds')
+export const UV4_LOG_NAME = 'uv4.log'
+export const CMAKE_PHASE_LOGS = { configure: 'configure.log', build: 'build-phase.log' } as const
+const UV4_LOG_LIMIT = 512 * 1024
+
+class UnsafeArchiveLogError extends Error {}
 
 export interface ArchivedArtifact {
   artifactId: string
@@ -79,8 +87,18 @@ function assertRealPathInside(root: string, target: string): void {
   }
 }
 
+function assertSameLogFile(path: string, fd: number): void {
+  const entry = lstatSync(path, { bigint: true })
+  const opened = fstatSync(fd, { bigint: true })
+  if (!entry.isFile() || !opened.isFile() || opened.nlink !== 1n
+    || entry.dev !== opened.dev || entry.ino !== opened.ino) {
+    throw new UnsafeArchiveLogError('archive log was replaced or linked')
+  }
+}
+
 export class BuildArchive {
   private logFd: number | undefined
+  private phaseLogFd: number | undefined
 
   private constructor(readonly projectRoot: string, readonly dir: string, readonly operationId: string) {}
 
@@ -149,6 +167,71 @@ export class BuildArchive {
     if (fd === undefined) throw new Error('archive log is not open')
     writeSync(fd, text)
     fsyncSync(fd)
+    if (this.phaseLogFd !== undefined) {
+      writeSync(this.phaseLogFd, text)
+      fsyncSync(this.phaseLogFd)
+    }
+  }
+
+  openPhaseLog(phase: keyof typeof CMAKE_PHASE_LOGS): void {
+    this.closePhaseLog()
+    assertNoLinkedAncestors(this.projectRoot, this.dir)
+    assertRealPathInside(this.projectRoot, this.dir)
+    this.phaseLogFd = openSync(join(this.dir, CMAKE_PHASE_LOGS[phase]), 'wx')
+  }
+
+  private closePhaseLog(): void {
+    if (this.phaseLogFd === undefined) return
+    const fd = this.phaseLogFd
+    this.phaseLogFd = undefined
+    closeSync(fd)
+  }
+
+  readUv4Log(): { text: string; gap?: string } {
+    const path = join(this.dir, UV4_LOG_NAME)
+    let fd: number | undefined
+    try {
+      const entry = lstatSync(path)
+      if (!entry.isFile() || entry.nlink !== 1) throw new UnsafeArchiveLogError('UV4 log is not a single regular file')
+      this.assertLogWithinArchive(path)
+      fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
+      assertSameLogFile(path, fd)
+      const bytes = Buffer.alloc(UV4_LOG_LIMIT + 1)
+      let size = 0
+      while (size < bytes.length) {
+        const count = readSync(fd, bytes, size, bytes.length - size, size)
+        if (count === 0) break
+        size += count
+      }
+      this.assertLogWithinArchive(path)
+      assertSameLogFile(path, fd)
+      this.assertLogWithinArchive(this.logPath)
+      if (this.logFd === undefined) throw new Error('archive log is not open')
+      assertSameLogFile(this.logPath, this.logFd)
+
+      const truncated = size > UV4_LOG_LIMIT
+      const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+        : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8'
+      const text = new TextDecoder(encoding).decode(bytes.subarray(0, Math.min(size, UV4_LOG_LIMIT)), { stream: truncated })
+      return truncated
+        ? { text: text + '\n[UV4 log truncated at 512 KiB]\n', gap: 'keil-uv4-log-truncated' }
+        : { text }
+    } catch (error) {
+      if (error instanceof UnsafeArchiveLogError) return { text: '', gap: 'keil-uv4-log-unsafe' }
+      const code = (error as NodeJS.ErrnoException).code
+      return { text: '', gap: fd === undefined && code === 'ENOENT' ? 'keil-uv4-log-missing' : 'keil-uv4-log-unreadable' }
+    } finally {
+      if (fd !== undefined) closeSync(fd)
+    }
+  }
+
+  private assertLogWithinArchive(path: string): void {
+    try {
+      assertNoLinkedAncestors(this.projectRoot, path)
+      assertRealPathInside(this.dir, path)
+    } catch (error) {
+      throw new UnsafeArchiveLogError('log path escapes or traverses a link', { cause: error })
+    }
   }
 
   logOffset(): number {
@@ -156,6 +239,7 @@ export class BuildArchive {
   }
 
   closeLog(): void {
+    this.closePhaseLog()
     if (this.logFd === undefined) return
     try {
       fsyncSync(this.logFd)

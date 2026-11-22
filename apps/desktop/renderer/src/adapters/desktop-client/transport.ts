@@ -470,7 +470,7 @@ function modelSettings(coding: CodingView, prefs: LocalDshPreferences | undefine
 function actionsOf(live: LiveView | undefined): readonly string[] {
   if (live === undefined || live.view.snapshot?.session.status !== 'ready') return []
   return ['session/prompt', 'session/cancel', 'session/rename', 'session/selectModel', 'session/fork', 'session/attachment', 'fileUploads/upload',
-    'session/search', 'skills/list', 'sessionReferenceResolver/candidates', 'userQuestions/answer', 'userQuestions/attachWait', 'settings/openSettingsDocument',
+    'session/search', 'skills/list', 'sessionReferenceResolver/candidates', 'userQuestions/answer', 'settings/openSettingsDocument',
     'commands/list', 'commands/execute', 'goals/get', 'goals/create', 'goals/edit', 'goals/pause', 'goals/resume', 'goals/clear',
     'messageFeedback/list', 'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record', 'session/updateQueue']
 }
@@ -736,8 +736,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const eventId = crypto.randomUUID()
           questionEvents.set(eventId, { clientId, context: live.context, question, signal })
           yield { type: 'waterfall', event: 'user-questions/request', eventId, agentId: live.sessionId,
-            request: { questions: dshQuestionItems(question),
-              wait: { timed: true, callId: question.callId } } }
+            request: { questions: dshQuestionItems(question), wait: { callId: question.callId } } }
         }
         for (const pending of view.snapshot?.pending ?? []) {
           const key = JSON.stringify([live.coding.sessionId, live.coding.activeTurnId, pending.id, pending.requestedAt])
@@ -1648,22 +1647,6 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     let start = await opening(signal)
     if (endpoint === '$events') { yield* remoteEvents(start, signal); return }
     const request = requestOf(payload)
-    if (endpoint === 'userQuestions/attachWait') {
-      const callId = request['callId']
-      if (request['agentId'] !== start.sessionId || typeof callId !== 'string') throw streamDenied()
-      const question = start.coding.questions?.find(row => row.callId === callId && row.status === 'waiting')
-      if (question === undefined) return
-      const result = await action({ kind: 'attachQuestionWait', context: start.context, callId }, signal)
-      const wait = result.questionWait
-      if (wait === undefined || wait.question?.questionId !== question.questionId || wait.remainingMs <= 0) return
-      yield { remainingMs: wait.remainingMs }
-      for await (const view of views(signal)) {
-        const live = liveView(view)
-        if (live === undefined || !matchesCodingContext(live.context.hostInstanceId, live.coding, start.context)
-          || !live.coding.questions?.some(row => row.questionId === question.questionId && row.status === 'waiting')) return
-      }
-      return
-    }
     if (endpoint === 'toolResults/watch') {
       const seq = request['seq']
       if (request['sessionId'] !== start.sessionId || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) throw streamDenied()

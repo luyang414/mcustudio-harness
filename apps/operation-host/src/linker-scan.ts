@@ -17,10 +17,11 @@ export interface LinkerScan {
 export function findLinkerScriptInLog(logText: string, workingDirectory: string): string | undefined {
   let found: string | undefined
   for (const line of logText.split(/\r?\n/u)) {
-    if (!/(?:^|\s)-T\s*"?[^"\s]+/u.test(line) || !/\.elf\b/u.test(line)) continue
-    const match = /(?:^|\s)-T\s*"?([^"\s]+)"?/u.exec(line)
-    if (match?.[1] === undefined || match[1] === '') continue
-    found = isAbsolute(match[1]) ? match[1] : resolve(workingDirectory, match[1])
+    if (!/\.elf\b/u.test(line)) continue
+    const match = /(?:^|\s)-T\s*(?:"([^"]+)"|([^"\s]+))/u.exec(line)
+    const script = match?.[1] ?? match?.[2]
+    if (script === undefined) continue
+    found = isAbsolute(script) ? script : resolve(workingDirectory, script)
   }
   return found
 }
@@ -31,6 +32,7 @@ export function scanLinkerIncludes(
   scriptPath: string,
   roots: readonly string[],
   maxDepth = DEFAULT_MAX_DEPTH,
+  excludedRoot?: string,
 ): LinkerScan {
   const realRoots: string[] = []
   for (const root of roots) {
@@ -61,7 +63,8 @@ export function scanLinkerIncludes(
     }
     if (visited.has(real)) return
     visited.add(real)
-    if (!insideAny(real)) {
+    const fromExcludedRoot = excludedRoot === undefined ? undefined : relative(excludedRoot, real)
+    if (!insideAny(real) || (fromExcludedRoot !== undefined && !fromExcludedRoot.startsWith('..') && !isAbsolute(fromExcludedRoot))) {
       gaps.add(`linker-input-outside-monitoring:${path}`)
       return
     }

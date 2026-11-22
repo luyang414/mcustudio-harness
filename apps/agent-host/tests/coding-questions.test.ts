@@ -1,6 +1,6 @@
 import { codingFixture } from './coding-fixture.js'
 const fixture = codingFixture()
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { CodingQuestions } from '../src/coding-questions.js'
 
 describe('CodingQuestions', () => {
@@ -17,19 +17,24 @@ describe('CodingQuestions', () => {
     await second
   })
 
-  it('turns an expired wait into a terminal state when attached and persists restart invalidation', async () => {
-    const writes: (readonly unknown[])[] = []
-    let now = Date.now()
-    const manager = new CodingQuestions(rows => { writes.push(rows) }, undefined, 10, () => now)
-    const pending = manager.ask('turn', 'call', { questions: [{ id: 'q', text: 'Expired?' }] })
-    const view = manager.views()[0]!
-    now = view.expiresAt + 1
-    expect(manager.attach(view.questionId).question?.status).toBe('timed-out')
-    expect((await pending).isError).toBe(true)
-    const restored = new CodingQuestions(rows => { writes.push(rows) })
-    restored.restore([{ ...view, status: 'waiting' }])
-    expect(restored.views()[0]?.status).toBe('invalidated')
-    expect(writes.at(-1)?.[0]).toMatchObject({ status: 'invalidated' })
+  it('waits without a deadline and invalidates an unanswered question on restart', async () => {
+    vi.useFakeTimers()
+    try {
+      const writes: (readonly unknown[])[] = []
+      const manager = new CodingQuestions(rows => { writes.push(rows) })
+      const pending = manager.ask('turn', 'call', { questions: [{ id: 'q', text: 'Still waiting?' }] })
+      const view = manager.views()[0]!
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1000)
+      expect(manager.views()[0]?.status).toBe('waiting')
+      expect(writes).toHaveLength(1)
+      expect(manager.answer({ questionId: view.questionId, turnId: 'turn', callId: 'call', revision: 1,
+        answers: [{ id: 'q', selected: [], custom: 'Answered a day later' }] }).accepted).toBe(true)
+      expect((await pending).details).toMatchObject({ status: 'answered' })
+      const restored = new CodingQuestions(rows => { writes.push(rows) })
+      restored.restore([{ ...view, status: 'waiting' }])
+      expect(restored.views()[0]?.status).toBe('invalidated')
+      expect(writes.at(-1)?.[0]).toMatchObject({ status: 'invalidated' })
+    } finally { vi.useRealTimers() }
   })
 
   it('validates answers and settles the original tool exactly once', async () => {
@@ -45,7 +50,8 @@ describe('CodingQuestions', () => {
     expect((await result).details).toMatchObject({ answers: [{ id: 'q', selected: ['a'] }] })
     expect(manager.views()[0]?.status).toBe('answered')
   })
-  it('attaches by call ID to the latest waiting question when a call ID is reused', async () => {
+
+  it('keeps each reused call ID question answerable until it settles', async () => {
     const manager = new CodingQuestions(() => undefined)
     const firstResult = manager.ask('turn-1', 'reused-call', { questions: [{ id: 'first', text: 'First?' }] })
     const first = manager.views()[0]!
@@ -54,23 +60,23 @@ describe('CodingQuestions', () => {
     await firstResult
     const secondResult = manager.ask('turn-2', 'reused-call', { questions: [{ id: 'second', text: 'Second?' }] })
     const second = manager.views().at(-1)!
-    const attached = manager.attachCall('reused-call')
-    expect(attached.question?.questionId).toBe(second.questionId)
-    expect(attached.remainingMs).toBeGreaterThan(0)
-    manager.closeAll('cancelled')
+    expect(second.status).toBe('waiting')
+    expect(manager.answer({ questionId: second.questionId, turnId: second.turnId, callId: second.callId, revision: second.revision,
+      answers: [{ id: 'second', selected: [], custom: 'Continue' }] }).accepted).toBe(true)
     await secondResult
+    manager.closeAll('cancelled')
   })
-  it('does not revive restarted promises or extend expiry when attaching', async () => {
-    const manager = new CodingQuestions(() => undefined, undefined, 20)
+
+  it('does not revive restarted promises when a question is restored', async () => {
+    const manager = new CodingQuestions(() => undefined)
     const result = manager.ask('turn', 'call', { questions: [{ id: 'q', text: 'Why?' }] })
-    const view = manager.views()[0]!
-    const first = manager.attach(view.questionId).remainingMs
-    expect(manager.attach(view.questionId).remainingMs).toBeLessThanOrEqual(first)
     manager.closeAll('cancelled')
     expect((await result).isError).toBe(true)
     const restored = new CodingQuestions(() => undefined)
     restored.restore(manager.views().map(row => ({ ...row, status: 'waiting' })))
     expect(restored.views()[0]?.status).toBe('invalidated')
+    expect(restored.answer({ questionId: restored.views()[0]!.questionId, turnId: 'turn', callId: 'call', revision: 1,
+      answers: [{ id: 'q', selected: [], custom: 'late' }] }).accepted).toBe(false)
   })
 })
 

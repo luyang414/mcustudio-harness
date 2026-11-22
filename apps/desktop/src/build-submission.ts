@@ -6,6 +6,7 @@
  * 不回落、不猜参数。
  */
 import type { ProjectConfig } from './project-config.js'
+import type { BuildSubmitRequest } from '@agent-desktop/desktop-protocol'
 
 export type SessionTier = 'read_only' | 'workspace_write' | 'danger_full_access'
 
@@ -39,7 +40,9 @@ function text(value: unknown): string | undefined {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined
 }
 
-export function parseBuildSubmission(payload: unknown, context: BuildSubmissionContext): ParsedBuildSubmission {
+export function parseBuildRequest(payload: unknown):
+  | { ok: true; value: BuildSubmitRequest }
+  | Extract<ParsedBuildSubmission, { ok: false }> {
   if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     return { ok: false, code: 'INVALID_ARGUMENT', error: 'invalid build request' }
   }
@@ -55,6 +58,13 @@ export function parseBuildSubmission(payload: unknown, context: BuildSubmissionC
   if (requestId === undefined || !REQUEST_ID.test(requestId)) {
     return { ok: false, code: 'INVALID_ARGUMENT', error: 'requestId must match ^[A-Za-z0-9_-]{8,64}$' }
   }
+  return { ok: true, value: { configId, revision: revision as number, requestId } }
+}
+
+export function parseBuildSubmission(payload: unknown, context: BuildSubmissionContext): ParsedBuildSubmission {
+  const request = parseBuildRequest(payload)
+  if (!request.ok) return request
+  const { configId, revision, requestId } = request.value
   if (context.config === undefined) {
     return { ok: false, code: 'STALE_CONTEXT', error: 'project build config is not registered' }
   }

@@ -21,9 +21,19 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH。默认不内置知识资源；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 才暂存并核验知识运行时（需先 `pnpm knowledge:resources:fetch`） |
+
+桌面 Host 包随附 embeddedskills 全部运行资源和脚本。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 | `pnpm knowledge:resources:fetch` | 按锁文件取回固定版本的受管 Python 与依赖轮子到 `.cache/`（哈希校验） |
 | `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema、三层 Skill 与资源清单 |
 | `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |
+
+打包和 CDP 验收使用 `%TEMP%/mcustudio-runs-v1` 下的独立暂存目录，正常结束时回收本轮副本。下次运行会检查满 24 小时的残留，在记录的进程已退出后回收。打包失败时可用 `MCU_KEEP_PACK_STAGE=1` 暂留现场供排查。通过 `MCU_PACK_STORE_DIR` 指定的外部依赖目录由调用方管理。
+
+### 嵌入式工具环境
+
+通过 pnpm desktop:dsh:host 启动的会话使用内置 embeddedskills。安装 Python 3.10+ 和所用工具链。有多套 Python 时用 MCU_PYTHON 指定解释器绝对路径。可从工作区会话要求「检查本机嵌入式工具环境」，运行 workflow diagnose 查看解释器、可发现的 Python 依赖与本机程序路径。
+
+需要长期保存 Keil、IAR 或探针工具路径时，按 [Workflow 配置示例](../apps/agent-host/resources/embeddedskills/workflow/config.example.json) 在 Electron 的用户数据目录中保存 embeddedskills/tools.json。诊断读取这个文件，并将核对出的路径传到具体工具。
 
 兼容桌面通过 `MCU_SESSION_MODE=coding|chat|task` 选择模式，真实工程使用 `MCU_WORKSPACE_ROOT`，task 另需 `MCU_CONTRACT_PATH`。通用模型配置为 `MCU_MODEL_PROVIDER`、`MCU_MODEL_ID`、`MCU_MODEL_BASE_URL`、`MCU_MODEL_API_KEY`、`MCU_MODEL_API`；自定义接口应显式指定 API。可选 `MCU_SESSION_ID` / `MCU_RUN_ID` / `MCU_COMMAND_ALLOWLIST` / `MCU_SANDBOX_MODE` / `MCU_TASK_PROMPT`。MCP 使用 `MCU_MCP_CONFIG`；Coding 模式缺省为工作区 `.mcu-desktop/mcp.json`（文件不存在视为未配置）。文件里的 `trusted` 字段不作为授权；只有用户级 `userData/mcp-trust.json` 中按工作区、服务器 id 与配置哈希匹配的 grant 才会启动。
 

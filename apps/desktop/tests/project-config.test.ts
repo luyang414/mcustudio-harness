@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  readProjectConfig, ProjectConfigRevisions, parseProjectConfig, projectConfigPath, readProjectDetails, saveProjectDetails,
+  discoverBuildEntries, isCMakeGeneratedMakefile, readProjectConfig, ProjectConfigRevisions, parseProjectConfig, projectConfigPath,
+  readProjectDetails, resolveProjectBuildEntry, saveProjectDetails,
 } from '../src/project-config.ts'
 
 const VALID = {
@@ -26,6 +27,20 @@ const VALID = {
 function parse(overrides: Record<string, unknown> = {}) {
   return parseProjectConfig(JSON.stringify({ ...VALID, ...overrides }))
 }
+
+it('keeps a native Makefile and excludes a CMake-generated Makefile in a known discovery directory', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-build-entry-'))
+  try {
+    mkdirSync(join(root, 'EIDE'))
+    writeFileSync(join(root, 'Makefile'), 'all:\n\t@echo Building\n')
+    writeFileSync(join(root, 'EIDE', 'Makefile'), '# CMAKE generated file: DO NOT EDIT!\n')
+    writeFileSync(join(root, 'EIDE', 'CMakeCache.txt'), '# CMakeCache\n')
+    expect(isCMakeGeneratedMakefile(join(root, 'EIDE', 'Makefile'))).toBe(true)
+    expect(discoverBuildEntries(root).map(entry => entry.entryPath)).toEqual(['Makefile'])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
 
 describe('工程配置解析', () => {
   it('接受设计样例并给出文件摘要', () => {
@@ -120,7 +135,7 @@ describe('工程资料持久化', () => {
     expect(saveProjectDetails(root, { hardware: updated })).toEqual({ hardware: updated, declaration })
   })
 
-  it('保留构建与未知数据，运行修订仍使用整个文件的摘要', () => {
+  it('保留构建与未知数据，资料变更沿用构建修订', () => {
     const buildConfigs = [{ ...VALID.buildConfigs[0], future: { flags: ['-O2'] } }]
     const original = { ...VALID, buildConfigs, vendor: { profile: '\\lab', enabled: true } }
     const source = JSON.stringify(original).replace('"enabled":true', '"enabled":true,"large":9007199254740993')
@@ -129,6 +144,7 @@ describe('工程资料持久化', () => {
     if (!before.ok) throw new Error(before.error)
     const revisions = new ProjectConfigRevisions()
     expect(revisions.revisionFor('p', before.config.fileDigest)).toBe(1)
+    expect(revisions.revisionForConfig('p', before.config)).toBe(1)
 
     saveProjectDetails(root, { hardware })
     const saved = readFileSync(file, 'utf8')
@@ -138,7 +154,12 @@ describe('工程资料持久化', () => {
     if (!after.ok) throw new Error(after.error)
     expect(after.config.buildConfigs).toEqual(before.config.buildConfigs)
     expect(after.config.fileDigest).toEqual(createHash('sha256').update(saved, 'utf8').digest('hex'))
-    expect(revisions.revisionFor('p', after.config.fileDigest)).toBe(2)
+    expect(revisions.revisionForConfig('p', after.config)).toBe(1)
+    expect(revisions.revisionForConfig('p', {
+      ...after.config,
+      fileDigest: 'changed',
+      buildConfigs: after.config.buildConfigs.map(config => ({ ...config, target: 'test' })),
+    })).toBe(2)
     saveProjectDetails(root, { hardware })
     expect(readFileSync(file, 'utf8')).toBe(saved)
   })
@@ -166,10 +187,59 @@ describe('工程资料持久化', () => {
     expect(saveProjectDetails(root, { hardware })).toEqual({ hardware, declaration: updated })
   })
 
-  it('拒绝创建或覆盖缺失、无效和高版本工程配置', () => {
+  it('按需新建资料文件，并继续从工程识别构建入口', () => {
+    expect(discoverBuildEntries(root)).toEqual([])
+    expect(saveProjectDetails(root, { hardware })).toEqual({ hardware })
+    expect(readProjectDetails(root)).toEqual({ hardware })
+    expect(readProjectConfig(root)).toMatchObject({ ok: false, code: 'missing' })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, hardware })
+    writeFileSync(join(root, 'Makefile'), 'all:\n')
+    expect(discoverBuildEntries(root)).toMatchObject([{ entryPath: 'Makefile', target: 'all' }])
+    mkdirSync(join(root, 'EIDE'))
+    writeFileSync(join(root, 'EIDE', 'Makefile'), 'all:\n')
+    expect(discoverBuildEntries(root)).toMatchObject([{ entryPath: 'Makefile' }, { entryPath: 'EIDE/Makefile' }])
+    const configured = parse()
+    if (!configured.ok) throw new Error(configured.error)
+    expect(resolveProjectBuildEntry(root, configured.config.buildConfigs[0]!)).toBe('Makefile')
+  })
+
+  it('不将指向工程外的构建目录识别为入口', () => {
+    const outside = join(fixture, 'outside-eide')
+    mkdirSync(outside)
+    writeFileSync(join(outside, 'Makefile'), 'all:\n')
+    symlinkSync(outside, join(root, 'EIDE'), process.platform === 'win32' ? 'junction' : 'dir')
+    expect(discoverBuildEntries(root)).toEqual([])
+    const configured = parse()
+    if (!configured.ok) throw new Error(configured.error)
+    expect(() => resolveProjectBuildEntry(root, configured.config.buildConfigs[0]!)).toThrow()
+  })
+
+  it('同时识别 Make 与 Keil 原生目标，Keil 的目标名称保留空格和实体', () => {
+    writeFileSync(join(root, 'Makefile'), 'all:\n')
+    mkdirSync(join(root, 'MDK-ARM'))
+    writeFileSync(join(root, 'MDK-ARM', 'Project.uvprojx'), `<Project><Targets>
+      <Target><TargetName>Release &amp; Debug</TargetName></Target>
+      <Target><TargetName>Factory</TargetName></Target>
+    </Targets></Project>`)
+    expect(discoverBuildEntries(root)).toMatchObject([
+      { entryType: 'makefile', toolchain: 'gcc', target: 'all' },
+      { entryType: 'keil-project', toolchain: 'keil-mdk', entryPath: 'MDK-ARM/Project.uvprojx', target: 'Release & Debug' },
+      { entryType: 'keil-project', toolchain: 'keil-mdk', entryPath: 'MDK-ARM/Project.uvprojx', target: 'Factory' },
+    ])
+  })
+
+  it('Keil 目标的输出目录必须留在工程内', () => {
+    const entry = join(root, 'Project.uvprojx')
+    writeFileSync(entry, `<Project><Targets><Target><TargetName>Default</TargetName>
+      <TargetOption><TargetCommonOption><OutputDirectory>../outside</OutputDirectory></TargetCommonOption></TargetOption>
+    </Target></Targets></Project>`)
+    const [config] = discoverBuildEntries(root)
+    expect(config).toMatchObject({ entryType: 'keil-project', target: 'Default' })
+    expect(() => resolveProjectBuildEntry(root, config!)).toThrow('必须位于当前工程内')
+  })
+
+  it('拒绝覆盖无效和高版本工程配置', () => {
     expect(readProjectDetails(root)).toEqual({})
-    expect(() => saveProjectDetails(root, { declaration })).toThrow()
-    expect(() => readFileSync(file)).toThrow()
     for (const source of ['{', JSON.stringify({ ...VALID, buildConfigs: [] }), JSON.stringify({ ...VALID, schemaVersion: 2, declaration })]) {
       writeFileSync(file, source)
       expect(() => saveProjectDetails(root, { declaration })).toThrow()

@@ -52,6 +52,11 @@
     "koffi": "3.1.1"
   },
   "files": [
-    "lib"
+    "lib",
+    "resources/embeddedskills",
+    "!resources/embeddedskills/**/tests/**",
+    "!resources/embeddedskills/.github",
+    "!resources/embeddedskills/**/__pycache__/**",
+    "!resources/embeddedskills/**/config.json"
   ]
 }

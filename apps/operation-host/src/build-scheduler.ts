@@ -4,19 +4,22 @@
  * 关键约束：
  * - 只有闸口能派发。闸口重新解析配置快照、重算计划与评估摘要、复核授权 A1–A5，
  *   并在同一事务里写入派发意图与占用；离线契约测试不替代这里。
- * - 页面只提交配置编号、修订与请求编号；可执行文件、参数、工作目录与环境全部
- *   来自 Host 已确认的快照，不从请求字段读取。
+ * - Main 提交经候选复核得到的配置编号、修订与请求编号。执行参数由操作 Host 从登记快照解析。
  * - 重启后不重放；`result_unknown` 保持占用，直到主进程给出可核验的释放证据。
  * - 成功只在输入证据与产物归属都完整时给出，其余一律 `unverified`。
  */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
-import { relative, resolve } from 'node:path'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { join, relative, resolve } from 'node:path'
+import { setImmediate as yieldToPort } from 'node:timers/promises'
 import { AclSandbox } from '@agent-desktop/sandbox'
-import { BuildArchive } from './build-archive.js'
-import { validateBuildConfigSnapshot, type BuildConfigSnapshot } from './config-snapshot.js'
+import { BuildArchive, CMAKE_PHASE_LOGS, UV4_LOG_NAME } from './build-archive.js'
+import { BuildDiagnosticReader } from './build-diagnostics.js'
+import { validateBuildConfigSnapshot, verifyManagedPath, type BuildConfigSnapshot } from './config-snapshot.js'
+import { archiveFreshHex, readManagedDepfiles, readNativeHex, verifyManagedBuildInputs } from './managed-build-evidence.js'
 import {
   assessBuildPlan,
+  buildStepInputDigest,
   type BuildImpact,
   createBuildApproval,
   createBuildPlan,
@@ -36,7 +39,7 @@ import type {
   ResolvedPlan,
   StepResult,
 } from './contract/types.js'
-import { classifyDependencyCoverage, collectDependencyFiles } from './dependency-scan.js'
+import { classifyDependencyCoverage, collectDependencyFiles, type DependencyCoverage } from './dependency-scan.js'
 import { validateIntelHex } from './hex.js'
 import { diffInputSnapshots, discoverLinkerScript, takeInputSnapshot, type InputSnapshot } from './input-snapshot.js'
 import { scanLinkerIncludes, findLinkerScriptInLog } from './linker-scan.js'
@@ -55,7 +58,7 @@ export interface BuildRequest {
   /** 白名单环境变量的实际值；只在本进程内存里，由配置快照登记时带入。 */
   env: Record<string, string>
   /**
-   * 受限令牌句柄。存在时以该令牌启动 Make：进程只能在 ACL 授予的工程目录与
+   * 受限令牌句柄。存在时以该令牌启动构建工具：进程只能在 ACL 授予的工程目录与
    * 临时目录内写入，计划里的 `writeScopes` 才有实际约束力。
    */
   restrictedToken?: bigint
@@ -158,6 +161,19 @@ export interface SchedulerOptions {
 
 const APPROVAL_TTL_MS = 10 * 60 * 1000
 const STOP_DEADLINE_MS = 15_000
+const KEIL_EVIDENCE_GAP = 'keil-native-build-evidence-unavailable'
+const IAR_EVIDENCE_GAP = 'iar-native-dependency-evidence-unavailable'
+
+function managedBuildFacts(snapshot: BuildConfigSnapshot) {
+  return {
+    ...(snapshot.configureArgv === undefined ? {} : { configureArgv: snapshot.configureArgv }),
+    ...(snapshot.outputDirectory === undefined ? {} : { outputDirectory: snapshot.outputDirectory }),
+  }
+}
+
+function managedExclusions(snapshot: BuildConfigSnapshot): string[] {
+  return snapshot.outputDirectory === undefined ? [] : [snapshot.outputDirectory]
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -252,6 +268,11 @@ export class OperationBuildScheduler {
     const validated = validateBuildConfigSnapshot(value, projectId)
     if (!validated.ok) {
       throw new StoreError(validated.code === 'unsupported' ? 'STALE_CONTEXT' : 'CONFIG_CONFLICT', validated.error)
+    }
+    try {
+      verifyManagedBuildInputs(validated.snapshot)
+    } catch (error) {
+      throw new StoreError('CONFIG_CONFLICT', error instanceof Error ? error.message : 'build input verification failed')
     }
     const now = this.now().toISOString()
     const { supersededRevisions } = this.store.registerConfigSnapshot(validated.snapshot, now)
@@ -402,10 +423,16 @@ export class OperationBuildScheduler {
       this.settleBlocked(record, tool.code, tool.reason)
       return
     }
+    try {
+      verifyManagedBuildInputs(snapshot)
+    } catch (error) {
+      this.settleBlocked(record, 'project_config_error', error instanceof Error ? error.message : 'registered build inputs changed')
+      return
+    }
     const nowIso = this.now().toISOString()
     const roots = [snapshot.projectRoot, ...snapshot.externalRoots]
     // 计划里的监测健康度必须是实际 arm 成功的结果，不是“应该可以”的猜测。
-    const probe = this.monitorFactory({ excludedPrefixes: [] })
+    const probe = this.monitorFactory({ excludedPrefixes: managedExclusions(snapshot) })
     const armed = probe.arm(roots)
     probe.close()
     if (!armed.ready) {
@@ -414,7 +441,7 @@ export class OperationBuildScheduler {
     }
     let inputSnapshot: InputSnapshot
     try {
-      inputSnapshot = takeInputSnapshot(roots, nowIso)
+      inputSnapshot = takeInputSnapshot(roots, nowIso, { excludedPrefixes: managedExclusions(snapshot) })
     } catch (error) {
       this.settleBlocked(record, 'internal', `cannot take the input snapshot: ${error instanceof Error ? error.message : 'unknown error'}`)
       return
@@ -455,6 +482,7 @@ export class OperationBuildScheduler {
         inputDigest: inputSnapshot.digest,
         fileCount: inputSnapshot.files.length,
         evidenceGaps: bundle.gaps,
+        ...managedBuildFacts(snapshot),
         enforcement: { level: enforcement.level, reasons: [...enforcement.reasons] },
       },
       reason: `confirmation_required:${effective.strength}`,
@@ -470,14 +498,22 @@ export class OperationBuildScheduler {
     inputSnapshot: InputSnapshot,
     nowIso: string,
   ): { plan: ResolvedPlan; assessment: BuildImpact; gaps: string[] } | undefined {
-    const linker = discoverLinkerScript(inputSnapshot)
-    const gaps = [...inputSnapshot.gaps, ...(linker === undefined ? ['linker-script-unresolved'] : [])]
-    const outputScope = snapshot.outputScopeTemplate.replaceAll('{operationId}', record.operationId)
-    // `BUILD_DIR` 必须以 make 命令行变量传入：EIDE Makefile 用 `BUILD_DIR = Project`
-    // 硬赋值，环境变量会被覆盖，产物就会落在工程目录外。MSYS 会吞掉反斜杠，
-    // 命令行里的路径统一用正斜杠。
-    const argv = [...snapshot.argv, `BUILD_DIR=${outputScope.replaceAll('\\', '/')}`]
+    const keil = snapshot.toolchain === 'keil-mdk'
+    const iar = snapshot.toolchain === 'iar-ewarm'
+    const linker = keil || iar ? undefined : discoverLinkerScript(inputSnapshot)
+    const gaps = [...inputSnapshot.gaps, ...(keil ? [KEIL_EVIDENCE_GAP] : iar ? [IAR_EVIDENCE_GAP]
+      : linker === undefined ? ['linker-script-unresolved'] : [])]
+    const outputScope = snapshot.outputDirectory ?? snapshot.outputScopeTemplate.replaceAll('{operationId}', record.operationId)
     try {
+      const argv = [...snapshot.argv]
+      if (keil) {
+        const archiveDir = BuildArchive.pathFor(snapshot.projectRoot, record.operationId)
+        if (relative(join(archiveDir, 'output'), outputScope) !== '') return undefined
+        argv.push('-o', join(archiveDir, UV4_LOG_NAME))
+      } else if (snapshot.toolchain === 'gcc') {
+        // EIDE Makefile 的硬赋值会覆盖环境变量。MSYS 命令行路径使用正斜杠。
+        argv.push(`BUILD_DIR=${outputScope.replaceAll('\\', '/')}`)
+      }
       const plan = createBuildPlan({
         operationId: record.operationId,
         projectId: record.projectId,
@@ -491,6 +527,8 @@ export class OperationBuildScheduler {
         buildConfigRef: { id: snapshot.buildConfigId, revision: snapshot.revision },
         executable: snapshot.executable,
         argv,
+        ...(snapshot.configureArgv === undefined ? {} : { configureArgv: [...snapshot.configureArgv] }),
+        ...(snapshot.inputFiles === undefined ? {} : { managedInputs: snapshot.inputFiles }),
         cwd: snapshot.cwd,
         envWhitelist: snapshot.envWhitelist.map(entry => ({ name: entry.name, valueRef: entry.valueRef })),
         resources: {
@@ -507,8 +545,9 @@ export class OperationBuildScheduler {
           toolIdentity: { path: snapshot.executable.path, version: snapshot.executable.version },
           linker: linker ?? { script: '(unresolved)', digest: createHash('sha256').update('').digest('hex') },
         },
-        expectedArtifacts: [{ dir: relative(snapshot.projectRoot, outputScope).replace(/\\/gu, '/'), pattern: '*.hex', role: 'hex' }],
-        artifactCommit: { dir: relative(snapshot.projectRoot, outputScope).replace(/\\/gu, '/'), verify: 'hash' },
+        expectedArtifacts: keil ? [] : [{ dir: relative(snapshot.projectRoot, outputScope).replace(/\\/gu, '/'), pattern: '*.hex', role: 'hex' }],
+        artifactCommit: { dir: relative(snapshot.projectRoot, snapshot.outputDirectory === undefined
+          ? outputScope : join(BuildArchive.pathFor(snapshot.projectRoot, record.operationId), 'output')).replace(/\\/gu, '/'), verify: 'hash' },
         createdAt: nowIso,
       })
       return { plan, assessment: assessBuildPlan(plan, nowIso), gaps }
@@ -601,6 +640,12 @@ export class OperationBuildScheduler {
       this.disposePendingEnforcement(operationId)
       return this.settleBlocked(record, tool.code, tool.reason)
     }
+    try {
+      verifyManagedBuildInputs(snapshot)
+    } catch (error) {
+      this.store.clearPendingDispatch(operationId)
+      return this.settleBlocked(record, 'project_config_error', error instanceof Error ? error.message : 'registered build inputs changed')
+    }
     // 文件系统写入限制：拿不到受限令牌就不派发，不能只把范围写在计划里。
     let enforcement: BuildEnforcement
     try {
@@ -640,7 +685,8 @@ export class OperationBuildScheduler {
       }
     }
     // 先就绪监测、再创建归档：归档自身的目录创建不能落进监测窗口。
-    const monitor = this.monitorFactory({ excludedPrefixes: [archiveDir] })
+    const managedOutput = managedExclusions(snapshot)
+    const monitor = this.monitorFactory({ excludedPrefixes: [archiveDir, ...managedOutput] })
     const armed = monitor.arm(roots)
     if (!armed.ready) {
       monitor.close()
@@ -650,6 +696,18 @@ export class OperationBuildScheduler {
     // 只排除本轮监测器实际创建的屏障目录；同名前缀的普通工程输入仍要参与比对。
     const barrierDirs = armed.barriers ?? []
     try {
+      if (snapshot.outputDirectory !== undefined) {
+        verifyManagedPath(snapshot.projectRoot, snapshot.outputDirectory, 'output')
+        mkdirSync(snapshot.outputDirectory, { recursive: true })
+        verifyManagedPath(snapshot.projectRoot, snapshot.outputDirectory, 'directory')
+      }
+    } catch (error) {
+      monitor.close()
+      enforcement.dispose()
+      this.store.clearPendingDispatch(operationId)
+      return this.settleBlocked(record, 'project_config_error', `cannot prepare the build output directory: ${error instanceof Error ? error.message : 'unknown error'}`)
+    }
+    try {
       archive = BuildArchive.create(snapshot.projectRoot, record.operationId)
     } catch (error) {
       monitor.close()
@@ -658,11 +716,11 @@ export class OperationBuildScheduler {
       return this.settleBlocked(record, 'internal', `cannot prepare the operation archive: ${error instanceof Error ? error.message : 'unknown error'}`)
     }
     const nowIso = this.now().toISOString()
-    // 归档已创建：等 arm 期间的通知排空后再取起始快照，窗口从快照开始。
+    // 排空归档和预计输出目录创建的通知，再取起始快照。新建输出目录会改变其父目录元数据。
     await monitor.settleBaseline?.()
     let inputSnapshot: InputSnapshot
     try {
-      inputSnapshot = takeInputSnapshot(roots, nowIso, { excludedPrefixes: [...archive.excludedPrefixes(), ...barrierDirs] })
+      inputSnapshot = takeInputSnapshot(roots, nowIso, { excludedPrefixes: [...archive.excludedPrefixes(), ...barrierDirs, ...managedOutput] })
     } catch (error) {
       monitor.close()
       this.discardArchive(archive)
@@ -744,6 +802,15 @@ export class OperationBuildScheduler {
         throw new StoreError('STALE_CONTEXT', 'the permission tier changed while confirming; review the plan again')
       }
     }
+    try {
+      verifyManagedBuildInputs(snapshot)
+    } catch (error) {
+      monitor.close()
+      this.discardArchive(archive)
+      enforcement.dispose()
+      this.store.clearPendingDispatch(operationId)
+      return this.settleBlocked(record, 'project_config_error', error instanceof Error ? error.message : 'registered build inputs changed')
+    }
     const runToken = `run-${randomUUID()}`
     let dispatched
     try {
@@ -782,12 +849,13 @@ export class OperationBuildScheduler {
       archive,
       monitor,
       inputSnapshot,
-      linker: discoverLinkerScript(inputSnapshot),
+      linker: snapshot.toolchain === 'gcc' || snapshot.toolchain === 'cmake-gcc' ? discoverLinkerScript(inputSnapshot) : undefined,
       env: this.envFor(snapshot, archive.outputDir, enforcement.tempDir),
       enforcement,
       rootIdentities,
       barrierDirs,
       runToken,
+      sessionTier,
     })
     return this.receipt(this.store.getOperation(operationId).operation)
   }
@@ -798,7 +866,8 @@ export class OperationBuildScheduler {
     try {
       const enforcement = this.ensurePendingEnforcement(record, snapshot)
       if (enforcement === undefined) throw new Error('write enforcement is unavailable')
-      const inputSnapshot = takeInputSnapshot([snapshot.projectRoot, ...snapshot.externalRoots], nowIso)
+      verifyManagedBuildInputs(snapshot)
+      const inputSnapshot = takeInputSnapshot([snapshot.projectRoot, ...snapshot.externalRoots], nowIso, { excludedPrefixes: managedExclusions(snapshot) })
       const bundle = this.planFor(record, snapshot, inputSnapshot, nowIso)
       if (bundle === undefined) throw new Error('plan generation failed')
       this.store.savePendingDispatch({
@@ -810,6 +879,7 @@ export class OperationBuildScheduler {
           inputDigest: inputSnapshot.digest,
           sessionTier: tier,
           evidenceGaps: bundle.gaps,
+          ...managedBuildFacts(snapshot),
           enforcement: { level: enforcement.level, reasons: [...enforcement.reasons] },
         },
         reason: `confirmation_required:${effectiveConfirmation(bundle.assessment.assessment, tier).strength}`,
@@ -834,6 +904,7 @@ export class OperationBuildScheduler {
     rootIdentities: ReadonlyMap<string, string>
     barrierDirs: readonly string[]
     runToken: string
+    sessionTier: SessionTier
   }): void {
     const run = this.run(input)
     this.runs.set(input.record.operationId, run)
@@ -856,9 +927,15 @@ export class OperationBuildScheduler {
     rootIdentities: ReadonlyMap<string, string>
     barrierDirs: readonly string[]
     runToken: string
+    sessionTier: SessionTier
   }): Promise<void> {
     const { record, snapshot, plan, archive, monitor, inputSnapshot, linker, env, enforcement, rootIdentities, barrierDirs, runToken } = input
     const operationId = record.operationId
+    const keil = snapshot.toolchain === 'keil-mdk'
+    const iar = snapshot.toolchain === 'iar-ewarm'
+    const configureArgv = snapshot.configureArgv
+    const outputDirectory = snapshot.outputDirectory
+    const managed = outputDirectory !== undefined
     const enforcementFacts = { level: enforcement.level, reasons: [...enforcement.reasons] }
     const active: ActiveRun = { stage: 'preparing', stopRequested: false, abandoned: false }
     this.active.set(operationId, active)
@@ -869,34 +946,86 @@ export class OperationBuildScheduler {
     let launched = false
     let preparationError: string | undefined
     const evidence: EvidenceRef[] = []
-    try {
-      archive.openLog()
-      this.store.markAttemptStarted(operationId, runToken, startedAt)
+    const backend = iar ? 'iar-ewarm' : configureArgv === undefined ? keil : 'cmake-gcc'
+    const buildDiagnostics = new BuildDiagnosticReader(backend)
+    const configureDiagnostics = new BuildDiagnosticReader('cmake-gcc', 'configure')
+    let diagnostics = buildDiagnostics
+    let phase: 'configure' | 'build' = 'build'
+    let configureStep: StepResult | undefined
+    let configureExitCode: number | undefined
+    let buildLogOpened = false
+    let buildStartedAt = startedAt
+    let nativeBaseline: ReturnType<typeof readNativeHex> | undefined
+    let managedGap: string | undefined
+    let phaseFailureCode: FailureCode | undefined
+    let anyPrepared = false
+    let uncertainPreparation = false
+    const configureLog: EvidenceRef = {
+      evidenceId: `ev-configure-log-${operationId}`, kind: 'log', source: 'cmake-configure',
+      capturedAt: startedAt, locator: CMAKE_PHASE_LOGS.configure,
+    }
+    const appendOutput = (output: string): void => {
+      if (output.length === 0) return
+      archive.appendLog(output)
+      this.store.appendLog(operationId, output)
+      diagnostics.append(output)
+      this.port.postMessage({ type: 'operation-log', operationId })
+    }
+    const verifyPhase = (stepId: string, argv: string[]): void => {
+      if (!managed) return
+      const live = this.store.resolveConfigSnapshot(record.projectId, snapshot.buildConfigId, snapshot.revision)
+      if (live?.configDigest !== snapshot.configDigest || plan.resources.outputScope !== outputDirectory
+        || plan.steps.find(step => step.stepId === stepId)?.inputDigest !== buildStepInputDigest({
+          executable: snapshot.executable, cwd: snapshot.cwd, envWhitelist: snapshot.envWhitelist, resources: plan.resources,
+        }, argv, snapshot.inputFiles)) {
+        phaseFailureCode = 'project_config_error'
+        throw new Error('approved build phase no longer matches the registered configuration')
+      }
+      try {
+        verifyManagedBuildInputs(snapshot)
+      } catch (error) {
+        phaseFailureCode = 'project_config_error'
+        throw error
+      }
+      const tool = this.verifyToolIdentity(snapshot)
+      if (!tool.ok) {
+        phaseFailureCode = tool.code
+        throw new Error(tool.reason)
+      }
+    }
+    const executePhase = async (stepId: string, argv: string[]): Promise<void> => {
+      verifyPhase(stepId, argv)
+      if (active.stopRequested || active.abandoned || this.closing) return
       prepared = await this.processFactory.prepare({
         projectId: record.projectId,
         sessionId: record.sessionId,
         requestId: record.requestId,
         buildConfigId: snapshot.buildConfigId,
         executable: snapshot.executable.path,
-        args: [...plan.argv],
+        args: [...argv],
         cwd: snapshot.cwd,
         env,
         restrictedToken: enforcement.token,
-      }, (_stream, output) => {
-        if (output.length === 0) return
-        archive.appendLog(output)
-        this.store.appendLog(operationId, output)
-        this.port.postMessage({ type: 'operation-log', operationId })
-      })
+      }, (_stream, output) => { appendOutput(output) })
+      anyPrepared = true
       active.prepared = prepared
       active.stage = 'adopting'
       const adoption = this.waitForAdoption(operationId)
       void adoption.catch(() => undefined)
       this.port.postMessage({ type: 'build-job-prepared', operationId, pid: prepared.pid, jobHandle: prepared.jobHandle })
       await adoption
-      if (active.stopRequested) {
+      if (active.stopRequested || active.abandoned || this.closing) {
         await prepared.stop()
       } else {
+        verifyPhase(stepId, argv)
+        if (managed && stepId === 'b1') {
+          try {
+            nativeBaseline = readNativeHex(snapshot.projectRoot, outputDirectory)
+          } catch {
+            managedGap = 'managed-hex-baseline-unavailable'
+          }
+          buildStartedAt = this.now().toISOString()
+        }
         active.stage = 'running'
         await prepared.resume()
         launched = true
@@ -906,8 +1035,52 @@ export class OperationBuildScheduler {
       exitCode = outcome.exitCode
       active.stage = 'finalizing'
       await active.stopPromise
+    }
+    try {
+      archive.openLog()
+      this.store.markAttemptStarted(operationId, runToken, startedAt)
+      if (configureArgv !== undefined) {
+        phase = 'configure'
+        diagnostics = configureDiagnostics
+        archive.openPhaseLog('configure')
+        appendOutput('[CMake configure]\n')
+        await executePhase('b0', configureArgv)
+        configureExitCode = exitCode
+        if (launched && exitCode === 0 && activeProcesses === 0) {
+          configureStep = { stepId: 'b0', required: true, status: 'succeeded', evidenceRefs: [configureLog] }
+          delete active.prepared
+          delete active.stopPromise
+          prepared?.close()
+          prepared = undefined
+          this.port.postMessage({ type: 'build-job-released', operationId, evidence: 'job-active-processes:0' })
+          await yieldToPort()
+          phase = 'build'
+          diagnostics = buildDiagnostics
+          launched = false
+          exitCode = undefined
+          if (!active.stopRequested && !active.abandoned && !this.closing) {
+            if (this.authorizationProvider !== undefined) {
+              const authorization = await this.authorizationProvider({ operationId, projectRoot: snapshot.projectRoot, sessionId: record.sessionId })
+              if (!active.stopRequested && (authorization?.sessionId !== record.sessionId || authorization.sessionTier !== input.sessionTier)) {
+                phaseFailureCode = 'permission_problem'
+                throw new Error('session or permission changed before the build phase')
+              }
+            }
+            if (!active.stopRequested && !active.abandoned && !this.closing) {
+              active.stage = 'preparing'
+              archive.openPhaseLog('build')
+              buildLogOpened = true
+              appendOutput('\n[CMake build]\n')
+              await executePhase('b1', plan.argv)
+            }
+          }
+        }
+      } else {
+        await executePhase('b1', plan.argv)
+      }
     } catch (error) {
       preparationError = (error instanceof Error ? error.message : 'build execution failed').slice(0, 256)
+      uncertainPreparation = error instanceof BuildPreparationUncertain
       if (prepared !== undefined) {
         try {
           await prepared.stop()
@@ -943,20 +1116,62 @@ export class OperationBuildScheduler {
     }
 
     const endedAt = this.now().toISOString()
+    const uv4Gaps: string[] = []
+    if (keil && launched && activeProcesses === 0) {
+      try {
+        const log = archive.readUv4Log()
+        appendOutput(log.text)
+        if (log.gap !== undefined) uv4Gaps.push(log.gap)
+      } catch {
+        uv4Gaps.push('keil-uv4-log-ingest-failed')
+      }
+      if (exitCode === undefined) uv4Gaps.push('keil-uv4-exit-code-missing')
+    }
     // 复核期间监测保持活跃：依赖扫描与产物校验都必须在结束边界之前完成，
     // 否则无法证明复核窗口内没有输入变化。
-    const dependencyFiles = collectDependencyFiles(archive.outputDir)
-    const coverage = classifyDependencyCoverage(
-      dependencyFiles,
-      plan.inputSnapshot.roots,
-      // 工具链头文件由编译器自己提供，不参与「工程输入变化」判定。
-      env['GCC_PATH'] ?? snapshot.executable.path.replace(/[\\/][^\\/]+$/u, ''),
-      // `.d` 里的相对路径相对构建 cwd。
-      snapshot.cwd,
-    )
-    const artifacts = archive.collectHexArtifacts()
+    let coverage: DependencyCoverage
+    if (keil || iar) {
+      coverage = { files: 0, dependencies: 0, uncovered: [], gap: keil ? KEIL_EVIDENCE_GAP : IAR_EVIDENCE_GAP }
+    } else {
+      try {
+        const dependencyFiles = outputDirectory === undefined
+          ? collectDependencyFiles(archive.outputDir)
+          : phase === 'build' && launched && activeProcesses === 0
+            ? readManagedDepfiles(snapshot.projectRoot, outputDirectory)
+            : []
+        coverage = classifyDependencyCoverage(
+          dependencyFiles,
+          plan.inputSnapshot.roots,
+          env['GCC_PATH'] ?? (managed ? undefined : snapshot.executable.path.replace(/[\\/][^\\/]+$/u, '')),
+          outputDirectory ?? snapshot.cwd,
+          outputDirectory,
+        )
+      } catch {
+        coverage = { files: 0, dependencies: 0, uncovered: [], gap: 'managed-dependency-evidence-unavailable' }
+      }
+    }
+    let artifacts: ReturnType<BuildArchive['collectHexArtifacts']> = []
+    if (managed) {
+      if (phase === 'build' && launched && exitCode === 0 && activeProcesses === 0 && !active.stopRequested
+        && nativeBaseline !== undefined) {
+        try {
+          verifyManagedBuildInputs(snapshot)
+          artifacts = archiveFreshHex(archive, outputDirectory, nativeBaseline, buildStartedAt)
+        } catch {
+          managedGap = 'managed-hex-verification-failed'
+        }
+      }
+    } else if (!keil) {
+      artifacts = archive.collectHexArtifacts()
+    }
     const hex = artifacts[0]
-    let hexValidation = { valid: false, records: 0, dataBytes: 0, errors: ['no hex artifact was produced'] }
+    let hexValidation = {
+      valid: false,
+      records: 0,
+      dataBytes: 0,
+      errors: [keil ? 'native Keil HEX availability was not verified'
+        : managed ? 'no uniquely attributable fresh HEX was found' : 'no hex artifact was produced'],
+    }
     if (hex !== undefined) {
       try {
         hexValidation = validateIntelHex(readFileSync(resolve(archive.dir, hex.relativePath), 'utf8'))
@@ -973,7 +1188,7 @@ export class OperationBuildScheduler {
       // 根目录时间戳；这样从起始快照到封存完成之间的短暂文件也能被目录元数据发现。
       try {
         endSnapshot = takeInputSnapshot(plan.inputSnapshot.roots, this.now().toISOString(), {
-          excludedPrefixes: [...archive.excludedPrefixes(), ...barrierDirs],
+          excludedPrefixes: [...archive.excludedPrefixes(), ...barrierDirs, ...managedExclusions(snapshot)],
         })
       } catch {
         endSnapshot = undefined
@@ -996,7 +1211,7 @@ export class OperationBuildScheduler {
     }
 
     // 只有 Job 活跃进程归零才算收敛；非零与未知都必须保持「结果未知」。
-    const convergenceUnknown = prepared !== undefined && activeProcesses !== 0
+    const convergenceUnknown = uncertainPreparation || (prepared !== undefined && activeProcesses !== 0)
     const rootChanged = this.rootIdentityChanged(rootIdentities, plan.inputSnapshot.roots)
     const rootEvidence = this.rootEvidenceIntact(seal, rootIdentities, inputSnapshot, endSnapshot)
     const monitorOk = seal.complete && !seal.changed && !seal.overflow && rootChanged === undefined && rootEvidence.ok
@@ -1005,41 +1220,48 @@ export class OperationBuildScheduler {
     // 链接输入以实际链接命令为准：快照里“唯一的 .ld”可能并未参与链接。
     // 没有实际链接命令就没有链接输入证据，不能退回快照候选（静默构建会因此误报成功）。
     let buildLog = ''
-    try {
-      buildLog = readFileSync(archive.logPath, 'utf8')
-    } catch {
-      buildLog = ''
+    if (!keil && !iar) {
+      try {
+        const path = configureArgv === undefined ? archive.logPath : join(archive.dir, CMAKE_PHASE_LOGS.build)
+        if (managed) verifyManagedPath(snapshot.projectRoot, path, 'file')
+        buildLog = readFileSync(path, 'utf8')
+      } catch {
+        buildLog = ''
+      }
     }
-    const actualLinker = findLinkerScriptInLog(buildLog, snapshot.cwd)
-    const linkerGaps = actualLinker === undefined
+    const actualLinker = keil || iar ? undefined : findLinkerScriptInLog(buildLog, outputDirectory ?? snapshot.cwd)
+    const linkerGaps = keil ? [KEIL_EVIDENCE_GAP] : iar ? [IAR_EVIDENCE_GAP] : actualLinker === undefined
       ? ['linker-command-missing', ...(linker === undefined ? ['linker-script-unresolved'] : [])]
-      : scanLinkerIncludes(actualLinker, plan.inputSnapshot.roots).gaps
+      : scanLinkerIncludes(actualLinker, plan.inputSnapshot.roots, undefined, outputDirectory).gaps
     const snapshotGaps = [...inputSnapshot.gaps, ...linkerGaps]
     const evidenceGaps = [
       ...snapshotGaps,
+      ...uv4Gaps,
+      ...(managedGap === undefined ? [] : [managedGap]),
       ...(rootChanged === undefined ? [] : [`root-identity-changed:${rootChanged}`]),
       ...(rootEvidence.ok ? [] : rootEvidence.gaps),
     ]
     // `snapshotOk` 只描述起始快照本身；无路径事件的复核结论单独计入 evidenceGaps 与 monitorOk。
     const snapshotOk = snapshotGaps.length === 0 && !inputSnapshot.truncated
-    const failed = exitCode !== undefined && exitCode !== 0
+    const failed = exitCode !== undefined && (keil ? exitCode >= 2 : exitCode !== 0)
+    const missingKeilExit = keil && launched && exitCode === undefined
     // 停止请求先到达且进程以非零码退出：按停止处理，不声称“构建失败”。
-    const stoppedByUser = active.stopRequested && (failed || !launched)
+    const stoppedByUser = active.stopRequested && (managed || failed || !launched)
 
-    let disposition: 'succeeded' | 'unverified' | 'failed' | 'stopped' | 'unknown'
+    let disposition: 'succeeded' | 'unverified' | 'failed' | 'partial_success' | 'stopped' | 'unknown'
     let failureCode: FailureCode | null = null
-    if (convergenceUnknown) {
+    if (convergenceUnknown || (managed && launched && exitCode === undefined && !stoppedByUser)) {
       disposition = 'unknown'
     } else if (!launched) {
       if (stoppedByUser) disposition = 'stopped'
       else {
-        disposition = 'failed'
-        failureCode = launchFailureCode(preparationError)
+        disposition = configureStep === undefined ? 'failed' : 'partial_success'
+        failureCode = phaseFailureCode ?? launchFailureCode(preparationError)
       }
     } else if (stoppedByUser) {
       disposition = 'stopped'
     } else if (failed) {
-      disposition = 'failed'
+      disposition = configureStep === undefined ? 'failed' : 'partial_success'
       failureCode = 'project_config_error'
     } else if (monitorOk && coverageOk && artifactOk && snapshotOk) {
       disposition = 'succeeded'
@@ -1053,9 +1275,16 @@ export class OperationBuildScheduler {
     const logEvidence: EvidenceRef = {
       evidenceId: `ev-log-${operationId}`,
       kind: 'log',
-      source: 'make',
+      source: keil ? 'uv4' : iar ? 'iar' : managed ? 'cmake-build' : 'make',
       capturedAt: endedAt,
-      locator: relative(archive.dir, archive.logPath).replace(/\\/gu, '/'),
+      locator: buildLogOpened ? CMAKE_PHASE_LOGS.build : relative(archive.dir, archive.logPath).replace(/\\/gu, '/'),
+    }
+    const configureSummary = configureArgv === undefined ? undefined : configureDiagnostics.finish()
+    const buildSummary = phase === 'build' ? buildDiagnostics.finish() : undefined
+    const diagnosticSummary = phase === 'configure' ? configureSummary
+      : buildSummary?.first?.severity === 'error' ? buildSummary : buildSummary ?? configureSummary
+    const diagnosticFacts = diagnosticSummary === undefined ? {} : {
+      diagnostics: { ...diagnosticSummary, logEvidenceId: diagnosticSummary.phase === 'configure' ? configureLog.evidenceId : logEvidence.evidenceId },
     }
     const inputEvidence: EvidenceRef = {
       evidenceId: `ev-inputs-${operationId}`,
@@ -1072,6 +1301,7 @@ export class OperationBuildScheduler {
       locator: `changes=${seal.changes.length};barriers=${seal.barrierMs.map(value => Number.isFinite(value) ? value : 'timeout').join(',')}`,
     }
     evidence.push(logEvidence, inputEvidence, monitorEvidence)
+    if (configureArgv !== undefined) evidence.push(configureLog)
 
     const artifactRefs: ArtifactRef[] = artifacts.map(artifact => ({
       artifactId: artifact.artifactId,
@@ -1079,13 +1309,29 @@ export class OperationBuildScheduler {
       sha256: artifact.sha256,
       size: artifact.size,
     }))
-    const executionState = launched || prepared !== undefined ? 'started' as const : 'not_started' as const
+    const executionState = launched || anyPrepared || (managed && stoppedByUser) ? 'started' as const : 'not_started' as const
     const termination = disposition === 'stopped' ? 'stopped' as const : 'completed' as const
-    const steps: StepResult[] = [
+    const managedPhaseStatus: StepResult['status'] = disposition === 'unknown' ? 'unknown' : disposition === 'stopped'
+      ? !launched && prepared === undefined && phase === 'build' ? 'not_started' : 'stopped'
+      : disposition === 'failed' || disposition === 'partial_success' ? 'failed' : 'succeeded'
+    const managedPhaseFailure = managedPhaseStatus === 'failed' && failureCode !== null ? { failureCode } : {}
+    const steps: StepResult[] = managed ? [
+      ...(configureArgv === undefined ? [] : [configureStep ?? {
+        stepId: 'b0', required: true, status: managedPhaseStatus, ...managedPhaseFailure, evidenceRefs: [configureLog],
+      }]),
+      phase === 'configure'
+        ? { stepId: 'b1', required: true, status: 'not_started', evidenceRefs: [] }
+        : { stepId: 'b1', required: true, status: managedPhaseStatus, ...managedPhaseFailure, evidenceRefs: [logEvidence] },
+      {
+        stepId: 'b2', required: true,
+        status: disposition === 'succeeded' || disposition === 'unverified' ? 'succeeded' : 'not_started',
+        evidenceRefs: [monitorEvidence],
+      },
+    ] : [
       {
         stepId: 'b1',
         required: true,
-        status: disposition === 'unknown' ? 'unknown'
+        status: disposition === 'unknown' || missingKeilExit ? 'unknown'
           : disposition === 'stopped' ? 'stopped'
             : disposition === 'succeeded' || disposition === 'unverified' ? 'succeeded' : 'failed',
         ...(disposition === 'failed' && failureCode !== null ? { failureCode } : {}),
@@ -1108,6 +1354,11 @@ export class OperationBuildScheduler {
         ],
       },
     ]
+    const phaseFacts = managed ? {
+      phase,
+      steps,
+      ...(configureArgv === undefined ? {} : { configureExitCode }),
+    } : {}
 
     if (disposition !== 'unknown') {
       let archiveVerified = false
@@ -1129,7 +1380,7 @@ export class OperationBuildScheduler {
       try {
         result = assembleBuildResult({
           operationId,
-          disposition: disposition as 'succeeded' | 'unverified' | 'failed' | 'stopped',
+          disposition,
           termination,
           executionState,
           targetEffect: 'not_applicable',
@@ -1159,7 +1410,8 @@ export class OperationBuildScheduler {
             operationId,
             resultId: result.resultId,
             outcome: result.outcome,
-            artifacts: artifacts.map(artifact => ({
+            ...(result.processExit === undefined ? {} : { processExit: result.processExit }),
+            artifacts: (managed && disposition !== 'succeeded' ? [] : artifacts).map(artifact => ({
               artifactId: artifact.artifactId,
               relativePath: artifact.relativePath,
               sha256: artifact.sha256,
@@ -1170,6 +1422,8 @@ export class OperationBuildScheduler {
             coverage,
             evidenceGaps,
             snapshotOk,
+            ...diagnosticFacts,
+            ...phaseFacts,
           })
           archiveVerified = archive.verify(undefined).ok
         } catch (error) {
@@ -1180,17 +1434,18 @@ export class OperationBuildScheduler {
         writeError = 'archive verification failed'
       }
       if (writeError !== undefined) {
-        // 归档写不妥：成功的构建也只能记为「产物未确认」。
+        // UV4 的已知失败无需产物归档佐证。其他归档失败按「产物未确认」处理。
         this.port.postMessage({ type: 'build-archive-error', operationId, error: writeError.slice(0, 256) })
-        const downgraded = assembleBuildResult({
+        const fallback = (keil || managed) && (disposition === 'failed' || disposition === 'partial_success' || disposition === 'stopped')
+          && result !== undefined ? result : assembleBuildResult({
           operationId,
           disposition: 'unverified',
           termination,
           executionState,
           targetEffect: 'not_applicable',
           planSteps: plan.steps,
-          steps: [
-            { stepId: 'b1', required: true, status: launched ? 'succeeded' : 'not_started', evidenceRefs: [logEvidence] },
+          steps: managed ? steps : [
+            { stepId: 'b1', required: true, status: missingKeilExit ? 'unknown' : launched ? 'succeeded' : 'not_started', evidenceRefs: [logEvidence] },
             { stepId: 'b2', required: true, status: launched ? 'succeeded' : 'not_started', failureCode: 'internal', evidenceRefs: [monitorEvidence] },
           ],
           artifacts: [],
@@ -1201,10 +1456,12 @@ export class OperationBuildScheduler {
           ...(executionState === 'started' ? { startedAt, executionEndedAt: endedAt } : {}),
           ...(executionState === 'started' && exitCode !== undefined ? { processExit: { exitCode } } : {}),
         })
-        this.settle(operationId, archive, downgraded, {
+        this.settle(operationId, archive, fallback, {
           startedAt, endedAt, archiveVerified: false, exitCode, activeProcesses, launched,
           preparationError, seal, coverage, hex: hex?.relativePath ?? null, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts,
           linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null,
+          ...diagnosticFacts,
+          ...phaseFacts,
         })
         this.active.delete(operationId)
         return
@@ -1216,6 +1473,8 @@ export class OperationBuildScheduler {
           startedAt, endedAt, archiveVerified, exitCode, activeProcesses, launched,
           preparationError, seal, coverage, hex: hex?.relativePath ?? null, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts,
           linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null,
+          ...diagnosticFacts,
+          ...phaseFacts,
         })
         this.active.delete(operationId)
         return
@@ -1228,7 +1487,7 @@ export class OperationBuildScheduler {
         reason: convergenceUnknown ? 'execution did not converge' : 'result could not be established',
         now: endedAt,
         startedAt,
-        facts: { exitCode, activeProcesses, launched, preparationError, seal, coverage, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts, linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null },
+        facts: { ...diagnosticFacts, ...phaseFacts, exitCode, activeProcesses, launched, preparationError, seal, coverage, hexValidation, evidenceGaps, snapshotOk, enforcement: enforcementFacts, linkerInput: actualLinker ?? null, linkerDiscovered: linker?.script ?? null },
         archiveDir: archive.dir,
       })
       // 进程链已归零才交还主进程的 Job 句柄；未收敛时保留，供停止与核对使用。
@@ -1402,8 +1661,13 @@ export class OperationBuildScheduler {
       const value = stored[entry.name]
       if (value !== undefined) env[entry.name] = value
     }
-    // 本次构建的输出目录只由宿主给出，页面与工程配置都不能覆盖。
-    env['BUILD_DIR'] = outputDir
+    // GCC 由宿主指定输出目录，Keil 使用项目内的原生输出设置。
+    if (snapshot.toolchain === 'gcc') env['BUILD_DIR'] = outputDir
+    if (snapshot.toolchain === 'iar-ewarm') {
+      // IAR's license manager resolves the selected license path through the Windows system drive.
+      const systemDrive = process.env['SystemDrive']
+      if (systemDrive !== undefined && /^[A-Za-z]:$/u.test(systemDrive)) env['SystemDrive'] = systemDrive
+    }
     // 受限令牌只获准写工程目录和沙箱临时目录；TEMP/TMP 必须指向后者。
     env['TEMP'] = tempDir
     env['TMP'] = tempDir
@@ -1421,6 +1685,9 @@ export class OperationBuildScheduler {
     if (!existsSync(path)) return { ok: false, code: 'environment_missing', reason: `build tool is missing: ${path}` }
     try {
       const identity = this.readToolIdentity(path)
+      if (snapshot.outputDirectory !== undefined && (!lstatSync(path).isFile() || realpathSync.native(path) !== path)) {
+        return { ok: false, code: 'environment_changed', reason: 'build executable is no longer at its canonical location' }
+      }
       if (identity.size !== snapshot.executable.size || identity.sha256 !== snapshot.executable.sha256) {
         return { ok: false, code: 'environment_changed', reason: 'build tool identity no longer matches the registered binding' }
       }

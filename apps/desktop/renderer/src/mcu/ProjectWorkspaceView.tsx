@@ -8,6 +8,7 @@ import type { McuDesktopApi, ProjectInfo } from '../api'
 import { KnowledgeBrowser } from './KnowledgeBrowser'
 import { ProjectKnowledgeCard } from './ProjectKnowledgeCard'
 import styles from './ProjectWorkspaceView.module.css'
+import { ProjectBuildHistory, type OpenBuildDetails } from '../adapters/desktop-client/build-dock'
 
 interface ProjectHostView {
   hostInstanceId?: string
@@ -66,17 +67,17 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== '' ? error.message : fallback
 }
 
-export function ProjectWorkspaceView({ sessionId }: { sessionId: string }) {
+export function ProjectWorkspaceView({ sessionId, openDetails }: { sessionId: string; openDetails: OpenBuildDetails }) {
   return (
     <section className={styles.workspace} aria-label="工程" data-project-workspace="">
       <div className={styles.content}>
-        <ProjectSession key={sessionId} sessionId={sessionId} />
+        <ProjectSession key={sessionId} sessionId={sessionId} openDetails={openDetails} />
       </div>
     </section>
   )
 }
 
-function ProjectSession({ sessionId }: { sessionId: string }) {
+function ProjectSession({ sessionId, openDetails }: { sessionId: string; openDetails: OpenBuildDetails }) {
   const [state, setState] = useState<WorkspaceState>({ phase: 'loading' })
   const [revision, setRevision] = useState(0)
   const refresh = (): void => setRevision(current => current + 1)
@@ -140,7 +141,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId, revision])
 
-  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} />
+  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} sessionId={sessionId} openDetails={openDetails} />
 
   return (
     <>
@@ -160,12 +161,18 @@ interface DetailsEditor {
   draft: ProjectDetailsPatch
 }
 
-function ProjectOverview({ workspace, refresh }: { workspace: Extract<WorkspaceState, { phase: 'ready' }>; refresh: () => void }) {
+function ProjectOverview({ workspace, refresh, sessionId, openDetails }: {
+  workspace: Extract<WorkspaceState, { phase: 'ready' }>
+  refresh: () => void
+  sessionId: string
+  openDetails: OpenBuildDetails
+}) {
   const { overview } = workspace
   const [details, setDetails] = useState(overview.details)
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
   const [showKnowledge, setShowKnowledge] = useState(false)
+  const [showBuildHistory, setShowBuildHistory] = useState(false)
   const knowledgePanel = useRef<HTMLDivElement>(null)
   const browseButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
@@ -196,6 +203,10 @@ function ProjectOverview({ workspace, refresh }: { workspace: Extract<WorkspaceS
         </div>
       </header>
       {notice === undefined ? null : <p role="status">{notice}</p>}
+      <details className={styles.card} onToggle={event => setShowBuildHistory(event.currentTarget.open)}>
+        <summary>构建历史</summary>
+        {showBuildHistory ? <ProjectBuildHistory sessionId={sessionId} openDetails={openDetails} /> : null}
+      </details>
       <section className={styles.card}>
         <h2>工程位置</h2>
         <dl className={styles.fields}>
@@ -205,12 +216,13 @@ function ProjectOverview({ workspace, refresh }: { workspace: Extract<WorkspaceS
       </section>
       <section className={styles.card}>
         <h2>构建配置</h2>
-        {configs.length === 0 ? <p>{canEdit ? '尚未登记构建配置。' : '构建配置不可用。'}</p> : (
+        {configs.length === 0 ? <p>{overview.configError === undefined ? '发起构建时识别入口。' : '构建配置不可用。'}</p> : (
           <ul className={styles.configs}>
             {configs.map(config => (
               <li key={config.id}>
                 <h3>{config.displayName}{config.default ? ' · 默认' : ''}</h3>
                 <dl className={styles.fields}>
+                  <dt>修订</dt><dd>{config.revision}</dd>
                   <dt>原生入口</dt><dd><code>{config.entryPath}</code> · {config.entryType}</dd>
                   <dt>目标</dt><dd>{config.target}</dd>
                   <dt>工具链</dt><dd>{config.toolchain}</dd>

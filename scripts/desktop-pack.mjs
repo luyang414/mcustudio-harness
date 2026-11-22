@@ -11,16 +11,16 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
-import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRunTemp } from './lib/run-temp.mjs'
+import { missingEmbeddedSkillFiles } from './lib/embeddedskills-package.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -35,9 +35,8 @@ const tsxCli = require.resolve('tsx/cli')
 /** 知识资源脚本：暂存与核验都必须走同一个入口（scripts/knowledge-resources.ts）。 */
 const knowledgeScript = join(root, 'scripts', 'knowledge-resources.ts')
 
-const fail = (message, stage) => {
+const fail = (message) => {
   console.error(`DESKTOP_PACK_FAILED: ${message}`)
-  if (stage !== undefined) console.error(`stage kept for inspection: ${stage}`)
   process.exit(1)
 }
 
@@ -65,10 +64,24 @@ for (const artifact of [
   }
 }
 
-const stage = mkdtempSync(join(tmpdir(), 'mcustudio-desktop-'))
+const temporary = createRunTemp('pack')
+const stage = join(temporary.path, 'app')
+process.once('exit', (code) => {
+  if (code !== 0 && process.env.MCU_KEEP_PACK_STAGE === '1') {
+    console.error(`DESKTOP_PACK_STAGE_KEPT ${stage}`)
+    return
+  }
+  try {
+    temporary.dispose()
+  } catch (error) {
+    console.warn(`DESKTOP_PACK_CLEANUP_FAILED ${error.message}`)
+    if (code === 0) process.exitCode = 1
+  }
+})
+mkdirSync(stage)
 // 本机默认 store 的 projects/ 目录会触发 pnpm 11.1.3 在 Windows 上的 EPERM unlink；
 // 用仓库外的独立 store 做冻结锁文件部署，避免污染/依赖全局 store 的残留链接。
-const store = process.env.MCU_PACK_STORE_DIR ?? mkdtempSync(join(tmpdir(), 'mcustudio-pack-store-'))
+const store = process.env.MCU_PACK_STORE_DIR ?? join(temporary.path, 'store')
 console.log('DESKTOP_PACK_STAGE', stage)
 console.log('DESKTOP_PACK_STORE', store)
 
@@ -80,7 +93,7 @@ const deploy = run('pnpm', [
   'deploy', '--prod', stage,
 ])
 if (deploy.status !== 0) {
-  fail(`pnpm deploy --prod failed (status ${deploy.status ?? 'unknown'}); verify pnpm store permissions`, stage)
+  fail(`pnpm deploy --prod failed (status ${deploy.status ?? 'unknown'}); verify pnpm store permissions`)
 }
 
 // Only route-addressable production assets are staged; no preview or source maps.
@@ -91,7 +104,7 @@ const dshStage = join(stage, 'dsh-desktop')
 mkdirSync(dshStage)
 cpSync(join(dshAssets, 'routes.json'), join(dshStage, 'routes.json'))
 for (const { file } of Object.values(routes.files)) {
-  if (!/^[a-f0-9]{64}$/.test(file)) fail('Invalid DSH asset filename', stage)
+  if (!/^[a-f0-9]{64}$/.test(file)) fail('Invalid DSH asset filename')
   cpSync(join(dshAssets, file), join(dshStage, file))
 }
 
@@ -122,10 +135,10 @@ if (knowledgePack) {
   const knowledgeTarget = join(stage, 'knowledge')
   const stageKnowledge = runKnowledge(['stage', '--target', knowledgeTarget])
   if (stageKnowledge.status !== 0) {
-    fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`, stage)
+    fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`)
   }
   const stageVerify = runKnowledge(['verify', '--resources', knowledgeTarget])
-  if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification', stage)
+  if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification')
   console.log('DESKTOP_PACK_KNOWLEDGE_OK staged and verified from the pinned runtime lock')
 } else {
   console.log('DESKTOP_PACK_KNOWLEDGE_SKIPPED MCU_KNOWLEDGE_PACK is not 1; this installer carries no knowledge resources')
@@ -209,9 +222,10 @@ function verifyStage() {
 }
 
 const issues = verifyStage()
+for (const path of missingEmbeddedSkillFiles(stage)) issues.push(`embeddedskills staging file missing: ${path}`)
 if (issues.length > 0) {
   for (const issue of issues) console.error(`- ${issue}`)
-  fail(`staging link audit found ${issues.length} issue(s)`, stage)
+  fail(`staging link audit found ${issues.length} issue(s)`)
 }
 console.log('DESKTOP_PACK_STAGE_OK link audit passed')
 
@@ -228,10 +242,10 @@ const pack = run(
   ['exec', 'electron-builder', '--config', builderConfig, '--win', 'nsis', '--publish', 'never'],
   { ...process.env, MCU_DESKTOP_STAGE: stage },
 )
-if (pack.status !== 0) fail(`electron-builder failed (status ${pack.status ?? 'unknown'})`, stage)
+if (pack.status !== 0) fail(`electron-builder failed (status ${pack.status ?? 'unknown'})`)
 
 // 5. 产物清点：排除源码、测试与外部链接。
-if (!existsSync(output)) fail(`missing ${output}`, stage)
+if (!existsSync(output)) fail(`missing ${output}`)
 const files = []
 const collect = (dir) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -252,13 +266,15 @@ const forbidden = files.filter((file) => {
 })
 if (forbidden.length > 0) {
   for (const file of forbidden.slice(0, 10)) console.error(`- ${relative(output, file)}`)
-  fail(`packaged output contains ${forbidden.length} source/test file(s)`, stage)
+  fail(`packaged output contains ${forbidden.length} source/test file(s)`)
 }
 for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
   if (!existsSync(join(output, 'resources', 'app', required))) {
-    fail(`packaged output is missing ${required}`, stage)
+    fail(`packaged output is missing ${required}`)
   }
 }
+const missingSkills = missingEmbeddedSkillFiles(join(output, 'resources', 'app'))
+if (missingSkills.length > 0) fail(`packaged output is missing embeddedskills files: ${missingSkills.join(', ')}`)
 
 // 6. 受控知识包的安装产物核验：入口、哈希、运行时隔离、离线执行器。
 // 本机有 local_only 样本时把 context/facts/assess 也跑一遍（MCU_KB_SAMPLE_ROOT）。
@@ -267,7 +283,7 @@ if (knowledgePack) {
   const sampleRoot = process.env.MCU_KB_SAMPLE_ROOT?.trim()
   const verifyArgs = ['verify', '--resources', installedKnowledge, ...(sampleRoot === undefined || sampleRoot === '' ? [] : ['--sample', sampleRoot])]
   const installedVerify = runKnowledge(verifyArgs)
-  if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification', stage)
+  if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification')
   console.log(`DESKTOP_PACK_KNOWLEDGE_VERIFIED ${installedKnowledge}`)
 }
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

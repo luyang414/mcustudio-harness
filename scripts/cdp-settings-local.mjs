@@ -129,7 +129,7 @@ async function main() {
   } catch (error) {
     record('执行未抛异常', false, error.message)
   } finally {
-    if (!keepOpen) close()
+    if (!keepOpen) await close()
     try { rmSync(workspace, { recursive: true, force: true }) } catch { /* 沙箱删除保护 */ }
   }
   return finish()

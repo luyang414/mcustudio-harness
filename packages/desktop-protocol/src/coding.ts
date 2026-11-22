@@ -15,7 +15,6 @@ export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required'
 export type CodingSubmissionError = typeof CODING_SUBMISSION_ERRORS[number]
 
 export type CodingAction = { readonly context: CodingActionContext } & (
-  | { readonly kind: 'attachQuestionWait'; readonly callId: string }
   | ({ readonly kind: 'answerQuestion' } & CodingQuestionSubmission)
   | ({ readonly kind: 'cancelQuestion' } & CodingQuestionRef)
   | { readonly kind: 'revertChanges'; readonly revision: string }
@@ -63,14 +62,13 @@ export function codingContextAt(value: unknown, path: string): CodingActionConte
 
 export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
-  const kind = enumAt(record['kind'], child(path, 'kind'), ['attachQuestionWait', 'answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
+  const kind = enumAt(record['kind'], child(path, 'kind'), ['answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { attachQuestionWait: ['callId'], answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
+  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: [], switchSession: ['targetSessionId'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
   switch (kind) {
-    case 'attachQuestionWait': return { kind, context, callId: idAt(record['callId'], child(path, 'callId')) }
     case 'answerQuestion': return { kind, context, ...codingQuestionRefAt(record, path), answers: arrayAt(record['answers'], child(path, 'answers'), codingQuestionAnswerAt) }
     case 'cancelQuestion': return { kind, context, ...codingQuestionRefAt(record, path) }
     case 'revertChanges': return { kind, context, revision: idAt(record['revision'], child(path, 'revision')) }

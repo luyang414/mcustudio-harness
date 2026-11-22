@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+import { createBuildSnapshot } from '../src/build-snapshot.ts'
 import { resolveBuildBinding, type BindingDependencies } from '../src/local-binding.ts'
+import { ProjectConfigRevisions } from '../src/project-config.ts'
 
 const config = {
   id: 'gcc-make',
@@ -23,6 +29,38 @@ function deps(overrides: Partial<BindingDependencies> = {}): Partial<BindingDepe
     homeDir: 'C:\\Users\\test',
     ...overrides,
   }
+}
+
+const roots: string[] = []
+afterEach(() => {
+  for (const root of roots.splice(0)) rmSync(root, { force: true, recursive: true })
+})
+
+function keilProject(options: string) {
+  const projectRoot = mkdtempSync(join(tmpdir(), 'desktop-keil-binding-'))
+  roots.push(projectRoot)
+  const entry = join(projectRoot, 'MDK-ARM', 'App.uvprojx')
+  mkdirSync(dirname(entry))
+  function write(releaseOptions: string) {
+    const project = '<Project><Targets><Target><TargetName>Debug</TargetName>'
+      + '<TargetOption><TargetCommonOption><OutputDirectory>Debug</OutputDirectory><OutputName>Other</OutputName>'
+      + '</TargetCommonOption></TargetOption></Target><Target><TargetName>Release 1</TargetName>'
+      + '<TargetOption><TargetCommonOption>' + releaseOptions + '</TargetCommonOption></TargetOption></Target></Targets></Project>'
+    writeFileSync(entry, project)
+    return createHash('sha256').update(project).digest('hex')
+  }
+  const sha256 = write(options)
+  const uv4 = resolve(tmpdir(), 'KEIL', 'UV4.exe')
+  const selected = { ...config, entryType: 'keil-project' as const, toolchain: 'keil-mdk' as const,
+    entryPath: 'MDK-ARM\\App.uvprojx', workdir: 'MDK-ARM', target: 'Release 1' }
+  function bind() {
+    const result = resolveBuildBinding({ projectRoot, config: selected }, deps({
+      exists: () => true, env: { MCU_BUILD_UV4: uv4 }, readKeilVersion: () => '5.40.0.0',
+    }))
+    if (!result.ok) throw new Error(result.error)
+    return createBuildSnapshot({ projectId: 'test', projectRoot, config: selected, binding: result.binding, projectConfigRevision: 1 }).snapshot
+  }
+  return { entry, sha256, uv4, bind, write }
 }
 
 describe('本机构建绑定', () => {
@@ -64,5 +102,42 @@ describe('本机构建绑定', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.binding.executable.path).toContain('.eide')
+  })
+
+  it('binds the selected Keil target output and listing directories and hashes the exact project bytes', () => {
+    const project = keilProject('<OutputDirectory>.\\Objects\\</OutputDirectory><OutputName>Firmware Release</OutputName>'
+      + '<ListingPath>.\\Listing\\</ListingPath>')
+    expect(project.bind()).toMatchObject({
+      executable: { path: project.uv4, version: '5.40.0.0' },
+      cwd: dirname(project.entry),
+      argv: ['-r', 'App.uvprojx', '-t', 'Release 1', '-j0'],
+      outputDirectory: join(dirname(project.entry), 'Objects'),
+      outputBasename: 'Firmware Release',
+      listingDirectory: join(dirname(project.entry), 'Listing'),
+      inputFiles: [{ path: project.entry, sha256: project.sha256 }],
+    })
+  })
+
+  it('omits a duplicate listing directory and invalidates the reviewed revision when only .uvprojx bytes change', () => {
+    const options = '<OutputDirectory>Objects</OutputDirectory><OutputName>Firmware</OutputName><ListingPath>./Objects/</ListingPath>'
+    const project = keilProject(options)
+    const reviewed = project.bind()
+    expect(reviewed).not.toHaveProperty('listingDirectory')
+    const revisions = new ProjectConfigRevisions()
+    const revision = revisions.revisionFor(reviewed.buildConfigId, JSON.stringify(reviewed))
+    project.write(options + '<!-- metadata edit -->')
+    const current = project.bind()
+    expect(current.argv).toEqual(reviewed.argv)
+    expect(current.outputDirectory).toBe(reviewed.outputDirectory)
+    expect(revisions.matchesRevision(reviewed.buildConfigId, JSON.stringify(current), revision)).toBe(false)
+  })
+
+  it('keeps the UV4 command and fingerprint when output proof is unavailable', () => {
+    const project = keilProject('<OutputDirectory>.</OutputDirectory><OutputName>../unverifiable</OutputName>')
+    const snapshot = project.bind()
+    expect(snapshot.argv).toEqual(['-r', 'App.uvprojx', '-t', 'Release 1', '-j0'])
+    expect(snapshot.inputFiles).toEqual([{ path: project.entry, sha256: project.sha256 }])
+    expect(snapshot).not.toHaveProperty('outputDirectory')
+    expect(snapshot).not.toHaveProperty('outputBasename')
   })
 })

@@ -3,10 +3,10 @@
  * 供 cdp-smoke.mjs / cdp-explore.mjs 共用。见 apps/desktop/e2e/README.md「CDP 直连」。
  */
 import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { createRunTemp } from './run-temp.mjs'
 
 export const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -28,9 +28,10 @@ export function preflight() {
 /** 启动真实 Electron + 本地 Host，返回 { app, userData, cdp, close }。
  * model 可选：{ provider, id, baseUrl, api } 经进程环境覆盖默认模型（不影响工作区 config），
  * 凭据仍从 ~/.pi/agent/auth.json 读取。 */
-export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model } = {}) {
+export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model, temporary } = {}) {
   const electronBin = preflight()
-  const userData = mkdtempSync(join(tmpdir(), 'mcu-cdp-'))
+  temporary ??= createRunTemp('cdp')
+  const userData = join(temporary.path, 'user-data')
   const env = { ...process.env, ...extraEnv }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
@@ -42,20 +43,49 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
   }
   const app = spawn(electronBin, ['apps/desktop', '--dsh-local-host', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, ...extraArgs],
     { cwd: repo, env, stdio: 'ignore' })
-  const page = await listPage(port)
-  const cdp = await connect(page.webSocketDebuggerUrl)
+  let launchError
+  app.once('error', error => { launchError = error })
+  const exited = new Promise(resolve => app.once('close', resolve))
+  const startup = new AbortController()
+  let cdp
+  let closing
   const close = () => {
-    try { cdp.close() } catch { /* ignore */ }
-    try { app.kill() } catch { /* ignore */ }
-    try { rmSync(userData, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) } catch { /* 沙箱删除保护 */ }
+    closing ??= (async () => {
+      startup.abort()
+      cdp?.close()
+      app.kill()
+      let deadline
+      try {
+        await Promise.race([exited, new Promise(resolve => { deadline = setTimeout(resolve, 5000) })])
+        if (!temporary.dispose()) console.warn(`Electron is still using temporary files: ${userData}`)
+      } finally {
+        clearTimeout(deadline)
+      }
+    })()
+    return closing
   }
-  return { app, userData, cdp, close }
+  try {
+    if (app.pid !== undefined) temporary.trackProcess(app.pid)
+    cdp = await Promise.race([
+      listPage(port, startup.signal).then(page => connect(page.webSocketDebuggerUrl)),
+      exited.then(() => { throw launchError ?? new Error('Electron exited before CDP was ready') }),
+    ])
+    return { app, userData, cdp, close }
+  } catch (error) {
+    try {
+      await close()
+    } catch (cleanupError) {
+      console.warn(`Could not clean up ${userData}: ${cleanupError.message}`)
+    }
+    throw error
+  }
 }
 
-async function listPage(port) {
+async function listPage(port, signal) {
   for (let i = 0; i < 60; i++) {
+    signal.throwIfAborted()
     try {
-      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()
+      const list = await (await fetch(`http://127.0.0.1:${port}/json/list`, { signal })).json()
       const page = list.find((t) => t.type === 'page')
       if (page?.webSocketDebuggerUrl) return page
     } catch { /* 端口还没起来 */ }

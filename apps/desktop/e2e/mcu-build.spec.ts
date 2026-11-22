@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import type { BuildListResult, BuildRecordResult, BuildRecordView } from '@agent-desktop/desktop-protocol'
+import type { BuildListResult, BuildRecordResult, BuildRecordView, CodingMessageBlock, SnapshotV1 } from '@agent-desktop/desktop-protocol'
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Locator, type Page } from 'playwright'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id.js'
@@ -25,6 +25,8 @@ const makePath = process.env.MCU_D04_MAKE ?? join(process.env.USERPROFILE ?? '',
 const gccPath = process.env.MCU_D04_GCC ?? join(process.env.USERPROFILE ?? '', '.eide', 'tools', 'gcc_arm', 'bin')
 const modelProvider = process.env.MCU_D04_MODEL_PROVIDER ?? 'commandcode'
 const modelId = process.env.MCU_D04_MODEL_ID ?? 'deepseek/deepseek-v4.1-flash'
+const cmakePath = process.env.MCU_D04_CMAKE
+const iarPath = process.env.MCU_D04_IAR
 const relativeProject = 'Projects/PY32F072-STK/Example/EXTI/EXTI_ToggleLed_IT'
 
 test.describe.configure({ timeout: 300_000 })
@@ -111,8 +113,15 @@ async function openBuildTab(page: Page): Promise<Locator> {
   return build
 }
 
-function buildScope(build: Locator): Locator {
-  return build.getByRole('combobox', { name: '构建记录范围', exact: true })
+async function openProjectBuildHistory(page: Page): Promise<Locator> {
+  await page.getByRole('tab', { name: '工程', exact: true }).click()
+  const project = page.locator('[data-project-workspace]:visible')
+  const history = project.locator('[data-project-build-history]')
+  const disclosure = project.locator('summary').filter({ hasText: /^构建历史$/u })
+  await expect(disclosure).toBeVisible()
+  if (!await history.isVisible()) await disclosure.click()
+  await expect(history).toBeVisible()
+  return history
 }
 
 function buildCard(build: Locator, operationId: string): Locator {
@@ -135,11 +144,18 @@ async function openBuildDetail(page: Page, build: Locator, operationId: string):
   return detail
 }
 
-async function submitBuild(page: Page, build: Locator): Promise<{ operationId: string; detail: Locator }> {
+async function submitBuild(page: Page, build: Locator, entry?: string): Promise<{ operationId: string; detail: Locator }> {
   await expect(page.locator(`${detailPanels}:visible`)).toHaveCount(0)
   const submit = build.getByRole('button', { name: '构建', exact: true })
   await expect(submit).toBeEnabled({ timeout: 60_000 })
   await submit.click()
+  if (entry !== undefined) {
+    const choices = build.getByRole('group', { name: '选择构建入口' })
+    await expect(choices.getByRole('button')).toHaveCount(2)
+    await expect(page.locator(`${detailPanels}:visible`)).toHaveCount(0)
+    expect(await listOperationIds(page)).toEqual([])
+    await choices.getByRole('button', { name: entry, exact: true }).click()
+  }
   const panel = page.locator(`${detailPanels}:visible`)
   await expect(panel).toBeVisible({ timeout: 90_000 })
   const operationId = await panel.getAttribute('data-operation-id')
@@ -149,8 +165,8 @@ async function submitBuild(page: Page, build: Locator): Promise<{ operationId: s
   return { operationId, detail }
 }
 
-async function pendingBuild(page: Page, build: Locator): Promise<{ operationId: string; detail: Locator }> {
-  const submitted = await submitBuild(page, build)
+async function pendingBuild(page: Page, build: Locator, entry?: string): Promise<{ operationId: string; detail: Locator }> {
+  const submitted = await submitBuild(page, build, entry)
   await expect(submitted.detail.getByRole('heading', { name: '待确认的执行计划', exact: true })).toBeVisible({ timeout: 90_000 })
   return submitted
 }
@@ -469,9 +485,8 @@ test('工程配置修订变化后首次确认被阻塞，重新提交后才能�
 
     // 用新修订重新提交后再确认，才可能真正构建。
     await closeBuildDetail(detail)
-    await build.getByRole('button', { name: '刷新', exact: true }).click()
-    await expect(build.getByText(/^工程默认：.* @2$/u)).toBeVisible({ timeout: 60_000 })
     const next = await pendingBuild(shell, build)
+    await expect(next.detail.getByRole('heading', { name: /@2$/u })).toBeVisible()
     await next.detail.getByRole('button', { name: '确认并派发', exact: true }).click()
     await expect.poll(async () => (await readOperationById(shell, next.operationId)).lifecycle, { timeout: 240_000, intervals: [500, 1000, 2000] }).toBe('ended')
     const finished = await readOperationById(shell, next.operationId)
@@ -760,12 +775,12 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
     expect((archive.monitor?.changes ?? []).length).toBeGreaterThan(0)
 
     await closeBuildDetail(second.detail)
-    await buildScope(buildB).selectOption({ label: '整个工程' })
-    const historyA = await openBuildDetail(shell, buildB, awaitingA.operationId)
+    const projectHistory = await openProjectBuildHistory(shell)
+    const historyA = await openBuildDetail(shell, projectHistory, awaitingA.operationId)
     await expect(historyA.getByText('产物未确认：不提供可用 HEX，请查看证据与失败原因。')).toBeVisible({ timeout: 30_000 })
     await expect(historyA.getByText('产物缺失或归属不明（artifact_missing）').first()).toBeVisible()
     await closeBuildDetail(historyA)
-    await buildScope(buildB).selectOption({ label: '当前会话' })
+    await openBuildTab(shell)
 
     // 4) A 释放工程后 B 才能进入待确认；排在后面的操作没有提前拿到计划。
     await expect.poll(async () => (await readOperationById(shell, queued.operationId)).lifecycle, {
@@ -804,10 +819,9 @@ test('G17-C2 页面：A 运行中输入变化降级为产物未确认，B 重提
     await expect(replacedDetail.getByText(`已被新提交替代（${replacementId}），旧计划不再生效。`)).toBeVisible({ timeout: 30_000 })
     await expect(replacedDetail.getByText('已取消', { exact: true }).first()).toBeVisible()
     await closeBuildDetail(replacedDetail)
-    await buildScope(buildB).selectOption({ label: '整个工程' })
-    await expect(buildB.locator(buildCards)).toHaveCount(3, { timeout: 30_000 })
+    await expect((await openProjectBuildHistory(shell)).locator(buildCards)).toHaveCount(3, { timeout: 30_000 })
     expect((await listOperationIds(shell)).sort()).toEqual([awaitingA.operationId, queued.operationId, retried.operationId].sort())
-    await buildScope(buildB).selectOption({ label: '当前会话' })
+    await openBuildTab(shell)
 
     // 6) B 取消本会话的待确认计划。
     const replacementDetail = await openBuildDetail(shell, buildB, retried.operationId)
@@ -889,11 +903,9 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     expect(await readCodingSession(shell)).toBe(sessionB)
 
     const buildB = await openBuildTab(shell)
-    await expect(buildScope(buildB).locator('option:checked')).toHaveText('当前会话')
-    await expect(buildB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(buildB.getByText('此会话暂无通过「构建」发起的记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
     await expect(buildCard(buildB, operationId)).toHaveCount(0)
-    await buildScope(buildB).selectOption({ label: '整个工程' })
-    const historical = await openBuildDetail(shell, buildB, operationId)
+    const historical = await openBuildDetail(shell, await openProjectBuildHistory(shell), operationId)
     await expect(historical.getByText(HEX_SHA256, { exact: true })).toBeVisible()
     await expect(historical.locator('[data-build-log]')).toContainText(/\S/u)
     await expect(historical.getByText('此记录由其他会话发起。切换到发起会话可继续操作。', { exact: true })).toBeVisible()
@@ -915,8 +927,7 @@ test('G17-C1 切到新会话后仍能按原 operationId 查回构建记录', asy
     const reopenedShell = await app.firstWindow()
     await reopenedShell.waitForLoadState('domcontentloaded')
     await waitForReadySession(reopenedShell)
-    const reopenedBuild = await openBuildTab(reopenedShell)
-    await buildScope(reopenedBuild).selectOption({ label: '整个工程' })
+    const reopenedBuild = await openProjectBuildHistory(reopenedShell)
     const reopenedDetail = await openBuildDetail(reopenedShell, reopenedBuild, operationId)
     await expect(reopenedDetail.locator('[data-build-log]')).toContainText(/\S/u)
     const { view: reopened, resultCount: reopenedResultCount } = await readOperation(reopenedShell, operationId)
@@ -1144,6 +1155,8 @@ test('G17-C4 页面：操作 Host 失联后记录不可用，重启恢复为结�
 test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
   expect(process.platform).toBe('win32')
   const { root, projectRoot } = prepareProject()
+  rmSync(join(projectRoot, 'mcustudio.json'))
+  writeFileSync(join(projectRoot, 'Makefile'), 'all:\n\t@echo root-entry\n')
   let app: ElectronApplication | undefined
   try {
     app = await electron.launch({
@@ -1173,7 +1186,12 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     await resize(1440, 900)
     const build = await openBuildTab(shell)
     await expect(shell.locator('[data-composer-seat] [data-session-build-view]')).toHaveCount(0)
-    const { operationId, detail: detailPanel } = await pendingBuild(shell, build)
+    await expect(build.getByText(/mcustudio\.json/u)).toHaveCount(0)
+    const { operationId, detail: detailPanel } = await pendingBuild(shell, build, 'GCC/Make · EIDE/Makefile · all')
+    const pending = await readOperationById(shell, operationId)
+    expect(pending.pendingPlan?.argv.slice(0, 2)).toEqual(['-f', 'Makefile'])
+    expect(pending.pendingPlan?.cwd).toBe(join(projectRoot, 'EIDE'))
+    expect(existsSync(join(projectRoot, 'mcustudio.json'))).toBe(false)
     expect(app.windows()).toEqual([shell])
     const rightColumnDetail = shell.locator('[data-rightbar-col] [data-build-detail-panel]')
     await expect(rightColumnDetail).toBeVisible()
@@ -1226,7 +1244,7 @@ test('会话内构建入口、结果卡与详情（1440/1024）', async () => {
     await expect.poll(async () => await readCodingSession(shell)).toBe(sessionB)
     await waitForReadySession(shell)
     const buildB = await openBuildTab(shell)
-    await expect(buildB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 30_000 })
+    await expect(buildB.getByText('此会话暂无通过「构建」发起的记录。', { exact: true })).toBeVisible({ timeout: 30_000 })
     await expect(buildB.locator(buildCards)).toHaveCount(0)
     const context = await readCodingContext(shell)
     await shell.evaluate(async input => {
@@ -1410,10 +1428,9 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     await waitForReadySession(shell)
 
     // 3) 工程 B 的整个工程范围也没有 A 的记录。
-    const buildViewB = await openBuildTab(shell)
-    await buildScope(buildViewB).selectOption({ label: '整个工程' })
+    const buildViewB = await openProjectBuildHistory(shell)
     await buildViewB.getByRole('button', { name: '刷新', exact: true }).click()
-    await expect(buildViewB.getByText('此页没有构建记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
+    await expect(buildViewB.getByText('此工程暂无通过「构建」发起的记录。', { exact: true })).toBeVisible({ timeout: 60_000 })
     await expect(buildViewB.locator(buildCards)).toHaveCount(0)
     expect(await listOperationIds(shell)).toEqual([])
     await expect(readOperationById(shell, buildA1.operationId)).rejects.toThrow()
@@ -1446,8 +1463,7 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     await waitForReadySession(shell)
     expect(await readCodingSession(shell)).toBe(sessionA)
 
-    const backToA = await openBuildTab(shell)
-    await buildScope(backToA).selectOption({ label: '整个工程' })
+    const backToA = await openProjectBuildHistory(shell)
     await backToA.getByRole('button', { name: '刷新', exact: true }).click()
     await expect(buildCard(backToA, buildA1.operationId)).toBeVisible({ timeout: 60_000 })
     await expect(buildCard(backToA, pendingA2.operationId)).toBeVisible()
@@ -1487,3 +1503,298 @@ test('G17-C5 页面：未完成构建阻止切换，取消后副本隔离且原�
     rmSync(b.root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
   }
 })
+
+
+type BuildToolBlock = Extract<CodingMessageBlock, { type: 'tool-call' }>
+
+async function liveBuildConversation(page: Page) {
+  return page.evaluate(async () => {
+    const host = (window as unknown as { localDshHost: { getView(): Promise<{ snapshot?: SnapshotV1 }> } }).localDshHost
+    const coding = (await host.getView()).snapshot?.coding
+    return {
+      model: coding?.model?.modelId,
+      permissionMode: coding?.permissionMode,
+      active: coding?.activeTurnId !== undefined,
+      answer: coding?.messages.filter(message => message.role === 'assistant').at(-1)?.blocks
+        .flatMap(block => block.type === 'text' ? [block.text] : []).join('\n'),
+      tools: coding?.messages.flatMap(message => message.blocks).filter((block): block is BuildToolBlock => block.type === 'tool-call') ?? [],
+    }
+  })
+}
+
+async function askLiveBuildAgent(page: Page, prompt: string): Promise<void> {
+  const composer = page.locator('[data-composer-input][contenteditable="true"]:visible')
+  await composer.fill(prompt)
+  await composer.press('Enter')
+}
+
+function prepareCMakeProject(projectRoot: string, configureFails: boolean): string {
+  const toolchain = join(projectRoot, 'arm-gcc.cmake')
+  const gcc = join(gccPath, 'arm-none-eabi-gcc.exe').replaceAll('\\', '/')
+  const objcopy = join(gccPath, 'arm-none-eabi-objcopy.exe').replaceAll('\\', '/')
+  writeFileSync(toolchain, [
+    'set(CMAKE_SYSTEM_NAME Generic)',
+    'set(CMAKE_SYSTEM_PROCESSOR arm)',
+    'set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)',
+    `set(CMAKE_C_COMPILER "${gcc}")`,
+    `set(CMAKE_OBJCOPY "${objcopy}")`,
+    'set(CMAKE_C_FLAGS_INIT "-mcpu=cortex-m0 -mthumb")',
+  ].join('\n'))
+  writeFileSync(join(projectRoot, 'CMakePresets.json'), JSON.stringify({
+    version: 6,
+    configurePresets: [{
+      name: 'ConfigureArm', generator: 'MSYS Makefiles', binaryDir: '${sourceDir}/cmake-out', toolchainFile: 'arm-gcc.cmake',
+      cacheVariables: { CMAKE_MAKE_PROGRAM: makePath.replaceAll('\\', '/') },
+    }],
+    buildPresets: [{
+      name: 'BuildArm', configurePreset: 'ConfigureArm', verbose: true,
+    }],
+  }))
+  writeFileSync(join(projectRoot, 'firmware.ld'), 'ENTRY(main)\nSECTIONS { . = 0x08000000; .text : { *(.text*) *(.rodata*) } }\n')
+  writeFileSync(join(projectRoot, 'CMakeLists.txt'), [
+    'cmake_minimum_required(VERSION 3.25)',
+    'project(ManagedArm C)',
+    ...(configureFails ? ['message(FATAL_ERROR "MCU_STUDIO_CONFIGURE_PROBE")'] : []),
+    'add_executable(firmware.elf cmake-main.c)',
+    'target_link_options(firmware.elf PRIVATE -nostartfiles -nostdlib -T "${CMAKE_CURRENT_SOURCE_DIR}/firmware.ld")',
+    'add_custom_command(TARGET firmware.elf POST_BUILD COMMAND "${CMAKE_OBJCOPY}" -O ihex "$<TARGET_FILE:firmware.elf>" firmware.hex VERBATIM)',
+  ].join('\n'))
+  const main = join(projectRoot, 'cmake-main.c')
+  writeFileSync(main, 'int main(void) { for (;;) {} }\n')
+  return main
+}
+
+async function launchLiveBuildApp(root: string, projectRoot: string): Promise<ElectronApplication> {
+  const profile = join(root, 'profile')
+  mkdirSync(profile)
+  writeFileSync(join(profile, 'preferences.json'), JSON.stringify({ defaultPermissionMode: 'danger-full-access' }))
+  return electron.launch({
+    args: ['--user-data-dir=' + profile, join(repo, 'apps', 'desktop'), '--dsh-local-host'],
+    cwd: repo,
+    env: {
+      ...inheritedEnv(), MCU_WORKSPACE_ROOT: projectRoot, MCU_MODEL_PROVIDER: modelProvider,
+      MCU_MODEL_ID: modelId, MCU_BUILD_MAKE: makePath, GCC_PATH: gccPath, MCU_BUILD_EXTERNAL_ROOTS: join(root, 'sdk'),
+      ...(process.env.MCU_D04_UV4 === undefined ? {} : { MCU_BUILD_UV4: process.env.MCU_D04_UV4 }),
+      ...(cmakePath === undefined ? {} : { MCU_BUILD_CMAKE: cmakePath }),
+      ...(iarPath === undefined ? {} : { MCU_BUILD_IAR: iarPath }),
+    },
+  })
+}
+
+async function closeLiveBuildApp(app: ElectronApplication | undefined, mainPid: number | undefined): Promise<void> {
+  if (app === undefined) return
+  const closed = await Promise.race([
+    app.close().then(() => true, () => false),
+    new Promise<boolean>(resolve => setTimeout(() => resolve(false), 8_000)),
+  ])
+  if (!closed && mainPid !== undefined) spawnSync('taskkill', ['/F', '/T', '/PID', String(mainPid)], { stdio: 'ignore' })
+}
+
+test('真实窗口四类构建候选与取消确认', async () => {
+  test.skip(!cmakePath || !iarPath, '需要本机 MCU_D04_CMAKE 和 MCU_D04_IAR')
+  const { root, projectRoot } = prepareProject()
+  let app: ElectronApplication | undefined
+  let mainPid: number | undefined
+  try {
+    rmSync(join(projectRoot, 'mcustudio.json'))
+    for (const entry of ['MDK-ARM', 'EWARM']) {
+      cpSync(join(sdkRoot, relativeProject, entry), join(projectRoot, entry), { recursive: true })
+    }
+    prepareCMakeProject(projectRoot, false)
+    // A generated Makefile is part of the CMake candidate.
+    const out = join(projectRoot, 'cmake-out')
+    mkdirSync(join(out, 'CMakeFiles'), { recursive: true })
+    writeFileSync(join(out, 'Makefile'), '# CMAKE generated file\n')
+    writeFileSync(join(out, 'CMakeCache.txt'), '# generated fixture\n')
+
+    app = await launchLiveBuildApp(root, projectRoot)
+    mainPid = await app.evaluate(() => process.pid)
+    const page = await app.firstWindow()
+    await waitForReadySession(page)
+    const build = await openBuildTab(page)
+    const sessionId = await readCodingSession(page)
+    const choices = build.getByRole('group', { name: '选择构建入口' })
+    const recorded: string[] = []
+    for (const { label, toolchain, executable } of [
+      { label: /^GCC\/Make · EIDE\/Makefile · all$/u, toolchain: 'gcc', executable: /[\\/]make\.exe$/iu },
+      { label: /^Keil MDK · MDK-ARM\/Project\.uvprojx · Project$/u, toolchain: 'keil-mdk', executable: /[\\/]uv4\.exe$/iu },
+      { label: /^CMake · CMakeLists\.txt · BuildArm$/u, toolchain: 'cmake-gcc', executable: /[\\/]cmake\.exe$/iu },
+      { label: /^IAR EWARM · EWARM\/Project\.ewp · Project · .+ · .+iarbuild\.exe$/iu, toolchain: 'iar-ewarm', executable: /[\\/]iarbuild\.exe$/iu },
+    ]) {
+      if (!await choices.isVisible()) await build.getByRole('button', { name: '构建', exact: true }).click()
+      await expect(choices.getByRole('button')).toHaveCount(4)
+      expect((await listOperationIds(page)).sort()).toEqual([...recorded].sort())
+      await choices.getByRole('button', { name: label }).click()
+      const detail = page.locator(`${detailPanels}:visible`)
+      await expect(detail.getByRole('heading', { name: '待确认的执行计划' })).toBeVisible()
+      const operationId = await detail.getAttribute('data-operation-id')
+      if (!operationId) throw new Error('missing operation ID')
+      recorded.push(operationId)
+      const view = await readOperationById(page, operationId)
+      expect(view).toMatchObject({ sessionId, toolchain, lifecycle: 'awaiting_confirmation',
+        release: { state: 'none' }, logs: [], pendingPlan: { executable: expect.stringMatching(executable) } })
+      if (toolchain === 'cmake-gcc') {
+        expect(view.pendingPlan).toMatchObject({ configureArgv: ['--preset', 'ConfigureArm'], argv: ['--build', '--preset', 'BuildArm'] })
+      }
+      await detail.getByRole('button', { name: '取消构建', exact: true }).click()
+      await expect.poll(async () => (await readOperationById(page, operationId)).lifecycle).toBe('cancelled')
+      expect(existsSync(join(projectRoot, '.mcu-desktop', 'mcu', 'builds', operationId, 'build.log'))).toBe(false)
+      await closeBuildDetail(detail)
+    }
+  } finally {
+    await closeLiveBuildApp(app, mainPid)
+    rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
+  }
+})
+
+const liveCases = [
+  { backend: 'makefile', mode: 'success', name: 'Makefile', toolchain: 'gcc', executable: 'make' },
+  { backend: 'makefile', mode: 'compile-failure', name: 'Makefile', toolchain: 'gcc', executable: 'make' },
+  { backend: 'keil', mode: 'native-success', name: 'Keil', toolchain: 'keil-mdk', executable: 'uv4' },
+  { backend: 'keil', mode: 'compile-failure', name: 'Keil', toolchain: 'keil-mdk', executable: 'uv4' },
+  { backend: 'cmake', mode: 'success', name: 'CMake', toolchain: 'cmake-gcc', executable: 'cmake' },
+  { backend: 'cmake', mode: 'configure-failure', name: 'CMake', toolchain: 'cmake-gcc', executable: 'cmake' },
+  { backend: 'cmake', mode: 'compile-failure', name: 'CMake', toolchain: 'cmake-gcc', executable: 'cmake' },
+  { backend: 'iar', mode: 'compile-failure', name: 'IAR', toolchain: 'iar-ewarm', executable: 'iarbuild' },
+] as const
+
+for (const { backend, mode, toolchain, executable } of liveCases) {
+  test('桌面构建与会话历史回查 ' + backend + ' ' + mode, async () => {
+    test.skip(backend === 'cmake' && !cmakePath, '需要本机 MCU_D04_CMAKE')
+    test.skip(backend === 'iar' && !iarPath, '需要已安装并可用的 MCU_D04_IAR')
+    const info = test.info()
+    const { root, projectRoot } = prepareProject()
+    const cmake = backend === 'cmake'
+    const failed = mode === 'configure-failure' || mode === 'compile-failure'
+    const nativeSuccess = mode === 'native-success'
+    const originalMdk = join(sdkRoot, relativeProject, 'MDK-ARM')
+    rmSync(join(projectRoot, 'mcustudio.json'))
+    cpSync(originalMdk, join(projectRoot, 'MDK-ARM'), { recursive: true })
+    if (backend === 'iar') cpSync(join(sdkRoot, relativeProject, 'EWARM'), join(projectRoot, 'EWARM'), { recursive: true })
+    const injectedError = mode === 'configure-failure' ? 'MCU_STUDIO_CONFIGURE_PROBE' : 'MCU_STUDIO_COMPILE_PROBE'
+    const main = cmake ? prepareCMakeProject(projectRoot, mode === 'configure-failure') : join(projectRoot, 'Src', 'main.c')
+    const originalSource = readFileSync(main, 'utf8')
+    const source = mode === 'compile-failure' ? '#error ' + injectedError + '\n' + originalSource : originalSource
+    if (mode === 'compile-failure') writeFileSync(main, source)
+
+    let app: ElectronApplication | undefined
+    let mainPid: number | undefined
+    try {
+      app = await launchLiveBuildApp(root, projectRoot)
+      mainPid = await app.evaluate(() => process.pid)
+      const page = await app.firstWindow()
+      await waitForReadySession(page)
+      const sessionId = await readCodingSession(page)
+      expect(await liveBuildConversation(page)).toMatchObject({ model: modelId, permissionMode: 'danger-full-access' })
+      expect(await listOperationIds(page)).toEqual([])
+      const build = await openBuildTab(page)
+      await build.getByRole('button', { name: '构建', exact: true }).click()
+      const labels = { makefile: /^GCC\/Make · EIDE\/Makefile · all$/u,
+        keil: /^Keil MDK · MDK-ARM\/Project\.uvprojx · Project$/u,
+        cmake: /^CMake · CMakeLists\.txt · BuildArm$/u,
+        iar: /^IAR EWARM · EWARM\/Project\.ewp · Project · .+ · .+iarbuild\.exe$/iu }
+      await build.getByRole('group', { name: '选择构建入口' }).getByRole('button', { name: labels[backend] }).click()
+      const detail = page.locator(detailPanels + ':visible')
+      await expect(detail.getByRole('heading', { name: '待确认的执行计划' })).toBeVisible()
+      const operationId = await detail.getAttribute('data-operation-id')
+      if (!operationId) throw new Error('missing operation ID')
+      const pending = await readOperationById(page, operationId)
+      expect(pending).toMatchObject({ sessionId, toolchain, lifecycle: 'awaiting_confirmation', release: { state: 'none' }, logs: [] })
+      expect(pending.pendingPlan?.executable.toLowerCase().endsWith('/' + executable + '.exe')
+        || pending.pendingPlan?.executable.toLowerCase().endsWith('\\' + executable + '.exe')).toBe(true)
+      if (cmake) {
+        expect(pending.pendingPlan).toMatchObject({ configureArgv: ['--preset', 'ConfigureArm'], argv: ['--build', '--preset', 'BuildArm'] })
+        await expect(detail.getByText(/配置命令/u)).toBeVisible()
+        await expect(detail.getByText(/编译命令/u)).toBeVisible()
+      }
+      const archive = join(projectRoot, '.mcu-desktop', 'mcu', 'builds', operationId)
+      expect(existsSync(join(archive, 'build.log'))).toBe(false)
+      await detail.getByRole('button', { name: '确认并派发', exact: true }).click()
+      await expect.poll(async () => (await readOperationById(page, operationId)).lifecycle, { timeout: 150_000 }).toBe('ended')
+
+      const done = await readOperationById(page, operationId)
+      const buildLog = readFileSync(join(archive, 'build.log'), 'utf8')
+      for (const file of ['build.log', 'configure.log', 'result.json']) {
+        const path = join(archive, file)
+        if (existsSync(path)) await info.attach(file, { path })
+      }
+      if (failed) {
+        expect(done).toMatchObject({ sessionId, outcome: cmake && mode === 'compile-failure' ? 'partial_success' : 'failed', hexAvailable: false, diagnostics: {
+          first: { severity: 'error', message: expect.stringContaining(injectedError) },
+        } })
+        expect(buildLog).toContain(injectedError)
+        await expect(detail.getByText(done.diagnostics!.first!.message).first()).toBeVisible()
+      } else if (nativeSuccess) {
+        expect(done).toMatchObject({ sessionId, outcome: 'unverified', hexAvailable: false, artifacts: [],
+          diagnostics: { phase: 'build', errors: 0 } })
+        expect(buildLog).toContain('FromELF: creating hex file')
+        expect(buildLog).toMatch(/0 Error\(s\), 0 Warning\(s\)/u)
+        expect(JSON.parse(readFileSync(join(archive, 'result.json'), 'utf8'))).toMatchObject({ processExit: { exitCode: 0 } })
+      } else if (cmake) {
+        expect(done).toMatchObject({ sessionId, outcome: 'succeeded', hexAvailable: true,
+          artifacts: [expect.objectContaining({ sha256: expect.stringMatching(/^[a-f0-9]{64}$/u), size: expect.any(Number) })] })
+        expect(buildLog).toContain('arm-none-eabi-gcc')
+      } else {
+        expect(done).toMatchObject({ sessionId, outcome: 'succeeded', hexAvailable: true,
+          artifacts: [expect.objectContaining({ sha256: HEX_SHA256, size: HEX_BYTES })] })
+        expect(buildLog).toContain('arm-none-eabi-gcc')
+      }
+      if (cmake) {
+        expect(done.phases).toEqual([
+          { phase: 'configure', status: mode === 'configure-failure' ? 'failed' : 'succeeded' },
+          { phase: 'build', status: mode === 'configure-failure' ? 'not_started' : mode === 'compile-failure' ? 'failed' : 'succeeded' },
+        ])
+      }
+      await closeBuildDetail(detail)
+      await page.getByRole('tab', { name: /^(对话|Chat)$/u }).click()
+      const previousToolIds = new Set((await liveBuildConversation(page)).tools.map(call => call.toolCallId))
+      await askLiveBuildAgent(page, failed
+        ? '帮我看一下刚才那条构建记录（' + operationId + '），哪个阶段失败了，报的是什么错？'
+        : '帮我看一下刚才那条构建记录（' + operationId + '），编译成功了吗，固件产物能用吗？')
+
+      let results: BuildToolBlock | undefined
+      await expect.poll(async () => {
+        const conversation = await liveBuildConversation(page)
+        results = conversation.tools.findLast(call => !previousToolIds.has(call.toolCallId)
+          && call.name === 'mcu_build_results' && call.status === 'completed'
+          && JSON.parse(call.args ?? '{}').operationId === operationId)
+        return !conversation.active && results !== undefined
+      }, { timeout: 90_000 }).toBe(true)
+      const record = JSON.parse(results?.result ?? '')
+      expect(record).toMatchObject({ scope: 'session', records: [
+        expect.objectContaining({ operationId, outcome: done.outcome, hexAvailable: done.hexAvailable }),
+      ] })
+      if (failed || nativeSuccess) expect(record.records[0].diagnostics).toEqual(done.diagnostics)
+      else expect(record.records[0].artifacts).toEqual(done.artifacts)
+      if (cmake) expect(record.records[0].phases).toEqual(done.phases)
+      expect(JSON.parse(results?.args ?? '{}')).toMatchObject({ operationId })
+      const conversation = await liveBuildConversation(page)
+      const followupTools = conversation.tools.filter(call => !previousToolIds.has(call.toolCallId)).map(call => call.name)
+      expect(followupTools).not.toContain('mcu_build')
+      expect(readFileSync(main, 'utf8')).toBe(source)
+      if (failed) {
+        expect(conversation.answer).toContain(injectedError)
+      } else if (nativeSuccess) {
+        expect(conversation.answer).toMatch(/未确认|未核验|unverified/iu)
+      } else {
+        expect(conversation.answer).toMatch(/成功|succeeded/iu)
+        expect(conversation.answer).toMatch(/可用|能用|可以使用/iu)
+        expect(conversation.answer).toMatch(/HEX/iu)
+      }
+      expect(await listOperationIds(page)).toEqual([operationId])
+      const evidence = {
+        model: modelProvider + '/' + modelId, permissionMode: conversation.permissionMode,
+        backend, mode, sessionId, operationId, lifecycle: done.lifecycle, phases: done.phases,
+        outcome: done.outcome, hexAvailable: done.hexAvailable, artifacts: done.artifacts,
+        executedTool: pending.pendingPlan?.executable, diagnostics: done.diagnostics,
+        agentLookup: { args: JSON.parse(results?.args ?? '{}'), result: record, tools: followupTools, answer: conversation.answer },
+      }
+      const evidencePath = info.outputPath('build-session-receipt.json')
+      writeFileSync(evidencePath, JSON.stringify(evidence, null, 2))
+      console.log('MCU_LIVE_BUILD', JSON.stringify({ ...evidence, evidencePath }))
+    } finally {
+      await closeLiveBuildApp(app, mainPid)
+      rmSync(root, { recursive: true, force: true, maxRetries: 40, retryDelay: 250 })
+    }
+  })
+}

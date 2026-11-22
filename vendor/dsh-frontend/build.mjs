@@ -113,7 +113,9 @@ function browserInputs({ shell = false } = {}) {
     }, SessionBuildView))
     slots.inject('conversation.view', () => slots.register({
       name: 'conversation.view', id: 'mcu-project', order: 60, label: '工程',
-      inject: sessionId => ({ sessionId }),
+      inject: sessionId => ({
+        sessionId, openDetails: (operationId, restoreFocus) => openBuildDetails(sessionId, operationId, restoreFocus),
+      }),
     }, ProjectWorkspaceView))
     slots.inject('shell.overlay', () => slots.register({
       name: 'shell.overlay', id: 'mcu-quit-review',

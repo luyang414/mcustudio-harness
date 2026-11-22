@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 
 type Entry = Record<string, unknown> & {
   id?: string
@@ -52,6 +53,29 @@ for (const [index, entry] of entries.entries()) {
 const notices = readFileSync('THIRD_PARTY_NOTICES.md', 'utf8')
 if (!notices.includes('MIT License') || !notices.includes('Copyright (c) 2026 DeepSeek') || !notices.includes('THE SOFTWARE IS PROVIDED "AS IS"')) errors.push('missing DSH MIT notice')
 if (!readFileSync('apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt', 'utf8').includes('SIL OPEN FONT LICENSE')) errors.push('missing font OFL notice')
+
+const skillRoot = 'apps/agent-host/resources/embeddedskills/'
+const inventory = JSON.parse(readFileSync('scripts/embeddedskills-files.json', 'utf8')) as {
+  upstreamCommit: string
+  files: Record<string, { sha256: string; origin: 'upstream' | 'adapted' | 'local' }>
+}
+if (entries.find(entry => entry.id === 'EMBEDDEDSKILLS-002')?.sourceCommit !== inventory.upstreamCommit) {
+  errors.push('embeddedskills file inventory has a different source commit')
+}
+for (const [path, file] of Object.entries(inventory.files)) {
+  try {
+    const bytes = readFileSync(skillRoot + path)
+    const content = path.endsWith('.png') ? bytes : bytes.toString('utf8').replaceAll('\r\n', '\n')
+    if (createHash('sha256').update(content).digest('hex') !== file.sha256) errors.push(`embeddedskills digest mismatch: ${path}`)
+  } catch {
+    errors.push(`embeddedskills file missing: ${path}`)
+  }
+}
+const skillFiles = spawnSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', skillRoot], { encoding: 'utf8' })
+if (skillFiles.status !== 0) errors.push('unable to enumerate embeddedskills source files')
+else for (const path of new Set(skillFiles.stdout.split('\0').filter(Boolean))) {
+  if (!Object.hasOwn(inventory.files, path.slice(skillRoot.length))) errors.push(`embeddedskills file missing from provenance inventory: ${path}`)
+}
 
 if (errors.length > 0) {
   console.error('vendor provenance verification failed:')

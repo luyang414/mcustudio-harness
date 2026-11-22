@@ -84,7 +84,7 @@ async function main() {
     const ctxHidden = (await evalIn(cdp, "document.querySelectorAll('[data-context-meter],[class*=context]').length===0 || !/上下文/.test(document.body.innerText)")).value
     record('空会话不显示上下文占用', Boolean(ctxHidden))
   } finally {
-    if (!keepOpen) close()
+    if (!keepOpen) await close()
   }
   const failed = results.filter((r) => !r.ok)
   console.log(`\nCDP 冒烟：${results.length - failed.length}/${results.length} 通过`)

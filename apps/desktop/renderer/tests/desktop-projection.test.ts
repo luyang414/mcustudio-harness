@@ -220,7 +220,7 @@ describe('DSH journal projection', () => {
     const message: CodingMessageView = { ...final, blocks: [{ id: 'local-block', type: 'tool-call', toolCallId: 'provider-ask',
       name: 'ask_user', args: JSON.stringify({ questions: choices }), status: 'completed', result: answer }] }
     const host: CodingView = { ...coding([user, message]), questions: [{ questionId: 'host-question', callId: 'provider-ask', turnId: user.turnId,
-      revision: 2, expiresAt: 120, status: 'answered', questions: choices, answers: [{ id: 'choice', selected: ['core'] }] }] }
+      revision: 2, status: 'answered', questions: choices, answers: [{ id: 'choice', selected: ['core'] }] }] }
     const rows = projectJournalMessages(host.messages)
     const call = rows.find(row => row.event.type === 'tool/call')?.event.data
     expect(call).toMatchObject({ callId: 'provider-ask', name: 'ask_user_question' })

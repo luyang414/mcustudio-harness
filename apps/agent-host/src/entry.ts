@@ -14,10 +14,11 @@ import {
   type CodingAction,
   type ProviderRequest,
   type ProjectBuildResult,
+  type ProjectBuildRequestFrame,
   type WireErrorCode,
 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
-import { createCodingService } from './coding-service.js'
+import { createCodingService, type CodingServiceDeps } from './coding-service.js'
 import { workspaceFiles } from './workspace-files.js'
 
 /** 与 Electron `MessagePortMain` 同形的最小接口，便于用假端口测帧循环。 */
@@ -29,13 +30,15 @@ export interface HostPort {
   close(): void
 }
 
+type ProjectBuildServices = Required<Pick<CodingServiceDeps, 'readProjectBuilds'>>
+
 export interface HostProcessOptions {
   port: HostPort
   env?: NodeJS.ProcessEnv
   hostVersion?: string
   pid?: number
   /** 测试注入点：默认按 hello 解析工作区根下的 `harness.contract.json`。 */
-  createService?(hello: HelloFrame): HostService
+  createService?(hello: HelloFrame, builds: ProjectBuildServices): HostService
 }
 
 export interface HostProcessHandle {
@@ -56,7 +59,7 @@ class RpcError extends Error {
   }
 }
 
-function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv, readProjectBuilds: () => Promise<readonly ProjectBuildResult[]>): HostService {
+function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv, builds: ProjectBuildServices): HostService {
   // 演示模式仍跑在同一个 Host 进程里：main 不需要为了 demo 保留第二条装配路径。
   if (env.MCU_DESKTOP_DEMO === '1') return createDemoService()
   if (hello.mode === 'coding') {
@@ -67,7 +70,7 @@ function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv, readProjectBu
       ...(env.MCU_TASK_PROMPT?.trim() === undefined || env.MCU_TASK_PROMPT?.trim() === ''
         ? {}
         : { prompt: env.MCU_TASK_PROMPT.trim() }),
-    }, env, { readProjectBuilds })
+    }, env, builds)
   }
   // task 模式必须有契约：缺失时让 start() 以可读错误收敛为 session.status='failed'。
   const contractPath = join(hello.workspaceRoot, 'harness.contract.json')
@@ -124,22 +127,26 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
     clearTimeout(read.timer)
     read.resolve(records)
   }
-  const readProjectBuilds = async (): Promise<readonly ProjectBuildResult[]> => {
+  const readProjectBuilds = async (sessionId: string, scope: ProjectBuildRequestFrame['scope'], operationId?: string): Promise<readonly ProjectBuildResult[]> => {
     if (hello === undefined || closing || pendingBuildRead !== undefined) throw new Error('工程构建记录暂不可读')
     const hostInstanceId = hello.hostInstanceId
     const id = randomUUID()
     const records = await new Promise<readonly ProjectBuildResult[] | null>(resolve => {
       pendingBuildRead = { id, resolve, timer: setTimeout(() => closeBuildRead(null), 7_000) }
       try {
-        send({ t: 'project-build-request', hostInstanceId, id })
+        send({ t: 'project-build-request', hostInstanceId, id, sessionId, scope, ...(operationId === undefined ? {} : { operationId }) })
       } catch {
         closeBuildRead(null)
       }
     })
-    if (records === null) throw new Error('工程构建记录读取失败，请在构建与设备页查看。')
+    if (records === null) throw new Error(scope === 'session'
+      ? '构建记录读取失败，请在会话的「构建」页签查看。'
+      : '工程构建记录读取失败，请在「工程 → 构建历史」查看。')
     return records
   }
-  const createService = options.createService ?? ((frame: HelloFrame) => defaultService(frame, env, readProjectBuilds))
+
+  const builds = { readProjectBuilds }
+  const createService = options.createService ?? ((frame: HelloFrame, services: ProjectBuildServices) => defaultService(frame, env, services))
 
   const fail = (id: string, error: unknown): void => {
     if (hello === undefined) return
@@ -230,11 +237,6 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         }
         if (coding === undefined || snapshot.session.status !== 'ready') {
           throw new RpcError('not-ready', 'The local DSH session requires a ready Coding Host')
-        }
-        if (input.kind === 'attachQuestionWait') {
-          const wait = current.attachQuestionWait?.(input.callId)
-          if (wait === undefined) throw new RpcError('unknown-method', 'Question waits are unavailable')
-          return { sessionId: coding.sessionId, questionWait: wait }
         }
         if (codingActionInFlight) throw new RpcError('busy', 'Another Coding action is in progress')
         codingActionInFlight = true
@@ -516,7 +518,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (hello === undefined) throw new RpcError('not-ready', 'host is not ready')
         await current.dispose()
         const nextHello: HelloFrame = { ...hello, mode: input.mode }
-        const next = createService(nextHello)
+        const next = createService(nextHello, builds)
         hello = nextHello
         bind(next)
         void next.start()
@@ -595,7 +597,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         pid: options.pid ?? process.pid,
         hostVersion,
       })
-      const next = createService(frame)
+      const next = createService(frame, builds)
       bind(next)
       resolveReady()
       void next.start()

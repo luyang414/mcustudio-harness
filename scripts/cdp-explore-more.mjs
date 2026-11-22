@@ -70,7 +70,7 @@ async function main() {
   } catch (error) {
     record('执行未抛异常', false, error.message)
   } finally {
-    if (!keepOpen) close()
+    if (!keepOpen) await close()
   }
   return finish()
 

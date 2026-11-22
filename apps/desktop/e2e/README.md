@@ -43,6 +43,8 @@ pnpm exec playwright test --config apps/desktop/e2e/playwright.config.ts apps/de
 
 该用例把 SDK 根登记为外部监测根（`MCU_BUILD_EXTERNAL_ROOTS`），并把可执行文件与命令固定为登记快照，不经过 renderer 参数。单窗口用例在同一 DSH 会话切换「对话」「工程」「构建」，核对知识库返回焦点和退出核对期间的窗口数量。
 
+桌面「构建」页签有独立的操作记录和验收用例。Agent 会话的编译走 [embeddedskills](../../agent-host/resources/embeddedskills/workflow/references/session-build.md)，构建页执行的操作可在同一会话按操作编号查询。
+
 ## PY32F072E 知识包
 
 `mcu-knowledge-import.spec.ts` 从「工程 → 浏览知识库」验证取消导入、导入、重复导入和同一用户数据目录重启后的手册与 SDK 检索。运行前在 `MCU_F072E_E2E_PACKAGE` 指定已生成的系列包目录。额外设置 `MCU_F072E_E2E_ENTRY` 与 Command Go 凭据可一并验证工程知识绑定和会话工具调用。

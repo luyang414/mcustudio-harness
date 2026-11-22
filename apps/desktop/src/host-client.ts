@@ -18,6 +18,7 @@ import {
   type MethodResults,
   type ProjectBuildReplyFrame,
   type ProjectBuildResult,
+  type ProjectBuildRequestFrame,
   type SessionMode,
   type SnapshotV1,
 } from '@agent-desktop/desktop-protocol'
@@ -46,7 +47,7 @@ export interface HostClientOptions {
   shutdownTimeoutMs?: number
   nextViewRevision?(): number
   onView?(view: DesktopView): void
-  readProjectBuilds?(): Promise<readonly ProjectBuildResult[]>
+  readProjectBuilds?(sessionId: string, scope: ProjectBuildRequestFrame['scope'], operationId?: string): Promise<readonly ProjectBuildResult[]>
 }
 
 export class HostRpcError extends Error {
@@ -171,7 +172,8 @@ export function createHostClient(options: HostClientOptions): HostClient {
       void (async () => {
         let records: ProjectBuildReplyFrame['records'] = null
         try {
-          records = await options.readProjectBuilds?.() ?? null
+          records = (frame.operationId === undefined ? await options.readProjectBuilds?.(frame.sessionId, frame.scope)
+            : await options.readProjectBuilds?.(frame.sessionId, frame.scope, frame.operationId)) ?? null
         } catch {
           // A failed read is distinct from a project with no operations.
         } finally {

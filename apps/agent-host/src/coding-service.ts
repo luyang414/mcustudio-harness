@@ -1,7 +1,7 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
 import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
 import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
-  type CodingQuestionView, type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
+  type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
@@ -31,7 +31,7 @@ import {
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
-import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError, ProjectBuildResult,
+import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError, ProjectBuildResult, ProjectBuildRequestFrame,
   CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
@@ -73,6 +73,7 @@ import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforceme
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
+import { resolveEmbeddedPython } from './embedded-python.js'
 import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
@@ -111,7 +112,7 @@ export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
   createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
-  readProjectBuilds?: () => Promise<readonly ProjectBuildResult[]>
+  readProjectBuilds?: (sessionId: string, scope: ProjectBuildRequestFrame['scope'], operationId?: string) => Promise<readonly ProjectBuildResult[]>
   /** 知识能力的测试注入点（store/执行器/发布屏障）；生产装配不传。 */
   knowledge?: KnowledgeRuntimeDeps
 }
@@ -127,7 +128,6 @@ export interface CodingService extends HostService {
   submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion(ref: CodingQuestionRef): Promise<boolean>
-  attachQuestionWait(callId: string): { question?: CodingQuestionView; remainingMs: number }
   codingQuery(query: CodingQuery, trustedWorkspaces: readonly CodingQueryWorkspace[], signal?: AbortSignal): Promise<CodingQueryResult>
   stageAttachment(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment(attachmentId: string): CodingImageBytes | undefined
@@ -674,6 +674,7 @@ interface CodingRunState {
   state: 'idle' | 'running' | 'cancelled' | 'failed'
   startedAt: number
   peripheralEditRequested?: true
+
 }
 
 /** 请求证据密钥目录必须在工作区外；工作区内会把密钥暴露给文件工具。 */
@@ -693,6 +694,8 @@ export function createCodingService(
   const agentDir = join(stateRoot, 'agent')
   const globalPromptDir = join(env.MCU_PI_AGENT_DIR?.trim() || defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
+  const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
+  let embeddedPython: Promise<string | undefined> | undefined
   const initialSessions = readCodingSessionEntries(stateRoot, config.sessionId)
   const sessions = new Map<string, CodingSessionSummary>(initialSessions.map((entry) => [entry.id, entry]))
   let activeSessionId = sessions.has(config.sessionId) ? config.sessionId : (initialSessions[0]?.id ?? config.sessionId)
@@ -925,7 +928,7 @@ const settleFinalizing = async (): Promise<void> => {
    * 来自 Pi 的 `queue_update` 事件；字符串无 id，这里以通道、同文本序号与摘要构造有界稳定 id。
    */
   const questions = new CodingQuestions(rows => { session?.appendMetadata(QUESTION_METADATA, rows) }, question => {
-    if (question.status === 'cancelled' || question.status === 'timed-out') {
+    if (question.status === 'cancelled') {
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       void session?.session.abort()
     }
@@ -1392,6 +1395,14 @@ const settleFinalizing = async (): Promise<void> => {
     const executionPlanMode = planMode
     const executionModelId = binding.model.id
     const canMutate = executionMode !== 'read-only' && !executionPlanMode
+    if (canMutate) embeddedPython ??= resolveEmbeddedPython({
+      override: env.MCU_PYTHON, path: trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '',
+      workspace: workspaceRoot,
+    })
+    const python = canMutate ? await embeddedPython : undefined
+    const preferences = env.MCU_PREFERENCE_DIR?.trim()
+    const toolConfig = preferences && isAbsolute(preferences) && !insideWorkspace(workspaceRoot, preferences)
+      ? join(preferences, 'embeddedskills', 'tools.json') : undefined
     const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', 'mcu_peripheral_edit'])
     const allowsTool = (name: string): boolean => {
       if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
@@ -1408,8 +1419,16 @@ const settleFinalizing = async (): Promise<void> => {
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
-      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1', knowledge !== undefined),
-      dynamicSuffix: codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
+      systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1',
+        knowledge !== undefined, deps.readProjectBuilds !== undefined),
+      dynamicSuffix: [
+        ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
+        ...(canMutate ? [python === undefined
+          ? 'Embeddedskills Python 3.10+ was not found on startup. Use a matching native tool if available or report the missing interpreter and MCU_PYTHON override.'
+          : `Embeddedskills Python executable: ${JSON.stringify(python)}. Use this exact command to run bundled Python scripts.`] : []),
+        ...(canMutate && toolConfig !== undefined && existsSync(toolConfig)
+          ? [`Embeddedskills tool configuration: ${JSON.stringify(toolConfig)}. Pass it to workflow diagnose with --tool-config and pass verified tool paths to the selected Skill using its documented flags.`] : []),
+      ],
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
@@ -1476,8 +1495,15 @@ const settleFinalizing = async (): Promise<void> => {
       model: binding.model,
       mode: 'coding',
       promptTemplatePaths: [globalPromptDir, projectPromptDir],
-      // 受控开关：开启时才把三层知识 Skill 追加到既有 Skill 目录（同一 read_skill）。
-      ...(knowledge === undefined || knowledge.skillPaths.length === 0 ? {} : { skillPaths: knowledge.skillPaths }),
+      skillPaths: [
+        embeddedSkillsRoot,
+        ...(knowledge?.skillPaths ?? []),
+      ],
+      skillCatalogPriorityPaths: [
+        ...['workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal']
+          .map(name => join(embeddedSkillsRoot, name)),
+        ...(knowledge?.skillPaths ?? []),
+      ],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const tools: ToolDefinition[] = createCodingTools({
@@ -1592,20 +1618,31 @@ const settleFinalizing = async (): Promise<void> => {
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
         if (knowledge !== undefined) tools.push(knowledge.tool(), knowledge.referenceTool())
         const readProjectBuilds = deps.readProjectBuilds
-        if (readProjectBuilds !== undefined && knowledge !== undefined) tools.push({
+        if (readProjectBuilds !== undefined) tools.push({
           name: 'mcu_build_results',
-          label: '读取工程构建记录',
-          description: '只读查询当前工程最近的构建记录。回答最近编译是否成功、是否有已确认 HEX 时使用。',
-          parameters: { type: 'object', properties: {}, additionalProperties: false } as never,
+          label: '读取构建记录',
+          description: '查询桌面构建页记录。使用记录里的 outcome、diagnostics、hexAvailable 和 artifacts 回答结果与产物可用性，可在「构建」页按操作编号查看归档。仅在用户明确要求整个工程历史时传 scope=project。直接用 exec_command 运行的编译见原命令回执。',
+          parameters: { type: 'object', properties: {
+            scope: { type: 'string', enum: ['session', 'project'] },
+            operationId: { type: 'string', maxLength: 128 },
+          }, additionalProperties: false } as never,
           async execute(_id, input, signal) {
             const args = recordOf(input)
-            if (args === undefined || Object.keys(args).length !== 0) throw new Error('当前工程由 Host 绑定，读取构建记录无需参数。')
+            if (args === undefined || Object.keys(args).some(key => key !== 'scope' && key !== 'operationId')
+              || (args['scope'] !== undefined && args['scope'] !== 'session' && args['scope'] !== 'project')
+              || (args['operationId'] !== undefined && (typeof args['operationId'] !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(args['operationId'])))) {
+              throw new Error('可按当前会话（session）或整个工程（project）查询，operationId 可指定原操作。')
+            }
             const owner = run
+            const ownerSession = activeSessionId
             signal?.throwIfAborted()
-            const records = await readProjectBuilds()
+            const scope = args['scope'] ?? 'session'
+            const records = args['operationId'] === undefined
+              ? await readProjectBuilds(ownerSession, scope)
+              : await readProjectBuilds(ownerSession, scope, args['operationId'])
             signal?.throwIfAborted()
-            if (run !== owner || disposed) throw new Error('读取期间会话已切换。')
-            return { content: [{ type: 'text', text: JSON.stringify({ records }) }], details: { records } }
+            if (run !== owner || activeSessionId !== ownerSession || disposed) throw new Error('读取期间会话已切换。')
+            return { content: [{ type: 'text', text: JSON.stringify({ scope, records }) }], details: { scope, records } }
           },
         })
         if (knowledge !== undefined && canMutate) tools.push({
@@ -2615,11 +2652,10 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async answerQuestion(input) { return questions.answer(input) },
     async cancelQuestion(ref) {
-      const row = questions.attach(ref.questionId).question
+      const row = questions.views().find(question => question.questionId === ref.questionId)
       if (row?.turnId !== ref.turnId || row.callId !== ref.callId || row.revision !== ref.revision) return false
       return questions.close(ref.questionId, 'cancelled')
     },
-    attachQuestionWait: callId => questions.attachCall(callId),
     async codingQuery(query, trustedWorkspaces, signal) {
       if (query.kind === 'skills') {
         const handle = session

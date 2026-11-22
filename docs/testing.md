@@ -2,6 +2,8 @@
 
 ## 测试与检查
 
+内置 embeddedskills 的离线 Python 用例使用 `pnpm test:skills`。CI 在 Windows 和 Ubuntu 运行同一测试入口，异步 SSH 测试依赖 `asyncssh`。打包脚本在暂存和最终产物中核对随附的 Skill 文件。
+
 本页定义检查矩阵、证据层级和 E2E 授权规则；实现细节见[总架构](architecture.md)与[子系统](subsystems/README.md)。
 
 测试按当前行为组织：纯逻辑与协议测试、真实 Pi + Host + 文件/进程集成、Electron E2E、独立产物冒烟。可控 provider 只代替外部模型网络，真实会话、工具、磁盘、权限和退出码仍实际执行。保留有独立故障价值的负向用例；不保留包名占位、源码字符串自检或重复演示夹具测试。兼容 task 的防假成功、权限、取消和恢复回归仍有效。

@@ -1528,12 +1528,11 @@ describe('DSH transport actions', () => {
   })
 
   it('userQuestions waterfall maps visible option labels to Host option IDs and exposes continued projection', async () => {
-    const question: CodingQuestionView = { questionId: 'q-1', turnId: 'turn-1', callId: 'call-1', revision: 1, expiresAt: Date.now() + 60_000,
+    const question: CodingQuestionView = { questionId: 'q-1', turnId: 'turn-1', callId: 'call-1', revision: 1,
       status: 'waiting', questions: [{ id: 'choice', text: 'Choose a target', options: [{ id: 'core', label: 'Core' }] }] }
     let push: ((next: DesktopView) => void) | undefined
     const pending = { ...coding, activeTurnId: 'turn-1', questions: [question] }
     const answerAction = vi.fn(async (input: CodingAction) => {
-      if (input.kind === 'attachQuestionWait') return { sessionId: coding.sessionId, questionWait: { remainingMs: 60_000, question } }
       if (input.kind === 'answerQuestion') {
         const answered: CodingQuestionView = { ...question, status: 'answered', answers: input.answers }
         const { activeTurnId: _activeTurnId, ...idle } = pending
@@ -1550,8 +1549,10 @@ describe('DSH transport actions', () => {
       const ready = (await events.next()).value as { clientId: string }
       const request = (await events.next()).value as { type: string; event: string; eventId: string; request: { wait: { callId: string }; questions: { id: string; question: string }[] } }
       expect(request).toMatchObject({ type: 'waterfall', event: 'user-questions/request', request: {
-        wait: { timed: true, callId: 'call-1' }, questions: [{ id: 'choice', question: 'Choose a target' }],
+        wait: { callId: 'call-1' }, questions: [{ id: 'choice', question: 'Choose a target' }],
       } })
+      // 提问没有时限：请求不携带 timed，卡片就一直等待，不会倒计时。
+      expect(request.request.wait).toEqual({ callId: 'call-1' })
       expect(await carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId,
         outcome: { kind: 'next' } } })).toEqual({ ok: true, value: undefined })
       const { PendingQuestion } = await import(new URL('../../../../vendor/dsh-frontend/source/packages/client/ui-user-questions/src/client/contract/slots.ts', import.meta.url).href)
@@ -1564,26 +1565,6 @@ describe('DSH transport actions', () => {
       expect(await carrier.rpc.call('/api', 'userQuestions/answer', { args: { agentId: session, callId: 'call-1',
         answer: { answers: [{ id: 'choice', selected: ['Core'] }] } } })).toEqual({ ok: true, value: true })
       expect(answerAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'answerQuestion', callId: 'call-1', answers: [{ id: 'choice', selected: ['core'] }] }))
-    } finally { stop.abort(); carrier.dispose() }
-  })
-
-  it('attachWait yields the Host remaining duration and ends when the question settles', async () => {
-    const question: CodingQuestionView = { questionId: 'q-2', turnId: 'turn-2', callId: 'call-2', revision: 1, expiresAt: Date.now() + 60_000,
-      status: 'waiting', questions: [{ id: 'choice', text: 'Choose', options: [{ id: 'yes', label: 'Yes' }] }] }
-    let push: ((next: DesktopView) => void) | undefined
-    const pending = { ...coding, activeTurnId: 'turn-2', questions: [question] }
-    const action = vi.fn(async () => ({ sessionId: coding.sessionId, questionWait: { remainingMs: 12_345, question } }))
-    const carrier = createDshTransport({ getView: async () => view(pending), onView: listener => { push = listener; return () => {} }, codingAction: action })
-    const stop = new AbortController()
-    try {
-      await carrier.ready
-      const wait = carrier.rpc.open('/api', 'userQuestions/attachWait', { args: { agentId: session, callId: 'call-2' } }, stop.signal)
-      expect(await wait.next()).toEqual({ value: { remainingMs: 12_345 }, done: false })
-      const settled: CodingQuestionView = { ...question, status: 'cancelled' }
-      const { activeTurnId: _activeTurnId, ...idle } = pending
-      push?.(view({ ...idle, questions: [settled] }, 2))
-      expect(await wait.next()).toEqual({ value: undefined, done: true })
-      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'attachQuestionWait', callId: 'call-2' }))
     } finally { stop.abort(); carrier.dispose() }
   })
 

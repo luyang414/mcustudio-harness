@@ -28,6 +28,7 @@ import {
 
 export type ResultDisposition =
   | 'succeeded'
+  | 'partial_success'
   | 'unverified'
   | 'failed'
   | 'stopped'
@@ -83,6 +84,7 @@ export function outcomeFromSteps(steps: readonly StepResult[]): 'succeeded' | 'f
 function outcomeFor(input: BuildResultInput): OperationOutcome {
   switch (input.disposition) {
     case 'succeeded': return 'succeeded'
+    case 'partial_success': return outcomeFromSteps(input.steps)
     case 'unverified': return 'unverified'
     case 'failed': return 'failed'
     case 'blocked': return 'blocked'

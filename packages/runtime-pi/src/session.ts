@@ -59,6 +59,8 @@ export interface HostSessionSpec {
   codingSettled?: (result: CodingSettlement) => void
   codingTurnId?: () => string | undefined
   skillCatalogBudget?: boolean
+  /** Application-owned paths whose summaries take precedence when the catalog is bounded. */
+  skillCatalogPriorityPaths?: readonly string[]
   skillCarryover?: boolean
   /** 请求证据 v2 的持久密钥目录（工作区外）；缺省时不落盘、退回进程内随机密钥。 */
   evidenceKeyDir?: string
@@ -287,6 +289,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
   const resources = mode === 'coding' ? codingResources(() => loader.getSkills(), dynamicSuffix, allowedSkill,
     project === undefined ? undefined : scopedInstructions(spec.cwd, project), {
       budget: spec.skillCatalogBudget !== false, carryover: spec.skillCarryover !== false,
+      priorityPaths: spec.skillCatalogPriorityPaths ?? [], additionalPaths: spec.skillPaths ?? [],
     }) : undefined
   if (resources !== undefined) codingTools.push(...resources.tools)
   const timing = mode === 'coding'

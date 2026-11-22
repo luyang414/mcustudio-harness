@@ -136,7 +136,7 @@ async function main() {
   } catch (error) {
     record('执行未抛异常', false, error instanceof Error ? error.message : String(error))
   } finally {
-    if (!keepOpen) close()
+    if (!keepOpen) await close()
     if (!keepOpen) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
   return finish()

@@ -65,3 +65,34 @@ SOFTWARE.
 - 用途：仅作**设计参考**——借其提供方设置的契约命名（`ProviderStatus` / `ProviderStatusReport` / `CustomEndpoint`）与状态合并、端点探测的算法思路（`THINKRAIL-001`）、Pi 队列镜像与编辑/删除/插话算法（`THINKRAIL-002`），设置信息架构与交互模式（模型可见性、输入框大小、终端、MCP 服务器，`THINKRAIL-003`），Prompt 模板管理（全局/项目作用域与编辑器，`THINKRAIL-004`），模型上下文窗口覆盖（`THINKRAIL-005`），系统通知（轮次/审批状态观察、前台抑制与原生通知入口，`THINKRAIL-006`），以及子智能体 delegation 核心与角色分层的接口和边界（`THINKRAIL-008`）；McuStudio 内部以 Pi 原生 `ModelRuntime`（`auth.json` / `models.json`）、`packages/mcp-client`、Pi prompt templates、DSH 前端与 Electron 原生 API 重新实现，**不引入 `@thinkrail/*` 运行时依赖**，也不复制其源码。
 - 完整许可文本：`https://www.apache.org/licenses/LICENSE-2.0`（Apache-2.0 允许商业使用、修改与再分发，须保留版权与许可声明并标注修改）。
 - 技能目录及兼容目录加载参考 `packages/server/src/agent/skillCatalog.ts`、`skillSources.ts`（THINKRAIL-007）；通过 Pi 扩展点独立适配，不复制源码或引入 ThinkRail 运行时。
+
+## embeddedskills — MIT License
+
+- 上游脚本及 MIT 许可随 `apps/agent-host/resources/embeddedskills` 交付。同目录包含本地补充的 Skill 和脚本。 [能力索引](apps/agent-host/resources/embeddedskills/MCU-STUDIO.md)
+
+- 来源：[Workflow Skill](https://github.com/zhinkgit/embeddedskills/blob/5d61e96268f10249b3dc1513aa253df86c8ef263/workflow/SKILL.md)、[Keil Skill](https://github.com/zhinkgit/embeddedskills/blob/5d61e96268f10249b3dc1513aa253df86c8ef263/keil/SKILL.md)、[GCC Skill](https://github.com/zhinkgit/embeddedskills/blob/5d61e96268f10249b3dc1513aa253df86c8ef263/gcc/SKILL.md) 与 [Keil 日志解析](https://github.com/zhinkgit/embeddedskills/blob/5d61e96268f10249b3dc1513aa253df86c8ef263/keil/scripts/keil_build.py)。
+- 移植工程发现与构建规划流程、Keil Target 和 CMake Preset 的选择及诊断说明，接入 `workflow` 的会话构建指引。将 `parse_log()` 的 UV4 错误数、警告数和 Flash/RAM 统计移植到操作 Host 的流式日志摘要。 [上游编译器参考](https://github.com/zhinkgit/embeddedskills/blob/5d61e96268f10249b3dc1513aa253df86c8ef263/keil/references/compiler-notes.md) · [来源台账](vendor-provenance.md)
+
+```text
+MIT License
+
+Copyright (c) 2026 luhao200
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+1. The above copyright notice and this permission notice shall be included in
+   all copies or substantial portions of the Software.
+
+2. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+   LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+   OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+   SOFTWARE.
+```

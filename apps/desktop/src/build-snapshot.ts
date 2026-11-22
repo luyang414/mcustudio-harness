@@ -7,6 +7,7 @@
 import { join } from 'node:path'
 import type { ProjectBuildConfig } from './project-config.js'
 import type { LocalBuildBinding } from './local-binding.js'
+import type { BuildInputFile } from './native-build-paths.js'
 
 export interface BuildConfigSnapshotInput {
   projectId: string
@@ -14,14 +15,19 @@ export interface BuildConfigSnapshotInput {
   buildConfigId: string
   revision: number
   displayName: string
-  entryType: 'makefile'
+  entryType: ProjectBuildConfig['entryType']
   entryPath: string
   workdir: string
   target: string
-  toolchain: 'gcc'
+  toolchain: ProjectBuildConfig['toolchain']
   projectConfigRevision: number
   executable: { path: string; version: string; size: number; sha256: string }
   argv: string[]
+  configureArgv?: string[]
+  outputDirectory?: string
+  outputBasename?: string
+  listingDirectory?: string
+  inputFiles?: BuildInputFile[]
   cwd: string
   envWhitelist: { name: string; valueRef: string }[]
   writeScopes: string[]
@@ -63,14 +69,19 @@ export function createBuildSnapshot(input: {
       buildConfigId: config.id,
       revision: config.revision,
       displayName: config.displayName,
-      entryType: 'makefile',
+      entryType: config.entryType,
       entryPath: config.entryPath,
       workdir: config.workdir,
       target: config.target,
-      toolchain: 'gcc',
+      toolchain: config.toolchain,
       projectConfigRevision,
       executable: { ...binding.executable },
       argv: [...binding.argv],
+      ...(binding.configureArgv === undefined ? {} : { configureArgv: [...binding.configureArgv] }),
+      ...(binding.outputDirectory === undefined ? {} : { outputDirectory: binding.outputDirectory }),
+      ...(binding.outputBasename === undefined ? {} : { outputBasename: binding.outputBasename }),
+      ...(binding.listingDirectory === undefined ? {} : { listingDirectory: binding.listingDirectory }),
+      ...(binding.inputFiles === undefined ? {} : { inputFiles: binding.inputFiles.map(file => ({ ...file })) }),
       cwd: binding.cwd,
       envWhitelist,
       writeScopes: [projectRoot],

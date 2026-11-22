@@ -2,7 +2,7 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery,
-  BuildRecordResult, BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitRequest, BuildSubmitResult,
+  BuildPreparation, BuildRecordResult, BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitResult,
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectKnowledgeView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
@@ -367,8 +367,8 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>
         ipcRenderer.invoke('desktop:coding-action', input) as Promise<{ sessionId: string }>,
-      submitBuild: (input: BuildSubmitRequest, expectedSessionId?: string): Promise<BuildSubmitResult> =>
-        ipcRenderer.invoke('desktop:submit-build', input, expectedSessionId) as Promise<BuildSubmitResult>,
+      submitBuild: (candidateId: string, requestId: string, expectedSessionId: string): Promise<BuildSubmitResult> =>
+        ipcRenderer.invoke('desktop:submit-build', candidateId, requestId, expectedSessionId) as Promise<BuildSubmitResult>,
       getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
         ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
       listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
@@ -379,7 +379,8 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
       confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
         ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
-      configInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:build-config-info') as Promise<unknown>,
+      prepareBuild: (sessionId: string): Promise<BuildPreparation> =>
+        ipcRenderer.invoke('desktop:prepare-build', sessionId) as Promise<BuildPreparation>,
     }))
   }
 } else {

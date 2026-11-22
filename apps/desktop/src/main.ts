@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, parseProjectBuildSelection, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
@@ -23,7 +23,7 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesP
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
-import type { BuildListResult, BuildSubmitResult, BuildSummaryView, ProjectBuildResult } from '@agent-desktop/desktop-protocol'
+import type { BuildBackend, BuildCandidate, BuildPreparation, BuildListResult, BuildSubmitResult, BuildSummaryView, ProjectBuildResult, ProjectBuildSubmission } from '@agent-desktop/desktop-protocol'
 import { readSessionExport } from './session-export.js'
 import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
@@ -38,10 +38,12 @@ import { createWindowsOperationJobControl, OperationJobRegistry } from './operat
 import { ProjectWindowRegistry } from './project-window-registry.js'
 import { mergePendingSources, projectIdForRoot, type PendingSource } from './pending-sources.js'
 import { parseBuildSubmission, parseOperationListQuery, parseOperationQuery } from './build-submission.js'
-import { readProjectConfig, readProjectDetails, saveProjectDetails, ProjectConfigRevisions, type ProjectConfig } from './project-config.js'
+import { BuildCandidates, buildBackendFor, buildPreparation, filterBuildEntries } from './build-candidates.js'
+import { discoverBuildEntries, isCMakeGeneratedMakefile, readProjectConfig, readProjectDetails, resolveProjectBuildEntry, saveProjectDetails, ProjectConfigRevisions, type ProjectBuildConfig, type ProjectConfig } from './project-config.js'
 import { allowsQuitReviewAction, type QuitReviewAction, type QuitReviewView } from './quit-review.js'
-import { resolveBuildBinding } from './local-binding.js'
-import { createBuildSnapshot, parseExternalRoots, parseMacros } from './build-snapshot.js'
+import { findIarInstallations, resolveBuildBinding } from './local-binding.js'
+import { readBuildInput } from './native-build-paths.js'
+import { createBuildSnapshot, parseExternalRoots, parseMacros, type BuildSnapshotRequest } from './build-snapshot.js'
 import { buildRecordView, summarizeOperation } from './build-record-view.js'
 import { resolveProjectSession, type ProjectSessionContext } from './session-binding.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
@@ -142,7 +144,10 @@ const operationHost = new OperationHostLifecycle({
       if (typeof requestId !== 'string' || requestedRoot === '') return
       const known = [...projectWindows.knownProjectRoots(), ...projectRoots]
         .some(candidate => candidate.toLowerCase() === requestedRoot.toLowerCase())
-      const session = known ? sessionContext(requestedRoot) : undefined
+      const operationId = frame['operationId']
+      const verify = typeof operationId === 'string' ? pendingNativeConfirmations.get(operationId) : undefined
+      const current = known ? sessionContext(requestedRoot) : undefined
+      const session = current !== undefined && (verify === undefined || verify(requestedRoot, current.sessionId)) ? current : undefined
       operationHost.send({
         type: 'build-authorization',
         requestId,
@@ -213,18 +218,9 @@ let workspaceBusy = false
 const projectWindows = new ProjectWindowRegistry()
 const windowsById = new Map<string, InstanceType<typeof BrowserWindow>>()
 let homeWindow: InstanceType<typeof BrowserWindow> | undefined
-/**
- * 已登记构建配置：键是 projectId，值是 Host 确认过的修订与摘要。
- * 页面提交只引用 `buildConfigId + revision`；这里没有可执行文件或参数入口。
- */
-const registeredBuildConfigs = new Map<string, {
-  config: ProjectConfig
-  configRevision: number
-  buildConfigId: string
-  buildConfigRevision: number
-  configDigest: string
-}>()
 /** 工程配置修订：按配置文件摘要递增，保存在应用 userData，不写共享配置。 */
+const buildCandidates = new BuildCandidates()
+const pendingNativeConfirmations = new Map<string, (root: string, sessionId: string) => boolean>()
 const projectConfigRevisions = new ProjectConfigRevisions(
   () => {
     try {
@@ -380,14 +376,36 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
     sessionId: process.env.MCU_SESSION_ID ?? lastSessionIdFor(root) ?? 'desktop-session',
     mode,
     nextViewRevision: () => ++viewRevision,
-    onView: () => { if (client === next && !workspaceBusy) pushView() },
-    async readProjectBuilds() {
-      if (client !== next || workspaceBusy || mode !== 'coding' || workspaceRoot !== root) throw new Error('Inactive Coding Host')
-      const { records } = await listProjectBuildRecords(root, 8)
-      if (client !== next || workspaceBusy || workspaceRoot !== root) throw new Error('Inactive Coding Host')
+    onView: () => {
+      if (client !== next) return
+      const sessionId = next.snapshot()?.coding?.sessionId
+      buildCandidates.useContext(sessionId === undefined ? undefined : candidateContext(root, sessionId, next))
+      if (!workspaceBusy) pushView()
+    },
+    async readProjectBuilds(sessionId, scope, operationId) {
+      const isActive = () => client === next && !workspaceBusy && mode === 'coding' && workspaceRoot === root
+        && next.snapshot()?.coding?.sessionId === sessionId
+      if (!isActive()) throw new Error('Inactive Coding session')
+      let records: Parameters<typeof buildRecordView>[0][]
+      if (operationId === undefined) {
+        ({ records } = await listProjectBuildRecords(root, 8, undefined, scope === 'session' ? sessionId : undefined))
+      } else {
+        const projectId = projectIdForRoot(root)
+        const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', { projectId, operationId, limit: 1 }, 5_000)
+        records = record.operation.projectId === projectId && (scope === 'project' || record.operation.sessionId === sessionId)
+          ? [record] : []
+      }
+      if (!isActive()) throw new Error('Inactive Coding session')
       return records.map(record => {
-        const { operationId, lifecycle, outcome, hexAvailable } = buildRecordView(record)
-        return { operationId, lifecycle, ...(outcome === undefined ? {} : { outcome }), hexAvailable } satisfies ProjectBuildResult
+        const { operationId, lifecycle, outcome, hexAvailable, toolchain, diagnostics, artifacts, phases } = buildRecordView(record)
+        return {
+          operationId, lifecycle, hexAvailable,
+          ...(hexAvailable ? { artifacts: artifacts.slice(0, 8) } : {}),
+          ...(diagnostics === undefined ? {} : { diagnostics }),
+          ...(phases === undefined ? {} : { phases }),
+          ...(outcome === undefined ? {} : { outcome }),
+          ...(toolchain === undefined ? {} : { toolchain }),
+        } satisfies ProjectBuildResult
       })
     },
   })
@@ -589,60 +607,215 @@ async function collectPending(scope: PendingScope): Promise<PendingSnapshot> {
   return mergePendingSources(await Promise.all([collectBuildPending(scope), collectCodingPending(scope)]))
 }
 
-/**
- * 读取工程配置并登记到操作 Host。只返回成功或具体原因：页面按原因显示，
- * 不把“配置缺失 / 工具缺失 / Host 不可用”合并成一句“不可用”。
- */
-async function ensureBuildConfig(projectRoot: string): Promise<{ ok: true } | { ok: false; error: string }> {
-  const projectId = projectIdForRoot(projectRoot)
+type BuildUnavailable = Extract<BuildPreparation, { status: 'unavailable' }>
+type ResolvedBuildConfig = {
+  status: 'resolved'
+  snapshot: BuildSnapshotRequest
+  declared: ProjectConfig | undefined
+  selected: ProjectBuildConfig
+  fingerprint: string
+  discoveredDigest: string
+}
+
+const backendLabels: Record<BuildBackend, string> = {
+  keil: 'Keil', makefile: 'Makefile', cmake: 'CMake', iar: 'IAR',
+}
+
+function buildEntries(projectRoot: string, backend?: BuildBackend):
+  | { declared: ProjectConfig | undefined; entries: readonly ProjectBuildConfig[] }
+  | BuildUnavailable {
   const read = readProjectConfig(projectRoot)
-  if (!read.ok) {
-    registeredBuildConfigs.delete(projectId)
-    diagnostic('build.config-unavailable', { reason: read.code })
-    return { ok: false, error: read.error }
+  if (!read.ok && read.code !== 'missing') {
+    return { status: 'unavailable', message: '工程构建配置无法读取，请在工程页核对。', detail: read.error }
   }
-  const selected = read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId)
-    ?? read.config.buildConfigs[0]
-  if (selected === undefined) return { ok: false, error: 'project declares no build config' }
-  const binding = resolveBuildBinding({ projectRoot, config: selected })
-  if (!binding.ok) {
-    registeredBuildConfigs.delete(projectId)
-    diagnostic('build.binding-unavailable', { reason: binding.code })
-    return { ok: false, error: binding.error }
-  }
-  const request = createBuildSnapshot({
-    projectId,
-    projectRoot,
-    config: selected,
-    binding: binding.binding,
-    projectConfigRevision: projectConfigRevisions.revisionFor(projectId, read.config.fileDigest),
-    options: {
-      externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
-      macros: parseMacros(process.env['MCU_BUILD_MACROS']),
-    },
-  })
   try {
-    const confirmed = await operationRequest<{ revision: number; configDigest: string }>('registerBuildConfig', {
-      snapshot: request.snapshot,
-      envValues: request.envValues,
-    }, 5_000)
-    registeredBuildConfigs.set(projectId, {
-      config: read.config,
-      configRevision: request.snapshot.projectConfigRevision,
-      buildConfigId: selected.id,
-      buildConfigRevision: confirmed.revision,
-      configDigest: confirmed.configDigest,
+    if (read.ok) return { declared: read.config, entries: read.config.buildConfigs }
+    let detail: string | undefined
+    const entries = discoverBuildEntries(projectRoot, (entry, error) => {
+      if (backend === undefined || backend === buildBackendFor(entry)) {
+        detail ??= error instanceof Error ? error.message : String(error)
+      }
     })
-    return { ok: true }
+    if (detail !== undefined && filterBuildEntries(entries, backend).length === 0) {
+      return { status: 'unavailable', message: '工程构建入口无法解析。', detail }
+    }
+    return { declared: undefined, entries }
   } catch (error) {
-    registeredBuildConfigs.delete(projectId)
-    diagnostic('build.config-register-failed', diagnosticError(error))
-    const message = error instanceof Error ? error.message : 'build config registration failed'
-    const hint = message.includes('different digest')
-      ? '；工程配置内容已变化，请递增 mcustudio.json 中该构建配置的 revision 后重试'
-      : ''
-    return { ok: false, error: message + hint }
+    return { status: 'unavailable', message: '无法读取工程中的构建入口。', detail: error instanceof Error ? error.message : String(error) }
   }
+}
+
+function resolveBuildConfig(projectRoot: string, selected: ProjectBuildConfig, declared?: ProjectConfig,
+  selectedExecutable?: string): ResolvedBuildConfig | BuildUnavailable {
+  const binding = resolveBuildBinding({ projectRoot, config: selected, ...(selectedExecutable === undefined ? {} : { selectedExecutable }) })
+  if (!binding.ok) {
+    const label = backendLabels[buildBackendFor(selected.entryType)]
+    return { status: 'unavailable', message: binding.code === 'environment_missing'
+      ? '本机的 ' + label + ' 构建工具不可用。'
+      : label + ' 构建配置不可用。', detail: binding.error }
+  }
+  try {
+    const nativeInputs = binding.binding.inputFiles
+    const entry = nativeInputs === undefined ? resolveProjectBuildEntry(projectRoot, selected) : undefined
+    const entryPath = join(projectRoot, selected.entryPath)
+    if (selected.entryType === 'makefile') {
+      if (isCMakeGeneratedMakefile(entryPath)) {
+        return { status: 'unavailable', message: '该 Makefile 由 CMake 生成，请选择对应的 CMake 工程入口。' }
+      }
+      if (entry !== undefined && (declared === undefined || entry.toLowerCase() !== 'makefile' || existsSync(join(binding.binding.cwd, 'GNUmakefile')))) {
+        binding.binding.argv.unshift('-f', entry)
+      }
+    }
+    if (nativeInputs !== undefined && declared !== undefined) {
+      const manifest = readBuildInput(projectRoot, projectRoot, 'mcustudio.json').input
+      if (manifest.sha256 !== declared.fileDigest) throw new Error('准备期间工程声明已变化。')
+      nativeInputs.push(manifest)
+    }
+    const snapshot = createBuildSnapshot({
+      projectId: projectIdForRoot(projectRoot), projectRoot, config: selected, binding: binding.binding,
+      projectConfigRevision: 1,
+      options: {
+        externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
+        macros: parseMacros(process.env['MCU_BUILD_MACROS']),
+      },
+    })
+    const hash = createHash('sha256').update(JSON.stringify(snapshot))
+    if (nativeInputs === undefined) hash.update(readFileSync(entryPath))
+    const discoveredDigest = hash.copy().digest('hex')
+    const fingerprint = hash.update(declared?.fileDigest ?? '').digest('hex')
+    return { status: 'resolved', snapshot, declared, selected, fingerprint, discoveredDigest }
+  } catch (error) {
+    return { status: 'unavailable', message: '找不到有效的构建入口或目标，请核对工程配置。', detail: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+function resolveSelectedBuild(projectRoot: string, configId: string, selectedExecutable?: string): ResolvedBuildConfig | BuildUnavailable {
+  const found = buildEntries(projectRoot)
+  if ('status' in found) return found
+  const selected = found.entries.find(config => config.id === configId)
+  return selected === undefined
+    ? { status: 'unavailable', message: '构建入口已变化，请重新选择。' }
+    : resolveBuildConfig(projectRoot, selected, found.declared, selectedExecutable)
+}
+
+function nativeBuildRevisionKey(projectId: string, config: ProjectBuildConfig): string {
+  // Auto-detected Keil configurations already have a persisted revision under this key.
+  return projectId + (config.entryType === 'keil-project' ? ':' : ':native:') + config.id
+}
+
+async function registerBuildConfig(resolved: ResolvedBuildConfig): Promise<{
+  status: 'registered'
+  config: ProjectConfig
+  configId: string
+  revision: number
+  configDigest: string
+} | BuildUnavailable> {
+  const { snapshot: request, declared, selected, discoveredDigest } = resolved
+  const { projectId } = request.snapshot
+  let config = declared
+  try {
+    if (request.snapshot.inputFiles !== undefined) {
+      // A declared Keil revision may already exist in Host without the new fingerprints.
+      const minimumRevision = selected.entryType === 'keil-project' && declared !== undefined
+        ? selected.revision + 1 : selected.revision
+      const revision = projectConfigRevisions.revisionFor(
+        nativeBuildRevisionKey(projectId, selected), resolved.fingerprint, undefined, minimumRevision,
+      )
+      request.snapshot.revision = revision
+      request.snapshot.projectConfigRevision = revision
+      config = {
+        schemaVersion: 1, displayName: config?.displayName ?? selected.displayName, defaultBuildConfigId: selected.id,
+        buildConfigs: [{ ...selected, revision }], fileDigest: declared?.fileDigest ?? discoveredDigest,
+      }
+    } else if (config === undefined) {
+      const revision = projectConfigRevisions.revisionFor(projectId + ':' + selected.id, discoveredDigest)
+      request.snapshot.revision = revision
+      request.snapshot.projectConfigRevision = revision
+      config = {
+        schemaVersion: 1, displayName: selected.displayName, defaultBuildConfigId: selected.id,
+        buildConfigs: [{ ...selected, revision }], fileDigest: discoveredDigest,
+      }
+    } else {
+      request.snapshot.projectConfigRevision = projectConfigRevisions.revisionForConfig(projectId, config)
+    }
+    const confirmed = await operationRequest<{ revision: number; configDigest: string }>('registerBuildConfig', { ...request }, 5_000)
+    return { status: 'registered', config, configId: selected.id, revision: confirmed.revision, configDigest: confirmed.configDigest }
+  } catch (error) {
+    diagnostic('build.config-register-failed', diagnosticError(error))
+    const detail = error instanceof Error ? error.message : String(error)
+    const message = declared !== undefined && detail.includes('different digest')
+      ? '构建配置已变化，请更新该构建配置的修订后重新提交。'
+      : '无法提交构建配置，请查看诊断详情。'
+    return { status: 'unavailable', message, detail }
+  }
+}
+
+function candidateContext(projectRoot: string, sessionId: string, owner: HostClient): string {
+  return JSON.stringify([owner.instanceId, projectIdForRoot(projectRoot), sessionId])
+}
+
+function prepareBuildCandidates(projectRoot: string, session: ProjectSessionContext, backend?: BuildBackend): BuildPreparation {
+  if (session.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
+  const found = buildEntries(projectRoot, backend)
+  if ('status' in found) return found
+  const entries = filterBuildEntries(found.entries, backend)
+  if (entries.length === 0) return { status: 'unavailable', message: backend === undefined
+    ? '未找到有效构建入口，请核对 Makefile、Keil .uvprojx、CMake Preset 或 IAR .ewp。'
+    : '未找到可用的 ' + backendLabels[backend] + ' 构建入口。' }
+  const candidates: BuildCandidate[] = []
+  let firstFailure: BuildUnavailable | undefined
+  let iarInstallations: string[] | undefined
+  buildCandidates.useContext(candidateContext(projectRoot, session.sessionId, client))
+  for (const entry of entries) {
+    if (entry.entryType === 'iar-project') iarInstallations ??= findIarInstallations(projectRoot)
+    const choices = entry.entryType === 'iar-project' && iarInstallations !== undefined && iarInstallations.length > 0
+      ? iarInstallations : [undefined]
+    for (const selectedExecutable of choices) {
+      const resolved = resolveBuildConfig(projectRoot, entry, found.declared, selectedExecutable)
+      if (resolved.status === 'unavailable') {
+        firstFailure ??= resolved
+        continue
+      }
+      const tool = resolved.snapshot.snapshot.executable
+      candidates.push(buildCandidates.issue({
+        configId: entry.id, fingerprint: resolved.fingerprint,
+        ...(selectedExecutable === undefined ? {} : { selectedExecutable }),
+      }, {
+        entryPath: entry.entryPath, target: entry.target, toolchain: entry.toolchain, displayName: entry.displayName,
+        toolPath: tool.path, toolVersion: tool.version,
+      }))
+    }
+  }
+  return candidates.length === 0 && firstFailure !== undefined ? firstFailure : buildPreparation(candidates)
+}
+
+async function submitBuildCandidate(
+  projectRoot: string,
+  current: () => ProjectSessionContext,
+  candidateId: string,
+  requestId: string,
+): Promise<Extract<ProjectBuildSubmission, { status: 'submitted' | 'unavailable' }>> {
+  const session = current()
+  if (session.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
+  buildCandidates.useContext(candidateContext(projectRoot, session.sessionId, client))
+  const candidate = buildCandidates.take(candidateId)
+  if (candidate === undefined) return { status: 'unavailable', message: '构建候选已过期或会话已切换，请重新准备。' }
+  const selected = resolveSelectedBuild(projectRoot, candidate.configId, candidate.selectedExecutable)
+  if (selected.status === 'unavailable') return selected
+  if (selected.fingerprint !== candidate.fingerprint) {
+    return { status: 'unavailable', message: '工程入口、构建配置或本机工具已变化，请重新准备。' }
+  }
+  const registered = await registerBuildConfig(selected)
+  if (registered.status === 'unavailable') return registered
+  const rechecked = current()
+  if (!buildCandidates.isCurrent(candidate.generation)) {
+    return { status: 'unavailable', message: '准备构建期间会话已切换，请重新准备。' }
+  }
+  if (rechecked.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
+  const receipt = await submitPreparedBuild(projectRoot, rechecked, registered.config, {
+    configId: registered.configId, revision: registered.revision, requestId,
+  })
+  return { status: 'submitted', receipt }
 }
 
 /** 会话权限档决定构建是否允许；未知档按只读处理，避免默认放行。 */
@@ -654,6 +827,16 @@ function sessionContext(projectRoot: string): ProjectSessionContext | undefined 
     sessionId: coding?.sessionId,
     permissionMode: coding?.permissionMode,
   })
+}
+
+async function submitPreparedBuild(projectRoot: string, session: ProjectSessionContext, config: ProjectConfig, input: unknown): Promise<BuildSubmitResult> {
+  const parsed = parseBuildSubmission(input, {
+    projectId: projectIdForRoot(projectRoot), sessionId: session.sessionId, sessionTier: session.tier, config,
+  })
+  if (!parsed.ok) throw new Error(parsed.error)
+  const record = await operationRequest<BuildSubmitResult>('submitBuild', { input: parsed.value }, 15_000)
+  diagnostic('operation.submit', { operation: record.operationId, reason: record.lifecycle })
+  return record
 }
 
 /** 记住工程根，重启后仍能把操作记录归回原工程。 */
@@ -1002,8 +1185,6 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
   if (shellWiring || localDsh) {
     shell.openProjectWindow(workspaceRoot, windowId)
     rememberProjectRoot(workspaceRoot)
-    // 登记是异步的：页面在登记完成前看不到该修订，提交时还会再确认一次。
-    void ensureBuildConfig(workspaceRoot)
   }
 
   created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
@@ -1695,27 +1876,39 @@ if (!gotLock) {
         return selected.canceled || selected.filePaths[0] === undefined ? null : registry().picked(selected.filePaths[0])
       } finally { workspaceBusy = false }
     })
-    ipcMain.handle('desktop:build-config-info', async (event) => {
+    function buildSessionFor(event: Electron.IpcMainInvokeEvent, expectedSessionId: unknown) {
+      assertWorkspaceIdle()
+      if (!acceptingOperations) throw new Error('当前无法提交或确认构建')
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const registration = await ensureBuildConfig(projectRoot)
-      if (!registration.ok) return { available: false, reason: registration.error }
-      const registered = registeredBuildConfigs.get(projectIdForRoot(projectRoot))
-      if (registered === undefined) return { available: false, reason: 'build config is not registered' }
-      const selected = registered.config.buildConfigs.find(config => config.id === registered.buildConfigId)
-      return {
-        available: true,
-        configId: registered.buildConfigId,
-        revision: registered.buildConfigRevision,
-        displayName: selected?.displayName ?? registered.buildConfigId,
+      const owner = client
+      const hostInstanceId = owner.instanceId
+      const current = () => {
+        assertWorkspaceIdle()
+        const session = sessionContext(projectRoot)
+        if (!acceptingOperations || client !== owner || owner.instanceId !== hostInstanceId
+          || buildProjectForSender(event) !== projectRoot || session === undefined || session.sessionId !== expectedSessionId) {
+          throw new Error('当前会话或工作区已变化，请重新发起构建操作')
+        }
+        return session
       }
+      current()
+      return { projectRoot, current }
+    }
+
+    ipcMain.handle('desktop:prepare-build', (event, expectedSessionId: unknown): BuildPreparation => {
+      const context = buildSessionFor(event, expectedSessionId)
+      return prepareBuildCandidates(context.projectRoot, context.current())
     })
 
     ipcMain.handle('desktop:project-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
       const read = readProjectConfig(projectRoot)
-      if (!read.ok) return { root: projectRoot, projectId: projectIdForRoot(projectRoot), configError: read.error }
+      if (!read.ok) return {
+        root: projectRoot, projectId: projectIdForRoot(projectRoot), details: readProjectDetails(projectRoot),
+        ...(read.code === 'missing' ? {} : { configError: read.error }),
+      }
       const selected = read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId)
         ?? read.config.buildConfigs[0]
       const binding = selected === undefined ? undefined : resolveBuildBinding({ projectRoot, config: selected })
@@ -1739,6 +1932,8 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace()) throw new Error('当前无法保存工程资料')
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
+      const read = readProjectConfig(projectRoot)
+      if (read.ok) projectConfigRevisions.revisionForConfig(projectIdForRoot(projectRoot), read.config)
       return saveProjectDetails(projectRoot, input.patch)
     })
 
@@ -1897,66 +2092,77 @@ if (!gotLock) {
       }
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered build frame')
+      const context = buildSessionFor(event, sessionContext(projectRoot)?.sessionId)
       const owner = projectIdForRoot(projectRoot)
-      const record = await operationRequest<{ operation?: { projectId?: unknown; lifecycle?: unknown } }>('getOperation', {
+      const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
         projectId: owner, operationId, limit: 1,
       }, 5000)
       if (record.operation?.projectId !== owner) throw new Error('Operation belongs to another project')
-      if (record.operation.lifecycle !== 'awaiting_confirmation') {
+      if (record.operation.sessionId !== context.current().sessionId || record.operation.lifecycle !== 'awaiting_confirmation') {
         throw new Error('只有待确认的构建可以确认派发')
       }
       // 确认前重读磁盘上的工程配置：等待期间可能改了 mcustudio.json。
       // 配置变化会登记新修订，旧操作引用的修订随即失效，由 Host 拒绝派发。
-      const registration = await ensureBuildConfig(projectRoot)
-      if (!registration.ok) throw new Error(registration.error)
-      // 确认时按**当前**会话与权限重验，不用提交时的旧记录。
-      const session = sessionContext(projectRoot)
-      if (session === undefined) {
-        throw new Error('该工程没有匹配的活动会话：请在工程自己的会话窗口内确认构建')
+      const configId = record.operation.buildConfigId
+      if (configId === undefined) throw new Error('该操作缺少构建配置编号')
+      const native = record.buildToolchain === 'keil-mdk' || record.buildToolchain === 'cmake-gcc' || record.buildToolchain === 'iar-ewarm'
+      if (pendingNativeConfirmations.has(operationId)) throw new Error('该构建正在确认。')
+      const reviewedExecutable = native ? record.pending?.plan.executable.path : undefined
+      if (native && (reviewedExecutable === undefined || record.operation.configDigest === undefined)) {
+        throw new Error('待确认构建缺少原始工具或配置摘要，请重新提交。')
       }
-      const receipt = await operationRequest<BuildSubmitResult>('confirmOperation', {
-        operationId,
-        planDigest: planDigestValue,
-        decidedBy: 'user:page-confirm',
-        sessionId: session.sessionId,
-        sessionTier: session.tier,
-      }, 20_000)
-      diagnostic('operation.confirm', { operation: operationId, reason: receipt.lifecycle })
-      return receipt
+      const selected = resolveSelectedBuild(projectRoot, configId, reviewedExecutable)
+      if (selected.status === 'unavailable') throw new Error(selected.detail ?? selected.message)
+      if (native !== (selected.snapshot.snapshot.inputFiles !== undefined)) throw new Error('构建后端已变化，请重新提交。')
+      if (native && !projectConfigRevisions.matchesRevision(
+        nativeBuildRevisionKey(owner, selected.selected), selected.fingerprint, record.operation.buildConfigRevision,
+      )) {
+        throw new Error('构建配置、入口文件或本机工具已变化，请重新准备构建。')
+      }
+      const registration = await registerBuildConfig(selected)
+      const session = context.current()
+      if (registration.status === 'unavailable') throw new Error(registration.message)
+      if (native && (registration.revision !== record.operation.buildConfigRevision
+        || registration.configDigest !== record.operation.configDigest)) {
+        throw new Error('构建配置、入口文件或本机工具已变化，请重新准备构建。')
+      }
+      if (pendingNativeConfirmations.has(operationId)) throw new Error('该构建正在确认。')
+      if (native) {
+        pendingNativeConfirmations.set(operationId, (root, sessionId) => {
+          if (root !== projectRoot || sessionId !== session.sessionId || !acceptingOperations) return false
+          try {
+            context.current()
+            const latest = resolveSelectedBuild(root, configId, reviewedExecutable)
+            return latest.status === 'resolved' && latest.fingerprint === selected.fingerprint
+          } catch {
+            return false
+          }
+        })
+      }
+      try {
+        const receipt = await operationRequest<BuildSubmitResult>('confirmOperation', {
+          operationId,
+          planDigest: planDigestValue,
+          decidedBy: 'user:page-confirm',
+          sessionId: session.sessionId,
+          sessionTier: session.tier,
+        }, 20_000)
+        diagnostic('operation.confirm', { operation: operationId, reason: receipt.lifecycle })
+        return receipt
+      } finally {
+        if (native) pendingNativeConfirmations.delete(operationId)
+      }
     })
 
-    // GCC 页面提交：工程归属只取发送窗口的登记身份；执行参数只从 Host 已确认的快照解析。
-    ipcMain.handle('desktop:submit-build', async (event, payload: unknown, expectedSessionId: unknown) => {
-      assertWorkspaceIdle()
-      if (!acceptingOperations) throw new Error('dispatch-closed')
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const codingOwner = client
-      let session = sessionContext(projectRoot)
-      if (session === undefined) {
-        throw new Error('该工程没有匹配的活动会话：请在工程自己的会话窗口内提交构建')
-      }
-      const originalSessionId = session.sessionId
-      if (expectedSessionId !== originalSessionId) throw new Error('当前会话已切换，请重新提交构建')
-      const registration = await ensureBuildConfig(projectRoot)
-      if (!registration.ok) throw new Error(registration.error)
-      assertWorkspaceIdle()
-      if (!acceptingOperations) throw new Error('dispatch-closed')
-      session = sessionContext(projectRoot)
-      if (client !== codingOwner || buildProjectForSender(event) !== projectRoot || session?.sessionId !== originalSessionId) {
-        throw new Error('当前会话已切换，请重新提交构建')
-      }
-      const registered = registeredBuildConfigs.get(projectIdForRoot(projectRoot))
-      const parsed = parseBuildSubmission(payload, {
-        projectId: projectIdForRoot(projectRoot),
-        sessionId: session.sessionId,
-        sessionTier: session.tier,
-        config: registered?.config,
-      })
-      if (!parsed.ok) throw new Error(parsed.error)
-      const record = await operationRequest<BuildSubmitResult>('submitBuild', { input: parsed.value }, 15_000)
-      diagnostic('operation.submit', { operation: record.operationId, reason: record.lifecycle })
-      return record
+    // 工程归属取发送窗口的登记身份，执行参数来自已登记快照。
+    ipcMain.handle('desktop:submit-build', async (event, candidateId: unknown, requestId: unknown, expectedSessionId: unknown) => {
+      const parsed = parseProjectBuildSelection({ candidateId })
+      if (!parsed.ok || !('candidateId' in parsed.value)) throw new Error('构建候选编号无效')
+      if (typeof requestId !== 'string' || !/^[-_A-Za-z0-9]{8,64}$/u.test(requestId)) throw new Error('构建请求编号无效')
+      const context = buildSessionFor(event, expectedSessionId)
+      const submitted = await submitBuildCandidate(context.projectRoot, context.current, parsed.value.candidateId, requestId)
+      if (submitted.status === 'unavailable') throw new Error(submitted.message)
+      return submitted.receipt
     })
 
     ipcMain.handle('desktop:get-operation', async (event, payload: unknown) => {

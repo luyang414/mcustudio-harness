@@ -55,6 +55,8 @@ export interface BuildPlanFacts {
   buildConfigRef: { id: string; revision: number }
   executable: BuildExecutableIdentity
   argv: string[]
+  configureArgv?: string[]
+  managedInputs?: { path: string; sha256: string }[]
   cwd: string
   envWhitelist: { name: string; valueRef: string }[]
   resources: { projectRoot: string; writeScopes: string[]; outputScope: string }
@@ -67,12 +69,19 @@ export interface BuildPlanFacts {
 /** 计划步骤：先跑构建，再核对输入封存与产物归属。两个都必需。 */
 function buildSteps(facts: BuildPlanFacts): ResolvedPlanStep[] {
   return [
+    ...(facts.configureArgv === undefined ? [] : [{
+      stepId: 'b0',
+      order: 0,
+      required: true,
+      kind: 'spawn' as const,
+      inputDigest: buildStepInputDigest(facts, facts.configureArgv, facts.managedInputs),
+    }]),
     {
       stepId: 'b1',
       order: 1,
       required: true,
       kind: 'spawn',
-      inputDigest: digestOf({ executable: facts.executable, argv: facts.argv, cwd: facts.cwd, envWhitelist: facts.envWhitelist }),
+      inputDigest: buildStepInputDigest(facts, facts.argv, facts.managedInputs),
     },
     {
       stepId: 'b2',
@@ -82,6 +91,17 @@ function buildSteps(facts: BuildPlanFacts): ResolvedPlanStep[] {
       inputDigest: digestOf({ inputSnapshot: facts.inputSnapshot, expectedArtifacts: facts.expectedArtifacts }),
     },
   ]
+}
+
+export function buildStepInputDigest(
+  facts: Pick<BuildPlanFacts, 'executable' | 'cwd' | 'envWhitelist' | 'resources'>,
+  argv: string[],
+  managedInputs?: BuildPlanFacts['managedInputs'],
+): string {
+  return digestOf({
+    executable: facts.executable, argv, cwd: facts.cwd, envWhitelist: facts.envWhitelist,
+    ...(managedInputs === undefined ? {} : { managedInputs, resources: facts.resources }),
+  })
 }
 
 export function createBuildPlan(facts: BuildPlanFacts): ResolvedPlan {
@@ -115,6 +135,7 @@ export function createBuildPlan(facts: BuildPlanFacts): ResolvedPlan {
       buildConfigRef: facts.buildConfigRef,
       executable: facts.executable.path,
       argv: facts.argv,
+      ...(facts.configureArgv === undefined ? {} : { configureArgv: facts.configureArgv }),
       cwd: facts.cwd,
       outputScope: facts.resources.outputScope,
     })}`,

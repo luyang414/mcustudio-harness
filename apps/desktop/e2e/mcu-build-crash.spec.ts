@@ -145,8 +145,10 @@ async function submitBuild(page: Page): Promise<string> {
 }
 
 async function openRecoveredBuild(page: Page, record: BuildView): Promise<void> {
-  const history = await openBuildHistory(page)
-  await history.getByRole('combobox', { name: '构建记录范围', exact: true }).selectOption({ label: '整个工程' })
+  await page.getByRole('tab', { name: '工程', exact: true }).click({ timeout: 60_000 })
+  const project = page.locator('[data-project-workspace]:visible')
+  await project.locator('summary').filter({ hasText: /^构建历史$/u }).click()
+  const history = project.locator('[data-project-build-history]')
   const card = history.locator(`[data-build-card][data-operation-id=${JSON.stringify(record.operationId)}]`)
   await card.getByRole('button', { name: '查看详情', exact: true }).click({ timeout: 60_000 })
   const detail = buildDetail(page, record.operationId)

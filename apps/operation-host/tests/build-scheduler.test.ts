@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -32,7 +32,10 @@ class TestPort implements OperationHostPort {
   closed = false
   private listener: ((message: unknown) => void) | undefined
 
-  constructor(private readonly onJobPrepared?: (operationId: string) => void) {}
+  constructor(
+    private readonly onJobPrepared?: (operationId: string) => void,
+    private readonly onJobReleased?: (operationId: string) => void,
+  ) {}
 
   postMessage(message: unknown): void {
     this.sent.push(message)
@@ -41,6 +44,9 @@ class TestPort implements OperationHostPort {
       const operationId = record['operationId']
       // 真实链路由主进程回执；探针在这里扮演同一步，验证挂起/交接之后才恢复的时序。
       setTimeout(() => this.onJobPrepared?.(operationId), 0)
+    }
+    if (record['type'] === 'build-job-released' && typeof record['operationId'] === 'string') {
+      this.onJobReleased?.(record['operationId'])
     }
   }
 
@@ -128,6 +134,40 @@ const VALID_HEX = [
   '',
 ].join('\n')
 
+const KEIL_TARGET = '调试 Target (UART)'
+const UV4_LOG = 'Rebuild target: 调试 Target (UART)\r\n0 Error(s), 1 Warning(s).\r\n'
+
+function fakeUv4Factory(options: {
+  exitCode?: number
+  activeProcesses?: number
+  writeLog?: (path: string) => void
+}): BuildProcessFactory {
+  return {
+    async prepare(request): Promise<PreparedBuild> {
+      lastBuildRequest = request
+      return {
+        pid: 4242,
+        jobHandle: 'job-uv4',
+        resume() {},
+        async wait() {
+          const nativeOutput = join(request.cwd, 'Objects')
+          mkdirSync(nativeOutput, { recursive: true })
+          writeFileSync(join(nativeOutput, 'firmware.hex'), VALID_HEX)
+          const logPath = request.args.at(-1)!
+          if (options.writeLog === undefined) writeFileSync(logPath, UV4_LOG)
+          else options.writeLog(logPath)
+          return {
+            activeProcesses: options.activeProcesses ?? 0,
+            ...(options.exitCode === undefined ? {} : { exitCode: options.exitCode }),
+          }
+        },
+        stop() {},
+        close() {},
+      }
+    },
+  }
+}
+
 function deferred(): { promise: Promise<void>; resolve: () => void } {
   let resolve!: () => void
   const promise = new Promise<void>(res => { resolve = res })
@@ -184,6 +224,10 @@ interface Harness {
 }
 
 function harness(options: {
+  backend?: 'cmake-gcc' | 'iar-ewarm'
+  processFactory?: (outputDirectory: string) => BuildProcessFactory
+  stopOnPhaseHandoff?: boolean
+  uv4?: Parameters<typeof fakeUv4Factory>[0]
   behavior?: FakeBehavior
   seal?: Partial<SealResult>
   stopDeadlineMs?: number
@@ -214,7 +258,7 @@ function harness(options: {
   writeScopes?: string[]
   outputScopeTemplate?: string
 } = {}): Harness {
-  const projectRoot = mkdtempSync(join(tmpdir(), 'mcu-build-scheduler-'))
+  const projectRoot = realpathSync.native(mkdtempSync(join(tmpdir(), 'mcu-build-scheduler-')))
   roots.push(projectRoot)
   mkdirSync(join(projectRoot, 'EIDE'), { recursive: true })
   mkdirSync(join(projectRoot, 'Src'), { recursive: true })
@@ -227,9 +271,11 @@ function harness(options: {
     // 目录联接指到工程外：输入快照必须记缺口，成功判据必须拒绝。
     symlinkSync(outside, join(projectRoot, 'linked-input'), 'junction')
   }
-  const makePath = join(projectRoot, 'make.exe')
-  writeFileSync(makePath, 'fake make')
-  const makeStat = createHash('sha256').update('fake make').digest('hex')
+  const toolPath = join(projectRoot, options.backend === 'cmake-gcc' ? 'cmake.exe'
+    : options.backend === 'iar-ewarm' ? 'IarBuild.exe' : options.uv4 === undefined ? 'make.exe' : 'UV4.exe')
+  const toolBytes = options.uv4 === undefined ? 'fake make' : 'fake UV4'
+  writeFileSync(toolPath, toolBytes)
+  const toolDigest = createHash('sha256').update(toolBytes).digest('hex')
   const outputScopeTemplate = options.outputScopeTemplate
     ?? join(projectRoot, '.mcu-desktop', 'mcu', 'builds', '{operationId}', 'output')
   const body: Omit<BuildConfigSnapshot, 'configDigest'> = {
@@ -245,10 +291,10 @@ function harness(options: {
     toolchain: 'gcc',
     projectConfigRevision: 1,
     executable: {
-      path: makePath,
-      version: '3.81',
-      size: 9,
-      sha256: options.toolMismatch === true ? 'a'.repeat(64) : makeStat,
+      path: toolPath,
+      version: options.uv4 === undefined ? '3.81' : '5.43',
+      size: toolBytes.length,
+      sha256: options.toolMismatch === true ? 'a'.repeat(64) : toolDigest,
     },
     argv: ['-j1', 'all'],
     cwd: join(projectRoot, 'EIDE'),
@@ -257,9 +303,43 @@ function harness(options: {
     outputScopeTemplate,
     externalRoots: [],
     macros: ['USE_HAL_DRIVER'],
+    ...(options.uv4 === undefined ? {} : {
+      buildConfigId: 'keil-mdk',
+      displayName: 'Keil MDK',
+      entryType: 'keil-project',
+      entryPath: 'EIDE\\Firmware Demo.uvprojx',
+      target: KEIL_TARGET,
+      toolchain: 'keil-mdk',
+      argv: ['-r', 'Firmware Demo.uvprojx', '-t', KEIL_TARGET, '-j0'],
+      envWhitelist: [],
+    }),
+  }
+  if (options.uv4 !== undefined) writeFileSync(join(body.cwd, 'Firmware Demo.uvprojx'), '<Project/>')
+  const outputDirectory = join(projectRoot, 'native-output')
+  if (options.backend !== undefined) {
+    const cmake = options.backend === 'cmake-gcc'
+    const entryPath = cmake ? 'CMakeLists.txt' : 'Firmware Demo.ewp'
+    const target = cmake ? 'arm-debug' : 'Debug Board'
+    const inputFiles = [entryPath, ...(cmake ? ['CMakePresets.json', 'included-presets.json'] : [])].map(name => {
+      const path = join(projectRoot, name)
+      const bytes = cmake ? '{}' : '<project/>'
+      writeFileSync(path, bytes)
+      return { path, sha256: createHash('sha256').update(bytes).digest('hex') }
+    })
+    Object.assign(body, {
+      buildConfigId: options.backend, entryType: cmake ? 'cmake-project' : 'iar-project',
+      toolchain: options.backend, entryPath, workdir: '.', cwd: projectRoot, target, inputFiles, outputDirectory,
+      ...(cmake ? { configureArgv: ['--preset', 'configure-arm-debug'] } : {}),
+      argv: cmake ? ['--build', '--preset', target] : [entryPath, '-make', target, '-log', 'all'],
+    } satisfies Partial<BuildConfigSnapshot>)
   }
   const snapshot: BuildConfigSnapshot = { ...body, configDigest: configDigestOf(body) }
-  const port = new TestPort(operationId => port.send({ type: 'build-job-accepted', operationId }))
+  let stoppedAtHandoff = false
+  const port = new TestPort(operationId => port.send({ type: 'build-job-accepted', operationId }), operationId => {
+    if (options.stopOnPhaseHandoff !== true || stoppedAtHandoff) return
+    stoppedAtHandoff = true
+    port.request('stop-between-phases', 'stopRunning', { operationId })
+  })
   // 数据库放在工程外：真实布局下 userData 不在工程里，否则确认前的主机写入会改变输入摘要。
   const dataRoot = mkdtempSync(join(tmpdir(), 'mcu-build-host-'))
   roots.push(dataRoot)
@@ -285,7 +365,9 @@ function harness(options: {
   const handle = runOperationHost({
     port,
     databasePath: join(dataRoot, 'operations.sqlite'),
-    buildProcessFactory: fakeFactory({ ...options.behavior, ...(mutate === undefined ? {} : { onExit: mutate }) }),
+    buildProcessFactory: options.processFactory?.(outputDirectory) ?? (options.uv4 === undefined
+      ? fakeFactory({ ...options.behavior, ...(mutate === undefined ? {} : { onExit: mutate }) })
+      : fakeUv4Factory(options.uv4)),
     schedulerOptions: {
       monitorFactory: () => new FakeMonitor(
         {
@@ -334,7 +416,7 @@ function harness(options: {
           projectId: 'd04',
           sessionId: 's1',
           requestId,
-          buildConfigId: 'gcc-make',
+          buildConfigId: snapshot.buildConfigId,
           buildConfigRevision: input.revision ?? 1,
           sessionTier: input.sessionTier ?? 'workspace_write',
         },
@@ -495,6 +577,25 @@ describe('dispatch gate needs an explicit confirmation', () => {
 })
 
 describe('build execution evidence', () => {
+  it('projects the recorded toolchain after a newer build config revision supersedes it', async () => {
+    const run = harness()
+    const { operationId } = await submitAndConfirm(run)
+    await waitForResult(run.port, operationId)
+    const { configDigest: _, ...previous } = run.snapshot
+    const next = {
+      ...previous,
+      revision: 2,
+      entryType: 'keil-project',
+      toolchain: 'keil-mdk',
+      entryPath: 'EIDE\\Firmware Demo.uvprojx',
+      target: KEIL_TARGET,
+      argv: ['-r', 'Firmware Demo.uvprojx', '-t', KEIL_TARGET, '-j0'],
+    }
+    run.port.request('register-keil-revision', 'registerBuildConfig', { snapshot: next })
+    expect(run.port.reply('register-keil-revision')).toMatchObject({ ok: true })
+    expect((await readOperation(run.port, operationId))['buildToolchain']).toBe('gcc')
+  })
+
   it('runs a clean build, archives the evidence and exposes the artifact only on success', async () => {
     const run = harness()
     const { operationId } = await submitAndConfirm(run)
@@ -932,6 +1033,371 @@ describe('build execution evidence', () => {
     const finished = run.port.sent.filter(message =>
       typeof message === 'object' && message !== null && (message as Record<string, unknown>)['type'] === 'build-finished')
     expect(finished).toHaveLength(1)
+  })
+})
+
+describe('managed CMake and IAR phases', () => {
+  function nativeFactory(behavior: {
+    configureExit?: number
+    buildExit?: number
+    writeHex?: boolean
+    keepDepfiles?: boolean
+    holdConfigure?: boolean
+    onConfigureExit?: () => void
+    iarBuildLog?: string
+  } = {}) {
+    const calls: BuildRequest[] = []
+    const resumed: string[] = []
+    const stopped = deferred()
+    const factory = (outputDirectory: string): BuildProcessFactory => ({
+      async prepare(request, onOutput) {
+        calls.push(request)
+        const configure = request.args[0] === '--preset'
+        const cmake = configure || request.args[0] === '--build'
+        const exitCode = configure ? behavior.configureExit ?? 0 : behavior.buildExit ?? 0
+        return {
+          pid: 4242 + calls.length,
+          jobHandle: String(calls.length),
+          resume() {
+            resumed.push(configure ? 'configure' : 'build')
+            if (configure) {
+              if (exitCode !== 0) onOutput('stderr', 'CMake Error at CMakeLists.txt:12 (message):\n  The selected board is unsupported.\n')
+              else onOutput('stdout', 'Configuring done\n')
+              return
+            }
+            mkdirSync(outputDirectory, { recursive: true })
+            if (behavior.writeHex !== false) writeFileSync(join(outputDirectory, 'firmware.hex'), VALID_HEX)
+            if (cmake && behavior.keepDepfiles !== false) {
+              writeFileSync(join(outputDirectory, 'main.d'), 'main.o: ../Src/main.c\n')
+            }
+            if (exitCode !== 0) onOutput('stderr', cmake ? 'main.c:3: error: missing definition\n'
+              : behavior.iarBuildLog ?? 'Error[Pe020]: identifier is undefined\n')
+            else if (cmake) onOutput('stdout', '[2/3] arm-none-eabi-gcc -T ../EIDE/STM32F072.ld -o firmware.elf\n')
+          },
+          async wait() {
+            if (configure && behavior.holdConfigure === true) {
+              await stopped.promise
+              return { exitCode: 1, activeProcesses: 0 }
+            }
+            if (configure) behavior.onConfigureExit?.()
+            return { exitCode, activeProcesses: 0 }
+          },
+          stop() { stopped.resolve() },
+          close() {},
+        }
+      },
+    })
+    return { factory, calls, resumed }
+  }
+
+  it('binds and hands off both CMake Jobs and verifies fresh binary-directory evidence', async () => {
+    const native = nativeFactory()
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId, pending, confirm } = await submitAndConfirm(run)
+    expect(confirm).toMatchObject({ ok: true })
+    expect(pending).toMatchObject({
+      plan: {
+        argv: ['--build', '--preset', 'arm-debug'],
+        resources: { outputScope: run.snapshot.outputDirectory },
+        steps: [{ stepId: 'b0', inputDigest: expect.any(String) }, { stepId: 'b1' }, { stepId: 'b2' }],
+      },
+      facts: { configureArgv: ['--preset', 'configure-arm-debug'], outputDirectory: run.snapshot.outputDirectory },
+    })
+    const result = await waitForResult(run.port, operationId)
+    expect(native.calls.map(call => call.args)).toEqual([run.snapshot.configureArgv, run.snapshot.argv])
+    expect(native.calls.every(call => call.restrictedToken === 1n && call.env['BUILD_DIR'] === undefined)).toBe(true)
+    expect(run.port.sent.filter(frame => String((frame as { type?: string }).type).startsWith('build-job-')).map(frame =>
+      (frame as { type: string }).type)).toEqual([
+      'build-job-prepared', 'build-job-released', 'build-job-prepared', 'build-job-released',
+    ])
+    const facts = (result['attempt'] as { facts?: unknown }).facts
+    expect(result, JSON.stringify(facts)).toMatchObject({
+      buildToolchain: 'cmake-gcc',
+      result: { outcome: 'succeeded', artifacts: [{ role: 'hex' }], steps: [
+        { stepId: 'b0', status: 'succeeded' }, { stepId: 'b1', status: 'succeeded' }, { stepId: 'b2', status: 'succeeded' },
+      ] },
+      attempt: { facts: { coverage: { gap: null, dependencies: 1 }, linkerInput: join(run.projectRoot, 'EIDE', 'STM32F072.ld') } },
+    })
+    const archiveDir = BuildArchive.pathFor(run.projectRoot, operationId)
+    expect(readFileSync(join(archiveDir, 'configure.log'), 'utf8')).toContain('Configuring done')
+    expect(readFileSync(join(archiveDir, 'build-phase.log'), 'utf8')).toContain('firmware.elf')
+    expect(readFileSync(join(archiveDir, 'output', 'firmware.hex'), 'utf8')).toBe(VALID_HEX)
+  })
+
+  it.each([
+    { configureExit: 1, buildExit: 0, outcome: 'failed', phase: 'configure', message: 'The selected board is unsupported.' },
+    { configureExit: 0, buildExit: 1, outcome: 'partial_success', phase: 'build', message: 'missing definition' },
+  ])('records $phase failure and excludes existing HEX', async ({ configureExit, buildExit, outcome, phase, message }) => {
+    const native = nativeFactory({ configureExit, buildExit })
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId } = await submitAndConfirm(run)
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome, artifacts: [], steps: [
+        { stepId: 'b0', status: configureExit === 0 ? 'succeeded' : 'failed' },
+        { stepId: 'b1', status: configureExit === 0 ? 'failed' : 'not_started' },
+        { stepId: 'b2', status: 'not_started' },
+      ] },
+      attempt: { facts: { diagnostics: {
+        phase, first: { severity: 'error', message: expect.stringContaining(message) },
+        logEvidenceId: (phase === 'configure' ? 'ev-configure-log-' : 'ev-log-') + operationId,
+      } } },
+    })
+    expect(native.resumed).toEqual(configureExit === 0 ? ['configure', 'build'] : ['configure'])
+  })
+
+  it('stops at the Job handoff without preparing the CMake build Job', async () => {
+    const native = nativeFactory()
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory, stopOnPhaseHandoff: true })
+    const { operationId } = await submitAndConfirm(run)
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      operation: { lifecycle: 'stopped' },
+      result: { outcome: 'partial_success', artifacts: [], steps: [{ status: 'succeeded' }, { status: 'not_started' }, { status: 'not_started' }] },
+    })
+    expect(native.calls).toHaveLength(1)
+  })
+
+  it('terminates a running configure Job without starting the build', async () => {
+    const native = nativeFactory({ holdConfigure: true })
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId } = await submitAndConfirm(run)
+    await vi.waitFor(() => expect(native.resumed).toEqual(['configure']))
+    run.port.request('stop-configure', 'stopRunning', { operationId })
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      operation: { lifecycle: 'stopped' },
+      result: { steps: [{ status: 'stopped' }, { status: 'not_started' }, { status: 'not_started' }] },
+    })
+    expect(native.calls).toHaveLength(1)
+  })
+
+  it('invalidates approval when a consulted preset include changes before dispatch', async () => {
+    const native = nativeFactory()
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId } = run.submit() as { operationId: string }
+    const awaiting = await waitForLifecycle(run.port, operationId, 'awaiting_confirmation')
+    writeFileSync(join(run.projectRoot, 'included-presets.json'), '{"changed":true}')
+    run.port.request('changed-input-confirm', 'confirmOperation', {
+      operationId, planDigest: (awaiting['pending'] as { planDigest: string }).planDigest,
+      decidedBy: 'user:test', sessionId: 's1', sessionTier: 'workspace_write',
+    })
+    await replyFor(run.port, 'changed-input-confirm')
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome: 'blocked', failureCode: 'project_config_error' },
+    })
+    expect(native.calls).toHaveLength(0)
+  })
+
+  it('revalidates consulted presets after configure before preparing the build Job', async () => {
+    const native = nativeFactory({ onConfigureExit: () => {
+      writeFileSync(join(run.projectRoot, 'included-presets.json'), '{"changed":true}')
+    } })
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId } = await submitAndConfirm(run)
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome: 'partial_success', failureCode: 'project_config_error', artifacts: [] },
+    })
+    expect(native.calls).toHaveLength(1)
+  })
+
+  it('does not attribute a HEX from configure to the CMake build phase', async () => {
+    const native = nativeFactory({ writeHex: false, onConfigureExit: () => {
+      writeFileSync(join(run.snapshot.outputDirectory!, 'firmware.hex'), VALID_HEX)
+    } })
+    const run = harness({ backend: 'cmake-gcc', processFactory: native.factory })
+    const { operationId } = await submitAndConfirm(run)
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome: 'unverified', artifacts: [] },
+      attempt: { facts: { hex: null } },
+    })
+    expect(native.resumed).toEqual(['configure', 'build'])
+  })
+
+  it('blocks IAR dispatch when the declared output directory becomes a junction', async () => {
+    const native = nativeFactory()
+    const run = harness({ backend: 'iar-ewarm', processFactory: native.factory })
+    const { operationId } = run.submit() as { operationId: string }
+    const awaiting = await waitForLifecycle(run.port, operationId, 'awaiting_confirmation')
+    const outside = mkdtempSync(join(tmpdir(), 'iar-output-junction-'))
+    roots.push(outside)
+    symlinkSync(outside, run.snapshot.outputDirectory!, 'junction')
+    run.port.request('linked-output-confirm', 'confirmOperation', {
+      operationId, planDigest: (awaiting['pending'] as { planDigest: string }).planDigest,
+      decidedBy: 'user:test', sessionId: 's1', sessionTier: 'workspace_write',
+    })
+    await replyFor(run.port, 'linked-output-confirm')
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome: 'blocked', failureCode: 'project_config_error', artifacts: [] },
+    })
+    expect(native.calls).toHaveLength(0)
+  })
+
+  it('reports an IAR native compiler error and leaves existing HEX out of the result', async () => {
+    const native = nativeFactory({ buildExit: 1, writeHex: false })
+    const run = harness({ backend: 'iar-ewarm', processFactory: native.factory })
+    mkdirSync(run.snapshot.outputDirectory!)
+    writeFileSync(join(run.snapshot.outputDirectory!, 'firmware.hex'), VALID_HEX)
+    const { operationId } = await submitAndConfirm(run)
+    expect(await waitForResult(run.port, operationId)).toMatchObject({
+      result: { outcome: 'failed', processExit: { exitCode: 1 }, artifacts: [] },
+      attempt: { facts: { diagnostics: { phase: 'build', first: { severity: 'error',
+        message: 'Error[Pe020]: identifier is undefined' } }, hex: null } },
+    })
+  })
+
+  it('passes the host system drive to IAR and preserves a driver failure with zero compiler errors', async () => {
+    vi.stubEnv('SystemDrive', 'C:')
+    try {
+      const native = nativeFactory({ buildExit: 1, writeHex: false,
+        iarBuildLog: 'Total number of errors: 0\nTotal number of warnings: 0\nBuild failed\n' })
+      const run = harness({ backend: 'iar-ewarm', processFactory: native.factory })
+      const { operationId } = await submitAndConfirm(run)
+      expect(native.calls[0]?.env['SystemDrive']).toBe('C:')
+      expect(await waitForResult(run.port, operationId)).toMatchObject({
+        result: { outcome: 'failed', processExit: { exitCode: 1 }, artifacts: [] },
+        attempt: { facts: { diagnostics: {
+          phase: 'build', errors: 0, warnings: 0, first: { severity: 'error', message: 'Build failed' },
+          logEvidenceId: 'ev-log-' + operationId,
+        } } },
+      })
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it.each([
+    { backend: 'cmake-gcc', stale: false, keepDepfiles: false, writeHex: true, gap: 'no-dependency-files' },
+    { backend: 'cmake-gcc', stale: true, keepDepfiles: true, writeHex: true, gap: null },
+    { backend: 'iar-ewarm', stale: true, keepDepfiles: false, writeHex: false, gap: 'iar-native-dependency-evidence-unavailable' },
+    { backend: 'iar-ewarm', stale: false, keepDepfiles: false, writeHex: true, gap: 'iar-native-dependency-evidence-unavailable' },
+  ] as const)('fails closed for $backend with stale=$stale and depfiles=$keepDepfiles', async ({ backend, stale, keepDepfiles, writeHex, gap }) => {
+    const native = nativeFactory({ writeHex, keepDepfiles })
+    const run = harness({ backend, processFactory: native.factory })
+    if (stale) {
+      mkdirSync(run.snapshot.outputDirectory!)
+      const path = join(run.snapshot.outputDirectory!, 'firmware.hex')
+      writeFileSync(path, VALID_HEX)
+      utimesSync(path, 1, 1)
+    }
+    const { operationId } = await submitAndConfirm(run)
+    const result = await waitForResult(run.port, operationId)
+    expect(result).toMatchObject({
+      buildToolchain: backend,
+      result: { outcome: 'unverified', artifacts: [] },
+      attempt: { facts: { coverage: { gap }, hex: stale ? null : 'output/firmware.hex' } },
+    })
+    if (backend === 'iar-ewarm') {
+      expect(native.calls.map(call => call.args)).toEqual([['Firmware Demo.ewp', '-make', 'Debug Board', '-log', 'all']])
+    }
+  })
+})
+
+describe('Keil UV4 builds', () => {
+  it('runs the confirmed command, ingests the converged log and leaves native output in place', async () => {
+    const run = harness({ uv4: { exitCode: 1 } })
+    const { operationId, pending, confirm } = await submitAndConfirm(run)
+    expect(confirm).toMatchObject({ ok: true, result: { lifecycle: 'running' } })
+    const archiveDir = BuildArchive.pathFor(run.projectRoot, operationId)
+    const args = ['-r', 'Firmware Demo.uvprojx', '-t', KEIL_TARGET, '-j0', '-o', join(archiveDir, 'uv4.log')]
+    expect(pending?.['plan']).toMatchObject({
+      argv: args,
+      expectedArtifacts: [],
+      inputSnapshot: {
+        linker: { script: '(unresolved)' },
+        coverage: { gaps: expect.arrayContaining(['keil-native-build-evidence-unavailable']) },
+      },
+    })
+    const read = await waitForResult(run.port, operationId)
+    expect(lastBuildRequest).toMatchObject({ args, cwd: run.snapshot.cwd, restrictedToken: 1n })
+    expect(lastBuildRequest?.env['BUILD_DIR']).toBeUndefined()
+    expect(read).toMatchObject({
+      buildToolchain: 'keil-mdk',
+      operation: { lifecycle: 'ended' },
+      occupancy: { state: 'released' },
+      result: { outcome: 'unverified', termination: 'completed', processExit: { exitCode: 1 }, artifacts: [] },
+      attempt: { facts: {
+        evidenceGaps: expect.arrayContaining(['keil-native-build-evidence-unavailable']),
+        diagnostics: { phase: 'build', errors: 0, warnings: 1, logEvidenceId: 'ev-log-' + operationId },
+      } },
+      logs: [expect.objectContaining({ text: UV4_LOG })],
+    })
+    expect(readFileSync(join(archiveDir, 'build.log'), 'utf8')).toBe(UV4_LOG)
+    expect(readFileSync(join(archiveDir, 'uv4.log'), 'utf8')).toBe(UV4_LOG)
+    expect(readFileSync(join(run.snapshot.cwd, 'Objects', 'firmware.hex'), 'utf8')).toBe(VALID_HEX)
+  })
+
+  it.each([
+    { exitCode: 0, outcome: 'unverified', step: 'succeeded' },
+    { exitCode: 2, outcome: 'failed', step: 'failed' },
+    { exitCode: 3, outcome: 'failed', step: 'failed' },
+    { exitCode: undefined, outcome: 'unverified', step: 'unknown' },
+  ])('classifies UV4 exit $exitCode as $outcome', async ({ exitCode, outcome, step }) => {
+    const run = harness({ uv4: exitCode === undefined ? {} : { exitCode } })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read['result']).toMatchObject({ outcome, artifacts: [], steps: [expect.objectContaining({ status: step }), expect.anything()] })
+    const result = read['result'] as Record<string, unknown>
+    expect(result['processExit']).toEqual(exitCode === undefined ? undefined : { exitCode })
+    expect(read['occupancy']).toMatchObject({ state: 'released' })
+  })
+
+  it('leaves the UV4 log unread while the Job still has live processes', async () => {
+    const run = harness({ uv4: { exitCode: 0, activeProcesses: 1 } })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read).toMatchObject({ operation: { lifecycle: 'result_unknown' }, occupancy: { state: 'release_pending' }, logs: [] })
+    expect(run.port.sent).not.toContainEqual(expect.objectContaining({ type: 'build-job-released', operationId }))
+  })
+
+  it('records a UV4 failure even when result.json cannot be written', async () => {
+    const run = harness({
+      uv4: {
+        exitCode: 2,
+        writeLog: path => {
+          writeFileSync(path, '2 Error(s)\r\n')
+          mkdirSync(join(dirname(path), 'result.json'))
+        },
+      },
+    })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read).toMatchObject({
+      result: { outcome: 'failed', processExit: { exitCode: 2 } },
+      attempt: { facts: { archiveVerified: false } },
+    })
+  })
+
+  it.each([
+    { name: 'missing', writeLog: (_path: string) => {}, gap: 'keil-uv4-log-missing' },
+    { name: 'a directory', writeLog: (path: string) => { mkdirSync(path) }, gap: 'keil-uv4-log-unsafe' },
+    {
+      name: 'hard-linked to an input file',
+      writeLog: (path: string) => { linkSync(join(dirname(path), '..', '..', '..', '..', 'Src', 'main.c'), path) },
+      gap: 'keil-uv4-log-unsafe',
+    },
+  ])('skips ingestion when the UV4 log is $name', async ({ writeLog, gap }) => {
+    const run = harness({ uv4: { exitCode: 0, writeLog } })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read).toMatchObject({
+      result: { outcome: 'unverified' },
+      attempt: { facts: { evidenceGaps: expect.arrayContaining([gap]) } },
+      logs: [],
+    })
+  })
+
+  it('caps the bytes copied from an oversized UV4 log', async () => {
+    const run = harness({
+      uv4: { exitCode: 0, writeLog: path => writeFileSync(path, 'x'.repeat(512 * 1024) + 'omitted tail') },
+    })
+    const { operationId } = await submitAndConfirm(run)
+    const read = await waitForResult(run.port, operationId)
+    expect(read).toMatchObject({
+      result: { outcome: 'unverified' },
+      attempt: { facts: { evidenceGaps: expect.arrayContaining(['keil-uv4-log-truncated']) } },
+      logs: [expect.objectContaining({ text: expect.stringContaining('UV4 log truncated') })],
+    })
+    const log = readFileSync(join(BuildArchive.pathFor(run.projectRoot, operationId), 'build.log'), 'utf8')
+    expect(log).toMatch(/^x{524288}\n/u)
+    expect(log).not.toContain('omitted tail')
   })
 })
 

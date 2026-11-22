@@ -91,9 +91,11 @@ export interface BuildPlanFactsView {
   planDigest: string
   executable: string
   argv: string[]
+  configureArgv?: string[]
   cwd: string
   writeScopes: string[]
   outputScope: string
+  outputDirectory?: string
   requiredConfirmation: 'none' | 'standard' | 'strong' | 'dual'
   inputFileCount: number
   evidenceGaps: string[]
@@ -120,7 +122,29 @@ export interface BuildEvidenceView {
   locator?: string
 }
 
+export const BUILD_TOOLCHAINS = ['gcc', 'keil-mdk', 'cmake-gcc', 'iar-ewarm'] as const
+export type BuildToolchain = typeof BUILD_TOOLCHAINS[number]
+
+export const BUILD_PHASES = ['configure', 'build'] as const
+export const BUILD_PHASE_STATUSES = ['not_started', 'succeeded', 'failed', 'stopped', 'skipped', 'unknown'] as const
+export interface BuildPhaseResult {
+  phase: typeof BUILD_PHASES[number]
+  status: typeof BUILD_PHASE_STATUSES[number]
+}
+
+export interface BuildDiagnosticSummary {
+  phase: BuildPhaseResult['phase']
+  logEvidenceId: string
+  errors?: number
+  warnings?: number
+  flashBytes?: number
+  ramBytes?: number
+  first?: { severity: 'error' | 'warning'; message: string }
+}
+
 export interface BuildRecordView {
+  diagnostics?: BuildDiagnosticSummary
+  phases?: BuildPhaseResult[]
   operationId: string
   shortId: string
   projectId: string
@@ -129,6 +153,7 @@ export interface BuildRecordView {
   /** 被新提交替代时指向新操作。 */
   replacedBy?: string
   configLabel: string
+  toolchain?: BuildToolchain
   lifecycle: McuOperationLifecycle
   lifecycleLabel: string
   outcome?: McuOperationOutcome
@@ -175,6 +200,7 @@ export interface BuildSummaryView {
   lifecycleLabel: string
   outcomeLabel?: string
   configLabel: string
+  toolchain?: BuildToolchain
   sessionId: string
   updatedAt: string
   hexAvailable: boolean
@@ -185,6 +211,30 @@ export interface BuildRecordQuery {
   afterLogSeq?: number
   limit?: number
 }
+
+export const BUILD_BACKENDS = ['keil', 'makefile', 'cmake', 'iar'] as const
+export type BuildBackend = typeof BUILD_BACKENDS[number]
+
+export type ProjectBuildCommand =
+  | { action: 'build'; requestedBackend?: BuildBackend }
+  | { candidateId: string }
+
+export interface BuildCandidate {
+  id: string
+  entryPath: string
+  target: string
+  toolchain: BuildToolchain
+  displayName: string
+  toolPath: string
+  toolVersion: string
+}
+
+export type BuildPreparation =
+  | { status: 'ready'; candidate: BuildCandidate }
+  | { status: 'choose'; entries: readonly BuildCandidate[] }
+  | { status: 'unavailable'; message: string; detail?: string }
+
+export type ProjectBuildSubmission = BuildPreparation | { status: 'submitted'; receipt: BuildSubmitResult }
 
 export interface BuildRecordResult {
   view: BuildRecordView

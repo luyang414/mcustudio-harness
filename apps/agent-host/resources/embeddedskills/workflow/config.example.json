@@ -1,0 +1,15 @@
+{
+  "tools": {
+    "cmake": "cmake",
+    "uv4": "UV4.exe",
+    "iarbuild": "IarBuild.exe",
+    "make": "make",
+    "gcc": "arm-none-eabi-gcc",
+    "unify_builder": "unify_builder",
+    "jlink": "JLinkExe",
+    "jlink_gdb": "JLinkGDBServerCLExe",
+    "openocd": "openocd",
+    "probe_rs": "probe-rs",
+    "gdb": "arm-none-eabi-gdb"
+  }
+}

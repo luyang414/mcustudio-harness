@@ -10,15 +10,17 @@
 import type {
   BuildArtifactView,
   BuildEvidenceView,
+  BuildPhaseResult,
   BuildPlanFactsView,
   BuildRecordResult,
   BuildRecordView,
   BuildSummaryView,
+  BuildToolchain,
   McuFailureCode,
   McuOperationLifecycle,
   McuOperationOutcome,
 } from '@agent-desktop/desktop-protocol'
-import { MCU_FAILURE_LABELS } from '@agent-desktop/desktop-protocol'
+import { buildDiagnosticAt, MCU_FAILURE_LABELS } from '@agent-desktop/desktop-protocol'
 import type {
   FailureCode,
   ImpactAssessment,
@@ -84,6 +86,7 @@ export interface McuOperationLogDto {
 
 export interface McuOperationReadDto {
   operation: McuOperationRecordDto
+  buildToolchain?: BuildToolchain
   result?: OperationResult
   results: OperationResult[]
   logs: McuOperationLogDto[]
@@ -125,12 +128,32 @@ function shortId(operationId: string): string {
 export function buildRecordView(read: McuOperationReadDto, log?: McuOperationLogDto[]): BuildRecordView {
   const { operation } = read
   const result = read.result
+  const phases = read.buildToolchain === 'cmake-gcc'
+    ? result?.steps.flatMap((step): BuildPhaseResult[] => {
+      if (step.stepId === 'b0') return [{ phase: 'configure', status: step.status }]
+      if (step.stepId === 'b1') return [{ phase: 'build', status: step.status }]
+      return []
+    })
+    : undefined
+  const outcomeLabel = result?.outcome === 'partial_success'
+    && phases?.some(phase => phase.phase === 'build' && phase.status === 'failed')
+    ? '编译失败（配置成功）'
+    : result === undefined ? undefined : OUTCOME_LABELS[result.outcome as McuOperationOutcome]
   const artifacts: BuildArtifactView[] = (result?.artifacts ?? []).map(artifact => ({
     artifactId: artifact.artifactId,
     sha256: artifact.sha256,
     size: artifact.size,
     label: `HEX · ${artifact.size} B · ${artifact.sha256.slice(0, 12)}…`,
   }))
+  const facts = read.attempt?.facts
+  let diagnostics: BuildRecordView['diagnostics']
+  if (typeof facts === 'object' && facts !== null && 'diagnostics' in facts) {
+    try {
+      diagnostics = buildDiagnosticAt(facts.diagnostics, 'diagnostics')
+    } catch {
+      // Older or incomplete attempt facts may lack a usable summary.
+    }
+  }
   const releaseState = read.occupancy?.state ?? 'none'
   const enforcementOf = (value: unknown): { level: 'acl' | 'acl-partial'; reasons: string[] } | undefined => {
     if (typeof value !== 'object' || value === null) return undefined
@@ -176,14 +199,22 @@ export function buildRecordView(read: McuOperationReadDto, log?: McuOperationLog
     capturedAt: ref.capturedAt,
     ...(ref.locator === undefined ? {} : { locator: ref.locator }),
   }))
+  const pendingFacts = read.pending?.facts
+  const configureArgv = typeof pendingFacts === 'object' && pendingFacts !== null && 'configureArgv' in pendingFacts
+    && Array.isArray(pendingFacts.configureArgv) && pendingFacts.configureArgv.every((arg: unknown) => typeof arg === 'string')
+    ? pendingFacts.configureArgv as string[] : undefined
+  const outputDirectory = typeof pendingFacts === 'object' && pendingFacts !== null && 'outputDirectory' in pendingFacts
+    && typeof pendingFacts.outputDirectory === 'string' ? pendingFacts.outputDirectory : undefined
   const pendingPlan: BuildPlanFactsView | undefined = read.pending === undefined ? undefined : {
     planId: read.pending.plan.planId,
     planDigest: read.pending.planDigest,
     executable: read.pending.plan.executable.path,
     argv: [...read.pending.plan.argv],
+    ...(configureArgv === undefined ? {} : { configureArgv }),
     cwd: read.pending.plan.cwd,
     writeScopes: [...read.pending.plan.resources.writeScopes],
     outputScope: read.pending.plan.resources.outputScope,
+    ...(outputDirectory === undefined ? {} : { outputDirectory }),
     requiredConfirmation: read.pending.assessment.requiredConfirmation,
     inputFileCount: read.pending.plan.inputSnapshot.coverage.fileCount,
     evidenceGaps: [...read.pending.plan.inputSnapshot.coverage.gaps],
@@ -202,11 +233,12 @@ export function buildRecordView(read: McuOperationReadDto, log?: McuOperationLog
     configLabel: operation.buildConfigId === undefined
       ? '未登记配置'
       : `${operation.buildConfigId}@${operation.buildConfigRevision ?? '?'}`,
+    ...(read.buildToolchain === undefined ? {} : { toolchain: read.buildToolchain }),
     lifecycle: operation.lifecycle as McuOperationLifecycle,
     lifecycleLabel: LIFECYCLE_LABELS[operation.lifecycle as McuOperationLifecycle],
     ...(result === undefined ? {} : {
       outcome: result.outcome as McuOperationOutcome,
-      outcomeLabel: OUTCOME_LABELS[result.outcome as McuOperationOutcome],
+      ...(outcomeLabel === undefined ? {} : { outcomeLabel }),
     }),
     failureCode: (result?.failureCode ?? null) as McuFailureCode | null,
     ...(result?.failureCode == null ? {} : { failureLabel: FAILURE_LABELS[result.failureCode as McuFailureCode] }),
@@ -219,6 +251,8 @@ export function buildRecordView(read: McuOperationReadDto, log?: McuOperationLog
     hexAvailable,
     artifacts: hexAvailable ? artifacts : [],
     evidence,
+    ...(diagnostics === undefined ? {} : { diagnostics }),
+    ...(phases === undefined || phases.length === 0 ? {} : { phases }),
     logs: log ?? read.logs,
     nextAfterLogSeq: read.nextAfterLogSeq,
     hasMoreLogs: read.hasMore,
@@ -260,6 +294,7 @@ export function summarizeOperation(read: McuOperationReadDto): BuildSummaryView 
     lifecycleLabel: view.lifecycleLabel,
     ...(view.outcomeLabel === undefined ? {} : { outcomeLabel: view.outcomeLabel }),
     configLabel: view.configLabel,
+    ...(view.toolchain === undefined ? {} : { toolchain: view.toolchain }),
     sessionId: view.sessionId,
     updatedAt: view.updatedAt,
     hexAvailable: view.hexAvailable,

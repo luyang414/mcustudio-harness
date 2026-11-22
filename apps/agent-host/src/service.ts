@@ -121,7 +121,6 @@ export interface HostService {
   projectKnowledge?: import('./coding-service.js').CodingService['projectKnowledge']
   answerQuestion?(input: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion?(ref: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionRef): Promise<boolean>
-  attachQuestionWait?(callId: string): { question?: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionView; remainingMs: number }
   updateQueue?(itemId: string, action: import('@agent-desktop/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
   acknowledgeQueueRecovery?(input: { recoveryId: string; revision: number }): Promise<boolean>
   forkSession?(sourceMessageId: string): Promise<string | undefined>

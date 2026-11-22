@@ -1,8 +1,8 @@
 import type { BuildRecordView } from '@agent-desktop/desktop-protocol'
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
-  BuildRecordDetails, readBuildDetail, readSessionBuildPage, requestBuildAction, SessionBuildView, submitSessionBuild,
+  BuildRecordDetails, prepareSessionBuild, ProjectBuildHistory, readBuildDetail, readSessionBuildPage, requestBuildAction, SessionBuildView,
 } from '../src/adapters/desktop-client/build-dock'
 
 function record(overrides: Partial<BuildRecordView> = {}): BuildRecordView {
@@ -30,7 +30,14 @@ describe('session build history', () => {
     const html = renderToStaticMarkup(<SessionBuildView sessionId="workspace:session" openDetails={() => {}} />)
     expect(html.match(/aria-label="构建"/gu)).toHaveLength(1)
     expect(html).toContain('读取构建记录…')
-    expect(html).toContain('构建记录范围')
+    expect(html).not.toContain('构建记录范围')
+    expect(html).not.toContain('mcustudio.json')
+  })
+
+  it('renders the project history without a second build action', () => {
+    const html = renderToStaticMarkup(<ProjectBuildHistory sessionId="workspace:session" openDetails={() => {}} />)
+    expect(html).toContain('data-project-build-history')
+    expect(html).not.toContain('aria-label="构建"')
   })
 
   it('uses the plain Host session ID and keeps the Host cursor across pages', async () => {
@@ -39,7 +46,6 @@ describe('session build history', () => {
     const foreign = record({ operationId: 'foreign', sessionId: 'other' })
     const api = {
       getView: async () => desktopView(),
-      configInfo: async () => ({ available: false }),
       listOperations: async (query: { sessionId?: string; limit?: number; cursor?: string }) => {
         expect(query.sessionId).toBe('session')
         expect(query.limit).toBe(20)
@@ -59,7 +65,6 @@ describe('session build history', () => {
     const latest = record()
     const api = {
       getView: async () => desktopView(),
-      configInfo: async () => ({ available: true }),
       listOperations: async (query: unknown) => {
         expect(query).toEqual({ sessionId: 'session', limit: 1 })
         return { records: [latest] }
@@ -78,7 +83,6 @@ describe('session build history', () => {
     const foreignSessionRecord = record({ sessionId: 'other' })
     const api = {
       getView: async () => desktopView(),
-      configInfo: async () => ({ available: true }),
       listOperations: async (query: unknown) => {
         expect(query).toEqual({ limit: 20 })
         return { records: [foreignSessionRecord] }
@@ -93,7 +97,6 @@ describe('session build history', () => {
     let sessionId = 'session'
     const api = {
       getView: async () => desktopView(sessionId),
-      configInfo: async () => ({ available: true }),
       listOperations: async () => {
         sessionId = 'other'
         return { records: [record()] }
@@ -174,26 +177,59 @@ describe('session build details', () => {
 })
 
 describe('session build submission', () => {
-  const input = { configId: 'gcc', revision: 1, requestId: 'req-12345678' }
+  const requestId = 'req-12345678'
+  const candidate = { id: 'candidate-42', entryPath: 'Makefile', target: 'all', toolchain: 'gcc' as const,
+    displayName: 'Make', toolPath: 'D:/tools/make.exe', toolVersion: 'GNU Make 4' }
 
   it('passes the active Host session ID as a separate bridge argument', async () => {
     const api = {
       getView: async () => desktopView(),
-      submitBuild: async (payload: unknown, expectedSessionId?: string) => {
-        expect(payload).toEqual({ configId: 'gcc', revision: 1, requestId: 'req-12345678' })
+      prepareBuild: vi.fn(async () => ({ status: 'ready' as const, candidate })),
+      submitBuild: async (candidateId: string, receivedRequestId: string, expectedSessionId: string) => {
+        expect(candidateId).toBe(candidate.id)
+        expect(receivedRequestId).toBe(requestId)
         expect(expectedSessionId).toBe('session')
         return { operationId: 'submitted' }
       },
     }
-    await expect(submitSessionBuild(api, 'workspace:session', input, () => true)).resolves.toEqual({ operationId: 'submitted' })
+    await expect(prepareSessionBuild(api, 'workspace:session', undefined, requestId, () => true))
+      .resolves.toEqual({ status: 'submitted', operationId: 'submitted' })
+    expect(api.prepareBuild).toHaveBeenCalledWith('session')
   })
 
   it('rejects a different active workspace or a detached submission control', async () => {
     const api = {
       getView: async () => desktopView(),
+      prepareBuild: vi.fn(async () => ({ status: 'ready' as const, candidate })),
       submitBuild: async (): Promise<never> => { throw new Error('submission should not reach the bridge') },
     }
-    await expect(submitSessionBuild(api, 'other:session', input, () => true)).rejects.toThrow('当前会话已切换')
-    await expect(submitSessionBuild(api, 'workspace:session', input, () => false)).rejects.toThrow('当前会话已切换')
+    await expect(prepareSessionBuild(api, 'other:session', undefined, requestId, () => true)).rejects.toThrow('当前会话已切换')
+    await expect(prepareSessionBuild(api, 'workspace:session', undefined, requestId, () => false)).rejects.toThrow('当前会话已切换')
+    expect(api.prepareBuild).not.toHaveBeenCalled()
+  })
+
+  it('returns candidate choices without submitting a build', async () => {
+    const choices = { status: 'choose' as const, entries: [candidate] }
+    const api = {
+      getView: async () => desktopView(),
+      prepareBuild: async () => choices,
+      submitBuild: vi.fn(),
+    }
+    await expect(prepareSessionBuild(api, 'workspace:session', undefined, requestId, () => true)).resolves.toEqual(choices)
+    expect(api.submitBuild).not.toHaveBeenCalled()
+  })
+
+  it('discards preparation when the active session changes before submission', async () => {
+    let active = 'session'
+    const api = {
+      getView: async () => desktopView(active),
+      prepareBuild: async () => {
+        active = 'other'
+        return { status: 'ready' as const, candidate }
+      },
+      submitBuild: vi.fn(),
+    }
+    await expect(prepareSessionBuild(api, 'workspace:session', undefined, requestId, () => true)).rejects.toThrow('当前会话已切换')
+    expect(api.submitBuild).not.toHaveBeenCalled()
   })
 })

@@ -91,6 +91,8 @@ export interface OperationAttemptView {
 
 export interface OperationReadModel {
   operation: OperationRecord
+  /** 工具链来自本次操作记录的配置修订，包括已被取代的历史快照。 */
+  buildToolchain?: BuildConfigSnapshot['toolchain']
   result?: OperationResult
   results: OperationResult[]
   logs: OperationLog[]
@@ -519,6 +521,16 @@ export class OperationStore {
       WHERE project_id = ? AND build_config_id = ? AND revision = ? AND superseded_at IS NULL
     `).get(projectId, buildConfigId, revision) as Record<string, unknown> | undefined
     return row === undefined ? undefined : JSON.parse(String(row['snapshot_json'])) as BuildConfigSnapshot
+  }
+
+  private recordedBuildToolchain(operation: OperationRecord): BuildConfigSnapshot['toolchain'] | undefined {
+    if (operation.buildConfigId === undefined || operation.buildConfigRevision === undefined) return undefined
+    const row = this.db.prepare(`
+      SELECT json_extract(snapshot_json, '$.toolchain') AS toolchain FROM build_config_snapshots
+      WHERE project_id = ? AND build_config_id = ? AND revision = ?
+    `).get(operation.projectId, operation.buildConfigId, operation.buildConfigRevision)
+    const toolchain = row?.['toolchain']
+    return toolchain === 'gcc' || toolchain === 'keil-mdk' || toolchain === 'cmake-gcc' || toolchain === 'iar-ewarm' ? toolchain : undefined
   }
 
   latestConfigRevision(projectId: string, buildConfigId: string): number | undefined {
@@ -1106,6 +1118,7 @@ export class OperationStore {
     if (!Number.isSafeInteger(after) || after < 0) throw new Error('invalid afterLogSeq')
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 500) throw new Error('invalid log limit')
     const operation = this.requireRecord(id)
+    const buildToolchain = this.recordedBuildToolchain(operation)
     const rows = this.db.prepare(`
       SELECT seq, text, created_at FROM operation_logs
       WHERE operation_id = ? AND seq > ? ORDER BY seq LIMIT ?
@@ -1124,6 +1137,7 @@ export class OperationStore {
     const current = results.at(-1)
     return {
       operation,
+      ...(buildToolchain === undefined ? {} : { buildToolchain }),
       ...(current === undefined ? {} : { result: current }),
       results,
       logs,

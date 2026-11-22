@@ -25,6 +25,7 @@ export {
   parseHostParams,
   parseHostResult,
   parseMainFrame,
+  buildDiagnosticAt,
   type ActiveTaskView,
   type CallFrame,
   type CodingActionResult,
@@ -134,6 +135,14 @@ export type {
   BuildRecheckRequest,
   BuildRecheckResponse,
   BuildSubmitRequest,
+  BuildPreparation,
+  BuildBackend,
+  BuildCandidate,
+  BuildDiagnosticSummary,
+  BuildPhaseResult,
+  BuildToolchain,
+  ProjectBuildCommand,
+  ProjectBuildSubmission,
   BuildSubmitResult,
   BuildSummaryView,
   McuFailureCode,
@@ -155,4 +164,6 @@ export type {
   ProviderStatusReportView,
   ProviderStatusView,
 } from './provider.js'
-export type { ProjectBuildResult, ProjectBuildReplyFrame } from './frames.js'
+export type { ProjectBuildResult, ProjectBuildReplyFrame, ProjectBuildRequestFrame } from './frames.js'
+export { BUILD_BACKENDS } from './mcu-build.js'
+export { BUILD_CONFIG_ID_PATTERN, parseProjectBuildSelection } from './project-build-submission.js'

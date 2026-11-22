@@ -88,6 +88,7 @@ export function classifyDependencyCoverage(
   roots: readonly string[],
   toolchainRoot?: string,
   baseDir = process.cwd(),
+  excludedRoot?: string,
 ): DependencyCoverage {
   if (dependencyFiles.length === 0) return { files: 0, dependencies: 0, uncovered: [], gap: 'no-dependency-files' }
   const parsed = new Set<string>()
@@ -105,6 +106,13 @@ export function classifyDependencyCoverage(
   for (const dependency of parsed) {
     // 相对依赖相对构建 cwd，不是宿主进程；否则同一份 .d 会被判成越界。
     const absolute = isAbsolute(dependency) ? dependency : resolve(baseDir, dependency)
+    if (excludedRoot !== undefined) {
+      const fromOutput = relative(excludedRoot, absolute)
+      if (fromOutput === '' || (!fromOutput.startsWith('..') && !isAbsolute(fromOutput))) {
+        uncovered.push(dependency)
+        continue
+      }
+    }
     const covered = roots.some(root => {
       const relativePath = relative(resolve(root), absolute)
       return relativePath === '' || (!relativePath.startsWith('..') && !isAbsolute(relativePath))

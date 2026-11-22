@@ -18,6 +18,12 @@
 
 技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。
 
+Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。Python 和每个 Skill 要求的外部工具由本机提供。工作区写入模式下，调用工程外的内置脚本或工具配置需要单次完全权限审批。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
+
+会话构建按 `workflow` 的操作指引加载工具链 Skill，通过 `exec_command` 运行相应脚本或原生工具。构建结果来自当前会话的命令回执和原生日志。 [会话构建指引](../../apps/agent-host/resources/embeddedskills/workflow/references/session-build.md)
+
+预算不足时优先插入 MCU 主链路和知识 Skill，再考虑项目与其他 Skill。整条省略时提示 skill_search；中文查询支持短语和分词匹配，正文仍按名称读取。Host 按 MCU_PYTHON、PATH 中的 python、Windows py -3 或其他平台 python3 查找可用解释器，把解析出的解释器路径加入写入会话的运行上下文。会话内的脚本仍走现有命令权限。 [环境配置](../development.md#嵌入式工具环境)
+
 ## 只读子智能体
 
 `packages/runtime-pi/src/subagents` 提供受控首版的子会话能力：`createSubagentService` 负责创建、运行、取消、并发排队和清理，`createReadOnlySubagentsExtension` 只向主 Agent 注册 `Agent` 工具。子会话是独立的 Pi `AgentSession`，使用父会话的 `cwd`、模型和思考等级，但不继承父对话、目标、计划、队列或项目上下文；子会话目录在父 `agentDir` 的 `delegation/<Host 会话 ID 的 SHA-256 前缀>/` 下，创建和删除共用同一安全目录名；两条路径都从已确认的工作区根逐级拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。

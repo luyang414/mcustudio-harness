@@ -37,6 +37,7 @@
     "build": "tsc -b && esbuild packages/runtime-contracts/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/agent-host/src/index.ts packages/context-engine/src/index.ts packages/mcp-client/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name] && pnpm --filter @agent-desktop/desktop build",
     "verify:boundaries": "tsx scripts/verify-boundaries.ts",
     "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",
+    "test:skills": "python -B apps/agent-host/resources/embeddedskills/.github/maintenance/run_tests.py",
     "verify:docs": "tsx scripts/verify-docs.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
