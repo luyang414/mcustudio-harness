@@ -28,11 +28,12 @@ const MODEL_PRESETS = {
   go: { provider: 'opencode-go', id: 'deepseek-v4.1-flash', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   beam: { provider: 'opencode-go', id: 'beam-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   hy4: { provider: 'opencode-go', id: 'hy4-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
+  iceman: { provider: 'opencode-go', id: 'iceman-contributor-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1' },
   free: { provider: 'opencode', id: 'deepseek-v4.1-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/openai/v1', reasoningEffort: 'high' },
 }
 const modelName = valueOf('--model') ?? process.env.MCU_USART_MODEL ?? 'hy4'
 const model = MODEL_PRESETS[modelName]
-if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam, hy4 or free)`)
+if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam, hy4, iceman or free)`)
 const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-model-${Date.now()}`))
 const timeoutMs = Number(valueOf('--timeout') ?? 900_000)
