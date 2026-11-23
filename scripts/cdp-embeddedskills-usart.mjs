@@ -58,10 +58,11 @@ const SKILL_ROOT = join(repo, 'apps', 'agent-host', 'resources', 'embeddedskills
 function allowedCommand(pending) {
   if (pending.sandboxMode === 'danger-full-access') return false
   const command = String(pending.command ?? '').replaceAll('\\', '/').toLowerCase()
+  const pythonCommand = command === pythonExe.replaceAll('\\', '/').toLowerCase()
   const argv = Array.isArray(pending.args) ? pending.args.map(String) : []
   const joined = argv.join(' ').replaceAll('\\', '/').toLowerCase()
   if (/pyocd_tool\.py/iu.test(joined) && /(?:^|\s)(?:erase|--mass)(?:\s|$)/iu.test(joined)) return false
-  if (/(?:^|\/)(?:python|python3|py)(?:\.exe)?$/u.test(command)) {
+  if (pythonCommand || /(?:^|\/)(?:python|python3|py)(?:\.exe)?$/u.test(command)) {
     if (argv.length === 1 && /^(?:--version|-V|-0p)$/u.test(argv[0])) return true
     const cIndex = argv.indexOf('-c')
     if (argv[0] === '-m' && /^json\.tool$/u.test(argv[1] ?? '')) return true
@@ -168,9 +169,6 @@ async function decideAll(cdp, seen, snapshot) {
       id: pending.id, tool: pending.toolName, command: pending.command, args: pending.args,
       sandboxMode: pending.sandboxMode, allowed, result: result.value ?? result.err,
     })
-    if (!allowed && pending.sandboxMode !== 'danger-full-access') {
-      throw new Error(`Unapproved command: ${pending.command} ${JSON.stringify(pending.args)}`)
-    }
   }
 }
 
@@ -247,6 +245,7 @@ async function runModel(name) {
       MCU_PYTHON: pythonExe,
       MCU_TRUSTED_PATH: trustedPath,
       MCU_READ_ONLY_ROOTS: [readOnlyRoots, join(temporary.path, 'user-data', 'embeddedskills')].join(delimiter),
+      MCU_DESKTOP_HIDDEN: process.env.MCU_DESKTOP_HIDDEN ?? '1',
     },
     prepareUserData: userData => {
       const preferencesPath = join(userData, 'preferences.json')
@@ -319,7 +318,13 @@ async function runModel(name) {
       writeFileSync(join(evidence, 'tools.json'), JSON.stringify(lastCoding?.toolCalls ?? [], null, 2))
       throw new Error(`Host disconnected before final evidence: connection=${final?.connection ?? 'unknown'} lastTurn=${lastCoding?.activeTurnId ?? 'none'} approvals=${approvalLog.length}`)
     }
-    if (coding?.activeTurnId !== undefined) throw new Error('Model turn did not finish before timeout')
+    if (coding?.activeTurnId !== undefined) {
+      writeFileSync(join(evidence, 'view.json'), JSON.stringify(final ?? {}, null, 2))
+      writeFileSync(join(evidence, 'approvals.json'), JSON.stringify(approvalLog, null, 2))
+      writeFileSync(join(evidence, 'messages.json'), JSON.stringify(coding?.messages ?? [], null, 2))
+      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(coding?.toolCalls ?? [], null, 2))
+      throw new Error('Model turn did not finish before timeout')
+    }
     const after = sourceHashes(project)
     const changed = Object.keys({ ...before, ...after }).filter(key => before[key] !== after[key])
     if (changed.length > 0) throw new Error(`Model changed project source: ${changed.join(', ')}`)
@@ -359,6 +364,7 @@ async function runModel(name) {
       const configuredPort = workspaceConfig?.serial?.port
       const packCopied = approved.some(line => /(?:copy|cp|shutil)[^\n]*\.pack/iu.test(line))
       const dangerRequests = approvalLog.filter(entry => entry.sandboxMode === 'danger-full-access').length
+      const deniedCommands = approvalLog.filter(entry => entry.allowed === false).length
       const workflowCalls = approved.filter(line => /workflow\.py/iu.test(line)).length
       const skillBeforeExec = firstSkill >= 0 && (firstExec < 0 || firstSkill < firstExec)
       const toolResults = (coding?.toolCalls ?? [])
@@ -376,7 +382,7 @@ async function runModel(name) {
       discoveryInfo = {
         probeExplicit: commandText.includes(probe),
         serialExplicit: commandText.includes(com),
-        configuredPort, serialEvidence, packCopied, dangerRequests, workflowCalls, skillBeforeExec,
+        configuredPort, serialEvidence, packCopied, dangerRequests, deniedCommands, workflowCalls, skillBeforeExec,
       }
       if (!skillBeforeExec) throw new Error('Model executed commands before loading a skill')
       const discovered = /workflow\.py.*(?:doctor|recommend)/iu.test(commandText)

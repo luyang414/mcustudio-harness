@@ -61,6 +61,8 @@ const here = dirname(fileURLToPath(import.meta.url))
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
 const e2e = process.env.MCU_DESKTOP_E2E === '1'
+/** 桌面 CDP 硬件测试可选隐藏窗口；窗口仍创建并保留 CDP target，只是不 show。 */
+const hiddenWindow = process.env.MCU_DESKTOP_HIDDEN === '1'
 // Windows 通知中心依赖稳定的 AppUserModelID；开发/打包使用同一 ID，避免通知来源显示为 electron.app。
 app.setAppUserModelId('cn.mcustudio.harness')
 
@@ -1220,7 +1222,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     created.webContents.on('did-start-loading', () => console.log('RENDERER_LOAD_START'))
   }
   // 无显示环境里 ready-to-show 不会触发：加载完成即显示，冒烟也从这里开始。
-  if (!localDsh || !e2e) created.once('ready-to-show', () => created.show())
+  if ((!localDsh || !e2e) && !hiddenWindow) created.once('ready-to-show', () => created.show())
   created.webContents.on('did-finish-load', () => {
     if (smoke) {
       // 冒烟不调用 show()：无显示环境里显示窗口会让加载流程挂住。
