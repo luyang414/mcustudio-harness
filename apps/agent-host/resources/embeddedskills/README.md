@@ -112,6 +112,7 @@ MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**r
 | 🔌 通信 | **net** | 抓包分析、连通性测试、端口扫描、流量统计 | `capture` `analyze` `ping` `scan` `stats` |
 | 🔌 通信 | **terminal** | Agent 终端，内置 SSH、串口和本地进程 | `exec` `start` `send` `read` `serial` `ssh` |
 | 🎯 规划 | **workflow** | 只读工程发现、命令规划和诊断 | `plan` `diagnose` |
+| 🧭 流程 | **embedded-product-workflow** | 完整产品或样机的研发导航：需求、选型、拆解、接线、单模块、联调 | 按需读取 `references/` |
 
 > [!TIP]
 > `Keil / GCC` 与 `J-Link / OpenOCD / probe-rs` 可自由正交组合，六种搭配均可开箱即用。

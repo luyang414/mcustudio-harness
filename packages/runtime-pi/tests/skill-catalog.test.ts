@@ -8,7 +8,7 @@ const bundledSkills = loadSkillIndex({ cwd: bundledRoot, agentDir: bundledRoot, 
 const candidates = (query: string) => searchSkillCatalog(bundledSkills, query, 8).map(skill => skill.name)
 
 it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
-  expect(bundledSkills).toHaveLength(22)
+  expect(bundledSkills).toHaveLength(23)
   expect(candidates('编译这个工程')).toContain('workflow')
   expect(candidates('烧进去然后断在 main')).toContain('workflow')
 })

@@ -8,7 +8,7 @@ import { resolveEmbeddedPython } from '../src/embedded-python.js'
 const fixture = codingFixture()
 
 const bundledNames = [
-  'can', 'eide', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil',
+  'can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil',
   'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd',
   'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis',
   'terminal', 'visa', 'workflow',
