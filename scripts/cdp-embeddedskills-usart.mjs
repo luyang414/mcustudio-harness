@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { evalIn, launchApp, sendMessage, sleep, view, waitReady } from './lib/cdp-driver.mjs'
+import { createObservedTrace, observeCodingSnapshot } from './lib/hil-observed.mjs'
 import { createRunTemp } from './lib/run-temp.mjs'
 import {
   PROJECTS, build, com, debug, flash, gdb, pack, prepare, probe, python, sourceHashes, uv4, verifySerial,
@@ -284,8 +285,7 @@ async function runModel(name) {
   })
   const seen = new Set()
   const answered = new Set()
-  const observedToolCalls = new Map()
-  const observedText = new Set()
+  const observed = createObservedTrace()
   try {
     const status = await waitReady(app.cdp)
     if (status !== 'ready') throw new Error(`Session not ready: ${status}`)
@@ -325,14 +325,7 @@ async function runModel(name) {
       const snapshot = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
       const coding = snapshot?.snapshot?.coding
       const runState = snapshot?.snapshot?.runState
-      for (const call of coding?.toolCalls ?? []) {
-        observedToolCalls.set(call.id ?? `${call.name}:${call.args}`, call)
-      }
-      for (const message of coding?.messages ?? []) {
-        for (const block of message.blocks ?? []) {
-          if (block.type === 'text' && block.text) observedText.add(block.text)
-        }
-      }
+      observeCodingSnapshot(observed, coding)
       if (coding !== undefined) {
         lastSnapshot = snapshot
         lastCoding = coding
@@ -350,7 +343,7 @@ async function runModel(name) {
       if (runState === 'failed') break
       await sleep(500)
     }
-    const allToolCalls = [...observedToolCalls.values()]
+    const allToolCalls = [...observed.toolCalls.values()]
     const final = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
     const coding = final?.snapshot?.coding
     if (final?.connection !== 'connected' || coding === undefined) {
@@ -380,7 +373,7 @@ async function runModel(name) {
     const callNames = allToolCalls.map(call => call.name)
     const firstSkill = callNames.indexOf('read_skill')
     const firstExec = callNames.indexOf('exec_command')
-    const text = [...observedText].join('\n')
+    const text = [...observed.text].join('\n')
     if (skillCalls.length === 0) throw new Error('Model did not call read_skill')
     if (doerCalls.length === 0) throw new Error('Model did not execute any commands')
     if (!/Project\.hex|pyocd|GDB|串口|COM/u.test(text)) throw new Error('Model final report lacks expected evidence terms')
