@@ -87,6 +87,39 @@ it('runs bundled diagnostics from workspace-write only after an explicit command
   }
 }, 15_000)
 
+it('reads the Host-provided tool configuration under workspace-write', async ({ skip }) => {
+  const root = fixture.temp()
+  const python = await resolveEmbeddedPython({ path: process.env.PATH ?? '', workspace: root })
+  if (python === undefined) return skip()
+  const preferences = fixture.temp()
+  const toolConfig = join(preferences, 'embeddedskills', 'tools.json')
+  mkdirSync(dirname(toolConfig), { recursive: true })
+  writeFileSync(toolConfig, JSON.stringify({ tools: { uv4: process.execPath } }))
+  const script = resolve(import.meta.dirname, '../resources/embeddedskills/workflow/scripts/workflow.py')
+  const args = ['-B', script, 'diagnose', '--tool-config', toolConfig, '--json']
+  const command = { command: 'python', args, sandboxMode: 'workspace-write' }
+  const service = await fixture.open(root, [
+    { toolCalls: [{ id: 'workspace-diagnosis', name: 'exec_command', arguments: command }] },
+    { text: 'Checked.' },
+  ], { env: { MCU_KNOWLEDGE: '0', MCU_PREFERENCE_DIR: preferences, MCU_PYTHON: python } })
+  await service.start()
+  const turn = service.prompt('检查本机嵌入式工具环境')
+  try {
+    const approval = await vi.waitFor(() => {
+      const pending = service.snapshot().pending.find(item => item.toolCallId === 'workspace-diagnosis')
+      expect(pending).toMatchObject({ command: 'python', args, sandboxMode: 'workspace-write' })
+      return pending!
+    }, { timeout: 5000 })
+    expect(service.decide(approval.id, 'approved')).toBe(true)
+    expect(await turn).toBe(true)
+  } finally {
+    for (const pending of service.snapshot().pending) service.decide(pending.id, 'denied')
+  }
+  const result = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
+    .find(block => block.type === 'tool-call' && block.toolCallId === 'workspace-diagnosis')
+  expect(result).toMatchObject({ result: expect.stringContaining('python_modules') })
+}, 15_000)
+
 it('discovers every bundled embeddedskills entry without the knowledge or managed build tools', async () => {
   const service = await fixture.open(fixture.temp(), [
     { toolCalls: [{ id: 'build-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/session-build.md' } }] },

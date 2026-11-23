@@ -41,7 +41,7 @@ export function preflight() {
 /** 启动真实 Electron + 本地 Host，返回 { app, userData, cdp, close }。
  * model 可选：{ provider, id, baseUrl, api } 经进程环境覆盖默认模型（不影响工作区 config），
  * 凭据仍从 ~/.pi/agent/auth.json 读取。 */
-export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model, temporary, prepareUserData } = {}) {
+export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model, temporary, prepareUserData, logPath: logDestination } = {}) {
   const electronBin = preflight()
   temporary ??= createRunTemp('cdp')
   const userData = join(temporary.path, 'user-data')
@@ -53,6 +53,7 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
   delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
   delete env.MCU_MODEL_API_KEY // 凭据只由 Pi 从 auth.json 读取
   delete env.COMMAND_GO_API_KEY // 不把旧路由密钥带进子进程
+  env.ELECTRON_ENABLE_LOGGING ??= '1'
   if (model) {
     env.MCU_MODEL_PROVIDER = model.provider
     env.MCU_MODEL_ID = model.id
@@ -60,7 +61,23 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
     if (model.api) env.MCU_MODEL_API = model.api
   }
   const app = spawn(electronBin, ['apps/desktop', '--dsh-local-host', `--remote-debugging-port=${port}`, `--user-data-dir=${userData}`, ...extraArgs],
-    { cwd: repo, env, stdio: 'ignore' })
+    { cwd: repo, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const logPath = logDestination ?? join(temporary.path, 'electron.log')
+  let electronLog = ''
+  const appendLog = chunk => {
+    electronLog += chunk.toString()
+    if (electronLog.length > 2_000_000) electronLog = electronLog.slice(-2_000_000)
+  }
+  app.stdout?.on('data', appendLog)
+  app.stderr?.on('data', appendLog)
+  const flushLog = () => {
+    try {
+      writeFileSync(logPath, electronLog, 'utf8')
+    } catch {
+      // The run may already be disposed; logs are best-effort.
+    }
+  }
+  app.once('close', flushLog)
   let launchError
   app.once('error', error => { launchError = error })
   const exited = new Promise(resolve => app.once('close', resolve))
@@ -75,6 +92,7 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
       let deadline
       try {
         await Promise.race([exited, new Promise(resolve => { deadline = setTimeout(resolve, 5000) })])
+        flushLog()
         if (!temporary.dispose()) console.warn(`Electron is still using temporary files: ${userData}`)
       } finally {
         clearTimeout(deadline)

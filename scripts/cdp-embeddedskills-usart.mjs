@@ -8,7 +8,7 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -102,8 +102,8 @@ function allowedCommand(pending) {
   return false
 }
 
-async function answerAll(cdp, seen) {
-  const snapshot = await view(cdp)
+async function answerAll(cdp, seen, snapshot) {
+  snapshot ??= await view(cdp)
   const coding = snapshot?.snapshot?.coding
   if (coding === undefined || snapshot?.hostInstanceId === undefined) return
   for (const question of coding.questions ?? []) {
@@ -136,8 +136,8 @@ async function answerAll(cdp, seen) {
   }
 }
 
-async function decideAll(cdp, seen) {
-  const snapshot = await view(cdp)
+async function decideAll(cdp, seen, snapshot) {
+  snapshot ??= await view(cdp)
   const coding = snapshot?.snapshot?.coding
   if (coding === undefined || snapshot?.hostInstanceId === undefined) return
   for (const pending of snapshot.snapshot?.pending ?? []) {
@@ -233,6 +233,7 @@ async function runModel(name) {
     port,
     model,
     temporary,
+    logPath: join(evidence, 'electron.log'),
     extraEnv: {
       MCU_WORKSPACE_ROOT: project,
       MCU_SANDBOX_MODE: 'workspace-write',
@@ -277,25 +278,40 @@ async function runModel(name) {
     const sent = await sendMessage(app.cdp, prompt)
     if (sent.value !== 'SENT') throw new Error(`Composer did not send prompt: ${JSON.stringify(sent)}`)
     let started = false
+    let lastSnapshot
+    let lastCoding
     const deadline = Date.now() + timeoutMs
     while (Date.now() < deadline) {
-      const snapshot = await view(app.cdp)
+      const snapshot = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
       const coding = snapshot?.snapshot?.coding
       const runState = snapshot?.snapshot?.runState
+      if (coding !== undefined) {
+        lastSnapshot = snapshot
+        lastCoding = coding
+      }
       if (coding?.activeTurnId !== undefined) started = true
+      if (started && snapshot?.connection !== 'connected') break
       const waitingQuestions = (coding?.questions ?? []).filter(question => question.status === 'waiting')
       if (seen.size === 0 && (snapshot?.snapshot?.pending ?? []).length === 0 && waitingQuestions.length === 0 && !started) {
         await sleep(250)
         continue
       }
-      await answerAll(app.cdp, answered)
-      await decideAll(app.cdp, seen)
+      await answerAll(app.cdp, answered, snapshot)
+      await decideAll(app.cdp, seen, snapshot)
       if (started && coding?.activeTurnId === undefined && runState !== 'running') break
       if (runState === 'failed') break
       await sleep(500)
     }
-    const final = await view(app.cdp)
+    const final = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
     const coding = final?.snapshot?.coding
+    if (final?.connection !== 'connected' || coding === undefined) {
+      writeFileSync(join(evidence, 'view.json'), JSON.stringify(final ?? {}, null, 2))
+      writeFileSync(join(evidence, 'view-last.json'), JSON.stringify(lastSnapshot ?? {}, null, 2))
+      writeFileSync(join(evidence, 'approvals.json'), JSON.stringify(approvalLog, null, 2))
+      writeFileSync(join(evidence, 'messages.json'), JSON.stringify(lastCoding?.messages ?? [], null, 2))
+      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(lastCoding?.toolCalls ?? [], null, 2))
+      throw new Error(`Host disconnected before final evidence: connection=${final?.connection ?? 'unknown'} lastTurn=${lastCoding?.activeTurnId ?? 'none'} approvals=${approvalLog.length}`)
+    }
     if (coding?.activeTurnId !== undefined) throw new Error('Model turn did not finish before timeout')
     const after = sourceHashes(project)
     const changed = Object.keys({ ...before, ...after }).filter(key => before[key] !== after[key])
@@ -398,6 +414,10 @@ async function runModel(name) {
     writeFileSync(join(evidence, 'receipt.json'), JSON.stringify(receipt, null, 2))
     return receipt
   } finally {
+    try {
+      const lifecycle = join(app.userData, 'logs', 'desktop-lifecycle.jsonl')
+      if (existsSync(lifecycle)) copyFileSync(lifecycle, join(evidence, 'desktop-lifecycle.jsonl'))
+    } catch { /* Evidence copy is best-effort. */ }
     if (!keepOpen) await app.close()
   }
 }
