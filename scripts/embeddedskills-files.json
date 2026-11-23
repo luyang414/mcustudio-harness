@@ -136,7 +136,7 @@
     "probe-rs/scripts/probe_rs_runtime.py": {"origin": "upstream", "sha256": "64df7e090155c72b904fd643eb9837178f1cfcfa885ab628ccbcc9a62a00bb3d"},
     "probe-rs/tests/test_probe_exit.py": {"origin": "local", "sha256": "de4dd0856a75b203c915036d3e933acfe710f5e1a57856aa3758582e9777b6eb"},
     "probe-rs/tests/test_probe_list.py": {"origin": "upstream", "sha256": "db2025255a939dfc6532616ccc2ade404d8230eb5f834ed56a021eccafbbfa54"},
-    "pyocd/SKILL.md": {"origin": "local", "sha256": "eb86222b318f4e92334fc5f8f714525d65a6016e98c7118a3591ff9441db3ea2"},
+    "pyocd/SKILL.md": {"origin": "local", "sha256": "9793925f6ae40d693af5103c9cf1991be3fac7b926c5121dc8f70aa14acd33cb"},
     "pyocd/config.example.json": {"origin": "local", "sha256": "3fb5a5e3e55df46ade443f07ff9d3fc6ed3d04d4e6538fc6755f258dfc6c8b95"},
     "pyocd/references/py32f072-stk.md": {"origin": "local", "sha256": "865a1ade058969f3b4024229763a498a2fedbbd3c4501a7fad457fb1877e5e28"},
     "pyocd/scripts/pyocd_tool.py": {"origin": "local", "sha256": "e45a86d5ef3e3ea73ff0366bfa88a391523bce3eae00db0419458a4b8d361b34"},
@@ -156,7 +156,7 @@
     "serial/scripts/serial_mux.py": {"origin": "upstream", "sha256": "4e38ed22de82288942b6110f3535e15c175cf4003cd533e9519b9bb99dbb9b85"},
     "serial/scripts/serial_runtime.py": {"origin": "upstream", "sha256": "fc00cd5c778492d32d33b57cfdcbf058236ec6f53c42b6c54bdf4cf9c4869b3e"},
     "serial/scripts/serial_scan.py": {"origin": "upstream", "sha256": "de7c2ec403c97366cc6024f3aa73a5e3f26a596b7ebe3f4a2e93a9d7b5dbde91"},
-    "serial/scripts/serial_send.py": {"origin": "upstream", "sha256": "5bb47fe95b365068185d100226955c90529fbbea045c735e3fecb42102f9f0d6"},
+    "serial/scripts/serial_send.py": {"origin": "upstream", "sha256": "0b92a679c9261b141a108c436cf8027e009ee264fb59a4b79c236708c0a8a2af"},
     "serial/scripts/serial_shell.py": {"origin": "local", "sha256": "7fcc8ac54833f06e27fe3e88cda4c35b7f636ca75bda0ffef41aaf8c7a25c810"},
     "serial/tests/test_serial_shell.py": {"origin": "local", "sha256": "ac48392386252cf4fe5a5bfcd1f48c002dfd63657bc1cce5d592d5cb7b1d6d86"},
     "static-analysis/SKILL.md": {"origin": "local", "sha256": "f562c150aa14dc36015fe2d9c42a5e2fbe25fc387f0ec89324d816e9e9a06ba1"},
@@ -178,13 +178,17 @@
     "visa/scripts/visa_tool.py": {"origin": "local", "sha256": "791be7e169c64e8e48c7653d826cce10c2c4a9375584ffe33a63791516c5ae3f"},
     "visa/tests/test_visa.py": {"origin": "local", "sha256": "b76362ab1c6cd9c920746dd1ab605aeceb2c10c69e2780aa91b996f9dbe51ffc"},
     "workflow/README.md": {"origin": "upstream", "sha256": "e5195f6ee919082069b3636a34ce115fe43a1299a9322b4dc734558251fcaeb0"},
-    "workflow/SKILL.md": {"origin": "adapted", "sha256": "9640e82e7b7ad9485e9514e0b5e68596cec6518fd26c9841e892e38a7c64874e"},
+    "workflow/SKILL.md": {"origin": "adapted", "sha256": "d4f789748867047ceda2c60cb7fc74a892bd21430ca5ddb5e4d88a093b741e1b"},
     "workflow/config.example.json": {"origin": "adapted", "sha256": "6697bfe80d32b3b71c4891d0eb48557ba223e00ee096d9fd17e7d87d5e10d601"},
     "workflow/references/execute.md": {"origin": "local", "sha256": "14b6e7e1f0346ca73414d691fb5d7d188569af2b3b5caaef8d466ed09f7c1c7d"},
     "workflow/references/gdb-sessions.md": {"origin": "local", "sha256": "9299789655b60c6113a14a9a90742175b14bbcee1f7779bd7a445ee1fdf17ea8"},
     "workflow/references/session-build.md": {"origin": "local", "sha256": "911928718d3f07ad95d663891fdacb1f6c73f0f8b73c587ec80df6ee55c5b741"},
-    "workflow/scripts/workflow.py": {"origin": "adapted", "sha256": "1f8dc0278f08ea93c7eedc9f7418fe377555f707ff703369472195ad40d41c42"},
+    "workflow/scripts/workflow.py": {"origin": "adapted", "sha256": "ce153fe9411c36a26d67e04c0e730f5231a3ab23798f9b0beef0fcc26ae3130c"},
     "workflow/tests/test_gdb_sessions.py": {"origin": "local", "sha256": "8ebc3cd243e525647b58a7fff2f1f9288d9ebff87a01ffe420f590578697cd08"},
-    "workflow/tests/test_plan_scope.py": {"origin": "local", "sha256": "abef33154891fd9e43b05fa8eb0aab2075345b179b32f01375885a440077c5f9"}
+    "workflow/tests/test_plan_scope.py": {"origin": "local", "sha256": "abef33154891fd9e43b05fa8eb0aab2075345b179b32f01375885a440077c5f9"},
+    "pyocd/scripts/pyocd_gdb_common.py": {"origin": "adapted", "sha256": "4eeb08a5f21e46b7abda7b52ea2e8a6f872f25e81552aeefdae42c35383f149b"},
+    "pyocd/scripts/pyocd_gdb.py": {"origin": "adapted", "sha256": "1eda558877def77d3b5680390230ba4e8bf8c7ef110c1227ded360b4d8fa36b2"},
+    "pyocd/tests/test_pyocd_gdb.py": {"origin": "local", "sha256": "77e53d78203c2604a2c47ca41764f25117b83f4577a203efb65e25bd99e9921b"},
+    "workflow/tests/test_recommend.py": {"origin": "local", "sha256": "ca85865ebf7a290f34dd887bc063ccccf590e50dc7600ed72a20d19fe5470927"}
   }
 }

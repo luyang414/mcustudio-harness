@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import {
   createCodingTools,
   PeripheralEditRecoveryError,
@@ -655,6 +655,13 @@ function trustedPathOf(env: NodeJS.ProcessEnv): string | undefined {
   return raw
 }
 
+/** 工作区外只读根：允许作为 exec_command 参数传入已核验的 SDK/Pack/工具目录。 */
+function readOnlyRootsOf(env: NodeJS.ProcessEnv): string[] {
+  const raw = env.MCU_READ_ONLY_ROOTS
+  if (raw === undefined || raw.trim() === '') return []
+  return raw.split(delimiter).map(value => value.trim()).filter(value => value !== '')
+}
+
 const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files'] as const
 
 function subagentMaxConcurrent(env: NodeJS.ProcessEnv): 1 | 2 {
@@ -695,6 +702,7 @@ export function createCodingService(
   const globalPromptDir = join(env.MCU_PI_AGENT_DIR?.trim() || defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
+  const externalReadOnlyRoots = readOnlyRootsOf(env)
   let embeddedPython: Promise<string | undefined> | undefined
   const initialSessions = readCodingSessionEntries(stateRoot, config.sessionId)
   const sessions = new Map<string, CodingSessionSummary>(initialSessions.map((entry) => [entry.id, entry]))
@@ -1492,6 +1500,7 @@ const settleFinalizing = async (): Promise<void> => {
               ledger: new ApprovalLedger(),
               mode: 'read-only',
               planMode: false,
+              readOnlyRoots: [embeddedSkillsRoot, ...(knowledge?.skillPaths ?? []), ...externalReadOnlyRoots],
               ...(trustedPath === undefined ? {} : { trustedPath }),
               ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
             }).filter(tool => names.has(tool.name))
@@ -1520,6 +1529,7 @@ const settleFinalizing = async (): Promise<void> => {
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
+          readOnlyRoots: [embeddedSkillsRoot, ...(knowledge?.skillPaths ?? []), ...externalReadOnlyRoots],
           supportsImages: () => supportsImages(),
           onBackgroundJobs: manager => {
             const previous = backgroundJobs

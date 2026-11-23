@@ -246,6 +246,30 @@ describe('CommandExecutor: 策略层', () => {
     await expect(executor.run('node', ['a.js;calc'])).rejects.toThrow(/metacharacter/)
   })
 
+  it('only allows absolute arguments under an explicit read-only root', async () => {
+    const workspace = temp('mcu-cmd-')
+    const skills = temp('mcu-skills-')
+    const script = join(skills, 'tool.py')
+    writeFileSync(script, 'print("ok")\n', 'utf8')
+    const executor = new CommandExecutor(workspace, { allowlist: ['python'], readOnlyRoots: [skills] })
+    expect(() => executor.assertAllowed('python', ['-B', script])).not.toThrow()
+    expect(() => executor.assertAllowed('python', ['-B', join(workspace, '..', 'outside.py')]))
+      .toThrow(/outside workspace/)
+    expect(() => executor.assertAllowed('python', ['-B', join(skills, '..', 'outside.py')]))
+      .toThrow(/outside workspace/)
+  })
+
+  it('runs a script under an explicit read-only root', async () => {
+    const workspace = temp('mcu-cmd-')
+    const skills = temp('mcu-skills-')
+    const script = join(skills, 'hello.js')
+    writeFileSync(script, "console.log('skill-ok')\n", 'utf8')
+    const executor = new CommandExecutor(workspace, { allowlist: ['node'], readOnlyRoots: [skills] })
+    const result = await executor.run('node', [script])
+    expect(result.exitCode).toBe(0)
+    expect(result.stdout).toContain('skill-ok')
+  })
+
   it('超时 -> SIGKILL', async () => {
     const workspace = temp('mcu-cmd-')
     writeFileSync(join(workspace, 'sleep.js'), 'setTimeout(() => {}, 10000)\n', 'utf8')

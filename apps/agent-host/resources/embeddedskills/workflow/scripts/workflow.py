@@ -4,14 +4,16 @@ import argparse
 import importlib.util
 import json
 import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
 
 BUILD_BACKENDS = ("gcc", "keil", "eide")
-PROBE_BACKENDS = ("jlink", "openocd", "probe-rs")
+PROBE_BACKENDS = ("pyocd", "jlink", "openocd", "probe-rs")
 STAGES = ("build", "flash", "debug", "observe")
 ARTIFACT_SUFFIXES = {".elf", ".axf", ".hex", ".bin"}
 SKIP_DIRECTORIES = {".git", ".venv", ".embeddedskills", "node_modules", "__pycache__"}
@@ -22,6 +24,7 @@ NATIVE_TOOLS = {
     "make": ("make", "mingw32-make"),
     "gcc": ("arm-none-eabi-gcc",),
     "unify_builder": ("unify_builder", "unify_builder.exe"),
+    "pyocd": ("pyocd",),
     "openocd": ("openocd",),
     "jlink": ("JLink.exe", "JLinkExe"),
     "jlink_gdb": ("JLinkGDBServerCL.exe", "JLinkGDBServerCLExe"),
@@ -30,11 +33,13 @@ NATIVE_TOOLS = {
 }
 OPTIONAL_MODULES = {
     "pyserial": "serial",
+    "pyocd": "pyocd",
     "python-can": "can",
     "pymodbus": "pymodbus",
     "PyVISA": "pyvisa",
     "logic2-automation": "saleae",
 }
+SERIAL_PREFERRED_CHIPS = ("ch340", "cp210", "ft232", "ftdi", "usb-serial", "usb serial")
 
 
 class Parser(argparse.ArgumentParser):
@@ -58,6 +63,35 @@ def section(mapping: dict, key: str) -> dict:
     return value
 
 
+def known_tool_candidates(key: str) -> list[Path]:
+    home = Path.home()
+    if key == "uv4":
+        return [
+            Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+            / "Keil_v5"
+            / "UV4"
+            / "UV4.exe"
+        ]
+    if key in {"gcc", "gdb"}:
+        name = "arm-none-eabi-gcc.exe" if key == "gcc" else "arm-none-eabi-gdb.exe"
+        return sorted((home / ".eide" / "tools").glob(f"*/bin/{name}"))
+    if key == "make":
+        return [home / ".eide" / "bin" / "builder" / "msys" / "bin" / "make.exe"]
+    if key == "unify_builder":
+        return sorted(
+            (home / ".vscode" / "extensions").glob(
+                "cl.eide-*/res/tools/win32/unify_builder/unify_builder.exe"
+            )
+        )
+    if key == "jlink":
+        return sorted(Path("C:/Program Files/SEGGER").glob("JLink*/JLink.exe"))
+    if key == "jlink_gdb":
+        return sorted(
+            Path("C:/Program Files/SEGGER").glob("JLink*/JLinkGDBServerCL.exe")
+        )
+    return []
+
+
 def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
     override = tools.get(key)
     if override is not None and (not isinstance(override, str) or not override.strip()):
@@ -65,17 +99,400 @@ def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
     for name in (override,) if override else defaults:
         found = shutil.which(name, path=os.environ.get("PATH", os.defpath))
         if found:
-            return str(Path(found).resolve())
+            resolved = Path(found).resolve()
+            if key == "jlink" and any(
+                part in resolved.as_posix().casefold() for part in ("/java/", "/jdk")
+            ):
+                continue
+            return str(resolved)
+    for candidate in known_tool_candidates(key):
+        if candidate.is_file():
+            return str(candidate.resolve())
     return None
 
 
 def diagnose_environment(tools: dict) -> dict:
     return {
         "python": {"executable": sys.executable, "version": sys.version.split()[0]},
-        "native_tools": {key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()},
+        "native_tools": {
+            key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()
+        },
         "python_modules": {
-            package: {"module": name, "discoverable": importlib.util.find_spec(name) is not None}
+            package: {
+                "module": name,
+                "discoverable": importlib.util.find_spec(name) is not None,
+            }
             for package, name in OPTIONAL_MODULES.items()
+        },
+    }
+
+
+def _hidden_kwargs() -> dict:
+    if sys.platform != "win32":
+        return {}
+    startupinfo = subprocess.STARTUPINFO()
+    startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+    startupinfo.wShowWindow = getattr(subprocess, "SW_HIDE", 0)
+    return {
+        "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        "startupinfo": startupinfo,
+    }
+
+
+def parse_pyocd_probes(output: str) -> list[dict]:
+    probes = []
+    for line in output.splitlines():
+        parts = [
+            part.strip() for part in re.split(r"\s{2,}", line.strip()) if part.strip()
+        ]
+        if (
+            len(parts) < 3
+            or not parts[0].isdigit()
+            or not re.fullmatch(r"[0-9A-Fa-f]{16,}", parts[2])
+        ):
+            continue
+        probes.append(
+            {
+                "id": parts[2],
+                "board": parts[1],
+                "target": parts[3] if len(parts) > 3 else "",
+            }
+        )
+    return probes
+
+
+def detect_pyocd_probes(timeout: int = 8) -> dict:
+    if importlib.util.find_spec("pyocd") is None:
+        return {"available": False, "probes": [], "error": "pyocd 模块未安装"}
+    try:
+        proc = subprocess.run(
+            [sys.executable, "-m", "pyocd", "list", "-p"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            **_hidden_kwargs(),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return {"available": False, "probes": [], "error": str(exc)}
+    output = (proc.stdout or "") + (proc.stderr or "")
+    if proc.returncode != 0 and "no available debug probes" not in output.casefold():
+        return {
+            "available": False,
+            "probes": [],
+            "error": output.strip()[-2000:] or f"pyocd list 退出码 {proc.returncode}",
+        }
+    return {
+        "available": True,
+        "probes": parse_pyocd_probes(output),
+        "output": output.strip()[-4000:],
+    }
+
+
+def detect_serial_ports() -> dict:
+    try:
+        from serial.tools import list_ports  # type: ignore[import-not-found]
+    except Exception as exc:  # pragma: no cover - 取决于本机安装
+        return {"available": False, "ports": [], "error": str(exc)}
+    ports = []
+    for port in list_ports.comports():
+        description = port.description or ""
+        searchable = f"{description} {port.manufacturer or ''}".casefold()
+        chip = next((name for name in SERIAL_PREFERRED_CHIPS if name in searchable), "")
+        ports.append(
+            {
+                "port": port.device,
+                "description": description,
+                "chip": chip,
+                "vid": f"{port.vid:04X}" if port.vid is not None else "",
+                "pid": f"{port.pid:04X}" if port.pid is not None else "",
+                "serial_number": port.serial_number or "",
+            }
+        )
+    ports.sort(key=lambda item: item["port"])
+    return {"available": True, "ports": ports}
+
+
+def detect_hardware(enabled: bool = True) -> dict:
+    if not enabled:
+        return {"probes": [], "serial_ports": [], "skipped": True}
+    probes = detect_pyocd_probes()
+    serial = detect_serial_ports()
+    return {
+        "probes": probes.get("probes", []),
+        "probe_error": probes.get("error"),
+        "serial_ports": serial.get("ports", []),
+        "serial_error": serial.get("error"),
+    }
+
+
+def find_pack(workspace: Path) -> Path | None:
+    for root in (workspace, *workspace.parents):
+        directory = root / "Packs" / "MDK"
+        if directory.is_dir():
+            packs = sorted(directory.glob("*.pack"))
+            if packs:
+                return packs[0]
+    return None
+
+
+def project_device(project: Path | None) -> str | None:
+    if project is None or project.suffix.lower() not in {".uvproj", ".uvprojx"}:
+        return None
+    try:
+        node = ET.parse(project).find(".//Device")
+    except (OSError, ET.ParseError):
+        return None
+    return node.text.strip() if node is not None and node.text else None
+
+
+def first_path(paths, config: dict, key: str = "project") -> Path | None:
+    configured = config.get(key)
+    if configured:
+        return Path(str(configured))
+    values = list(paths)
+    return values[0] if len(values) == 1 else None
+
+
+def find_makefile(workspace: Path) -> Path | None:
+    for root, dirs, files in os.walk(workspace):
+        dirs[:] = [name for name in dirs if name not in SKIP_DIRECTORIES]
+        for name in ("Makefile", "makefile", "GNUmakefile"):
+            if name in files:
+                return Path(root) / name
+    return None
+
+
+def recommend_combination(
+    projects: dict, config: dict, tools: dict, hardware: dict, workspace: Path
+) -> dict:
+    """按工程、工具和硬件选择一条可解释的最佳组合，并列出降级方案。"""
+    available = {
+        key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()
+    }
+    modules = {
+        package: importlib.util.find_spec(module) is not None
+        for package, module in OPTIONAL_MODULES.items()
+    }
+    gcc_project = first_path(projects.get("gcc", []), section(config, "gcc"))
+    eide_project = first_path(projects.get("eide", []), section(config, "eide"))
+    keil_project = first_path(projects.get("keil", []), section(config, "keil"))
+    makefile = find_makefile(workspace)
+    device = project_device(keil_project)
+    pack = find_pack(workspace)
+    probes = hardware.get("probes", [])
+    cmsis = [
+        probe
+        for probe in probes
+        if any(
+            word in probe.get("board", "").casefold()
+            for word in ("cmsis", "daplink", "dap")
+        )
+    ]
+    jlink_ready = bool(available["jlink"] and available["jlink_gdb"])
+    pyocd_ready = bool(modules.get("pyocd") and cmsis and device and pack)
+
+    if keil_project and available["uv4"]:
+        build = {
+            "backend": "keil",
+            "status": "ready",
+            "reasons": ["发现原生 Keil .uvprojx，Keil 保真度最高"],
+        }
+    elif gcc_project and available["cmake"] and available["gcc"]:
+        build = {
+            "backend": "gcc",
+            "status": "ready",
+            "reasons": ["发现 CMake 工程，且 cmake 与 arm-none-eabi-gcc 可用"],
+        }
+    elif eide_project and available["unify_builder"]:
+        build = {
+            "backend": "eide",
+            "status": "ready",
+            "reasons": ["发现 EIDE 工程，且 unify_builder 可用"],
+        }
+    elif makefile and available["make"] and available["gcc"]:
+        build = {
+            "backend": "makefile",
+            "status": "ready",
+            "reasons": [
+                "未发现 Keil/CMake/EIDE 主工程，但发现 Makefile 且 GNU make 与 GCC 可用"
+            ],
+        }
+    else:
+        build = {
+            "backend": None,
+            "status": "blocked",
+            "reasons": ["未找到可自动驱动的构建入口或工具"],
+        }
+
+    if pyocd_ready:
+        probe = {
+            "backend": "pyocd",
+            "status": "ready",
+            "probe": cmsis[0]["id"],
+            "target": device,
+            "pack": str(pack),
+            "reasons": ["CMSIS-DAP 探针、pyOCD、目标芯片与 CMSIS Pack 均已就绪"],
+        }
+    elif modules.get("pyocd") and device and pack:
+        missing = (
+            "未检测到 CMSIS-DAP 探针" if not cmsis else "缺少目标芯片或 CMSIS Pack"
+        )
+        probe = {
+            "backend": "pyocd",
+            "status": "blocked",
+            "target": device,
+            "pack": str(pack),
+            "reasons": [missing, "连接探针后可走 pyOCD 烧录与 GDB 调试"],
+        }
+    elif jlink_ready:
+        probe = {
+            "backend": "jlink",
+            "status": "ready",
+            "reasons": ["检测到 J-Link 工具"],
+        }
+    elif available["openocd"]:
+        probe = {"backend": "openocd", "status": "ready", "reasons": ["检测到 OpenOCD"]}
+    elif available["probe_rs"]:
+        probe = {
+            "backend": "probe-rs",
+            "status": "ready",
+            "reasons": ["检测到 probe-rs"],
+        }
+    else:
+        probe = {
+            "backend": None,
+            "status": "blocked",
+            "reasons": ["没有可用的烧录/调试后端"],
+        }
+
+    ports = hardware.get("serial_ports", [])
+    preferred = next((port for port in ports if port.get("chip")), None)
+    if modules.get("pyserial") and len(ports) == 1:
+        observe = {
+            "backend": "serial",
+            "status": "ready",
+            "port": ports[0]["port"],
+            "reasons": ["pyserial 可用，且只有一个串口"],
+        }
+    elif modules.get("pyserial") and preferred is not None:
+        observe = {
+            "backend": "serial",
+            "status": "ready",
+            "port": preferred["port"],
+            "reasons": ["pyserial 可用，优先选择 USB-TTL 串口", "多串口环境需确认接线"],
+        }
+    elif modules.get("pyserial") and ports:
+        observe = {
+            "backend": "serial",
+            "status": "blocked",
+            "port": None,
+            "reasons": ["检测到多个串口，无法自动判断目标 USART 串口，请显式指定"],
+        }
+    elif modules.get("pyserial"):
+        observe = {
+            "backend": "serial",
+            "status": "blocked",
+            "port": None,
+            "reasons": ["未检测到串口"],
+        }
+    else:
+        observe = {
+            "backend": "serial",
+            "status": "blocked",
+            "port": None,
+            "reasons": ["pyserial 未安装"],
+        }
+
+    alternatives = []
+    if available["uv4"]:
+        alternatives.append(
+            {
+                "build": "keil",
+                "flash": "keil",
+                "debug": "keil-gui",
+                "status": "manual",
+                "reasons": ["Keil 原生调试可人工交互，但难以批量取证"],
+            }
+        )
+    if jlink_ready:
+        alternatives.append(
+            {
+                "build": build["backend"],
+                "flash": "jlink",
+                "debug": "jlink-gdb",
+                "status": "ready",
+                "reasons": ["J-Link 工具可用"],
+            }
+        )
+    if available["openocd"]:
+        alternatives.append(
+            {
+                "build": build["backend"],
+                "flash": "openocd",
+                "debug": "openocd-gdb",
+                "status": "ready",
+                "reasons": ["OpenOCD 可用"],
+            }
+        )
+    if makefile and available["make"] and available["gcc"]:
+        alternatives.append(
+            {
+                "build": "makefile",
+                "flash": probe["backend"],
+                "debug": probe["backend"],
+                "status": "ready",
+                "reasons": ["可直接使用 GCC/Makefile"],
+            }
+        )
+
+    upgrade = []
+    if not modules.get("pyocd"):
+        upgrade.append(
+            {
+                "missing": "pyocd",
+                "command": "python -m pip install pyocd",
+                "unlocks": "CMSIS-DAP 烧录与 GDB 调试",
+            }
+        )
+    if not modules.get("pyserial"):
+        upgrade.append(
+            {
+                "missing": "pyserial",
+                "command": "python -m pip install pyserial",
+                "unlocks": "串口验证",
+            }
+        )
+    if not available["uv4"] and gcc_project:
+        upgrade.append(
+            {"missing": "Keil UV4", "manual": True, "unlocks": "原生 Keil 构建与调试"}
+        )
+    if not pack:
+        upgrade.append(
+            {
+                "missing": "CMSIS Pack",
+                "manual": True,
+                "unlocks": "pyOCD 目标 Flash 算法",
+            }
+        )
+    if not cmsis and modules.get("pyocd"):
+        upgrade.append(
+            {"missing": "CMSIS-DAP 探针", "manual": True, "unlocks": "烧录与调试"}
+        )
+
+    return {
+        "build": build,
+        "flash": probe,
+        "debug": probe,
+        "observe": observe,
+        "alternatives": alternatives,
+        "upgrade": upgrade,
+        "context": {
+            "device": device,
+            "pack": str(pack) if pack else None,
+            "probes": probes,
+            "serial_ports": ports,
         },
     }
 
@@ -97,7 +514,9 @@ def discover(workspace: Path) -> tuple[dict, list[Path]]:
                 projects["eide"].add(directory.parent)
             elif suffix in ARTIFACT_SUFFIXES:
                 artifacts.append(path)
-    return {backend: sorted(paths) for backend, paths in projects.items()}, sorted(artifacts)
+    return {backend: sorted(paths) for backend, paths in projects.items()}, sorted(
+        artifacts
+    )
 
 
 def choose(explicit, configured, candidates):
@@ -114,8 +533,14 @@ def under(root: Path, value) -> Path:
 class Step:
     def __init__(self, stage: str, cwd: Path, backend: str | None, candidates):
         self.cwd = cwd
-        self.data = {"stage": stage, "backend": backend, "status": "blocked",
-                     "candidates": candidates, "requires": [], "commands": []}
+        self.data = {
+            "stage": stage,
+            "backend": backend,
+            "status": "blocked",
+            "candidates": candidates,
+            "requires": [],
+            "commands": [],
+        }
 
     def need(self, message: str):
         self.data["requires"].append(message)
@@ -123,7 +548,9 @@ class Step:
     def tool(self, tools: dict, key: str, *defaults: str) -> str | None:
         found = tool_path(tools, key, defaults)
         if found is None:
-            self.need(f"需要可执行程序：{tools.get(key) or ' / '.join(defaults)}（workflow.tools.{key}）")
+            self.need(
+                f"需要可执行程序：{tools.get(key) or ' / '.join(defaults)}（workflow.tools.{key}）"
+            )
         return found
 
     def file(self, path: Path, label: str) -> bool:
@@ -132,10 +559,17 @@ class Step:
         self.need(f"缺少{label}：{path}")
         return False
 
-    def command(self, tool: str | None, *args, cwd: Path | None = None, background=False):
+    def command(
+        self, tool: str | None, *args, cwd: Path | None = None, background=False
+    ):
         if tool and not self.data["requires"]:
-            self.data["commands"].append({"argv": [tool, *map(str, args)],
-                                          "cwd": str(cwd or self.cwd), "background": background})
+            self.data["commands"].append(
+                {
+                    "argv": [tool, *map(str, args)],
+                    "cwd": str(cwd or self.cwd),
+                    "background": background,
+                }
+            )
 
     def payload(self) -> dict:
         if self.data["commands"] and not self.data["requires"]:
@@ -147,11 +581,22 @@ class Step:
 
 def plan_cmake(step, args, params, tools, project):
     preset = args.build_profile or params.get("preset")
-    manifests = [read_object(project / name) for name in ("CMakePresets.json", "CMakeUserPresets.json")]
-    build_presets = {entry["name"]: entry for manifest in manifests for entry in manifest.get("buildPresets", [])
-                     if not entry.get("hidden")}
-    configure_presets = {entry["name"] for manifest in manifests for entry in manifest.get("configurePresets", [])
-                         if not entry.get("hidden")}
+    manifests = [
+        read_object(project / name)
+        for name in ("CMakePresets.json", "CMakeUserPresets.json")
+    ]
+    build_presets = {
+        entry["name"]: entry
+        for manifest in manifests
+        for entry in manifest.get("buildPresets", [])
+        if not entry.get("hidden")
+    }
+    configure_presets = {
+        entry["name"]
+        for manifest in manifests
+        for entry in manifest.get("configurePresets", [])
+        if not entry.get("hidden")
+    }
     if not preset:
         choices = sorted(set(build_presets) | configure_presets)
         preset = choices[0] if len(choices) == 1 else None
@@ -166,11 +611,17 @@ def plan_cmake(step, args, params, tools, project):
         step.command(exe, "--preset", preset, cwd=project)
         step.command(exe, "--build", under(project, params["build_dir"]), cwd=project)
     else:
-        step.need("指定 CMake Build Preset，或提供 Configure Preset 和对应的 workflow.gcc.build_dir")
+        step.need(
+            "指定 CMake Build Preset，或提供 Configure Preset 和对应的 workflow.gcc.build_dir"
+        )
 
 
 def plan_build(args, config, tools, projects) -> dict:
-    available = [name for name, paths in projects.items() if paths or section(config, name).get("project")]
+    available = [
+        name
+        for name, paths in projects.items()
+        if paths or section(config, name).get("project")
+    ]
     if args.project:
         project = under(args.workspace, args.project)
         inferred = []
@@ -182,7 +633,9 @@ def plan_build(args, config, tools, projects) -> dict:
             inferred.append("eide")
         available = inferred or available
     selected = choose(args.build_backend, config.get("build_backend"), available)
-    candidates = {name: list(map(str, paths)) for name, paths in projects.items() if paths}
+    candidates = {
+        name: list(map(str, paths)) for name, paths in projects.items() if paths
+    }
     step = Step("build", args.workspace, selected, candidates)
     if not selected:
         if available:
@@ -199,7 +652,11 @@ def plan_build(args, config, tools, projects) -> dict:
     params = section(config, selected)
     paths = projects[selected]
     value = args.project or params.get("project")
-    project = under(args.workspace, value) if value else (paths[0] if len(paths) == 1 else None)
+    project = (
+        under(args.workspace, value)
+        if value
+        else (paths[0] if len(paths) == 1 else None)
+    )
     if project is None:
         step.need("指定唯一构建工程 --project")
         return step.payload()
@@ -207,16 +664,24 @@ def plan_build(args, config, tools, projects) -> dict:
         if step.file(project, "Keil 工程"):
             target = args.build_profile or params.get("target")
             if not target:
-                targets = [node.text for node in ET.parse(project).findall(".//TargetName") if node.text]
+                targets = [
+                    node.text
+                    for node in ET.parse(project).findall(".//TargetName")
+                    if node.text
+                ]
                 if len(targets) != 1:
                     step.data["profile_candidates"] = targets
-                    step.need("指定唯一 Keil Target（--build-profile 或 workflow.keil.target）")
+                    step.need(
+                        "指定唯一 Keil Target（--build-profile 或 workflow.keil.target）"
+                    )
                 else:
                     target = targets[0]
             argv = ["-b", project, "-j0"]
             if target:
                 argv.extend(["-t", target])
-            step.command(step.tool(tools, "uv4", "UV4.exe", "UV4"), *argv, cwd=project.parent)
+            step.command(
+                step.tool(tools, "uv4", "UV4.exe", "UV4"), *argv, cwd=project.parent
+            )
     elif selected == "gcc":
         if step.file(project / "CMakeLists.txt", "CMake 工程"):
             plan_cmake(step, args, params, tools, project)
@@ -225,14 +690,29 @@ def plan_build(args, config, tools, projects) -> dict:
         configured = params.get("params_file")
         paths = sorted((project / "build").rglob("builder.params"))
         if profile:
-            paths = [path for path in paths if path.parent.name.casefold() == str(profile).casefold()]
-        builder_params = under(project, configured) if configured else (paths[0] if len(paths) == 1 else None)
+            paths = [
+                path
+                for path in paths
+                if path.parent.name.casefold() == str(profile).casefold()
+            ]
+        builder_params = (
+            under(project, configured)
+            if configured
+            else (paths[0] if len(paths) == 1 else None)
+        )
         if not builder_params:
-            step.need("在 EIDE 生成 builder.params 并指定 workflow.eide.params_file 或唯一构建配置")
+            step.need(
+                "在 EIDE 生成 builder.params 并指定 workflow.eide.params_file 或唯一构建配置"
+            )
             step.data["parameters_candidates"] = list(map(str, paths))
         elif step.file(builder_params, "EIDE builder.params"):
-            step.command(step.tool(tools, "unify_builder", "unify_builder", "unify_builder.exe"),
-                         "build", "--params-file", builder_params, cwd=project)
+            step.command(
+                step.tool(tools, "unify_builder", "unify_builder", "unify_builder.exe"),
+                "build",
+                "--params-file",
+                builder_params,
+                cwd=project,
+            )
     return step.payload()
 
 
@@ -252,7 +732,11 @@ def artifact_for(step: Step, explicit, configured, discovered, suffixes) -> Path
 
 
 def openocd_options(step, params) -> list:
-    items = [params["board"]] if params.get("board") else [params.get("interface"), params.get("target")]
+    items = (
+        [params["board"]]
+        if params.get("board")
+        else [params.get("interface"), params.get("target")]
+    )
     if any(not item for item in items):
         step.need("指定 OpenOCD board，或 interface 和 target")
         return []
@@ -275,8 +759,35 @@ def probe_options(step, params) -> list:
 def jlink_options(step, params) -> list:
     if not params.get("device"):
         step.need("指定 workflow.jlink.device")
-    return ["-device", params.get("device"), "-if", params.get("interface", "SWD"),
-            "-speed", params.get("speed", 4000)]
+    return [
+        "-device",
+        params.get("device"),
+        "-if",
+        params.get("interface", "SWD"),
+        "-speed",
+        params.get("speed", 4000),
+    ]
+
+
+def pyocd_target_options(step, params) -> list:
+    target = params.get("target")
+    pack = params.get("pack")
+    if not target:
+        step.need("指定 workflow.pyocd.target（例如 PY32F072xB）")
+    if not pack:
+        step.need("指定 workflow.pyocd.pack（CMSIS DFP .pack 路径）")
+    probe = params.get("probe")
+    frequency = params.get("frequency")
+    options = []
+    if pack:
+        options.extend(["--pack", str(pack)])
+    if target:
+        options.extend(["-t", str(target)])
+    if probe:
+        options.extend(["-u", str(probe)])
+    if frequency:
+        options.extend(["-f", str(frequency)])
+    return options
 
 
 def flash(step, args, config, params, tools, artifacts):
@@ -284,13 +795,24 @@ def flash(step, args, config, params, tools, artifacts):
     if selected == "jlink":
         script = params.get("command_file")
         if not script:
-            step.need("提供 workflow.jlink.command_file（含目标连接及烧录指令的 J-Link 命令文件）")
+            step.need(
+                "提供 workflow.jlink.command_file（含目标连接及烧录指令的 J-Link 命令文件）"
+            )
         elif step.file(under(step.cwd, script), "J-Link 命令文件"):
-            step.command(step.tool(tools, "jlink", "JLink.exe", "JLinkExe"),
-                         "-CommandFile", under(step.cwd, script))
+            step.command(
+                step.tool(tools, "jlink", "JLink.exe", "JLinkExe"),
+                "-CommandFile",
+                under(step.cwd, script),
+            )
         return
-    path = artifact_for(step, args.firmware, config.get("firmware"), artifacts, ARTIFACT_SUFFIXES)
+    path = artifact_for(
+        step, args.firmware, config.get("firmware"), artifacts, ARTIFACT_SUFFIXES
+    )
     if path is None:
+        return
+    if selected == "pyocd":
+        options = pyocd_target_options(step, params)
+        step.command(sys.executable, "-m", "pyocd", "flash", *options, path)
         return
     address = params.get("address")
     if path.suffix.lower() == ".bin":
@@ -304,13 +826,26 @@ def flash(step, args, config, params, tools, artifacts):
         if any(c in path.as_posix() for c in "{}\n\r"):
             step.need("OpenOCD 产物路径不能含花括号或换行")
         extra = f" {address}" if path.suffix.lower() == ".bin" else ""
-        step.command(step.tool(tools, "openocd", "openocd"), *openocd_options(step, params),
-                     "-c", f"program {{{path.as_posix()}}} verify reset exit{extra}")
+        step.command(
+            step.tool(tools, "openocd", "openocd"),
+            *openocd_options(step, params),
+            "-c",
+            f"program {{{path.as_posix()}}} verify reset exit{extra}",
+        )
         return
-    fmt = {".elf": "elf", ".axf": "elf", ".hex": "hex", ".bin": "bin"}[path.suffix.lower()]
+    fmt = {".elf": "elf", ".axf": "elf", ".hex": "hex", ".bin": "bin"}[
+        path.suffix.lower()
+    ]
     base = ["--base-address", address] if fmt == "bin" else []
-    step.command(step.tool(tools, "probe_rs", "probe-rs"), "download", *probe_options(step, params),
-                 "--binary-format", fmt, *base, path)
+    step.command(
+        step.tool(tools, "probe_rs", "probe-rs"),
+        "download",
+        *probe_options(step, params),
+        "--binary-format",
+        fmt,
+        *base,
+        path,
+    )
 
 
 def debug(step, path, params, tools):
@@ -318,37 +853,97 @@ def debug(step, path, params, tools):
     port = int(params.get("gdb_port", 3333 if selected == "openocd" else 2331))
     if not 1 <= port <= 65535:
         raise ValueError("gdb_port 应在 1–65535 范围内")
-    if selected == "jlink":
-        step.command(step.tool(tools, "jlink_gdb", "JLinkGDBServerCL.exe", "JLinkGDBServerCLExe"),
-                     *jlink_options(step, params), "-port", port, "-LocalhostOnly", "-singlerun", background=True)
+    if selected == "pyocd":
+        options = pyocd_target_options(step, params)
+        step.command(
+            sys.executable,
+            "-m",
+            "pyocd",
+            "gdbserver",
+            *options,
+            "-p",
+            port,
+            "--elf",
+            path,
+            background=True,
+        )
+    elif selected == "jlink":
+        step.command(
+            step.tool(
+                tools, "jlink_gdb", "JLinkGDBServerCL.exe", "JLinkGDBServerCLExe"
+            ),
+            *jlink_options(step, params),
+            "-port",
+            port,
+            "-LocalhostOnly",
+            "-singlerun",
+            background=True,
+        )
     elif selected == "openocd":
-        step.command(step.tool(tools, "openocd", "openocd"), *openocd_options(step, params),
-                     "-c", f"gdb_port {port}", background=True)
+        step.command(
+            step.tool(tools, "openocd", "openocd"),
+            *openocd_options(step, params),
+            "-c",
+            f"gdb_port {port}",
+            background=True,
+        )
     else:
-        step.command(step.tool(tools, "probe_rs", "probe-rs"), "gdb", *probe_options(step, params),
-                     "--gdb-connection-string", f"localhost:{port}", background=True)
-    step.command(step.tool(tools, "gdb", "arm-none-eabi-gdb"), path, "-ex", f"target extended-remote localhost:{port}")
+        step.command(
+            step.tool(tools, "probe_rs", "probe-rs"),
+            "gdb",
+            *probe_options(step, params),
+            "--gdb-connection-string",
+            f"localhost:{port}",
+            background=True,
+        )
+    step.command(
+        step.tool(tools, "gdb", "arm-none-eabi-gdb"),
+        path,
+        "-ex",
+        f"target extended-remote localhost:{port}",
+    )
 
 
 def observe(step, args, config, params, tools, artifacts):
     selected = step.data["backend"]
-    if selected == "probe-rs":
-        path = artifact_for(step, args.elf, config.get("elf"), artifacts, {".elf", ".axf"})
-        step.command(step.tool(tools, "probe_rs", "probe-rs"), "attach", *probe_options(step, params), path)
+    if selected == "pyocd":
+        step.need("pyOCD 不提供串口/RTT 观察；请使用 serial Skill 或配置独立串口")
+    elif selected == "probe-rs":
+        path = artifact_for(
+            step, args.elf, config.get("elf"), artifacts, {".elf", ".axf"}
+        )
+        step.command(
+            step.tool(tools, "probe_rs", "probe-rs"),
+            "attach",
+            *probe_options(step, params),
+            path,
+        )
     elif selected == "jlink":
         command = params.get("observe_argv")
-        if not isinstance(command, list) or not command or not all(isinstance(word, str) and word for word in command):
-            step.need("指定 workflow.jlink.observe_argv，包含 RTT/SWO 客户端程序和连接参数")
+        if (
+            not isinstance(command, list)
+            or not command
+            or not all(isinstance(word, str) and word for word in command)
+        ):
+            step.need(
+                "指定 workflow.jlink.observe_argv，包含 RTT/SWO 客户端程序和连接参数"
+            )
         else:
             step.command(step.tool({}, "observe_argv", command[0]), *command[1:])
     else:
-        step.command(step.tool(tools, "openocd", "openocd"), *openocd_options(step, params),
-                     "-c", "init; reset halt; arm semihosting enable; resume")
+        step.command(
+            step.tool(tools, "openocd", "openocd"),
+            *openocd_options(step, params),
+            "-c",
+            "init; reset halt; arm semihosting enable; resume",
+        )
 
 
 def plan_probe(stage, args, config, tools, artifacts) -> dict:
     available = [name for name in PROBE_BACKENDS if section(config, name)]
-    selected = choose(getattr(args, f"{stage}_backend"), config.get(f"{stage}_backend"), available)
+    selected = choose(
+        getattr(args, f"{stage}_backend"), config.get(f"{stage}_backend"), available
+    )
     step = Step(stage, args.workspace, selected, available or list(PROBE_BACKENDS))
     if not selected:
         step.need(f"指定 --{stage}-backend 或配置唯一的硬件后端")
@@ -361,7 +956,9 @@ def plan_probe(stage, args, config, tools, artifacts) -> dict:
     elif stage == "observe":
         observe(step, args, config, params, tools, artifacts)
     else:
-        path = artifact_for(step, args.elf, config.get("elf"), artifacts, {".elf", ".axf"})
+        path = artifact_for(
+            step, args.elf, config.get("elf"), artifacts, {".elf", ".axf"}
+        )
         if path:
             debug(step, path, params, tools)
     return step.payload()
@@ -371,15 +968,18 @@ def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     as_json = "--json" in argv
     action = "workflow"
-    parser = Parser(description="只读工程规划与诊断")
-    parser.add_argument("action", choices=("plan", "diagnose"))
+    parser = Parser(description="只读工程规划、工具链诊断与组合推荐")
+    parser.add_argument("action", choices=("plan", "diagnose", "doctor", "recommend"))
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
     parser.add_argument("--project", type=Path)
     parser.add_argument("--tool-config", type=Path, help="用户级工具路径 JSON 文件")
-    parser.add_argument("--build-profile", help="Keil Target、GCC Build Preset 或 EIDE 配置")
+    parser.add_argument(
+        "--build-profile", help="Keil Target、GCC Build Preset 或 EIDE 配置"
+    )
     parser.add_argument("--firmware", type=Path)
     parser.add_argument("--elf", type=Path)
     parser.add_argument("--build-backend", choices=(*BUILD_BACKENDS, "auto"))
+    parser.add_argument("--no-hardware", action="store_true", help="跳过探针和串口扫描")
     for stage in STAGES[1:]:
         parser.add_argument(f"--{stage}-backend", choices=(*PROBE_BACKENDS, "auto"))
     parser.add_argument("--json", action="store_true")
@@ -389,30 +989,71 @@ def main(argv=None) -> int:
         args.workspace = args.workspace.resolve(strict=True)
         if not args.workspace.is_dir():
             raise ValueError("工作区应为目录")
-        config = section(read_object(args.workspace / ".embeddedskills" / "config.json"), "workflow")
-        config_path = args.tool_config or Path(__file__).resolve().parents[1] / "config.json"
+        config = section(
+            read_object(args.workspace / ".embeddedskills" / "config.json"), "workflow"
+        )
+        config_path = (
+            args.tool_config or Path(__file__).resolve().parents[1] / "config.json"
+        )
         if args.tool_config and not args.tool_config.is_file():
             raise ValueError(f"找不到工具配置：{args.tool_config}")
         tools = section(read_object(config_path), "tools")
         projects, artifacts = discover(args.workspace)
         steps = [plan_build(args, config, tools, projects)]
-        steps.extend(plan_probe(stage, args, config, tools, artifacts) for stage in STAGES[1:])
-        details = {"workspace": str(args.workspace),
-                   "projects": {name: list(map(str, paths)) for name, paths in projects.items()},
-                   "artifacts": list(map(str, artifacts))}
+        steps.extend(
+            plan_probe(stage, args, config, tools, artifacts) for stage in STAGES[1:]
+        )
+        details = {
+            "workspace": str(args.workspace),
+            "projects": {
+                name: list(map(str, paths)) for name, paths in projects.items()
+            },
+            "artifacts": list(map(str, artifacts)),
+        }
         if action == "plan":
             details["steps"] = steps
-        else:
+        elif action == "diagnose":
             details["environment"] = diagnose_environment(tools)
             details["issues"] = [
-                {"stage": step["stage"], "backend": step["backend"], "suggestions": step["requires"],
-                 "candidates": step["candidates"]}
-                for step in steps if step["requires"]
+                {
+                    "stage": step["stage"],
+                    "backend": step["backend"],
+                    "suggestions": step["requires"],
+                    "candidates": step["candidates"],
+                }
+                for step in steps
+                if step["requires"]
             ]
-        payload = {"status": "ok", "action": action, "summary": "只读检查完成", "details": details}
+        else:
+            hardware = detect_hardware(not args.no_hardware)
+            recommendation = recommend_combination(
+                projects, config, tools, hardware, args.workspace
+            )
+            details["environment"] = diagnose_environment(tools)
+            details["hardware"] = hardware
+            details["recommendation"] = recommendation
+        if action in ("doctor", "recommend"):
+            recommendation = details["recommendation"]
+            build = recommendation["build"].get("backend") or "未定"
+            flash = recommendation["flash"].get("backend") or "未定"
+            observe = recommendation["observe"].get("backend") or "未定"
+            summary = f"推荐组合：{build} 构建 + {flash} 烧录/调试 + {observe} 观察"
+        else:
+            summary = "只读检查完成"
+        payload = {
+            "status": "ok",
+            "action": action,
+            "summary": summary,
+            "details": details,
+        }
     except (OSError, ValueError, TypeError, KeyError, ET.ParseError) as exc:
-        payload = {"status": "error", "action": action, "summary": str(exc), "details": {},
-                   "error": {"code": "invalid_workflow_input", "message": str(exc)}}
+        payload = {
+            "status": "error",
+            "action": action,
+            "summary": str(exc),
+            "details": {},
+            "error": {"code": "invalid_workflow_input", "message": str(exc)},
+        }
     if as_json:
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(payload, ensure_ascii=False, indent=2))

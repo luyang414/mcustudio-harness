@@ -18,7 +18,11 @@ PARITY_MAP = {"none": "N", "even": "E", "odd": "O", "mark": "M", "space": "S"}
 
 
 def error_exit(code, message, use_json):
-    result = {"status": "error", "action": "send", "error": {"code": code, "message": message}}
+    result = {
+        "status": "error",
+        "action": "send",
+        "error": {"code": code, "message": message},
+    }
     if use_json:
         output_json(result)
     else:
@@ -60,7 +64,15 @@ def main():
     parser.add_argument("--repeat", type=int, default=1, help="重复次数")
     parser.add_argument("--interval", type=float, default=0.1, help="重复间隔（秒）")
     parser.add_argument("--wait-response", action="store_true", help="等待响应")
-    parser.add_argument("--response-timeout", type=float, default=2.0, help="响应超时（秒）")
+    parser.add_argument(
+        "--response-timeout", type=float, default=2.0, help="响应超时（秒）"
+    )
+    parser.add_argument(
+        "--drain-timeout",
+        type=float,
+        default=0,
+        help="收到首包后继续读取直到静默的秒数；0 表示只读一次",
+    )
     parser.add_argument("--direct", action="store_true", help="直连真实串口，跳过 mux")
     parser.add_argument("--json", action="store_true", help="JSON 输出")
     args = parser.parse_args()
@@ -77,21 +89,29 @@ def main():
 
     if cfg is None:
         if sources.get("need_selection"):
-            error_exit("multiple_candidates", f"{sources['error']}，请用 --port 指定", args.json)
+            error_exit(
+                "multiple_candidates",
+                f"{sources['error']}，请用 --port 指定",
+                args.json,
+            )
         else:
             error_exit("config_error", sources.get("error", "配置错误"), args.json)
 
     # 保存确认的配置
-    save_project_config(values={
-        "port": cfg["port"],
-        "baudrate": cfg["baudrate"],
-        "bytesize": cfg["bytesize"],
-        "parity": cfg["parity"],
-        "stopbits": cfg["stopbits"],
-        "encoding": cfg["encoding"],
-    })
+    save_project_config(
+        values={
+            "port": cfg["port"],
+            "baudrate": cfg["baudrate"],
+            "bytesize": cfg["bytesize"],
+            "parity": cfg["parity"],
+            "stopbits": cfg["stopbits"],
+            "encoding": cfg["encoding"],
+        }
+    )
 
-    line_ending = "crlf" if args.crlf else ("cr" if args.cr else ("lf" if args.lf else ""))
+    line_ending = (
+        "crlf" if args.crlf else ("cr" if args.cr else ("lf" if args.lf else ""))
+    )
 
     payload = build_payload(args.data, args.hex, line_ending)
     if payload is None:
@@ -101,7 +121,10 @@ def main():
         use_mux = not args.direct
         ser = open_serial_port(cfg, use_mux=use_mux)
         if getattr(ser, "_serial_skill_using_mux", False):
-            print("[mux] 警告: 通过多路复用发送数据，如 minicom 同时在写入会导致串口数据冲突", file=sys.stderr)
+            print(
+                "[mux] 警告: 通过多路复用发送数据，如 minicom 同时在写入会导致串口数据冲突",
+                file=sys.stderr,
+            )
     except Exception as e:
         error_exit("connect_failed", str(e), args.json)
 
@@ -116,15 +139,29 @@ def main():
 
             if args.wait_response:
                 ser.timeout = args.response_timeout
-                rx_raw = ser.read(4096)
+                chunks = []
+                first = ser.read(4096)
+                if first:
+                    chunks.append(first)
+                if args.drain_timeout > 0:
+                    ser.timeout = 0.1
+                    quiet_until = time.time() + args.drain_timeout
+                    while time.time() < quiet_until:
+                        chunk = ser.read(4096)
+                        if chunk:
+                            chunks.append(chunk)
+                            quiet_until = time.time() + args.drain_timeout
+                rx_raw = b"".join(chunks)
                 if rx_raw:
                     try:
                         entry["rx"] = rx_raw.decode(cfg["encoding"], errors="replace")
                     except Exception:
                         entry["rx"] = rx_raw.hex(" ")
+                    entry["rx_hex"] = rx_raw.hex(" ")
                     entry["rx_bytes"] = len(rx_raw)
                 else:
                     entry["rx"] = ""
+                    entry["rx_hex"] = ""
                     entry["rx_bytes"] = 0
 
             results.append(entry)
@@ -157,11 +194,14 @@ def main():
                 print(f"RX[{r['seq']}]: {r['rx']}")
 
     # 更新状态
-    update_state_entry("last_serial_send", {
-        "port": cfg["port"],
-        "baudrate": cfg["baudrate"],
-        "bytes_sent": len(payload) * args.repeat,
-    })
+    update_state_entry(
+        "last_serial_send",
+        {
+            "port": cfg["port"],
+            "baudrate": cfg["baudrate"],
+            "bytes_sent": len(payload) * args.repeat,
+        },
+    )
 
 
 if __name__ == "__main__":

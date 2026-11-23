@@ -21,6 +21,16 @@ python -B <skill-dir>/scripts/pyocd_tool.py erase --target PY32F072xB --pack <sd
 - 烧录前确认镜像和 target 匹配；`flash` 返回 0 且出现 `programmed`/`identical` 统计才算完成。`identical` 表示板上内容与镜像一致，不表示本次重新写入。
 - 复位会改变目标运行状态；`erase --mass` 清除整片 Flash，仅在用户明确要求时执行。
 - 需要源码级调试时，用 `pyocd gdbserver --pack <pack> -t <target> -p 3333 --elf <elf>` 启动服务，再按 `workflow` 的 GDB 会话指南连接；长时间运行的服务用会话进程管理工具记录 PID 和端口。
+- 一次命令完成调试采集可用同目录的 `pyocd_gdb.py`：
+
+```console
+python -B <skill-dir>/scripts/pyocd_gdb.py run --pack <pack> --target PY32F072xB ^
+  --probe <probe-uid> --elf <project>/MDK-ARM/Output/Project.axf ^
+  --gdb-exe <arm-none-eabi-gdb> --json ^
+  --commands "monitor reset halt" "break main" "continue" "info registers pc sp" "bt"
+```
+
+`pyocd_gdb.py` 会启动临时 GDB Server、执行命令、解析 `pc`/`sp`/栈帧并在退出时清理服务器；`break`、`print`、`locals`、`crash-report` 等动作也可直接使用。
 - 失败时保留原生退出码、stdout/stderr 和 `error.code`；`pyocd_not_found` 表示未安装，`nonzero_exit` 表示探针/目标/镜像错误，`timeout` 表示命令超时。
 
 板卡与串口验收的可复现步骤见 [PY32F072-STK 示例](references/py32f072-stk.md)。

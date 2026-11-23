@@ -24,6 +24,8 @@ export interface CodingToolsOptions {
   /** 项目命令白名单；空数组默认使用常见构建/测试工具。 */
   commandAllowlist?: readonly string[]
   trustedPath?: string
+  /** 工作区外只读根目录；允许作为命令参数传入的嵌入式 Skill 脚本等。 */
+  readOnlyRoots?: readonly string[]
   /** 命令超时与输出上限；默认值与现有执行器一致。 */
   timeoutMs?: number
   outputCapBytes?: number
@@ -261,6 +263,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     allowWrapperArgs: true,
     ...(dangerApproval === undefined ? {} : { allowUnrestricted: true, allowUnrestrictedCommands: true, dangerApproval }),
     ...(options.trustedPath === undefined ? {} : { trustedPath: options.trustedPath }),
+    ...(options.readOnlyRoots === undefined ? {} : { readOnlyRoots: options.readOnlyRoots }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     ...(options.outputCapBytes === undefined ? {} : { outputCapBytes: options.outputCapBytes }),
   })

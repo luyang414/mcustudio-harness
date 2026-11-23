@@ -1,7 +1,7 @@
 ---
 name: workflow
-description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。
-argument-hint: "[plan|diagnose] ..."
+description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具与探针、推荐最佳构建/烧录/调试组合，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。
+argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 
 # Workflow
@@ -34,6 +34,14 @@ python <skill-dir>/scripts/workflow.py diagnose --workspace . --json
 
 - `plan` 按构建、烧录、调试、观测列出步骤，输出可用的参数数组和工作目录，或列出候选与前置条件。
 - `diagnose` 检查工程文件、产物和工具路径，返回问题及建议，同时列出当前 Python、可发现的依赖模块与本机程序路径。工程发现和构建建议同样只覆盖上述三类。
+- `doctor` 在 `diagnose` 基础上扫描 CMSIS-DAP 探针、串口、目标芯片与 CMSIS Pack，并返回 `recommendation`。
+- `recommend` 按工程入口、已安装工具、探针兼容性和串口选择，输出 `build`、`flash`、`debug`、`observe` 的最佳可用组合、备选组合和 `upgrade` 缺项。CMSIS-DAP 优先推荐 `pyocd`；Keil 原生调试作为人工备选。`--no-hardware` 可跳过探针和串口扫描。
+
+```console
+python <skill-dir>/scripts/workflow.py doctor --workspace . --json
+python <skill-dir>/scripts/workflow.py recommend --workspace . --json
+python <skill-dir>/scripts/workflow.py recommend --workspace . --no-hardware --json
+```
 
 两条命令只读。支持 `--project`、`--build-profile`、`--firmware`、`--elf` 和各阶段的 `--*-backend`。工程默认值用工作区 `.embeddedskills/config.json` 的 `workflow` 段，桌面传入 `--tool-config` 指定用户级工具路径文件，独立运行使用 Skill 的配置示例。输出是 UTF-8 JSON，基本字段为 `status`、`action`、`summary` 和 `details`。
 
@@ -49,7 +57,7 @@ python <skill-dir>/scripts/workflow.py diagnose --workspace . --json
 
 完整配置与返回约定见 [README](README.md)。
 
-CMSIS-DAP / DAPLink 探针（包括只提供 CMSIS-DAP 的板载调试器）使用 `pyocd`：target 取工程 `<Device>`，Flash 算法来自 SDK 的 `Packs/MDK/*.pack`。`plan` 的 `--flash-backend` 不包含 pyocd，直接加载 `pyocd` Skill 执行烧录与复位。
+CMSIS-DAP / DAPLink 探针（包括只提供 CMSIS-DAP 的板载调试器）使用 `pyocd`：target 取工程 `<Device>`，Flash 算法来自 SDK 的 `Packs/MDK/*.pack`。`recommend` 在探针、目标、Pack 和 pyOCD 均可用时优先推荐 `pyocd`；`plan --flash-backend pyocd` 或 `--debug-backend pyocd` 需要 `workflow.pyocd` 中的 `target`、`pack`，可选 `probe`、`frequency`、`gdb_port`。
 
 收到「编译」或「构建」请求时，按 [会话内执行构建](references/session-build.md) 识别工程入口并加载对应 Skill。IAR、原生 Makefile、PlatformIO、ESP-IDF 直接使用各自 Skill，不受 `plan` 的工程发现范围限制。
 

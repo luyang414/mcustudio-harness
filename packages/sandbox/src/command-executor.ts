@@ -59,6 +59,8 @@ export interface CommandPolicy {
   integrity?: IntegrityLevel | 'auto'
   /** 可信 PATH 快照；默认取构造时的 process.env.PATH。 */
   trustedPath?: string
+  /** 只读根目录：允许作为 exec_command 参数传入的、工作区外的绝对路径。 */
+  readOnlyRoots?: readonly string[]
   /** 测试注入点：覆盖能力探测结果。 */
   capability?: AclCapability
   /** Windows 包装器（cmd.exe）参数允许 `/d`、`/c` 等根路径形式；仅对显式 cmd.exe 生效。 */
@@ -194,6 +196,7 @@ export class CommandExecutor {
   private readonly capability: AclCapability
   /** 构造时快照的可信 PATH；执行/审批都用它解析，避免 cwd/PATH 劫持。 */
   private readonly trustedPath: string
+  private readonly readOnlyRoots: readonly string[]
   private readonly runners = new Map<AclMode, AclRunner>()
   private status: SandboxEnforcement
 
@@ -216,6 +219,7 @@ export class CommandExecutor {
     this.aclFactory = policy.aclFactory ?? defaultAclFactory
     this.capability = policy.capability ?? detectAclCapability()
     this.trustedPath = policy.trustedPath ?? process.env.PATH ?? ''
+    this.readOnlyRoots = (policy.readOnlyRoots ?? []).map(root => resolve(root))
     if (this.defaultMode === 'danger-full-access' && (!this.allowUnrestricted || this.dangerApproval === undefined)) {
       throw new Error('danger-full-access requires allowUnrestricted: true and a dangerApproval channel')
     }
@@ -254,8 +258,14 @@ export class CommandExecutor {
       if (METACHARS.test(arg)) throw new CommandDeniedError(`shell metacharacter rejected: ${arg}`)
       if (FORBIDDEN_FLAGS.includes(arg)) throw new CommandDeniedError(`inline eval rejected: ${arg}`)
       if (!wrapperCommand && isAbsolute(arg)) {
-        const rel = relative(this.root, resolve(arg))
-        if (rel.startsWith('..') || isAbsolute(rel)) throw new CommandDeniedError(`path outside workspace: ${arg}`)
+        const resolved = resolve(arg)
+        const rel = relative(this.root, resolved)
+        const insideWorkspace = rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+        const insideReadOnly = this.readOnlyRoots.some(root => {
+          const child = relative(root, resolved)
+          return child === '' || (!child.startsWith('..') && !isAbsolute(child))
+        })
+        if (!insideWorkspace && !insideReadOnly) throw new CommandDeniedError(`path outside workspace: ${arg}`)
       }
     }
   }

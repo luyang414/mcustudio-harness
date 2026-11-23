@@ -41,12 +41,13 @@ export function preflight() {
 /** 启动真实 Electron + 本地 Host，返回 { app, userData, cdp, close }。
  * model 可选：{ provider, id, baseUrl, api } 经进程环境覆盖默认模型（不影响工作区 config），
  * 凭据仍从 ~/.pi/agent/auth.json 读取。 */
-export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model, temporary } = {}) {
+export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, model, temporary, prepareUserData } = {}) {
   const electronBin = preflight()
   temporary ??= createRunTemp('cdp')
   const userData = join(temporary.path, 'user-data')
   mkdirSync(userData, { recursive: true })
   writeFileSync(join(userData, 'preferences.json'), `${JSON.stringify(TEST_PREFERENCES, null, 2)}\n`, 'utf8')
+  if (prepareUserData) await prepareUserData(userData)
   const env = { ...process.env, ...extraEnv }
   delete env.ELECTRON_RUN_AS_NODE
   delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
