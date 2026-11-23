@@ -50,7 +50,7 @@ const port = Number(valueOf('--port') ?? await freePort())
 const root = join(output, 'workspace')
 const pythonExe = process.env.MCU_PYTHON ?? spawnSync('where', ['python'], { encoding: 'utf8', windowsHide: true }).stdout?.split(/\r?\n/u)[0]?.trim() ?? 'python'
 const trustedPath = [dirname(pythonExe), dirname(uv4), dirname(gdb), process.env.PATH ?? ''].filter(Boolean).join(';')
-const readOnlyRoots = [dirname(pack), join(root, 'sdk', 'Packs'), dirname(uv4), dirname(gdb), dirname(pythonExe)].join(delimiter)
+const readOnlyRoots = [dirname(pack), join(root, 'sdk', 'Packs'), dirname(dirname(uv4)), dirname(uv4), dirname(gdb), dirname(pythonExe)].join(delimiter)
 const approvalLog = []
 
 const SKILL_ROOT = join(repo, 'apps', 'agent-host', 'resources', 'embeddedskills').replaceAll('\\', '/').toLowerCase()
@@ -82,8 +82,15 @@ function allowedCommand(pending) {
     return argv.length > 0 && argv.every(arg => !/[;&|<>`$]/u.test(arg) && !arg.includes('..'))
   }
   if (/(?:^|\/)cmd(?:\.exe)?$/u.test(command)) {
-    return argv.length === 2 && argv[0].toLowerCase() === '/c'
-      && /^if exist "[^"]+" \(echo [A-Za-z0-9_]+\) else \(echo [A-Za-z0-9_]+\)$/u.test(argv[1])
+    if (String(argv[0] ?? '').toLowerCase() !== '/c') return false
+    const rest = argv.slice(1)
+    if (rest.length === 0) return false
+    const line = rest.join(' ')
+    const ifExist = /^if exist "[^"]+" \(echo [A-Za-z0-9_]+\) else \(echo [A-Za-z0-9_]+\)$/u.test(line)
+    const whereTool = rest.length === 2 && rest[0].toLowerCase() === 'where' && /^[A-Za-z0-9_.-]+$/u.test(rest[1])
+    const dirQuery = rest[0].toLowerCase() === 'dir'
+      && rest.slice(1).every(arg => !/[|&<>;`$]/u.test(arg) && !arg.includes('..'))
+    return ifExist || whereTool || dirQuery
   }
   if (/(?:^|\/)certutil(?:\.exe)?$/u.test(command)) {
     return argv.length === 3 && /^-hashfile$/iu.test(argv[0]) && /^sha256$/iu.test(argv[2])
