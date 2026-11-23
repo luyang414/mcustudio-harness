@@ -83,6 +83,25 @@ describe('Coding 模型作用域', () => {
     expect(service.snapshot().coding?.model).toMatchObject({ providerId: 'anthropic', configured: true })
   })
 
+  it('免费模型不要求本地凭据即可完成绑定', async () => {
+    const root = fixture.temp()
+    const agentDir = join(root, 'pi-agent')
+    mkdirSync(agentDir)
+    writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: {
+      'free-provider': {
+        baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+        models: [{ id: 'demo-free', name: 'Demo free', input: ['text'], contextWindow: 100_000, maxTokens: 2048 }],
+      },
+    } }))
+    const service = await fixture.open(root, undefined, { model: null, realModelBinding: true, env: {
+      MCU_PI_AGENT_DIR: agentDir, MCU_MODEL_PROVIDER: 'free-provider', MCU_MODEL_ID: 'demo-free',
+      MCU_MODEL_API: 'openai-completions', MCU_MODEL_BASE_URL: 'http://127.0.0.1:9/v1',
+    } })
+    await service.start()
+    expect(service.snapshot().session.status).toBe('ready')
+    expect(service.snapshot().coding?.model).toMatchObject({ providerId: 'free-provider', modelId: 'demo-free', configured: true })
+  })
+
   it('全局默认提供方凭据失效时回退到已配置模型并可新建会话', async () => {
     const root = fixture.temp()
     const agentDir = join(root, 'pi-agent')

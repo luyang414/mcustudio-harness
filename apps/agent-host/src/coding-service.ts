@@ -1215,7 +1215,9 @@ const settleFinalizing = async (): Promise<void> => {
     const effective = override === undefined ? next : { ...next, metadataOverride: override }
     const created = await (deps.createModel ?? (model => createModelBinding(model,
       env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(effective)
-    const hasCredential = next.apiKey !== undefined
+    // OpenCode/OpenRouter 的免费模型按模型名以 -free / :free 结尾，通常不要求本地凭据。
+    const freeModel = /(?:^|[-:])free$/iu.test(next.modelId)
+    const hasCredential = freeModel || next.apiKey !== undefined
       || config.model !== undefined
       || (env.MCU_MODEL_API_KEY?.trim() ?? '') !== ''
       || created.runtime.getProviderAuthStatus(next.providerId).configured

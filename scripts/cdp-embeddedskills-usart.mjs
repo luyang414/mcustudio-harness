@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { evalIn, launchApp, sendMessage, sleep, TEST_MODEL, view, waitReady } from './lib/cdp-driver.mjs'
+import { evalIn, launchApp, sendMessage, sleep, view, waitReady } from './lib/cdp-driver.mjs'
 import {
   PROJECTS, build, com, debug, flash, gdb, pack, prepare, probe, python, sourceHashes, uv4, verifySerial,
 } from './usart-hil-baseline.mjs'
@@ -23,6 +23,14 @@ const valueOf = flag => {
   const index = args.indexOf(flag)
   return index >= 0 ? args[index + 1] : undefined
 }
+const MODEL_PRESETS = {
+  go: { provider: 'opencode-go', id: 'deepseek-v4.1-flash', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
+  beam: { provider: 'opencode-go', id: 'beam-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
+  free: { provider: 'opencode', id: 'deepseek-v4.1-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/openai/v1', reasoningEffort: 'high' },
+}
+const modelName = valueOf('--model') ?? process.env.MCU_USART_MODEL ?? 'beam'
+const model = MODEL_PRESETS[modelName]
+if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam or free)`)
 const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-model-${Date.now()}`))
 const timeoutMs = Number(valueOf('--timeout') ?? 900_000)
@@ -56,11 +64,10 @@ function allowedCommand(pending) {
     if (argv[0] === '-m' && /^json\.tool$/u.test(argv[1] ?? '')) return true
     if (cIndex >= 0) {
       const code = argv.slice(cIndex + 1).join(' ')
-      const readOnlyProbe = true
       const evidenceWrite = /\.embeddedskills[\\/]evidence/iu.test(code)
-      const dangerous = /(?:subprocess|os\.system|os\.popen|subprocess\.Popen|os\.remove|os\.unlink|os\.rename|os\.replace|write_text|write_bytes|shutil\.(?!which)|socket|urllib|requests|eval\(|exec\()/iu.test(code)
+      const dangerous = /(?:subprocess|os\.system|os\.popen|os\.remove|os\.unlink|os\.rename|os\.replace|write_text|write_bytes|shutil\.(?!which)|socket|urllib|requests|eval\(|exec\()/iu.test(code)
       const unsafeWrite = /(?:open\([^)]*,\s*['"][^'"]*[wax]|\.write\(|\.truncate\()/iu.test(code) && !evidenceWrite
-      return readOnlyProbe && !dangerous && !unsafeWrite
+      return !dangerous && !unsafeWrite
     }
     if (joined.includes('.embeddedskills/') && /\.py(?:\s|$)/u.test(joined)) return true
     return (joined.includes(SKILL_ROOT) && /\.py(?:\s|$)/u.test(joined)) || joined.includes('-m pyocd')
@@ -207,7 +214,7 @@ async function runModel(name) {
   writeFileSync(join(evidence, 'prompt.txt'), prompt)
   const app = await launchApp({
     port,
-    model: TEST_MODEL,
+    model,
     extraEnv: {
       MCU_WORKSPACE_ROOT: project,
       MCU_SANDBOX_MODE: 'workspace-write',
@@ -219,6 +226,13 @@ async function runModel(name) {
       const preferencesPath = join(userData, 'preferences.json')
       const preferences = JSON.parse(readFileSync(preferencesPath, 'utf8'))
       preferences.defaultPermissionMode = 'workspace-write'
+      preferences.defaultModelSelection = {
+        providerId: model.provider,
+        modelId: model.id,
+        api: model.api,
+        baseUrl: model.baseUrl,
+        reasoningEffort: model.reasoningEffort,
+      }
       writeFileSync(preferencesPath, `${JSON.stringify(preferences, null, 2)}\n`, 'utf8')
       const tools = {
         tools: {
@@ -237,6 +251,11 @@ async function runModel(name) {
   try {
     const status = await waitReady(app.cdp)
     if (status !== 'ready') throw new Error(`Session not ready: ${status}`)
+    const readyView = await view(app.cdp)
+    const activeModel = readyView?.snapshot?.coding?.model
+    if (activeModel?.reasoningEffort !== model.reasoningEffort) {
+      throw new Error(`Expected reasoning effort ${model.reasoningEffort}, got ${activeModel?.reasoningEffort ?? 'undefined'}`)
+    }
     const sent = await sendMessage(app.cdp, prompt)
     if (sent.value !== 'SENT') throw new Error(`Composer did not send prompt: ${JSON.stringify(sent)}`)
     let started = false
@@ -280,7 +299,7 @@ async function runModel(name) {
     const debugResult = debug(project, buildResult, evidence, PROJECTS[name])
     const serialResult = await verifySerial(project, PROJECTS[name], evidence)
     const receipt = {
-      project: name, status: 'ok', model: TEST_MODEL.id,
+      project: name, status: 'ok', model: model.id, reasoningEffort: model.reasoningEffort,
       skills: skillCalls.map(call => call.args), commands: doerCalls.length,
       build: { hex: buildResult.artifacts.hex_file, errors: buildResult.metrics.errors },
       flash: { programmed: flashResult.details.programmed ?? 0, identical: flashResult.details.identical ?? 0 },
@@ -308,12 +327,12 @@ async function main() {
   mkdirSync(root, { recursive: true })
   const results = []
   for (const name of names) {
-    process.stdout.write(`\n== model ${name} ==\n`)
+    process.stdout.write(`\n== model ${name} (${model.id}) ==\n`)
     const receipt = await runModel(name)
     results.push(receipt)
     process.stdout.write(`  ${receipt.status}: ${receipt.error ?? `flash=${receipt.flash?.programmed || receipt.flash?.identical} pc=${receipt.debug?.pc}`}\n`)
   }
-  writeFileSync(join(output, 'summary.json'), JSON.stringify({ model: TEST_MODEL.id, results }, null, 2))
+  writeFileSync(join(output, 'summary.json'), JSON.stringify({ model: model.id, results }, null, 2))
   const failed = results.filter(item => item.status !== 'ok')
   process.stdout.write(`\nmodel ${results.length - failed.length}/${results.length} passed\n${output}\n`)
   if (failed.length > 0) process.exitCode = 1
