@@ -237,13 +237,19 @@ describe('CommandExecutor: 策略层', () => {
     expect(flood.truncated).toBe(true)
   })
 
-  it('负向：非白名单、路径穿越、内联求值、元字符全部拒绝', async () => {
+  it('负向：非白名单、路径穿越、内联求值拒绝；直接命令参数保留元字符', async () => {
     const workspace = temp('mcu-cmd-')
-    const executor = new CommandExecutor(workspace, { allowlist: ['node'] })
+    const executor = new CommandExecutor(workspace, { allowlist: ['node', 'python'] })
     await expect(executor.run('powershell', ['-Command', 'echo'])).rejects.toThrow(CommandDeniedError)
     await expect(executor.run('node', ['../../evil.js'])).rejects.toThrow(/traversal/)
     await expect(executor.run('node', ['-e', 'console.log(1)'])).rejects.toThrow(/inline eval/)
-    await expect(executor.run('node', ['a.js;calc'])).rejects.toThrow(/metacharacter/)
+    expect(() => executor.assertAllowed('node', ['a.js;calc'])).not.toThrow()
+    expect(() => executor.assertAllowed('python', ['-B', 'pyocd_gdb.py', '--commands', 'print/x UartHandle.Instance->SR']))
+      .not.toThrow()
+
+    const wrapper = new CommandExecutor(workspace, { allowlist: ['cmd.exe'], allowWrapperArgs: true })
+    expect(() => wrapper.assertAllowed('cmd.exe', ['/c', 'dir & whoami'])).toThrow(/metacharacter/)
+    expect(() => wrapper.assertAllowed('cmd.exe', ['/c', 'dir'])).not.toThrow()
   })
 
   it('only allows absolute arguments under an explicit read-only root', async () => {

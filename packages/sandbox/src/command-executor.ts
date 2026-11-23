@@ -92,6 +92,10 @@ export interface AclRunner {
 
 const FORBIDDEN_FLAGS = ['-e', '--eval', '-p', '--print']
 const METACHARS = /[;&|<>`$]/
+const SHELL_COMMANDS = new Set([
+  'cmd', 'cmd.exe', 'powershell', 'powershell.exe', 'pwsh', 'pwsh.exe',
+  'bash', 'bash.exe', 'sh', 'sh.exe', 'zsh', 'zsh.exe',
+])
 
 export const DEFAULT_COMMAND_TIMEOUT_MS = 30_000
 export const MAX_COMMAND_TIMEOUT_MS = 600_000
@@ -253,9 +257,10 @@ export class CommandExecutor {
   private validate(command: string, args: readonly string[]): void {
     if (!this.allowlist.has(command)) throw new CommandDeniedError(`command not in allowlist: ${command}`)
     const wrapperCommand = this.allowWrapperArgs && command.toLowerCase() === 'cmd.exe'
+    const shellCommand = SHELL_COMMANDS.has(command.toLowerCase())
     for (const arg of args) {
       if (arg.includes('..')) throw new CommandDeniedError(`path traversal rejected: ${arg}`)
-      if (METACHARS.test(arg)) throw new CommandDeniedError(`shell metacharacter rejected: ${arg}`)
+      if ((wrapperCommand || shellCommand) && METACHARS.test(arg)) throw new CommandDeniedError(`shell metacharacter rejected: ${arg}`)
       if (FORBIDDEN_FLAGS.includes(arg)) throw new CommandDeniedError(`inline eval rejected: ${arg}`)
       if (!wrapperCommand && isAbsolute(arg)) {
         const resolved = resolve(arg)
