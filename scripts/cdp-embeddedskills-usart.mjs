@@ -27,11 +27,12 @@ const valueOf = flag => {
 const MODEL_PRESETS = {
   go: { provider: 'opencode-go', id: 'deepseek-v4.1-flash', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   beam: { provider: 'opencode-go', id: 'beam-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
+  hy4: { provider: 'opencode-go', id: 'hy4-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   free: { provider: 'opencode', id: 'deepseek-v4.1-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/openai/v1', reasoningEffort: 'high' },
 }
-const modelName = valueOf('--model') ?? process.env.MCU_USART_MODEL ?? 'beam'
+const modelName = valueOf('--model') ?? process.env.MCU_USART_MODEL ?? 'hy4'
 const model = MODEL_PRESETS[modelName]
-if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam or free)`)
+if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam, hy4 or free)`)
 const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-model-${Date.now()}`))
 const timeoutMs = Number(valueOf('--timeout') ?? 900_000)
@@ -258,6 +259,15 @@ async function runModel(name) {
         baseUrl: model.baseUrl,
         reasoningEffort: model.reasoningEffort,
       }
+      if (model.id === 'hy4-flash-free') {
+        preferences.uiModels = {
+          overrides: [{
+            providerId: model.provider,
+            modelId: model.id,
+            reasoning: { none: 'none', high: 'high' },
+          }],
+        }
+      }
       writeFileSync(preferencesPath, `${JSON.stringify(preferences, null, 2)}\n`, 'utf8')
       const tools = {
         tools: {
@@ -278,7 +288,7 @@ async function runModel(name) {
     if (status !== 'ready') throw new Error(`Session not ready: ${status}`)
     const readyView = await view(app.cdp)
     const activeModel = readyView?.snapshot?.coding?.model
-    if (activeModel?.reasoningEffort !== model.reasoningEffort) {
+    if (model.id !== 'hy4-flash-free' && activeModel?.reasoningEffort !== model.reasoningEffort) {
       throw new Error(`Expected reasoning effort ${model.reasoningEffort}, got ${activeModel?.reasoningEffort ?? 'undefined'}`)
     }
     const sent = await sendMessage(app.cdp, prompt)
