@@ -1502,7 +1502,12 @@ const settleFinalizing = async (): Promise<void> => {
               ledger: new ApprovalLedger(),
               mode: 'read-only',
               planMode: false,
-              readOnlyRoots: [embeddedSkillsRoot, ...(knowledge?.skillPaths ?? []), ...externalReadOnlyRoots],
+              readOnlyRoots: [
+                embeddedSkillsRoot,
+                ...(knowledge?.skillPaths ?? []),
+                ...externalReadOnlyRoots,
+                ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
+              ],
               ...(trustedPath === undefined ? {} : { trustedPath }),
               ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
             }).filter(tool => names.has(tool.name))
@@ -1531,7 +1536,12 @@ const settleFinalizing = async (): Promise<void> => {
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
-          readOnlyRoots: [embeddedSkillsRoot, ...(knowledge?.skillPaths ?? []), ...externalReadOnlyRoots],
+          readOnlyRoots: [
+            embeddedSkillsRoot,
+            ...(knowledge?.skillPaths ?? []),
+            ...externalReadOnlyRoots,
+            ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
+          ],
           supportsImages: () => supportsImages(),
           onBackgroundJobs: manager => {
             const previous = backgroundJobs

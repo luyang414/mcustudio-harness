@@ -142,10 +142,31 @@ def stop_server(server: subprocess.Popen | None) -> None:
         server.kill()
 
 
+def resolve_pack(pack: str | None, elf: str | None) -> Path | None:
+    if pack:
+        candidate = Path(pack).expanduser()
+        if candidate.is_file():
+            return candidate.resolve()
+        start = Path(elf).resolve().parent if elf else Path.cwd().resolve()
+        for root in (start, *start.parents):
+            nested = root / candidate
+            if nested.is_file():
+                return nested.resolve()
+        return None
+    start = Path(elf).resolve().parent if elf else Path.cwd().resolve()
+    for root in (start, *start.parents):
+        packs = sorted((root / "Packs" / "MDK").glob("*.pack"))
+        if packs:
+            return packs[0].resolve()
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="pyOCD GDB 调试（一次命令完成采集）")
     parser.add_argument("action", choices=GDB_ACTIONS)
-    parser.add_argument("--pack", required=True, help="CMSIS DFP .pack 路径")
+    parser.add_argument(
+        "--pack", help="CMSIS DFP .pack 路径；省略时从 ELF/工程上级 Packs/MDK 查找"
+    )
     parser.add_argument("--target", required=True, help="pyOCD target，例如 PY32F072xB")
     parser.add_argument("--probe", help="探针唯一 ID（pyOCD -u）")
     parser.add_argument("--frequency", help="SWD 频率（pyOCD -f）")
@@ -165,21 +186,25 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args(argv)
 
-    pack = str(Path(args.pack).expanduser().resolve())
     elf = str(Path(args.elf).expanduser().resolve()) if args.elf else None
+    resolved_pack = resolve_pack(args.pack, elf)
+    pack = str(resolved_pack) if resolved_pack is not None else None
     gdb = (
         args.gdb_exe
         or shutil.which("arm-none-eabi-gdb")
         or shutil.which("gdb-multiarch")
     )
     pyocd = [args.pyocd_exe] if args.pyocd_exe else [sys.executable, "-m", "pyocd"]
-    if not Path(pack).is_file():
+    if pack is None:
         emit(
             result(
                 args.action,
                 "error",
                 "CMSIS Pack 不存在",
-                error={"code": "pack_not_found", "message": pack},
+                error={
+                    "code": "pack_not_found",
+                    "message": args.pack or "未在 ELF/工程上级找到 Packs/MDK/*.pack",
+                },
             ),
             args.as_json,
         )

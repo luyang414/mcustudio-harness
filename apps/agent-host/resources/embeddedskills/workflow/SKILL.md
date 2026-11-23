@@ -43,6 +43,8 @@ python <skill-dir>/scripts/workflow.py recommend --workspace . --json
 python <skill-dir>/scripts/workflow.py recommend --workspace . --no-hardware --json
 ```
 
+环境发现只跑一次；后续直接复用 `recommendation.context` 中的 `pack`、`probes` 和 `serial_ports`。不要把 CMSIS Pack 复制到工作区，也不要把 DAPLink 的 CDC 串口当作目标 USART；目标串口优先 CH340/CP210/FT232/FTDI。
+
 两条命令只读。支持 `--project`、`--build-profile`、`--firmware`、`--elf` 和各阶段的 `--*-backend`。工程默认值用工作区 `.embeddedskills/config.json` 的 `workflow` 段，桌面传入 `--tool-config` 指定用户级工具路径文件，独立运行使用 Skill 的配置示例。输出是 UTF-8 JSON，基本字段为 `status`、`action`、`summary` 和 `details`。
 
 ## 选用 Skill
@@ -54,6 +56,8 @@ python <skill-dir>/scripts/workflow.py recommend --workspace . --no-hardware --j
 | 调试与 RTOS | openocd、jlink、probe-rs、pyocd、rtos-debug、terminal |
 | 观测与设备通信 | serial、can、modbus、visa、logic-analyzer、net |
 | 固件与源码分析 | memory-analysis、static-analysis |
+
+串口验证前必须先 `read_skill` 加载 `serial`，再调用 `serial_*` 脚本；不要跳过 Skill 直接猜测串口脚本参数。
 
 完整配置与返回约定见 [README](README.md)。
 

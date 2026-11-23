@@ -77,6 +77,47 @@ class PyOcdGdbTests(unittest.TestCase):
             self.assertEqual(start.call_args.args[-1], str(elf))
             stop.assert_called_once()
 
+    def test_run_discovers_pack_from_elf_ancestors(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sdk = Path(temp) / "sdk"
+            project = sdk / "Projects" / "demo"
+            project.mkdir(parents=True)
+            elf = project / "app.axf"
+            elf.write_bytes(b"elf")
+            pack = sdk / "Packs" / "MDK" / "device.pack"
+            pack.parent.mkdir(parents=True)
+            pack.write_bytes(b"pack")
+            with patch.object(
+                pyocd_gdb, "start_gdbserver", return_value=FakeServer()
+            ) as start:
+                with patch.object(pyocd_gdb, "wait_ready", return_value=(True, [])):
+                    with patch.object(pyocd_gdb, "stop_server"):
+                        with patch.object(
+                            pyocd_gdb,
+                            "run_gdb_commands",
+                            return_value={
+                                "status": "ok",
+                                "stdout": "#0  main () at main.c:1\npc 0x8000000 sp 0x20000000\n",
+                                "stderr": "",
+                                "returncode": 0,
+                            },
+                        ):
+                            code, out, _ = invoke(
+                                "run",
+                                "--target",
+                                "PY32F072xB",
+                                "--elf",
+                                str(elf),
+                                "--gdb-exe",
+                                "gdb",
+                                "--commands",
+                                "break main",
+                                "--json",
+                            )
+            payload = json.loads(out)
+            self.assertEqual(code, 0)
+            self.assertEqual(start.call_args.args[1], str(pack))
+
     def test_missing_pack_fails_before_starting_server(self):
         with patch.object(pyocd_gdb, "start_gdbserver") as start:
             code, out, _ = invoke(

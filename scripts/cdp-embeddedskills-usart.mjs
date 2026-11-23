@@ -8,11 +8,12 @@
  */
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { evalIn, launchApp, sendMessage, sleep, view, waitReady } from './lib/cdp-driver.mjs'
+import { createRunTemp } from './lib/run-temp.mjs'
 import {
   PROJECTS, build, com, debug, flash, gdb, pack, prepare, probe, python, sourceHashes, uv4, verifySerial,
 } from './usart-hil-baseline.mjs'
@@ -35,6 +36,7 @@ const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-model-${Date.now()}`))
 const timeoutMs = Number(valueOf('--timeout') ?? 900_000)
 const keepOpen = args.includes('--keep-open')
+const discovery = args.includes('--discovery')
 const freePort = () => new Promise((resolvePort, reject) => {
   const server = createServer()
   server.once('error', reject)
@@ -48,7 +50,7 @@ const port = Number(valueOf('--port') ?? await freePort())
 const root = join(output, 'workspace')
 const pythonExe = process.env.MCU_PYTHON ?? spawnSync('where', ['python'], { encoding: 'utf8', windowsHide: true }).stdout?.split(/\r?\n/u)[0]?.trim() ?? 'python'
 const trustedPath = [dirname(pythonExe), dirname(uv4), dirname(gdb), process.env.PATH ?? ''].filter(Boolean).join(';')
-const readOnlyRoots = [dirname(pack), dirname(uv4), dirname(gdb), dirname(pythonExe)].join(delimiter)
+const readOnlyRoots = [dirname(pack), join(root, 'sdk', 'Packs'), dirname(uv4), dirname(gdb), dirname(pythonExe)].join(delimiter)
 const approvalLog = []
 
 const SKILL_ROOT = join(repo, 'apps', 'agent-host', 'resources', 'embeddedskills').replaceAll('\\', '/').toLowerCase()
@@ -58,6 +60,7 @@ function allowedCommand(pending) {
   const command = String(pending.command ?? '').replaceAll('\\', '/').toLowerCase()
   const argv = Array.isArray(pending.args) ? pending.args.map(String) : []
   const joined = argv.join(' ').replaceAll('\\', '/').toLowerCase()
+  if (/pyocd_tool\.py/iu.test(joined) && /(?:^|\s)(?:erase|--mass)(?:\s|$)/iu.test(joined)) return false
   if (/(?:^|\/)(?:python|python3|py)(?:\.exe)?$/u.test(command)) {
     if (argv.length === 1 && /^(?:--version|-V|-0p)$/u.test(argv[0])) return true
     const cIndex = argv.indexOf('-c')
@@ -65,15 +68,22 @@ function allowedCommand(pending) {
     if (cIndex >= 0) {
       const code = argv.slice(cIndex + 1).join(' ')
       const evidenceWrite = /\.embeddedskills[\\/]evidence/iu.test(code)
-      const dangerous = /(?:subprocess|os\.system|os\.popen|os\.remove|os\.unlink|os\.rename|os\.replace|write_text|write_bytes|shutil\.(?!which)|socket|urllib|requests|eval\(|exec\()/iu.test(code)
+      const pyocdTargets = /subprocess\.(?:check_output|run)\([^)]*['"]-m['"]\s*,\s*['"]pyocd['"]/iu.test(code)
+        && /\b(?:list|targets)\b/iu.test(code)
+      const dangerous = /(?:subprocess|os\.system|os\.popen|os\.remove|os\.unlink|os\.rename|os\.replace|write_text|write_bytes|shutil\.(?!which|copy|copyfile|copy2)|socket|urllib|requests|eval\(|exec\()/iu.test(code)
       const unsafeWrite = /(?:open\([^)]*,\s*['"][^'"]*[wax]|\.write\(|\.truncate\()/iu.test(code) && !evidenceWrite
-      return !dangerous && !unsafeWrite
+      return (!dangerous || pyocdTargets) && !unsafeWrite
     }
     if (joined.includes('.embeddedskills/') && /\.py(?:\s|$)/u.test(joined)) return true
-    return (joined.includes(SKILL_ROOT) && /\.py(?:\s|$)/u.test(joined)) || joined.includes('-m pyocd')
+    if (/\.py(?:\s|$)/u.test(joined) && !/[a-z]:[\\/]/iu.test(joined)) return true
+    return ((joined.includes(SKILL_ROOT) || joined.includes('/embeddedskills/')) && /\.py(?:\s|$)/u.test(joined)) || joined.includes('-m pyocd')
   }
   if (/(?:^|\/)where(?:\.exe)?$/u.test(command)) {
-    return argv.length > 0 && argv.every(arg => /^(?:uv4(?:\.exe)?|arm-none-eabi-gdb(?:\.exe)?|pyocd(?:\.exe)?|python(?:\.exe)?|make(?:\.exe)?)$/u.test(arg))
+    return argv.length > 0 && argv.every(arg => !/[;&|<>`$]/u.test(arg) && !arg.includes('..'))
+  }
+  if (/(?:^|\/)cmd(?:\.exe)?$/u.test(command)) {
+    return argv.length === 2 && argv[0].toLowerCase() === '/c'
+      && /^if exist "[^"]+" \(echo [A-Za-z0-9_]+\) else \(echo [A-Za-z0-9_]+\)$/u.test(argv[1])
   }
   if (/(?:^|\/)certutil(?:\.exe)?$/u.test(command)) {
     return argv.length === 3 && /^-hashfile$/iu.test(argv[0]) && /^sha256$/iu.test(argv[2])
@@ -102,6 +112,7 @@ async function answerAll(cdp, seen) {
     const answers = question.questions.map(item => {
       const options = item.options ?? []
       const chosen = options.find(option => /workspace-write|工作区内|Python|保持/iu.test(option.label))
+        ?? options.find(option => option.label.includes(com))
         ?? options.find(option => option.id === '2')
         ?? options[0]
       if (chosen === undefined) throw new Error(`Question has no answer option: ${item.text}`)
@@ -184,6 +195,9 @@ function projectConfig(project, name) {
 
 function promptFor(name) {
   const config = PROJECTS[name]
+  if (discovery) {
+    return `帮我跑一下这个 PY32F072-STK 的 ${name} 例子，编译烧录后调试一下，再确认串口收发正常。板子、DAP 和串口都接着，具体端口你自己看。`
+  }
   const expectations = config.scenario === 'autobaud'
     ? `串口 ${com}@${config.baud}：复位后发送单字节 0x7F，应返回 “Auto BaudRate Test”。`
     : config.scenario === 'indefinite'
@@ -208,19 +222,23 @@ async function runModel(name) {
   const evidence = join(output, name)
   mkdirSync(evidence, { recursive: true })
   const project = await prepare(root, name)
-  projectConfig(project, name)
+  if (discovery) rmSync(join(project, '.embeddedskills'), { recursive: true, force: true })
+  else projectConfig(project, name)
   const before = sourceHashes(project)
+  let discoveryInfo
   const prompt = promptFor(name)
   writeFileSync(join(evidence, 'prompt.txt'), prompt)
+  const temporary = createRunTemp('cdp')
   const app = await launchApp({
     port,
     model,
+    temporary,
     extraEnv: {
       MCU_WORKSPACE_ROOT: project,
       MCU_SANDBOX_MODE: 'workspace-write',
       MCU_PYTHON: pythonExe,
       MCU_TRUSTED_PATH: trustedPath,
-      MCU_READ_ONLY_ROOTS: readOnlyRoots,
+      MCU_READ_ONLY_ROOTS: [readOnlyRoots, join(temporary.path, 'user-data', 'embeddedskills')].join(delimiter),
     },
     prepareUserData: userData => {
       const preferencesPath = join(userData, 'preferences.json')
@@ -288,10 +306,74 @@ async function runModel(name) {
     writeFileSync(join(evidence, 'tools.json'), JSON.stringify(coding?.toolCalls ?? [], null, 2))
     const skillCalls = (coding?.toolCalls ?? []).filter(call => call.name === 'read_skill')
     const doerCalls = (coding?.toolCalls ?? []).filter(call => call.name === 'exec_command')
+    const callNames = (coding?.toolCalls ?? []).map(call => call.name)
+    const firstSkill = callNames.indexOf('read_skill')
+    const firstExec = callNames.indexOf('exec_command')
     const text = (coding?.messages ?? []).flatMap(message => message.blocks ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n')
     if (skillCalls.length === 0) throw new Error('Model did not call read_skill')
     if (doerCalls.length === 0) throw new Error('Model did not execute any commands')
     if (!/Project\.hex|pyocd|GDB|串口|COM/u.test(text)) throw new Error('Model final report lacks expected evidence terms')
+    if (discovery) {
+      const loadedNames = new Set()
+      for (const call of skillCalls) {
+        try {
+          const parsed = JSON.parse(String(call.args ?? '{}'))
+          if (typeof parsed.name === 'string') loadedNames.add(parsed.name)
+        } catch { /* Ignore malformed tool-call display. */ }
+      }
+      for (const required of ['workflow', 'keil', 'pyocd', 'serial']) {
+        if (!loadedNames.has(required)) throw new Error(`Skill was not loaded: ${required}`)
+      }
+      const approved = approvalLog
+        .filter(entry => entry.allowed === true && Array.isArray(entry.args))
+        .map(entry => `${entry.command} ${entry.args.join(' ')}`)
+      const commandText = approved.join('\n')
+      const workspaceConfig = (() => {
+        try {
+          return JSON.parse(readFileSync(join(project, '.embeddedskills', 'config.json'), 'utf8'))
+        } catch { return {} }
+      })()
+      const configuredPort = workspaceConfig?.serial?.port
+      const packCopied = approved.some(line => /(?:copy|cp|shutil)[^\n]*\.pack/iu.test(line))
+      const dangerRequests = approvalLog.filter(entry => entry.sandboxMode === 'danger-full-access').length
+      const workflowCalls = approved.filter(line => /workflow\.py/iu.test(line)).length
+      const skillBeforeExec = firstSkill >= 0 && (firstExec < 0 || firstSkill < firstExec)
+      const toolResults = (coding?.toolCalls ?? [])
+        .filter(call => call.name === 'exec_command')
+        .map(call => String(call.result ?? ''))
+        .join('\n')
+      const config = PROJECTS[name]
+      const serialPattern = config.scenario === 'autobaud'
+        ? /Auto BaudRate Test/iu
+        : config.scenario === 'indefinite'
+          ? /(?:\\x0?1|01)[^\n]{0,160}?(?:\\x10|10)/iu
+          : new RegExp(`based on ${config.mode}`, 'iu')
+      const serialEvidence = serialPattern.test(toolResults)
+        && (config.scenario !== 'fixed12' || /Example Finished/iu.test(toolResults))
+      discoveryInfo = {
+        probeExplicit: commandText.includes(probe),
+        serialExplicit: commandText.includes(com),
+        configuredPort, serialEvidence, packCopied, dangerRequests, workflowCalls, skillBeforeExec,
+      }
+      if (!skillBeforeExec) throw new Error('Model executed commands before loading a skill')
+      const discovered = /workflow\.py.*(?:doctor|recommend)/iu.test(commandText)
+        || (/pyocd_tool\.py.*\blist\b/iu.test(commandText) && /serial_scan\.py/iu.test(commandText))
+      if (!discovered) throw new Error('Model did not discover probe/serial before execution')
+      if (!commandText.includes(com) && configuredPort !== com && !serialEvidence) {
+        throw new Error(`Model did not use the detected target serial port: ${com}`)
+      }
+      if (packCopied) throw new Error('Model copied a CMSIS Pack instead of using the SDK Pack in place')
+      if (dangerRequests > 0) throw new Error('Model requested danger-full-access instead of workspace-write')
+      const find = pattern => approved.findIndex(line => pattern.test(line))
+      const buildIndex = find(/keil_build\.py/iu)
+      const flashIndex = find(/pyocd_tool\.py\b.*\bflash\b/iu)
+      const debugIndex = find(/pyocd_gdb\.py/iu)
+      const serialIndex = find(/serial_(?:send|log|monitor|hex)\.py/iu)
+      if (buildIndex < 0 || flashIndex < 0 || debugIndex < 0 || serialIndex < 0
+        || !(buildIndex < flashIndex && flashIndex < debugIndex && flashIndex < serialIndex)) {
+        throw new Error(`Unexpected discovery trajectory: build=${buildIndex} flash=${flashIndex} debug=${debugIndex} serial=${serialIndex}`)
+      }
+    }
 
     // Independent mechanical oracle on the same workspace.
     const buildResult = build(project, evidence)
@@ -300,6 +382,8 @@ async function runModel(name) {
     const serialResult = await verifySerial(project, PROJECTS[name], evidence)
     const receipt = {
       project: name, status: 'ok', model: model.id, reasoningEffort: model.reasoningEffort,
+      mode: discovery ? 'discovery' : 'preset',
+      ...(discoveryInfo === undefined ? {} : { discovery: discoveryInfo }),
       skills: skillCalls.map(call => call.args), commands: doerCalls.length,
       build: { hex: buildResult.artifacts.hex_file, errors: buildResult.metrics.errors },
       flash: { programmed: flashResult.details.programmed ?? 0, identical: flashResult.details.identical ?? 0 },
