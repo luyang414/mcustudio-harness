@@ -1,10 +1,17 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { readCodingSessionCatalog, sessionFileFor } from '../src/coding-session-catalog.ts'
+import { afterEach, expect, it, vi } from 'vitest'
+import { persistCodingSessions, readCodingSessionCatalog, sessionFileFor } from '../src/coding-session-catalog.ts'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
+
+afterEach(() => {
+  vi.restoreAllMocks()
+  syncBuiltinESMExports()
+})
 
 it('reads legacy session times and blankness through Pi without modifying logs or opening an Agent', async () => {
   const root = fixture.temp()
@@ -44,4 +51,15 @@ it('lists an unopened directory as empty without creating a default conversation
   const root = fixture.temp()
   expect(await readCodingSessionCatalog(root)).toEqual([])
   expect(existsSync(join(root, '.mcu-desktop'))).toBe(false)
+})
+
+it('retries a transient rename lock when persisting the session index', () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  const error = Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+  const spy = vi.spyOn(fs, 'renameSync').mockImplementationOnce(() => { throw error })
+  syncBuiltinESMExports()
+  expect(() => persistCodingSessions(state, [{ id: 'same', name: 'Needle' }])).not.toThrow()
+  expect(JSON.parse(readFileSync(join(state, 'config', 'sessions.json'), 'utf8'))).toEqual([{ id: 'same', name: 'Needle' }])
+  expect(spy).toHaveBeenCalledTimes(2)
 })

@@ -1163,7 +1163,12 @@ const settleFinalizing = async (): Promise<void> => {
     const blank = history.length === 0
     if (entry.createdAt === createdAt && entry.updatedAt === updatedAt && entry.blank === blank) return
     sessions.set(entry.id, { ...entry, createdAt, updatedAt, blank })
-    persistCodingSessions(stateRoot, [...sessions.values()])
+    try {
+      persistCodingSessions(stateRoot, [...sessions.values()])
+    } catch (error) {
+      // The index is a convenience cache; a locked file must not take down the Host.
+      console.error('[coding] session index update failed', error)
+    }
   }
   approvals.onChange = notify
   /**

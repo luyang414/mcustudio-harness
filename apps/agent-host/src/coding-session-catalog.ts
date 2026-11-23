@@ -40,8 +40,18 @@ export function persistCodingSessions(stateRoot: string, sessions: readonly Codi
   const file = indexFile(stateRoot)
   mkdirSync(dirname(file), { recursive: true })
   const temporary = `${file}.tmp`
-  writeFileSync(temporary, `${JSON.stringify(sessions, null, 2)}\n`, 'utf8')
-  renameSync(temporary, file)
+  const content = `${JSON.stringify(sessions, null, 2)}\n`
+  writeFileSync(temporary, content, 'utf8')
+  for (let attempt = 0; ; attempt++) {
+    try {
+      renameSync(temporary, file)
+      return
+    } catch (error) {
+      if (attempt >= 4) throw error
+      // Windows readers, antivirus and indexing services can briefly lock the old index.
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1))
+    }
+  }
 }
 
 /** Names come from the Host index; log dates and blankness come from Pi's read-only list. */
