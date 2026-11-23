@@ -60,6 +60,8 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 - `config`：默认构建配置名称（对应 eide.yml 中的 ConfigName），构建成功后会自动更新
 - `log_dir`：构建日志输出目录，默认 `.embeddedskills/build`
 
+旧版 `.eide/eide.json` 不直接解析或构建。`scan` 会把它列在 `legacy` 中并返回提示；请让用户用 VS Code 打开工程，EIDE 扩展会自动升级为 `.eide/eide.yml`，升级后重新 `scan` 再继续。
+
 ### 参数解析优先级
 
 参数解析顺序（从高到低）：

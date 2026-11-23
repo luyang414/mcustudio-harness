@@ -262,6 +262,22 @@ class RecommendTests(unittest.TestCase):
         )
         self.assertIn("pyocd", workflow.PROBE_BACKENDS)
 
+    def test_legacy_eide_json_returns_upgrade_hint(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            project = root / "legacy"
+            (project / ".eide").mkdir(parents=True)
+            (project / ".eide" / "eide.json").write_text("{}", encoding="utf-8")
+            hints = workflow.legacy_eide_hints(root)
+            self.assertEqual(len(hints), 1)
+            self.assertEqual(hints[0]["code"], "eide_legacy_json")
+            self.assertEqual(hints[0]["paths"], [str(project)])
+            self.assertIn("VS Code", hints[0]["message"])
+            (project / ".eide" / "eide.yml").write_text(
+                "name: legacy\n", encoding="utf-8"
+            )
+            self.assertEqual(workflow.legacy_eide_hints(root), [])
+
 
 if __name__ == "__main__":
     unittest.main()

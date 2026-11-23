@@ -59,6 +59,8 @@ python <skill-dir>/scripts/workflow.py recommend --workspace . --no-hardware --j
 
 串口验证前必须先 `read_skill` 加载 `serial`，再调用 `serial_*` 脚本；不要跳过 Skill 直接猜测串口脚本参数。
 
+如果 `details.hints` 含 `eide_legacy_json`，说明工程仍是旧版 `.eide/eide.json`；让用户用 VS Code 打开工程，EIDE 扩展会自动升级为 `.eide/eide.yml`，升级后重新运行 `recommend`，不要解析旧 JSON。
+
 完整配置与返回约定见 [README](README.md)。
 
 CMSIS-DAP / DAPLink 探针（包括只提供 CMSIS-DAP 的板载调试器）使用 `pyocd`：target 取工程 `<Device>`，Flash 算法来自 SDK 的 `Packs/MDK/*.pack`。`recommend` 在探针、目标、Pack 和 pyOCD 均可用时优先推荐 `pyocd`；`plan --flash-backend pyocd` 或 `--debug-backend pyocd` 需要 `workflow.pyocd` 中的 `target`、`pack`，可选 `probe`、`frequency`、`gdb_port`。

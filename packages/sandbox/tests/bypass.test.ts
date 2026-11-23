@@ -174,12 +174,14 @@ describe.runIf(process.platform === 'win32')('S2a 绕过矩阵：Windows ACL', (
   it('类别 8：Shell 参数注入被策略层拒绝（元字符 / 内联求值）', async () => {
     const workspace = temp('mcu-bypass-ws-')
     const executor = new CommandExecutor(workspace, { allowlist: ['node'], allowDegraded: true })
+    const wrapper = new CommandExecutor(workspace, { allowlist: ['cmd.exe'], allowWrapperArgs: true, allowDegraded: true })
     try {
       await expect(executor.run('node', ['-e', '1'])).rejects.toThrow(CommandDeniedError)
-      await expect(executor.run('node', ['a.js', '&', 'del'])).rejects.toThrow(CommandDeniedError)
+      await expect(wrapper.run('cmd.exe', ['/c', 'dir & del'])).rejects.toThrow(CommandDeniedError)
       await expect(executor.run('cmd.exe', ['/c'])).rejects.toThrow(CommandDeniedError)
     } finally {
       executor.dispose()
+      wrapper.dispose()
     }
   })
 

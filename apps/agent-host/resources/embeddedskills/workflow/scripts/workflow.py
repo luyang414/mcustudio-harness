@@ -497,6 +497,31 @@ def recommend_combination(
     }
 
 
+def find_legacy_eide(workspace: Path) -> list[Path]:
+    """Return projects that still use the legacy .eide/eide.json format."""
+    projects: set[Path] = set()
+    for path in workspace.rglob(".eide/eide.json"):
+        if path.with_name("eide.yml").is_file():
+            continue
+        if any(part in SKIP_DIRECTORIES for part in path.parts):
+            continue
+        projects.add(path.parent.parent)
+    return sorted(projects)
+
+
+def legacy_eide_hints(workspace: Path) -> list[dict]:
+    projects = find_legacy_eide(workspace)
+    if not projects:
+        return []
+    return [
+        {
+            "code": "eide_legacy_json",
+            "paths": [str(path) for path in projects],
+            "message": "检测到旧版 .eide/eide.json；请用 VS Code 打开工程，EIDE 扩展会自动升级为 .eide/eide.yml，然后继续。",
+        }
+    ]
+
+
 def discover(workspace: Path) -> tuple[dict, list[Path]]:
     projects = {backend: set() for backend in BUILD_BACKENDS}
     artifacts = []
@@ -1010,6 +1035,9 @@ def main(argv=None) -> int:
             },
             "artifacts": list(map(str, artifacts)),
         }
+        hints = legacy_eide_hints(args.workspace)
+        if hints:
+            details["hints"] = hints
         if action == "plan":
             details["steps"] = steps
         elif action == "diagnose":

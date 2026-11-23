@@ -396,7 +396,7 @@ async function runModel(name) {
       const find = pattern => approved.findIndex(line => pattern.test(line))
       const buildIndex = find(/keil_build\.py/iu)
       const flashIndex = find(/pyocd_tool\.py\b.*\bflash\b/iu)
-      const debugIndex = find(/pyocd_gdb\.py/iu)
+      const debugIndex = find(/(?:pyocd_gdb\.py|pyocd.*gdbserver|arm-none-eabi-gdb)/iu)
       const serialIndex = find(/serial_(?:send|log|monitor|hex)\.py/iu)
       if (buildIndex < 0 || flashIndex < 0 || debugIndex < 0 || serialIndex < 0
         || !(buildIndex < flashIndex && flashIndex < debugIndex && flashIndex < serialIndex)) {

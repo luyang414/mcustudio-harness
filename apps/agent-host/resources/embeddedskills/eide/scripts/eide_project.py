@@ -15,6 +15,7 @@ from eide_runtime import ArgumentParser, run_cli, output_json
 
 
 EIDE_YML = ".eide" + os.sep + "eide.yml"
+EIDE_JSON = ".eide" + os.sep + "eide.json"
 
 
 def _load_yaml(path: str) -> dict:
@@ -22,6 +23,7 @@ def _load_yaml(path: str) -> dict:
     built-in minimal parser for the subset of YAML that eide.yml uses."""
     try:
         import yaml  # type: ignore[import-untyped]
+
         with open(path, "r", encoding="utf-8") as f:
             return yaml.safe_load(f) or {}
     except ImportError:
@@ -71,7 +73,7 @@ def _parse_simple_yaml(path: str) -> dict:
         if ":" in stripped:
             colon_idx = stripped.index(":")
             key = stripped[:colon_idx].strip()
-            value_text = stripped[colon_idx + 1:].strip()
+            value_text = stripped[colon_idx + 1 :].strip()
             parsed_value = _parse_yaml_value(value_text)
 
             while stack and stack[-1][1] >= indent:
@@ -146,13 +148,27 @@ def scan_projects(root: str) -> list[dict]:
         name = eide_data.get("name", project_dir.name)
         device = eide_data.get("deviceName", "")
         proj_type = eide_data.get("type", "")
-        projects.append({
-            "path": str(project_dir),
-            "name": str(name),
-            "device": str(device),
-            "type": str(proj_type),
-            "yaml_file": str(p),
-        })
+        projects.append(
+            {
+                "path": str(project_dir),
+                "name": str(name),
+                "device": str(device),
+                "type": str(proj_type),
+                "yaml_file": str(p),
+            }
+        )
+    projects.sort(key=lambda x: x["path"])
+    return projects
+
+
+def scan_legacy_projects(root: str) -> list[dict]:
+    """Find legacy .eide/eide.json projects that still need an EIDE upgrade."""
+    root_path = Path(root).resolve()
+    projects = []
+    for p in root_path.rglob(EIDE_JSON):
+        if p.with_name("eide.yml").is_file():
+            continue
+        projects.append({"path": str(p.parents[1]), "legacy_file": str(p)})
     projects.sort(key=lambda x: x["path"])
     return projects
 
@@ -181,11 +197,13 @@ def list_configs(project_path: str) -> list[dict]:
                     config_name = build_dir.name
                     if bp_data:
                         config_name = bp_data.get("target", config_name)
-                    configs.append({
-                        "name": config_name,
-                        "build_dir": str(build_dir),
-                        "builder_params": str(bp_file),
-                    })
+                    configs.append(
+                        {
+                            "name": config_name,
+                            "build_dir": str(build_dir),
+                            "builder_params": str(bp_file),
+                        }
+                    )
                 except Exception:
                     pass
 
@@ -195,11 +213,13 @@ def list_configs(project_path: str) -> list[dict]:
         except Exception:
             eide_data = {}
         name = eide_data.get("name", p.name)
-        configs.append({
-            "name": name,
-            "build_dir": "",
-            "builder_params": "",
-        })
+        configs.append(
+            {
+                "name": name,
+                "build_dir": "",
+                "builder_params": "",
+            }
+        )
 
     return configs
 
@@ -215,9 +235,7 @@ def load_json_file(path: str | Path) -> dict:
 
 
 def main():
-    parser = ArgumentParser(
-        description="EIDE project scanner and config enumeration"
-    )
+    parser = ArgumentParser(description="EIDE project scanner and config enumeration")
     sub = parser.add_subparsers(dest="command")
 
     scan_p = sub.add_parser("scan", help="Search for EIDE projects")
@@ -225,19 +243,24 @@ def main():
     scan_p.add_argument("--json", action="store_true", dest="as_json")
 
     configs_p = sub.add_parser("configs", help="List build configurations")
-    configs_p.add_argument(
-        "--project", required=True, help="Project root directory"
-    )
+    configs_p.add_argument("--project", required=True, help="Project root directory")
     configs_p.add_argument("--json", action="store_true", dest="as_json")
 
     args = parser.parse_args()
 
     if args.command == "scan":
         projects = scan_projects(args.root)
+        legacy = scan_legacy_projects(args.root)
+        details = {"projects": projects, "count": len(projects), "legacy": legacy}
+        if legacy:
+            details["hint"] = (
+                "检测到旧版 .eide/eide.json；请用 VS Code 打开工程，"
+                "EIDE 扩展会自动升级为 .eide/eide.yml，然后继续。"
+            )
         result = {
             "status": "ok",
             "action": "scan",
-            "details": {"projects": projects, "count": len(projects)},
+            "details": details,
         }
         if args.as_json:
             output_json(result)
@@ -251,6 +274,12 @@ def main():
                     if p.get("device"):
                         extra = f" [{p['device']}]"
                     print(f"  {i}. {p['name']}{extra} — {p['path']}")
+
+            if legacy:
+                print("Legacy .eide/eide.json project(s):")
+                for p in legacy:
+                    print(f"  - {p['path']}")
+                print(details["hint"])
 
     elif args.command == "configs":
         try:
@@ -271,8 +300,7 @@ def main():
                     print("No build configurations found")
                 else:
                     print(
-                        f"Project {args.project} has "
-                        f"{len(configs)} configuration(s):"
+                        f"Project {args.project} has {len(configs)} configuration(s):"
                     )
                     for i, c in enumerate(configs, 1):
                         print(f"  {i}. {c['name']}")
