@@ -283,6 +283,8 @@ async function runModel(name) {
   })
   const seen = new Set()
   const answered = new Set()
+  const observedToolCalls = new Map()
+  const observedText = new Set()
   try {
     const status = await waitReady(app.cdp)
     if (status !== 'ready') throw new Error(`Session not ready: ${status}`)
@@ -322,6 +324,14 @@ async function runModel(name) {
       const snapshot = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
       const coding = snapshot?.snapshot?.coding
       const runState = snapshot?.snapshot?.runState
+      for (const call of coding?.toolCalls ?? []) {
+        observedToolCalls.set(call.id ?? `${call.name}:${call.args}`, call)
+      }
+      for (const message of coding?.messages ?? []) {
+        for (const block of message.blocks ?? []) {
+          if (block.type === 'text' && block.text) observedText.add(block.text)
+        }
+      }
       if (coding !== undefined) {
         lastSnapshot = snapshot
         lastCoding = coding
@@ -339,6 +349,7 @@ async function runModel(name) {
       if (runState === 'failed') break
       await sleep(500)
     }
+    const allToolCalls = [...observedToolCalls.values()]
     const final = await view(app.cdp).catch(() => ({ connection: 'disconnected' }))
     const coding = final?.snapshot?.coding
     if (final?.connection !== 'connected' || coding === undefined) {
@@ -346,14 +357,14 @@ async function runModel(name) {
       writeFileSync(join(evidence, 'view-last.json'), JSON.stringify(lastSnapshot ?? {}, null, 2))
       writeFileSync(join(evidence, 'approvals.json'), JSON.stringify(approvalLog, null, 2))
       writeFileSync(join(evidence, 'messages.json'), JSON.stringify(lastCoding?.messages ?? [], null, 2))
-      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(lastCoding?.toolCalls ?? [], null, 2))
+      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(allToolCalls, null, 2))
       throw new Error(`Host disconnected before final evidence: connection=${final?.connection ?? 'unknown'} lastTurn=${lastCoding?.activeTurnId ?? 'none'} approvals=${approvalLog.length}`)
     }
     if (coding?.activeTurnId !== undefined) {
       writeFileSync(join(evidence, 'view.json'), JSON.stringify(final ?? {}, null, 2))
       writeFileSync(join(evidence, 'approvals.json'), JSON.stringify(approvalLog, null, 2))
       writeFileSync(join(evidence, 'messages.json'), JSON.stringify(coding?.messages ?? [], null, 2))
-      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(coding?.toolCalls ?? [], null, 2))
+      writeFileSync(join(evidence, 'tools.json'), JSON.stringify(allToolCalls, null, 2))
       throw new Error('Model turn did not finish before timeout')
     }
     const after = sourceHashes(project)
@@ -362,13 +373,13 @@ async function runModel(name) {
     writeFileSync(join(evidence, 'view.json'), JSON.stringify(final, null, 2))
     writeFileSync(join(evidence, 'approvals.json'), JSON.stringify(approvalLog, null, 2))
     writeFileSync(join(evidence, 'messages.json'), JSON.stringify(coding?.messages ?? [], null, 2))
-    writeFileSync(join(evidence, 'tools.json'), JSON.stringify(coding?.toolCalls ?? [], null, 2))
-    const skillCalls = (coding?.toolCalls ?? []).filter(call => call.name === 'read_skill')
-    const doerCalls = (coding?.toolCalls ?? []).filter(call => call.name === 'exec_command')
-    const callNames = (coding?.toolCalls ?? []).map(call => call.name)
+    writeFileSync(join(evidence, 'tools.json'), JSON.stringify(allToolCalls, null, 2))
+    const skillCalls = allToolCalls.filter(call => call.name === 'read_skill')
+    const doerCalls = allToolCalls.filter(call => call.name === 'exec_command')
+    const callNames = allToolCalls.map(call => call.name)
     const firstSkill = callNames.indexOf('read_skill')
     const firstExec = callNames.indexOf('exec_command')
-    const text = (coding?.messages ?? []).flatMap(message => message.blocks ?? []).filter(block => block.type === 'text').map(block => block.text).join('\n')
+    const text = [...observedText].join('\n')
     if (skillCalls.length === 0) throw new Error('Model did not call read_skill')
     if (doerCalls.length === 0) throw new Error('Model did not execute any commands')
     if (!/Project\.hex|pyocd|GDB|串口|COM/u.test(text)) throw new Error('Model final report lacks expected evidence terms')
@@ -444,7 +455,7 @@ async function runModel(name) {
       project: name, status: 'ok', model: model.id, reasoningEffort: model.reasoningEffort,
       mode: discovery ? 'discovery' : 'preset',
       ...(discoveryInfo === undefined ? {} : { discovery: discoveryInfo }),
-      skills: skillCalls.map(call => call.args), commands: doerCalls.length,
+      skills: skillCalls.map(call => call.args), commands: approvalLog.filter(entry => entry.tool === 'exec_command').length,
       build: { hex: buildResult.artifacts.hex_file, errors: buildResult.metrics.errors },
       flash: { programmed: flashResult.details.programmed ?? 0, identical: flashResult.details.identical ?? 0 },
       debug: { pc: debugResult.details.registers.pc, breakpoint: PROJECTS[name].debugBreak },
