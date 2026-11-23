@@ -264,7 +264,7 @@ async function runModel(name) {
           overrides: [{
             providerId: model.provider,
             modelId: model.id,
-            reasoning: { none: 'none', high: 'high' },
+            reasoning: { high: 'high' },
           }],
         }
       }
@@ -286,9 +286,30 @@ async function runModel(name) {
   try {
     const status = await waitReady(app.cdp)
     if (status !== 'ready') throw new Error(`Session not ready: ${status}`)
-    const readyView = await view(app.cdp)
-    const activeModel = readyView?.snapshot?.coding?.model
-    if (model.id !== 'hy4-flash-free' && activeModel?.reasoningEffort !== model.reasoningEffort) {
+    let readyView = await view(app.cdp)
+    let activeModel = readyView?.snapshot?.coding?.model
+    if (activeModel?.reasoningEffort !== model.reasoningEffort) {
+      const coding = readyView?.snapshot?.coding
+      if (readyView?.hostInstanceId === undefined || coding === undefined) {
+        throw new Error('Coding session is unavailable before model selection')
+      }
+      const action = {
+        kind: 'selectModel',
+        context: {
+          hostInstanceId: readyView.hostInstanceId,
+          workspaceId: coding.workspaceId,
+          sessionId: coding.sessionId,
+        },
+        providerId: model.provider,
+        modelId: model.id,
+        reasoningEffort: model.reasoningEffort,
+      }
+      await evalIn(app.cdp, `window.localDshHost.codingAction(${JSON.stringify(action)})`)
+      await sleep(500)
+      readyView = await view(app.cdp)
+      activeModel = readyView?.snapshot?.coding?.model
+    }
+    if (activeModel?.reasoningEffort !== model.reasoningEffort) {
       throw new Error(`Expected reasoning effort ${model.reasoningEffort}, got ${activeModel?.reasoningEffort ?? 'undefined'}`)
     }
     const sent = await sendMessage(app.cdp, prompt)

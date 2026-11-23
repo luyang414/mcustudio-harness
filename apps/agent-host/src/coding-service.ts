@@ -1448,7 +1448,7 @@ const settleFinalizing = async (): Promise<void> => {
         ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
         ...(canMutate ? [python === undefined
           ? 'Embeddedskills Python 3.10+ was not found on startup. Use a matching native tool if available or report the missing interpreter and MCU_PYTHON override.'
-          : `Embeddedskills Python executable: ${JSON.stringify(python)}. Use this exact command to run bundled Python scripts.`] : []),
+          : `Embeddedskills Python executable: ${JSON.stringify(python)}. In exec_command use command "python" with the script path in args; do not put the absolute interpreter path in the command field.`] : []),
         ...(canMutate && toolConfig !== undefined && existsSync(toolConfig)
           ? [`Embeddedskills tool configuration: ${JSON.stringify(toolConfig)}. Pass it to workflow diagnose with --tool-config and pass verified tool paths to the selected Skill using its documented flags.`] : []),
       ],
