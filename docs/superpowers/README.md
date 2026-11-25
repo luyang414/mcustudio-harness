@@ -2,16 +2,16 @@
 
 本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地。
 
-主文档使用**中文**写作；英文版以 `.en.md` 保留为参考，仅用于对照。若两者不一致，以中文文件为准。
+主文档使用**中文**写作。
 
 ## 文档目录
 
-| # | 中文主文档 | 英文参考 | 用途 |
-|---|---|---|---|
-| 0 | [README.md](README.md) | [README.en.md](README.en.md) | 索引、范围、阅读顺序 |
-| 1 | [2026-11-25-system-prompt-design.md](specs/2026-11-25-system-prompt-design.md) | [2026-11-25-system-prompt-design.en.md](specs/2026-11-25-system-prompt-design.en.md) | 语言选择、Claude Code / Codex 做法、书中技巧、当前差距 |
-| 2 | [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) | [2026-11-25-system-prompt-requirements.en.md](specs/2026-11-25-system-prompt-requirements.en.md) | 需求拆分（`SP-01` … `SP-14`）与验收条件 |
-| 3 | [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) | [2026-11-25-system-prompt-optimization-plan.en.md](plans/2026-11-25-system-prompt-optimization-plan.en.md) | P0/P1/P2 计划、文件映射、测试与指标 |
+| # | 文档 | 用途 |
+|---|---|---|
+| 0 | [README.md](README.md) | 索引、范围、阅读顺序 |
+| 1 | [2026-11-25-system-prompt-design.md](specs/2026-11-25-system-prompt-design.md) | 语言选择、Claude Code / Codex 做法、书中技巧、当前差距 |
+| 2 | [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) | 需求拆分（`SP-01` … `SP-14`）与验收条件 |
+| 3 | [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) | P0/P1/P2 计划、文件映射、测试与指标 |
 
 ## 阅读顺序
 
