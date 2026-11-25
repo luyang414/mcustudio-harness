@@ -2,6 +2,13 @@
 
 本文件记录会改变模型可见静态前缀的改动（system prompt、工具声明、技能目录描述），供 SP-14 评估与回溯。版本号是 `promptBundleVersion()` 的 content hash，不手写 semver。
 
+## 2026-11-25 — 技能描述统一英文 + 隐藏中文触发词
+
+- 变更：`embeddedskills/*/SKILL.md` 的 `description` 全部改为英文，与 system prompt/工具描述一致。
+- 变更：每个 Skill 新增 `keywords:`，保留中文触发词；`searchSkillCatalog` 纳入关键词打分，`formatSkillIndex` 不渲染，模型可见目录只有英文描述。
+- 影响：技能目录摘要变化；`skillCatalogVersion` 与检索输入变化，静态前缀中的技能索引随之变化。
+- 测试：`skill-catalog.test.ts`（含“keywords 不进目录”）、`embedded-skills.test.ts`。
+
 ## 2026-11-25 — 固定 few-shot（SP-10）
 
 - 变更：静态前缀新增 `<examples>`，三条稳定示例：缺阻塞信息先提问、读→改→验证→报告、MCU 事实先加载 kb-*/mcu-peripheral-config 再查 `mcu_knowledge`（仅知识开启时出现）。

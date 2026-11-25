@@ -1,12 +1,13 @@
 ---
 name: jlink
 description: >-
-  J-Link 下载与在线调试工具，用于探测设备、烧录固件、读写内存、查看寄存器、复位目标、读取 RTT/SWO 日志，
-  以及在线调试（暂停/恢复/单步/断点运行/调用栈/变量查看）。
-  当用户提到 J-Link、JLink、RTT、烧录固件、写内存、读内存、寄存器查看、目标复位、探针连通性检查、
-  在线调试、单步、断点、调用栈时自动触发，也兼容 /jlink 显式调用。
-  即使用户只是说"烧录一下"、"看看 RTT 输出"或"调试一下"，只要上下文涉及 J-Link 探针就应触发此 skill。
-  CMSIS-DAP/DAPLink 探针改用对应探针 Skill；只做串口收发用串口 Skill。
+  J-Link flashing and online debugging tool for probing devices, flashing firmware, reading and writing
+  memory, viewing registers, resetting the target, reading RTT/SWO logs, and online debugging
+  (halt/resume/step/run-to-breakpoint/call stack/variables). Use when the user mentions J-Link, JLink, RTT,
+  firmware flashing, memory read/write, registers, target reset, probe connectivity, online debugging,
+  stepping, breakpoints, or call stacks. For CMSIS-DAP/DAPLink probes use the matching probe Skill; use a
+  serial Skill for serial traffic.
+keywords: [J-Link, JLink, RTT, SWO, 烧录固件, 写内存, 读内存, 寄存器, 复位, 在线调试, 单步, 断点, 调用栈, 探针]
 argument-hint: "[info|flash|read-mem|write-mem|regs|reset|halt|go|step|run-to|rtt|swo|gdb] ..."
 ---
 

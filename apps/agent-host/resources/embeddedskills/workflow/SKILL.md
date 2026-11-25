@@ -1,6 +1,7 @@
 ---
 name: workflow
-description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具与探针、推荐最佳构建/烧录/调试组合，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。只做单点编译、只做烧录/调试、只做串口收发时改用对应具体 Skill；纯问答不触发。
+description: Entry point for embedded project build, compile, and firmware debugging. Identifies the project and firmware, checks local tools and probes, recommends the best build/flash/debug combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture; plan/diagnose project discovery and build advice covers only Keil, CMake/GCC, and EIDE. Use the matching specific Skill for a single build, flash/debug, or serial task; do not trigger for pure questions.
+keywords: [编译, 构建, 固件, 烧录, 调试, 下载, 断点, break main, 崩溃, 工程, 探针, 多阶段, 编译这个工程, 烧进去]
 argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 

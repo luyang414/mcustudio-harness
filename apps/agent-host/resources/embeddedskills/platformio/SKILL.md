@@ -1,8 +1,9 @@
 ---
 name: platformio
 description: >-
-  操作含 platformio.ini 的 PlatformIO MCU 工程。解析环境与板卡，执行构建、清理、
-  上传和串口设备发现，或用 PlatformIO/GDB 下载调试、附加及采集崩溃现场。
+  Operate PlatformIO MCU projects that contain platformio.ini. Parse environments and boards; build, clean,
+  upload, and discover serial devices; or flash/debug, attach, and capture crash scenes with PlatformIO/GDB.
+keywords: [PlatformIO, platformio.ini, 构建, 上传, 串口, GDB, 调试, 板卡, 环境]
 ---
 
 # PlatformIO 工程

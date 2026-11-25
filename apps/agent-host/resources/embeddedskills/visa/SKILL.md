@@ -1,6 +1,7 @@
 ---
 name: visa
-description: 枚举 VISA 仪器，收发 SCPI 消息，并通过 VISA 保存示波器等仪器的波形样本或屏幕截图。
+description: Enumerate VISA instruments, send and receive SCPI messages, and save waveform samples or screenshots from instruments such as oscilloscopes over VISA.
+keywords: [VISA, SCPI, 示波器, 波形, 截屏, 仪器, 万用表]
 ---
 
 # VISA 仪器与 SCPI

@@ -1,6 +1,7 @@
 ---
 name: rtos-debug
-description: 通过 GDB 或已有证据检查 FreeRTOS、RT-Thread 和 Zephyr 的任务、栈及调度状态。可从 ELF 符号识别候选 RTOS，并排查 FreeRTOS 队列、互斥锁等待和疑似死锁。
+description: Inspect FreeRTOS, RT-Thread, and Zephyr task, stack, and scheduling state through GDB or existing evidence. Identify a candidate RTOS from ELF symbols and investigate FreeRTOS queues, mutex waits, and suspected deadlocks.
+keywords: [FreeRTOS, RT-Thread, Zephyr, 任务, 栈, 调度, 死锁, 队列, 互斥锁, GDB, 崩溃]
 ---
 
 # RTOS 调试

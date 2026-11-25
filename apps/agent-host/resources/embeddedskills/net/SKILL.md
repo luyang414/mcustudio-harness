@@ -1,12 +1,11 @@
 ---
 name: net
 description: >-
-  嵌入式网络调试工具，用于发现接口、抓包、分析 pcap/pcapng、做连通性测试、端口扫描和流量统计。
-  当用户提到 Wireshark、tshark、Npcap、抓包、网络联调、端口扫描、连通性排查、pcap 分析、
-  网络接口、ping 测试、traceroute、流量统计、Modbus TCP、EtherNet/IP 等网络协议调试时自动触发，
-  也兼容 /net 显式调用。即使用户只是说"抓个包看看"、"扫一下端口"、"网络通不通"或"分析一下这个 pcap"，
-  只要上下文中出现具体工具名（tshark、Wireshark、Npcap）、协议名（Modbus TCP、EtherNet/IP、ICMP 等）、
-  调试动作（抓包、端口扫描、连通性测试、ping、traceroute、流量统计、pcap 分析）或网络接口操作，就应触发此 skill。
+  Embedded network debugging tool for discovering interfaces, capturing packets, analyzing pcap/pcapng,
+  connectivity tests, port scans, and traffic statistics. Use when the user mentions Wireshark, tshark,
+  Npcap, packet capture, network bring-up, port scan, connectivity troubleshooting, pcap analysis, network
+  interfaces, ping, traceroute, traffic statistics, or protocols such as Modbus TCP and EtherNet/IP.
+keywords: [Wireshark, tshark, Npcap, 抓包, 网络, 端口扫描, 连通性, pcap, ping, traceroute, 流量统计, 排查]
 argument-hint: "[iface|capture|analyze|ping|scan|stats] ..."
 ---
 

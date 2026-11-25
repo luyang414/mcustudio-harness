@@ -1,6 +1,13 @@
 ---
 name: embedded-product-workflow
-description: 完整嵌入式产品或样机的研发导航。用于从模糊想法推进到可运行样机、把已有项目继续做完，或在多模块项目中判断当前该做什么；覆盖需求、选型、功能拆解、接线、单模块开发和联调。提供阶段方法、问题清单和可选产物模板，不强制状态机；具体芯片事实、构建、烧录、调试和串口操作交给对应 Skill。只做单点任务时不使用。
+description: >-
+  End-to-end embedded product or prototype development navigation, from a rough idea to a running
+  prototype, finishing an existing project, or deciding the next step in a multi-module project. Covers
+  requirements, part selection, feature breakdown, wiring, per-module development, and integration.
+  Provides stage methods, checklists, and optional artifact templates without a mandatory state machine;
+  chip facts, build, flash, debug, and serial work belong to the corresponding Skills. Do not use for
+  single-point tasks.
+keywords: [嵌入式产品, 样机, 研发导航, 需求, 选型, 功能拆解, 接线, 联调, 多模块, 产品研发]
 ---
 
 # Embedded Product Workflow

@@ -1,14 +1,14 @@
 ---
 name: openocd
 description: >-
-  OpenOCD 下载与调试工具，用于探针探测、固件烧录、Flash 擦除、GDB Server 启动、目标复位控制、
-  Telnet 在线调试（halt/resume/step/寄存器/内存/断点）、GDB 源码级调试，以及 Semihosting/ITM 输出捕获和底层查询。
-  当用户提到 OpenOCD、ST-Link、CMSIS-DAP、DAPLink、FTDI、烧录固件、擦除 Flash、GDB Server、
-  reset、interface/target/board 配置、openocd.cfg、在线调试、单步、断点、寄存器查看、
-  内存读写、semihosting 时自动触发，也兼容 /openocd 显式调用。
-  即使用户只是说"烧录一下"、"启动 GDB Server"、"擦除芯片"、"看看寄存器"、"单步调试"
-  或"抓一下 semihosting"，只要上下文涉及 OpenOCD 支持的开源调试器就应触发此 skill。
-  J-Link 专用能力改用对应探针 Skill，CMSIS-DAP 只需烧录可比较另一探针 Skill；只做串口收发用串口 Skill。
+  OpenOCD flashing and debugging tool for probe discovery, firmware flashing, Flash erase, GDB Server,
+  target reset control, Telnet online debugging (halt/resume/step/registers/memory/breakpoints), GDB
+  source-level debugging, and Semihosting/ITM capture and low-level queries. Use when the user mentions
+  OpenOCD, ST-Link, CMSIS-DAP, DAPLink, FTDI, firmware flashing, Flash erase, GDB Server, reset,
+  interface/target/board configuration, openocd.cfg, online debugging, stepping, breakpoints, registers,
+  memory read/write, or semihosting. For J-Link-only capabilities use the matching probe Skill; for
+  CMSIS-DAP flash-only work compare the other probe Skill; use a serial Skill for serial traffic.
+keywords: [OpenOCD, ST-Link, CMSIS-DAP, DAPLink, FTDI, 烧录, 擦除 Flash, GDB Server, reset, openocd.cfg, 在线调试, 单步, 断点, 寄存器, semihosting, ITM, 烧录一下]
 argument-hint: "[probe|flash|erase|reset|reset-init|targets|flash-banks|adapter-info|raw|gdb-server|gdb|halt|resume|step|reg|read-mem|write-mem|bp|rbp|run-to|semihosting|itm] ..."
 ---
 

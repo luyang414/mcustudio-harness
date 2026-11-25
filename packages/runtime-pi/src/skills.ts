@@ -10,6 +10,8 @@ export interface SkillSummary {
   filePath: string
   /** 只允许显式调用的 Skill 不进模型可见索引。 */
   disableModelInvocation: boolean
+  /** 检索用的附加触发词（多语言），不进入模型可见索引。 */
+  keywords?: readonly string[]
 }
 
 export interface SkillDiagnostic {
@@ -31,6 +33,48 @@ export interface SkillCatalog extends SkillIndex {
 export function skillCatalogVersion(result: ReturnType<ResourceLoader['getSkills']>): string {
   return createHash('sha256').update(JSON.stringify(result.skills.map(skill => [skill.name, skill.description, skill.filePath, skill.disableModelInvocation])))
     .update(JSON.stringify(result.diagnostics)).digest('hex')
+}
+
+/**
+ * Read `keywords:` from a Skill's YAML frontmatter for retrieval only.
+ *
+ * Keywords are deliberately not rendered into the model-visible catalog; they let
+ * a localized Skill keep recall for non-English queries while its `description`
+ * stays in the single technical language of the system prompt.
+ */
+export function readSkillKeywords(filePath: string): string[] {
+  let text: string
+  try {
+    text = readFileSync(filePath, 'utf8').replaceAll('\r\n', '\n')
+  } catch {
+    return []
+  }
+  if (!text.startsWith('---')) return []
+  const end = text.indexOf('\n---', 3)
+  if (end === -1) return []
+  const lines = text.slice(3, end).split('\n')
+  const values: string[] = []
+  for (let index = 0; index < lines.length; index += 1) {
+    const match = /^keywords:\s*(.*)$/u.exec(lines[index] ?? '')
+    if (match === null) continue
+    const inline = (match[1] ?? '').trim()
+    if (inline !== '') {
+      const stripped = inline.startsWith('[') && inline.endsWith(']') ? inline.slice(1, -1) : inline
+      for (const item of stripped.split(',')) {
+        const value = item.trim().replace(/^["']|["']$/gu, '')
+        if (value !== '') values.push(value)
+      }
+      break
+    }
+    for (let next = index + 1; next < lines.length; next += 1) {
+      const item = /^\s*-\s*(.+)$/u.exec(lines[next] ?? '')
+      if (item === null) break
+      const value = (item[1] ?? '').trim().replace(/^["']|["']$/gu, '')
+      if (value !== '') values.push(value)
+    }
+    break
+  }
+  return values
 }
 
 /** Project DTO derived directly from the session's already-loaded Pi resource catalog. */
@@ -70,6 +114,7 @@ export function loadSkillIndex(options: SkillIndexOptions): SkillIndex {
       description: skill.description,
       filePath: skill.filePath,
       disableModelInvocation: skill.disableModelInvocation,
+      keywords: readSkillKeywords(skill.filePath),
     })),
     diagnostics: result.diagnostics.map((diagnostic) => ({
       type: diagnostic.type,

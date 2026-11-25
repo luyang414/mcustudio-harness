@@ -1,6 +1,7 @@
 ---
 name: terminal
-description: Agent 终端工具，独立提供 SSH、串口和本地进程接入。用于远程命令、SSH 主机配置、探测、传输、隧道，以及通过任一后端开启持续会话并多轮收发。
+description: Agent terminal tool that independently provides SSH, serial, and local process access. Use for remote commands, SSH host configuration, probing, transfer, tunnels, and persistent multi-turn sessions over any backend.
+keywords: [终端, SSH, 串口, 本地进程, 远程命令, 隧道, 持续会话, shell]
 argument-hint: "[exec|start|list|status|send|read|stop|attach|serial|ssh] ..."
 ---
 

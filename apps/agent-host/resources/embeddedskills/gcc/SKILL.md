@@ -1,12 +1,12 @@
 ---
 name: gcc
 description: >-
-  GCC 嵌入式工程构建工具（CMake + arm-none-eabi-gcc），用于扫描 CMake 型嵌入式工程、
-  列出预设、配置、编译、重建、清理和分析 ELF 大小。当用户提到 GCC、arm-none-eabi、
-  CMake 嵌入式编译、Ninja 构建、ELF 大小分析、arm-gcc、交叉编译、cmake --build、
-  cmake --preset 时自动触发，也兼容 /gcc 显式调用。即使用户只是说"编译一下"或
-  "看看固件多大"，只要上下文涉及 CMake 嵌入式 GCC 工程就应触发此 skill。
-  非 CMake 工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
+  GCC embedded build tool (CMake + arm-none-eabi-gcc) for scanning CMake embedded projects, listing
+  presets, configuring, building, rebuilding, cleaning, and analyzing ELF size. Use when the user mentions
+  GCC, arm-none-eabi, CMake embedded builds, Ninja, ELF size, arm-gcc, cross-compilation, cmake --build, or
+  cmake --preset. For non-CMake projects use the matching build Skill; use a probe Skill for flashing or
+  debugging and a serial Skill for serial traffic.
+keywords: [GCC, arm-none-eabi, CMake, Ninja, ELF 大小, arm-gcc, 交叉编译, cmake --build, cmake --preset, 编译]
 argument-hint: "[scan|presets|configure|build|rebuild|clean|size] ..."
 ---
 

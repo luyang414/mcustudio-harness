@@ -1,11 +1,11 @@
 ---
 name: can
 description: >-
-  嵌入式 CAN / CAN-FD 调试工具，用于扫描接口、监控报文、发送测试帧、记录日志、数据库文件解码和总线统计。
-  当用户提到 CAN、CAN-FD、DBC 解码、总线抓包、USB-CAN 联调、报文发送、总线统计、
-  PCAN、Vector、slcan、CAN 接口扫描、CAN ID 过滤、ASC 日志、BLF 文件时自动触发，
-  也兼容 /can 显式调用。即使用户只是说"看看 CAN 报文"、"发一帧试试"或"解码一下 DBC"，
-  只要上下文明确提到 CAN 总线通信的操作或问题就应触发此 skill。
+  Embedded CAN / CAN-FD debugging tool for scanning interfaces, monitoring frames, sending test frames,
+  logging, database decoding, and bus statistics. Use when the user mentions CAN, CAN-FD, DBC decoding,
+  bus capture, USB-CAN bring-up, frame transmission, bus statistics, PCAN, Vector, slcan, CAN interface
+  scan, CAN ID filtering, ASC logs, or BLF files. Do not use for UART/serial traffic; use serial.
+keywords: [CAN, CAN-FD, DBC, 总线抓包, 报文发送, 总线统计, PCAN, Vector, slcan, 接口扫描, CAN ID 过滤, ASC, BLF, 看看 CAN 报文, 发一帧, 解码 DBC]
 argument-hint: "[scan|monitor|send|log|decode|stats|remote-scan] ..."
 ---
 

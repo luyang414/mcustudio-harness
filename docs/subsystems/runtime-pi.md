@@ -16,7 +16,7 @@
 
 ## 技能目录
 
-技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。
+技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。Skill frontmatter 的 `description` 是唯一进入模型可见目录的摘要，使用与 system prompt 一致的技术语言；多语言触发词写在 `keywords:`，只供 `skill_search` 检索，不渲染进目录。
 
 Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。Python 和每个 Skill 要求的外部工具由本机提供。工作区写入模式下，调用工程外的内置脚本或工具配置需要单次完全权限审批。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
 

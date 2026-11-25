@@ -1,13 +1,12 @@
 ---
 name: eide
 description: >-
-  EIDE (Embedded IDE) 工程构建工具，用于扫描 .eide/eide.yml 工程、枚举构建
-  配置 (ConfigName)、执行 build/rebuild/clean 并解析构建日志，返回可供
-  jlink/openocd 复用的产物路径。当用户提到 EIDE、Embedded IDE、eide.yml、
-  unify_builder、VS Code EIDE 扩展、Cl.eide 时自动触发，也兼容 /eide 显式调用。
-  即使用户只是说"用 EIDE 编译一下"或"EIDE 烧录到板子上"，只要上下文涉及
-  EIDE 嵌入式工程就应触发此 skill。
-  没有 eide.yml 或只有旧 .eide/eide.json 时改用对应构建 Skill，不要自己拼构建命令。
+  EIDE (Embedded IDE) build tool for scanning .eide/eide.yml projects, listing ConfigName build
+  configurations, running build/rebuild/clean and parsing build logs, and returning artifact paths reusable
+  by jlink/openocd. Use when the user mentions EIDE, Embedded IDE, eide.yml, unify_builder, the VS Code
+  EIDE extension, or Cl.eide. If there is no eide.yml (or only a legacy .eide/eide.json), use the matching
+  build Skill instead; do not hand-assemble build commands.
+keywords: [EIDE, Embedded IDE, eide.yml, unify_builder, VS Code EIDE, Cl.eide, 用 EIDE 编译, EIDE 烧录]
 argument-hint: "[scan|configs|build|rebuild|clean|size] ..."
 ---
 

@@ -1,9 +1,11 @@
 ---
 name: pyocd
 description: >-
-  通过 CMSIS-DAP / DAPLink 探针用 pyOCD 枚举探针、烧录、复位和整片擦除，目标与 Flash 算法来自 CMSIS Pack。
-  用于 J-Link/OpenOCD 不支持的板卡（如 PY32），也用于只提供 CMSIS-DAP 的板载调试器。
-  J-Link 探针改用对应探针 Skill，通用 OpenOCD 探针用另一探针 Skill；只做串口收发用串口 Skill。
+  Use pyOCD over CMSIS-DAP / DAPLink probes to enumerate probes, flash, reset, and mass-erase, with the
+  target and Flash algorithm from a CMSIS Pack. Use for boards that J-Link/OpenOCD do not support (such as
+  PY32) and for on-board debuggers that expose only CMSIS-DAP. For J-Link probes use the matching probe Skill;
+  for general OpenOCD probes use the other probe Skill; use a serial Skill for serial traffic.
+keywords: [pyOCD, CMSIS-DAP, DAPLink, 烧录, 复位, 整片擦除, CMSIS Pack, PY32, 探针]
 ---
 
 # pyOCD / CMSIS-DAP

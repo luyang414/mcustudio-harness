@@ -1,12 +1,12 @@
 ---
 name: keil
 description: >-
-  Keil MDK 工程构建工具，用于扫描 .uvprojx/.uvproj/.uvmpw 工程、枚举 Target、执行
-  build/rebuild/clean 并解析构建日志，返回可供 jlink/openocd 复用的产物路径。
-  flash 子命令仅作为兼容入口保留。当用户提到 Keil、MDK、uVision、UV4、
-  Target 枚举、编译、重建、清理、烧录、下载固件、flash 时自动触发，也兼容 /keil 显式调用。
-  即使用户只是说"编译一下"或"烧录到板子上"，只要上下文涉及嵌入式 Keil 工程就应触发此 skill。
-  只用其它构建入口的工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
+  Keil MDK build tool for scanning .uvprojx/.uvproj/.uvmpw projects, enumerating Targets, running
+  build/rebuild/clean and parsing build logs, and returning artifact paths reusable by jlink/openocd. The
+  flash subcommand is kept only as a compatibility entry. Use when the user mentions Keil, MDK, uVision,
+  UV4, Target enumeration, build, rebuild, clean, flash, or download firmware. For other build entries use
+  the matching build Skill; use a probe Skill for flashing or debugging and a serial Skill for serial traffic.
+keywords: [Keil, MDK, uVision, UV4, uvprojx, Target, 编译, 重建, 清理, 烧录, 下载固件, flash]
 argument-hint: "[scan|targets|build|rebuild|clean|flash] ..."
 ---
 

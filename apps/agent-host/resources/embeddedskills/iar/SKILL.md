@@ -1,9 +1,11 @@
 ---
 name: iar
 description: >-
-  发现和编译 IAR Embedded Workbench（IAR/EWARM）.ewp 工程。选择 Configuration，
-  调用 IarBuild 执行增量构建、重建或清理，并定位该配置的 ELF、HEX、BIN 等产物。
-  Keil 或 CMake 工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
+  Discover and build IAR Embedded Workbench (IAR/EWARM) .ewp projects. Select a Configuration, call
+  IarBuild for incremental build, rebuild, or clean, and locate the ELF/HEX/BIN artifacts. For Keil or
+  CMake projects use the matching build Skill; use a probe Skill for flashing or debugging and a serial
+  Skill for serial traffic.
+keywords: [IAR, EWARM, ewp, IarBuild, Configuration, 增量构建, 编译]
 ---
 
 # IAR Embedded Workbench

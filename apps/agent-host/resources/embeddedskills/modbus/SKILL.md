@@ -1,6 +1,7 @@
 ---
 name: modbus
-description: 读写 Modbus RTU 或 TCP 的寄存器和线圈，在指定端点探测有限范围的单元 ID，或定次数轮询。适用于核对指定 Modbus 设备或台架总线。
+description: Read and write Modbus RTU or TCP registers and coils, probe a bounded range of unit IDs on a given endpoint, or poll a fixed number of times. Use to check a specific Modbus device or bench bus.
+keywords: [Modbus, RTU, TCP, 寄存器, 线圈, 单元 ID, 轮询, 台架, 读写]
 ---
 
 # Modbus RTU 与 TCP

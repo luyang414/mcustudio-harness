@@ -59,6 +59,14 @@ it('05′ 完整目录不报省略', () => {
   expect(catalog.text).not.toContain('omitted from this catalog')
 })
 
+it('keywords 只用于检索，不进入模型可见目录', () => {
+  const skill = { name: 'serial', description: 'Embedded serial debugging tool', filePath: '/none', disableModelInvocation: false, keywords: ['串口', 'COM 口'] }
+  const catalog = boundedSkillCatalog([skill], 1_000_000)
+  expect(catalog.text).toContain('Embedded serial debugging tool')
+  expect(catalog.text).not.toContain('串口')
+  expect(searchSkillCatalog([skill], '串口', 8)).toEqual([skill])
+})
+
 it('模型窗口很小时省略过长的目录指引，保留通过工具检索的入口', () => {
   const skill = { name: 'pin-map', description: 'Check GPIO routing', filePath: '/project', disableModelInvocation: false }
   const catalog = boundedSkillCatalog([skill], 128)

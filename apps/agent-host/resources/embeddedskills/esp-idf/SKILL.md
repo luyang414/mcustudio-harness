@@ -1,8 +1,9 @@
 ---
 name: esp-idf
 description: >-
-  构建原生 Espressif ESP-IDF 工程。选择 IDF 安装、target 和构建目录，
-  使用 idf.py 编译、清理、串口烧录或擦除、监视日志，以及使用 OpenOCD/GDB 调试。
+  Build native Espressif ESP-IDF projects. Select the IDF installation, target, and build directory; use
+  idf.py to build, clean, flash over serial, or erase; monitor logs; and debug with OpenOCD/GDB.
+keywords: [ESP-IDF, Espressif, idf.py, target, 串口烧录, 烧录, 监视日志, OpenOCD, GDB]
 ---
 
 # ESP-IDF 工程
