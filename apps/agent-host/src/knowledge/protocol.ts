@@ -387,7 +387,7 @@ export const KNOWLEDGE_TOOL_PARAMETERS = {
     limit: { type: 'integer', minimum: MIN_PAGE_LIMIT, maximum: MAX_PAGE_LIMIT },
     cursor: { type: 'string', pattern: '^page_[a-f0-9]{32}$', description: '上一页返回的 next_cursor。' },
     assessment_scope: { type: 'string', enum: [...ASSESSMENT_SCOPES], description: 'assess 必填，当前使用 package。' },
-    proposal: { type: 'object', description: 'assess 按 Profile 接收类型化提议。组织 USART 参数前用 read_skill 读取 mcu-peripheral-config 的 references/configuration-model.md。' },
+    proposal: { type: 'object', description: 'assess 按 Profile 接收类型化提议。组织参数前先用 mcu_knowledge 的 facts 核对已确认的外设与引脚事实。' },
     evidence_ref: { type: 'object', description: 'evidence 只接收 context_ref 和先前回执中的 {kind, ref}，不接收 instance_ref。' },
   },
   required: ['operation'],

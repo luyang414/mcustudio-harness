@@ -29,6 +29,7 @@
     "docs/subsystems/knowledge-session.md",
     "docs/subsystems/knowledge-packaging.md",
     "docs/superpowers/README.md",
+    "docs/superpowers/specs/2026-11-25-mcu-knowledge-initialization-design.md",
     "docs/superpowers/specs/2026-11-25-system-prompt-design.md",
     "docs/superpowers/specs/2026-11-25-system-prompt-requirements.md",
     "docs/superpowers/plans/2026-11-25-system-prompt-optimization-plan.md",

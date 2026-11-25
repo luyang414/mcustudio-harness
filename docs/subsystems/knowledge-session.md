@@ -14,8 +14,8 @@
 | `MCU_KNOWLEDGE_PYTHON` | 解释器，默认 `python`；打包后默认取安装目录的受管运行时，不可用时只影响知识调用 |
 | `MCU_KNOWLEDGE_ROOT` | 任务 2 受管资产根，默认 `<宿主目录>/assets`；缺省且无宿主目录时知识调用失败 |
 | `MCU_KNOWLEDGE_CATALOG` | 目录模式登记文件；未配置时目录模式返回 `catalog_unavailable` |
-| `MCU_KNOWLEDGE_SKILLS` | 三层通用 Skill 根；源码树缺省用 `apps/agent-host/resources/knowledge-skills`，打包后默认取安装目录 `knowledge/skills` |
-| `MCU_KNOWLEDGE_PROJECT_SKILLS` | 项目知识库 Skill 根；每个子目录是一套 `kb-<domain>-<vendor>-<subject>` Skill。缺省用当前工程的 `.agent/`，目录不存在时只加载通用 Skill |
+| `MCU_KNOWLEDGE_SKILLS` | 通用 Skill 根，仅由 Main 按安装目录清单注入（打包后 `<resources>/knowledge/skills`，默认空）；未注入时没有通用 Skill |
+| `MCU_KNOWLEDGE_PROJECT_SKILLS` | 项目知识库 Skill 根；每个子目录是一套 `kb-<domain>-<vendor>-<subject>` Skill。缺省用当前工程的 `.agent/`，目录不存在时不加载项目 Skill |
 | `MCU_KNOWLEDGE_MANIFEST` | 随包资源清单；给出时其分发指纹进入执行档案，见[运行环境指纹](knowledge-packaging.md#运行环境指纹) |
 | `MCU_KNOWLEDGE_TIMEOUT_MS` | 单次执行时限，默认 30000，范围 1000–120000 |
 
@@ -94,7 +94,7 @@ Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅�
 
 ## 知识 Skill
 
-`apps/agent-host/resources/knowledge-skills/` 是过渡期的通用流程 Skill 目录，交付 `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及各自 Reference；系列知识库不再复制到这里。项目知识库 Skill 放在当前工程 `.agent/<skill_id>/`，每个子目录是一套独立的 `kb-<domain>-<vendor>-<subject>` Skill，可自带 `query.cjs` 与 `references/`。`pnpm knowledge:skill:install` 安装后会把 `SKILL.md` 摘要写入用户级 `project-resource-grants.json`，并登记到 `knowledge/project-skills.json`；Host 只加载哈希仍匹配的 Skill。启用时两个目录都作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有对应 Skill，不影响启动。`MCU_KNOWLEDGE_SKILL_CATALOG` 配置时，料号保存或工程绑定成功后 Main 自动执行同一 `syncProjectSkills`；未配置时只提供工具，不自动安装项目 Skill。
+项目知识库 Skill 放在当前工程 `.agent/<skill_id>/`，每个子目录是一套独立的 `kb-<domain>-<vendor>-<subject>` Skill，可自带 `query.cjs` 与 `references/`。`pnpm knowledge:skill:install` 安装后会把 `SKILL.md` 摘要写入用户级 `project-resource-grants.json`，并登记到 `knowledge/project-skills.json`；Host 只加载哈希仍匹配的 Skill。宿主通用 Skill 根（`MCU_KNOWLEDGE_SKILLS`）与项目根一起作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有对应 Skill，不影响启动。`MCU_KNOWLEDGE_SKILL_CATALOG` 配置时，料号保存或工程绑定成功后 Main 自动执行同一 `syncProjectSkills`；未配置时只提供工具，不自动安装项目 Skill。
 
 ## 宿主接口
 

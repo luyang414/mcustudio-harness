@@ -87,7 +87,7 @@ async function waitUntil(predicate: () => boolean, timeoutMs = 15_000): Promise<
   throw new Error('timed out waiting for condition')
 }
 
-it('loads the peripheral skill and recalls the same pinned series reference as the knowledge page', async () => {
+it('recalls the same pinned series reference as the knowledge page', async () => {
   const root = fixture.temp()
   const bundleRoot = fixture.temp()
   const preferences = fixture.temp()
@@ -105,7 +105,6 @@ it('loads the peripheral skill and recalls the same pinned series reference as t
   const [hit] = await reader.search(bundle.id, 'USART RXNE')
   expect(hit).toBeDefined()
   const service = await fixture.open(root, [
-    callTurn('ref-skill', { name: 'read_skill', arguments: { name: 'mcu-peripheral-config' } }),
     callTurn('ref-list', { name: 'mcu_reference', arguments: { operation: 'list' } }),
     callTurn('ref-search', { name: 'mcu_reference', arguments: { operation: 'search', bundle: bundle.id, query: 'USART RXNE' } }),
     callTurn('ref-open', { name: 'mcu_reference', arguments: { operation: 'open', ref: hit!.ref } }),
@@ -113,7 +112,6 @@ it('loads the peripheral skill and recalls the same pinned series reference as t
   ] as Turn[], { env: { MCU_KNOWLEDGE: '1', MCU_PREFERENCE_DIR: preferences } })
   await service.start()
   await service.prompt('查 PY32F072E USART 接收')
-  expect(resultOf(service, 'ref-skill')).toContain('mcu_reference')
   expect(resultOf(service, 'ref-list')).toContain(bundle.id)
   expect(resultOf(service, 'ref-search')).toContain(JSON.stringify(hit))
   expect(resultOf(service, 'ref-open')).toContain('读 USART_DR 会清除 RXNE。')
@@ -154,7 +152,7 @@ describe.skipIf(skip)('Coding 主会话知识接线（真实 Pi + 真实子进�
     patchContextRef(service, 'ctx-1', [factsPins, factsClocks])
     await service.start()
     expect(service.knowledgeAbout().enabled).toBe(true)
-    expect(service.knowledgeAbout().skillPaths).toHaveLength(1)
+    expect(service.knowledgeAbout().skillPaths).toHaveLength(0)
 
     await service.prompt('查询 USART1 引脚和时钟')
     expect(JSON.stringify(requests[0])).toContain('mcu_knowledge')
@@ -366,25 +364,6 @@ describe.skipIf(skip)('Coding 主会话知识接线（真实 Pi + 真实子进�
     expect(service.knowledgeAbout()).toMatchObject({ enabled: true })
     await service.prompt('尝试查询')
     expect(resultOf(service, 'ctx-1')).toContain('knowledge_unavailable')
-    expect(service.snapshot().session).toMatchObject({ status: 'ready' })
-  })
-
-  it('三层 Skill 通过 read_skill 加载正文与按需 Reference', async () => {
-    const root = fixture.temp()
-    const catalog = catalogFixture(root)
-    const service = await fixture.open(root, [
-      callTurn('skill-entry', { name: 'read_skill', arguments: { name: 'mcu-project-workflow' } }),
-      callTurn('skill-reference', { name: 'read_skill', arguments: { name: 'mcu-peripheral-config', path: 'references/pinmux-and-gpio.md' } }),
-      callTurn('skill-clock', { name: 'read_skill', arguments: { name: 'mcu-clock-tree' } }),
-      { text: '结束' },
-    ] as Turn[], { env: knowledgeEnv(root, { MCU_KNOWLEDGE_CATALOG: catalog.catalogFile }) })
-    await service.start()
-    expect(service.knowledgeAbout().skillPaths).toHaveLength(1)
-    await service.prompt('加载知识流程')
-    expect(resultOf(service, 'skill-entry')).toContain('MCU 工程工作流')
-    expect(resultOf(service, 'skill-entry')).toContain('mcu_knowledge')
-    expect(resultOf(service, 'skill-reference')).toContain('引脚')
-    expect(resultOf(service, 'skill-clock')).toContain('时钟树分析')
     expect(service.snapshot().session).toMatchObject({ status: 'ready' })
   })
 

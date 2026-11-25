@@ -188,8 +188,7 @@ it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i toke
   }> }]
   const system = context.messages.filter(message => message.role === 'system')
   const catalog = system.map(message => message.sections?.['skills'] ?? '').join('\n')
-  for (const name of ['workflow', 'keil', 'gcc', 'iar', 'makefile', 'serial', 'openocd', 'terminal',
-    'mcu-project-workflow', 'mcu-peripheral-config', 'mcu-clock-tree']) {
+  for (const name of ['workflow', 'keil', 'gcc', 'iar', 'makefile', 'serial', 'openocd', 'terminal']) {
     expect(catalog).toContain('- ' + name + ':')
   }
   expect(catalog).toContain('omitted from this catalog')

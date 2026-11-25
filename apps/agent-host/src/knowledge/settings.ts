@@ -87,12 +87,6 @@ function isDirectory(path: string | undefined): path is string {
   }
 }
 
-/** 源码树里随包交付的通用 Skill 目录；打包产物改用 `MCU_KNOWLEDGE_SKILLS`。 */
-function defaultSkillsRoot(): string | undefined {
-  const candidate = resolve(import.meta.dirname, '../../resources/knowledge-skills')
-  return isDirectory(candidate) ? candidate : undefined
-}
-
 /** 项目内软件管理的知识库 Skill 根；外部安装时用 `MCU_KNOWLEDGE_PROJECT_SKILLS` 覆盖。 */
 function defaultProjectSkillsRoot(workspaceRoot: string): string | undefined {
   const candidate = resolve(workspaceRoot, '.agent')
@@ -171,9 +165,10 @@ function distributionOf(env: NodeJS.ProcessEnv): { distribution?: KnowledgeDistr
 /**
  * 读取受控启用配置；`undefined` 表示知识能力关闭，调用方不得注册任何知识接线。
  *
- * `skillsRoot` 缺省时按源码树 `resources/knowledge-skills` 发现；打包后由 Main 按安装
- * 目录清单注入 `MCU_KNOWLEDGE_SKILLS`（见 `apps/desktop/src/knowledge-resources.ts`），
- * 未注入时只有工具、没有知识 Skill，启动与普通 Coding 不受影响。
+ * 通用知识 Skill 已不再随应用仓库交付：`skillsRoot` 只接受 Main 按安装目录清单注入的
+ * `MCU_KNOWLEDGE_SKILLS`（见 `apps/desktop/src/knowledge-resources.ts`），未注入时只有
+ * 工具、没有通用 Skill。项目 `kb-*` Skill 走 `MCU_KNOWLEDGE_PROJECT_SKILLS` 或工程
+ * `.agent/`；两者都缺时启动与普通 Coding 不受影响。
  */
 export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.ProcessEnv): KnowledgeSettings | undefined {
   if (env['MCU_KNOWLEDGE']?.trim() !== '1') return undefined
@@ -196,7 +191,7 @@ export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.Process
       : 'knowledge asset root is unavailable: set MCU_KNOWLEDGE_ROOT or MCU_PREFERENCE_DIR',
     hostRoot: host.root,
     hostRootProblem: host.problem,
-    skillsRoot: skills !== undefined && isDirectory(skills) ? skills : (skills === undefined ? defaultSkillsRoot() : undefined),
+    skillsRoot: skills !== undefined && isDirectory(skills) ? skills : undefined,
     projectSkillsRoot: projectSkills !== undefined && isDirectory(projectSkills)
       ? projectSkills
       : (projectSkills === undefined ? defaultProjectSkillsRoot(workspaceRoot) : undefined),

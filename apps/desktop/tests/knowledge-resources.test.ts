@@ -38,9 +38,7 @@ function packaged(manifest: Record<string, unknown> | undefined = undefined): Pa
   const root = join(resourcesPath, 'knowledge')
   write(root, 'engine/knowledge/local_query/kb_local_query.py', 'pass\n')
   write(root, 'runtime/python.exe', 'fake')
-  for (const name of ['mcu-project-workflow', 'mcu-peripheral-config', 'mcu-clock-tree']) {
-    write(root, `skills/${name}/SKILL.md`, `# ${name}\n`)
-  }
+  mkdirSync(join(root, 'skills'), { recursive: true })
   write(root, 'manifest.json', JSON.stringify(manifest ?? {
     format: 'mcu-desktop-knowledge-resources/0.1',
     id: 'mcu-kb-managed-runtime',

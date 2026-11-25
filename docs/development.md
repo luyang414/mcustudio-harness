@@ -24,7 +24,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 桌面 Host 包随附 embeddedskills 全部运行资源和脚本。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 | `pnpm knowledge:resources:fetch` | 按锁文件取回固定版本的受管 Python 与依赖轮子到 `.cache/`（哈希校验） |
-| `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema、三层 Skill 与资源清单 |
+| `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema 与资源清单 |
 | `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |
 | `pnpm knowledge:skill:install -- --project <工作区> --source <kb-* 目录> --preference <用户级目录>` | 安装项目知识库 Skill 到 `.agent/`，并写入用户级授权和安装登记 |
 | `pnpm knowledge:skill:sync -- --project <工作区> --catalog <catalog.json> --preference <用户级目录>` | 按工程 `knowledgeTargets[]` 从目录清单选择并安装匹配的 Skill |

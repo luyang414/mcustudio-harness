@@ -67,7 +67,7 @@
 
 - 抽出 `buildStaticSystemPrompt()`，返回稳定的策略文本。
 - 单独保留 `buildDynamicSuffix()`，承载模式/权限/知识/工具环境说明。
-- 删除 `coding-system-prompt.ts` 中三段长 MCU 段落；移入 `mcu-peripheral-config` 和项目 `kb-*` Skill。
+- 删除 `coding-system-prompt.ts` 中三段长 MCU 段落；移入项目 `kb-*` 技能与知识包 Reference（通用 `mcu-*` 流程 Skill 已移除）。
 - 增加任务 SOP 与停止/提问条件。
 - 增加输出语言规则：用用户语言回复；代码/路径/命令/报错原样保留。
 - 增加输出风格：结论先行；`file_path:line_number`；工具调用前不旁白。
@@ -104,7 +104,7 @@
 
 ### 4.1 技能描述
 
-文件：`apps/agent-host/resources/embeddedskills/*/SKILL.md`、`apps/agent-host/resources/knowledge-skills/*/SKILL.md`、项目 `.agent/kb-*`。
+文件：`apps/agent-host/resources/embeddedskills/*/SKILL.md`、项目 `.agent/kb-*`。
 
 模式：
 

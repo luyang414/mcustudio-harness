@@ -1,5 +1,5 @@
 /**
- * 知识运行时随包资源：固定版本受管 Python + 依赖 + 执行器 + 本地 Schema + 三层 Skill。
+ * 知识运行时随包资源：固定版本受管 Python + 依赖 + 执行器 + 本地 Schema。
  *
  * 唯一构建与核验入口（任务 4「Windows 随包交付」）。打包、产物核验和本地离线
  * 自查都从这里走，避免布局、清单和指纹在多处复写：
@@ -25,8 +25,7 @@
  *     knowledge/local_query/{kb_local_query.py,schema_registry.py}
  *     knowledge/tools/{kbq.py,kbq_assessment.py}
  *     docs/mcu-studio/design/*.schema.json        入口按相对路径解析的本地 Schema
- *   skills/                                       三层 Skill 与 Reference
- *     mcu-project-workflow/  mcu-peripheral-config/  mcu-clock-tree/
+ *   skills/                                       通用 Skill 目录（默认空；项目 kb-* 不随包）
  * ```
  *
  * `engine/` 保持设计仓的相对布局，是因为固定入口用 `Path(__file__).parents[2]`
@@ -74,7 +73,6 @@ const SHA256_FIELD = /^sha256:[a-f0-9]{64}$/u
 
 export const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 export const defaultCacheDir = join(repoRoot, '.cache', 'knowledge-runtime', 'artifacts')
-export const defaultSkillsRoot = join(repoRoot, 'apps', 'agent-host', 'resources', 'knowledge-skills')
 export const lockFile = join(dirname(fileURLToPath(import.meta.url)), 'knowledge-runtime.lock.json')
 
 /** 资源核验/构件的可诊断失败；`code` 用于 CLI 与测试断言，不合并成自由文本。 */
@@ -243,8 +241,8 @@ export function readLock(path = lockFile): KnowledgeRuntimeLock {
     engineFiles.push({ path: enginePath.replaceAll('\\', '/'), sha256: engineSha })
   }
   const skills = document['skills']
-  if (!isRecord(skills) || !Array.isArray(skills['names']) || skills['names'].length === 0) {
-    throw new KnowledgeResourceError('lock_invalid', 'runtime lock skills.names must be a non-empty array')
+  if (!isRecord(skills) || !Array.isArray(skills['names'])) {
+    throw new KnowledgeResourceError('lock_invalid', 'runtime lock skills.names must be an array')
   }
   const lockedDependencies: LockedDependency[] = []
   for (const [index, entry] of dependencies.entries()) {
@@ -654,7 +652,8 @@ export interface StageOptions {
   readonly lock: KnowledgeRuntimeLock
   readonly cacheDir: string
   readonly sourceRoot: string
-  readonly skillsRoot: string
+  /** 可选：源码树通用 Skill 目录；缺省时只保留空 `skills/` 目录。 */
+  readonly skillsRoot?: string
   readonly log?: (line: string) => void
 }
 
@@ -727,10 +726,10 @@ function noticeText(lock: KnowledgeRuntimeLock): string {
     '按《知识库首版接入实施方案》任务 1 的固定版本随包交付。入口按设计仓相对布局解析本地 Schema，',
     '因此 `engine/` 保留 `knowledge/` 与 `docs/mcu-studio/design/` 的上级目录结构。文件哈希见 manifest `files`。',
     '',
-    '## 三层通用 Skill',
+    '## 通用 Skill',
     '',
-    '来源：应用仓库 `apps/agent-host/resources/knowledge-skills/`；系列知识库 Skill 按项目 `.agent/` 安装，不进入随包资源，',
-    `随包副本位于 \`${RESOURCE_PATHS.skills}/\`；正文与 Reference 只由 Pi 的 \`read_skill\` 按需加载。`,
+    '通用 Skill 不再随应用仓库交付；`skills/` 目录默认空。系列知识库 Skill 按项目 `.agent/` 安装，',
+    `不进入随包资源。正文与 Reference 只由 Pi 的 \`read_skill\` 按需加载。`,
     '',
   ].join('\n')
 }
@@ -881,7 +880,10 @@ export function stageKnowledgeResources(options: StageOptions): { manifest: Know
   }
 
   const skillsTarget = join(target, RESOURCE_PATHS.skills)
-  cpSync(options.skillsRoot, skillsTarget, { recursive: true })
+  mkdirSync(skillsTarget, { recursive: true })
+  if (options.skillsRoot !== undefined && existsSync(options.skillsRoot)) {
+    cpSync(options.skillsRoot, skillsTarget, { recursive: true })
+  }
   for (const name of lock.skills.names) {
     if (!existsSync(join(skillsTarget, name, 'SKILL.md'))) {
       throw new KnowledgeResourceError('skills_invalid', `打包的 Skill 目录缺少 ${name}/SKILL.md`)
@@ -975,7 +977,7 @@ export function parseManifest(text: string): KnowledgeResourceManifest {
   requireManifestField(runtime['jsonschema'], 'runtime.jsonschema')
   requireManifestField(fingerprints['distribution'], 'fingerprints.distribution', SHA256_FIELD)
   requireManifestField(fingerprints['runtime'], 'fingerprints.runtime', SHA256_FIELD)
-  if (!Array.isArray(skills['names']) || skills['names'].length === 0) throw new KnowledgeResourceError('manifest_invalid', 'skills.names must be a non-empty array')
+  if (!Array.isArray(skills['names'])) throw new KnowledgeResourceError('manifest_invalid', 'skills.names must be an array')
   if (!Array.isArray(schema['files']) || schema['files'].length === 0) throw new KnowledgeResourceError('manifest_invalid', 'schema.files must be a non-empty array')
   if (!Array.isArray(parsed['files']) || parsed['files'].length === 0) throw new KnowledgeResourceError('manifest_invalid', 'files must be a non-empty array')
   if (!Array.isArray(parsed['dependencies'])) throw new KnowledgeResourceError('manifest_invalid', 'dependencies must be an array')
@@ -1201,16 +1203,18 @@ async function main(argv: readonly string[]): Promise<number> {
         : sourceEnv !== undefined && sourceEnv !== ''
           ? resolve(sourceEnv)
           : resolve(repoRoot, lock.engine.default_source)
-      const skillsRoot = resolve(flag(options, 'skills', defaultSkillsRoot)!)
-      for (const [label, path] of [['engine source root', sourceRoot], ['skills root', skillsRoot]] as const) {
-        if (!existsSync(path)) throw new KnowledgeResourceError('missing_input', `${label} does not exist: ${path}`)
+      const skillsFlag = flag(options, 'skills')
+      const skillsRoot = skillsFlag === undefined ? undefined : resolve(skillsFlag)
+      if (!existsSync(sourceRoot)) throw new KnowledgeResourceError('missing_input', `engine source root does not exist: ${sourceRoot}`)
+      if (skillsRoot !== undefined && !existsSync(skillsRoot)) {
+        throw new KnowledgeResourceError('missing_input', `skills root does not exist: ${skillsRoot}`)
       }
       const result = stageKnowledgeResources({
         target: resolve(target),
         lock,
         cacheDir: resolve(flag(options, 'cache', defaultCacheDir)!),
         sourceRoot,
-        skillsRoot,
+        ...(skillsRoot === undefined ? {} : { skillsRoot }),
         log: line => console.log(line),
       })
       console.log(`KNOWLEDGE_RESOURCES_STAGED ${result.target}`)

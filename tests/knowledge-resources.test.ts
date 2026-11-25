@@ -76,6 +76,7 @@ function fixture(): Fixture {
   write(root, `${RESOURCE_PATHS.runtime}/${pthFileName(lock.runtime.python_version)}`, `${lock.runtime.path_entries.map(entry => entry.replaceAll('/', '\\')).join('\n')}\n`)
   write(root, RESOURCE_PATHS.entry, 'print("host invocation")\n')
   write(root, `${RESOURCE_PATHS.schema}/知识库本机查询.schema.json`, '{}\n')
+  mkdirSync(join(root, ...RESOURCE_PATHS.skills.split('/')), { recursive: true })
   for (const name of lock.skills.names) write(root, `${RESOURCE_PATHS.skills}/${name}/SKILL.md`, `# ${name}\n`)
   write(root, RESOURCE_PATHS.notice, '# notice\n')
   sealResourceManifest({ target: root, lock, identity })
@@ -107,7 +108,7 @@ describe('随包资源清单与离线核验', () => {
     expect(manifest.format).toBe(RESOURCE_FORMAT)
     expect(manifest.id).toBe(lock.distribution.id)
     expect(manifest.entry.path).toBe(RESOURCE_PATHS.entry)
-    expect(manifest.files.length).toBeGreaterThan(5)
+    expect(manifest.files.length).toBeGreaterThanOrEqual(5)
     expect(manifest.files.map(file => file.path)).toContain(RESOURCE_PATHS.python)
     expect(manifest.fingerprints.runtime).toBe(runtimeFingerprint(manifest.fingerprints.distribution, identity))
 
@@ -149,11 +150,7 @@ describe('随包资源清单与离线核验', () => {
     expect(verify(extra).errors).toContainEqual(expect.objectContaining({ code: 'unregistered_file' }))
   })
 
-  it('缺 Skill 或 Schema 时列出具体项，不通过', () => {
-    const { root } = fixture()
-    rmSync(join(root, ...RESOURCE_PATHS.skills.split('/'), 'mcu-clock-tree'), { recursive: true, force: true })
-    expect(verify(root).errors).toContainEqual(expect.objectContaining({ code: 'skill_missing' }))
-
+  it('缺 Schema 时列出具体项，不通过', () => {
     const { root: schemaGone } = fixture()
     rmSync(join(schemaGone, ...RESOURCE_PATHS.schema.split('/'), '知识库本机查询.schema.json'))
     expect(verify(schemaGone).errors).toContainEqual(expect.objectContaining({ code: 'schema_missing' }))
@@ -232,7 +229,7 @@ describe('固定运行时锁', () => {
       expect.arrayContaining(['attrs', 'jsonschema', 'jsonschema-specifications', 'referencing', 'rpds-py', 'typing-extensions']),
     )
     expect(lock.engine.files.map(file => file.path)).toContain('knowledge/local_query/kb_local_query.py')
-    expect(lock.skills.names).toEqual(['mcu-clock-tree', 'mcu-peripheral-config', 'mcu-project-workflow'])
+    expect(lock.skills.names).toEqual([])
     expect(pthFileName(lock.runtime.python_version)).toBe('python312._pth')
   })
 

@@ -124,7 +124,7 @@ test('imports the PY32F072E series once and resolves manual and SDK evidence aft
       await expect(binding.getByRole('status')).toHaveText('已绑定')
       await reopened.getByRole('tab', { name: /^(对话|Chat)$/u }).click()
       const composer = reopened.locator('[data-composer-input][contenteditable="true"]:visible')
-      await composer.fill('只读核对本工程 USART2。用 read_skill 读取 mcu-project-workflow，再用 mcu_knowledge 获取 project context，并用同一个 context_ref 查询 resources。用 mcu_reference 依次 list、search“字符接收”、open（仅传 operation 和 ref）。收到 open 回执后立即用中文回答完整料号、手册章节和回执定位中的 PDF 页码。无需到工程里找 PDF，无需额外搜索或确认，禁止改文件。')
+      await composer.fill('只读核对本工程 USART2。先用 mcu_knowledge 获取 project context，并用同一个 context_ref 查询 resources。用 mcu_reference 依次 list、search“字符接收”、open（仅传 operation 和 ref）。收到 open 回执后立即用中文回答完整料号、手册章节和回执定位中的 PDF 页码。无需到工程里找 PDF，无需额外搜索或确认，禁止改文件。')
       await composer.press('Enter')
       const conversation = reopened.locator('[data-conversation-content]')
       await expect(conversation.locator('[data-tool="mcu_knowledge"]').first()).toBeVisible({ timeout: 90_000 })

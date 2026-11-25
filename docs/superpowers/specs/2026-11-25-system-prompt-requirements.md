@@ -15,7 +15,7 @@
 | SP-05 | P0 | 增加简短任务 SOP 与停止/提问条件 | `coding-system-prompt.ts` |
 | SP-06 | P0 | 知识指引从常驻 system prompt 下沉到 Skill | `coding-system-prompt.ts`、`mcu-*`/`kb-*` 技能 |
 | SP-07 | P1 | 工具描述升级为边界/示例/性能/协作关系 | `coding-tools.ts` |
-| SP-08 | P1 | 技能 description 改写为路由条件 | `apps/agent-host/resources/embeddedskills/*/SKILL.md`、`knowledge-skills/*` |
+| SP-08 | P1 | 技能 description 改写为路由条件 | `apps/agent-host/resources/embeddedskills/*/SKILL.md`、项目 `.agent/kb-*` |
 | SP-09 | P1 | 增加代码维护的末尾状态栏 | `coding-messages.ts`、`session.ts`、`coding-service.ts` |
 | SP-10 | P1 | 为高频失败模式增加固定 few-shot | `coding-system-prompt.ts` |
 | SP-11 | P1 | 定义输出风格：简洁、`file_path:line_number`、工具调用前不加冒号 | `coding-system-prompt.ts` |
@@ -84,7 +84,7 @@
 
 **验收：**
 - system prompt 不再包含三段长 MCU/知识段落。
-- 知识行为仍可通过 `mcu-peripheral-config` 和项目 `kb-*` 技能触达。
+- 知识行为仍可通过项目 `kb-*` 技能与知识包 Reference 触达。
 - 知识关闭的会话没有任何知识专属块。
 - 知识开启的会话仍通过现有 knowledge 集成测试。
 

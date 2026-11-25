@@ -14,7 +14,7 @@
 | `runtime/python312._pth` | 解释器路径清单：只列本资源目录内的 stdlib、`site-packages` 与执行器目录，不读系统 Python、用户 `site-packages` 或 `PYTHONPATH` |
 | `licenses/<发行物>/` | 依赖轮子附带的许可原文 |
 | `engine/` | 仓库 `resources/knowledge-engine/` 的固定副本：入口 `knowledge/local_query/kb_local_query.py`、`knowledge/tools/` 判定实现与 `docs/mcu-studio/design/` 本地 Schema |
-| `skills/` | `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及 Reference（过渡期通用 Skill；系列知识库 Skill 按项目 `.agent/` 安装） |
+| `skills/` | 通用 Skill 根，默认空；系列知识库 Skill 按项目 `.agent/` 安装，不进入安装包 |
 
 `engine/` 保留设计仓的上级目录结构，是因为固定入口用 `Path(__file__).parents[2]` 解析本地 Schema，打包不改执行器源码。`manifest.json` 的 `entry`、`schema`、`skills` 字段记录实际路径，桌面主进程与 Host 都从清单推导，不在别处硬编码。
 
@@ -27,7 +27,7 @@
 | 受管运行时 | 官方 CPython `3.12.10` Windows embeddable 发行物；记录下载 URL、SHA-256 与许可（PSF-2.0） |
 | Python 依赖 | `jsonschema 4.26.0` 及其闭包（`attrs`、`jsonschema-specifications`、`referencing`、`rpds-py`、`typing-extensions`）；每个轮子记录文件名、URL 与 SHA-256 |
 | 执行器与 Schema | 仓库 `resources/knowledge-engine/` 的 7 个文件逐个记录 SHA-256（入口、Schema 注册表、`kbq.py`、`kbq_assessment.py`、三份 Schema）；受控构建默认从这里取，不读开发机设计仓 |
-| 知识 Skill | 过渡期三层通用 Skill 来自应用仓库 `apps/agent-host/resources/knowledge-skills/`；系列知识库 Skill 按项目 `.agent/` 安装，不进入安装包 |
+| 知识 Skill | 通用 Skill 不再随应用仓库交付（`skills/` 默认空）；系列知识库 Skill 按项目 `.agent/` 安装，不进入安装包 |
 
 禁止用系统 Python 或用户 `site-packages` 充当运行环境：解释器隔离由 `_pth` 保证，核验会检查 `sys.path` 全部落在资源目录内。
 

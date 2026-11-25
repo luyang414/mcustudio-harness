@@ -112,10 +112,6 @@
     ]
   },
   "skills": {
-    "names": [
-      "mcu-clock-tree",
-      "mcu-peripheral-config",
-      "mcu-project-workflow"
-    ]
+    "names": []
   }
 }
