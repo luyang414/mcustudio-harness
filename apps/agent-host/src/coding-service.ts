@@ -31,7 +31,7 @@ import {
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
-import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError, ProjectBuildResult, ProjectBuildRequestFrame,
+import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
@@ -112,7 +112,6 @@ export interface CodingServiceDeps {
   createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
   createProviderRuntime?: (paths: ProviderPaths) => Promise<ModelRuntime>
   projectResourceGrants?: () => readonly ProjectResourceGrant[]
-  readProjectBuilds?: (sessionId: string, scope: ProjectBuildRequestFrame['scope'], operationId?: string) => Promise<readonly ProjectBuildResult[]>
   /** 知识能力的测试注入点（store/执行器/发布屏障）；生产装配不传。 */
   knowledge?: KnowledgeRuntimeDeps
 }
@@ -1443,7 +1442,7 @@ const settleFinalizing = async (): Promise<void> => {
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
       systemPrompt: buildCodingSystemPrompt(executionMode, executionPlanMode, env.MCU_CODING_SUBAGENTS === '1',
-        knowledge !== undefined, deps.readProjectBuilds !== undefined),
+        knowledge !== undefined),
       dynamicSuffix: [
         ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
         ...(canMutate ? [python === undefined
@@ -1652,34 +1651,6 @@ const settleFinalizing = async (): Promise<void> => {
         }
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
         if (knowledge !== undefined) tools.push(knowledge.tool(), knowledge.referenceTool())
-        const readProjectBuilds = deps.readProjectBuilds
-        if (readProjectBuilds !== undefined) tools.push({
-          name: 'mcu_build_results',
-          label: '读取构建记录',
-          description: '查询桌面构建页记录。使用记录里的 outcome、diagnostics、hexAvailable 和 artifacts 回答结果与产物可用性，可在「构建」页按操作编号查看归档。仅在用户明确要求整个工程历史时传 scope=project。直接用 exec_command 运行的编译见原命令回执。',
-          parameters: { type: 'object', properties: {
-            scope: { type: 'string', enum: ['session', 'project'] },
-            operationId: { type: 'string', maxLength: 128 },
-          }, additionalProperties: false } as never,
-          async execute(_id, input, signal) {
-            const args = recordOf(input)
-            if (args === undefined || Object.keys(args).some(key => key !== 'scope' && key !== 'operationId')
-              || (args['scope'] !== undefined && args['scope'] !== 'session' && args['scope'] !== 'project')
-              || (args['operationId'] !== undefined && (typeof args['operationId'] !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/u.test(args['operationId'])))) {
-              throw new Error('可按当前会话（session）或整个工程（project）查询，operationId 可指定原操作。')
-            }
-            const owner = run
-            const ownerSession = activeSessionId
-            signal?.throwIfAborted()
-            const scope = args['scope'] ?? 'session'
-            const records = args['operationId'] === undefined
-              ? await readProjectBuilds(ownerSession, scope)
-              : await readProjectBuilds(ownerSession, scope, args['operationId'])
-            signal?.throwIfAborted()
-            if (run !== owner || activeSessionId !== ownerSession || disposed) throw new Error('读取期间会话已切换。')
-            return { content: [{ type: 'text', text: JSON.stringify({ scope, records }) }], details: { scope, records } }
-          },
-        })
         if (knowledge !== undefined && canMutate) tools.push({
           name: 'mcu_peripheral_edit',
           label: '确认外设改动',

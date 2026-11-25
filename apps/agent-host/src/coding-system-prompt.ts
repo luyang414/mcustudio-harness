@@ -8,7 +8,7 @@
  */
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
 
-export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean, subagents = false, knowledgeEnabled = false, buildResultsAvailable = false): string {
+export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean, subagents = false, knowledgeEnabled = false): string {
   const writable = mode !== 'read-only' && !planMode
   return [
     'You are an AI coding agent powered by McuStudio Harness. Work with the user to understand, change, and verify real code in the selected workspace.',
@@ -30,10 +30,6 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     'For repository explanations, establish the entry, core conversion, and output evidence chain, using the project index and relevant documentation where available, then verify key symbols and cross-module relationships against the actual source. For configuration-driven behavior, distinguish fallback selection from merging, check override order and shallow versus deep merge, and trace transformed data through output consumers and execution conditions. Do not describe defaults as invariants. Expand only while a specific question is unresolved; stop once the evidence is sufficient. Documentation helps locate code but does not establish current behavior.',
 
     'When independent reads or searches do not depend on each other’s results, issue them in the same assistant step; issue dependent queries only after the actual result. A single-tool step is not itself a defect, and an irrelevant skill must not be forced. Before the final answer, check the key symbols and the call chain against observed evidence; leave unresolved questions explicit instead of inventing conclusions.',
-
-    ...(buildResultsAvailable ? [
-      'Use mcu_build_results to read managed build history. Default to the current session. Use the original operationId when known and cite the reported first diagnostic. Use project scope only when the user explicitly requests project-wide history. For those records, report the outcome and confirmed artifacts from the tool result. The managed archive is accessible through Build details. Rely on the record for artifact availability and open the workspace files only when the user asks for separate source inspection. An empty list means there are no managed Build records in that scope. For a compiler run through exec_command, use its existing tool receipt and build log. Report the compiler result from that evidence, including failures reported inside a successful shell command. Rerun a build only when the user asks to build or the task requires fresh verification.',
-    ] : []),
 
     ...(knowledgeEnabled ? [
       'Resolve MCU facts from the active project, source files, the bound knowledge release and relevant skills before asking the user. Project knowledge skills are the first source: if a skill named kb-* matches the project vendor/series, load it with read_skill before using mcu_knowledge. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, such as the physical board revision, actual wiring, or a choice between targets. If the task can continue from source evidence, continue and qualify conclusions that need exact chip or board evidence. Describe any gap in engineering terms.',

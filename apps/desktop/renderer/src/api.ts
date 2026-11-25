@@ -1,9 +1,8 @@
 /** preload 暴露的只读视图与动作；renderer 不接触 Node 或 IPC 细节。 */
 
 import type {
-  BuildRecordView, DesktopView, FileEntryView, ModelEntryView, ProjectKnowledgeView,
+  DesktopView, FileEntryView, ModelEntryView, ProjectKnowledgeView,
 } from '@agent-desktop/desktop-protocol'
-import type { QuitReviewAction, QuitReviewView } from '../../src/quit-review.js'
 import type { ProjectDetails, ProjectDetailsPatch } from '../../src/project-details.js'
 import type { KnowledgeBrowserApi } from '../../src/knowledge-browser-contract.js'
 
@@ -46,29 +45,12 @@ export interface ModelConfigInput {
   displayName?: string
 }
 
-/** 工程概览页从主进程读取的只读事实；不含执行参数或密钥。 */
-export interface ProjectBuildConfig {
-  readonly id: string
-  readonly revision: number
-  readonly displayName: string
-  readonly entryType: string
-  readonly entryPath: string
-  readonly workdir: string
-  readonly target: string
-  readonly toolchain: string
-  readonly default: boolean
-}
-
+/** 工程概览页从主进程读取的只读事实；只含工程资料，不含构建或执行参数。 */
 export interface ProjectInfo {
   readonly root: string
   readonly projectId: string
   readonly details?: ProjectDetails
   readonly displayName?: string
-  readonly configs?: readonly ProjectBuildConfig[]
-  readonly tool?: { readonly path: string; readonly version: string }
-  readonly toolError?: string
-  readonly externalRoots?: readonly string[]
-  readonly configError?: string
 }
 
 export interface McuDesktopApi {
@@ -105,12 +87,6 @@ export interface McuDesktopApi {
     projectKnowledge(): Promise<ProjectKnowledgeView>
     setProjectKnowledge(input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }): Promise<ProjectKnowledgeView>
     knowledge: KnowledgeBrowserApi
-    quitReview: {
-      quitState(): Promise<QuitReviewView | null>
-      onQuitView(listener: (view: QuitReviewView | null) => void): () => void
-      quitAction(id: string, action: QuitReviewAction): Promise<void>
-      quitRecord(id: string, operationId: string): Promise<BuildRecordView>
-    }
   }
 }
 

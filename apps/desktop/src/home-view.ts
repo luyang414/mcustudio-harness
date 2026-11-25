@@ -1,5 +1,3 @@
-import type { BuildSummaryView } from '@agent-desktop/desktop-protocol'
-
 export interface HomeOperationView {
   readonly operationId: string
   readonly shortId: string
@@ -14,14 +12,11 @@ export interface HomeOperationView {
 export interface HomeProjectView {
   readonly root: string
   readonly operations: readonly HomeOperationView[]
-  readonly recent: readonly BuildSummaryView[]
 }
 
 export interface HomeViewModel {
   readonly generatedAt: string
   readonly projects: readonly HomeProjectView[]
-  /** 最近操作清单是否取到；false 时页面显示「未取得清单」而不是「没有记录」。 */
-  readonly recentKnown?: boolean
 }
 
 const ESCAPES: Record<string, string> = {
@@ -37,7 +32,7 @@ export function escapeHtml(value: string): string {
 }
 
 function renderPending(operations: readonly HomeOperationView[]): string {
-  if (operations.length === 0) return '<p class="empty">没有未完成的构建</p>'
+  if (operations.length === 0) return '<p class="empty">没有未完成的操作</p>'
   const rows = operations.map(operation => [
     '<li>',
     `<code>${escapeHtml(operation.operationId)}</code>`,
@@ -49,27 +44,7 @@ function renderPending(operations: readonly HomeOperationView[]): string {
 }
 
 /**
- * 最近操作只读：显示编号、配置、结论与「可用 HEX」标记。
- * 结论与可用性只来自操作记录；页面不按 URL 或本地缓存重算。
- */
-function renderRecent(recent: readonly BuildSummaryView[], known: boolean | undefined): string {
-  if (known === false) return '<p class="error">未取得最近操作清单：这不能当作“没有记录”。</p>'
-  if (recent.length === 0) return '<p class="empty">还没有构建记录</p>'
-  const rows = recent.map(record => [
-    '<li>',
-    `<code>${escapeHtml(record.shortId)}</code>`,
-    `<span class="config">${escapeHtml(record.configLabel)}</span>`,
-    `<span class="phase">${escapeHtml(record.lifecycleLabel)}</span>`,
-    record.outcomeLabel === undefined ? '' : `<span class="outcome">${escapeHtml(record.outcomeLabel)}</span>`,
-    record.hexAvailable ? '<span class="hex">可用 HEX</span>' : '',
-    `<time>${escapeHtml(record.updatedAt)}</time>`,
-    '</li>',
-  ].join(''))
-  return `<ul>${rows.join('')}</ul>`
-}
-
-/**
- * 首页是应用级只读视图：列出最近工程、未完成构建与最近构建结论，
+ * 首页是应用级只读视图：列出最近工程与未完成操作，
  * 便于关闭最后一个工程窗后核对进度。纯字符串渲染，不发起任何 IPC。
  */
 export function renderHomeHtml(model: HomeViewModel): string {
@@ -80,8 +55,6 @@ export function renderHomeHtml(model: HomeViewModel): string {
       `<h2>${escapeHtml(project.root)}</h2>`,
       '<h3>未完成</h3>',
       renderPending(project.operations),
-      '<h3>最近构建</h3>',
-      renderRecent(project.recent, model.recentKnown),
       '</section>',
     ].join('')).join('')
 
@@ -101,7 +74,7 @@ export function renderHomeHtml(model: HomeViewModel): string {
     '@media (prefers-color-scheme:dark){body{background:#14161a;color:#e6e8eb}section{border-color:#2b2f36}li{border-color:#22262c}p.meta,.empty,time,h3,.config{color:#9aa3ad}.outcome{color:#e6e8eb}}',
     '</style></head><body>',
     '<h1>任务主页</h1>',
-    `<p class="meta">最近工程与构建 · ${escapeHtml(model.generatedAt)}</p>`,
+    `<p class="meta">最近工程与未完成操作 · ${escapeHtml(model.generatedAt)}</p>`,
     projects,
     '</body></html>',
   ].join('')

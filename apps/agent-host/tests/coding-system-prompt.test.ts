@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it, vi } from 'vitest'
+import { expect, it } from 'vitest'
 import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import { createCodingService } from '../src/coding-service.ts'
 import { buildCodingSystemPrompt } from '../src/coding-system-prompt.ts'
@@ -39,42 +39,6 @@ it('routes session builds through workflow and the executable/args contract', ()
   expect(prompt).toContain('request sandboxMode="danger-full-access" on that exec_command call')
   expect(buildCodingSystemPrompt('danger-full-access', false)).not.toContain('To run a bundled Skill script outside the workspace')
   expect(prompt).not.toContain('embed-ai-tool')
-})
-
-it('reads current and project builds with the originating session and without knowledge enabled', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'coding-build-history-'))
-  const fake = await createFakeModel([
-    { toolCalls: [{ id: 'current-builds', name: 'mcu_build_results', arguments: {} }] },
-    { toolCalls: [{ id: 'single-build', name: 'mcu_build_results', arguments: { operationId: 'op-selected' } }] },
-    { toolCalls: [{ id: 'project-builds', name: 'mcu_build_results', arguments: { scope: 'project' } }] },
-    { text: '构建记录已读取。' },
-  ])
-  const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-  const readProjectBuilds = vi.fn(async (_session: string, scope: 'session' | 'project', operationId?: string) => [{
-    operationId: operationId ?? 'op-' + scope, lifecycle: 'ended', outcome: 'failed', hexAvailable: false,
-    diagnostics: { phase: 'build' as const, logEvidenceId: 'ev-build', first: { severity: 'error' as const, message: 'SDK.h: No such file' } },
-  }])
-  const service = createCodingService({ workspaceRoot: root, sessionId: 'build-session', runId: 'build-run', model: config }, { MCU_KNOWLEDGE: '0' }, {
-    createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true,
-      thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
-    readProjectBuilds,
-  })
-  try {
-    await service.start()
-    const session = service.snapshot().coding?.sessionId
-    expect(await service.prompt('先查看本会话构建，再核对工程历史')).toBe(true)
-    expect(readProjectBuilds.mock.calls).toEqual([[session, 'session'], [session, 'session', 'op-selected'], [session, 'project']])
-    const toolCalls = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
-    expect(toolCalls).toEqual(expect.arrayContaining([
-      expect.objectContaining({ toolCallId: 'current-builds', result: expect.stringContaining('op-session') }),
-      expect.objectContaining({ toolCallId: 'single-build', result: expect.stringContaining('SDK.h: No such file') }),
-      expect.objectContaining({ toolCallId: 'project-builds', result: expect.stringContaining('op-project') }),
-    ]))
-  } finally {
-    await service.dispose()
-    fake.dispose()
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
-  }
 })
 
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {

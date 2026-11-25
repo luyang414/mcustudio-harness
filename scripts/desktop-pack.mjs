@@ -57,7 +57,6 @@ for (const artifact of [
   '.dsh-reference/local-dist/desktop/routes.json',
   'apps/agent-host/lib/entry.js',
   'apps/agent-host/lib/process.js',
-  'apps/operation-host/lib/process.js',
   'scripts/knowledge-resources.ts',
   builderConfig,
 ]) {
@@ -189,7 +188,6 @@ function verifyStage() {
   // 在 stage 目录里起一个 ESM 子进程做真实解析（-e 模块的 URL 以 cwd 为基准）。
   const packageNames = [
     '@agent-desktop/desktop-host/entry',
-    '@agent-desktop/operation-host/process',
     '@agent-desktop/desktop-protocol',
     '@earendil-works/pi-coding-agent',
     'koffi',

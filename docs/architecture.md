@@ -5,15 +5,14 @@
 ```text
 DSH React renderer → 白名单 preload → Electron main
                                       ↓ 私有消息通道
-                    ┌─────────────────┴──────────────────┐
-            utilityProcess Agent Host          utilityProcess Operation Host
-                    ↓                                      ↓
-            runtime-pi → Pi SDK                    SQLite（userData/mcu）
-                    ↓
-          受控文件 / 命令 / 会话持久化
+                            utilityProcess Agent Host
+                                      ↓
+                            runtime-pi → Pi SDK
+                                      ↓
+                          受控文件 / 命令 / 会话持久化
 ```
 
-Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校验。renderer 无 Node、文件系统、任意 IPC 或直连模型网络权限。独立 Host 执行模型与工具，前端通过统一客户端适配接收状态与动作结果。操作 Host 由 main 独立启动、不阻塞开窗，退出前先请求优雅停止，超时才强停。DSH 模式的 Windows 主窗口使用 40 DIP 自绘标题栏（`titleBarStyle: hidden` + `titleBarOverlay`），preload 在 DSH `data-shell-overlay` 挂载后放置本地化「应用」「编辑」入口，菜单由 main 原生 `Menu.popup` 弹出；编辑菜单向当前焦点编辑器发送撤销/重做/剪切/复制/粘贴/删除/全选按键，窗口按钮和标题栏颜色由 DSH AppFrame 与 renderer 测量结果同步。
+Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校验。renderer 无 Node、文件系统、任意 IPC 或直连模型网络权限。独立 Host 执行模型与工具，前端通过统一客户端适配接收状态与动作结果。DSH 模式的 Windows 主窗口使用 40 DIP 自绘标题栏（`titleBarStyle: hidden` + `titleBarOverlay`），preload 在 DSH `data-shell-overlay` 挂载后放置本地化「应用」「编辑」入口，菜单由 main 原生 `Menu.popup` 弹出；编辑菜单向当前焦点编辑器发送撤销/重做/剪切/复制/粘贴/删除/全选按键，窗口按钮和标题栏颜色由 DSH AppFrame 与 renderer 测量结果同步。
 
 | 路径 | 职责 |
 |---|---|
@@ -24,7 +23,6 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；按受控开关装配知识工具与 Skill |
 | `apps/agent-host/src/knowledge/` | 知识 Host 模块：工程绑定、上下文生命周期、固定入口执行器、历史与重放 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
-| `apps/operation-host/src/` | MCU 操作 Host，负责工程占用、Windows 构建执行，以及 `userData/mcu` 内的 SQLite 状态和日志 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
 | `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射、资源接入与受控只读子智能体 |
 | `packages/agent-host` / `context-engine` | 工具、命令输出、上下文和兼容 Host 组合能力 |
@@ -43,7 +41,7 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 
 基础 Coding 组合根不装配 ProposalStore / ApprovalService / Verifier；兼容 task 的完成语义见[完成语义](product.md#完成语义)。恢复只读历史，不重新执行未知副作用。模型、会话、工具、工作区状态必须按当前实例和会话投影，迟到结果不得污染新会话。
 
-Windows 构建执行通过 main 与操作 Host 的私有通道发起。main 读取工程根的 `mcustudio.json`，解析本机 Make 与工具身份，把不可变配置快照登记到操作 Host；只有 Host 确认的修订能被页面引用，页面只提交配置编号、修订与请求编号。操作 Host 在派发闸口生成执行计划与影响评估，并把命令、工作目录、输出范围、输入摘要与计划摘要交给页面；标准档必须由用户看过这些事实后显式确认，强/双档在缺少更强确认入口时保持待确认、不派发。确认时重新核对配置修订、工具身份与起始输入，任一事实变化都退回待确认。计划与审批绑定同一份已展示计划，派发意图、派发序号、运行令牌与工程占用在同一事务写入。执行时先让输入监测就绪再取起始快照，把挂起的 Make 纳入 Job；main 复制并登记查询与停止句柄后回执，Host 再恢复 Make。Make 以 ACL 沙箱的受限令牌启动，只能写入工程目录与沙箱临时目录；拿不到受限令牌时不派发。结束时封存监测、扫描编译依赖、收集本次输出目录的 HEX 并回读归档。只有退出码为 `0`、监测覆盖完整、依赖全部落在监测根内、输入快照无缺口、HEX 格式与新鲜度可核验且归档校验通过时，记录才是「已结束 · 构建成功」并提供产物指纹；其余情况分别记「产物未确认」「构建失败」「已停止」或「结果未知」，不提供可用 HEX。重启后不重放：等待项按守卫取消，已派发但没有可核实结果的转「结果未知」并保持占用，直到取得释放证据才解除。记录、计划与结果的字段语义以 D-04 首条构建所需的 DD-06 子集为准。
+固件构建、烧录、调试与串口由 embeddedskills（workflow / keil / iar / gcc / makefile / eide、pyocd / openocd / jlink / probe-rs、gdb、serial）经受控命令执行。main 只负责 Coding 会话、窗口、权限与工程资料；编译结果以命令回执与日志为证据，不引入独立的构建操作进程、构建记录或执行可视化服务。
 
 ## DSH 复用边界
 

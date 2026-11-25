@@ -47,9 +47,6 @@
       "path": "./apps/agent-host"
     },
     {
-      "path": "./apps/operation-host"
-    },
-    {
       "path": "./apps/desktop"
     }
   ]

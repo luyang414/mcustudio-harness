@@ -70,7 +70,7 @@ export type QuitChoice = 'return' | 'stop'
 /**
  * 关窗决定：
  * - keep：保留窗口（返回处理 / 等待结束 / 用户取消）；
- * - close：不停止任何操作，直接关窗（普通构建继续）；
+ * - close：不停止任何操作，直接关窗（后台任务继续）；
  * - stop：先取消或停止该工程的操作、核实释放，再关窗。
  */
 export type ProjectCloseDecision = 'keep' | 'close' | 'stop'
@@ -232,7 +232,7 @@ export class ShellLifecycle {
       this.emit('home.ensure.failed', { windowId })
       await this.deps.showDiagnostic?.({
         title: '任务主页未能打开',
-        message: '已保留当前工程窗口，构建继续运行。',
+        message: '已保留当前工程窗口，后台任务继续运行。',
         detail: '应用主页创建失败，请重试关闭；若持续失败，请查看诊断日志。',
       })
       this.emit('window.close.kept', { windowId, reason: 'home-unavailable' })

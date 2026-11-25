@@ -27,17 +27,10 @@ const liveCommandHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-context-pressure.ts')
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
-const buildDock = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/build-dock.tsx')
 const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
-const quitReview = resolve(root, '../../apps/desktop/renderer/src/mcu/QuitReviewOverlay.tsx')
-const buildDetailKind = 'local-build-detail'
-const buildDetailAddress = 'dsh-resource://mcu-build/'
-const buildDetailMainWidth = 1100
-const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource, buildDock,
-  projectView, quitReview,
-  resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/confirm-receipt.ts'),
+const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
+  projectView,
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
-  resolve(root, '../../packages/desktop-protocol/lib/mcu-build.js'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.tsx'),
@@ -82,7 +75,7 @@ function browserInputs({ shell = false } = {}) {
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/DefaultConversationViews.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), "  if (session.blank && conversationPhase(session, conversation) === 'blank') return null\n  const viewId = view ?? active?.id",
-          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && (viewId === 'mcu-build' || viewId === 'mcu-project')\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
+          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && viewId === 'mcu-project'\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
@@ -91,107 +84,17 @@ function browserInputs({ shell = false } = {}) {
       if (file === 'packages/client/ui-conversation/src/client/apply.ts') {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
-        text = replaceOnce(text, 'export function apply(ctx: Context, config: Config = Config({})): void {', `export function apply(ctx: Context, config: Config = Config({})): void {
-  let buildSidebar
-  if ('localDshHost' in globalThis) ctx.inject(['sidebarRight'], scope => {
-    buildSidebar = scope.sidebarRight
-    scope.effect(() => () => { buildSidebar = undefined }, 'session build sidebar')
-  })`)
-        text = replaceOnce(text, '  const viewTabs =', `  const openBuildDetails = (sessionId, operationId, restoreBuildFocus) => {
-    const sidebar = buildSidebar
-    if (sidebar?.mounted.getSnapshot() !== sessionId) return
-    sidebar.openResource(${JSON.stringify(buildDetailAddress)} + encodeURIComponent(operationId), {
-      kind: ${JSON.stringify(buildDetailKind)}, destination: 'sidebar', params: { restoreBuildFocus },
-    })
-  }
-  if (globalThis.localDshHost?.studioDesktop) {
-    slots.inject('conversation.view', () => slots.register({
-      name: 'conversation.view', id: 'mcu-build', order: 50, label: '构建',
-      inject: sessionId => ({
-        sessionId, openDetails: (operationId, restoreFocus) => openBuildDetails(sessionId, operationId, restoreFocus),
-      }),
-    }, SessionBuildView))
+        text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
     slots.inject('conversation.view', () => slots.register({
       name: 'conversation.view', id: 'mcu-project', order: 60, label: '工程',
-      inject: sessionId => ({
-        sessionId, openDetails: (operationId, restoreFocus) => openBuildDetails(sessionId, operationId, restoreFocus),
-      }),
+      inject: sessionId => ({ sessionId }),
     }, ProjectWorkspaceView))
-    slots.inject('shell.overlay', () => slots.register({
-      name: 'shell.overlay', id: 'mcu-quit-review',
-    }, QuitReviewOverlay))
   }
   const viewTabs =`)
-        text = replaceOnce(text, '      selectWorkspace: workspaceId => workspaceNavigation.openWorkspace', `      openLocalBuildDetails: (operationId, restoreBuildFocus) =>
-        openBuildDetails(sessionId, operationId, restoreBuildFocus),
-      selectWorkspace: workspaceId => workspaceNavigation.openWorkspace`)
-        return `import { SessionBuildView } from ${JSON.stringify(normalize(buildDock))}\nimport { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\nimport { QuitReviewOverlay } from ${JSON.stringify(normalize(quitReview))}\n${text}`
-      }
-      if (file === 'packages/client/ui-sidebar-right/src/client/index.ts') {
-        let text = `import { jsx as buildJsx } from 'react/jsx-runtime'\nimport { BuildDetailPanel } from ${JSON.stringify(normalize(buildDock))}\n${readFileSync(id, 'utf8')}`
-        text = replaceOnce(text, '    const disposeTypes = [tabs.register(guideDefinition(t))]', `    const disposeTypes = [tabs.register(guideDefinition(t))]
-    if ('localDshHost' in globalThis) disposeTypes.push(tabs.register({
-      id: ${JSON.stringify(buildDetailKind)}, kind: ${JSON.stringify(buildDetailKind)}, keepMounted: true,
-      patterns: [${JSON.stringify(`${buildDetailAddress}*`)}], title: () => '构建详情',
-    }))`)
-        text = replaceOnce(text, '    const disposeExpand =', `    const disposeBuildDetails = 'localDshHost' in globalThis ? [
-      ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
-        name: 'sidebar.right.pane.tab', key: ${JSON.stringify(buildDetailKind)},
-      }, function BuildDetailsTab({ sessionId, useTabInfo }) {
-        const { tab } = useTabInfo()
-        const operationId = decodeURIComponent(tab.contentId.slice(${buildDetailAddress.length}))
-        return buildJsx(BuildDetailPanel, {
-          sessionId, operationId, visible: tab.visible, close: tab.actions.close,
-          openRevision: tab.navigation.revision,
-        }, operationId)
-      })),
-      controller.registerCloseHandler(${JSON.stringify(buildDetailKind)}, (sessionId, tab) => {
-        const { params } = controller.tabDomain.occurrence(sessionId, tab).navigation.getSnapshot()
-        if (params?.restoreBuildFocus === undefined) return
-        requestAnimationFrame(() => {
-          if (controller.mounted.getSnapshot() === sessionId) params.restoreBuildFocus()
-        })
-      }),
-    ] : []
-    const disposeExpand =`)
-        return replaceOnce(text, '      disposeExpand()', '      for (const dispose of disposeBuildDetails) dispose()\n      disposeExpand()')
-      }
-      if (file === 'packages/client/ui-sidebar-right/src/client/shell/SidebarRight.tsx') {
-        let text = readFileSync(id, 'utf8')
-        text = replaceOnce(text, "  const fullscreen = autoFullscreen || surface?.layout.mode === 'fullscreen'", `  const buildDetailShown = shown && dockPaneIds(surface.layout).some(paneId => {
-    const pane = surface.layout.nodes[paneId]
-    return pane?.kind === 'pane' && surface.layout.tabs[pane.activeTabId]?.kind === ${JSON.stringify(buildDetailKind)}
-  })
-  const buildDetailInMain = buildDetailShown && viewportWidth <= ${buildDetailMainWidth}
-  const fullscreen = !buildDetailShown && (autoFullscreen || surface?.layout.mode === 'fullscreen')`)
-        text = replaceOnce(text, 'const track = shown && !autoFullscreen', 'const track = shown && !autoFullscreen && !buildDetailInMain')
-        text = replaceOnce(text, 'if (shown && !fullscreen && !canShow) actions.setExpanded(sessionId, false)\n  }, [actions, sessionId, shown, fullscreen, canShow])',
-          'if (shown && !fullscreen && !canShow && !buildDetailInMain) actions.setExpanded(sessionId, false)\n  }, [actions, sessionId, shown, fullscreen, canShow, buildDetailInMain])')
-        text = replaceOnce(text, 'width: number; panelRef: RefObject<HTMLDivElement>', 'width: number; panelRef: RefObject<HTMLDivElement>; buildDetailInMain: boolean; buildDetailShown: boolean')
-        text = replaceOnce(text, '      data-sidebar-right-open={expanded || undefined}', `      data-build-detail-shown={panel.buildDetailShown || undefined}
-      data-build-detail-in-main={panel.buildDetailInMain || undefined}
-      data-sidebar-right-open={expanded || undefined}`)
-        return replaceOnce(text, '<SidebarPanel {...panel} width={width} panelRef={panelRef} />',
-          '<SidebarPanel {...panel} width={width} panelRef={panelRef} buildDetailInMain={buildDetailInMain} buildDetailShown={buildDetailShown} />')
+        return `import { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\n${text}`
       }
       if (file === 'packages/client/ui-layout/src/client/columns.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
-      }
-      if (file === 'packages/client/ui-layout/src/client/AppFrame.tsx') {
-        let text = readFileSync(id, 'utf8')
-        text = replaceOnce(text, '        gridTemplateColumns:', `        '--local-build-navigation-width': drawer ? '0px' : Math.max(SIDEBAR_COLLAPSED, cols.sidebar) + 'px',
-        gridTemplateColumns:`)
-        // A selected Build tab takes the center track at narrow widths without unmounting its conversation.
-        text = replaceOnce(text, '      <DocumentTitle', `      {'localDshHost' in globalThis && <style>{[
-        '.' + css.frame + ':has([data-build-detail-in-main]){grid-template-columns:var(--local-build-navigation-width) minmax(0,1fr) 0px!important;transition:none}',
-        '.' + css.frame + ':has([data-build-detail-in-main]) .' + css.centerCol + '{visibility:hidden;interactivity:inert}',
-        '.' + css.frame + ':has([data-build-detail-in-main]) .' + css.rightbarCol + '{grid-column:2 / 4}',
-        '[data-build-detail-in-main]{width:100%!important;--dsh-sidebar-width:100%!important}',
-        '[data-build-detail-in-main] [data-build-close-label], [data-build-detail-shown] [data-sidebar-right-mode]{display:none}',
-        '[data-build-detail-in-main] [data-build-back-label]{display:inline!important}',
-      ].join('\\n')}</style>}
-      <DocumentTitle`)
-        return text
       }
       if (file === 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx') {
         // Windows normally uses only its caption controls when collapsed. Expose the existing panel rail in this layout.
@@ -358,14 +261,6 @@ function browserInputs({ shell = false } = {}) {
       if (file === 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />',
           '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
-      }
-      if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationContent.tsx') {
-        let text = replaceOnce(readFileSync(id, 'utf8'), 'function ConversationContent(props: ConversationContentProps)',
-          'function ConversationContent(props: ConversationContentProps & { openLocalBuildDetails?: OpenBuildDetails })')
-        text = replaceOnce(text, '      {/* The frame wraps the scroll body', `      {props.variant === 'main' && sessionId !== undefined && props.openLocalBuildDetails !== undefined && 'localDshHost' in globalThis
-        ? <BuildDock key={sessionId} sessionId={sessionId} openDetails={props.openLocalBuildDetails} /> : null}
-      {/* The frame wraps the scroll body`)
-        return `import { BuildDock, type OpenBuildDetails } from ${JSON.stringify(normalize(buildDock))}\n${text}`
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ContextMeter.tsx') {
         let text = replaceOnce(readFileSync(id, 'utf8'), 'export function ContextMeter({ useProjection, t }: ContextMeterProps) {\n  const pressure = useProjection(\'contextPressure\')',

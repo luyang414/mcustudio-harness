@@ -6,7 +6,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, parseProjectBuildSelection, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
@@ -23,7 +23,6 @@ import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesP
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
-import type { BuildBackend, BuildCandidate, BuildPreparation, BuildListResult, BuildSubmitResult, BuildSummaryView, ProjectBuildResult, ProjectBuildSubmission } from '@agent-desktop/desktop-protocol'
 import { readSessionExport } from './session-export.js'
 import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
@@ -33,21 +32,9 @@ import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnos
 import { SettingsDocument } from './settings-document.js'
 import { revertCodingChanges } from './change-revert.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
-import { OperationHostLifecycle } from './operation-host-lifecycle.js'
-import { createWindowsOperationJobControl, OperationJobRegistry } from './operation-job-registry.js'
-import { ProjectWindowRegistry } from './project-window-registry.js'
-import { mergePendingSources, projectIdForRoot, type PendingSource } from './pending-sources.js'
-import { parseBuildSubmission, parseOperationListQuery, parseOperationQuery } from './build-submission.js'
-import { BuildCandidates, buildBackendFor, buildPreparation, filterBuildEntries } from './build-candidates.js'
-import { discoverBuildEntries, isCMakeGeneratedMakefile, readProjectConfig, readProjectDetails, resolveProjectBuildEntry, saveProjectDetails, ProjectConfigRevisions, type ProjectBuildConfig, type ProjectConfig } from './project-config.js'
-import { allowsQuitReviewAction, type QuitReviewAction, type QuitReviewView } from './quit-review.js'
-import { findIarInstallations, resolveBuildBinding } from './local-binding.js'
-import { readBuildInput } from './native-build-paths.js'
-import { createBuildSnapshot, parseExternalRoots, parseMacros, type BuildSnapshotRequest } from './build-snapshot.js'
-import { buildRecordView, summarizeOperation } from './build-record-view.js'
-import { resolveProjectSession, type ProjectSessionContext } from './session-binding.js'
+import { ProjectWindowRegistry, canonicalProjectKey } from './project-window-registry.js'
+import { readProjectDetails, saveProjectDetails } from './project-config.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
-import { checkOperationRelease, confirmJobRelease, releaseForApplicationExit, releaseForProjectClose } from './operation-release.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { packagedKnowledgeEnvironment } from './knowledge-resources.js'
@@ -56,8 +43,13 @@ import { KnowledgeReferences } from '@agent-desktop/knowledge-assets'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, utilityProcess } = electron
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage } = electron
 const here = dirname(fileURLToPath(import.meta.url))
+
+/** 工程根 → 稳定的工程标识；用于按工程核对会话、关窗与退出清单。 */
+function projectIdForRoot(root: string): string {
+  return `proj-${createHash('sha256').update(canonicalProjectKey(root), 'utf8').digest('hex').slice(0, 32)}`
+}
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
 const e2e = process.env.MCU_DESKTOP_E2E === '1'
@@ -114,57 +106,6 @@ let workspaceRoot = resolve(process.env.MCU_WORKSPACE_ROOT?.trim() || process.cw
 const hostEntry = e2e && process.env.MCU_HOST_ENTRY !== undefined
   ? process.env.MCU_HOST_ENTRY
   : require.resolve('@agent-desktop/desktop-host/process')
-const operationHostEntry = require.resolve('@agent-desktop/operation-host/process')
-/** 主进程持有构建 Job 的唯一实例：退出时需要它的活跃进程数作为释放证据。 */
-const operationJobs = process.platform === 'win32' ? new OperationJobRegistry(createWindowsOperationJobControl()) : undefined
-/** 操作 Host 的请求回执：id → 等待方。请求失败或超时都要让调用方看到 unknown。 */
-const operationReplies = new Map<string, (message: unknown) => void>()
-let operationSequence = 0
-const operationHost = new OperationHostLifecycle({
-  ...(operationJobs === undefined ? {} : { jobs: operationJobs }),
-  spawn: () => {
-    const child = utilityProcess.fork(operationHostEntry, [], {
-      env: { ...process.env, MCU_OPERATION_DB_PATH: join(app.getPath('userData'), 'mcu', 'operations.sqlite') },
-      serviceName: 'mcu-operation-host',
-      stdio: 'pipe',
-    })
-    // stdout/stderr 必须持续消费：pipe 写满会阻塞子进程，Host 就再也处理不了请求。
-    const relay = (chunk: Buffer): void => { process.stderr.write(`[operation-host] ${chunk.toString('utf8')}`) }
-    child.stdout?.on('data', relay)
-    child.stderr?.on('data', relay)
-    return child
-  },
-  onExit: exitCode => diagnostic('operation-host.exit', { exitCode }),
-  onJobError: error => diagnostic('operation-host.job-error', diagnosticError(error)),
-  onMessage: message => {
-    if (typeof message !== 'object' || message === null) return
-    const frame = message as Record<string, unknown>
-    // Host 在派发前重新核对当前会话与权限档：主进程按工程重新解析会话后回执。
-    if (frame['type'] === 'build-authorization-request') {
-      const requestId = frame['requestId']
-      const requestedRoot = typeof frame['projectRoot'] === 'string' ? resolve(frame['projectRoot']) : ''
-      if (typeof requestId !== 'string' || requestedRoot === '') return
-      const known = [...projectWindows.knownProjectRoots(), ...projectRoots]
-        .some(candidate => candidate.toLowerCase() === requestedRoot.toLowerCase())
-      const operationId = frame['operationId']
-      const verify = typeof operationId === 'string' ? pendingNativeConfirmations.get(operationId) : undefined
-      const current = known ? sessionContext(requestedRoot) : undefined
-      const session = current !== undefined && (verify === undefined || verify(requestedRoot, current.sessionId)) ? current : undefined
-      operationHost.send({
-        type: 'build-authorization',
-        requestId,
-        ...(session === undefined ? {} : { sessionId: session.sessionId, sessionTier: session.tier }),
-      })
-      return
-    }
-    const id = (message as { id?: unknown }).id
-    if (typeof id !== 'string') return
-    const reply = operationReplies.get(id)
-    if (reply === undefined) return
-    operationReplies.delete(id)
-    reply(message)
-  },
-})
 
 let client: HostClient
 let viewRevision = 0
@@ -220,32 +161,12 @@ let workspaceBusy = false
 const projectWindows = new ProjectWindowRegistry()
 const windowsById = new Map<string, InstanceType<typeof BrowserWindow>>()
 let homeWindow: InstanceType<typeof BrowserWindow> | undefined
-/** 工程配置修订：按配置文件摘要递增，保存在应用 userData，不写共享配置。 */
-const buildCandidates = new BuildCandidates()
-const pendingNativeConfirmations = new Map<string, (root: string, sessionId: string) => boolean>()
-const projectConfigRevisions = new ProjectConfigRevisions(
-  () => {
-    try {
-      const file = join(app.getPath('userData'), 'mcu-project-config.json')
-      return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as unknown : undefined
-    } catch {
-      return undefined
-    }
-  },
-  value => {
-    try {
-      writeFileSync(join(app.getPath('userData'), 'mcu-project-config.json'), JSON.stringify(value, null, 2))
-    } catch (error) {
-      diagnostic('project.config-revision-write-failed', diagnosticError(error))
-    }
-  },
-)/** 工程根持久化：重启后仍能把操作记录落回原工程。 */
+/** 工程根持久化：重启后仍能把操作记录落回原工程。 */
 const projectRoots = new Set<string>()
-/** 退出流程开始后不再接收新的构建操作（同时管接收与派发闸口）。 */
+/** 退出流程开始后不再接收新的操作（同时管接收与派发闸口）。 */
 let acceptingOperations = true
 /** Playwright 门禁与冒烟仍按单窗旧行为跑：它们依赖「关窗即退出」，不在本切片改。 */
 const shellWiring = !e2e && !smoke
-/** 历史构建探针使用单独的测试窗口。 */
 
 const shell = new ShellLifecycle({
   windows: projectWindows,
@@ -258,7 +179,6 @@ const shell = new ShellLifecycle({
   projectReleaseEvidence: (root, items) => collectProjectReleaseEvidence(root, items),
   exitReleaseEvidence: () => collectExitReleaseEvidence(),
   confirmQuit: input => confirmExplicitQuit(input),
-  reviewQuitRelease: reviewQuitBuildRelease,
   closeWindow: windowId => {
     const target = windowsById.get(windowId)
     if (target !== undefined && !target.isDestroyed()) target.destroy()
@@ -380,35 +300,7 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
     nextViewRevision: () => ++viewRevision,
     onView: () => {
       if (client !== next) return
-      const sessionId = next.snapshot()?.coding?.sessionId
-      buildCandidates.useContext(sessionId === undefined ? undefined : candidateContext(root, sessionId, next))
       if (!workspaceBusy) pushView()
-    },
-    async readProjectBuilds(sessionId, scope, operationId) {
-      const isActive = () => client === next && !workspaceBusy && mode === 'coding' && workspaceRoot === root
-        && next.snapshot()?.coding?.sessionId === sessionId
-      if (!isActive()) throw new Error('Inactive Coding session')
-      let records: Parameters<typeof buildRecordView>[0][]
-      if (operationId === undefined) {
-        ({ records } = await listProjectBuildRecords(root, 8, undefined, scope === 'session' ? sessionId : undefined))
-      } else {
-        const projectId = projectIdForRoot(root)
-        const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', { projectId, operationId, limit: 1 }, 5_000)
-        records = record.operation.projectId === projectId && (scope === 'project' || record.operation.sessionId === sessionId)
-          ? [record] : []
-      }
-      if (!isActive()) throw new Error('Inactive Coding session')
-      return records.map(record => {
-        const { operationId, lifecycle, outcome, hexAvailable, toolchain, diagnostics, artifacts, phases } = buildRecordView(record)
-        return {
-          operationId, lifecycle, hexAvailable,
-          ...(hexAvailable ? { artifacts: artifacts.slice(0, 8) } : {}),
-          ...(diagnostics === undefined ? {} : { diagnostics }),
-          ...(phases === undefined ? {} : { phases }),
-          ...(outcome === undefined ? {} : { outcome }),
-          ...(toolchain === undefined ? {} : { toolchain }),
-        } satisfies ProjectBuildResult
-      })
     },
   })
   return next
@@ -467,21 +359,6 @@ async function requestQuit(): Promise<boolean> {
     return true
   }
   if (!(await confirmQuit())) return false
-  try {
-    await operationHost.stop()
-    await operationHost.stopRetainedJobs()
-  } catch (error) {
-    diagnostic('operation-host.stop-failed', diagnosticError(error))
-    const options = {
-      type: 'error' as const,
-      title: '操作记录 Host 未能退出',
-      message: '操作记录仍未确认关闭。应用保持打开，请检查后重试。',
-      detail: '操作记录 Host 在限期内没有退出。请重试退出；若持续失败，结束残留的 McuStudio Harness 进程后再启动应用。',
-    }
-    if (window !== undefined && !window.isDestroyed()) await dialog.showMessageBox(window, options)
-    else await dialog.showMessageBox(options)
-    return false
-  }
   quitConfirmed = true
   userTerminals.dispose()
   quitting = client.dispose()
@@ -509,67 +386,7 @@ function buildProjectForSender(event: Electron.IpcMainInvokeEvent): string | und
 }
 
 /** 操作 Host 的请求/回执；失败或超时都抛错，由调用方标记为 unknown。 */
-async function listProjectBuildRecords(root: string, limit: number, cursor?: string, sessionId?: string) {
-  const projectId = projectIdForRoot(root)
-  const listed = await operationRequest<{ operations: Array<{ operationId: string }>; nextCursor?: string }>('listOperations', {
-    projectId, ...(cursor === undefined ? {} : { cursor }), ...(sessionId === undefined ? {} : { sessionId }), limit,
-  }, 5000)
-  const records = await Promise.all(listed.operations.map(({ operationId }) =>
-    operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', { projectId, operationId, limit: 1 }, 5000)))
-  return { records, nextCursor: listed.nextCursor }
-}
-
-function operationRequest<T>(method: string, fields: Record<string, unknown> = {}, timeoutMs = 3000): Promise<T> {
-  const id = `desktop-${(operationSequence += 1)}`
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      operationReplies.delete(id)
-      reject(new Error(`operation host request timed out: ${method}`))
-    }, timeoutMs)
-    operationReplies.set(id, message => {
-      clearTimeout(timer)
-      const reply = message as { ok?: unknown; error?: unknown; result?: unknown; code?: unknown }
-      if (reply.ok === true) resolve(reply.result as T)
-      else reject(new Error(typeof reply.error === 'string'
-        ? `${reply.error}${typeof reply.code === 'string' ? ` (${reply.code})` : ''}`
-        : `operation host request failed: ${method}`))
-    })
-    if (!operationHost.send({ id, method, ...fields })) {
-      clearTimeout(timer)
-      operationReplies.delete(id)
-      reject(new Error('operation host is not running'))
-    }
-  })
-}
-interface PendingOperationRecord {
-  operationId: string
-  projectId: string
-  lifecycle: string
-}
-
 type PendingScope = { projectRoot: string } | { all: true }
-
-async function collectBuildPending(scope: PendingScope): Promise<PendingSource> {
-  const scoped = 'projectRoot' in scope
-  const roots = scoped ? [scope.projectRoot] : [...new Set([...projectWindows.knownProjectRoots(), ...projectRoots])]
-  const rootsByProject = new Map(roots.map(root => [projectIdForRoot(root), root]))
-  try {
-    const records = await operationRequest<PendingOperationRecord[]>('listPendingOperations',
-      scoped ? { projectIds: [...rootsByProject.keys()] } : {}, 3000)
-    return {
-      known: true,
-      items: records.map(record => ({
-        operationId: record.operationId,
-        projectRoot: rootsByProject.get(record.projectId) ?? workspaceRoot,
-        phase: record.lifecycle,
-        kind: 'build',
-      })),
-    }
-  } catch (error) {
-    diagnostic('shell.pending.builds-failed', diagnosticError(error))
-    return { known: false, items: [] }
-  }
-}
 
 function activeCodingTurn(owner: HostClient): PendingAgentTurn | undefined {
   const hostInstanceId = owner.instanceId
@@ -578,7 +395,7 @@ function activeCodingTurn(owner: HostClient): PendingAgentTurn | undefined {
   return { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId, turnId: coding.activeTurnId }
 }
 
-async function collectCodingPending(scope: PendingScope): Promise<PendingSource> {
+async function collectCodingPending(scope: PendingScope): Promise<PendingSnapshot> {
   const owner = client
   const root = workspaceRoot
   if ('projectRoot' in scope && projectIdForRoot(scope.projectRoot) !== projectIdForRoot(root)) return { known: true, items: [] }
@@ -606,239 +423,7 @@ async function collectCodingPending(scope: PendingScope): Promise<PendingSource>
 }
 
 async function collectPending(scope: PendingScope): Promise<PendingSnapshot> {
-  return mergePendingSources(await Promise.all([collectBuildPending(scope), collectCodingPending(scope)]))
-}
-
-type BuildUnavailable = Extract<BuildPreparation, { status: 'unavailable' }>
-type ResolvedBuildConfig = {
-  status: 'resolved'
-  snapshot: BuildSnapshotRequest
-  declared: ProjectConfig | undefined
-  selected: ProjectBuildConfig
-  fingerprint: string
-  discoveredDigest: string
-}
-
-const backendLabels: Record<BuildBackend, string> = {
-  keil: 'Keil', makefile: 'Makefile', cmake: 'CMake', iar: 'IAR',
-}
-
-function buildEntries(projectRoot: string, backend?: BuildBackend):
-  | { declared: ProjectConfig | undefined; entries: readonly ProjectBuildConfig[] }
-  | BuildUnavailable {
-  const read = readProjectConfig(projectRoot)
-  if (!read.ok && read.code !== 'missing') {
-    return { status: 'unavailable', message: '工程构建配置无法读取，请在工程页核对。', detail: read.error }
-  }
-  try {
-    if (read.ok) return { declared: read.config, entries: read.config.buildConfigs }
-    let detail: string | undefined
-    const entries = discoverBuildEntries(projectRoot, (entry, error) => {
-      if (backend === undefined || backend === buildBackendFor(entry)) {
-        detail ??= error instanceof Error ? error.message : String(error)
-      }
-    })
-    if (detail !== undefined && filterBuildEntries(entries, backend).length === 0) {
-      return { status: 'unavailable', message: '工程构建入口无法解析。', detail }
-    }
-    return { declared: undefined, entries }
-  } catch (error) {
-    return { status: 'unavailable', message: '无法读取工程中的构建入口。', detail: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-function resolveBuildConfig(projectRoot: string, selected: ProjectBuildConfig, declared?: ProjectConfig,
-  selectedExecutable?: string): ResolvedBuildConfig | BuildUnavailable {
-  const binding = resolveBuildBinding({ projectRoot, config: selected, ...(selectedExecutable === undefined ? {} : { selectedExecutable }) })
-  if (!binding.ok) {
-    const label = backendLabels[buildBackendFor(selected.entryType)]
-    return { status: 'unavailable', message: binding.code === 'environment_missing'
-      ? '本机的 ' + label + ' 构建工具不可用。'
-      : label + ' 构建配置不可用。', detail: binding.error }
-  }
-  try {
-    const nativeInputs = binding.binding.inputFiles
-    const entry = nativeInputs === undefined ? resolveProjectBuildEntry(projectRoot, selected) : undefined
-    const entryPath = join(projectRoot, selected.entryPath)
-    if (selected.entryType === 'makefile') {
-      if (isCMakeGeneratedMakefile(entryPath)) {
-        return { status: 'unavailable', message: '该 Makefile 由 CMake 生成，请选择对应的 CMake 工程入口。' }
-      }
-      if (entry !== undefined && (declared === undefined || entry.toLowerCase() !== 'makefile' || existsSync(join(binding.binding.cwd, 'GNUmakefile')))) {
-        binding.binding.argv.unshift('-f', entry)
-      }
-    }
-    if (nativeInputs !== undefined && declared !== undefined) {
-      const manifest = readBuildInput(projectRoot, projectRoot, 'mcustudio.json').input
-      if (manifest.sha256 !== declared.fileDigest) throw new Error('准备期间工程声明已变化。')
-      nativeInputs.push(manifest)
-    }
-    const snapshot = createBuildSnapshot({
-      projectId: projectIdForRoot(projectRoot), projectRoot, config: selected, binding: binding.binding,
-      projectConfigRevision: 1,
-      options: {
-        externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
-        macros: parseMacros(process.env['MCU_BUILD_MACROS']),
-      },
-    })
-    const hash = createHash('sha256').update(JSON.stringify(snapshot))
-    if (nativeInputs === undefined) hash.update(readFileSync(entryPath))
-    const discoveredDigest = hash.copy().digest('hex')
-    const fingerprint = hash.update(declared?.fileDigest ?? '').digest('hex')
-    return { status: 'resolved', snapshot, declared, selected, fingerprint, discoveredDigest }
-  } catch (error) {
-    return { status: 'unavailable', message: '找不到有效的构建入口或目标，请核对工程配置。', detail: error instanceof Error ? error.message : String(error) }
-  }
-}
-
-function resolveSelectedBuild(projectRoot: string, configId: string, selectedExecutable?: string): ResolvedBuildConfig | BuildUnavailable {
-  const found = buildEntries(projectRoot)
-  if ('status' in found) return found
-  const selected = found.entries.find(config => config.id === configId)
-  return selected === undefined
-    ? { status: 'unavailable', message: '构建入口已变化，请重新选择。' }
-    : resolveBuildConfig(projectRoot, selected, found.declared, selectedExecutable)
-}
-
-function nativeBuildRevisionKey(projectId: string, config: ProjectBuildConfig): string {
-  // Auto-detected Keil configurations already have a persisted revision under this key.
-  return projectId + (config.entryType === 'keil-project' ? ':' : ':native:') + config.id
-}
-
-async function registerBuildConfig(resolved: ResolvedBuildConfig): Promise<{
-  status: 'registered'
-  config: ProjectConfig
-  configId: string
-  revision: number
-  configDigest: string
-} | BuildUnavailable> {
-  const { snapshot: request, declared, selected, discoveredDigest } = resolved
-  const { projectId } = request.snapshot
-  let config = declared
-  try {
-    if (request.snapshot.inputFiles !== undefined) {
-      // A declared Keil revision may already exist in Host without the new fingerprints.
-      const minimumRevision = selected.entryType === 'keil-project' && declared !== undefined
-        ? selected.revision + 1 : selected.revision
-      const revision = projectConfigRevisions.revisionFor(
-        nativeBuildRevisionKey(projectId, selected), resolved.fingerprint, undefined, minimumRevision,
-      )
-      request.snapshot.revision = revision
-      request.snapshot.projectConfigRevision = revision
-      config = {
-        schemaVersion: 1, displayName: config?.displayName ?? selected.displayName, defaultBuildConfigId: selected.id,
-        buildConfigs: [{ ...selected, revision }], fileDigest: declared?.fileDigest ?? discoveredDigest,
-      }
-    } else if (config === undefined) {
-      const revision = projectConfigRevisions.revisionFor(projectId + ':' + selected.id, discoveredDigest)
-      request.snapshot.revision = revision
-      request.snapshot.projectConfigRevision = revision
-      config = {
-        schemaVersion: 1, displayName: selected.displayName, defaultBuildConfigId: selected.id,
-        buildConfigs: [{ ...selected, revision }], fileDigest: discoveredDigest,
-      }
-    } else {
-      request.snapshot.projectConfigRevision = projectConfigRevisions.revisionForConfig(projectId, config)
-    }
-    const confirmed = await operationRequest<{ revision: number; configDigest: string }>('registerBuildConfig', { ...request }, 5_000)
-    return { status: 'registered', config, configId: selected.id, revision: confirmed.revision, configDigest: confirmed.configDigest }
-  } catch (error) {
-    diagnostic('build.config-register-failed', diagnosticError(error))
-    const detail = error instanceof Error ? error.message : String(error)
-    const message = declared !== undefined && detail.includes('different digest')
-      ? '构建配置已变化，请更新该构建配置的修订后重新提交。'
-      : '无法提交构建配置，请查看诊断详情。'
-    return { status: 'unavailable', message, detail }
-  }
-}
-
-function candidateContext(projectRoot: string, sessionId: string, owner: HostClient): string {
-  return JSON.stringify([owner.instanceId, projectIdForRoot(projectRoot), sessionId])
-}
-
-function prepareBuildCandidates(projectRoot: string, session: ProjectSessionContext, backend?: BuildBackend): BuildPreparation {
-  if (session.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
-  const found = buildEntries(projectRoot, backend)
-  if ('status' in found) return found
-  const entries = filterBuildEntries(found.entries, backend)
-  if (entries.length === 0) return { status: 'unavailable', message: backend === undefined
-    ? '未找到有效构建入口，请核对 Makefile、Keil .uvprojx、CMake Preset 或 IAR .ewp。'
-    : '未找到可用的 ' + backendLabels[backend] + ' 构建入口。' }
-  const candidates: BuildCandidate[] = []
-  let firstFailure: BuildUnavailable | undefined
-  let iarInstallations: string[] | undefined
-  buildCandidates.useContext(candidateContext(projectRoot, session.sessionId, client))
-  for (const entry of entries) {
-    if (entry.entryType === 'iar-project') iarInstallations ??= findIarInstallations(projectRoot)
-    const choices = entry.entryType === 'iar-project' && iarInstallations !== undefined && iarInstallations.length > 0
-      ? iarInstallations : [undefined]
-    for (const selectedExecutable of choices) {
-      const resolved = resolveBuildConfig(projectRoot, entry, found.declared, selectedExecutable)
-      if (resolved.status === 'unavailable') {
-        firstFailure ??= resolved
-        continue
-      }
-      const tool = resolved.snapshot.snapshot.executable
-      candidates.push(buildCandidates.issue({
-        configId: entry.id, fingerprint: resolved.fingerprint,
-        ...(selectedExecutable === undefined ? {} : { selectedExecutable }),
-      }, {
-        entryPath: entry.entryPath, target: entry.target, toolchain: entry.toolchain, displayName: entry.displayName,
-        toolPath: tool.path, toolVersion: tool.version,
-      }))
-    }
-  }
-  return candidates.length === 0 && firstFailure !== undefined ? firstFailure : buildPreparation(candidates)
-}
-
-async function submitBuildCandidate(
-  projectRoot: string,
-  current: () => ProjectSessionContext,
-  candidateId: string,
-  requestId: string,
-): Promise<Extract<ProjectBuildSubmission, { status: 'submitted' | 'unavailable' }>> {
-  const session = current()
-  if (session.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
-  buildCandidates.useContext(candidateContext(projectRoot, session.sessionId, client))
-  const candidate = buildCandidates.take(candidateId)
-  if (candidate === undefined) return { status: 'unavailable', message: '构建候选已过期或会话已切换，请重新准备。' }
-  const selected = resolveSelectedBuild(projectRoot, candidate.configId, candidate.selectedExecutable)
-  if (selected.status === 'unavailable') return selected
-  if (selected.fingerprint !== candidate.fingerprint) {
-    return { status: 'unavailable', message: '工程入口、构建配置或本机工具已变化，请重新准备。' }
-  }
-  const registered = await registerBuildConfig(selected)
-  if (registered.status === 'unavailable') return registered
-  const rechecked = current()
-  if (!buildCandidates.isCurrent(candidate.generation)) {
-    return { status: 'unavailable', message: '准备构建期间会话已切换，请重新准备。' }
-  }
-  if (rechecked.tier === 'read_only') return { status: 'unavailable', message: '当前会话为只读权限，无法提交构建。' }
-  const receipt = await submitPreparedBuild(projectRoot, rechecked, registered.config, {
-    configId: registered.configId, revision: registered.revision, requestId,
-  })
-  return { status: 'submitted', receipt }
-}
-
-/** 会话权限档决定构建是否允许；未知档按只读处理，避免默认放行。 */
-function sessionContext(projectRoot: string): ProjectSessionContext | undefined {
-  const coding = client.snapshot()?.coding
-  return resolveProjectSession({
-    projectRoot,
-    activeWorkspaceRoot: coding?.workspaceRoot,
-    sessionId: coding?.sessionId,
-    permissionMode: coding?.permissionMode,
-  })
-}
-
-async function submitPreparedBuild(projectRoot: string, session: ProjectSessionContext, config: ProjectConfig, input: unknown): Promise<BuildSubmitResult> {
-  const parsed = parseBuildSubmission(input, {
-    projectId: projectIdForRoot(projectRoot), sessionId: session.sessionId, sessionTier: session.tier, config,
-  })
-  if (!parsed.ok) throw new Error(parsed.error)
-  const record = await operationRequest<BuildSubmitResult>('submitBuild', { input: parsed.value }, 15_000)
-  diagnostic('operation.submit', { operation: record.operationId, reason: record.lifecycle })
-  return record
+  return collectCodingPending(scope)
 }
 
 /** 记住工程根，重启后仍能把操作记录归回原工程。 */
@@ -866,18 +451,8 @@ function loadProjectRoots(): void {
 }
 
 /**
- * 停止或取消一个构建项。等待/待确认走取消，运行中走停止；
- * `result_unknown` 没有可停止的执行链，只能通过「重新核对」解除占用。
- */
-async function stopBuildOperation(item: PendingOperation): Promise<void> {
-  if (item.phase === 'result_unknown') return
-  const method = item.phase === 'waiting' || item.phase === 'awaiting_confirmation' ? 'cancelWaiting' : 'stopRunning'
-  await operationRequest(method, { operationId: item.operationId }, 5_000)
-}
-
-/**
- * 只停止该工程确认过的项：先核对归属与会话/轮次，验证通过后才动构建或 Agent。
- * 任何一项无法核实就整体拒绝，同工程的构建保持运行。
+ * 只停止该工程确认过的项：先核对归属与会话/轮次，验证通过后才动 Agent。
+ * 任何一项无法核实就整体拒绝。
  */
 async function stopProjectOperations(items: readonly PendingOperation[]): Promise<void> {
   const owner = client
@@ -886,114 +461,69 @@ async function stopProjectOperations(items: readonly PendingOperation[]): Promis
     diagnostic('shell.close.cancel-rejected', { reason: plan.reason, operation: plan.operationId })
     throw new Error(plan.error)
   }
-  // Coding Host 再核对确认时的轮次。校验失败时还未停止任何构建。
   if (plan.turn !== undefined) {
     const { turnId, ...context } = plan.turn
     await owner.call('codingAction', { kind: 'abort', context, turnId })
   }
-  for (const item of plan.builds) {
-    await stopBuildOperation(item)
-  }
 }
 
-async function stopForExit(items: readonly PendingOperation[]): Promise<void> {
+async function stopForExit(_items: readonly PendingOperation[]): Promise<void> {
+  if (workspaceBusy) throw new Error('工作区正在切换，请完成后重试退出')
+  const owner = client
+  const turn = activeCodingTurn(owner)
+  if (turn === undefined) return
+  const { turnId, ...context } = turn
+  await owner.call('codingAction', { kind: 'abort', context, turnId })
+}
+
+/** 工程关闭只核对本工程是否还有未完成项。 */
+async function collectProjectReleaseEvidence(projectRoot: string, _items: readonly PendingOperation[]): Promise<ReleaseEvidence> {
+  const pending = await collectPending({ projectRoot })
+  const blocking = pending.items.filter(item => item.blocking !== false).map(item => item.operationId)
+  return { known: pending.known, jobsActive: 0, hostRunning: false, unresolved: blocking }
+}
+
+/** 退出前停止 Coding Host，并核对不再有未完成项。 */
+async function collectExitReleaseEvidence(): Promise<ReleaseEvidence> {
   try {
-    if (workspaceBusy) throw new Error('工作区正在切换，请完成后重试退出')
-    for (const item of items) {
-      if (item.kind === 'build') await stopBuildOperation(item)
-    }
+    await client.shutdownForExit()
+    userTerminals.dispose()
   } catch (error) {
-    if (quitReviewOwner !== undefined) sendQuitReviewView(quitReviewOwner, null)
-    quitReviewOwner = undefined
-    throw error
+    diagnostic('shell.exit-shutdown-failed', diagnosticError(error))
+    return { known: false, jobsActive: 0, hostRunning: false, unresolved: [] }
   }
-}
-
-function collectProjectReleaseEvidence(projectRoot: string, items: readonly PendingOperation[]): Promise<ReleaseEvidence> {
-  return releaseForProjectClose(projectRoot, items, {
-    readProjectPending: root => collectPending({ projectRoot: root }),
-    retainedJobs: () => operationJobs?.listOperationIds() ?? [],
-  })
-}
-
-function collectExitReleaseEvidence(): Promise<ReleaseEvidence> {
-  return releaseForApplicationExit({
-    readPending: () => collectBuildPending({ all: true }),
-    retainedJobs: () => operationJobs?.listOperationIds() ?? [],
-    operationsRunning: () => operationHost.running,
-    shutdownCoding: () => client.shutdownForExit(),
-    shutdownOperations: async () => {
-      await operationHost.stop()
-      userTerminals.dispose()
-    },
-  })
+  return { known: true, jobsActive: 0, hostRunning: false, unresolved: [] }
 }
 
 function toOperationView(item: PendingOperation): HomeOperationView {
   return { operationId: item.operationId, shortId: `#${item.operationId.replace(/^op-/u, '').slice(0, 8)}`, phase: item.phase }
 }
 
-/** 最近构建：每工程取最近若干条，结论与 HEX 可用性只来自记录。 */
-async function collectRecentOperations(): Promise<{ known: boolean; records: BuildSummaryView[] }> {
-  const roots = [...new Set([...projectWindows.knownProjectRoots(), ...projectRoots])].slice(0, 8)
-  const records: BuildSummaryView[] = []
-  try {
-    for (const root of roots) {
-      const projectId = projectIdForRoot(root)
-      const listed = await operationRequest<{ operations: Array<{ operationId: string }> }>('listOperations', {
-        projectId,
-        limit: 5,
-      }, 3_000)
-      for (const entry of listed.operations) {
-        const read = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
-          projectId, operationId: entry.operationId, limit: 1,
-        }, 3_000)
-        records.push(summarizeOperation(read))
-      }
-    }
-    return { known: true, records }
-  } catch (error) {
-    diagnostic('shell.recent.builds-failed', diagnosticError(error))
-    return { known: false, records }
-  }
-}
-
-function homeWindowModel(
-  pending: PendingSnapshot,
-  recent: { known: boolean; records: BuildSummaryView[] },
-): {
+function homeWindowModel(pending: PendingSnapshot): {
   generatedAt: string
-  recentKnown: boolean
-  projects: { root: string; operations: HomeOperationView[]; recent: BuildSummaryView[] }[]
+  projects: { root: string; operations: HomeOperationView[] }[]
 } {
   const known = projectWindows.knownProjects()
   const projects = known.length === 0
-    ? [{ root: workspaceRoot, operations: pending.items.map(toOperationView), recent: recent.records }]
+    ? [{ root: workspaceRoot, operations: pending.items.map(toOperationView) }]
     : known.map(project => ({
       root: project.root,
       operations: pending.items.filter(item => item.projectRoot === project.root).map(toOperationView),
-      recent: recent.records.filter(record => record.projectId === projectIdForRoot(project.root)),
     }))
   return {
     generatedAt: new Date().toISOString(),
-    recentKnown: recent.known,
-    projects: projects.map(project => ({
-      root: project.root,
-      operations: project.operations,
-      recent: project.recent.slice(0, 5),
-    })),
+    projects,
   }
 }
 
-
 function describePending(item: PendingOperation): string {
-  const label = item.kind === 'agent' ? 'Agent 轮次' : item.kind === 'approval' ? '待确认动作' : '构建'
+  const label = item.kind === 'agent' ? 'Agent 轮次' : item.kind === 'approval' ? '待确认动作' : '操作'
   return `${label} ${item.operationId} · ${item.phase}`
 }
 
 /**
  * 关闭最后一个工程窗前确认：
- * - 只有普通构建：可以「关闭窗口，构建继续」；
+ * - 只有后台操作：可以「关闭窗口，操作继续」；
  * - 有 Agent 轮次或待确认动作：只能「返回处理 / 等待结束 / 取消并停止」；
  * - 清单未知：默认保留窗口，允许用户显式选择仍然关闭。
  */
@@ -1022,11 +552,11 @@ async function confirmCloseProjectWindow(input: { projectRoot: string; pending: 
   }
   const options = {
     type: 'warning' as const,
-    buttons: input.pending.known ? ['保留窗口', '关闭窗口，构建继续'] : ['保留窗口', '仍然关闭（不停止）'],
+    buttons: input.pending.known ? ['保留窗口', '关闭窗口，操作继续'] : ['保留窗口', '仍然关闭（不停止）'],
     defaultId: 0,
     cancelId: 0,
     title,
-    message: input.pending.known ? '关闭窗口不会停止这些操作，构建会继续。' : '关闭后无法核对未完成的操作。',
+    message: input.pending.known ? '关闭窗口不会停止这些操作，后台任务会继续。' : '关闭后无法核对未完成的操作。',
     detail: detail.join('\n'),
   }
   const choice = owner === undefined ? dialog.showMessageBoxSync(options) : dialog.showMessageBoxSync(owner, options)
@@ -1036,15 +566,8 @@ async function confirmCloseProjectWindow(input: { projectRoot: string; pending: 
 
 /** 显式退出确认：返回等待不停止任何东西。 */
 async function confirmExplicitQuit(input: { known: boolean; items: readonly PendingOperation[] }): Promise<'return' | 'stop'> {
-  if (localDsh && await showStudioWindow()) {
-    const target = window
-    if (target !== undefined) {
-      const action = await askQuitReview(target, 'confirm', input)
-      return action === 'stop' ? 'stop' : 'return'
-    }
-  }
   const detail = input.items.map(item => `${item.projectRoot} · ${describePending(item)}`)
-  if (!input.known) detail.push('无法确认操作 Host 或 Agent 状态，未完成清单可能不完整')
+  if (!input.known) detail.push('无法确认 Agent 状态，未完成清单可能不完整')
   const options = {
     type: 'warning' as const,
     buttons: ['返回等待', '停止操作后退出'],
@@ -1251,7 +774,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
       void shell.requestQuit()
       return
     }
-    // 工程窗关闭只移除窗口映射与订阅；Host、构建和操作记录都不动。
+    // 工程窗关闭只移除窗口映射与订阅；Host 与操作记录都不动。
     void shell.closeProjectWindow(windowId, projectWindows.projectRootForWindow(windowId) ?? workspaceRoot).then((outcome) => {
       if (outcome === 'closed' && !created.isDestroyed()) created.destroy()
     })
@@ -1267,115 +790,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
   else void created.loadFile(join(here, '..', 'renderer-dist', 'index.html'))
   return created
 }
-let quitReviewPrompt: {
-  readonly owner: InstanceType<typeof BrowserWindow>
-  readonly view: QuitReviewView
-  decide(action: QuitReviewAction): void
-} | undefined
-let quitReviewOwner: InstanceType<typeof BrowserWindow> | undefined
-let quitReviewView: QuitReviewView | null = null
-
-function sendQuitReviewView(target: InstanceType<typeof BrowserWindow>, view: QuitReviewView | null): void {
-  quitReviewView = view
-  if (!target.isDestroyed()) target.webContents.send('desktop:quit-review-view', view)
-}
-
-function askQuitReview(
-  owner: InstanceType<typeof BrowserWindow>,
-  phase: QuitReviewView['phase'],
-  snapshot: PendingSnapshot,
-  detail?: string,
-): Promise<QuitReviewAction> {
-  if (owner.isDestroyed()) return Promise.resolve('return')
-  return new Promise(resolveAction => {
-    const view: QuitReviewView = {
-      id: randomUUID(),
-      phase,
-      snapshot: {
-        known: snapshot.known,
-        items: snapshot.items.map(({ operationId, projectRoot, phase: status, kind }) => ({
-          operationId, projectRoot, phase: status, ...(kind === undefined ? {} : { kind }),
-        })),
-      },
-      ...(detail === undefined ? {} : { detail }),
-    }
-    const cancel = (): void => decide('return')
-    function decide(action: QuitReviewAction): void {
-      owner.removeListener('closed', cancel)
-      quitReviewPrompt = undefined
-      if (action === 'stop' || action === 'recheck') {
-        quitReviewOwner = owner
-        sendQuitReviewView(owner, { ...view, phase: 'checking' })
-      } else {
-        quitReviewOwner = undefined
-        sendQuitReviewView(owner, null)
-      }
-      resolveAction(action)
-    }
-    quitReviewPrompt = { owner, view, decide }
-    owner.once('closed', cancel)
-    sendQuitReviewView(owner, view)
-  })
-}
-
-async function reviewQuitBuildRelease(initial: PendingSnapshot): Promise<boolean> {
-  const owner = quitReviewOwner
-  if (owner === undefined) return true
-  try {
-    const attempts = new Map(initial.items.map(item => [item.operationId, item]))
-    let errors: string[] = []
-    while (!owner.isDestroyed()) {
-      const evidence = await checkOperationRelease({
-        readPending: () => collectBuildPending({ all: true }),
-        retainedJobs: () => operationJobs?.listOperationIds() ?? [],
-      })
-      const pending = await collectBuildPending({ all: true })
-      for (const item of pending.items) attempts.set(item.operationId, item)
-      const ready = evidence.known && pending.known && evidence.unresolved.length === 0 && pending.items.length === 0
-      const snapshot = { known: evidence.known && pending.known, items: [...attempts.values()] }
-      const detail = [
-        !snapshot.known ? '无法核对最新的操作状态。' : undefined,
-        evidence.unresolved.length === 0 ? undefined : `待核对：${evidence.unresolved.join('、')}`,
-        ...errors,
-      ].filter((line): line is string => line !== undefined).join('\n')
-      const action = await askQuitReview(owner, ready ? 'ready' : 'blocked', snapshot, detail)
-      if (action !== 'recheck') return action === 'continue'
-      errors = []
-      for (const item of pending.items) {
-        if (item.phase !== 'result_unknown') continue
-        try {
-          await recheckBuildRelease(item.projectRoot, item.operationId)
-        } catch (error) {
-          errors.push(`${item.operationId}：${error instanceof Error ? error.message : String(error)}`)
-        }
-      }
-    }
-    return false
-  } finally {
-    quitReviewOwner = undefined
-    sendQuitReviewView(owner, null)
-  }
-}
-
-async function recheckBuildRelease(projectRoot: string, operationId: string, stillOwned = (): boolean => true) {
-  const projectId = projectIdForRoot(projectRoot)
-  const record = await operationRequest<{
-    operation?: { projectId?: unknown; lifecycle?: unknown }
-    occupancy?: { state?: unknown; evidence?: unknown }
-  }>('getOperation', { projectId, operationId, limit: 1 }, 5000)
-  if (record.operation?.projectId !== projectId || !stillOwned()) throw new Error('Operation belongs to another project')
-  if (record.operation.lifecycle !== 'result_unknown') throw new Error('Only operations with unknown results can be rechecked')
-  if (record.occupancy?.state === 'released') {
-    return { released: true, evidence: typeof record.occupancy.evidence === 'string' ? record.occupancy.evidence : 'already-released' }
-  }
-  const evidence = await confirmJobRelease(operationJobs, operationId, async releaseEvidence => {
-    await operationRequest('confirmResourcesReleased', { operationId, evidence: releaseEvidence }, 5000)
-  })
-  diagnostic('operation.release-confirmed', { operation: operationId })
-  return { released: true, evidence }
-}
-
-/** 切换工程期间关闭会创建新窗口/新构建的入口，避免旧根登记后 client 已被替换。 */
+/** 切换工程期间关闭会创建新窗口/新会话的入口，避免旧根登记后 client 已被替换。 */
 function switchingWorkspace(): boolean {
   return workspaceBusy
 }
@@ -1384,14 +799,14 @@ function assertWorkspaceIdle(): void {
   if (switchingWorkspace()) throw new Error('工作区正在切换，请稍后重试')
 }
 
-/** 有未完成构建或确认时不能替换活动 Host。 */
+/** 有未完成确认时不能替换活动 Host。 */
 async function assertNoPendingBuildSwitch(projectRoot: string): Promise<void> {
   if ((client.snapshot()?.pending?.length ?? 0) > 0) {
     throw new Error('当前会话仍有待处理确认，不能切换工程')
   }
-  const builds = await collectBuildPending({ projectRoot })
-  if (!builds.known) throw new Error('无法核对当前工程的构建状态，不能切换工程')
-  if (builds.items.length > 0) throw new Error('当前工程仍有未完成的构建，请先处理后再切换')
+  const pending = await collectPending({ projectRoot })
+  if (!pending.known) throw new Error('无法核对当前工程状态，不能切换工程')
+  if (pending.items.length > 0) throw new Error('当前工程仍有未完成操作，请先处理后再切换')
 }
 
 async function showStudioWindow(): Promise<boolean> {
@@ -1407,8 +822,7 @@ async function showStudioWindow(): Promise<boolean> {
 async function showHomeWindow(): Promise<boolean> {
   try {
     const pending = await collectPending({ all: true })
-    const recent = await collectRecentOperations()
-    const url = `data:text/html;charset=utf-8,${encodeURIComponent(renderHomeHtml(homeWindowModel(pending, recent)))}`
+    const url = `data:text/html;charset=utf-8,${encodeURIComponent(renderHomeHtml(homeWindowModel(pending)))}`
     if (homeWindow !== undefined && !homeWindow.isDestroyed()) {
       projectWindows.openHome(idOf(homeWindow))
       await homeWindow.loadURL(url)
@@ -1878,54 +1292,13 @@ if (!gotLock) {
         return selected.canceled || selected.filePaths[0] === undefined ? null : registry().picked(selected.filePaths[0])
       } finally { workspaceBusy = false }
     })
-    function buildSessionFor(event: Electron.IpcMainInvokeEvent, expectedSessionId: unknown) {
-      assertWorkspaceIdle()
-      if (!acceptingOperations) throw new Error('当前无法提交或确认构建')
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const owner = client
-      const hostInstanceId = owner.instanceId
-      const current = () => {
-        assertWorkspaceIdle()
-        const session = sessionContext(projectRoot)
-        if (!acceptingOperations || client !== owner || owner.instanceId !== hostInstanceId
-          || buildProjectForSender(event) !== projectRoot || session === undefined || session.sessionId !== expectedSessionId) {
-          throw new Error('当前会话或工作区已变化，请重新发起构建操作')
-        }
-        return session
-      }
-      current()
-      return { projectRoot, current }
-    }
-
-    ipcMain.handle('desktop:prepare-build', (event, expectedSessionId: unknown): BuildPreparation => {
-      const context = buildSessionFor(event, expectedSessionId)
-      return prepareBuildCandidates(context.projectRoot, context.current())
-    })
-
     ipcMain.handle('desktop:project-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
-      const read = readProjectConfig(projectRoot)
-      if (!read.ok) return {
-        root: projectRoot, projectId: projectIdForRoot(projectRoot), details: readProjectDetails(projectRoot),
-        ...(read.code === 'missing' ? {} : { configError: read.error }),
-      }
-      const selected = read.config.buildConfigs.find(config => config.id === read.config.defaultBuildConfigId)
-        ?? read.config.buildConfigs[0]
-      const binding = selected === undefined ? undefined : resolveBuildBinding({ projectRoot, config: selected })
       return {
         root: projectRoot,
         projectId: projectIdForRoot(projectRoot),
         details: readProjectDetails(projectRoot),
-        displayName: read.config.displayName,
-        configs: read.config.buildConfigs.map(config => ({
-          ...config,
-          default: config.id === read.config.defaultBuildConfigId,
-        })),
-        ...(binding?.ok === true ? { tool: { path: binding.binding.executable.path, version: binding.binding.executable.version } } : {}),
-        ...(binding?.ok === false ? { toolError: binding.error } : {}),
-        externalRoots: parseExternalRoots(process.env['MCU_BUILD_EXTERNAL_ROOTS']),
       }
     })
     ipcMain.handle('desktop:project-details-save', (event, input: unknown) => {
@@ -1934,8 +1307,6 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace()) throw new Error('当前无法保存工程资料')
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
-      const read = readProjectConfig(projectRoot)
-      if (read.ok) projectConfigRevisions.revisionForConfig(projectIdForRoot(projectRoot), read.config)
       return saveProjectDetails(projectRoot, input.patch)
     })
 
@@ -2056,182 +1427,6 @@ if (!gotLock) {
       }
     })
 
-    ipcMain.handle('desktop:quit-review-state', (event) => {
-      if (!isStudioFrame(event)) throw new Error('Unregistered DSH frame')
-      return quitReviewView
-    })
-    ipcMain.handle('desktop:quit-review-action', (event, id: unknown, action: unknown) => {
-      const prompt = quitReviewPrompt
-      if (!isStudioFrame(event) || prompt === undefined || prompt.owner.webContents !== event.sender
-        || id !== prompt.view.id || !allowsQuitReviewAction(prompt.view.phase, action)) {
-        throw new Error('退出核对已变化，请使用当前页面上的操作')
-      }
-      prompt.decide(action)
-    })
-    ipcMain.handle('desktop:quit-review-record', async (event, id: unknown, operationId: unknown) => {
-      const prompt = quitReviewPrompt
-      if (!isStudioFrame(event) || prompt === undefined || prompt.owner.webContents !== event.sender || id !== prompt.view.id) {
-        throw new Error('退出核对已变化')
-      }
-      const item = prompt.view.snapshot.items.find(value => value.kind === 'build' && value.operationId === operationId)
-      if (item === undefined) throw new Error('该构建不在本次退出清单中')
-      const projectId = projectIdForRoot(item.projectRoot)
-      const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
-        projectId, operationId: item.operationId, limit: 200,
-      }, 5000)
-      if (quitReviewPrompt !== prompt || record.operation?.projectId !== projectId) throw new Error('退出核对已变化')
-      return buildRecordView(record)
-    })
-
-    // 用户确认后才会派发：确认对象是页面展示过的计划摘要，不是“点过提交”这件事。
-    ipcMain.handle('desktop:confirm-operation', async (event, payload: unknown) => {
-      if (typeof payload !== 'object' || payload === null) throw new Error('Invalid build confirmation')
-      const input = payload as Record<string, unknown>
-      const operationId = typeof input['operationId'] === 'string' ? input['operationId'].trim() : ''
-      const planDigestValue = typeof input['planDigest'] === 'string' ? input['planDigest'].trim() : ''
-      if (operationId === '' || operationId.length > 128 || !/^[a-f0-9]{64}$/u.test(planDigestValue)) {
-        throw new Error('Invalid build confirmation')
-      }
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const context = buildSessionFor(event, sessionContext(projectRoot)?.sessionId)
-      const owner = projectIdForRoot(projectRoot)
-      const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
-        projectId: owner, operationId, limit: 1,
-      }, 5000)
-      if (record.operation?.projectId !== owner) throw new Error('Operation belongs to another project')
-      if (record.operation.sessionId !== context.current().sessionId || record.operation.lifecycle !== 'awaiting_confirmation') {
-        throw new Error('只有待确认的构建可以确认派发')
-      }
-      // 确认前重读磁盘上的工程配置：等待期间可能改了 mcustudio.json。
-      // 配置变化会登记新修订，旧操作引用的修订随即失效，由 Host 拒绝派发。
-      const configId = record.operation.buildConfigId
-      if (configId === undefined) throw new Error('该操作缺少构建配置编号')
-      const native = record.buildToolchain === 'keil-mdk' || record.buildToolchain === 'cmake-gcc' || record.buildToolchain === 'iar-ewarm'
-      if (pendingNativeConfirmations.has(operationId)) throw new Error('该构建正在确认。')
-      const reviewedExecutable = native ? record.pending?.plan.executable.path : undefined
-      if (native && (reviewedExecutable === undefined || record.operation.configDigest === undefined)) {
-        throw new Error('待确认构建缺少原始工具或配置摘要，请重新提交。')
-      }
-      const selected = resolveSelectedBuild(projectRoot, configId, reviewedExecutable)
-      if (selected.status === 'unavailable') throw new Error(selected.detail ?? selected.message)
-      if (native !== (selected.snapshot.snapshot.inputFiles !== undefined)) throw new Error('构建后端已变化，请重新提交。')
-      if (native && !projectConfigRevisions.matchesRevision(
-        nativeBuildRevisionKey(owner, selected.selected), selected.fingerprint, record.operation.buildConfigRevision,
-      )) {
-        throw new Error('构建配置、入口文件或本机工具已变化，请重新准备构建。')
-      }
-      const registration = await registerBuildConfig(selected)
-      const session = context.current()
-      if (registration.status === 'unavailable') throw new Error(registration.message)
-      if (native && (registration.revision !== record.operation.buildConfigRevision
-        || registration.configDigest !== record.operation.configDigest)) {
-        throw new Error('构建配置、入口文件或本机工具已变化，请重新准备构建。')
-      }
-      if (pendingNativeConfirmations.has(operationId)) throw new Error('该构建正在确认。')
-      if (native) {
-        pendingNativeConfirmations.set(operationId, (root, sessionId) => {
-          if (root !== projectRoot || sessionId !== session.sessionId || !acceptingOperations) return false
-          try {
-            context.current()
-            const latest = resolveSelectedBuild(root, configId, reviewedExecutable)
-            return latest.status === 'resolved' && latest.fingerprint === selected.fingerprint
-          } catch {
-            return false
-          }
-        })
-      }
-      try {
-        const receipt = await operationRequest<BuildSubmitResult>('confirmOperation', {
-          operationId,
-          planDigest: planDigestValue,
-          decidedBy: 'user:page-confirm',
-          sessionId: session.sessionId,
-          sessionTier: session.tier,
-        }, 20_000)
-        diagnostic('operation.confirm', { operation: operationId, reason: receipt.lifecycle })
-        return receipt
-      } finally {
-        if (native) pendingNativeConfirmations.delete(operationId)
-      }
-    })
-
-    // 工程归属取发送窗口的登记身份，执行参数来自已登记快照。
-    ipcMain.handle('desktop:submit-build', async (event, candidateId: unknown, requestId: unknown, expectedSessionId: unknown) => {
-      const parsed = parseProjectBuildSelection({ candidateId })
-      if (!parsed.ok || !('candidateId' in parsed.value)) throw new Error('构建候选编号无效')
-      if (typeof requestId !== 'string' || !/^[-_A-Za-z0-9]{8,64}$/u.test(requestId)) throw new Error('构建请求编号无效')
-      const context = buildSessionFor(event, expectedSessionId)
-      const submitted = await submitBuildCandidate(context.projectRoot, context.current, parsed.value.candidateId, requestId)
-      if (submitted.status === 'unavailable') throw new Error(submitted.message)
-      return submitted.receipt
-    })
-
-    ipcMain.handle('desktop:get-operation', async (event, payload: unknown) => {
-      const parsed = parseOperationQuery(payload)
-      if (!parsed.ok) throw new Error(parsed.error)
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const owner = projectIdForRoot(projectRoot)
-      const record = await operationRequest<Parameters<typeof buildRecordView>[0]>('getOperation', {
-        projectId: owner,
-        operationId: parsed.operationId,
-        ...(parsed.afterLogSeq === undefined ? {} : { afterLogSeq: parsed.afterLogSeq }),
-        ...(parsed.limit === undefined ? {} : { limit: parsed.limit }),
-      }, 5000)
-      // 记录必须属于发送窗口登记的工程；跨工程读日志一律拒绝。
-      if (record.operation?.projectId !== owner) throw new Error('Operation belongs to another project')
-      // 页面只拿展示视图与结果条数：Host 的计划/尝试内部结构不进入 renderer。
-      return {
-        view: buildRecordView(record),
-        resultCount: Array.isArray(record.results) ? record.results.length : 0,
-      }
-    })
-
-    ipcMain.handle('desktop:list-operations', async (event, payload: unknown) => {
-      const parsed = parseOperationListQuery(payload)
-      if (!parsed.ok) throw new Error(parsed.error)
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const listed = await listProjectBuildRecords(projectRoot, parsed.limit, parsed.cursor, parsed.sessionId)
-      const result: BuildListResult = {
-        records: listed.records.map(summarizeOperation),
-        ...(listed.nextCursor === undefined ? {} : { nextCursor: listed.nextCursor }),
-      }
-      return result
-    })
-
-    // 取消或停止：只有等待/待确认可取消，运行中才可停止；派发已先发生时不再回复“取消成功”。
-    ipcMain.handle('desktop:build-action', async (event, payload: unknown) => {
-      if (typeof payload !== 'object' || payload === null) throw new Error('Invalid build action')
-      const input = payload as Record<string, unknown>
-      const operationId = typeof input['operationId'] === 'string' ? input['operationId'].trim() : ''
-      const action = input['action']
-      if (operationId === '' || operationId.length > 128 || (action !== 'cancel' && action !== 'stop')) throw new Error('Invalid build action')
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      const owner = projectIdForRoot(projectRoot)
-      const record = await operationRequest<{ operation?: { projectId?: unknown; lifecycle?: unknown } }>('getOperation', {
-        projectId: owner, operationId, limit: 1,
-      }, 5000)
-      if (record.operation?.projectId !== owner) throw new Error('Operation belongs to another project')
-      const result = await operationRequest<{ lifecycle: string; stopping: boolean }>(
-        action === 'cancel' ? 'cancelWaiting' : 'stopRunning',
-        { operationId },
-        5_000,
-      )
-      diagnostic('operation.action', { operation: operationId, reason: action + ':' + result.lifecycle })
-      return result
-    })
-
-    // 「重新核对」：只在主进程能证明 Job 已归零时，才向操作 Host 登记释放证据。
-    ipcMain.handle('desktop:confirm-release', async (event, payload: unknown) => {
-      const parsed = parseOperationQuery(payload)
-      if (!parsed.ok) throw new Error(parsed.error)
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined) throw new Error('Unregistered build frame')
-      return recheckBuildRelease(projectRoot, parsed.operationId, () => buildProjectForSender(event) === projectRoot)
-    })
     ipcMain.handle('desktop:dsh-open-workspace', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || configuringModel || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
       const input = payload as Record<string, unknown>
@@ -2571,16 +1766,6 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     loadProjectRoots()
-    // 操作 Host 独立启动，不阻塞开窗：与主 Host 一致，失败只记诊断。
-    void operationHost.start().then(
-      () => {
-        diagnostic('operation-host.ready')
-      },
-      (error: unknown) => {
-        diagnostic('operation-host.start-failed', diagnosticError(error))
-        console.error('OPERATION_HOST_START_FAILED', error instanceof Error ? error.message : String(error))
-      },
-    )
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
     if (app.isPackaged && localDsh && !process.env.MCU_WORKSPACE_ROOT?.trim()) {

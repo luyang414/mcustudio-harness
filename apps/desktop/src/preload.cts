@@ -1,13 +1,11 @@
 /** 最小 preload：只暴露视图与动作；参数由主进程用协议再校验一次。 */
 
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BuildActionRequest, BuildActionResponse, BuildConfirmRequest, BuildListQuery, BuildListResult, BuildRecordQuery,
-  BuildPreparation, BuildRecordResult, BuildRecordView, BuildRecheckRequest, BuildRecheckResponse, BuildSubmitResult,
+import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectKnowledgeView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
-import type { QuitReviewAction, QuitReviewView } from './quit-review.js'
 import type { KnowledgeBrowserApi } from './knowledge-browser-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 
@@ -296,19 +294,6 @@ const api = Object.freeze({
       readReference: ref => ipcRenderer.invoke('desktop:knowledge-reference-read', ref),
       openReferencePdf: ref => ipcRenderer.invoke('desktop:knowledge-reference-pdf', ref),
     }),
-    quitReview: Object.freeze({
-      quitState: (): Promise<QuitReviewView | null> =>
-        ipcRenderer.invoke('desktop:quit-review-state') as Promise<QuitReviewView | null>,
-      onQuitView: (listener: (view: QuitReviewView | null) => void): (() => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, view: QuitReviewView | null): void => listener(view)
-        ipcRenderer.on('desktop:quit-review-view', handler)
-        return () => { ipcRenderer.removeListener('desktop:quit-review-view', handler) }
-      },
-      quitAction: (id: string, action: QuitReviewAction): Promise<void> =>
-        ipcRenderer.invoke('desktop:quit-review-action', id, action) as Promise<void>,
-      quitRecord: (id: string, operationId: string): Promise<BuildRecordView> =>
-        ipcRenderer.invoke('desktop:quit-review-record', id, operationId) as Promise<BuildRecordView>,
-    }),
   }),
 })
 
@@ -367,20 +352,6 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>
         ipcRenderer.invoke('desktop:coding-action', input) as Promise<{ sessionId: string }>,
-      submitBuild: (candidateId: string, requestId: string, expectedSessionId: string): Promise<BuildSubmitResult> =>
-        ipcRenderer.invoke('desktop:submit-build', candidateId, requestId, expectedSessionId) as Promise<BuildSubmitResult>,
-      getOperation: (input: BuildRecordQuery): Promise<BuildRecordResult> =>
-        ipcRenderer.invoke('desktop:get-operation', input) as Promise<BuildRecordResult>,
-      listOperations: (input?: BuildListQuery): Promise<BuildListResult> =>
-        ipcRenderer.invoke('desktop:list-operations', input) as Promise<BuildListResult>,
-      buildAction: (input: BuildActionRequest): Promise<BuildActionResponse> =>
-        ipcRenderer.invoke('desktop:build-action', input) as Promise<BuildActionResponse>,
-      confirmOperation: (input: BuildConfirmRequest): Promise<BuildSubmitResult> =>
-        ipcRenderer.invoke('desktop:confirm-operation', input) as Promise<BuildSubmitResult>,
-      confirmRelease: (input: BuildRecheckRequest): Promise<BuildRecheckResponse> =>
-        ipcRenderer.invoke('desktop:confirm-release', input) as Promise<BuildRecheckResponse>,
-      prepareBuild: (sessionId: string): Promise<BuildPreparation> =>
-        ipcRenderer.invoke('desktop:prepare-build', sessionId) as Promise<BuildPreparation>,
     }))
   }
 } else {

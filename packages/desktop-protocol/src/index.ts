@@ -26,7 +26,6 @@ export {
   parseHostParams,
   parseHostResult,
   parseMainFrame,
-  buildDiagnosticAt,
   type ActiveTaskView,
   type CallFrame,
   type CodingActionResult,
@@ -119,39 +118,6 @@ export { boundJournalRecords, journalToolPresentation, journalToolResultPresenta
   type CodingJournalEvent, type CodingJournalRecord, type CodingJournalUsage } from './journal.js'
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
-export type {
-  BuildActionRequest,
-  BuildActionResponse,
-  BuildArtifactView,
-  BuildConfirmRequest,
-  BuildEvidenceView,
-  BuildIsolationView,
-  BuildListQuery,
-  BuildListResult,
-  BuildLogLineView,
-  BuildPlanFactsView,
-  BuildRecordQuery,
-  BuildRecordResult,
-  BuildRecordView,
-  BuildRecheckRequest,
-  BuildRecheckResponse,
-  BuildSubmitRequest,
-  BuildPreparation,
-  BuildBackend,
-  BuildCandidate,
-  BuildDiagnosticSummary,
-  BuildPhaseResult,
-  BuildToolchain,
-  ProjectBuildCommand,
-  ProjectBuildSubmission,
-  BuildSubmitResult,
-  BuildSummaryView,
-  McuFailureCode,
-  McuOperationLifecycle,
-  McuOperationOutcome,
-} from './mcu-build.js'
-
-export { MCU_FAILURE_LABELS } from './mcu-build.js'
 
 export type {
   CustomEndpointModelView,
@@ -165,6 +131,3 @@ export type {
   ProviderStatusReportView,
   ProviderStatusView,
 } from './provider.js'
-export type { ProjectBuildResult, ProjectBuildReplyFrame, ProjectBuildRequestFrame } from './frames.js'
-export { BUILD_BACKENDS } from './mcu-build.js'
-export { BUILD_CONFIG_ID_PATTERN, parseProjectBuildSelection } from './project-build-submission.js'

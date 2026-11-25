@@ -6,7 +6,6 @@ import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feed
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
 import { projectKnowledgeRequestAt, projectKnowledgeViewAt, type ProjectKnowledgeRequest, type ProjectKnowledgeView } from './project-knowledge.js'
-import { BUILD_PHASES, BUILD_PHASE_STATUSES, BUILD_TOOLCHAINS, type BuildArtifactView, type BuildToolchain, type BuildDiagnosticSummary, type BuildPhaseResult } from './mcu-build.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
@@ -204,25 +203,7 @@ export interface CallFrame {
   readonly params: unknown
 }
 
-export interface ProjectBuildResult {
-  artifacts?: readonly BuildArtifactView[]
-  diagnostics?: BuildDiagnosticSummary
-  phases?: readonly BuildPhaseResult[]
-  operationId: string
-  toolchain?: BuildToolchain
-  lifecycle: string
-  outcome?: string
-  hexAvailable: boolean
-}
-
-export interface ProjectBuildReplyFrame {
-  readonly t: 'project-build-reply'
-  readonly hostInstanceId: string
-  readonly id: string
-  readonly records: readonly ProjectBuildResult[] | null
-}
-
-export type MainFrame = HelloFrame | CallFrame | ProjectBuildReplyFrame
+export type MainFrame = HelloFrame | CallFrame
 
 /** host → main：就绪、调用结果、快照推送。 */
 export interface ReadyFrame {
@@ -256,16 +237,7 @@ export interface EventFrame {
   readonly snapshot: SnapshotV1
 }
 
-export interface ProjectBuildRequestFrame {
-  readonly t: 'project-build-request'
-  readonly hostInstanceId: string
-  readonly id: string
-  readonly sessionId: string
-  readonly scope: 'session' | 'project'
-  readonly operationId?: string
-}
-
-export type HostFrame = ReadyFrame | ResultFrame | EventFrame | ProjectBuildRequestFrame
+export type HostFrame = ReadyFrame | ResultFrame | EventFrame
 
 const WIRE_ERROR_CODES: readonly WireErrorCode[] = [
   'protocol-mismatch',
@@ -636,84 +608,10 @@ export function parseHostResult<M extends HostMethod>(
   return guard(() => resultOf(method, value) as MethodResults[M])
 }
 
-export function buildDiagnosticAt(value: unknown, path: string): BuildDiagnosticSummary {
-  const record = recordAt(value, path)
-  const errors = optionalAt(record['errors'], child(path, 'errors'), (entry, field) => intAt(entry, field, { min: 0 }))
-  const warnings = optionalAt(record['warnings'], child(path, 'warnings'), (entry, field) => intAt(entry, field, { min: 0 }))
-  const flashBytes = optionalAt(record['flashBytes'], child(path, 'flashBytes'), (entry, field) => intAt(entry, field, { min: 0 }))
-  const ramBytes = optionalAt(record['ramBytes'], child(path, 'ramBytes'), (entry, field) => intAt(entry, field, { min: 0 }))
-  const first = optionalAt(record['first'], child(path, 'first'), (entry, field) => {
-    const diagnostic = recordAt(entry, field)
-    return {
-      severity: enumAt(diagnostic['severity'], child(field, 'severity'), ['error', 'warning']),
-      message: stringAt(diagnostic['message'], child(field, 'message'), { min: 1, max: 512 }),
-    }
-  })
-  return {
-    phase: enumAt(record['phase'], child(path, 'phase'), BUILD_PHASES),
-    logEvidenceId: idAt(record['logEvidenceId'], child(path, 'logEvidenceId')),
-    ...(errors === undefined ? {} : { errors }),
-    ...(warnings === undefined ? {} : { warnings }),
-    ...(flashBytes === undefined ? {} : { flashBytes }),
-    ...(ramBytes === undefined ? {} : { ramBytes }),
-    ...(first === undefined ? {} : { first }),
-  }
-}
-
 export function parseMainFrame(value: unknown): Result<MainFrame> {
   return guard(() => {
     const record = recordAt(value, 'frame')
     const kind = record['t']
-    if (kind === 'project-build-reply') {
-      const raw = presentAt(record, 'records', 'frame')
-      if (raw !== null && (!Array.isArray(raw) || raw.length > 8)) fail('frame.records', 'expected up to eight build records or null')
-      return {
-        t: kind,
-        hostInstanceId: idAt(record['hostInstanceId'], 'frame.hostInstanceId'),
-        id: idAt(record['id'], 'frame.id'),
-        records: raw === null ? null : (raw as unknown[]).map((item, index) => {
-          const path = `frame.records[${index}]`
-          const row = recordAt(item, path)
-          const diagnostics = optionalAt(row['diagnostics'], child(path, 'diagnostics'), buildDiagnosticAt)
-          const phases = optionalAt(row['phases'], child(path, 'phases'), (value, field) => {
-            if (!Array.isArray(value) || value.length > BUILD_PHASES.length) fail(field, 'expected up to two build phases')
-            const items = arrayAt(value, field, (entry, entryPath) => {
-              const phase = recordAt(entry, entryPath)
-              return {
-                phase: enumAt(phase['phase'], child(entryPath, 'phase'), BUILD_PHASES),
-                status: enumAt(phase['status'], child(entryPath, 'status'), BUILD_PHASE_STATUSES),
-              }
-            })
-            if (new Set(items.map(item => item.phase)).size !== items.length) fail(field, 'expected distinct build phases')
-            return items
-          })
-          const hexAvailable = boolAt(row['hexAvailable'], child(path, 'hexAvailable'))
-          const artifacts = optionalAt(row['artifacts'], child(path, 'artifacts'), (value, field) =>
-            arrayAt(value, field, (entry, entryPath) => {
-              const artifact = recordAt(entry, entryPath)
-              const sha256 = stringAt(artifact['sha256'], child(entryPath, 'sha256'), { min: 64, max: 64 })
-              if (!/^[a-f0-9]{64}$/u.test(sha256)) fail(child(entryPath, 'sha256'), 'expected SHA-256')
-              return {
-                artifactId: idAt(artifact['artifactId'], child(entryPath, 'artifactId')),
-                label: stringAt(artifact['label'], child(entryPath, 'label'), { max: 128 }),
-                sha256,
-                size: intAt(artifact['size'], child(entryPath, 'size'), { min: 1 }),
-              }
-            }))
-          if (artifacts !== undefined && !hexAvailable) fail(child(path, 'artifacts'), 'expected confirmed artifacts')
-          return {
-            ...(diagnostics === undefined ? {} : { diagnostics }),
-            ...(phases === undefined ? {} : { phases }),
-            ...(artifacts === undefined ? {} : { artifacts }),
-            operationId: idAt(row['operationId'], child(path, 'operationId')),
-            ...(row['toolchain'] === undefined ? {} : { toolchain: enumAt(row['toolchain'], child(path, 'toolchain'), BUILD_TOOLCHAINS) }),
-            lifecycle: idAt(row['lifecycle'], child(path, 'lifecycle')),
-            ...(row['outcome'] === undefined ? {} : { outcome: idAt(row['outcome'], child(path, 'outcome')) }),
-            hexAvailable,
-          }
-        }),
-      }
-    }
     if (kind === 'hello') {
       return {
         t: 'hello',
@@ -742,19 +640,6 @@ export function parseHostFrame(value: unknown): Result<HostFrame> {
   return guard(() => {
     const record = recordAt(value, 'frame')
     const kind = record['t']
-    if (kind === 'project-build-request') {
-      if (Object.keys(record).some(key => !['t', 'hostInstanceId', 'id', 'sessionId', 'scope', 'operationId'].includes(key))) {
-        fail('frame', 'build read is scoped to the active Host project')
-      }
-      return {
-        t: kind,
-        hostInstanceId: idAt(record['hostInstanceId'], 'frame.hostInstanceId'),
-        id: idAt(record['id'], 'frame.id'),
-        sessionId: idAt(record['sessionId'], 'frame.sessionId'),
-        scope: enumAt(record['scope'], 'frame.scope', ['session', 'project']),
-        ...(record['operationId'] === undefined ? {} : { operationId: idAt(record['operationId'], 'frame.operationId') }),
-      }
-    }
     if (kind === 'ready') {
       return {
         t: 'ready',

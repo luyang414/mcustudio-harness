@@ -142,9 +142,6 @@ importers:
       '@agent-desktop/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client
-      '@agent-desktop/operation-host':
-        specifier: workspace:*
-        version: link:../operation-host
       '@xterm/addon-serialize':
         specifier: 0.14.0
         version: 0.14.0
@@ -182,15 +179,6 @@ importers:
       '@types/react-dom':
         specifier: 18.3.7
         version: 18.3.7(@types/react@18.3.31)
-
-  apps/operation-host:
-    dependencies:
-      '@agent-desktop/sandbox':
-        specifier: workspace:*
-        version: link:../../packages/sandbox
-      koffi:
-        specifier: 3.1.1
-        version: 3.1.1
 
   packages/agent-host:
     dependencies:

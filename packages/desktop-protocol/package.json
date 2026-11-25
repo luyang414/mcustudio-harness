@@ -9,10 +9,6 @@
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
-    },
-    "./mcu-build": {
-      "types": "./lib/mcu-build.d.ts",
-      "import": "./lib/mcu-build.js"
     }
   },
   "files": [

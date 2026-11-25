@@ -93,27 +93,6 @@ async function started(host: FakeHost, options?: Record<string, unknown>) {
 }
 
 describe('createHostClient', () => {
-  it('reads build records only for the current Host without accepting caller project selectors', async () => {
-    const host = fakeHost()
-    const records = [{ operationId: 'op-1', lifecycle: 'ended', outcome: 'succeeded', hexAvailable: true }]
-    const readProjectBuilds = vi.fn(async () => records)
-    const { created, instanceId } = await started(host, { mode: 'coding', readProjectBuilds })
-    const request = { t: 'project-build-request', hostInstanceId: instanceId, id: 'build-read', sessionId: 'origin', scope: 'session' }
-    host.toClient({ ...request, hostInstanceId: 'stale' })
-    host.toClient({ ...request, projectId: 'supplied-by-caller' })
-    host.toClient({ ...request, scope: 'all' })
-    host.toClient({ ...request, sessionId: undefined })
-    expect(readProjectBuilds).not.toHaveBeenCalled()
-    host.toClient(request)
-    await vi.waitFor(() => expect(host.sent.at(-1)).toEqual({ t: 'project-build-reply', hostInstanceId: instanceId, id: 'build-read', records }))
-    expect(readProjectBuilds).toHaveBeenCalledOnce()
-    expect(readProjectBuilds).toHaveBeenCalledWith('origin', 'session')
-    host.toClient({ ...request, id: 'project-read', scope: 'project' })
-    await vi.waitFor(() => expect(readProjectBuilds).toHaveBeenLastCalledWith('origin', 'project'))
-    host.exit()
-    await created.dispose()
-  })
-
   it('hello 发送失败也释放握手监听器和计时器', async () => {
     vi.useFakeTimers()
     const host = fakeHost(new Error('closed port'))

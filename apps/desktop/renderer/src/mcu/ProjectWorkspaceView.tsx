@@ -8,7 +8,6 @@ import type { McuDesktopApi, ProjectInfo } from '../api'
 import { KnowledgeBrowser } from './KnowledgeBrowser'
 import { ProjectKnowledgeCard } from './ProjectKnowledgeCard'
 import styles from './ProjectWorkspaceView.module.css'
-import { ProjectBuildHistory, type OpenBuildDetails } from '../adapters/desktop-client/build-dock'
 
 interface ProjectHostView {
   hostInstanceId?: string
@@ -67,17 +66,17 @@ function errorMessage(error: unknown, fallback: string): string {
   return error instanceof Error && error.message !== '' ? error.message : fallback
 }
 
-export function ProjectWorkspaceView({ sessionId, openDetails }: { sessionId: string; openDetails: OpenBuildDetails }) {
+export function ProjectWorkspaceView({ sessionId }: { sessionId: string }) {
   return (
     <section className={styles.workspace} aria-label="工程" data-project-workspace="">
       <div className={styles.content}>
-        <ProjectSession key={sessionId} sessionId={sessionId} openDetails={openDetails} />
+        <ProjectSession key={sessionId} sessionId={sessionId} />
       </div>
     </section>
   )
 }
 
-function ProjectSession({ sessionId, openDetails }: { sessionId: string; openDetails: OpenBuildDetails }) {
+function ProjectSession({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<WorkspaceState>({ phase: 'loading' })
   const [revision, setRevision] = useState(0)
   const refresh = (): void => setRevision(current => current + 1)
@@ -141,7 +140,7 @@ function ProjectSession({ sessionId, openDetails }: { sessionId: string; openDet
     }
   }, [sessionId, revision])
 
-  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} sessionId={sessionId} openDetails={openDetails} />
+  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} />
 
   return (
     <>
@@ -161,25 +160,20 @@ interface DetailsEditor {
   draft: ProjectDetailsPatch
 }
 
-function ProjectOverview({ workspace, refresh, sessionId, openDetails }: {
+function ProjectOverview({ workspace, refresh }: {
   workspace: Extract<WorkspaceState, { phase: 'ready' }>
   refresh: () => void
-  sessionId: string
-  openDetails: OpenBuildDetails
 }) {
   const { overview } = workspace
   const [details, setDetails] = useState(overview.details)
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
   const [showKnowledge, setShowKnowledge] = useState(false)
-  const [showBuildHistory, setShowBuildHistory] = useState(false)
   const knowledgePanel = useRef<HTMLDivElement>(null)
   const browseButton = useRef<HTMLButtonElement>(null)
   const restoreFocus = useRef(false)
   const hardware = details?.hardware ?? emptyHardware
   const declaration = details?.declaration ?? emptyDeclaration
-  const configs = overview.configs ?? []
-  const canEdit = overview.configError === undefined
 
   useLayoutEffect(() => {
     if (showKnowledge) knowledgePanel.current?.focus()
@@ -203,54 +197,16 @@ function ProjectOverview({ workspace, refresh, sessionId, openDetails }: {
         </div>
       </header>
       {notice === undefined ? null : <p role="status">{notice}</p>}
-      <details className={styles.card} onToggle={event => setShowBuildHistory(event.currentTarget.open)}>
-        <summary>构建历史</summary>
-        {showBuildHistory ? <ProjectBuildHistory sessionId={sessionId} openDetails={openDetails} /> : null}
-      </details>
       <section className={styles.card}>
         <h2>工程位置</h2>
         <dl className={styles.fields}>
           <dt>工程根</dt><dd><code>{overview.root}</code></dd>
         </dl>
-        {overview.configError === undefined ? null : <p className={styles.error} role="alert">{overview.configError}</p>}
-      </section>
-      <section className={styles.card}>
-        <h2>构建配置</h2>
-        {configs.length === 0 ? <p>{overview.configError === undefined ? '发起构建时识别入口。' : '构建配置不可用。'}</p> : (
-          <ul className={styles.configs}>
-            {configs.map(config => (
-              <li key={config.id}>
-                <h3>{config.displayName}{config.default ? ' · 默认' : ''}</h3>
-                <dl className={styles.fields}>
-                  <dt>修订</dt><dd>{config.revision}</dd>
-                  <dt>原生入口</dt><dd><code>{config.entryPath}</code> · {config.entryType}</dd>
-                  <dt>目标</dt><dd>{config.target}</dd>
-                  <dt>工具链</dt><dd>{config.toolchain}</dd>
-                  <dt>工作目录</dt><dd><code>{config.workdir}</code></dd>
-                </dl>
-              </li>
-            ))}
-          </ul>
-        )}
-        {overview.tool === undefined && overview.toolError === undefined ? null : (
-          <dl className={styles.fields}>
-            <dt>本机工具</dt>
-            <dd>{overview.tool === undefined ? overview.toolError : <>{overview.tool.version}<small><code>{overview.tool.path}</code></small></>}</dd>
-          </dl>
-        )}
-        {overview.externalRoots === undefined ? null : (
-          <dl className={styles.fields}>
-            <dt>外部监测根</dt>
-            <dd>{overview.externalRoots.length === 0 ? '未登记' : overview.externalRoots.map(root => (
-              <div key={root}><code>{root}</code></div>
-            ))}</dd>
-          </dl>
-        )}
       </section>
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h2>硬件目标</h2>
-          <button type="button" disabled={!canEdit} onClick={event => setEditor({ opener: event.currentTarget, draft: { hardware } })}>核对目标信息</button>
+          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { hardware } })}>核对目标信息</button>
         </div>
         <dl className={styles.fields}>
           <dt>完整料号</dt><dd>{hardware.part || '尚未提供'}</dd>
@@ -264,7 +220,7 @@ function ProjectOverview({ workspace, refresh, sessionId, openDetails }: {
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h2>SDK / Pack 声明</h2>
-          <button type="button" disabled={!canEdit} onClick={event => setEditor({ opener: event.currentTarget, draft: { declaration } })}>登记声明</button>
+          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { declaration } })}>登记声明</button>
         </div>
         <dl className={styles.fields}>
           <dt>SDK 发布版</dt><dd>{declaration.sdk || '尚未提供'}</dd>

@@ -108,13 +108,12 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'knowledge', 'projectInfo', 'projectKnowledge', 'quitReview', 'saveProjectDetails', 'setProjectKnowledge',
+        'knowledge', 'projectInfo', 'projectKnowledge', 'saveProjectDetails', 'setProjectKnowledge',
       ])
       await mcu.projectInfo()
       await mcu.knowledge.list()
-      await mcu.quitReview.quitState()
-      expect(requests.slice(-3)).toEqual([
-        ['desktop:project-info'], ['desktop:knowledge-list'], ['desktop:quit-review-state'],
+      expect(requests.slice(-2)).toEqual([
+        ['desktop:project-info'], ['desktop:knowledge-list'],
       ])
     }
   })
