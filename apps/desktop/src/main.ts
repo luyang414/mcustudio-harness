@@ -22,6 +22,7 @@ import { LocalWorkspaces, workspaceIdForPath } from './local-workspaces.js'
 import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
+import { loadRepositories, repositoriesFilePath, repositoryMenuItems } from './repositories.js'
 import type { MenuItemConstructorOptions } from 'electron'
 import type { BuildBackend, BuildCandidate, BuildPreparation, BuildListResult, BuildSubmitResult, BuildSummaryView, ProjectBuildResult, ProjectBuildSubmission } from '@agent-desktop/desktop-protocol'
 import { readSessionExport } from './session-export.js'
@@ -56,7 +57,7 @@ import { KnowledgeReferences } from '@agent-desktop/knowledge-assets'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
-const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, utilityProcess } = electron
+const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, Notification, safeStorage, shell: electronShell, utilityProcess } = electron
 const here = dirname(fileURLToPath(import.meta.url))
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
@@ -1687,6 +1688,17 @@ if (!gotLock) {
             { label: labels.about, click: () => {
               void dialog.showMessageBox({ type: 'info', title: labels.about, message: 'McuStudio Harness', detail: `版本 ${app.getVersion()}` })
             } },
+            { label: labels.repositories, submenu: repositoryMenuItems(
+              loadRepositories(repositoriesFilePath(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined)),
+              {
+                openFolder: (folder) => { void electronShell.openPath(folder) },
+                openUrl: (url) => { void electronShell.openExternal(url) },
+                unavailable: (entry) => {
+                  void dialog.showMessageBox({ type: 'info', title: labels.repositories, message: `${entry.name} 不可用`, detail: entry.path })
+                },
+              },
+              language,
+            ) },
             { type: 'separator' },
             { label: labels.exit, click: () => { app.quit() } },
           ]

@@ -51,6 +51,8 @@ export default {
     { from: resolve(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
     { from: resolve(stage, 'dsh-desktop'), to: 'dsh-desktop' },
     { from: resolve(stage, 'LICENSES'), to: 'LICENSES' },
+    // 相关仓库注册表：安装目录 resources/repositories.json，主进程只读用于"关于→相关仓库"菜单。
+    { from: resolve(root, 'apps', 'desktop', 'resources', 'repositories.json'), to: 'repositories.json' },
     // 知识资源清单是安装目录内知识布局、版本与 SHA-256 的唯一事实来源。
     ...(knowledgePack ? [{ from: knowledge, to: 'knowledge' }] : []),
     ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),

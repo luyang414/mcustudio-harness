@@ -13,6 +13,7 @@ export interface CaptionLabels {
   application: string
   edit: string
   about: string
+  repositories: string
   exit: string
   undo: string
   redo: string
@@ -28,6 +29,7 @@ const EN: CaptionLabels = {
   application: 'Application',
   edit: 'Edit',
   about: 'About McuStudio Harness',
+  repositories: 'Related repositories',
   exit: 'Exit',
   undo: 'Undo',
   redo: 'Redo',
@@ -43,6 +45,7 @@ const ZH: CaptionLabels = {
   application: '应用',
   edit: '编辑',
   about: '关于 McuStudio Harness',
+  repositories: '相关仓库',
   exit: '退出',
   undo: '撤销',
   redo: '重做',
