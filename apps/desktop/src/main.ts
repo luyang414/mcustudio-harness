@@ -395,7 +395,7 @@ function activeCodingTurn(owner: HostClient): PendingAgentTurn | undefined {
   return { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId, turnId: coding.activeTurnId }
 }
 
-async function collectCodingPending(scope: PendingScope): Promise<PendingSnapshot> {
+async function collectCodingPending(scope: PendingScope, options: { ignoreBusy?: boolean } = {}): Promise<PendingSnapshot> {
   const owner = client
   const root = workspaceRoot
   if ('projectRoot' in scope && projectIdForRoot(scope.projectRoot) !== projectIdForRoot(root)) return { known: true, items: [] }
@@ -403,7 +403,7 @@ async function collectCodingPending(scope: PendingScope): Promise<PendingSnapsho
   const turn = activeCodingTurn(owner)
   try {
     const tasks = await owner.activeTasks()
-    if (client !== owner || owner.instanceId !== hostInstanceId || workspaceBusy) return { known: false, items: [] }
+    if (client !== owner || owner.instanceId !== hostInstanceId || (!options.ignoreBusy && workspaceBusy)) return { known: false, items: [] }
     const currentTurn = activeCodingTurn(owner)
     const stableTurn = turn !== undefined && samePendingTurn(turn, currentTurn) ? turn : undefined
     const items: PendingOperation[] = tasks.map(task => ({
@@ -418,7 +418,7 @@ async function collectCodingPending(scope: PendingScope): Promise<PendingSnapsho
     return { known, items }
   } catch (error) {
     diagnostic('shell.pending.agent-failed', diagnosticError(error))
-    return { known: client === owner && !workspaceBusy && owner.instanceId === undefined && !owner.connected, items: [] }
+    return { known: client === owner && (options.ignoreBusy === true || !workspaceBusy) && owner.instanceId === undefined && !owner.connected, items: [] }
   }
 }
 
@@ -804,7 +804,7 @@ async function assertNoPendingBuildSwitch(projectRoot: string): Promise<void> {
   if ((client.snapshot()?.pending?.length ?? 0) > 0) {
     throw new Error('当前会话仍有待处理确认，不能切换工程')
   }
-  const pending = await collectPending({ projectRoot })
+  const pending = await collectCodingPending({ projectRoot }, { ignoreBusy: true })
   if (!pending.known) throw new Error('无法核对当前工程状态，不能切换工程')
   if (pending.items.length > 0) throw new Error('当前工程仍有未完成操作，请先处理后再切换')
 }
