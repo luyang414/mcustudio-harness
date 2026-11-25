@@ -56,6 +56,18 @@ description: 完整嵌入式产品或样机的研发导航。用于从模糊想�
 
 能从代码、文档和工程配置中读到的，不要重复问用户。读不到且会影响决策的，再问最关键的一两个问题。把推断写成假设，不要写成事实。
 
+## 项目知识库
+
+项目内的知识库 Skill 统一放在 `.agent/<skill_id>/`，`skill_id` 采用 `kb-<domain>-<vendor>-<subject>`（如 `kb-mcu-<series>`、`kb-display-<controller>`、`kb-motor-<driver>`）。进入项目时按下面顺序处理：
+
+1. 看项目是否已有 `.agent/*/manifest.json`，读取其中的 `domain`、`target`、`version` 和 `content_fingerprint`。
+2. 按工程目标匹配：MCU 从 `hardware.part` 推导，其他领域读取工程的 `knowledgeTargets[]`。优先精确器件，其次系列/模块，最后领域通用。
+3. 用 `read_skill` 加载匹配 Skill 的 `SKILL.md`，记录 `skill_id@version`；后续知识事实通过该 Skill 的查询入口获取，不直接读包内 JSON。
+4. 多领域项目分别加载各自的 `kb-mcu-*`、`kb-display-*`、`kb-motor-*`；同一领域出现多个同优先级候选时列出候选让用户选择。
+5. 没有匹配 Skill 时，说明建议安装的 `skill_id` 和缺失领域；可以继续查工程资料、原理图和实测，但不得用经验补器件事实。
+
+流程只负责发现、匹配和加载知识库，不复制任何领域的知识内容。
+
 ## 怎么判断下一步
 
 按顺序问：
@@ -119,7 +131,7 @@ description: 完整嵌入式产品或样机的研发导航。用于从模糊想�
 | 编译 | `keil`、`gcc`、`iar`、`makefile`、`eide`、`platformio`、`esp-idf` |
 | 烧录 | `pyocd`、`openocd`、`jlink`、`probe-rs`、`keil`、`platformio`、`esp-idf` |
 | 串口、CAN、Modbus、逻辑分析仪 | `serial`、`can`、`modbus`、`logic-analyzer` |
-| 芯片引脚、外设、时钟事实 | `mcu-project-workflow`，再按需进入 `mcu-peripheral-config`、`mcu-clock-tree`；底层查询使用 `mcu_knowledge` |
+| 芯片、电机、显示屏、传感器等知识事实 | 先加载项目 `.agent/` 下匹配的 `kb-*` 知识库 Skill；MCU 没有匹配 Skill 时再用 `mcu-project-workflow`，按需进入 `mcu-peripheral-config`、`mcu-clock-tree` |
 | 代码与内存分析 | `static-analysis`、`memory-analysis` |
 | RTOS 与崩溃现场 | `rtos-debug` 及相关调试 Skill |
 
@@ -127,7 +139,7 @@ description: 完整嵌入式产品或样机的研发导航。用于从模糊想�
 
 会话内用 `read_skill` 按名称加载专业 Skill；文件读写、终端、串口、探针和测量工具按宿主提供的能力使用。具体命令、参数和返回格式以对应 Skill 为准，本流程不复制这些细节。
 
-芯片知识能力不可用时，先查工程资料、厂商文档、原理图和实测；仍无法确认的写“未知”，不要用推断补成事实。
+没有匹配的知识库 Skill 时，先查工程资料、厂商文档、原理图和实测；仍无法确认的写“未知”，不要用推断补成事实。
 
 ## 约束条件
 

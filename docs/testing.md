@@ -16,7 +16,7 @@
 | 入口 / 包结构 | `pnpm build`；涉及 DSH 再跑 `pnpm desktop:dsh:build` |
 | 依赖 / 包边界 | `pnpm verify:boundaries`、`pnpm verify:workspace-deps` |
 | 知识资产安装 / 索引 / 固定引用 / 受管原件 | `pnpm exec vitest run packages/knowledge-assets/tests`；夹具与接口见[知识资产](subsystems/knowledge-assets.md#夹具与集成入口) |
-| 知识主会话 / 上下文绑定 / 历史重放 / 三层 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
+| 知识主会话 / 上下文绑定 / 历史重放 / 知识 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
 | 知识运行时随包资源 | `pnpm knowledge:resources:verify`（先 `pnpm knowledge:resources:stage`）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 会核验安装产物 `resources/knowledge`。用随包运行时复跑协议测试时把 `MCU_KB_KNOWLEDGE_ENTRY` / `MCU_KNOWLEDGE_PYTHON` 指向暂存资源。见[随包资源核验](#知识运行时随包资源) |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
 | 文档 / 技能 / 入口 | `pnpm verify:docs` |

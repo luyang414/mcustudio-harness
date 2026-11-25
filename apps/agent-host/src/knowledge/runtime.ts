@@ -247,10 +247,10 @@ export class KnowledgeRuntime {
     this.contexts = new KnowledgeContexts(options.now ?? (() => Date.now()))
   }
 
-  /** 三层 Skill 根：目录存在才追加，缺目录时只有工具。 */
+  /** 通用与厂商 Skill 根：目录存在才追加，缺目录时只有工具。 */
   get skillPaths(): readonly string[] {
-    const root = this.options.settings.skillsRoot
-    return root !== undefined && directoryExists(root) ? [root] : []
+    return [this.options.settings.skillsRoot, this.options.settings.projectSkillsRoot]
+      .filter((root): root is string => root !== undefined && directoryExists(root))
   }
 
   /** 工程内容最近一次绑定的修订（诊断/测试用）。 */

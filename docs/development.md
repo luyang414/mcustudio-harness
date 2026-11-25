@@ -26,6 +26,8 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm knowledge:resources:fetch` | 按锁文件取回固定版本的受管 Python 与依赖轮子到 `.cache/`（哈希校验） |
 | `pnpm knowledge:resources:stage` | 生成 `.cache/knowledge-runtime/staged/`：运行时、依赖、执行器、本地 Schema、三层 Skill 与资源清单 |
 | `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |
+| `pnpm knowledge:skill:install -- --project <工作区> --source <kb-* 目录> --preference <用户级目录>` | 安装项目知识库 Skill 到 `.agent/`，并写入用户级授权和安装登记 |
+| `pnpm knowledge:skill:sync -- --project <工作区> --catalog <catalog.json> --preference <用户级目录>` | 按工程 `knowledgeTargets[]` 从目录清单选择并安装匹配的 Skill |
 
 打包和 CDP 验收使用 `%TEMP%/mcustudio-runs-v1` 下的独立暂存目录，正常结束时回收本轮副本。下次运行会检查满 24 小时的残留，在记录的进程已退出后回收。打包失败时可用 `MCU_KEEP_PACK_STAGE=1` 暂留现场供排查。通过 `MCU_PACK_STORE_DIR` 指定的外部依赖目录由调用方管理。
 

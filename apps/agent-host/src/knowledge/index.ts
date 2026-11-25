@@ -62,3 +62,18 @@ export {
   type ReplayResult,
 } from './history.js'
 export { anchoredExecutionProfile, KnowledgeRuntime, type BindProjectInput, type KnowledgeRuntimeDeps, type KnowledgeRuntimeOptions } from './runtime.js'
+export {
+  installProjectSkill,
+  projectSkillDigest,
+  syncProjectSkills,
+  verifyProjectSkill,
+  PROJECT_SKILL_FORMAT,
+  PROJECT_SKILL_ID,
+  type InstalledProjectSkill,
+  type InstallProjectSkillOptions,
+  type ProjectSkillCatalogEntry,
+  type ProjectSkillFile,
+  type ProjectSkillManifest,
+  type SyncProjectSkillsOptions,
+  type SyncProjectSkillsResult,
+} from './project-skills.js'

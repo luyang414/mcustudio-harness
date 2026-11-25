@@ -28,6 +28,8 @@
     "knowledge:resources:fetch": "tsx scripts/knowledge-resources.ts fetch",
     "knowledge:resources:stage": "tsx scripts/knowledge-resources.ts stage --target .cache/knowledge-runtime/staged",
     "knowledge:resources:verify": "tsx scripts/knowledge-resources.ts verify --resources .cache/knowledge-runtime/staged",
+    "knowledge:skill:install": "tsx scripts/project-skill-install.ts",
+    "knowledge:skill:sync": "tsx scripts/project-skill-sync.ts",
     "desktop:reference:preview": "node scripts/dsh-reference-preview.mjs",
     "desktop:reference:smoke": "node scripts/dsh-reference-preview-smoke.mjs",
     "desktop:reference:electron": "node scripts/dsh-reference-preview.mjs --electron",

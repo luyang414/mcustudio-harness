@@ -727,9 +727,9 @@ function noticeText(lock: KnowledgeRuntimeLock): string {
     '按《知识库首版接入实施方案》任务 1 的固定版本随包交付。入口按设计仓相对布局解析本地 Schema，',
     '因此 `engine/` 保留 `knowledge/` 与 `docs/mcu-studio/design/` 的上级目录结构。文件哈希见 manifest `files`。',
     '',
-    '## 三层 Skill',
+    '## 三层通用 Skill',
     '',
-    '来源：应用仓库 `apps/agent-host/resources/knowledge-skills/`，',
+    '来源：应用仓库 `apps/agent-host/resources/knowledge-skills/`；系列知识库 Skill 按项目 `.agent/` 安装，不进入随包资源，',
     `随包副本位于 \`${RESOURCE_PATHS.skills}/\`；正文与 Reference 只由 Pi 的 \`read_skill\` 按需加载。`,
     '',
   ].join('\n')

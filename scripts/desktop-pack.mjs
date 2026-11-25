@@ -15,12 +15,14 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
+  rmSync,
 } from 'node:fs'
 import { createRequire } from 'node:module'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRunTemp } from './lib/run-temp.mjs'
 import { missingEmbeddedSkillFiles } from './lib/embeddedskills-package.mjs'
+import { stalePreviousBuilds } from './lib/build-retention.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -232,10 +234,30 @@ console.log('DESKTOP_PACK_STAGE_OK link audit passed')
 // 4. 打包未签名 NSIS，保留 unpacked 目录供产物清点。
 // 同卷重命名旧产物而不是让 electron-builder 清空它：清空会触发宿主的批量删除保护。
 const output = join(root, 'dist', 'desktop', 'win-unpacked')
+const desktopOutput = join(root, 'dist', 'desktop')
 if (existsSync(output)) {
-  const previous = join(root, 'dist', 'desktop', `win-unpacked-prev-${Date.now()}`)
+  const previous = join(desktopOutput, `win-unpacked-prev-${Date.now()}`)
   renameSync(output, previous)
   console.log('DESKTOP_PACK_PREVIOUS_OUTPUT_MOVED', previous)
+}
+// 只留最近一份历史 unpacked 供回滚；更早的每次出包都清理，避免 dist 无限膨胀。
+// 删除失败（宿主删除保护/权限）不阻断出包，只告警。
+const staleBuilds = stalePreviousBuilds(
+  existsSync(desktopOutput)
+    ? readdirSync(desktopOutput, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory())
+        .map((entry) => entry.name)
+    : [],
+  1,
+)
+for (const name of staleBuilds) {
+  const stalePath = join(desktopOutput, name)
+  try {
+    rmSync(stalePath, { recursive: true, force: true })
+    console.log('DESKTOP_PACK_STALE_OUTPUT_REMOVED', stalePath)
+  } catch (error) {
+    console.warn(`DESKTOP_PACK_STALE_OUTPUT_KEEP ${stalePath}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 const pack = run(
   'pnpm',

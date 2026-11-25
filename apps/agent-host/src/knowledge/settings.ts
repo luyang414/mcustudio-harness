@@ -29,8 +29,10 @@ export interface KnowledgeSettings {
    */
   readonly hostRoot: string | undefined
   readonly hostRootProblem: string | undefined
-  /** 三层 Skill 根目录；目录不存在时不追加 Skill。 */
+  /** 三层通用 Skill 根目录；目录不存在时不追加 Skill。 */
   readonly skillsRoot: string | undefined
+  /** 项目知识库 Skill 根目录；每个子目录是一套独立的系列 Skill。目录不存在时不追加。 */
+  readonly projectSkillsRoot: string | undefined
   /** 目录模式（用户显式选择的本地包）登记文件。 */
   readonly catalogFile: string | undefined
   /**
@@ -85,9 +87,15 @@ function isDirectory(path: string | undefined): path is string {
   }
 }
 
-/** 源码树里随包交付的 Skill 目录；打包产物改用 `MCU_KNOWLEDGE_SKILLS`。 */
+/** 源码树里随包交付的通用 Skill 目录；打包产物改用 `MCU_KNOWLEDGE_SKILLS`。 */
 function defaultSkillsRoot(): string | undefined {
   const candidate = resolve(import.meta.dirname, '../../resources/knowledge-skills')
+  return isDirectory(candidate) ? candidate : undefined
+}
+
+/** 项目内软件管理的知识库 Skill 根；外部安装时用 `MCU_KNOWLEDGE_PROJECT_SKILLS` 覆盖。 */
+function defaultProjectSkillsRoot(workspaceRoot: string): string | undefined {
+  const candidate = resolve(workspaceRoot, '.agent')
   return isDirectory(candidate) ? candidate : undefined
 }
 
@@ -174,6 +182,7 @@ export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.Process
     ? 'MCU_KNOWLEDGE_ENTRY must be an absolute path to kb_local_query.py'
     : isFile(rawEntry) ? undefined : `MCU_KNOWLEDGE_ENTRY is not a readable file: ${rawEntry}`
   const skills = absoluteFromEnv(env['MCU_KNOWLEDGE_SKILLS'])
+  const projectSkills = absoluteFromEnv(env['MCU_KNOWLEDGE_PROJECT_SKILLS'])
   const host = hostRootOf(workspaceRoot, env)
   const assets = absoluteFromEnv(env['MCU_KNOWLEDGE_ROOT'])
   const distribution = distributionOf(env)
@@ -188,6 +197,9 @@ export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.Process
     hostRoot: host.root,
     hostRootProblem: host.problem,
     skillsRoot: skills !== undefined && isDirectory(skills) ? skills : (skills === undefined ? defaultSkillsRoot() : undefined),
+    projectSkillsRoot: projectSkills !== undefined && isDirectory(projectSkills)
+      ? projectSkills
+      : (projectSkills === undefined ? defaultProjectSkillsRoot(workspaceRoot) : undefined),
     catalogFile: absoluteFromEnv(env['MCU_KNOWLEDGE_CATALOG']),
     distribution: distribution.distribution,
     distributionProblem: distribution.problem,

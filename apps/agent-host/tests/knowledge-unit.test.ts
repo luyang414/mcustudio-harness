@@ -213,6 +213,40 @@ describe('工程绑定与目录登记', () => {
     expect(readdirSync(root)).not.toContain('.mcu-desktop')
   })
 
+  it('把厂商 Skill 根与通用 Skill 根一起交给 Pi', () => {
+    const root = temp()
+    const entry = join(temp(), 'kb_local_query.py')
+    writeFileSync(entry, 'pass\n', 'utf8')
+    const generic = join(temp(), 'knowledge-skills')
+    const vendor = join(temp(), 'vendor-skills')
+    mkdirSync(generic)
+    mkdirSync(vendor)
+    const settings = readKnowledgeSettings(root, {
+      MCU_KNOWLEDGE: '1',
+      MCU_KNOWLEDGE_ENTRY: entry,
+      MCU_PREFERENCE_DIR: join(temp(), 'prefs'),
+      MCU_KNOWLEDGE_SKILLS: generic,
+      MCU_KNOWLEDGE_PROJECT_SKILLS: vendor,
+    })
+    const runtime = new KnowledgeRuntime({
+      workspaceRoot: root,
+      workspaceId: 'workspace-a',
+      settings: settings!,
+      sessionId: () => 'session-a',
+      turnId: () => 'turn-1',
+    })
+    expect(runtime.skillPaths).toEqual([generic, vendor])
+
+    const project = join(root, '.agent')
+    mkdirSync(project)
+    const defaults = readKnowledgeSettings(root, {
+      MCU_KNOWLEDGE: '1',
+      MCU_KNOWLEDGE_ENTRY: entry,
+      MCU_PREFERENCE_DIR: join(temp(), 'prefs'),
+    })
+    expect(defaults?.projectSkillsRoot).toBe(project)
+  })
+
   it('缺少宿主目录时知识调用返回 knowledge_unavailable 且不启动子进程', async () => {
     const root = temp()
     const entry = join(temp(), 'kb_local_query.py')

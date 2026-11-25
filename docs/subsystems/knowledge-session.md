@@ -1,10 +1,10 @@
-# 知识会话：主会话工具、上下文绑定与三层 Skill
+# 知识会话：主会话工具、上下文绑定与知识 Skill
 
 本页定义任务 3 的 Host 模块：把任务 1 的本机查询协议和任务 2 的受管资产接入 Coding 主会话。查询语义、资产安装与受管原件读取分别见[知识资产](knowledge-assets.md)和执行器入口；Pi 资源加载见[Pi 运行时边界](runtime-pi.md#技能目录)。
 
 ## 受控启用
 
-会话知识能力默认关闭。设置 `MCU_KNOWLEDGE=1` 后，Coding 注册 `mcu_knowledge` 和 `mcu_reference`，加载三层 Skill 并启用工程知识绑定。资料浏览和导入使用 DSH 工作区的「工程 → 浏览知识库」。 [桌面入口](desktop-renderer.md#工程资料与知识库)
+会话知识能力默认关闭。设置 `MCU_KNOWLEDGE=1` 后，Coding 注册 `mcu_knowledge` 和 `mcu_reference`，加载通用流程 Skill 与项目知识库 Skill 并启用工程知识绑定。资料浏览和导入使用 DSH 工作区的「工程 → 浏览知识库」。 [桌面入口](desktop-renderer.md#工程资料与知识库)
 
 | 变量 | 作用 |
 |---|---|
@@ -13,7 +13,8 @@
 | `MCU_KNOWLEDGE_PYTHON` | 解释器，默认 `python`；打包后默认取安装目录的受管运行时，不可用时只影响知识调用 |
 | `MCU_KNOWLEDGE_ROOT` | 任务 2 受管资产根，默认 `<宿主目录>/assets`；缺省且无宿主目录时知识调用失败 |
 | `MCU_KNOWLEDGE_CATALOG` | 目录模式登记文件；未配置时目录模式返回 `catalog_unavailable` |
-| `MCU_KNOWLEDGE_SKILLS` | 三层 Skill 根；源码树缺省用 `apps/agent-host/resources/knowledge-skills`，打包后默认取安装目录 `knowledge/skills` |
+| `MCU_KNOWLEDGE_SKILLS` | 三层通用 Skill 根；源码树缺省用 `apps/agent-host/resources/knowledge-skills`，打包后默认取安装目录 `knowledge/skills` |
+| `MCU_KNOWLEDGE_PROJECT_SKILLS` | 项目知识库 Skill 根；每个子目录是一套 `kb-<domain>-<vendor>-<subject>` Skill。缺省用当前工程的 `.agent/`，目录不存在时只加载通用 Skill |
 | `MCU_KNOWLEDGE_MANIFEST` | 随包资源清单；给出时其分发指纹进入执行档案，见[运行环境指纹](knowledge-packaging.md#运行环境指纹) |
 | `MCU_KNOWLEDGE_TIMEOUT_MS` | 单次执行时限，默认 30000，范围 1000–120000 |
 
@@ -88,9 +89,9 @@ Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅�
 
 历史文件只追加 JSONL，单条回执可能很大。读取按尾部有界窗口进行（最多 4 MiB、500 条），窗口首行截断时丢弃该行，而不是因为文件超过上限整体返回空；卸载保护也会读取同一窗口取得持久引用。
 
-## 三层 Skill
+## 知识 Skill
 
-`apps/agent-host/resources/knowledge-skills/` 交付 `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及各自 Reference。启用时该目录作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有知识 Skill，不影响启动。
+`apps/agent-host/resources/knowledge-skills/` 是过渡期的通用流程 Skill 目录，交付 `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及各自 Reference；系列知识库不再复制到这里。项目知识库 Skill 放在当前工程 `.agent/<skill_id>/`，每个子目录是一套独立的 `kb-<domain>-<vendor>-<subject>` Skill，可自带 `query.cjs` 与 `references/`。`pnpm knowledge:skill:install` 安装后会把 `SKILL.md` 摘要写入用户级 `project-resource-grants.json`，并登记到 `knowledge/project-skills.json`；Host 只加载哈希仍匹配的 Skill。启用时两个目录都作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有对应 Skill，不影响启动。
 
 ## 宿主接口
 
