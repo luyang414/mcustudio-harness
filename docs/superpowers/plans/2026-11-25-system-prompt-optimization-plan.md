@@ -1,129 +1,129 @@
-# System Prompt Implementation Plan
+# 系统提示词实施计划
 
-> This plan maps the requirements in `../specs/2026-11-25-system-prompt-requirements.md` to concrete files and verification steps. It is ordered so that cache/correctness issues are fixed before wording polish.
+> 本计划把 `../specs/2026-11-25-system-prompt-requirements.md` 的需求映射到具体文件与验证步骤。顺序上先修缓存/正确性问题，再做措辞打磨。
 
-## 1. Current code map
+## 1. 当前代码地图
 
-| Concern | Current location | Notes |
+| 关注点 | 当前位置 | 说明 |
 |---|---|---|
-| System prompt text | `apps/agent-host/src/coding-system-prompt.ts` | `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` |
-| Prompt assembly | `apps/agent-host/src/coding-service.ts` | Calls `openHostSession` with `systemPrompt`, `dynamicSuffix`, `contextSuffix` |
-| Tool descriptions | `packages/agent-host/src/coding-tools.ts` | Mostly Chinese one-line descriptions |
-| Context sections | `apps/agent-host/src/coding-messages.ts` | Maps `project_context`, `runtime_context`, `skills`, `time_context` into message context injections |
-| Pi prompt composition | `packages/runtime-pi/src/session.ts` | Uses `appendSystemPrompt` for `dynamicSuffix` when resources are absent |
-| Prompt tests | `apps/agent-host/tests/coding-system-prompt.test.ts` | Current coverage is limited |
+| 系统提示词文本 | `apps/agent-host/src/coding-system-prompt.ts` | `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` |
+| 提示词装配 | `apps/agent-host/src/coding-service.ts` | `openHostSession` 接收 `systemPrompt`、`dynamicSuffix`、`contextSuffix` |
+| 工具描述 | `packages/agent-host/src/coding-tools.ts` | 多为中文单句描述 |
+| 上下文 section | `apps/agent-host/src/coding-messages.ts` | 把 `project_context`、`runtime_context`、`skills`、`time_context` 投影为上下文注入 |
+| Pi 提示词合成 | `packages/runtime-pi/src/session.ts` | 无资源时用 `appendSystemPrompt` 拼接 `dynamicSuffix` |
+| 提示词测试 | `apps/agent-host/tests/coding-system-prompt.test.ts` | 当前覆盖有限 |
 
-## 2. Phase 0 — baseline measurement
+## 2. 阶段 0 — 基线测量
 
-Before editing:
+改动前：
 
-1. Capture the current prompt for each mode/knowledge/subagent combination.
-2. Record:
-   - prompt tokens by section (system, tools, context);
-   - first-token latency;
-   - prompt-cache hit rate if the provider exposes it;
-   - a small evaluation set of representative tasks.
-3. Store the baseline in an evaluation output directory (not in docs; use the evaluation harness).
+1. 采集每个 mode/knowledge/subagent 组合的当前提示词。
+2. 记录：
+   - 各段 token（system、tools、context）；
+   - 首 token 延迟；
+   - 若 provider 暴露，记录 prompt-cache 命中率；
+   - 一组代表性任务的评估结果。
+3. 基线存放在评估输出目录，不写进文档；使用评估工具。
 
-Representative tasks:
+代表任务：
 
-- A simple read/explain request.
-- A one-file edit plus a test.
-- A multi-file edit with a failing test.
-- A missing-information request requiring one question.
-- An MCU knowledge question that should use a `kb-*` skill.
-- A compile/flash/debug request that should use `workflow`/`embeddedskills`.
-- Permission-mode behavior: read-only vs workspace-write vs danger-full-access.
+- 简单读取/解释。
+- 单文件修改 + 测试。
+- 多文件修改 + 失败测试。
+- 缺信息、需要提一个问题。
+- MCU 知识问题，应使用 `kb-*` 技能。
+- 编译/烧录/调试，应使用 `workflow`/embeddedskills。
+- 权限模式行为：只读 / workspace-write / danger-full-access。
 
-## 3. Phase 1 — P0 changes
+## 3. 阶段 1 — P0 改动
 
 ### 3.1 `coding-system-prompt.ts`
 
-Target shape:
+目标结构：
 
 ```text
 <role>
-  identity and scope
+  身份与范围
 </role>
 
 <task_loop>
-  understand/evidence -> plan -> edit -> verify -> report
+  理解/取证 -> 计划 -> 编辑 -> 验证 -> 报告
 </task_loop>
 
 <tool_policy>
-  dedicated tools, evidence handling, permission notes
+  专用工具、证据处理、权限说明
 </tool_policy>
 
 <knowledge_policy>
-  one routing sentence: kb-* / mcu-peripheral-config -> mcu_knowledge
+  一句路由：kb-* / mcu-peripheral-config -> mcu_knowledge
 </knowledge_policy>
 
 <output_policy>
-  user language, concision, file_path:line_number, blockers
+  用户语言、简洁、file_path:line_number、阻塞项
 </output_policy>
 ```
 
-Changes:
+改动：
 
-- Extract `buildStaticSystemPrompt()` returning the stable policy text.
-- Keep `buildDynamicSuffix()` separate for mode/permission/knowledge/tool-environment notes.
-- Remove the three long MCU paragraphs from `coding-system-prompt.ts`; move them to `mcu-peripheral-config` and project `kb-*` Skill files.
-- Add the task SOP and stop/ask conditions.
-- Add the output-language rule: reply in user's language; preserve code/paths/commands/errors.
-- Add output style: conclusion first; `file_path:line_number`; no narration before tool calls.
+- 抽出 `buildStaticSystemPrompt()`，返回稳定的策略文本。
+- 单独保留 `buildDynamicSuffix()`，承载模式/权限/知识/工具环境说明。
+- 删除 `coding-system-prompt.ts` 中三段长 MCU 段落；移入 `mcu-peripheral-config` 和项目 `kb-*` Skill。
+- 增加任务 SOP 与停止/提问条件。
+- 增加输出语言规则：用用户语言回复；代码/路径/命令/报错原样保留。
+- 增加输出风格：结论先行；`file_path:line_number`；工具调用前不旁白。
 
 ### 3.2 `coding-tools.ts`
 
-- Rewrite the high-risk tool descriptions in English (or the chosen technical language):
-  - `exec_command`: single executable + args; cwd; timeout; background; output reading.
-  - `edit_file`: read first; unique oldText; preserve concurrent edits.
-  - `write_file`: create vs overwrite.
-  - `read_file` / `search_files` / `find_files`: range/limit/failure semantics.
-  - `todo_write` / `todo_read`: use only during implementation.
-- Remove duplicated rules from the system prompt when the tool description is the better home.
-- Add short parameter examples where they prevent misuse.
+- 用英文（或选定的技术语言）重写高风险工具描述：
+  - `exec_command`：单 executable+args；cwd；timeout；后台；读取 output。
+  - `edit_file`：先读；唯一 oldText；保护并发修改。
+  - `write_file`：创建 vs 覆盖。
+  - `read_file`/`search_files`/`find_files`：范围、上限、失败语义。
+  - `todo_write`/`todo_read`：仅实施阶段使用。
+- 工具描述能承载的规则从 system prompt 删除。
+- 在能防止误用的参数处补短示例。
 
 ### 3.3 `coding-service.ts` / `session.ts` / `coding-messages.ts`
 
-- Verify whether `dynamicSuffix` and `time_context` are inside the static prefix.
-- If yes, move them to a trailing `user`/status context message.
-- Keep `runtime_context` static values (platform/workspace/model) only if they are stable for the session; otherwise move them to the tail.
-- Ensure `contextSuffix` (active goal/plan) is appended after the static prefix.
+- 核对 `dynamicSuffix` 与 `time_context` 是否进入静态前缀。
+- 如果是，移动到末尾 `user`/status 上下文消息。
+- `runtime_context` 中平台/工作区/模型若会话内稳定，可留；否则移到末尾。
+- 保证 `contextSuffix`（当前目标/计划）追加在静态前缀之后。
 
-### 3.4 Tests
+### 3.4 测试
 
-Add to `apps/agent-host/tests/coding-system-prompt.test.ts`:
+在 `apps/agent-host/tests/coding-system-prompt.test.ts` 增加：
 
-- Snapshot for each `mode` × `knowledgeEnabled` × `subagents` combination.
-- Byte-identical repeat build test.
-- Assert that knowledge-off prompt contains no `mcu_knowledge`/`kb-*` sentences.
-- Assert that knowledge-on prompt contains exactly one routing sentence, not the full procedure.
-- Assert that tool descriptions and system prompt use the same technical language (regex heuristic or fixture check).
+- `mode` × `knowledgeEnabled` × `subagents` 组合快照。
+- 相同输入重复构建字节一致。
+- 知识关闭时提示词不含 `mcu_knowledge`/`kb-*` 句子。
+- 知识开启时只有一句路由，不包含完整流程。
+- 工具描述与 system prompt 使用同一技术语言（正则或夹具检查）。
 
-## 4. Phase 2 — P1 quality
+## 4. 阶段 2 — P1 质量
 
-### 4.1 Skill descriptions
+### 4.1 技能描述
 
-Files: `apps/agent-host/resources/embeddedskills/*/SKILL.md`, `apps/agent-host/resources/knowledge-skills/*/SKILL.md`, project `.agent/kb-*`.
+文件：`apps/agent-host/resources/embeddedskills/*/SKILL.md`、`apps/agent-host/resources/knowledge-skills/*/SKILL.md`、项目 `.agent/kb-*`。
 
-Pattern:
+模式：
 
 ```text
-description: Use when ... Do not use when ... Instead use ...
+description: 何时使用…… 何时不使用…… 改用……
 ```
 
-Add counterexamples where real sessions failed, e.g.:
+补真实失败反例：
 
-- `eide`: legacy `.eide/eide.json` or no `eide.yml` → use `makefile` or `gcc`; do not hand-roll `make`.
-- `workflow`: compile-only → `references/session-build.md`; multi-stage → `references/execute.md`.
+- `eide`：旧 `.eide/eide.json` 或无 `eide.yml` → 用 `makefile` 或 `gcc`；不要手搓 `make`。
+- `workflow`：只编译 → `references/session-build.md`；多阶段 → `references/execute.md`。
 
-### 4.2 Fixed few-shot
+### 4.2 固定 few-shot
 
-Add only if evaluation shows a specific failure. Use 2-3 examples in the static prompt or a Skill, never a dynamic retriever.
+只在评估显示具体失败时加。2-3 个示例放静态提示词或 Skill，绝不动态检索。
 
-### 4.3 Status bar
+### 4.3 状态栏
 
-Add a code-generated trailing status message:
+增加代码生成的末尾状态消息：
 
 ```text
 <agent_status>
@@ -135,55 +135,55 @@ Add a code-generated trailing status message:
 </agent_status>
 ```
 
-Rules:
+规则：
 
-- generated by code, not by the model;
-- appended at the tail;
-- replaced or explicitly ordered by recency;
-- never used as a replacement for raw evidence when an uncomputed dimension matters.
+- 代码生成，不是模型统计；
+- 追加在末尾；
+- 替换或按时间明确排序；
+- 涉及未计算维度时，不能替代原始证据。
 
-### 4.4 Prompt-cache invariants
+### 4.4 prompt-cache 不变量
 
-- Record the static prefix hash for each supported variant.
-- Assert that only the dynamic suffix changes within a session.
-- Instrument prompt-cache hit rate in the evaluation harness if the provider exposes it.
+- 记录每个支持变体的静态前缀哈希。
+- 断言会话内只有动态后缀变化。
+- 若 provider 暴露，评估工具记录 cache 命中率。
 
-## 5. Phase 3 — P2 hardening
+## 5. 阶段 3 — P2 加固
 
-| Item | Action |
+| 项 | 动作 |
 |---|---|
-| Evaluation baseline | Add prompt evaluation cases and a small runner; compare old/new prompt. |
-| Prompt versioning | Add a short changelog near the prompt code or in the evaluation record; every change includes rationale and diff summary. |
-| Prompt injection fixtures | Keep/expand existing `<untrusted-data>` marker tests; ensure skill documents cannot self-authorize. |
-| Token budget | Track system prompt tokens by section; set a soft budget and review regressions. |
-| Language A/B | Compare English technical prompt vs Chinese technical prompt on tool-call correctness and cache metrics for the target model. |
+| 评估基线 | 增加提示词评估用例与小型 runner，对比旧/新提示词。 |
+| 提示词版本化 | 在提示词代码旁或评估记录中维护简短 changelog；每次改动记录理由与 diff 摘要。 |
+| 提示注入夹具 | 保留/扩展 `<untrusted-data>` 标记测试；技能文档不能自我授权。 |
+| Token 预算 | 按 section 跟踪 system prompt token；设软预算并审查回退。 |
+| 语言 A/B | 对目标模型比较英文技术层 vs 中文技术层的工具调用正确率与缓存指标。 |
 
-## 6. Acceptance metrics
+## 6. 验收指标
 
-| Metric | Baseline required | Target |
-|---|---|---|
-| Tool-call correctness on representative tasks | measured | no regression; improvement for high-risk tools |
-| Task success rate | measured | no regression |
-| Knowledge/Skill routing accuracy | measured | measurable improvement for MCU tasks |
-| Prompt tokens (system + tools) | measured | reduce by removing duplicated rules; no increase without reason |
-| First-token latency | measured | no regression; ideally improve via cache |
-| Prompt-cache hit rate | measured if available | improve or maintain |
-| Protocol/schema conformance | existing tests | pass |
-
-## 7. Risks and mitigations
-
-| Risk | Mitigation |
+| 指标 | 要求 |
 |---|---|
-| Moving dynamic data to tail changes model attention | A/B test; keep a status bar; verify task success and latency |
-| Prompt rewrite regresses tool calling | Snapshot tests + evaluation set; ship behind a setting if needed |
-| Skill descriptions become too verbose | Keep descriptions short; move detail to Skill body/reference |
-| English technical layer harms Chinese user experience | Output rule forces Chinese replies; evaluate answer quality separately |
-| Too many conditional variants | Limit variants; move binary session conditions to dynamic suffix |
+| 代表任务工具调用正确率 | 有基线；不回归；高风险工具有提升 |
+| 任务成功率 | 有基线；不回归 |
+| 知识/技能路由准确率 | 有基线；MCU 任务可测量提升 |
+| Prompt tokens（system + tools） | 有基线；删除重复规则后下降；无理由不得增加 |
+| 首 token 延迟 | 有基线；不回归；理想情况因缓存改善 |
+| prompt-cache 命中率 | 有基线则提升或保持 |
+| 协议/schema 遵循 | 现有测试通过 |
 
-## 8. Definition of done
+## 7. 风险与缓解
 
-- All P0 requirements implemented and covered by tests.
-- P1 items merged only after evaluation evidence.
-- `pnpm typecheck`, `pnpm lint`, `pnpm test` pass; relevant prompt tests pass.
-- No new global “must use skill” rules.
-- The prompt change note lists files, tests, metrics, and any remaining risk.
+| 风险 | 缓解 |
+|---|---|
+| 动态数据移末尾影响模型注意力 | A/B 测试；保留状态栏；验证任务成功率与延迟 |
+| 提示词重写导致工具调用回退 | 快照测试 + 评估集；必要时用开关灰度 |
+| 技能描述太长 | 描述保持简短；细节放 Skill 正文/reference |
+| 英文技术层影响中文体验 | 输出规则强制中文回答；单独评估回答质量 |
+| 条件变体太多 | 限制变体数；把二值会话条件移到动态后缀 |
+
+## 8. 完成定义
+
+- 所有 P0 需求实现并有测试覆盖。
+- P1 项在评估证据后合并。
+- `pnpm typecheck`、`pnpm lint`、`pnpm test` 通过；相关提示词测试通过。
+- 不新增全局“必须使用技能”规则。
+- 提示词变更记录包含文件、测试、指标和剩余风险。

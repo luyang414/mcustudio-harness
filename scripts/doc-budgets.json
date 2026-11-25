@@ -11,7 +11,7 @@
     "docs/development.md": { "maxCharacters": 22000 },
     "docs/testing.md": { "maxCharacters": 25000 },
     "docs/superpowers/README.md": { "maxCharacters": 5000 },
-    "docs/superpowers/README.zh-CN.md": { "maxCharacters": 5000 }
+    "docs/superpowers/README.en.md": { "maxCharacters": 5000 }
   },
   "patterns": [
     { "glob": "docs/subsystems/*.md", "maxCharacters": 16000 },

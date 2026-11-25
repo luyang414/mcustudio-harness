@@ -1,105 +1,105 @@
-# System Prompt Notes
+# 系统提示词笔记
 
-> Scope: design notes for the McuStudio Harness coding agent system prompt. This is a design reference, not a requirement list; requirements are in `2026-11-25-system-prompt-requirements.md`.
+> 范围：McuStudio Harness coding agent 系统提示词的设计笔记。本文是设计参考，不是需求清单；需求见 `2026-11-25-system-prompt-requirements.md`。
 
-## 1. Language choice
+## 1. 语言选择
 
-### Recommendation
+### 建议
 
-| Layer | Recommended language | Reason |
+| 层 | 推荐语言 | 理由 |
 |---|---|---|
-| System prompt body | **English** | Code, errors, package names, paths, API docs and Stack Overflow are English-dominant. Claude Code and Codex base prompts are English. English also keeps the technical prefix consistent. |
-| Tool definitions and parameter descriptions | **English** | Tool schemas live in the static prefix and share the prompt cache with the system prompt. Mixing Chinese tool text with an English system prompt adds token and semantic noise. |
-| User-visible reply | **User's language** | Add one explicit rule: reply in the user's language; preserve code, commands, paths, identifiers, error text and URLs verbatim. |
-| Reasoning language | Do not force, unless evaluation shows a reason | Some models reason in a different language than the answer. Forcing language can have side effects; prompt-cache locality usually favors keeping the technical prefix in one language. |
+| System prompt 正文 | **英文** | 代码、报错、包名、路径、API 文档、Stack Overflow 都以英文为主。Claude Code 和 Codex 的基座提示词也是英文。英文还能保持技术前缀一致。 |
+| 工具定义与参数描述 | **英文** | 工具 schema 属于静态前缀，和 system prompt 一起共享 prompt cache。中文工具描述 + 英文 system prompt 会增加 token 与语义噪声。 |
+| 用户可见回复 | **用户的语言** | 增加一条明确规则：用用户的语言回复；代码、命令、路径、标识符、报错原文和 URL 原样保留。 |
+| 思考语言 | 除非评估证明有必要，否则不强制 | 有些模型的思考语言和回答语言不同。强制语言可能有副作用；从 prompt-cache 局部性看，技术前缀保持单一语言通常更稳。 |
 
-### Current problem
+### 当前问题
 
-The current implementation is mixed:
+当前实现是混搭的：
 
-- `apps/agent-host/src/coding-system-prompt.ts` is English.
-- `packages/agent-host/src/coding-tools.ts` has many Chinese tool descriptions.
-- Output language is controlled by the English sentence `Communicate in the user's language`.
+- `apps/agent-host/src/coding-system-prompt.ts` 是英文；
+- `packages/agent-host/src/coding-tools.ts` 中有大量中文工具描述；
+- 输出语言通过英文句子 `Communicate in the user's language` 控制。
 
-Mixed technical language is worse than either consistent choice: tokenization, tool-schema reading and prompt-cache reuse all become less predictable. Prefer one language for the technical layer. If the product is Chinese-only and the model is Chinese-optimized, a fully Chinese technical layer can be evaluated, but do not mix.
+技术层中英混搭比“全中文”或“全英文”都差：token 化、工具 schema 读取和 prompt-cache 复用都更不可预测。建议技术层统一；如果产品只服务中文用户且模型是中文优化模型，可以评估全中文，但不要混搭。
 
-### Decision rule
+### 决策规则
 
-1. Default: English technical layer + output follows user language.
-2. Only switch the whole technical layer to Chinese after an A/B evaluation shows better tool-call correctness, schema conformance and instruction following for the target model.
-3. Never bilingual-duplicate the same instruction in the static prefix.
+1. 默认：技术层英文 + 输出跟随用户语言。
+2. 只有在 A/B 评估证明目标模型用中文技术层在工具调用正确率、schema 遵循和指令遵循上更好时，才整体切换中文。
+3. 静态前缀中不要用中英双语重复同一条指令。
 
-## 2. What Claude Code does
+## 2. Claude Code 的做法
 
-Based on public third-party reconstructions, Claude Code assembles its system prompt from stable blocks:
+根据公开的第三方还原，Claude Code 的系统提示词按稳定块拼装：
 
-1. Identity and goal.
-2. `# System`: output display, permission mode, meaning of system tags.
-3. `# Doing tasks`: task policy and scope discipline.
-4. `# Executing actions with care`: when to confirm risky or shared-state actions.
-5. `# Using your tools`: use dedicated tools instead of shell commands where possible.
-6. `# Tone and style`: concise replies, no emoji unless asked, `file_path:line_number` references.
-7. `# Output efficiency`: short output.
-8. Session-specific blocks: guidance for the available tools, auto memory, and environment (working directory, OS, model, language).
+1. 身份和目标。
+2. `# System`：输出展示、权限模式、系统标签含义。
+3. `# Doing tasks`：任务策略与范围纪律。
+4. `# Executing actions with care`：哪些高风险或影响共享状态的操作要先确认。
+5. `# Using your tools`：能用专用工具就不要用 shell 命令。
+6. `# Tone and style`：简洁回复、不主动用 emoji、使用 `file_path:line_number` 引用。
+7. `# Output efficiency`：输出要短。
+8. 会话相关块：当前工具指引、auto memory、环境（工作目录、操作系统、模型、语言）。
 
-Techniques worth borrowing:
+可借鉴技巧：
 
-- **Static prefix vs session-specific suffix.** The fixed identity and tool rules stay stable; environment and session details change.
-- **Dynamic sections can move out of the system prompt.** Claude's SDK documents `excludeDynamicSections`, which moves per-user context (memory path, working directory, platform, shell, OS) into the first user message and keeps the system prompt static for cross-user prompt-cache sharing. See [Claude Agent SDK docs](https://code.claude.com/docs/zh-CN/agent-sdk/modifying-system-prompts#decide-on-a-starting-point).
-- **Tool discipline.** Prefer Read/Edit/Write/Glob/Grep over `cat`/`sed`/`grep`/`find`; read before editing; do not fix unrelated bugs; do not repeat a rejected tool call.
-- **Conditional system reminders.** Claude Code uses many small conditional prompt fragments rather than one monolithic prompt; the prompt is versioned and its token counts are tracked. See [Piebald archive](https://github.com/piebald-ai/claude-code-system-prompts).
-- **Skills as a separate layer.** The skill catalog is visible at runtime; the full Skill body is loaded on demand.
+- **静态前缀 vs 会话后缀**：固定身份和工具规则保持稳定；环境与会话细节变化。
+- **动态区块可以移出 system prompt**：Claude SDK 文档提供 `excludeDynamicSections`，把每用户上下文（memory 路径、工作目录、平台、shell、OS）移动到第一条 user 消息，系统提示只保留静态预设，从而跨用户共享 prompt cache。见 [Claude Agent SDK 文档](https://code.claude.com/docs/zh-CN/agent-sdk/modifying-system-prompts#decide-on-a-starting-point)。
+- **工具纪律**：优先 Read/Edit/Write/Glob/Grep，而不是 `cat`/`sed`/`grep`/`find`；编辑前先读；不修无关 bug；被拒绝的工具调用不要原样重试。
+- **条件化 system-reminder**：Claude Code 用许多小片段而不写一个大而全的提示词；提示词有版本历史和 token 统计。见 [Piebald 归档](https://github.com/piebald-ai/claude-code-system-prompts)。
+- **Skill 独立层**：技能目录在运行时可见；完整 Skill 正文按需加载。
 
-See also [Tencent Cloud analysis](https://cloud.tencent.com.cn/developer/article/2701872?policyId=1003) and [labuladong guide](https://labuladong.online/zh/interview/agent/system-prompt/).
+另见 [腾讯云解析](https://cloud.tencent.com.cn/developer/article/2701872?policyId=1003) 与 [labuladong 指南](https://labuladong.online/zh/interview/agent/system-prompt/)。
 
-## 3. What Codex does
+## 3. Codex 的做法
 
-- The base prompt is [base_instructions/default.md](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/prompts/base_instructions/default.md?plain=1); the identity is a terminal-based coding assistant.
-- Project instructions are discovered through an `AGENTS.md` hierarchy: `AGENTS.override.md` > `AGENTS.md` > configured fallback files, concatenated from the Git root toward the current directory. See [open-docs](https://github.com/bgauryy/open-docs/blob/main/docs/codex_cli/05-system-prompts.md).
-- Approval mode changes behavior: in `never`/`on-failure`, proactive tests and lint are acceptable; in `untrusted`/`on-request`, expensive validation should wait for the user.
-- Git rules are explicit: do not create new branches, use Git to commit, fix pre-commit failures, check status afterwards.
-- Testing philosophy: start with the nearest tests, widen with confidence; do not add tests to repositories that have no tests; do not fix unrelated bugs.
-- The main prompt can be overridden by `experimental_instructions_file`; review and compaction prompts are separate from the main prompt.
-- Codex supports `tool_search` / deferred tool loading: keep the static tool list small and load full schemas on demand.
+- 基座提示词是 [base_instructions/default.md](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/prompts/base_instructions/default.md?plain=1)；身份是终端里的 coding assistant。
+- 项目指令通过 `AGENTS.md` 层次发现：`AGENTS.override.md` > `AGENTS.md` > 配置的 fallback；从 Git 根目录向当前目录逐层拼接。见 [open-docs](https://github.com/bgauryy/open-docs/blob/main/docs/codex_cli/05-system-prompts.md)。
+- 审批模式会影响行为：`never` / `on-failure` 下可以主动跑测试和 lint；`untrusted` / `on-request` 下，耗时的验证应等用户确认。
+- Git 规则明确：不新建分支、用 Git 提交、pre-commit 失败就修、最后检查 status。
+- 测试理念：先跑离改动最近的测试，再逐步扩大；没有测试的仓库不要硬加测试；不要修无关 bug。
+- 主提示词可用 `experimental_instructions_file` 覆盖；review 和 compaction 提示词与主提示词分开。
+- Codex 支持 `tool_search` / 延迟加载工具：静态工具列表尽量小，完整 schema 按需加载。
 
-## 4. Techniques from *Context Engineering*
+## 4. 《上下文工程》中的技巧
 
-The study notes converge on ten rules. The prompt-relevant ones are:
+复习笔记最终收敛为十条铁律。与提示词直接相关的是：
 
-| Technique | What it means | Why it matters |
+| 技巧 | 含义 | 为什么重要 |
 |---|---|---|
-| Static prefix + dynamic suffix | Keep system and tools byte-stable; append changing data at the end | Prompt-cache hits and stable latency |
-| Standard API message format | Never hand-build `USER: ... ASSISTANT: ...` strings | Chat Template expects structured roles |
-| Markdown + XML structure | Markdown for human hierarchy; XML tags for model-recognizable semantic blocks | Better instruction following than a wall of prose |
-| SOP over rule piles | Use a short workflow with entry, steps and exit conditions | Avoids contradictory or orphan rules |
-| Executable business rules | Say exactly when to use what, with exceptions | Reduces unstable model discretion |
-| Skills progressive disclosure | Small catalog resident; full Skill body loaded on demand | Token and attention efficiency |
-| Skill description as routing condition | Write when to use, when not to use, and counterexamples | Reduces missed or wrong Skill selection |
-| Status bar at the end | Put current state in a trailing user/status message, maintained by code | Gives recency and attention; avoids editing the system prefix |
-| Compression and isolation | Compress tool results between calls; isolate large work in subagents | Keeps the context useful without losing decisions |
-| Tool description quality | Include boundaries, examples, performance hints and collaboration rules | Tool descriptions are operation manuals |
-| Fixed few-shot examples | Use a stable example set; do not dynamically retrieve examples every turn | Dynamic examples rewrite the prefix and kill caching |
+| 静态前缀 + 动态后缀 | system 和 tools 字节级稳定；变化数据追加到末尾 | prompt-cache 命中与稳定延迟 |
+| 标准 API 消息格式 | 不要手拼 `USER: ... ASSISTANT: ...` | Chat Template 需要结构化角色 |
+| Markdown + XML 结构 | Markdown 给人看层次，XML 给模型精确语义块 | 比一大段散文更利于指令遵循 |
+| SOP 优于规则堆砌 | 用短流程写入口、步骤和退出条件 | 避免矛盾或孤立规则 |
+| 业务规则可执行 | 明确“什么时候用什么、例外是什么” | 减少模型自由裁量带来的不稳定 |
+| Skills 渐进式披露 | 小目录常驻，完整正文按需加载 | token 与注意力效率 |
+| Skill description 是路由条件 | 写何时用、何时不用、反例 | 减少漏选、错选技能 |
+| 状态栏放末尾 | 当前状态放在尾部 user/status 消息，由代码维护 | 利用近因注意力，且不修改 system 前缀 |
+| 压缩与隔离 | 在两次调用之间压 tool results；大任务用子 Agent 隔离 | 保留决策的同时控制上下文 |
+| 工具描述质量 | 写边界、示例、性能提示和协作关系 | 工具描述就是操作手册 |
+| 固定 few-shot | 用稳定示例集，不要每轮动态检索示例 | 动态示例会重写前缀、破坏缓存 |
 
-Caution: the note records that some original-book experiment percentages (e.g. reordering causing a >30% drop, detailed error messages improving 60%→95%) were not reproduced by the current experiments. Treat those as historical point estimates, not measured facts.
+注意：笔记记录原书中部分实验百分比（如打乱组织导致 >30% 下降、详细错误信息使成功率 60%→95%）在现行实验中未复现。应把它们当作历史点估计，而不是实测事实。
 
-## 5. Current prompt gaps
+## 5. 当前提示词的差距
 
-| Gap | Current state | Consequence |
+| 差距 | 当前状态 | 后果 |
 |---|---|---|
-| Mixed language | English system prompt, Chinese tool descriptions | Inconsistent prefix; harder tool-schema reading; cache/key ambiguity |
-| Dynamic data in system | `dynamicSuffix` includes runtime/Python/tool config; traces show `time_context` as a system section | Potential prefix churn; opposite of book §2.1 |
-| Knowledge rules always on | `knowledgeEnabled` adds three long MCU paragraphs to the system prompt | Token cost; knowledge guidance duplicates Skills and creates a prompt variant |
-| No explicit SOP | Rules are parallel paragraphs; no visible task loop | Model may skip evidence, plan, or verification |
-| Thin tool descriptions | One-line Chinese descriptions for many tools | Tools lack boundaries, examples and failure guidance |
-| No fixed few-shot | No stable examples for high-frequency failure modes | Inconsistent behavior on “ask before guessing”, “read before edit”, “knowledge first” |
-| Skill descriptions are feature lists | Mostly “what it does” plus auto-trigger keywords | Missed or wrong Skill selection; e.g. legacy EIDE loaded but Make/GCC used |
-| Output style is incomplete | “Communicate in user's language” only | No file/line reference format, no no-colon-before-tool-call guidance, no concision pattern |
+| 中英混搭 | system 英文、工具描述中文 | 前缀不一致；工具 schema 读取更难；缓存/键值语义不清 |
+| 动态数据在 system | `dynamicSuffix` 包含 runtime/Python/tool 配置；轨迹里 `time_context` 出现在 system section | 可能破坏前缀缓存；与书中 §2.1 相反 |
+| 知识规则常驻 | `knowledgeEnabled` 会把三段长 MCU 规则加进 system | token 成本；知识指引与 Skill 重复；产生提示词变体 |
+| 缺少显式 SOP | 规则是并列段落，没有可见任务循环 | 模型可能跳过取证、规划或验证 |
+| 工具描述太薄 | 很多工具只有一句中文描述 | 缺少边界、示例和失败指引 |
+| 无固定 few-shot | 对高频失败行为没有稳定示例 | “先问再猜”“先读后改”“知识优先”表现不稳定 |
+| 技能描述是功能介绍 | 多为“我能做什么”+自动触发词 | 漏选/错选；例如 legacy EIDE 被加载但最终用手搓 Make/GCC |
+| 输出风格不完整 | 只有“用用户语言沟通” | 没有文件/行号引用格式、工具调用前不加冒号、简洁回复等规则 |
 
-## 6. Design conclusions
+## 6. 设计结论
 
-1. The system prompt should be a **small, stable policy document**, not a knowledge base.
-2. Knowledge and MCU-specific procedures belong in `mcu-*` and project `kb-*` Skills; the system prompt only needs the routing sentence.
-3. The prompt should have a **short task SOP** and explicit stop/ask conditions; detailed rules should be grouped under that SOP.
-4. Tool descriptions should carry tool-specific boundaries and examples; the system prompt should not duplicate them.
-5. Dynamic state (time, permission changes, active goal, environment) should be appended at the context tail, not rewritten into the static prefix.
-6. Language should be consistent inside the technical layer; user-facing output follows the user's language.
+1. 系统提示词应是**小而稳定的策略文档**，不是知识库。
+2. 知识和 MCU 专属流程应放进 `mcu-*` 与项目 `kb-*` Skill；系统提示词只保留路由句。
+3. 提示词应有**简短任务 SOP**和明确的停止/提问条件；详细规则应挂在这个 SOP 下面。
+4. 工具描述应承载工具专属边界与示例；系统提示词不要重复。
+5. 动态状态（时间、权限变化、当前目标、环境）应追加到上下文末尾，而不是改写静态前缀。
+6. 技术层内部语言应一致；用户可见输出跟随用户语言。
