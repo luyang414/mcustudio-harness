@@ -9,7 +9,15 @@ export type ProjectKnowledgeState =
   | { phase: 'loading' }
   | { phase: 'error'; message: string }
   | { phase: 'ready'; view: ProjectKnowledgeView; catalogKey: string; message?: string }
+  | { phase: 'registering'; view: ProjectKnowledgeView; part: string }
   | { phase: 'confirming' | 'saving'; view: ProjectKnowledgeView; next: ProjectKnowledgeChoice }
+
+const sourceLabel: Record<string, string> = {
+  'project-config': '工程资料',
+  'keil-device': 'Keil 工程',
+  'iar-device': 'IAR 工程',
+  'embedded-skill': '构建回执',
+}
 
 const statusLabel = {
   unbound: '尚未绑定',
@@ -33,6 +41,7 @@ export function createProjectKnowledgeActions(
   api: Partial<ProjectKnowledgeApi>,
   signal: AbortSignal,
   render: (state: ProjectKnowledgeState) => void,
+  registerPart?: (part: string) => Promise<void>,
 ) {
   let state: ProjectKnowledgeState | undefined
   function update(next: ProjectKnowledgeState): void {
@@ -57,6 +66,35 @@ export function createProjectKnowledgeActions(
         update({ phase: 'ready', view, catalogKey: '' })
       } catch (cause) {
         update({ phase: 'error', message: errorMessage('读取工程知识版本失败', cause) })
+      }
+    },
+    async registerDetected(): Promise<void> {
+      if (signal.aborted || state?.phase !== 'ready' || state.view.detected === undefined || registerPart === undefined) return
+      const view = state.view
+      const detected = view.detected
+      if (detected === undefined) return
+      const part = detected.part
+      update({ phase: 'registering', view, part })
+      try {
+        await registerPart(part)
+        const nextView = typeof api.projectKnowledge === 'function' ? await api.projectKnowledge() : undefined
+        if (signal.aborted) return
+        if (nextView === undefined) {
+          update({ phase: 'ready', view, catalogKey: '', message: '已登记完整料号，请重新读取知识版本。' })
+          return
+        }
+        const candidates = nextView.choices.filter(choice => choice.part.toLowerCase() === part.toLowerCase())
+        if (nextView.status === 'unbound' && candidates.length === 1 && typeof api.setProjectKnowledge === 'function') {
+          const bound = await api.setProjectKnowledge({ projectRoot, expectedRevision: nextView.revision, catalogKey: candidates[0]!.catalogKey })
+          update({ phase: 'ready', view: bound, catalogKey: '' })
+          return
+        }
+        update({
+          phase: 'ready', view: nextView, catalogKey: candidates.length === 1 ? candidates[0]!.catalogKey : '',
+          ...(candidates.length > 1 ? { message: '已登记完整料号，请选择知识版本。' } : {}),
+        })
+      } catch (cause) {
+        update({ phase: 'error', message: errorMessage('登记完整料号失败', cause) })
       }
     },
     select(catalogKey: string): void {
@@ -108,7 +146,11 @@ function KnowledgeIdentity({ choice }: { choice: ProjectKnowledgeChoice }) {
   )
 }
 
-export function ProjectKnowledgeCard({ projectRoot }: { projectRoot: string | undefined }) {
+export function ProjectKnowledgeCard({ projectRoot, part, onRegisterPart }: {
+  projectRoot: string | undefined
+  part?: string
+  onRegisterPart?: (part: string) => Promise<void>
+}) {
   const [state, setState] = useState<ProjectKnowledgeState>({ phase: 'loading' })
   const actions = useRef<ReturnType<typeof createProjectKnowledgeActions>>()
   const headingId = useId()
@@ -116,11 +158,19 @@ export function ProjectKnowledgeCard({ projectRoot }: { projectRoot: string | un
   const reviewButton = useRef<HTMLButtonElement>(null)
   const refreshButton = useRef<HTMLButtonElement>(null)
   const previousPhase = useRef(state.phase)
+  const registerPartRef = useRef(onRegisterPart)
+  const previousPart = useRef(part)
+  const registeringRef = useRef(false)
+  registeringRef.current = state.phase === 'registering'
+  registerPartRef.current = onRegisterPart
 
   useLayoutEffect(() => {
     if (projectRoot === undefined) return
     const abort = new AbortController()
-    const controller = createProjectKnowledgeActions(projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, setState)
+    const controller = createProjectKnowledgeActions(
+      projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, setState,
+      partValue => registerPartRef.current?.(partValue) ?? Promise.resolve(),
+    )
     actions.current = controller
     void controller.load()
     return () => {
@@ -128,6 +178,13 @@ export function ProjectKnowledgeCard({ projectRoot }: { projectRoot: string | un
       actions.current = undefined
     }
   }, [projectRoot])
+
+  // 工程资料里手工改动料号时刷新版本列表，不重建会话级控制器。
+  useLayoutEffect(() => {
+    if (previousPart.current === part || registeringRef.current) return
+    previousPart.current = part
+    void actions.current?.load()
+  }, [part])
 
   useLayoutEffect(() => {
     if (state.phase === 'confirming') reviewHeading.current?.focus()
@@ -138,13 +195,14 @@ export function ProjectKnowledgeCard({ projectRoot }: { projectRoot: string | un
 
   const view = 'view' in state ? state.view : undefined
   const reviewing = state.phase === 'confirming' || state.phase === 'saving'
+  const registering = state.phase === 'registering'
   const choices = state.phase === 'ready' ? availableChoices(state.view) : []
   const switchingVersion = view?.status === 'bound'
   const currentLabel = switchingVersion && view.binding === undefined ? '绑定身份未取得'
     : view === undefined ? undefined : statusLabel[view.status]
   const badge = switchingVersion && view.binding !== undefined ? css.badgeOk
     : view?.status === 'unbound' ? css.badgeWarn : css.badgeBad
-  const emptyChoices = state.phase === 'ready' && view?.problem === undefined
+  const emptyChoices = state.phase === 'ready' && view?.problem === undefined && view?.detected === undefined
     && (view?.status === 'unbound' || (switchingVersion && view.binding !== undefined))
 
   return (
@@ -154,17 +212,33 @@ export function ProjectKnowledgeCard({ projectRoot }: { projectRoot: string | un
         {projectRoot === undefined ? null : (
           <div className={css.cardHeaderActions}>
             {currentLabel === undefined ? null : <span className={`${css.badge} ${badge}`} role="status">{currentLabel}</span>}
-            <button type="button" ref={refreshButton} disabled={state.phase === 'loading' || reviewing}
+            <button type="button" ref={refreshButton} disabled={state.phase === 'loading' || reviewing || registering}
               onClick={() => void actions.current?.load()}>重新读取</button>
           </div>
         )}
       </div>
       {projectRoot === undefined ? <p className={css.subtle} role="status">等待当前工程就绪。</p>
         : state.phase === 'loading' ? <p className={css.subtle} role="status">正在读取工程知识版本…</p>
-          : state.phase === 'error' ? <p className={css.detailsError} role="alert">{state.message}</p>
-            : null}
+          : state.phase === 'registering' ? <p className={css.subtle} role="status">正在登记完整料号 {state.part}…</p>
+            : state.phase === 'error' ? <p className={css.detailsError} role="alert">{state.message}</p>
+              : null}
       {view?.problem === undefined ? null : <p className={css.detailsError}>{view.problem}</p>}
       {state.phase === 'ready' && state.message !== undefined ? <p className={css.detailsError} role="alert">{state.message}</p> : null}
+      {state.phase === 'ready' && view?.detected !== undefined && view.status !== 'bound' ? (
+        <div className={css.knowledgeReview} role="group" aria-label="检测到完整料号">
+          <h3>检测到完整料号</h3>
+          <p className={css.subtle}>
+            从 {sourceLabel[view.detected.source] ?? view.detected.source} 识别到 <code>{view.detected.part}</code>。
+            确认后写入 <code>mcustudio.json</code>，再绑定匹配的知识版本。
+          </p>
+          <div className={css.actions}>
+            <button type="button" className={css.primary} disabled={onRegisterPart === undefined}
+              onClick={() => void actions.current?.registerDetected()}>
+              使用该料号并继续
+            </button>
+          </div>
+        </div>
+      ) : null}
       {view?.binding === undefined || reviewing ? null : <KnowledgeIdentity choice={view.binding} />}
       {state.phase === 'ready' && choices.length > 0 ? (
         <>

@@ -4,7 +4,7 @@
  * 安装包把受管运行时、执行器、本地 Schema 与三层 Skill 放在
  * `resources/knowledge/`（布局由同目录 `manifest.json` 声明）。Main 是唯一知道
  * `process.resourcesPath` 的进程，因此由它把入口、解释器、Skill 根和清单路径注入
- * Agent Host 环境；仍然只有 `MCU_KNOWLEDGE=1` 才启用知识能力。
+ * Agent Host 环境；随包资源可用时默认启用知识能力，`MCU_KNOWLEDGE=0` 可显式关闭。
  *
  * 缺清单、清单无效或指向安装目录外时这里不注入任何变量（返回 `problem` 说明原因），
  * 启动和普通 Coding 保持原路径，知识调用按配置原因失败。
@@ -19,6 +19,19 @@ export interface PackagedKnowledgeResources {
   /** 注入 Host 的环境变量；已显式设置的值不会被覆盖。 */
   readonly env: Record<string, string>
   readonly problem?: string
+}
+
+/**
+ * 会话是否启用知识能力。
+ *
+ * 随包知识资源可用时默认启用；显式 `MCU_KNOWLEDGE=0` 关闭，显式 `1` 始终启用。
+ * 源码树开发没有随包资源时保持关闭，避免没有入口/运行时的环境误注册知识工具。
+ */
+export function knowledgeEnabledForSession(env: NodeJS.ProcessEnv, packaged: PackagedKnowledgeResources): boolean {
+  const explicit = env['MCU_KNOWLEDGE']?.trim()
+  if (explicit === '1') return true
+  if (explicit === '0') return false
+  return Object.keys(packaged.env).length > 0
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

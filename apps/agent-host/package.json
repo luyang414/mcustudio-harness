@@ -30,6 +30,11 @@
       "types": "./lib/process.d.ts",
       "import": "./lib/process.js",
       "default": "./lib/process.js"
+    },
+    "./knowledge": {
+      "types": "./lib/knowledge/index.d.ts",
+      "import": "./lib/knowledge/index.js",
+      "default": "./lib/knowledge/index.js"
     }
   },
   "dependencies": {

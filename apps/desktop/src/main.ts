@@ -37,7 +37,9 @@ import { readProjectDetails, saveProjectDetails } from './project-config.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
-import { packagedKnowledgeEnvironment } from './knowledge-resources.js'
+import { packagedKnowledgeEnvironment, knowledgeEnabledForSession } from './knowledge-resources.js'
+import { detectProjectMcuPart } from './project-mcu.js'
+import { syncProjectSkills } from '@agent-desktop/desktop-host/knowledge'
 import { importKnowledgePackage, listKnowledgePackages, openKnowledgeBrowserStore, readKnowledgeDocument, readKnowledgeEvidence } from './knowledge-browser.js'
 import { KnowledgeReferences } from '@agent-desktop/knowledge-assets'
 
@@ -72,6 +74,26 @@ const diagnosticDirectory = e2e && lifecycleDirectory !== undefined && lifecycle
   : join(app.getPath('userData'), 'logs')
 const diagnostic = createLifecycleDiagnostics(diagnosticDirectory)
 diagnostic('main.start')
+
+/**
+ * 料号或知识绑定变化后同步项目知识库 Skill。
+ *
+ * 目录清单由 `MCU_KNOWLEDGE_SKILL_CATALOG` 显式提供；未配置时不做任何事，
+ * 与知识工具/资产一样保持“可用才接线”。同步失败只记录诊断，不影响工程资料或绑定保存。
+ */
+function syncKnowledgeSkills(projectRoot: string): void {
+  const catalogFile = process.env['MCU_KNOWLEDGE_SKILL_CATALOG']?.trim()
+  if (catalogFile === undefined || catalogFile === '') return
+  try {
+    syncProjectSkills({
+      workspaceRoot: projectRoot,
+      preferenceDirectory: app.getPath('userData'),
+      catalogFile,
+    })
+  } catch (error) {
+    diagnostic('knowledge.skill-sync-failed', { reason: error instanceof Error ? error.message : String(error) })
+  }
+}
 process.on('uncaughtExceptionMonitor', (error, origin) => diagnostic('main.fatal', { ...diagnosticError(error), reason: origin }))
 process.on('exit', exitCode => diagnostic('main.exit', { exitCode }))
 app.on('child-process-gone', (_event, details) => diagnostic('child.gone', { reason: `${details.type}:${details.reason}`, exitCode: details.exitCode }))
@@ -276,6 +298,7 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
   if (app.isPackaged && process.env.MCU_KNOWLEDGE?.trim() === '1' && packagedKnowledge.problem !== undefined) {
     diagnostic('knowledge.resources-unavailable', { reason: packagedKnowledge.problem.slice(0, 300) })
   }
+  const knowledgeEnabled = mode === 'coding' && knowledgeEnabledForSession(process.env, packagedKnowledge)
   const next = createHostClient({
     transport: createElectronHostTransport({
       entry: hostEntry,
@@ -283,6 +306,7 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
       env: {
         ...process.env,
         ...packagedKnowledge.env,
+        ...(knowledgeEnabled ? { MCU_KNOWLEDGE: '1' } : {}),
         ...(packagedRg === undefined || !existsSync(packagedRg) ? {} : { MCU_RG_PATH: packagedRg }),
         MCU_SESSION_MODE: mode,
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
@@ -1307,7 +1331,10 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace()) throw new Error('当前无法保存工程资料')
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
-      return saveProjectDetails(projectRoot, input.patch)
+      const details = saveProjectDetails(projectRoot, input.patch)
+      // 料号确认写入后按工程声明同步项目知识库 Skill；没有配置技能目录清单时是空操作。
+      syncKnowledgeSkills(projectRoot)
+      return details
     })
 
     const knowledgeStoreFor = (event: Electron.IpcMainInvokeEvent) => {
@@ -1365,14 +1392,17 @@ if (!gotLock) {
         throw new Error('当前工程的开发会话尚未就绪')
       }
       const context = { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }
-      const part = readProjectDetails(projectRoot)?.hardware?.part.trim()
+      const declaredPart = readProjectDetails(projectRoot)?.hardware?.part.trim()
+      const detection = declaredPart === undefined || declaredPart === '' ? detectProjectMcuPart(projectRoot) : undefined
+      const detectedPart = detection?.status === 'detected' ? detection.detected : undefined
+      const part = declaredPart !== undefined && declaredPart !== '' ? declaredPart : detectedPart?.part
       let view: ProjectKnowledgeView
       if (change === undefined) {
         view = await owner.call('projectKnowledge', { context })
       } else {
         if (typeof change !== 'object' || change === null || !('projectRoot' in change) || change.projectRoot !== projectRoot
           || !('expectedRevision' in change) || !('catalogKey' in change)) throw new Error('工程知识版本选择已失效')
-        if (part === undefined || part === '') throw new Error('请先在「工程」登记完整料号')
+        if (part === undefined || part === '') throw new Error('请先确认检测到的完整料号或登记完整料号')
         const parsed = parseHostParams('projectKnowledge', {
           context, change: { expectedRevision: change.expectedRevision, catalogKey: change.catalogKey, part },
         })
@@ -1386,8 +1416,21 @@ if (!gotLock) {
       }
       if (owner !== client || buildProjectForSender(event) !== projectRoot || !isStudioFrame(event)) throw new Error('当前工程已切换')
       const choices = part ? view.choices.filter(choice => choice.part.toLowerCase() === part.toLowerCase()) : []
-      const problem = view.problem ?? (part ? undefined : '请先在「工程」登记完整料号')
-      return { ...view, choices, ...(problem === undefined ? {} : { problem }) }
+      const detected = declaredPart === undefined || declaredPart === ''
+        ? (detectedPart === undefined ? undefined : { part: detectedPart.part, source: detectedPart.source })
+        : undefined
+      const detectionProblem = detection !== undefined && (detection.status === 'conflict' || detection.status === 'missing')
+        ? detection.problem
+        : undefined
+      const problem = view.problem ?? (part === undefined ? detectionProblem ?? '请先在「工程」登记完整料号' : undefined)
+      const result: ProjectKnowledgeView = {
+        ...view,
+        choices,
+        ...(detected === undefined ? {} : { detected }),
+        ...(problem === undefined ? {} : { problem }),
+      }
+      if (change !== undefined && result.status === 'bound') syncKnowledgeSkills(projectRoot)
+      return result
     }
     ipcMain.handle('desktop:project-knowledge', event => projectKnowledge(event))
     ipcMain.handle('desktop:project-knowledge-set', (event, change: unknown) => {

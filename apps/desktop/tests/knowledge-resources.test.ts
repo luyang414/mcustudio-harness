@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { packagedKnowledgeEnvironment } from '../src/knowledge-resources.js'
+import { packagedKnowledgeEnvironment, knowledgeEnabledForSession } from '../src/knowledge-resources.js'
 
 /**
  * 打包后知识资源默认环境（任务 4）：Main 从安装目录清单读布局并注入 Host。
@@ -111,5 +111,16 @@ describe('打包知识资源默认环境', () => {
     const missingSkills = packagedKnowledgeEnvironment(missingSkillsFixture.resourcesPath, {})
     expect(missingSkills.env).toEqual({})
     expect(missingSkills.problem).toMatch(/skills root is missing/u)
+  })
+})
+
+describe('知识能力启用判定', () => {
+  it('随包资源可用时默认启用，显式 0 关闭，显式 1 即使无资源也启用', () => {
+    const { resourcesPath } = packaged()
+    const available = packagedKnowledgeEnvironment(resourcesPath, {})
+    expect(knowledgeEnabledForSession({}, available)).toBe(true)
+    expect(knowledgeEnabledForSession({ MCU_KNOWLEDGE: '0' }, available)).toBe(false)
+    expect(knowledgeEnabledForSession({ MCU_KNOWLEDGE: '1' }, { env: {} })).toBe(true)
+    expect(knowledgeEnabledForSession({}, { env: {} })).toBe(false)
   })
 })

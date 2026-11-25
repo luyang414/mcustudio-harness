@@ -143,4 +143,33 @@ describe('工程知识版本', () => {
     await actions.save()
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'ready', view: differentTarget, message: expect.any(String) }))
   })
+
+  it('registers a detected part and auto-binds the only matching version', async () => {
+    const abort = new AbortController()
+    const choice: ProjectKnowledgeChoice = { ...next, catalogKey: 'entry-detected', part: 'PY32F072xB' }
+    const detected: ProjectKnowledgeView = {
+      status: 'unbound', revision: null, choices: [choice], detected: { part: 'PY32F072xB', source: 'keil-device' },
+    }
+    const listed: ProjectKnowledgeView = { status: 'unbound', revision: null, choices: [choice] }
+    const boundView: ProjectKnowledgeView = { status: 'bound', revision: 1, binding: choice, choices: [choice] }
+    const api = {
+      projectKnowledge: vi.fn<() => Promise<ProjectKnowledgeView>>()
+        .mockResolvedValueOnce(detected)
+        .mockResolvedValueOnce(listed),
+      setProjectKnowledge: vi.fn<(input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }) => Promise<ProjectKnowledgeView>>()
+        .mockResolvedValueOnce(boundView),
+    }
+    const register = vi.fn<(part: string) => Promise<void>>().mockResolvedValue(undefined)
+    const render = vi.fn<(state: ProjectKnowledgeState) => void>()
+    const actions = createProjectKnowledgeActions(projectRoot, api, abort.signal, render, register)
+
+    await actions.load()
+    await actions.registerDetected()
+
+    expect(register).toHaveBeenCalledExactlyOnceWith('PY32F072xB')
+    expect(api.setProjectKnowledge).toHaveBeenCalledExactlyOnceWith({
+      projectRoot, expectedRevision: null, catalogKey: 'entry-detected',
+    })
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view: boundView, catalogKey: '' })
+  })
 })

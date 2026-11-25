@@ -4,11 +4,12 @@
 
 ## 受控启用
 
-会话知识能力默认关闭。设置 `MCU_KNOWLEDGE=1` 后，Coding 注册 `mcu_knowledge` 和 `mcu_reference`，加载通用流程 Skill 与项目知识库 Skill 并启用工程知识绑定。资料浏览和导入使用 DSH 工作区的「工程 → 浏览知识库」。 [桌面入口](desktop-renderer.md#工程资料与知识库)
+会话知识能力在源码树默认关闭；打包后随包知识资源可用时默认启用。`MCU_KNOWLEDGE=1` 强制启用，`0` 强制关闭。启用后 Coding 注册 `mcu_knowledge` 和 `mcu_reference`，加载通用流程 Skill 与项目知识库 Skill 并启用工程知识绑定。资料浏览和导入使用 DSH 工作区的「工程 → 浏览知识库」。 [桌面入口](desktop-renderer.md#工程资料与知识库)
 
 | 变量 | 作用 |
 |---|---|
-| `MCU_KNOWLEDGE` | `1` 启用；其它值关闭。缺省关闭 |
+| `MCU_KNOWLEDGE` | `1` 强制启用；`0` 强制关闭；未设置时随包资源可用即启用 |
+| `MCU_KNOWLEDGE_SKILL_CATALOG` | 项目知识库 Skill 目录清单（`mcustudio-knowledge-catalog/0.1`，含 `skills`）；Main 在料号保存或工程绑定后据此同步 `.agent/`。缺省不同步 |
 | `MCU_KNOWLEDGE_ENTRY` | `kb_local_query.py` 绝对路径（任务 1 固定入口）；打包后默认取安装目录清单里的入口，缺失时工具仍注册，调用返回 `knowledge_unavailable` |
 | `MCU_KNOWLEDGE_PYTHON` | 解释器，默认 `python`；打包后默认取安装目录的受管运行时，不可用时只影响知识调用 |
 | `MCU_KNOWLEDGE_ROOT` | 任务 2 受管资产根，默认 `<宿主目录>/assets`；缺省且无宿主目录时知识调用失败 |
@@ -54,6 +55,8 @@
 - 绑定文件损坏按 `project_binding_invalid` 失败关闭，不猜测、不修补。
 - 在工程资料的「工程知识版本」中选择并确认固定版本。候选来自 `MCU_KNOWLEDGE_CATALOG`，需要完整料号匹配和已安装的硬件包。确认时 Host 重新核对目录条目、资产和当前绑定修订。在知识库导入包后，可以回工程资料重新读取候选。
 
+工程未登记 `hardware.part` 时，桌面从工程内构建输入识别完整料号：Keil `.uvprojx` 的 `<Device>`、IAR `.ewp` 的器件选项、`.em_skill.json` 的 `target_mcu`。检测结果只在「工程知识版本」展示，用户确认后才写入 `mcustudio.json`；多来源料号不一致返回冲突，不按优先级猜测。
+
 会话中的 `mcu_peripheral_edit` 复用页内确认卡。Host 展示整组源码替换和涉及的文件，用户批准后才重验并写入，随后返回实际 Diff。确认覆盖一次写入。
 
 Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅当缺失信息影响当前任务且无法从已有证据确认时提问，例如板卡版本、实物接线或目标选择。编译与结果回查走[会话构建指引](../../apps/agent-host/resources/embeddedskills/workflow/references/session-build.md)。
@@ -91,7 +94,7 @@ Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅�
 
 ## 知识 Skill
 
-`apps/agent-host/resources/knowledge-skills/` 是过渡期的通用流程 Skill 目录，交付 `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及各自 Reference；系列知识库不再复制到这里。项目知识库 Skill 放在当前工程 `.agent/<skill_id>/`，每个子目录是一套独立的 `kb-<domain>-<vendor>-<subject>` Skill，可自带 `query.cjs` 与 `references/`。`pnpm knowledge:skill:install` 安装后会把 `SKILL.md` 摘要写入用户级 `project-resource-grants.json`，并登记到 `knowledge/project-skills.json`；Host 只加载哈希仍匹配的 Skill。启用时两个目录都作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有对应 Skill，不影响启动。
+`apps/agent-host/resources/knowledge-skills/` 是过渡期的通用流程 Skill 目录，交付 `mcu-project-workflow`、`mcu-peripheral-config`、`mcu-clock-tree` 及各自 Reference；系列知识库不再复制到这里。项目知识库 Skill 放在当前工程 `.agent/<skill_id>/`，每个子目录是一套独立的 `kb-<domain>-<vendor>-<subject>` Skill，可自带 `query.cjs` 与 `references/`。`pnpm knowledge:skill:install` 安装后会把 `SKILL.md` 摘要写入用户级 `project-resource-grants.json`，并登记到 `knowledge/project-skills.json`；Host 只加载哈希仍匹配的 Skill。启用时两个目录都作为 Pi `additionalSkillPaths` 追加到既有 Skill 目录，正文与 Reference 都走现有 `read_skill`（按名称与相对路径），不另写资源加载；`skill_search`、目录预算与压缩续接行为不变。目录不存在时只有工具、没有对应 Skill，不影响启动。`MCU_KNOWLEDGE_SKILL_CATALOG` 配置时，料号保存或工程绑定成功后 Main 自动执行同一 `syncProjectSkills`；未配置时只提供工具，不自动安装项目 Skill。
 
 ## 宿主接口
 

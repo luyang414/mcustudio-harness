@@ -231,7 +231,12 @@ function ProjectOverview({ workspace, refresh }: {
         </dl>
         <p className={styles.note}>实际使用的 SDK、Pack 与宏以构建输入和日志为准。</p>
       </section>
-      <ProjectKnowledgeCard key={hardware.part} projectRoot={overview.root} />
+      <ProjectKnowledgeCard key={overview.root} projectRoot={overview.root} part={hardware.part}
+        onRegisterPart={async part => {
+          const saved = await workspace.save({ hardware: { ...hardware, part } })
+          setDetails(saved)
+          setNotice(`已在 mcustudio.json 登记完整料号 ${part}。`)
+        }} />
       {editor === undefined ? null : (
         <ProjectDetailsDialog editor={editor} signal={workspace.signal} save={workspace.save}
           onDismiss={() => setEditor(undefined)}

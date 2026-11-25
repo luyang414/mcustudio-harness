@@ -23,12 +23,20 @@ export interface ProjectKnowledgeRequest {
   readonly change?: ProjectKnowledgeChange
 }
 
+/** 从工程文件识别到、但尚未写入 `mcustudio.json` 的完整料号。 */
+export interface DetectedProjectPart {
+  readonly part: string
+  readonly source: 'project-config' | 'keil-device' | 'iar-device' | 'embedded-skill'
+}
+
 export interface ProjectKnowledgeView {
   readonly status: 'unbound' | 'bound' | 'invalid' | 'unavailable'
   readonly revision: number | null
   readonly binding?: ProjectKnowledgeChoice
   readonly choices: readonly ProjectKnowledgeChoice[]
   readonly problem?: string
+  /** 工程尚未登记料号时，桌面自动识别出的料号；用户确认后才写入工程。 */
+  readonly detected?: DetectedProjectPart
 }
 
 function revisionAt(value: unknown, path: string): number | null {
@@ -72,15 +80,25 @@ function choiceAt(value: unknown, path: string): ProjectKnowledgeChoice {
   }
 }
 
+function detectedPartAt(value: unknown, path: string): DetectedProjectPart {
+  const record = recordAt(value, path)
+  return {
+    part: idAt(record['part'], child(path, 'part')),
+    source: enumAt(record['source'], child(path, 'source'), ['project-config', 'keil-device', 'iar-device', 'embedded-skill']),
+  }
+}
+
 export function projectKnowledgeViewAt(value: unknown, path: string): ProjectKnowledgeView {
   const record = recordAt(value, path)
   const binding = optionalAt(record['binding'], child(path, 'binding'), choiceAt)
   const problem = optionalAt(record['problem'], child(path, 'problem'), textAt)
+  const detected = optionalAt(record['detected'], child(path, 'detected'), detectedPartAt)
   return {
     status: enumAt(record['status'], child(path, 'status'), ['unbound', 'bound', 'invalid', 'unavailable']),
     revision: revisionAt(record['revision'], child(path, 'revision')),
     choices: arrayAt(record['choices'], child(path, 'choices'), choiceAt),
     ...(binding === undefined ? {} : { binding }),
     ...(problem === undefined ? {} : { problem }),
+    ...(detected === undefined ? {} : { detected }),
   }
 }
