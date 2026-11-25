@@ -7,6 +7,7 @@ description: >-
   串口监控、查看 MCU 输出、二进制协议联调时自动触发，也兼容 /serial 显式调用。
   即使用户只是说"看看串口输出"、"发个 AT 命令"或"抓一下日志"，只要上下文涉及
   串口通信就应触发此 skill。
+  只做烧录/调试改用对应探针 Skill；远程 shell 或 SSH 用终端 Skill。
 argument-hint: "[scan|monitor|send|hex|log|mux|shell] ..."
 ---
 

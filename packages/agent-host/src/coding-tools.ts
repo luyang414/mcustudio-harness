@@ -285,7 +285,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'read_file',
       label: 'Read File',
-      description: '读取工作区内文本文件；返回从 1 开始的行号、实际显示范围和 EOF 或继续位置。默认最多 2000 行、48 KiB，单行最多 4 KiB；截断后按正文中的 offset 继续。目录使用 list_files。',
+      description: 'Read a text file inside the workspace; returns 1-based line numbers, the actual displayed range, and the EOF or continuation position. Defaults to at most 2000 lines and 48 KiB, with at most 4 KiB per line; continue from the offset shown in the body when truncated. Use list_files for directories. Example: read_file(path="src/app.ts", offset=1, limit=200).',
       promptSnippet: 'read_file(path, offset?, limit?) - read a workspace file',
       parameters: schema({
         type: 'object',
@@ -319,7 +319,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'read_image',
       label: 'Read Image',
-      description: '读取工作区内的 PNG/JPEG/WebP/GIF 图片并返回图片本身；大图由 Pi 自动缩放，无扩展名文件按文件签名识别。需要当前模型支持图片输入。',
+      description: 'Read a PNG/JPEG/WebP/GIF image inside the workspace and return the image itself; large images are downscaled by Pi and extension-less files are detected from their signature. Requires a model that accepts image input.',
       promptSnippet: 'read_image(file_path) - read a workspace PNG/JPEG/WebP/GIF image; requires an image-capable model',
       parameters: schema({
         type: 'object',
@@ -361,7 +361,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'list_files',
       label: 'List Files',
-      description: '列出工作区内目录一层的文件与子目录，最多 1000 项；截断时在正文提示，使用 find_files 或子目录收窄。排除受保护名称与符号链接。',
+      description: 'List one directory level inside the workspace, up to 1000 entries; truncation is noted in the body—narrow with find_files or a subdirectory. Excludes protected names and symlinks.',
       promptSnippet: 'list_files(path?) - list workspace files',
       parameters: schema({
         type: 'object',
@@ -391,7 +391,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'find_files',
       label: 'Find Files',
-      description: '按 glob 查找工作区内文件路径，不搜索内容。返回相对路径、数量、范围与完成状态；遵守 ignore 规则并排除受保护路径，截断或失败不能证明不存在。',
+      description: 'Find workspace file paths by glob without searching contents. Returns relative paths, count, range, and completion status; honors ignore rules and excludes protected paths, and truncation or failure cannot prove absence. Example: find_files(pattern="**/*.json").',
       promptSnippet: 'find_files(pattern, path?, limit?) - find file paths by glob; respects workspace ignore rules',
       parameters: schema({
         type: 'object',
@@ -427,7 +427,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'search_files',
       label: 'Search Files',
-      description: '按 ripgrep 正则搜索工作区内文本内容，返回路径、从 1 开始的行号、匹配行和完成状态。遵守 ignore 规则并排除受保护路径；支持 glob 和上下文，截断或失败不能证明不存在。',
+      description: 'Search workspace text content with a ripgrep regular expression and return paths, 1-based line numbers, matching lines, and completion status. Honors ignore rules and excludes protected paths; supports glob and context, and truncation or failure cannot prove absence. Example: search_files(pattern="TODO", glob="src/**/*.ts", context=2).',
       promptSnippet: 'search_files(pattern, path?, glob?, context?, limit?, ignoreCase?) - search text in workspace files',
       parameters: schema({
         type: 'object',
@@ -473,7 +473,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'write_file',
       label: 'Write File',
-      description: '创建或覆盖工作区内的文件；写入使用临时文件 + rename。',
+      description: 'Create or replace a file inside the workspace; writes go through a temporary file + rename. Prefer edit_file for focused changes; use write_file for new files or a deliberate full replacement.',
       promptSnippet: 'write_file(path, content) - create or replace a workspace file',
       parameters: schema({
         type: 'object',
@@ -500,7 +500,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'edit_file',
       label: 'Edit File',
-      description: '用精确文本替换修改工作区文件；oldText 必须在原文件中唯一匹配。',
+      description: 'Modify a workspace file with exact text replacements; oldText must match uniquely in the original file. Read the file first; each oldText must be unique. Prefer this over write_file for focused changes.',
       promptSnippet: 'edit_file(path, edits) - apply exact text replacements',
       parameters: schema({
         type: 'object',
@@ -546,7 +546,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'move_file',
       label: 'Move File',
-      description: '在工作区内移动或重命名文件。',
+      description: 'Move or rename a file inside the workspace.',
       promptSnippet: 'move_file(from, to) - move or rename a workspace file',
       parameters: schema({
         type: 'object',
@@ -581,7 +581,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'delete_file',
       label: 'Delete File',
-      description: '删除工作区内的文件或空目录。',
+      description: 'Delete a file or empty directory inside the workspace.',
       promptSnippet: 'delete_file(path) - delete a workspace file',
       parameters: schema({
         type: 'object',
@@ -610,8 +610,8 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       name: 'exec_command',
       label: 'Exec Command',
       description: options.mode === 'danger-full-access'
-        ? '执行项目构建、测试或检查命令；用户已启用完全权限，命令直接以当前用户权限执行，无 OS 文件隔离。'
-        : '执行项目构建、测试或检查命令；每次执行需确认。默认 workspace-write；Windows ACL 下 piped 子进程可能 EPERM，需要兼容权限时显式申请 sandboxMode=danger-full-access 并说明 justification；本次以当前用户权限执行，无 OS 文件隔离，绝不自动重试。',
+        ? 'Run a project build, test, or check command. The user enabled full access, so commands run with the current user\'s permissions and without OS file isolation. Example: command "python", args ["-B", "tools/build.py"]; pass an executable plus args, not a single shell line.'
+        : 'Run a project build, test, or check command; each execution requires confirmation. Defaults to workspace-write; under Windows ACL a piped child process may hit EPERM—when a compatible permission is required, explicitly request sandboxMode=danger-full-access with a justification; this call then runs with the current user\'s permissions and without OS file isolation, and is never retried automatically. Example: command "python", args ["-B", "tools/build.py"]; pass an executable plus args, not a single shell line.',
       promptSnippet: options.mode === 'danger-full-access'
         ? 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; full access is enabled'
         : 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; confirm each command',
@@ -758,7 +758,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'read_output',
       label: 'Read Output',
-      description: '按 toolCallId 读取本次会话中命令或 MCP 工具已保留的输出；每页按最终可见字节预算分页，超出执行器上限的内容无法恢复。',
+      description: 'Read output already retained by this session for a command or MCP tool by its toolCallId; each page is bounded by the final visible byte budget, and content beyond the executor limit cannot be recovered. Call it only after a truncated exec_command or MCP result, passing that toolCallId.',
       promptSnippet: `read_output(toolCallId, offset=0, limit=32768) - page retained output; each page is capped at ${READ_OUTPUT_PAGE_BYTES} UTF-8 bytes and nextOffset follows the actually returned text; executor overflow cannot be recovered`,
       parameters: schema({
         type: 'object',
@@ -788,7 +788,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'job_output',
       label: 'Read Job Output',
-      description: '读取后台任务自上次读取以来新增的输出；可选 wait 等待任务结束或超时。',
+      description: 'Read output added since the previous read for a background job; the optional wait blocks until the job finishes or the timeout expires.',
       promptSnippet: 'job_output(job_id, wait?, timeout_ms?) - read a background job; wait blocks until it settles or times out',
       parameters: schema({
         type: 'object',
@@ -820,7 +820,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'job_list',
       label: 'List Jobs',
-      description: '列出当前会话的后台任务及其状态。',
+      description: 'List the current session\'s background jobs and their status.',
       promptSnippet: 'job_list() - list background jobs',
       parameters: schema({ type: 'object', properties: {}, additionalProperties: false }),
       async execute() {
@@ -831,7 +831,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'job_kill',
       label: 'Kill Job',
-      description: '请求停止一个后台任务；取消会结束整棵进程树。',
+      description: 'Request cancellation of a background job; cancellation terminates the whole process tree.',
       promptSnippet: 'job_kill(job_id, reason?) - request cancellation of a background job',
       parameters: schema({
         type: 'object',
@@ -852,7 +852,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'todo_write',
       label: 'Update Todo List',
-      description: '更新当前会话的任务清单，传入完整列表并替换上一次清单；只用于实施阶段跟踪多步工作，不用于计划阶段。',
+      description: 'Update the current session task list by sending the complete list, replacing the previous one; use only during implementation to track multi-step work, not during planning (use exit_plan_mode), and skip it for single-step requests.',
       promptSnippet: 'todo_write(todos) - replace the whole task list; statuses: pending | in_progress | completed',
       parameters: schema({
         type: 'object',
@@ -889,7 +889,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
     {
       name: 'todo_read',
       label: 'Read Todo List',
-      description: '读取当前会话的完整任务清单（不受上下文压缩截断影响）；在更新清单前用它确认所有项目。',
+      description: 'Read the current session task list in full (not truncated by context compaction); use it to confirm all items before updating the list.',
       promptSnippet: 'todo_read() - read the full current task list, including items omitted from a compacted context',
       parameters: schema({ type: 'object', properties: {}, additionalProperties: false }),
       async execute() {
@@ -915,7 +915,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
   if (options.planMode === true) visible.push({
     name: 'exit_plan_mode',
     label: 'Submit Plan',
-    description: '提交完整 Markdown 计划供用户查看，必须以 # 标题 开头。计划模式下不得修改文件或执行命令。提交后仍保持计划模式，由用户退出。',
+    description: 'Submit the complete Markdown plan for user review; it must start with a level-one heading. Plan mode does not permit modifying files or running commands. The session stays in plan mode after submission until the user exits.',
     promptSnippet: 'exit_plan_mode(plan) - submit the proposed plan for user review',
     parameters: schema({
       type: 'object',

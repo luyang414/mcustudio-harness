@@ -1,0 +1,12 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`静态前缀逐变体稳定：同一输入字节一致，content hash 固定（SP-12/SP-14） 1`] = `
+{
+  "danger-full-access": "sha256:e52287c8448f4aff5335d92cc2a948f87b42d6e15bf65e7e998a79f192edb31a",
+  "read-only": "sha256:fd7b14cffa08535458cfc2e7c29f527a73d29c27a29197ea56e2fcf46d643e1d",
+  "workspace-write": "sha256:0133eb3d3be0969574f6ee0a29769f6c80233ab1f0d53c5b01f155f0204de25a",
+  "workspace-write+knowledge": "sha256:12196fcde546a4e78efe2b47fb66ae796591c15a513efb625b377c0303a853e3",
+  "workspace-write+plan": "sha256:083dce627364a5736077b8754c2e05a9e5f03c68b6e905fb7634e5e36aef831b",
+  "workspace-write+subagents": "sha256:e9854ded8d09aaf60f14cd08ef1e6d737f188268befa490f0d038ca8a7498612",
+}
+`;

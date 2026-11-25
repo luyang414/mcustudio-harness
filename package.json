@@ -43,6 +43,7 @@
     "verify:vendor": "tsx scripts/verify-vendor-provenance.ts",
     "test:skills": "python -B apps/agent-host/resources/embeddedskills/.github/maintenance/run_tests.py",
     "verify:docs": "tsx scripts/verify-docs.ts",
+    "evaluate:system-prompt": "tsx scripts/evaluate-system-prompt.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
     "test:coverage": "vitest run --coverage",

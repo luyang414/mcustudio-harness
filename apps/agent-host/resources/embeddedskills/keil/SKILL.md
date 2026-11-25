@@ -6,6 +6,7 @@ description: >-
   flash 子命令仅作为兼容入口保留。当用户提到 Keil、MDK、uVision、UV4、
   Target 枚举、编译、重建、清理、烧录、下载固件、flash 时自动触发，也兼容 /keil 显式调用。
   即使用户只是说"编译一下"或"烧录到板子上"，只要上下文涉及嵌入式 Keil 工程就应触发此 skill。
+  只用其它构建入口的工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
 argument-hint: "[scan|targets|build|rebuild|clean|flash] ..."
 ---
 

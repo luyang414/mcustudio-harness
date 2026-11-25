@@ -6,6 +6,7 @@ description: >-
   CMake 嵌入式编译、Ninja 构建、ELF 大小分析、arm-gcc、交叉编译、cmake --build、
   cmake --preset 时自动触发，也兼容 /gcc 显式调用。即使用户只是说"编译一下"或
   "看看固件多大"，只要上下文涉及 CMake 嵌入式 GCC 工程就应触发此 skill。
+  非 CMake 工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
 argument-hint: "[scan|presets|configure|build|rebuild|clean|size] ..."
 ---
 

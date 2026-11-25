@@ -8,6 +8,7 @@ description: >-
   内存读写、semihosting 时自动触发，也兼容 /openocd 显式调用。
   即使用户只是说"烧录一下"、"启动 GDB Server"、"擦除芯片"、"看看寄存器"、"单步调试"
   或"抓一下 semihosting"，只要上下文涉及 OpenOCD 支持的开源调试器就应触发此 skill。
+  J-Link 专用能力改用对应探针 Skill，CMSIS-DAP 只需烧录可比较另一探针 Skill；只做串口收发用串口 Skill。
 argument-hint: "[probe|flash|erase|reset|reset-init|targets|flash-banks|adapter-info|raw|gdb-server|gdb|halt|resume|step|reg|read-mem|write-mem|bp|rbp|run-to|semihosting|itm] ..."
 ---
 

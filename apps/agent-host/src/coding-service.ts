@@ -72,7 +72,7 @@ import {
 import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
-import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
+import { buildCodingSystemPrompt, codingRuntimeContext, formatAgentStatus } from './coding-system-prompt.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
@@ -1460,6 +1460,12 @@ const settleFinalizing = async (): Promise<void> => {
           ]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
+          formatAgentStatus({
+            permission: executionMode,
+            planMode: executionPlanMode,
+            changedFiles: [...changedFiles],
+            ...(goal?.phase === 'active' ? { goal: { objective: goal.objective, phase: goal.phase } } : {}),
+          }),
         ]
       },
       codingContinuation: () => {
@@ -1653,12 +1659,12 @@ const settleFinalizing = async (): Promise<void> => {
         if (knowledge !== undefined) tools.push(knowledge.tool(), knowledge.referenceTool())
         if (knowledge !== undefined && canMutate) tools.push({
           name: 'mcu_peripheral_edit',
-          label: '确认外设改动',
-          description: '提交一组精确的外设源码改动。换脚需要工程绑定下的已核对路由和占用证据。用户确认后 Host 复核并写入，返回实际 Diff。',
+          label: 'Confirm Peripheral Edit',
+          description: 'Submit a set of exact peripheral source changes. A pin change requires a source_checked route and occupancy evidence under the project binding. After user confirmation the Host re-validates and writes, returning the actual diff.',
           parameters: {
             type: 'object', additionalProperties: false, required: ['summary', 'changes'],
             properties: {
-              summary: { type: 'string', minLength: 1, maxLength: 2000, description: '说明目标、实例和引脚、当前值和目标值、保留行为、依据及缺口' },
+              summary: { type: 'string', minLength: 1, maxLength: 2000, description: 'Describe the target instance and pin, current and target values, preserved behavior, evidence, and gaps' },
               changes: { type: 'array', minItems: 1, maxItems: 6, items: {
                 type: 'object', additionalProperties: false, required: ['path', 'edits'],
                 properties: {

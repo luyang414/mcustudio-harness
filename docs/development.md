@@ -28,6 +28,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm knowledge:resources:verify` | 核验暂存资源：哈希、布局、解释器隔离、固定入口离线调用；`--sample <样本目录>` 追加真实 `context`/`facts`/`assess` |
 | `pnpm knowledge:skill:install -- --project <工作区> --source <kb-* 目录> --preference <用户级目录>` | 安装项目知识库 Skill 到 `.agent/`，并写入用户级授权和安装登记 |
 | `pnpm knowledge:skill:sync -- --project <工作区> --catalog <catalog.json> --preference <用户级目录>` | 按工程 `knowledgeTargets[]` 从目录清单选择并安装匹配的 Skill |
+| `pnpm evaluate:system-prompt` | 输出每个提示词变体的 content hash 与 token 估算到 `.cache/prompt-eval/latest.json`；`-- --baseline <report.json>` 对比改动 |
 
 打包和 CDP 验收使用 `%TEMP%/mcustudio-runs-v1` 下的独立暂存目录，正常结束时回收本轮副本。下次运行会检查满 24 小时的残留，在记录的进程已退出后回收。打包失败时可用 `MCU_KEEP_PACK_STAGE=1` 暂留现场供排查。通过 `MCU_PACK_STORE_DIR` 指定的外部依赖目录由调用方管理。
 

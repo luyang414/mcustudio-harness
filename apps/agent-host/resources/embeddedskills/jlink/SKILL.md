@@ -6,6 +6,7 @@ description: >-
   当用户提到 J-Link、JLink、RTT、烧录固件、写内存、读内存、寄存器查看、目标复位、探针连通性检查、
   在线调试、单步、断点、调用栈时自动触发，也兼容 /jlink 显式调用。
   即使用户只是说"烧录一下"、"看看 RTT 输出"或"调试一下"，只要上下文涉及 J-Link 探针就应触发此 skill。
+  CMSIS-DAP/DAPLink 探针改用对应探针 Skill；只做串口收发用串口 Skill。
 argument-hint: "[info|flash|read-mem|write-mem|regs|reset|halt|go|step|run-to|rtt|swo|gdb] ..."
 ---
 

@@ -1,6 +1,6 @@
 ---
 name: workflow
-description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具与探针、推荐最佳构建/烧录/调试组合，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。
+description: 嵌入式工程编译、构建与固件调试入口。用于识别工程与固件、核对本机工具与探针、推荐最佳构建/烧录/调试组合，串联编译、烧录、下载后断在 main、断点单步和崩溃现场采集；plan/diagnose 的工程发现与构建建议只覆盖 Keil、CMake/GCC、EIDE。只做单点编译、只做烧录/调试、只做串口收发时改用对应具体 Skill；纯问答不触发。
 argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 

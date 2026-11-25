@@ -3,6 +3,7 @@ name: iar
 description: >-
   发现和编译 IAR Embedded Workbench（IAR/EWARM）.ewp 工程。选择 Configuration，
   调用 IarBuild 执行增量构建、重建或清理，并定位该配置的 ELF、HEX、BIN 等产物。
+  Keil 或 CMake 工程改用对应构建 Skill；只做烧录/调试用对应探针 Skill；只做串口收发用串口 Skill。
 ---
 
 # IAR Embedded Workbench

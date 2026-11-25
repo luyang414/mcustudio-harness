@@ -7,6 +7,7 @@ description: >-
   unify_builder、VS Code EIDE 扩展、Cl.eide 时自动触发，也兼容 /eide 显式调用。
   即使用户只是说"用 EIDE 编译一下"或"EIDE 烧录到板子上"，只要上下文涉及
   EIDE 嵌入式工程就应触发此 skill。
+  没有 eide.yml 或只有旧 .eide/eide.json 时改用对应构建 Skill，不要自己拼构建命令。
 argument-hint: "[scan|configs|build|rebuild|clean|size] ..."
 ---
 

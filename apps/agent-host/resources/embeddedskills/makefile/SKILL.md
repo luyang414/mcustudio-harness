@@ -3,6 +3,7 @@ name: makefile
 description: >-
   构建以 GNU Makefile 为入口的嵌入式项目。选择 make 可执行文件、规则目标、交叉工具链和变量，
   执行构建、清理、重建并定位固件产物。适用于 GNUmakefile、Makefile、makefile 或显式 .mk 入口。
+  CMake 生成器产出的 Makefile 交给项目 CMake 流程；其它构建入口的工程改用对应构建 Skill；只做串口收发用串口 Skill。
 ---
 
 # GNU Make 固件构建
