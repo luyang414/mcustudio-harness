@@ -1683,13 +1683,15 @@ if (!gotLock) {
       })
       const captionMenuItems = (name: 'application' | 'edit', language: string): MenuItemConstructorOptions[] => {
         const labels = captionLabels(language)
+        const repositories = loadRepositories(repositoriesFilePath(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined))
         if (name === 'application') {
           return [
             { label: labels.about, click: () => {
-              void dialog.showMessageBox({ type: 'info', title: labels.about, message: 'McuStudio Harness', detail: `版本 ${app.getVersion()}` })
+              const detail = [`版本 ${app.getVersion()}`, '', '相关仓库：', ...repositories.map((entry) => `· ${entry.name}（${entry.role}）`)].join('\n')
+              void dialog.showMessageBox({ type: 'info', title: labels.about, message: 'McuStudio Harness', detail })
             } },
             { label: labels.repositories, submenu: repositoryMenuItems(
-              loadRepositories(repositoriesFilePath(app.getAppPath(), app.isPackaged ? process.resourcesPath : undefined)),
+              repositories,
               {
                 openFolder: (folder) => { void electronShell.openPath(folder) },
                 openUrl: (url) => { void electronShell.openExternal(url) },
