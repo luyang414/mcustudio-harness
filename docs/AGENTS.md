@@ -18,8 +18,11 @@
 | `docs/testing.md` | 检查矩阵、证据层级、E2E 授权规则 | 功能需求 |
 | `docs/defensive-patterns/*.md` | 从真实缺陷提炼、评审必须执行的规则 | 事故叙事、类型定义 |
 | `docs/postmortem/*.md` | 真实事故的机制、时间线与护栏 | 日常修复记录、计划 |
+| `docs/superpowers/specs/*.md`、`docs/superpowers/plans/*.md` | Superpowers 的设计规格与实施计划，按 `YYYY-MM-DD-<topic>-design.md` / `YYYY-MM-DD-<feature>-plan.md` 命名 | 产品需求、工程契约、可重复操作 |
 | `docs/research/*.md` | 带日期的非规范历史快照与实验证据 | 任何当前约束或规范声明 |
 | `.agents/skills/*/SKILL.md` | 可重复的操作流程 | 产品或工程事实 |
+
+`docs/superpowers/` 仅承载工作流规格与计划，不替代 `docs/product.md`、`docs/subsystems/`；`.superpowers/` 是 gitignored 的临时草稿目录，不放正式文档。
 
 ## 文档类型
 

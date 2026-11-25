@@ -9,11 +9,15 @@
     "docs/architecture.md": { "maxCharacters": 20000 },
     "docs/security.md": { "maxCharacters": 25000 },
     "docs/development.md": { "maxCharacters": 22000 },
-    "docs/testing.md": { "maxCharacters": 25000 }
+    "docs/testing.md": { "maxCharacters": 25000 },
+    "docs/superpowers/README.md": { "maxCharacters": 5000 },
+    "docs/superpowers/README.zh-CN.md": { "maxCharacters": 5000 }
   },
   "patterns": [
     { "glob": "docs/subsystems/*.md", "maxCharacters": 16000 },
     { "glob": "docs/defensive-patterns/*.md", "maxCharacters": 12000 },
-    { "glob": "docs/postmortem/*.md", "maxCharacters": 12000 }
+    { "glob": "docs/postmortem/*.md", "maxCharacters": 12000 },
+    { "glob": "docs/superpowers/specs/*.md", "maxCharacters": 20000 },
+    { "glob": "docs/superpowers/plans/*.md", "maxCharacters": 16000 }
   ]
 }

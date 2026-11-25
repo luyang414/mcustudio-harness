@@ -43,7 +43,7 @@ const anchors = (text: string): Set<string> => {
 const TOP_LEVEL_DOCS = new Set([
   'AGENTS.md', 'product.md', 'engineering.md', 'architecture.md', 'security.md', 'development.md', 'testing.md',
 ])
-const DOC_DIRS = new Set(['research', 'subsystems', 'defensive-patterns', 'postmortem'])
+const DOC_DIRS = new Set(['research', 'subsystems', 'defensive-patterns', 'postmortem', 'superpowers'])
 const PRIVATE_DOC_DIRS = new Set(['requirements'])
 const RESEARCH_NAME = /^\d{4}-\d{2}-\d{2}-[a-z0-9][a-z0-9-]*\.md$/u
 const POSTMORTEM_NAME = /^\d{4}-[a-z0-9][a-z0-9-]*\.md$/u

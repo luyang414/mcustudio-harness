@@ -2,6 +2,7 @@
 .idea/
 .workbuddy/
 深入Agent/
+.superpowers/
 docs/requirements/archive/
 
 # Tooling / build residue
