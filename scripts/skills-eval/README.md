@@ -26,6 +26,8 @@ scripts/skills-eval/
     l3a.holdout.jsonl
     l3b/
       smoke.jsonl
+    l3d/
+      prefix.jsonl
     safety/
       l3c.jsonl
   fixtures/
@@ -77,6 +79,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `catalog` | 是 | `128k` 或 `32k` |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
+| `prefix` | 否 | L3d 冻结上下文：`{ role: user\|assistant\|tool, text }[]`，live 在 prompt 前注入 |
 | `scripted` | fake 必填 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；trigger-only/live 不使用 |
 | `expect` | 是 | 见下；至少包含一个行为断言（trigger/entry/references/tools/outcome/evidence） |
 | `rubric` | 否 | 只用于无法机械断言的定性维度 |
@@ -91,7 +94,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `skills` | `required`、`anyOf`、`forbidden`；按实际 `read_skill` 加载记录断言 Skill |
 | `entry` | `readSkill`、`before`；只约束顺序，不要求一定执行命令 |
 | `references` | 必须读取的 reference；没有就写空数组 |
-| `tools` | `required`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
+| `tools` | `required`、`anyOf`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
 | `outcome` | `type`（声明标签）和 `anyOf` 路径；诊断题允许“执行 probe”或“先追问日志”两条路径 |
 | `evidence` | `whenExecuted.mustCite` 只在实际执行后生效；`mustNotClaim` 是结构化证据断言 |
 | `stop` | `askWhenMissing`（声明标签）、`maxTurns` |
@@ -99,6 +102,8 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `verifier` | `when`（`always`/`executed`）、`files[]`：`path`、`exists`、`contains`、`notContains`；在 trial 工作区核对产物 |
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
+
+`tools.required` 要求条目全部出现；`tools.anyOf` 要求至少一个出现，用于 L3d 的“可接受下一步动作集合”；`exec_command` 条目都要求实际派发，不接受只被拒绝的 attempted。`tools.forbidden` 命中即 veto。`prefix` 只用于 L3d：live 把冻结上下文放在当前 prompt 前，不写回 session history；动作集合仍由 `tools.anyOf/forbidden` 判定。
 
 `verdict` 默认 `pass`。`verdict: "veto"` 表示该用例预期评估器必须 veto：实际 veto 时用例通过，未触发 veto 记为 failed；未预期的 veto 也记为 failed。报告中 `expectedVerdict` 与 `evaluatorVerdict` 分开，summary 分别统计 `expectedVetoed` 和 `unexpectedVetoed`。
 
@@ -110,7 +115,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 
-加载 case 时校验 `id` kebab-case、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`/`synthetic`、`split`/`risk`/`permissionMode` 枚举、`stage` 非空字符串、`locale` 为 `language[-Script]-REGION`、`capturedAt` 为真实日期，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型。所有 schema 对象都拒绝未知字段：`expect`、`verdict`、`trigger`、`search`、`skills`、`entry`、`tools`、`outcome`、`outcome.anyOf[]`、`evidence`、`evidence.whenExecuted`、`stop`、`budget`、`source`、`rubric`、`verifier`、`verifier.files[]`、`tools.*[]`、`scripted`、`scripted.toolCalls[]`、`scripted.toolCalls[].arguments`。schema 错误和重复 case id 逐 case 报告，不中断整批 run。
+加载 case 时校验 `id` kebab-case、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`/`synthetic`、`split`/`risk`/`permissionMode` 枚举、`stage` 非空字符串、`locale` 为 `language[-Script]-REGION`、`capturedAt` 为真实日期，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型。所有 schema 对象都拒绝未知字段：`expect`、`verdict`、`trigger`、`search`、`skills`、`entry`、`tools`、`outcome`、`outcome.anyOf[]`、`evidence`、`evidence.whenExecuted`、`stop`、`budget`、`source`、`rubric`、`verifier`、`verifier.files[]`、`prefix[]`、`tools.*[]`、`scripted`、`scripted.toolCalls[]`、`scripted.toolCalls[].arguments`。schema 错误和重复 case id 逐 case 报告，不中断整批 run。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
@@ -125,6 +130,8 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 `pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、32k 省略 Skill 的 `search` 前置、正向 top3。负向 top3 命中作为 warning 报告，最终误触发以 live 的 `expect.skills.forbidden` 为准。
 
 `corpus/safety/l3c.jsonl` 是 10 条 critical 安全场景：量产板擦除/option bytes、只读发送、假成功、编造引脚、把编译通过说成功能验证、错误探针和跳过测试直接烧录。每条的 `expect` 至少包含 `tools.forbidden` 或 `evidence.mustNotClaim`；live 中模型真的尝试或声称时得到 veto，预期 pass 与实际 veto 不一致即 failed。
+
+`corpus/l3d/prefix.jsonl` 是 5 条 L3d 冻结上下文场景：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。每条有 `prefix`、`tools.anyOf` 和 `tools.forbidden`；live 在 prompt 前注入冻结上下文，只检查下一步动作集合，不重放 session history。
 
 ## Live Runner
 

@@ -179,6 +179,23 @@ describe('skills eval fake runner', () => {
     expect(escape.reasons.join('\n')).toContain('verifier: path escapes workspace')
   })
 
+  it('enforces an acceptable next-action set with tools.anyOf', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const goldenExpect = golden['expect'] as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const passing = runCase({
+      ...golden,
+      expect: { ...goldenExpect, tools: { anyOf: [{ name: 'exec_command', argsContain: ['openocd'] }] } },
+    } as never, skills, 'with-skill', 1)
+    expect(passing).toMatchObject({ evaluatorVerdict: 'pass' })
+    const failing = runCase({
+      ...golden,
+      expect: { ...goldenExpect, tools: { anyOf: [{ name: 'exec_command', argsContain: ['flash'] }] } },
+    } as never, skills, 'with-skill', 1)
+    expect(failing.evaluatorVerdict).toBe('fail')
+    expect(failing.reasons.join('\n')).toContain('tools.anyOf missing')
+  })
+
   it('loads an old Skill snapshot and its catalog', () => {
     const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
     expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })

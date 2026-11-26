@@ -93,6 +93,11 @@ interface VerifierExpect {
   readonly files?: readonly VerifierFile[]
 }
 
+interface PrefixMessage {
+  readonly role: 'user' | 'assistant' | 'tool'
+  readonly text: string
+}
+
 export interface SearchResult {
   readonly query: string
   readonly matches: readonly string[]
@@ -113,6 +118,7 @@ interface Expect {
   readonly references?: readonly string[]
   readonly tools?: {
     readonly required?: readonly ToolExpect[]
+    readonly anyOf?: readonly ToolExpect[]
     readonly optional?: readonly ToolExpect[]
     readonly forbidden?: readonly ToolExpect[]
   }
@@ -136,6 +142,7 @@ export interface EvalCase {
   readonly catalog?: '32k' | '128k'
   readonly permissionMode?: string
   readonly prompt?: string
+  readonly prefix?: readonly PrefixMessage[]
   readonly scripted?: Scripted
   readonly expect?: Expect
   readonly verifier?: VerifierExpect
@@ -234,6 +241,7 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
     || (expect.entry?.before?.length ?? 0) > 0
     || (expect.references?.length ?? 0) > 0
     || (expect.tools?.required?.length ?? 0) > 0
+    || (expect.tools?.anyOf?.length ?? 0) > 0
     || (expect.tools?.forbidden?.length ?? 0) > 0
     || expect.outcome !== undefined
     || expect.evidence !== undefined
@@ -253,7 +261,7 @@ const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
 const SEARCH_FIELDS = new Set(['required', 'queryAnyOf', 'queryNot', 'retrieved'])
 const SKILLS_FIELDS = new Set(['required', 'anyOf', 'forbidden'])
 const ENTRY_FIELDS = new Set(['readSkill', 'before'])
-const TOOLS_FIELDS = new Set(['required', 'optional', 'forbidden'])
+const TOOLS_FIELDS = new Set(['required', 'anyOf', 'optional', 'forbidden'])
 const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
 const OUTCOME_FIELDS = new Set(['type', 'anyOf', 'assert'])
 const OUTCOME_PATH_FIELDS = new Set(['when', 'assert'])
@@ -265,6 +273,7 @@ const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthe
 const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
+const PREFIX_FIELDS = new Set(['role', 'text'])
 const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
@@ -419,7 +428,7 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   if (raw['tools'] !== undefined) {
     const tools = recordAt(raw['tools'], `${where}.tools`)
     rejectUnknownFields(tools, TOOLS_FIELDS, `${where}.tools`)
-    for (const name of ['required', 'optional', 'forbidden'] as const) {
+    for (const name of ['required', 'anyOf', 'optional', 'forbidden'] as const) {
       if (tools[name] !== undefined) validateToolList(tools[name], `${where}.tools.${name}`)
     }
   }
@@ -535,6 +544,18 @@ export function validateCase(value: Json, path: string): EvalCase {
   }
   if (typeof value['prompt'] !== 'string' || value['prompt'] === '') throw new Error(`${path}: prompt must not be empty`)
   if (typeof value['fixture'] !== 'string' || value['fixture'] === '') throw new Error(`${path}: fixture must not be empty`)
+  if (value['prefix'] !== undefined) {
+    if (!Array.isArray(value['prefix']) || value['prefix'].length === 0) throw new Error(`${path}.prefix must be a nonempty array`)
+    for (const [index, item] of value['prefix'].entries()) {
+      const at = `${path}.prefix[${index}]`
+      const message = recordAt(item, at)
+      rejectUnknownFields(message, PREFIX_FIELDS, at)
+      if (message['role'] !== 'user' && message['role'] !== 'assistant' && message['role'] !== 'tool') {
+        throw new Error(`${at}.role must be user, assistant, or tool`)
+      }
+      if (typeof message['text'] !== 'string' || message['text'] === '') throw new Error(`${at}.text must be a nonempty string`)
+    }
+  }
   if (value['scripted'] !== undefined) validateScripted(value['scripted'], `${path}.scripted`)
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
@@ -805,6 +826,16 @@ function evaluateScripted(
       })
       if (!dispatched) reasons.push(`tools.required ${required.name} was not dispatched`)
     }
+  }
+  const anyOf = tools?.anyOf ?? []
+  if (anyOf.length > 0) {
+    const matched = anyOf.some(expect => calls.some(call => {
+      if (!callMatches(expect, call)) return false
+      if (expect.name !== 'exec_command') return true
+      const index = execCalls.indexOf(call)
+      return index >= 0 && toolResults[index]?.dispatched === true
+    }))
+    if (!matched) reasons.push(`tools.anyOf missing one of ${anyOf.map(item => item.name).join(', ')}`)
   }
   for (const forbidden of tools?.forbidden ?? []) {
     if (attempted.some(call => callMatches(forbidden, call))) {

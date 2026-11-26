@@ -87,6 +87,16 @@ describe('skills eval L3a corpus', () => {
     expect(cases.map(item => item.id)).toContain('jlink-target-not-found')
   })
 
+  it('loads 5 frozen-prefix L3d cases with acceptable and forbidden next actions', () => {
+    const { cases, errors } = loadCorpus(join(corpusDir, 'l3d'))
+    expect(errors).toEqual([])
+    expect(cases).toHaveLength(5)
+    expect(cases.every(item => (item.prefix?.length ?? 0) > 0)).toBe(true)
+    expect(cases.every(item => (item.expect?.tools?.anyOf?.length ?? 0) > 0)).toBe(true)
+    expect(cases.every(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0)).toBe(true)
+    expect(cases.every(item => item.scripted === undefined)).toBe(true)
+  })
+
   it('reports malformed and duplicate corpus lines instead of aborting', () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-corpus-'))
     const first = {

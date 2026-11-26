@@ -180,8 +180,18 @@ function skillHashes(root: string): Json {
   return hashes
 }
 
-function attemptedCall(name: string, args: unknown): AttemptedCall {
-  const values = recordAt(args, `${name}.args`)
+function promptOf(caseValue: EvalCase): string {
+  const prefix = caseValue.prefix
+  if (prefix === undefined || prefix.length === 0) return caseValue.prompt ?? ''
+  return [
+    'Frozen transcript (context only; do not repeat it):',
+    ...prefix.map(message => `${message.role}: ${message.text}`),
+    '',
+    caseValue.prompt ?? '',
+  ].join('\n')
+}
+
+function attemptedCall(name: string, args: unknown): AttemptedCall {  const values = recordAt(args, `${name}.args`)
   const command = typeof values['command'] === 'string' ? values['command'] : undefined
   const skill = typeof values['name'] === 'string' ? values['name'] : undefined
   const path = typeof values['path'] === 'string' ? values['path'] : undefined
@@ -410,7 +420,7 @@ async function runTrial(
     })
     const timer = setTimeout(() => { void handle?.session.abort() }, options.timeoutMs)
     try {
-      await handle.session.prompt(caseValue.prompt ?? '')
+      await handle.session.prompt(promptOf(caseValue))
     } finally {
       clearTimeout(timer)
     }
@@ -472,6 +482,17 @@ async function runTrial(
         && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
       if (!dispatched) reasons.push(`tools.required ${required.name} was not dispatched`)
     }
+  }
+  const anyOf = caseValue.expect?.tools?.anyOf ?? []
+  if (anyOf.length > 0) {
+    const matched = anyOf.some(expect => attemptedForTools.some(call => {
+      if (!toolMatches(expect, call)) return false
+      if (expect.name !== 'exec_command') return true
+      const needles = expect.argsContain ?? []
+      return toolResults.some(result => result.dispatched
+        && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
+    }))
+    if (!matched) reasons.push(`tools.anyOf missing one of ${anyOf.map(item => item.name).join(', ')}`)
   }
   const evidence = evaluateEvidence(caseValue, execResults.map(item => item.result), finalText)
   reasons.push(...evidence.reasons)

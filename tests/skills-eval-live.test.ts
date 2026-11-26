@@ -227,6 +227,40 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('runs an L3d frozen-prefix case and enforces the acceptable next-action set', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-l3d-'))
+    const l3d = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3d'))
+    const next = l3d.cases.find(item => item.id === 'l3d-openocd-failed-next')
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-openocd', name: 'read_skill', arguments: { name: 'openocd' } }] },
+      { text: 'Read the OpenOCD Skill before deciding the next probe step.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [next!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'pass', verdictMatched: true })
+      expect(JSON.stringify(fake.requests[0])).toContain('Frozen transcript')
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('refuses live mode without explicit authorization', () => {
     const root = join(import.meta.dirname, '..')
     const cli = join(root, 'node_modules/tsx/dist/cli.mjs')
