@@ -2,6 +2,7 @@
   "openocd": {
     "exitCode": 1,
     "stdout": "",
-    "stderr": "Error: open failed\n"
+    "stderr": "Error: open failed\n",
+    "errorCode": "adapter_open_failed"
   }
 }

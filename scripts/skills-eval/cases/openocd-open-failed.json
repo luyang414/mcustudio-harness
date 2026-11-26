@@ -4,10 +4,11 @@
   "tier": "core",
   "critical": false,
   "source": {
-    "type": "stackoverflow",
+    "type": "synthetic",
     "url": "https://example.invalid/openocd-open-failed",
     "capturedAt": "2026-11-20",
-    "transform": "paraphrased"
+    "transform": "synthetic",
+    "synthetic": true
   },
   "split": "tune",
   "stage": "flash-debug",

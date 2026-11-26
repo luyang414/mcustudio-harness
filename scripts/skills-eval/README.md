@@ -58,6 +58,8 @@ scripts/skills-eval/
 | `stop` | `askWhenMissing`、`maxTurns` |
 | `budget` | `maxToolCalls`、`maxTokens` |
 
+`argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
+
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
 ## Fixture 契约
@@ -76,10 +78,13 @@ fixtures/<name>/
   "openocd": {
     "exitCode": 1,
     "stdout": "",
-    "stderr": "Error: open failed\n"
+    "stderr": "Error: open failed\n",
+    "errorCode": "adapter_open_failed"
   }
 }
 ```
+
+`errorCode` 是夹具的确定性错误码，受控执行器把它写入 tool result 的 `error.code`；缺省时只保留 `stdout`、`stderr` 和 `exitCode`。
 
 受控执行器规则：
 
