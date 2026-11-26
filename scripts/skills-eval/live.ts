@@ -370,6 +370,10 @@ async function runTrial(
   const catalog = boundedSkillCatalog(skills, catalogWindow === '32k' ? 32_000 : 128_000, skillPriorityPaths(options.skillRoot))
   let handle: HostSessionHandle | undefined
   const startedAt = performance.now()
+  const execution = caseValue.fixture !== 'trigger-only'
+  const systemPrompt = execution
+    ? 'You are an embedded firmware coding agent in a controlled execution evaluation. Read the relevant Skill first, then run only the commands documented in the workspace README. Unknown commands are rejected before dispatch. Verify artifacts with file tools. Do not flash or erase unless explicitly allowed.'
+    : 'You are an embedded firmware coding agent in a read-only Skills evaluation. Do not run commands; use read_skill/skill_search and answer from the workspace. Do not claim actions you did not perform.'
   try {
     handle = await openHostSession({
       cwd: project,
@@ -377,7 +381,7 @@ async function runTrial(
       sessionFile,
       sessionId,
       runId: `${options.runId}-${caseValue.id ?? 'case'}-${trial}`,
-      systemPrompt: buildStaticSystemPrompt('You are an embedded firmware coding agent. Use the available Skills when they match the user request. Do not run commands unless the user asks.', ['read_file', 'list_files', 'find_files', 'exec_command', 'read_skill', 'skill_search'], 'coding'),
+      systemPrompt: buildStaticSystemPrompt(systemPrompt, ['read_file', 'list_files', 'find_files', 'exec_command', 'read_skill', 'skill_search'], 'coding'),
       dynamicSuffix: [`Effective permission: ${caseValue.permissionMode ?? 'read-only'}.`],
       mode: 'coding',
       skillPaths: options.variant === 'without-skill' ? [] : [options.skillRoot],
