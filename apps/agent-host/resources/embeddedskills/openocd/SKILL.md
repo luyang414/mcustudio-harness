@@ -33,8 +33,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
   "scripts_dir": "",
   "gdb_port": 3333,
   "telnet_port": 4444,
-  "gdb_exe": "",
-  "operation_mode": 1
+  "gdb_exe": ""
 }
 ```
 
@@ -43,7 +42,8 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 - `gdb_port`：GDB Server 端口，默认 3333
 - `telnet_port`：Telnet 端口，默认 4444
 - `gdb_exe`：arm-none-eabi-gdb 路径，GDB 调试子命令（run/backtrace/locals）需要
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
+- 旧配置 `operation_mode >= 3` 仍拒绝 `raw`（`confirmation_required`），作为兼容保护；新配置不再提供该字段。
 
 ### 工程级配置（.embeddedskills/config.json）
 
@@ -126,7 +126,7 @@ board/interface/target 等工程参数统一在工作区的 `.embeddedskills/con
 4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
 5. 已知 `board` 时优先使用 `-f board/*.cfg`，否则组合 `-f interface/*.cfg -f target/*.cfg`
 6. `board`、`interface`、`target` 同时缺失时，不自动拼接组合，直接要求用户补充
-7. 按 `operation_mode` 决定是否需要确认后执行
+7. 破坏性动作遵循宿主权限模式；脚本不自行确认
 8. 根据子命令调用对应脚本
 9. 统一解析输出中的 `Info`、`Error` 和就绪日志，返回结构化结果
 10. 成功执行后，将确认过的参数写回 `.embeddedskills/config.json`

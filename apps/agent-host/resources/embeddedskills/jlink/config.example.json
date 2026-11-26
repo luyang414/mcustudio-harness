@@ -5,6 +5,5 @@
   "gdb_exe": "C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\bin\\arm-none-eabi-gdb.exe",
   "serial_no": "",
   "rtt_telnet_port": 0,
-  "swo_command": [],
-  "operation_mode": 1
+  "swo_command": []
 }

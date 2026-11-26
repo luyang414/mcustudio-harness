@@ -31,15 +31,14 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 {
   "cmake_exe": "cmake",
   "toolchain_prefix": "arm-none-eabi-",
-  "toolchain_path": "",
-  "operation_mode": 1
+  "toolchain_path": ""
 }
 ```
 
 - `cmake_exe`：cmake 可执行文件路径，默认从 PATH 查找
 - `toolchain_prefix`：工具链前缀，默认 `arm-none-eabi-`，用于定位 size 等工具
 - `toolchain_path`：工具链 bin 目录，为空时从 PATH 查找
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
 
@@ -89,7 +88,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 2. 未提供有效子命令时默认执行 `scan`
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 发现多个工程或多个 preset 时列出选项让用户选择，绝不自动猜测
-5. `configure/build/rebuild/clean` 按 `operation_mode` 决定是否需要确认
+5. `configure/build/rebuild/clean` 遵循宿主权限模式；脚本不自行确认
 6. `build` 前自动检测是否已 configure，未配置时提示先执行 configure
 7. `build/rebuild` 成功后返回 `elf_file`，供 `jlink/openocd` 继续使用
 8. `size` 默认分析最近一次构建产物的 .elf 文件

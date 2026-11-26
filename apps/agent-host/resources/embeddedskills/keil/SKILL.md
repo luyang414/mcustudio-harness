@@ -27,13 +27,12 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 
 ```json
 {
-  "uv4_exe": "C:\\Keil_v5\\UV4\\UV4.exe",
-  "operation_mode": 1
+  "uv4_exe": "C:\\Keil_v5\\UV4\\UV4.exe"
 }
 ```
 
 - `uv4_exe`：UV4.exe 完整路径。Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`；先查本机配置和 PATH，找不到时用该路径或用户提供的路径。
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
 
@@ -80,7 +79,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 2. 未指定子命令时默认执行 `scan`
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 同时发现多个工程或多个 Target 时，列出选项让用户选择，绝不自动猜测
-5. `build/rebuild/clean` 按 `operation_mode` 决定是否需要确认
+5. `build/rebuild/clean` 遵循宿主权限模式；脚本不自行确认
 6. `build/rebuild` 成功后，尽量从工程配置中解析 `flash_file` / `debug_file` 等产物路径
 7. `flash` 仅在最近一次构建成功时允许执行
 8. 所有构建命令输出到日志文件后解析，返回结构化结果

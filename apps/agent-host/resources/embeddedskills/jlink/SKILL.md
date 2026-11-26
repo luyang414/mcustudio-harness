@@ -34,8 +34,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
   "gdb_exe": "C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\bin\\arm-none-eabi-gdb.exe",
   "serial_no": "",
   "rtt_telnet_port": 0,
-  "swo_command": [],
-  "operation_mode": 1
+  "swo_command": []
 }
 ```
 
@@ -46,7 +45,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 - `serial_no`：默认探针序列号，多探针场景下使用
 - `rtt_telnet_port`：RTT 端口，0 表示使用工具默认值
 - `swo_command`：可选，完整 SWO viewer 命令数组，供 `jlink_swo.py` 包装
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（.embeddedskills/config.json）
 
@@ -110,7 +109,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
 5. 若当前动作需要 `device` 且仍为空，直接要求用户补充，绝不猜测
 6. 多探针场景未指定 `serial_no` 时，列出探针让用户选择，不自动选择
-7. 按 `operation_mode` 决定是否需要确认后执行
+7. 破坏性动作遵循宿主权限模式；脚本不自行确认
 8. 使用模板生成临时 `.jlink` 命令文件，调用 JLink.exe 时带 `-NoGui 1 -ExitOnError 1 -AutoConnect 1`
 9. 解析输出和返回码，返回结构化结果
 10. 成功执行后，将确认过的 device/interface/speed 写回 `.embeddedskills/config.json`

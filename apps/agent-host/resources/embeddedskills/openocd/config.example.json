@@ -3,6 +3,5 @@
   "scripts_dir": "",
   "gdb_port": 3333,
   "telnet_port": 4444,
-  "gdb_exe": "",
-  "operation_mode": 1
+  "gdb_exe": ""
 }

@@ -577,66 +577,64 @@ if __name__ == "__main__":
 ```md
 ---
 name: your-skill
-description: 一句话描述能力范围
+description: >-
+  One sentence for what it does and when to use it. Include the concrete tool, file,
+  error signature or task shape that should trigger this Skill. State the boundary:
+  for X use another Skill; do not use for Y.
+metadata:
+  keywords: "触发词1,触发词2"
+argument-hint: "[scan|build|flash] ..."
 ---
 
 # your-skill
 
-## 用途
+## 何时使用 / 何时不用
 
-说明这个 skill 做什么。
+- 使用：...
+- 不用：...；改用 `<other-skill>`。
 
-## 配置
+## 前提
 
-### 环境级配置（skill/config.json）
+- 工具、配置、工程入口、探针/串口。
 
-用于工具路径和本机参数。
+## 决策表
 
-### 工程级配置（.embeddedskills/config.json）
+| 任务/症状 | 子命令 | 读什么 |
+|---|---|---|
+| ... | ... | `references/commands.md` |
 
-用于工程默认参数。
+## 安全与审批
 
-### 状态文件（.embeddedskills/state/<skill>.json）
+- 不可逆动作、只读边界、缺失参数不猜。
+- 破坏性动作遵循宿主权限模式；脚本不自行确认。
 
-用于保存最近一次成功执行记录。
+## 执行与证据
 
-## 参数解析优先级
-
-- 工具路径：`CLI > skill/config.json > PATH > 默认值`
-- 工程参数：`CLI > .embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
-- 产物路径：`CLI > .embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
-
-## 子命令
-
-### scan
-
-```powershell
-python <skill-dir>/scripts/your_skill_scan.py --json
+```bash
+python -B <skill-dir>/scripts/your_skill.py <action> --json
 ```
 
-### exec
+- 保留命令回执、退出码、日志路径和产物路径。
+- 编译通过不等于功能验证；失败不声称成功。
 
-```powershell
-python <skill-dir>/scripts/your_skill_exec.py action --json
+## 停止条件
+
+- 缺 device/target/pin/探针/串口时先问，不猜。
+- 连续失败、需要改 option bytes 或读保护时停下确认。
+
+## References
+
+- [命令与参数](references/commands.md)：需要完整 flag 或示例时读。
+- [输出格式](references/output.md)：需要解析 JSON 时读。
+- [故障排查](references/troubleshooting.md)：出现已知错误签名时读。
 ```
 
-## 返回格式
+规则：
 
-所有脚本返回 JSON，基础字段：
-
-- `status`
-- `action`
-- `summary`
-- `details`
-- `context`
-- `timing`
-
-## 规则
-
-- 缺少关键参数时不自动猜测
-- 单一候选可自动发现并写回工程配置
-- 成功执行后更新 `.embeddedskills/config.json` 和 `本 Skill 的状态文件`
-```
+- 正文只放每次需要的决策、安全和停止条件；完整命令、输出 schema 和工具怪癖放 reference。
+- 一个 reference 只解决一个决策域；超过 100 行加“本文包含”。
+- 不写通用工具教程；不重复 `--help` 已覆盖的参数表。
+- 不把 `allowed-tools` 或自定义 `operation_mode` 当权限边界；确认由宿主权限模式或 `--dry-run` 承担。OpenOCD 旧配置的 `raw` 拒绝是兼容例外。
 
 ---
 
@@ -647,10 +645,13 @@ python <skill-dir>/scripts/your_skill_exec.py action --json
 - 是否有独立 `runtime.py`
 - 是否区分环境级配置、工程级配置、状态文件
 - 是否主动探测系统 `PATH`
-- 是否统一返回 JSON
+- 是否统一返回 JSON，stdout 数据/stderr 诊断
 - 是否成功后写回 config/state
-- 是否在 `SKILL.md` 中写明参数优先级
+- `SKILL.md` 是否有“何时使用/何时不用”“前提”“停止条件”“成功证据”
+- 命令清单和输出示例是否在 reference 或 `--help`，正文不重复
+- 是否有入口 `--help`、非法参数、`--dry-run` 测试
 - 是否避免把本机绝对路径写进工程配置
+- 是否避免通用 `operation_mode`；OpenOCD 旧配置例外
 
 ---
 

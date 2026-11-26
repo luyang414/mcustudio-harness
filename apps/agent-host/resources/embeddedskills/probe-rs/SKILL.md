@@ -34,8 +34,7 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
   "exe": "probe-rs",
   "gdb_exe": "C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\bin\\arm-none-eabi-gdb.exe",
   "gdb_port": 3333,
-  "dap_port": 50000,
-  "operation_mode": 1
+  "dap_port": 50000
 }
 ```
 
@@ -43,7 +42,7 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
 - `gdb_exe`：`arm-none-eabi-gdb` 路径，`gdb` 子命令需要
 - `gdb_port`：默认 GDB 端口
 - `dap_port`：预留给交互式 DAP 会话
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（.embeddedskills/config.json）
 

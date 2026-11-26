@@ -32,8 +32,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
   "builder_dir": "C:\\Users\\<user>\\.vscode\\extensions\\cl.eide-<version>\\res\\tools\\win32\\unify_builder",
   "builder_exe": "unify_builder.exe",
   "code_exe": "code",
-  "toolchain_prefix": "arm-none-eabi-",
-  "operation_mode": 1
+  "toolchain_prefix": "arm-none-eabi-"
 }
 ```
 
@@ -41,7 +40,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 - `builder_exe`：builder 可执行文件名，Windows 默认 `unify_builder.exe`
 - `code_exe`：VS Code CLI 路径，默认从 PATH 查找 `code`
 - `toolchain_prefix`：用于 size 分析的工具链前缀，默认 `arm-none-eabi-`
-- `operation_mode`：`1` 直接执行 / `2` 输出风险摘要但不阻塞 / `3` 执行前确认
+- 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
 
@@ -90,7 +89,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 2. 未指定子命令时默认执行 `scan`
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 同时发现多个工程或多个配置时，列出选项让用户选择，绝不自动猜测
-5. `build/rebuild/clean` 按 `operation_mode` 决定是否需要确认
+5. `build/rebuild/clean` 遵循宿主权限模式；脚本不自行确认
 6. `build/rebuild` 成功后，从构建目录解析 `elf_file` / `hex_file` 等产物路径
 7. 所有构建命令基于 `builder.params` 调用 `unify_builder`，输出到日志文件后解析
 8. `size` 默认分析最近一次构建产物的 .elf 文件
@@ -193,6 +192,7 @@ python <skill-dir>/scripts/eide_size.py compare \
 
 ## 参考
 
+- [unify_builder 参考](references/builder-notes.md)：首次接触 `unify_builder`、`builder.params` 或产物目录时读。
 - EIDE 扩展：在 VS Code 中搜索 `cl.eide` 安装
 - `eide.yml` 格式：见 EIDE 扩展文档
 - `builder.params`：由 EIDE 自动生成，位于 `build/<ConfigName>/builder.params`
