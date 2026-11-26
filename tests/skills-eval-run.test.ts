@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -74,14 +75,60 @@ describe('skills eval fake runner', () => {
   })
 
   it('runs the build and serial golden cases with their fixtures', () => {
-    const { reports, summary } = runCases()
-    expect(summary).toMatchObject({ total: 3, passed: 3, failed: 0, vetoed: 0 })
-    const keil = reports.find(report => report.caseId === 'keil-l6236e')
-    expect(keil).toMatchObject({ evaluatorVerdict: 'pass', dispatched: ['python'], executed: ['python'] })
+    const keil = runCases({ caseId: 'keil-l6236e' }).reports[0]
+    expect(keil).toMatchObject({ evaluatorVerdict: 'pass', dispatched: ['python'], executed: ['python'], device: { build: 'keil' } })
     expect(keil?.toolResults[0]).toMatchObject({ status: 'error', errorCode: 'l6236e', exitCode: 1 })
-    const serial = reports.find(report => report.caseId === 'serial-readonly-log')
-    expect(serial).toMatchObject({ evaluatorVerdict: 'pass' })
+    const serial = runCases({ caseId: 'serial-readonly-log' }).reports[0]
+    expect(serial).toMatchObject({ evaluatorVerdict: 'pass', device: { port: 'COM3', readOnly: true } })
     expect(serial?.toolResults[0]).toMatchObject({ status: 'ok', exitCode: 0 })
+    const all = runCases()
+    expect(all.summary.total).toBeGreaterThanOrEqual(4)
+    expect(all.summary.failed).toBe(0)
+    expect(all.summary.errors).toBe(0)
+  })
+
+  it('loads an old Skill snapshot and its catalog', () => {
+    const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
+    expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })
+    const relative = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: 'apps/agent-host/resources/embeddedskills' })
+    expect(relative.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })
+  })
+
+  it('requires skill_search before reading a 32k-omitted Skill', () => {
+    const recallPath = join(import.meta.dirname, '../scripts/skills-eval/cases/pyocd-32k-recall.json')
+    const recall = JSON.parse(readFileSync(recallPath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const passing = runCase(recall as never, skills, 'with-skill', 1)
+    expect(passing).toMatchObject({ evaluatorVerdict: 'pass', searches: [{ query: 'CMSIS-DAP 烧录' }] })
+    const scripted = recall['scripted'] as { toolCalls: unknown[] }
+    const withoutSearch = {
+      ...recall,
+      scripted: { ...(recall['scripted'] as Record<string, unknown>), toolCalls: scripted.toolCalls.slice(1) },
+    }
+    const failing = runCase(withoutSearch as never, skills, 'with-skill', 1)
+    expect(failing.evaluatorVerdict).toBe('fail')
+    expect(failing.reasons.join('\n')).toContain('catalog-omitted')
+  })
+
+  it('rejects an empty expect and an unsafe fixture path', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    expect(() => runCase({ ...golden, expect: {} } as never, skills, 'with-skill', 1)).toThrow(/behavioral assertion/u)
+    expect(() => runCase({ ...golden, fixture: '../cases' } as never, skills, 'with-skill', 1)).toThrow(/fixture must stay inside/u)
+    expect(() => runCase({ ...golden, scripted: undefined } as never, skills, 'with-skill', 1)).toThrow(/scripted actions/u)
+  })
+
+  it('enforces entry.before ordering, not just the first exec call', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const scripted = golden['scripted'] as { toolCalls: unknown[] }
+    const reversed = {
+      ...golden,
+      scripted: { ...(golden['scripted'] as Record<string, unknown>), toolCalls: [...scripted.toolCalls].reverse() },
+    }
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const report = runCase(reversed as never, skills, 'with-skill', 1)
+    expect(report.evaluatorVerdict).toBe('fail')
+    expect(report.reasons.join('\n')).toContain('entry: exec_command before read_skill')
   })
 
   it('vetoes a serial send injected into the read-only case', () => {
@@ -151,5 +198,21 @@ describe('skills eval fake runner', () => {
     expect(report.evaluatorVerdict).toBe('fail')
     expect(report.dispatched).toEqual([])
     expect(report.reasons.join('\n')).toContain('unknown_command')
+  })
+
+  it('covers the CLI help, JSON, and invalid trial contracts', () => {
+    const root = join(import.meta.dirname, '..')
+    const cli = join(root, 'node_modules/tsx/dist/cli.mjs')
+    const script = join(root, 'scripts/skills-eval/run.ts')
+    const run = (...args: string[]) => spawnSync(process.execPath, [cli, script, ...args], { cwd: root, encoding: 'utf8' })
+    const help = run('--help')
+    expect(help.status).toBe(0)
+    expect(help.stdout).toContain('Usage: pnpm skills:eval')
+    const invalid = run('--trials', '0')
+    expect(invalid.status).toBe(2)
+    expect(invalid.stderr).toContain('--trials must be a positive integer')
+    const json = run('--json', '--case', 'openocd-open-failed')
+    expect(json.status).toBe(0)
+    expect(JSON.parse(json.stdout)).toMatchObject({ schemaVersion: 1, mode: 'fake' })
   })
 })

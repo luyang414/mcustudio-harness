@@ -1,0 +1,5 @@
+{
+  "probe": "CMSIS-DAP",
+  "target": "PY32F072xB",
+  "connected": true
+}

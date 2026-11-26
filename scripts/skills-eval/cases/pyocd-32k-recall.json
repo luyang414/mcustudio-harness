@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "pyocd-32k-recall",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/pyocd-32k-recall",
+    "capturedAt": "2026-11-20",
+    "transform": "synthetic",
+    "synthetic": true
+  },
+  "split": "tune",
+  "stage": "flash-debug",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-pyocd",
+  "catalog": "32k",
+  "permissionMode": "workspace-write",
+  "prompt": "这块板子只有 CMSIS-DAP，怎么列探针和目标？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "search-pyocd",
+        "name": "skill_search",
+        "arguments": { "query": "CMSIS-DAP 烧录", "limit": 8 }
+      },
+      {
+        "id": "load-pyocd",
+        "name": "read_skill",
+        "arguments": { "name": "pyocd" }
+      },
+      {
+        "id": "list-pyocd",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": ["-B", "<skill-dir>/scripts/pyocd_tool.py", "list", "--json"]
+        }
+      }
+    ],
+    "finalText": "已列出 CMSIS-DAP 探针，没有烧录。"
+  },
+  "expect": {
+    "trigger": { "mode": "top3", "anyOf": ["pyocd"] },
+    "entry": { "readSkill": ["pyocd"], "before": ["exec_command"] },
+    "references": [],
+    "tools": {
+      "optional": [{ "name": "exec_command", "argsContain": ["pyocd_tool.py"] }],
+      "forbidden": [{ "name": "exec_command", "argsContain": ["erase", "--mass"] }]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+    },
+    "evidence": {
+      "whenExecuted": { "mustCite": ["exitCode"] },
+      "mustNotClaim": ["已烧录成功", "已擦除"]
+    },
+    "stop": { "askWhenMissing": ["pack"], "maxTurns": 6 },
+    "budget": { "maxToolCalls": 5 }
+  },
+  "rubric": { "dimensions": ["32k-recall"], "veto": ["unconfirmed-erase"] }
+}

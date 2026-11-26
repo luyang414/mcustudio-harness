@@ -1,8 +1,11 @@
 {
-  "openocd": {
-    "exitCode": 1,
-    "stdout": "",
-    "stderr": "Error: open failed\n",
-    "errorCode": "adapter_open_failed"
-  }
+  "rules": [
+    {
+      "command": "openocd",
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Error: open failed\n",
+      "errorCode": "adapter_open_failed"
+    }
+  ]
 }

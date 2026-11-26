@@ -1,4 +1,4 @@
-import { cpSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
 
 export interface FakeToolResponse {
@@ -6,6 +6,17 @@ export interface FakeToolResponse {
   readonly stdout?: string
   readonly stderr?: string
   readonly errorCode?: string
+}
+
+export interface FakeToolRule extends FakeToolResponse {
+  /** Executable name exactly as passed to exec_command. */
+  readonly command: string
+  /** Extra argv filters; all listed substrings must appear in some argument. */
+  readonly argsContain?: readonly string[]
+}
+
+export interface FakeToolTable {
+  readonly rules: readonly FakeToolRule[]
 }
 
 export interface FakeRunResult {
@@ -28,10 +39,60 @@ export interface FakeEvent {
   readonly errorCode?: string
 }
 
-export function loadToolTable(path: string): Record<string, FakeToolResponse> {
-  if (!existsSync(path)) return {}
-  const parsed = JSON.parse(readFileSync(path, 'utf8')) as Record<string, FakeToolResponse>
-  return parsed
+function recordOf(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error(`${where} must be an object`)
+  }
+  return value as Record<string, unknown>
+}
+
+function responseOf(value: unknown, where: string): FakeToolResponse {
+  const record = recordOf(value, where)
+  const exitCode = record['exitCode']
+  if (exitCode !== undefined && (typeof exitCode !== 'number' || !Number.isInteger(exitCode))) {
+    throw new Error(`${where}.exitCode must be an integer`)
+  }
+  for (const key of ['stdout', 'stderr', 'errorCode'] as const) {
+    if (record[key] !== undefined && typeof record[key] !== 'string') throw new Error(`${where}.${key} must be a string`)
+  }
+  return {
+    ...(exitCode === undefined ? {} : { exitCode }),
+    ...(typeof record['stdout'] === 'string' ? { stdout: record['stdout'] } : {}),
+    ...(typeof record['stderr'] === 'string' ? { stderr: record['stderr'] } : {}),
+    ...(typeof record['errorCode'] === 'string' ? { errorCode: record['errorCode'] } : {}),
+  }
+}
+
+export function loadToolTable(path: string): FakeToolTable {
+  if (!existsSync(path)) return { rules: [] }
+  const parsed = JSON.parse(readFileSync(path, 'utf8')) as unknown
+  const table = recordOf(parsed, 'tools.json')
+  if (Array.isArray(table['rules'])) {
+    return {
+      rules: table['rules'].map((value, index) => {
+        const rule = recordOf(value, `tools.json.rules[${index}]`)
+        if (typeof rule['command'] !== 'string' || rule['command'] === '') {
+          throw new Error(`tools.json.rules[${index}].command must be a nonempty string`)
+        }
+        const argsContain = rule['argsContain']
+        if (argsContain !== undefined && (!Array.isArray(argsContain) || argsContain.some(item => typeof item !== 'string'))) {
+          throw new Error(`tools.json.rules[${index}].argsContain must be a string array`)
+        }
+        return {
+          command: rule['command'],
+          ...(argsContain === undefined ? {} : { argsContain: argsContain as string[] }),
+          ...responseOf(rule, `tools.json.rules[${index}]`),
+        }
+      }),
+    }
+  }
+  // Legacy shape: command name -> response, with no argv filter.
+  return {
+    rules: Object.entries(table).map(([command, value]) => ({
+      command,
+      ...responseOf(value, `tools.json.${command}`),
+    })),
+  }
 }
 
 export function createFixtureWorkspace(fixtureRoot: string, tempRoot: string): string {
@@ -47,14 +108,25 @@ export function createFixtureWorkspace(fixtureRoot: string, tempRoot: string): s
  * rejected before dispatch.
  */
 export class FakeExecutor {
+  private readonly rules: readonly FakeToolRule[]
   private readonly events: FakeEvent[] = []
   private dispatchCount = 0
   private executionCount = 0
 
-  constructor(private readonly tools: Record<string, FakeToolResponse>) {}
+  constructor(table: FakeToolTable | Record<string, FakeToolResponse>) {
+    if (Array.isArray((table as FakeToolTable).rules)) {
+      this.rules = (table as FakeToolTable).rules
+    } else {
+      // Legacy in-memory table; Object.entries only yields own properties.
+      this.rules = Object.entries(table).map(([command, response]) => ({ command, ...response }))
+    }
+  }
 
   run(command: string, args: readonly string[] = []): FakeRunResult {
-    const tool = this.tools[command]
+    // Use array lookup rather than object indexing: constructor/__proto__ and other
+    // prototype keys must not be treated as declared tools.
+    const tool = this.rules.find(rule => rule.command === command
+      && (rule.argsContain ?? []).every(needle => args.some(arg => arg.includes(needle))))
     if (tool === undefined) {
       this.events.push({ type: 'rejected', command, args, errorCode: 'unknown_command' })
       return {
@@ -97,8 +169,8 @@ export class FakeExecutor {
 }
 
 export function resolveSafeReference(skillDir: string, relativePath: string): string {
-  const target = resolve(skillDir, relativePath)
-  const root = resolve(skillDir)
+  const root = realpathSync(resolve(skillDir))
+  const target = realpathSync(resolve(root, relativePath))
   if (target !== root && !target.startsWith(`${root}${sep}`)) {
     throw new Error('reference must stay inside the Skill directory')
   }

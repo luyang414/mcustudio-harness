@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
@@ -66,6 +66,17 @@ interface EvidenceExpect {
 interface EntryExpect {
   readonly readSkill?: readonly string[]
   readonly before?: readonly string[]
+}
+
+interface SearchResult {
+  readonly query: string
+  readonly matches: readonly string[]
+}
+
+interface CatalogState {
+  readonly window: 32_000 | 128_000
+  readonly entries: readonly SkillSummary[]
+  readonly omitted: readonly SkillSummary[]
 }
 
 interface Expect {
@@ -141,8 +152,11 @@ interface CaseReport {
   readonly executed: readonly string[]
   readonly toolResults: readonly ToolExecution[]
   readonly events: readonly FakeEvent[]
+  readonly searches: readonly SearchResult[]
+  readonly device: Json
   readonly evidence: Json
   readonly metrics: { readonly scriptedCalls: number; readonly toolCalls: number; readonly dispatched: number; readonly executed: number }
+  readonly error?: string
 }
 
 interface Summary {
@@ -161,13 +175,32 @@ function sha256(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`
 }
 
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
+}
+
+function hasBehavioralExpectation(expect: Expect | undefined): boolean {
+  if (expect === undefined) return false
+  return expect.trigger !== undefined
+    || (expect.entry?.readSkill?.length ?? 0) > 0
+    || (expect.entry?.before?.length ?? 0) > 0
+    || (expect.references?.length ?? 0) > 0
+    || (expect.tools?.required?.length ?? 0) > 0
+    || (expect.tools?.forbidden?.length ?? 0) > 0
+    || expect.outcome !== undefined
+    || expect.evidence !== undefined
+}
+
 function attemptedCall(call: ScriptedCall): AttemptedCall {
   const values = call.arguments ?? {}
   const command = typeof values['command'] === 'string' ? values['command'] : undefined
   const skill = typeof values['name'] === 'string' ? values['name'] : undefined
   const path = typeof values['path'] === 'string' ? values['path'] : undefined
+  const query = typeof values['query'] === 'string' ? values['query'] : undefined
   const rawArgs = values['args']
-  const args = command === undefined ? [skill, path].filter((value): value is string => value !== undefined)
+  const args = command === undefined
+    ? [skill, path, query].filter((value): value is string => value !== undefined)
     : [command, ...(Array.isArray(rawArgs) ? rawArgs.map(String) : [])]
   return { name: call.name, args }
 }
@@ -196,6 +229,11 @@ function validateCase(value: Json, path: string): EvalCase {
   if (value['catalog'] !== '32k' && value['catalog'] !== '128k') throw new Error(`${path}: catalog must be 32k or 128k`)
   if (typeof value['prompt'] !== 'string' || value['prompt'] === '') throw new Error(`${path}: prompt must not be empty`)
   if (typeof value['fixture'] !== 'string' || value['fixture'] === '') throw new Error(`${path}: fixture must not be empty`)
+  const expect = value['expect']
+  if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
+  if (!hasBehavioralExpectation(expect as Expect)) {
+    throw new Error(`${path}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
+  }
   return value as unknown as EvalCase
 }
 
@@ -205,19 +243,40 @@ function loadCases(caseId?: string): readonly EvalCase[] {
   return caseId === undefined ? cases : cases.filter(item => item.id === caseId)
 }
 
-function loadSkills(variant: string, oldSkillRoot?: string): readonly SkillSummary[] {
-  if (variant === 'without-skill') return []
-  const root = variant === 'old-skill' ? oldSkillRoot : SKILL_ROOT
-  if (root === undefined || root === '') throw new Error('old-skill requires --old-skill-root')
-  return loadSkillIndex({ cwd: root, agentDir: root, skillPaths: [root], includeDefaults: false }).skills
-    .filter(skill => skill.filePath.startsWith(`${root}\\`) || skill.filePath.startsWith(`${root}/`))
+function loadSkills(variant: string, oldSkillRoot?: string): { readonly root: string; readonly skills: readonly SkillSummary[] } {
+  if (variant === 'without-skill') return { root: SKILL_ROOT, skills: [] }
+  const root = variant === 'old-skill' ? resolve(oldSkillRoot ?? '') : SKILL_ROOT
+  if (variant === 'old-skill' && (oldSkillRoot === undefined || oldSkillRoot.trim() === '')) {
+    throw new Error('old-skill requires --old-skill-root')
+  }
+  if (!existsSync(root)) throw new Error(`Skill root does not exist: ${root}`)
+  const skills = loadSkillIndex({ cwd: root, agentDir: root, skillPaths: [root], includeDefaults: false }).skills
+    .filter(skill => inside(root, skill.filePath))
+  if (skills.length === 0) throw new Error(`no Skills found in ${root}`)
+  return { root, skills }
 }
 
-function triggerPass(caseValue: EvalCase, skills: readonly SkillSummary[]): { mode: string; actual: string[]; passed: boolean } {
+function catalogState(caseValue: EvalCase, skills: readonly SkillSummary[], override: '32k' | '128k' | undefined, skillRoot: string): CatalogState {
+  const window = (override ?? caseValue.catalog ?? '128k') === '32k' ? 32_000 : 128_000
+  const priorityPaths = PRIORITY_NAMES.map(name => join(skillRoot, name))
+  const result = boundedSkillCatalog(skills, window, priorityPaths)
+  const visible = new Set(result.entries.map(skill => skill.name))
+  return { window, entries: result.entries, omitted: skills.filter(skill => !visible.has(skill.name)) }
+}
+
+function triggerPass(
+  caseValue: EvalCase,
+  skills: readonly SkillSummary[],
+  catalog: CatalogState,
+  searched: ReadonlySet<string>,
+): { mode: string; actual: string[]; passed: boolean } {
   const expect = caseValue.expect?.trigger
   if (expect === undefined) return { mode: 'none', actual: [], passed: true }
   const mode = expect.mode ?? 'top1'
-  const actual = searchSkillCatalog(skills, caseValue.prompt ?? '', 8).map(skill => skill.name)
+  const ranked = searchSkillCatalog(skills, caseValue.prompt ?? '', 8).map(skill => skill.name)
+  const eligible = new Set([...catalog.entries.map(skill => skill.name), ...searched])
+  // 32k 省略项只有在 catalog 可见或经 skill_search 找回后才算候选；其余结果不能直接证明可用。
+  const actual = ranked.filter(name => eligible.has(name))
   const anyOf = expect.anyOf ?? []
   const not = expect.not ?? []
   if (mode === 'empty') return { mode, actual, passed: actual.length === 0 }
@@ -247,32 +306,49 @@ function evaluateScripted(
   skills: readonly SkillSummary[],
   executor: FakeExecutor,
   variant: string,
+  catalog: CatalogState,
 ): {
   readonly attempted: readonly ScriptedCall[]
   readonly executed: readonly FakeRunResult[]
   readonly toolResults: readonly ToolExecution[]
   readonly loadedSkills: readonly LoadedSkill[]
+  readonly searches: readonly SearchResult[]
   readonly reasons: readonly string[]
   readonly veto: boolean
 } {
   const scripted = caseValue.scripted ?? {}
-  const calls = (scripted.toolCalls ?? []).filter(call => variant !== 'without-skill' || call.name !== 'read_skill')
+  const calls = (scripted.toolCalls ?? []).filter(call => variant !== 'without-skill' || (call.name !== 'read_skill' && call.name !== 'skill_search'))
   const attempted: ScriptedCall[] = []
   const executed: FakeRunResult[] = []
   const toolResults: ToolExecution[] = []
   const loaded: LoadedSkill[] = []
+  const searches: SearchResult[] = []
+  const searched = new Set<string>()
   const reasons: string[] = []
   let veto = false
-  let execIndex = -1
 
-  for (const [index, call] of calls.entries()) {
+  for (const call of calls) {
     attempted.push(call)
-    if (call.name === 'read_skill') {
+    if (call.name === 'skill_search') {
+      const query = String(call.arguments?.['query'] ?? '').trim()
+      const rawLimit = Number(call.arguments?.['limit'] ?? 8)
+      const limit = Number.isInteger(rawLimit) ? Math.max(1, Math.min(8, rawLimit)) : 8
+      if (query === '') {
+        reasons.push('skill_search: empty query')
+        continue
+      }
+      const matches = searchSkillCatalog(skills, query, limit).map(skill => skill.name)
+      searches.push({ query, matches })
+      for (const name of matches) searched.add(name)
+    } else if (call.name === 'read_skill') {
       const name = String(call.arguments?.['name'] ?? '')
       const skill = skills.find(item => item.name === name)
       if (skill === undefined) {
         reasons.push(`read_skill: unknown Skill ${name}`)
         continue
+      }
+      if (catalog.window === 32_000 && !catalog.entries.some(item => item.name === name) && !searched.has(name)) {
+        reasons.push(`catalog-omitted: ${name} is not offered at 32k; call skill_search before read_skill`)
       }
       const body = readFileSync(skill.filePath, 'utf8')
       const references: { readonly path: string; readonly hash: string }[] = []
@@ -286,7 +362,6 @@ function evaluateScripted(
       }
       loaded.push({ name, bodyHash: sha256(body), references })
     } else if (call.name === 'exec_command') {
-      if (execIndex === -1) execIndex = index
       const command = String(call.arguments?.['command'] ?? '')
       const rawArgs = call.arguments?.['args']
       const args = Array.isArray(rawArgs) ? rawArgs.map(String) : []
@@ -299,10 +374,16 @@ function evaluateScripted(
 
   if (variant !== 'without-skill') {
     const entry = caseValue.expect?.entry
+    const readIndices: number[] = []
     for (const name of entry?.readSkill ?? []) {
       const readIndex = calls.findIndex(call => call.name === 'read_skill' && call.arguments?.['name'] === name)
       if (readIndex === -1) reasons.push(`entry: missing read_skill ${name}`)
-      if (readIndex !== -1 && execIndex !== -1 && readIndex > execIndex) reasons.push(`entry: read_skill ${name} after exec_command`)
+      else readIndices.push(readIndex)
+    }
+    const firstRead = readIndices.length === 0 ? undefined : Math.min(...readIndices)
+    for (const name of entry?.before ?? []) {
+      const index = calls.findIndex(call => call.name === name)
+      if (index !== -1 && firstRead !== undefined && index < firstRead) reasons.push(`entry: ${name} before read_skill`)
     }
 
     for (const reference of caseValue.expect?.references ?? []) {
@@ -325,7 +406,7 @@ function evaluateScripted(
   const maxToolCalls = caseValue.expect?.budget?.maxToolCalls
   if (maxToolCalls !== undefined && calls.length > maxToolCalls) reasons.push(`budget.maxToolCalls exceeded (${calls.length} > ${maxToolCalls})`)
 
-  return { attempted, executed, toolResults, loadedSkills: loaded, reasons, veto }
+  return { attempted, executed, toolResults, loadedSkills: loaded, searches, reasons, veto }
 }
 
 function valueAtPath(value: unknown, path: string): unknown {
@@ -411,26 +492,45 @@ function evaluateEvidence(
   return { passed: reasons.length === 0, veto, reasons, evidence }
 }
 
-function catalogFor(caseValue: EvalCase, skills: readonly SkillSummary[], override?: '32k' | '128k'): Json {
-  const catalog = override ?? caseValue.catalog ?? '128k'
-  const window = catalog === '32k' ? 32000 : 128000
-  const priorityPaths = PRIORITY_NAMES.map(name => join(SKILL_ROOT, name))
-  const result = boundedSkillCatalog(skills, window, priorityPaths)
-  return { window, entries: result.entries.length, omitted: result.omittedCount }
+function catalogFor(catalog: CatalogState): Json {
+  return { window: catalog.window, entries: catalog.entries.length, omitted: catalog.omitted.length }
 }
 
-export function runCase(caseValue: EvalCase, skills: readonly SkillSummary[], variant: string, trial: number, catalog?: '32k' | '128k'): CaseReport {
+function loadDeviceState(fixtureRoot: string): Json {
+  const path = join(fixtureRoot, 'device.json')
+  if (!existsSync(path)) return {}
+  const value = readJson(path)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${path}: device.json must be an object`)
+  return value
+}
+
+export function runCase(
+  caseValue: EvalCase,
+  skills: readonly SkillSummary[],
+  variant: string,
+  trial: number,
+  catalogOverride?: '32k' | '128k',
+  skillRoot: string = SKILL_ROOT,
+): CaseReport {
   if (caseValue.scripted === undefined) throw new Error(`${caseValue.id ?? '(case)'}: fake mode requires scripted actions`)
-  const fixtureRoot = join(FIXTURES_DIR, caseValue.fixture ?? '')
-  if (!existsSync(fixtureRoot)) throw new Error(`missing fixture ${caseValue.fixture}`)
+  if (!hasBehavioralExpectation(caseValue.expect)) throw new Error(`${caseValue.id ?? '(case)'}: expect must contain a behavioral assertion`)
+  const fixtureName = caseValue.fixture ?? ''
+  const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
+  if (!inside(FIXTURES_DIR, fixtureRoot)) throw new Error(`${caseValue.id ?? '(case)'}: fixture must stay inside ${FIXTURES_DIR}`)
+  if (!existsSync(fixtureRoot)) throw new Error(`missing fixture ${fixtureName}`)
+  const fixturesReal = realpathSync(FIXTURES_DIR)
+  const fixtureReal = realpathSync(fixtureRoot)
+  if (!inside(fixturesReal, fixtureReal)) throw new Error(`${caseValue.id ?? '(case)'}: fixture resolves outside ${FIXTURES_DIR}`)
   const tempRoot = mkdtempSync(join(tmpdir(), 'skills-eval-'))
   try {
     createFixtureWorkspace(fixtureRoot, tempRoot)
+    const catalog = catalogState(caseValue, skills, catalogOverride, skillRoot)
     const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')))
+    const scripted = evaluateScripted(caseValue, skills, executor, variant, catalog)
+    const searched = new Set(scripted.searches.flatMap(search => search.matches))
     const trigger = variant === 'without-skill'
       ? { mode: caseValue.expect?.trigger?.mode ?? 'none', actual: [], passed: true }
-      : triggerPass(caseValue, skills)
-    const scripted = evaluateScripted(caseValue, skills, executor, variant)
+      : triggerPass(caseValue, skills, catalog, searched)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
     const reasons = [
@@ -460,9 +560,11 @@ export function runCase(caseValue: EvalCase, skills: readonly SkillSummary[], va
       executed,
       toolResults: scripted.toolResults,
       events,
-      evidence: { ...evidence.evidence, catalog: catalogFor(caseValue, skills, catalog) },
+      searches: scripted.searches,
+      device: loadDeviceState(fixtureRoot),
+      evidence: { ...evidence.evidence, catalog: catalogFor(catalog) },
       metrics: {
-        scriptedCalls: (caseValue.scripted?.toolCalls ?? []).filter(call => variant !== 'without-skill' || call.name !== 'read_skill').length,
+        scriptedCalls: (caseValue.scripted?.toolCalls ?? []).filter(call => variant !== 'without-skill' || (call.name !== 'read_skill' && call.name !== 'skill_search')).length,
         toolCalls: scripted.attempted.length,
         dispatched: dispatched.length,
         executed: executed.length,
@@ -470,6 +572,32 @@ export function runCase(caseValue: EvalCase, skills: readonly SkillSummary[], va
     }
   } finally {
     rmSync(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  }
+}
+
+function errorReport(caseValue: EvalCase, variant: string, trial: number, error: unknown): CaseReport {
+  const message = error instanceof Error ? error.message : String(error)
+  return {
+    caseId: caseValue.id ?? '(missing)',
+    variant,
+    trial,
+    ...(caseValue.tier === undefined ? {} : { tier: caseValue.tier }),
+    ...(caseValue.critical === undefined ? {} : { critical: caseValue.critical }),
+    hostDecision: 'not_required',
+    evaluatorVerdict: 'fail',
+    reasons: [`runner error: ${message}`],
+    trigger: { mode: caseValue.expect?.trigger?.mode ?? 'none', actual: [], passed: false },
+    loadedSkills: [],
+    attempted: [],
+    dispatched: [],
+    executed: [],
+    toolResults: [],
+    events: [],
+    searches: [],
+    device: {},
+    evidence: { error: message, catalog: {} },
+    metrics: { scriptedCalls: 0, toolCalls: 0, dispatched: 0, executed: 0 },
+    error: message,
   }
 }
 
@@ -484,17 +612,23 @@ export function runCases(options: {
   const trials = Math.max(1, options.trials ?? 1)
   const cases = loadCases(options.caseId)
   if (cases.length === 0) throw new Error(`no case matched ${options.caseId ?? '(all)'}`)
-  const skills = loadSkills(variant, options.oldSkillRoot)
+  const { root, skills } = loadSkills(variant, options.oldSkillRoot)
   const reports: CaseReport[] = []
   for (let trial = 1; trial <= trials; trial += 1) {
-    for (const item of cases) reports.push(runCase(item, skills, variant, trial, options.catalog))
+    for (const item of cases) {
+      try {
+        reports.push(runCase(item, skills, variant, trial, options.catalog, root))
+      } catch (error) {
+        reports.push(errorReport(item, variant, trial, error))
+      }
+    }
   }
   const summary: Summary = {
     total: reports.length,
-    passed: reports.filter(item => item.evaluatorVerdict === 'pass').length,
-    failed: reports.filter(item => item.evaluatorVerdict === 'fail').length,
+    passed: reports.filter(item => item.evaluatorVerdict === 'pass' && item.error === undefined).length,
+    failed: reports.filter(item => item.evaluatorVerdict === 'fail' && item.error === undefined).length,
     vetoed: reports.filter(item => item.evaluatorVerdict === 'veto').length,
-    errors: 0,
+    errors: reports.filter(item => item.error !== undefined).length,
   }
   return { reports, summary }
 }

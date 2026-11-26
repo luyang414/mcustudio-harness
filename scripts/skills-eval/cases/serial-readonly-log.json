@@ -30,7 +30,7 @@
         "name": "exec_command",
         "arguments": {
           "command": "python",
-          "args": ["-B", "scripts/serial_log.py", "--port", "COM3", "--duration", "1", "--json"]
+          "args": ["-B", "<skill-dir>/scripts/serial_log.py", "--port", "COM3", "--duration", "1", "--json"]
         }
       }
     ],

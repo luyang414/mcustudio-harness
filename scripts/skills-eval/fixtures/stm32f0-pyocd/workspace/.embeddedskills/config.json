@@ -1,0 +1,6 @@
+{
+  "pyocd": {
+    "target": "PY32F072xB",
+    "pack": "Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack"
+  }
+}

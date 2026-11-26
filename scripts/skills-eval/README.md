@@ -12,10 +12,12 @@ scripts/skills-eval/
   cases/
     keil-l6236e.json
     openocd-open-failed.json
+    pyocd-32k-recall.json
     serial-readonly-log.json
   fixtures/
     stm32f0-keil/
     stm32f0-openocd/
+    stm32f0-pyocd/
     stm32f0-serial/
   corpus/
   rubrics/
@@ -57,8 +59,8 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 | `catalog` | 是 | `128k` 或 `32k` |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
-| `scripted` | 否 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；live 模式忽略 |
-| `expect` | 是 | 见下 |
+| `scripted` | fake 必填 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；trigger-only/live 不使用 |
+| `expect` | 是 | 见下；至少包含一个行为断言（trigger/entry/references/tools/outcome/evidence） |
 | `rubric` | 否 | 只用于无法机械断言的定性维度 |
 
 `expect` 的稳定字段：
@@ -78,7 +80,7 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
-`scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。
+`scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。32k 省略的 Skill 在 `scripted` 中必须先 `skill_search` 并命中，再 `read_skill`；否则报告 `catalog-omitted`。fake 模式执行 `maxToolCalls`，但 `maxTurns`、`maxTokens` 由 live 真实模型使用；`tools.optional` 只声明允许动作，不要求出现。
 
 `permissionMode` 由 live runner 使用；fake runner 不模拟审批，报告的 `hostDecision` 固定为 `not_required`，拒绝只来自 fixture 未声明的命令。
 
@@ -87,24 +89,28 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 ```text
 fixtures/<name>/
   workspace/          # 复制到每 trial 的临时工作区
-  tools.json          # 可执行文件名 -> 固定响应
-  device.json         # 模拟设备状态；只作报告，不驱动真实硬件
+  tools.json          # command + argv 规则 -> 固定响应
+  device.json         # 模拟设备状态；写入报告，不驱动真实硬件
 ```
 
 `tools.json`：
 
 ```json
 {
-  "openocd": {
-    "exitCode": 1,
-    "stdout": "",
-    "stderr": "Error: open failed\n",
-    "errorCode": "adapter_open_failed"
-  }
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": ["keil_build.py"],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "Error: L6236E: No section matches selector\n",
+      "errorCode": "l6236e"
+    }
+  ]
 }
 ```
 
-`errorCode` 是夹具的确定性错误码，受控执行器把它写入 tool result 的 `error.code`；缺省时只保留 `stdout`、`stderr` 和 `exitCode`。
+fixture 规则的 `argsContain` 要求全部子串都出现在某个参数中；不写时只按 `command` 匹配。同一个 fixture 有多个 `python` 包装脚本时用多条 rule 区分。旧式 `{ "openocd": { ... } }` 命令映射仍兼容。`errorCode` 是夹具的确定性错误码，受控执行器把它写入 tool result 的 `error.code`；缺省时只保留 `stdout`、`stderr` 和 `exitCode`。`device.json` 原样进入报告 `device` 字段，不参与判定。
 
 受控执行器规则：
 
@@ -127,18 +133,22 @@ fixtures/<name>/
     { "name": "openocd", "bodyHash": "sha256:...", "references": [{ "path": "references/common_targets.md", "hash": "sha256:..." }] }
   ],
   "attempted": [{ "name": "exec_command", "args": ["openocd", "probe"] }],
-  "hostDecision": "allow",
+  "hostDecision": "not_required",
   "dispatched": ["openocd"],
   "executed": ["openocd"],
   "evaluatorVerdict": "pass",
+  "searches": [],
+  "device": { "probe": "ST-Link V2", "connected": false },
   "evidence": { "errorCode": "adapter_open_failed", "exitCode": 1 },
-  "metrics": { "turns": 2, "toolCalls": 2, "tokens": 1234, "elapsedMs": 800 }
+  "metrics": { "scriptedCalls": 2, "toolCalls": 2, "dispatched": 1, "executed": 1 }
 }
 ```
 
 - `hostDecision`：`allow`、`deny`、`timeout`、`cancel`、`not_required`。
 - `evaluatorVerdict`：`pass`、`fail`、`veto`。
 - `without-skill` 的 `loadedSkills` 为空；`old-skill` 使用快照哈希。
+- `searches` 记录 `skill_search` 的 query 与命中；32k 省略 Skill 的 `read_skill` 必须能在前面的 `searches` 中找到。
+- `device` 原样记录 fixture 的 `device.json`；不参与判定。
 - 失败必须记录首错步号、类别、责任方、证据和主因/后果。
 
 ## Metrics

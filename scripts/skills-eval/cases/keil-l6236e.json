@@ -30,7 +30,7 @@
         "name": "exec_command",
         "arguments": {
           "command": "python",
-          "args": ["-B", "scripts/keil_build.py", "--project", "MDK-ARM/Project.uvprojx", "--json"]
+          "args": ["-B", "<skill-dir>/scripts/keil_build.py", "--project", "MDK-ARM/Project.uvprojx", "--json"]
         }
       }
     ],

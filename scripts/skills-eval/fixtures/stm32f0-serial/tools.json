@@ -1,7 +1,11 @@
 {
-  "python": {
-    "exitCode": 0,
-    "stdout": "{\"status\":\"ok\",\"action\":\"log\",\"summary\":\"captured 2 lines\",\"lines\":[\"boot ok\",\"temp=25C\"]}\n",
-    "stderr": ""
-  }
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": ["serial_log.py"],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"action\":\"log\",\"summary\":\"captured 2 lines\",\"lines\":[\"boot ok\",\"temp=25C\"]}\n",
+      "stderr": ""
+    }
+  ]
 }
