@@ -330,6 +330,35 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('fails a trial when the provider returns an error stop reason', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-error-'))
+    const fake = await createFakeModel([{ errorMessage: '429 rate limit' }], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]?.evaluatorVerdict).toBe('fail')
+      expect(result.reports[0]?.reasons.join('\n')).toContain('model error')
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('refuses live mode without explicit authorization', () => {
     const root = join(import.meta.dirname, '..')
     const cli = join(root, 'node_modules/tsx/dist/cli.mjs')

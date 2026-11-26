@@ -365,6 +365,8 @@ async function runTrial(
   let outputTokens = 0
   let totalTokens = 0
   let promptError: string | undefined
+  let lastStopReason: string | undefined
+  let lastModelError: string | undefined
   const skillByName = new Map(skills.map(skill => [skill.name, skill]))
   const catalogWindow = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
   const catalog = boundedSkillCatalog(skills, catalogWindow === '32k' ? 32_000 : 128_000, skillPriorityPaths(options.skillRoot))
@@ -434,6 +436,9 @@ async function runTrial(
         }
       } else if (event.type === 'message_end') {
         if (event.message.role === 'assistant') {
+          const message = event.message as { stopReason?: string; errorMessage?: string }
+          lastStopReason = message.stopReason
+          lastModelError = message.errorMessage
           const text = textBlocks(event.message)
           if (text.trim() !== '') finalText = text
           const usage = usageOf(event.message)
@@ -459,6 +464,7 @@ async function runTrial(
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
+    if (lastStopReason === 'error' && promptError === undefined) promptError = `model error: ${lastModelError ?? 'unknown'}`
   } catch (error) {
     promptError = error instanceof Error ? error.message : String(error)
   } finally {
