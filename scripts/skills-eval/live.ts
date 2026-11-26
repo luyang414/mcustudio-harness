@@ -679,6 +679,7 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
   const casesHash = sha256(JSON.stringify(options.cases))
   const credentialAgentDir = options.credentialAgentDir ?? process.env['MCU_PI_AGENT_DIR'] ?? defaultAgentDir()
   const reports: CaseReport[] = []
+  let consecutiveProviderErrors = 0
   for (let trial = 1; trial <= trials; trial += 1) {
     for (const caseValue of options.cases) {
       const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
@@ -717,6 +718,13 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
         reports.push(liveErrorReport(caseValue, variant, trial, error))
       } finally {
         binding?.dispose()
+      }
+      const last = reports[reports.length - 1]
+      if (last !== undefined && last.reasons.some(reason => /model error:.*(?:429|rate_limit)/iu.test(reason))) {
+        consecutiveProviderErrors += 1
+        if (consecutiveProviderErrors >= 3) throw new Error('provider rate limit persisted; aborting remaining live cases')
+      } else {
+        consecutiveProviderErrors = 0
       }
     }
   }

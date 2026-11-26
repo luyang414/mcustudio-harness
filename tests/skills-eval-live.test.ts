@@ -359,6 +359,34 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('aborts after three consecutive provider rate-limit errors', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-ratelimit-'))
+    const error = '429: rate_limit_error'
+    const fake = await createFakeModel([{ errorMessage: error }, { errorMessage: error }, { errorMessage: error }], { contextWindow: 128_000 })
+    try {
+      await expect(runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 3,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })).rejects.toThrow(/rate limit persisted/u)
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  }, 90_000)
+
   it('refuses live mode without explicit authorization', () => {
     const root = join(import.meta.dirname, '..')
     const cli = join(root, 'node_modules/tsx/dist/cli.mjs')
