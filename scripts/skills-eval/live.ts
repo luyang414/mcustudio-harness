@@ -445,11 +445,19 @@ async function runTrial(
         turns += 1
       }
     })
-    const timer = setTimeout(() => { void handle?.session.abort() }, options.timeoutMs)
+    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      await handle.session.prompt(caseValue.prompt ?? '')
+      const timeout = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => {
+          void handle?.session.abort()
+          reject(new Error(`live prompt timed out after ${options.timeoutMs}ms`))
+        }, options.timeoutMs)
+      })
+      await Promise.race([handle.session.prompt(caseValue.prompt ?? ''), timeout])
+    } catch (error) {
+      promptError = error instanceof Error ? error.message : String(error)
     } finally {
-      clearTimeout(timer)
+      if (timer !== undefined) clearTimeout(timer)
     }
   } catch (error) {
     promptError = error instanceof Error ? error.message : String(error)
