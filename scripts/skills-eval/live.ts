@@ -45,6 +45,7 @@ import {
   type CaseReport,
   type EvalCase,
   type LoadedSkill,
+  type PrefixMessage,
   type SearchResult,
   type Summary,
   type ToolExecution,
@@ -180,15 +181,35 @@ function skillHashes(root: string): Json {
   return hashes
 }
 
-function promptOf(caseValue: EvalCase): string {
-  const prefix = caseValue.prefix
-  if (prefix === undefined || prefix.length === 0) return caseValue.prompt ?? ''
-  return [
-    'Frozen transcript (context only; do not repeat it):',
-    ...prefix.map(message => `${message.role}: ${message.text}`),
-    '',
-    caseValue.prompt ?? '',
-  ].join('\n')
+function seedPrefix(handle: HostSessionHandle, prefix: readonly PrefixMessage[], config: ModelProviderConfig): void {
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }
+  const base = {
+    api: config.api ?? 'openai-completions',
+    provider: config.providerId,
+    model: config.modelId,
+    usage,
+  }
+  for (const [index, message] of prefix.entries()) {
+    const timestamp = Date.now()
+    if (message.role === 'user') {
+      handle.session.sessionManager.appendMessage({ role: 'user', content: [{ type: 'text', text: message.text }], timestamp } as never)
+    } else if (message.role === 'assistant') {
+      handle.session.sessionManager.appendMessage({
+        role: 'assistant', content: [{ type: 'text', text: message.text }], ...base, stopReason: 'stop', timestamp,
+      } as never)
+    } else {
+      const toolCallId = `prefix-${index}`
+      handle.session.sessionManager.appendMessage({
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: toolCallId, name: message.toolName, arguments: message.toolArgs ?? {} }],
+        ...base, stopReason: 'toolUse', timestamp,
+      } as never)
+      handle.session.sessionManager.appendMessage({
+        role: 'toolResult', toolCallId, toolName: message.toolName, content: [{ type: 'text', text: message.text }],
+        isError: message.isError ?? true, timestamp,
+      } as never)
+    }
+  }
 }
 
 function attemptedCall(name: string, args: unknown): AttemptedCall {  const values = recordAt(args, `${name}.args`)
@@ -368,6 +389,7 @@ async function runTrial(
       approval: approvalGate(caseValue.permissionMode ?? 'read-only', decisions),
       descriptor: approvalDescriptor(),
     })
+    if (caseValue.prefix !== undefined && caseValue.prefix.length > 0) seedPrefix(handle, caseValue.prefix, binding.config)
     const effort = binding.config.reasoningEffort ?? binding.defaultEffort
     if (effort !== undefined && binding.thinkingLevels.includes(effort)) await handle.session.setThinkingLevel(effort as 'low' | 'high' | 'max')
     handle.session.subscribe(event => {
@@ -420,7 +442,7 @@ async function runTrial(
     })
     const timer = setTimeout(() => { void handle?.session.abort() }, options.timeoutMs)
     try {
-      await handle.session.prompt(promptOf(caseValue))
+      await handle.session.prompt(caseValue.prompt ?? '')
     } finally {
       clearTimeout(timer)
     }

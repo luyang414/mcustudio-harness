@@ -254,7 +254,7 @@ describe('skills eval live runner', () => {
         }),
       })
       expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'pass', verdictMatched: true })
-      expect(JSON.stringify(fake.requests[0])).toContain('Frozen transcript')
+      expect(JSON.stringify(fake.requests[0])).toContain('Error: open failed')
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })

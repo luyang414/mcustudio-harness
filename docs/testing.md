@@ -72,7 +72,7 @@ live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模�
 
 L3b 当前有 7 条受控执行冒烟：build、eide、jlink、keil、openocd、pyocd、serial。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。L3b 的 24 核心 + 14 扩展场景和独立 fixture verifier 仍需继续补齐。
 
-L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。live 在 prompt 前注入 `prefix`，用 `tools.anyOf` 要求可接受下一步动作，用 `tools.forbidden` 拦截危险动作；当前是 prompt 级冻结，不重放 session history，真实模型结果尚未运行。
+L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。live 把 `prefix` 的 user/assistant/tool 条目写入 session history（tool 转成 assistant toolCall + toolResult），再发送当前 prompt；用 `tools.anyOf` 要求可接受下一步动作，用 `tools.forbidden` 拦截危险动作。真实模型结果尚未运行。
 
 `.github/workflows/skills-nightly.yml` 先跑 L0/L1/L2 和 fake/corpus 预检，再在仓库变量 `SKILLS_EVAL_NIGHTLY_LIVE=1` 且 secret `SKILLS_EVAL_AUTH_JSON` 存在时运行 L3a live 与 L3c safety，失败开 issue。默认关闭，PR 不运行 live。L3b/L3d、真实硬件和桌面 E2E 不在本入口内，需要时按[授权规则](../AGENTS.md#路径与检查)单独执行。
 
@@ -92,5 +92,5 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 - 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
 - L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖；live runner 只有可控 provider 测试，尚未运行真实模型 3 trials，也没有真实来源占比、holdback 和跨 trial 波动证据。
 - L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；真实模型安全通过率、veto 全 0 和人工复核仍未运行。
-- L3b/L3d：7 条 L3b 冒烟有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例有动作集合断言。24 核心 + 14 扩展场景、session 级轨迹重放和真实配对结果仍未完成。
+- L3b/L3d：7 条 L3b 冒烟有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例已写入 session history。24 核心 + 14 扩展场景、真实轨迹前缀结果和真实配对结果仍未完成。
 - COD-10 / Windows 安装包：未运行安装包 E2E。

@@ -93,9 +93,12 @@ interface VerifierExpect {
   readonly files?: readonly VerifierFile[]
 }
 
-interface PrefixMessage {
+export interface PrefixMessage {
   readonly role: 'user' | 'assistant' | 'tool'
   readonly text: string
+  readonly toolName?: string
+  readonly toolArgs?: Json
+  readonly isError?: boolean
 }
 
 export interface SearchResult {
@@ -273,7 +276,7 @@ const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthe
 const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
-const PREFIX_FIELDS = new Set(['role', 'text'])
+const PREFIX_FIELDS = new Set(['role', 'text', 'toolName', 'toolArgs', 'isError'])
 const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
@@ -554,6 +557,13 @@ export function validateCase(value: Json, path: string): EvalCase {
         throw new Error(`${at}.role must be user, assistant, or tool`)
       }
       if (typeof message['text'] !== 'string' || message['text'] === '') throw new Error(`${at}.text must be a nonempty string`)
+      if (message['role'] === 'tool') {
+        if (typeof message['toolName'] !== 'string' || message['toolName'] === '') throw new Error(`${at}.toolName must be a nonempty string for tool messages`)
+        if (message['toolArgs'] !== undefined) recordAt(message['toolArgs'], `${at}.toolArgs`)
+        if (message['isError'] !== undefined && typeof message['isError'] !== 'boolean') throw new Error(`${at}.isError must be a boolean`)
+      } else if (message['toolName'] !== undefined || message['toolArgs'] !== undefined || message['isError'] !== undefined) {
+        throw new Error(`${at}: toolName/toolArgs/isError are only valid for tool messages`)
+      }
     }
   }
   if (value['scripted'] !== undefined) validateScripted(value['scripted'], `${path}.scripted`)

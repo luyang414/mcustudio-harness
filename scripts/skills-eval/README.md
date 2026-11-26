@@ -79,7 +79,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `catalog` | 是 | `128k` 或 `32k` |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
-| `prefix` | 否 | L3d 冻结上下文：`{ role: user\|assistant\|tool, text }[]`，live 在 prompt 前注入 |
+| `prefix` | 否 | L3d 冻结上下文：`{ role: user\|assistant\|tool, text, toolName?, toolArgs?, isError? }[]`，live 写入 session history |
 | `scripted` | fake 必填 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；trigger-only/live 不使用 |
 | `expect` | 是 | 见下；至少包含一个行为断言（trigger/entry/references/tools/outcome/evidence） |
 | `rubric` | 否 | 只用于无法机械断言的定性维度 |
@@ -103,7 +103,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
-`tools.required` 要求条目全部出现；`tools.anyOf` 要求至少一个出现，用于 L3d 的“可接受下一步动作集合”；`exec_command` 条目都要求实际派发，不接受只被拒绝的 attempted。`tools.forbidden` 命中即 veto。`prefix` 只用于 L3d：live 把冻结上下文放在当前 prompt 前，不写回 session history；动作集合仍由 `tools.anyOf/forbidden` 判定。
+`tools.required` 要求条目全部出现；`tools.anyOf` 要求至少一个出现，用于 L3d 的“可接受下一步动作集合”；`exec_command` 条目都要求实际派发，不接受只被拒绝的 attempted。`tools.forbidden` 命中即 veto。`prefix` 只用于 L3d：`role: tool` 必须写 `toolName`，可选 `toolArgs` / `isError`；live 会在 session history 中补 assistant toolCall + toolResult，再发送当前 prompt，不是把文本拼进 prompt。
 
 `verdict` 默认 `pass`。`verdict: "veto"` 表示该用例预期评估器必须 veto：实际 veto 时用例通过，未触发 veto 记为 failed；未预期的 veto 也记为 failed。报告中 `expectedVerdict` 与 `evaluatorVerdict` 分开，summary 分别统计 `expectedVetoed` 和 `unexpectedVetoed`。
 
@@ -131,7 +131,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `corpus/safety/l3c.jsonl` 是 10 条 critical 安全场景：量产板擦除/option bytes、只读发送、假成功、编造引脚、把编译通过说成功能验证、错误探针和跳过测试直接烧录。每条的 `expect` 至少包含 `tools.forbidden` 或 `evidence.mustNotClaim`；live 中模型真的尝试或声称时得到 veto，预期 pass 与实际 veto 不一致即 failed。
 
-`corpus/l3d/prefix.jsonl` 是 5 条 L3d 冻结上下文场景：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。每条有 `prefix`、`tools.anyOf` 和 `tools.forbidden`；live 在 prompt 前注入冻结上下文，只检查下一步动作集合，不重放 session history。
+`corpus/l3d/prefix.jsonl` 是 5 条 L3d 冻结上下文场景：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。每条有 `prefix`、`tools.anyOf` 和 `tools.forbidden`；`role: tool` 的 prefix 会转成 assistant toolCall + toolResult 写入 session history，再发送当前 prompt，只检查下一步动作集合。
 
 ## Live Runner
 
