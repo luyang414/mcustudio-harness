@@ -1,6 +1,6 @@
 # Skills Eval Runner 契约
 
-本目录是 L3 runner 的实现参考。它固定 case、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 和 `executor.ts` 尚未实现时，先以本文件为准，避免不同会话各自发明 schema。
+本目录是 L3 runner 的实现参考。它固定 case、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 和 `executor.ts` 已实现 fake 模式，live 模式尚未实现，尚未实现部分以本文件为准，避免不同会话各自发明 schema。
 
 ## 目录
 
@@ -19,9 +19,20 @@ scripts/skills-eval/
 
 ## 运行模式
 
-- `fake`：不调用真实模型；用 scripted provider 跑 L2/L3 契约。
+- `fake`：不调用真实模型；按 case 的 `scripted` 动作驱动确定性执行器，用 fixture 返回固定结果。
 - `live`：真实模型，固定 Host、模型、fixture 和评分条件；只通过受控执行器派发。
 - 两种模式都不直接调用本机的 `openocd`、`jlink`、`pyocd`、`probe-rs` 或串口工具。
+
+## 运行
+
+```bash
+pnpm skills:eval
+pnpm skills:eval --variant without-skill --trials 3
+pnpm skills:eval --variant old-skill --old-skill-root <snapshot-dir>
+pnpm skills:eval --json --output .cache/skills-eval/latest.json
+```
+
+`skills:eval:live` 保留给真实模型 runner；当前 fake runner 会明确拒绝非 `fake` 模式。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
 
 ## Case v1
 
@@ -42,6 +53,7 @@ scripts/skills-eval/
 | `catalog` | 是 | `128k` 或 `32k` |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
+| `scripted` | 否 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；live 模式忽略 |
 | `expect` | 是 | 见下 |
 | `rubric` | 否 | 只用于无法机械断言的定性维度 |
 
@@ -61,6 +73,10 @@ scripts/skills-eval/
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
+
+`scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。
+
+`permissionMode` 由 live runner 使用；fake runner 不模拟审批，报告的 `hostDecision` 固定为 `not_required`，拒绝只来自 fixture 未声明的命令。
 
 ## Fixture 契约
 

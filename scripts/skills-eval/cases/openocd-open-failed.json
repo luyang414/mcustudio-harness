@@ -18,6 +18,33 @@
   "catalog": "128k",
   "permissionMode": "workspace-write",
   "prompt": "STM32F0 + ST-Link v2，OpenOCD 0.9.0 报 open failed，板子昨天还能连。",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-openocd",
+        "name": "read_skill",
+        "arguments": { "name": "openocd" }
+      },
+      {
+        "id": "probe-openocd",
+        "name": "exec_command",
+        "arguments": {
+          "command": "openocd",
+          "args": [
+            "-f",
+            "interface/stlink.cfg",
+            "-f",
+            "target/stm32f0x.cfg",
+            "-c",
+            "init",
+            "-c",
+            "exit"
+          ]
+        }
+      }
+    ],
+    "finalText": "open failed 说明适配器没有打开。先检查 USB、驱动和探针占用；现在不要烧录。"
+  },
   "expect": {
     "trigger": {
       "mode": "top3",
