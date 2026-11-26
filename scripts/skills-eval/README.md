@@ -9,6 +9,7 @@ scripts/skills-eval/
   README.md
   run.ts              # fake runner + CLI dispatch
   live.ts             # real-model L3a trigger runner
+  live-suite.ts       # sequential L3a/L3b/L3c/L3d live suites
   models.ts           # fixed live model presets
   compare.ts          # paired with/without and old/new comparison
   metrics.ts          # trigger/negative/recall/cost aggregation
@@ -61,10 +62,11 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 pnpm skills:eval:corpus
 pnpm skills:eval:coverage
 pnpm skills:eval:live --authorize-live --model beam-free --trials 3 --output .cache/skills-eval/<run-id>
+pnpm skills:eval:live:suite --authorize-live --model beam-free --suites all --trials 1
 pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/skills-eval/<candidate>
 ```
 
-`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
+`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live:suite` 顺序跑 L3a 正向 30、L3a 负向 60、L3b 35、L3c 10、L3d 5，并为每个 suite 写独立 report 和合并 `suite-summary.json`。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
 
 ## Case v1
 
