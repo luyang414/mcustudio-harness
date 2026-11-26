@@ -57,6 +57,32 @@ it('明确入口、串口与调试请求保持对应 Skill，普通请求不误�
   expect(candidates('这个 IAR 工程能不能编过去')[0]).toBe('iar')
 })
 
+it('错误签名、竞争请求与非嵌入式 near-miss 保持确定性路由', () => {
+  // 用户常先贴错误码/日志；没有工具名时仍要落到对应 Skill。
+  expect(candidates('Keil 报 L6236E: No section matches selector')[0]).toBe('keil')
+  expect(candidates('OpenOCD 报 open failed')[0]).toBe('openocd')
+  expect(candidates('open failed 昨天还能连')[0]).toBe('openocd')
+  expect(candidates('Bootloader OTA 报 invalid header')[0]).toBe('workflow')
+  expect(candidates('HardFault_Handler 取 PC LR')[0]).toBe('workflow')
+  expect(candidates('_sbrk 链接报错')[0]).toBe('gcc')
+  expect(candidates('Stack canary watchpoint triggered')[0]).toBe('rtos-debug')
+  expect(candidates("port doesn't exist COM3")[0]).toBe('serial')
+  expect(candidates('target needs reset')[0]).toBe('openocd')
+  // 竞争场景允许多个可接受 Skill，但持续串口会话应归 terminal。
+  expect(candidates('持续串口 Shell 执行命令')[0]).toBe('terminal')
+  expect(candidates('J-Link 和 pyOCD 选哪个')).toEqual(expect.arrayContaining(['jlink', 'pyocd']))
+  expect(candidates('逻辑分析仪解码 CAN 报文')[0]).toBe('logic-analyzer')
+  expect(candidates('已有项目怎么继续')[0]).toBe('embedded-product-workflow')
+  // near-miss 不引入 MCU Skill；与嵌入式上下文同时出现时才正常计分。
+  expect(candidates('serial number 怎么读')).toEqual([])
+  expect(candidates('flash video 怎么下载')).toEqual([])
+  expect(candidates('I2C 的 Linux 驱动怎么写')).toEqual([])
+  expect(candidates('Linux 内核模块编译')).toEqual([])
+  expect(candidates('串行执行两个脚本')).toEqual([])
+  // near-miss 限制不能吞掉真实 MCU 语境。
+  expect(candidates('STM32 的 I2C Linux 驱动怎么写')[0]).toBe('logic-analyzer')
+})
+
 it('32k catalog 的省略项仍能通过检索找回', () => {
   const catalog = boundedSkillCatalog(bundledSkills, 32_000)
   expect(catalog.omittedCount).toBeGreaterThan(0)

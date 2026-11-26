@@ -18,8 +18,10 @@ interface TopicSkill {
 // ASCII 别名用词边界，避免 uart 命中 quartz/quarter；中文只收明确指串口的语境，避免「串行执行」误触。
 // 权重让「持续串口会话」压过裸「串口」，但不会改变「串口」「UART」落到 serial 的默认归属。
 // 普通软件/网页请求没有嵌入式上下文时，不应落入内置 MCU Skill 目录。
-const embeddedContext = /嵌入式|单片机|MCU|firmware|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|示波器|逻辑分析仪|sensor|motor|display|microcontroller|embedded/iu
-const softwareContext = /\b(react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python)\b/iu
+const embeddedContext = /嵌入式|单片机|MCU|firmware|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|示波器|逻辑分析仪|stm32|gd32|esp32|py32|nrf\d*|atmega|stm8|sensor|motor|display|microcontroller|embedded/iu
+// 非嵌入式语境与 near-miss：普通软件、串口号/视频下载、Linux 内核驱动、串行执行等
+// 不应把裸词匹配成 MCU Skill；与 embeddedContext 同时出现时仍按嵌入式请求处理。
+const nonEmbeddedContext = /\b(?:react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python|java)\b|串行执行|serial\s+number|flash\s+video|quartz\s+crystal|linux\s*(?:kernel\s*)?(?:driver|module|驱动|模块)|内核模块/iu
 
 const topicSkills: readonly TopicSkill[] = [
   { pattern: /串口|串行口|串行通信/u, target: 'serial' },
@@ -34,6 +36,18 @@ const topicSkills: readonly TopicSkill[] = [
   { pattern: /编译.*烧录|烧录.*编译|固件调试|烧录.*调试|调试.*烧录/u, target: 'workflow', weight: 5 },
   { pattern: /\b(firmware|embedded)\s+(debugging|debug)\b|\bdebug(ging)?\s+(firmware|embedded)\b/iu, target: 'workflow', weight: 5 },
   { pattern: /\b(requirements analysis|hardware bring-?up|module development|integration testing|product definition|what should i do next|next step)\b/iu, target: 'embedded-product-workflow', weight: 5 },
+  { pattern: /持续.*串口.*(?:shell|会话|命令)|串口.*(?:shell|会话).*持续/iu, target: 'terminal', weight: 6 },
+  // 错误签名是用户最先贴出的线索，工具名缺失时仍要落到对应 Skill。
+  { pattern: /l6236e|no section matches selector/iu, target: 'keil', weight: 8 },
+  { pattern: /\bopen failed\b|target needs reset/iu, target: 'openocd', weight: 8 },
+  { pattern: /\b_sbrk\b/iu, target: 'gcc', weight: 8 },
+  { pattern: /hardfault/iu, target: 'workflow', weight: 8 },
+  { pattern: /invalid header|bootloader.*ota|ota.*bootloader/iu, target: 'workflow', weight: 8 },
+  { pattern: /stack canary/iu, target: 'rtos-debug', weight: 8 },
+  { pattern: /port doesn't exist|com\d+.*(?:doesn't exist|不存在)/iu, target: 'serial', weight: 8 },
+  { pattern: /\bpcapng\b/iu, target: 'net', weight: 8 },
+  { pattern: /逻辑分析仪/iu, target: 'logic-analyzer', weight: 8 },
+  { pattern: /已有项目|续做/iu, target: 'embedded-product-workflow', weight: 8 },
 ]
 
 // 显式工具名是用户已经做出的选择，不能被子串口/探针/波形等主题词覆盖。
@@ -127,9 +141,9 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
   for (const [pattern, target] of explicitSkills) {
     if (pattern.test(normalized)) explicitWeights.set(target, 20)
   }
-  const softwareOnly = softwareContext.test(normalized) && !embeddedContext.test(normalized)
+  const nonEmbeddedOnly = nonEmbeddedContext.test(normalized) && !embeddedContext.test(normalized)
   return skills.filter(skill => !skill.disableModelInvocation).map(skill => {
-    if (softwareOnly) return { skill, score: 0 }
+    if (nonEmbeddedOnly) return { skill, score: 0 }
     const name = words(skill.name)
     const description = words(skill.description)
     const keywords = skill.keywords ?? readSkillKeywords(skill.filePath)

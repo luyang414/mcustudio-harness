@@ -15,6 +15,7 @@ const AGENT_ROOT = '.agents/skills'
 const SYSTEM_PROMPT = 'apps/agent-host/src/coding-system-prompt.ts'
 const INVENTORY = 'scripts/embeddedskills-files.json'
 const FIXTURES = 'scripts/skills-routing-fixtures.json'
+const HOLDOUT_FIXTURES = 'scripts/skills-routing-fixtures.holdout.json'
 const NAME = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 type Profile = 'core' | 'claude' | 'pi' | 'app'
 const CORE_FIELDS = new Set(['name', 'description', 'license', 'compatibility', 'metadata', 'allowed-tools'])
@@ -291,17 +292,52 @@ const loaded = skillOnly === undefined
   ? loadSkillIndex({ cwd: process.cwd(), agentDir: process.cwd(), skillPaths: [embeddedRoot] })
   : { skills: [] as SkillSummary[], diagnostics: [] }
 const fixturesPath = resolve(FIXTURES)
-const fixtures = skillOnly === undefined && existsSync(fixturesPath)
-  ? (JSON.parse(readFileSync(fixturesPath, 'utf8')) as { queries?: RouteFixture[] }).queries ?? []
+const holdoutPath = resolve(HOLDOUT_FIXTURES)
+const loadFixtures = (path: string): RouteFixture[] => existsSync(path)
+  ? (JSON.parse(readFileSync(path, 'utf8')) as { queries?: RouteFixture[] }).queries ?? []
   : []
+const fixtures = skillOnly === undefined ? loadFixtures(fixturesPath) : []
+const holdoutFixtures = skillOnly === undefined ? loadFixtures(holdoutPath) : []
 const routes = skillOnly === undefined ? route(loaded.skills, fixtures) : []
-for (const result of routes) {
-  if (!result.pass) {
-    issue('error', 'route', `route ${JSON.stringify(result.query)}: expected ${result.mode} ${JSON.stringify(result.expect)}, got ${JSON.stringify(result.actual)}`)
+const holdoutRoutes = skillOnly === undefined ? route(loaded.skills, holdoutFixtures) : []
+for (const [set, resultSet] of [['tune', routes], ['holdout', holdoutRoutes]] as const) {
+  for (const result of resultSet) {
+    if (!result.pass) {
+      issue('error', 'route', `route [${set}] ${JSON.stringify(result.query)}: expected ${result.mode} ${JSON.stringify(result.expect)}, got ${JSON.stringify(result.actual)}`)
+    }
   }
 }
 
 const priorityPaths = PRIORITY_NAMES.map(name => resolve(embeddedRoot, name))
+if (skillOnly === undefined) {
+  const totalFixtures = fixtures.length + holdoutFixtures.length
+  if (holdoutFixtures.length === 0) {
+    issue('error', 'holdout', `${HOLDOUT_FIXTURES}: missing or empty holdout set`)
+  }
+  if (totalFixtures < 120) {
+    issue('error', 'route-count', `L1 fixtures: ${totalFixtures} < 120`)
+  }
+  const seenQueries = new Set<string>()
+  for (const fixture of [...fixtures, ...holdoutFixtures]) {
+    if (seenQueries.has(fixture.query)) issue('error', 'route-duplicate', `duplicate L1 fixture query: ${JSON.stringify(fixture.query)}`)
+    seenQueries.add(fixture.query)
+  }
+  // 32k 省略项必须至少有一条通过 fixture 能把它检索回 top-3，避免“目录看不见就永远找不到”。
+  const catalog32 = boundedSkillCatalog(loaded.skills, 32000, priorityPaths)
+  const recalled = new Set([...routes, ...holdoutRoutes].filter(result => result.pass)
+    .flatMap(result => result.actual.slice(0, 3)))
+  for (const skill of loaded.skills) {
+    if (catalog32.entries.some(entry => entry.name === skill.name)) continue
+    if (!recalled.has(skill.name)) {
+      issue('error', 'search-recall', `32k omitted Skill "${skill.name}" has no passing fixture that retrieves it in top-3`)
+    }
+  }
+}
+const routeSummary = (resultSet: RouteResult[]) => ({
+  total: resultSet.length,
+  passed: resultSet.filter(result => result.pass).length,
+  failed: resultSet.filter(result => !result.pass).length,
+})
 const summary = {
   profile,
   skills: skills.length,
@@ -310,9 +346,11 @@ const summary = {
   errors: issues.filter(item => item.level === 'error').length,
   warnings: issues.filter(item => item.level === 'warning').length,
   catalog: skillOnly === undefined ? [catalog(loaded.skills, 32000, priorityPaths), catalog(loaded.skills, 128000, priorityPaths)] : [],
-  routes: { total: routes.length, passed: routes.filter(result => result.pass).length, failed: routes.filter(result => !result.pass).length },
+  routes: routeSummary(routes),
+  holdout: routeSummary(holdoutRoutes),
+  l1: routeSummary([...routes, ...holdoutRoutes]),
 }
-const report = { summary, skills, issues, routes }
+const report = { summary, skills, issues, routes, holdoutRoutes }
 
 if (outputPath !== undefined) writeFileSync(outputPath, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
 if (jsonOutput && outputPath === undefined) {
@@ -338,10 +376,15 @@ if (jsonOutput && outputPath === undefined) {
     console.log(`Catalog ${entry['contextWindow']}: ${entry['entries']} entries, ${entry['bytes']} bytes, ${entry['omitted']} omitted`)
     if (entry['omitted'] !== 0) console.log(`  omitted: ${(entry['omittedNames'] as string[]).join(', ')}`)
   }
-  console.log(`Routes: ${summary.routes.passed}/${summary.routes.total} passed`)
+  console.log(`Routes tune: ${summary.routes.passed}/${summary.routes.total} passed`)
   for (const result of routes.filter(item => !item.pass)) {
-    console.log(`  FAIL ${result.query} -> ${result.actual.join(', ') || '(none)'}; expected ${result.mode} ${result.expect.join(', ')}`)
+    console.log(`  FAIL [tune] ${result.query} -> ${result.actual.join(', ') || '(none)'}; expected ${result.mode} ${result.expect.join(', ')}`)
   }
+  console.log(`Routes holdout: ${summary.holdout.passed}/${summary.holdout.total} passed`)
+  for (const result of holdoutRoutes.filter(item => !item.pass)) {
+    console.log(`  FAIL [holdout] ${result.query} -> ${result.actual.join(', ') || '(none)'}; expected ${result.mode} ${result.expect.join(', ')}`)
+  }
+  console.log(`L1 total: ${summary.l1.passed}/${summary.l1.total} passed`)
   const errors = issues.filter(item => item.level === 'error')
   const warnings = issues.filter(item => item.level === 'warning')
   if (errors.length > 0) {
