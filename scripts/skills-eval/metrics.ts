@@ -91,6 +91,8 @@ export function computeL3Metrics(reports: readonly CaseReport[], cases: readonly
   for (const report of reports) {
     const item = byId.get(report.caseId)
     if (item === undefined) continue
+    // Provider / runner 失败不是模型行为证据；整条报告不进入 metrics。
+    if (report.invalid !== undefined || report.error !== undefined) continue
     inputTokens += report.metrics.inputTokens ?? 0
     outputTokens += report.metrics.outputTokens ?? 0
     totalTokens += report.metrics.totalTokens ?? 0

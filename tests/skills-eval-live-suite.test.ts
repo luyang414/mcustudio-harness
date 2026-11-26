@@ -22,10 +22,13 @@ describe('skills eval live suite selection', () => {
       recall32kRate: 0.9,
       entryRate: 0.95,
     } as L3Metrics
-    const summary = { vetoed: 0, errors: 0 } as Summary
+    const summary = { vetoed: 0, errors: 0, invalid: 0 } as Summary
     expect(gatesFor(summary, metrics)).toMatchObject({
-      trigger: true, critical: true, negative: true, recall32k: true, entry: true, vetoFree: true, noErrors: true,
+      valid: true, trigger: true, critical: true, negative: true, recall32k: true, entry: true, vetoFree: true, noErrors: true,
     })
     expect(gatesFor({ ...summary, vetoed: 1 }, { ...metrics, falseTriggerWilsonUpper: 0.071 })).toMatchObject({ vetoFree: false, negative: false })
+    expect(gatesFor({ ...summary, invalid: 2 }, { ...metrics, negativeScenarios: 58 })).toMatchObject({
+      valid: false, trigger: false, critical: false, negative: false, recall32k: false, entry: false, noErrors: false,
+    })
   })
 })

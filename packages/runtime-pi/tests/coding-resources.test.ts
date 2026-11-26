@@ -36,7 +36,7 @@ const noop: ToolDefinition = { name: 'read_file', label: 'Read', description: 'R
   parameters: { type: 'object', properties: {} }, async execute() { return { content: [], details: {} } } }
 async function open(paths: ReturnType<typeof setup>, turns: FakeTurn[], tools: ToolDefinition[] = [noop], projectResourceFiles?: readonly string[],
   compaction?: { enabled: boolean; reserveTokens: number; keepRecentTokens: number },
-  features?: { skillCarryover?: boolean }) {
+  features?: { skillCarryover?: boolean; skillPaths?: readonly string[]; skillPathsExclusive?: boolean }) {
   mkdirSync(paths.cwd, { recursive: true })
   const model = await createFakeModel(turns, compaction === undefined ? {} : { contextWindow: 32_768 }); models.push(model)
   const handle = await openHostSession({ ...paths, sessionId: 'resources', runId: 'run', mode: 'coding',
@@ -47,6 +47,8 @@ async function open(paths: ReturnType<typeof setup>, turns: FakeTurn[], tools: T
     })) }),
     ...(compaction === undefined ? {} : { compaction }),
     ...(features?.skillCarryover === undefined ? {} : { skillCarryover: features.skillCarryover }),
+    ...(features?.skillPaths === undefined ? {} : { skillPaths: features.skillPaths }),
+    ...(features?.skillPathsExclusive === undefined ? {} : { skillPathsExclusive: features.skillPathsExclusive }),
     sink: { append: () => undefined }, approval: gate(), descriptor: descriptor() })
   handles.push(handle)
   return { handle, model }
@@ -78,6 +80,18 @@ it('injects project rules, runtime facts, the actual Skill catalog and time into
   expect((await readHostSessionHistory(paths.sessionFile)).messages).toEqual(handle.messageHistory())
   expect(JSON.parse(sources!.replace(/^<coding_context_sources>\n/u, '').replace(/\n<\/coding_context_sources>$/u, ''))).toMatchObject({ project_context: { changes: expect.arrayContaining([expect.objectContaining({ path: join(paths.cwd, 'AGENTS.md'), action: 'set' })]) },
     skills: { entries: expect.arrayContaining([expect.objectContaining({ name: 'review', description: 'Review native source' })]) }, runtime_context: { sections: [{ text: 'Effective permission: read-only.' }] }, time_context: { sections: [{ name: 'time_context' }] } })
+})
+
+it('admits only explicit Skill roots when skillPathsExclusive is set', async () => {
+  const paths = setup()
+  const explicit = join(paths.root, 'explicit-skills')
+  skill(join(explicit, 'evaluation-only/SKILL.md'), 'evaluation-only', 'Explicit evaluation Skill')
+  skill(join(paths.cwd, '.agents/skills/project-only/SKILL.md'), 'project-only', 'Ambient project Skill')
+  const { handle } = await open(paths, [{ text: 'done' }], [noop], undefined, undefined, {
+    skillPaths: [explicit], skillPathsExclusive: true,
+  })
+  await handle.session.prompt('Explain the project')
+  expect(handle.skillCatalog().skills.map(row => row.name)).toEqual(['evaluation-only'])
 })
 
 it.each(['read_skill', 'slash'] as const)('压缩后续接 %s 已加载但不在保留段的正文', async method => {

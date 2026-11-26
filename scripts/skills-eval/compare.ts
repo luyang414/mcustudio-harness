@@ -55,8 +55,12 @@ function readRun(directory: string): { run: RunFile; manifest: RunManifest } {
   }
 }
 
+function valid(report: CaseReport): boolean {
+  return report.error === undefined && report.invalid === undefined
+}
+
 function pass(report: CaseReport): boolean {
-  return report.error === undefined && report.verdictMatched
+  return valid(report) && report.verdictMatched
 }
 
 function delta(candidate: number | null | undefined, base: number | null | undefined): number | null {
@@ -68,7 +72,12 @@ export function compareRuns(baseDir: string, candidateDir: string): RunCompariso
   const candidate = readRun(candidateDir)
   const baseReports = new Map(base.run.reports.map(report => [`${report.caseId}:${report.trial}`, report]))
   const candidateReports = new Map(candidate.run.reports.map(report => [`${report.caseId}:${report.trial}`, report]))
-  const keys = [...baseReports.keys()].filter(key => candidateReports.has(key))
+  const keys = [...baseReports.keys()].filter(key => {
+    if (!candidateReports.has(key)) return false
+    const baseReport = baseReports.get(key)!
+    const candidateReport = candidateReports.get(key)!
+    return valid(baseReport) && valid(candidateReport)
+  })
   let bothPass = 0
   let baseOnlyPass = 0
   let candidateOnlyPass = 0

@@ -1,5 +1,6 @@
 # Private archive / local-only content (D11)
 .idea/
+.openidea/
 .workbuddy/
 深入Agent/
 .superpowers/

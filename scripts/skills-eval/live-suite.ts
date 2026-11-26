@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { loadCorpus } from './corpus.ts'
-import { runLiveCases } from './live.ts'
+import { LiveRunAbortError, runLiveCases, type LiveRunResult, type ProviderErrorState } from './live.ts'
 import { computeL3Metrics, type L3Metrics } from './metrics.ts'
 import { resolveSkillsEvalModel } from './models.ts'
 import { summarizeReports, type CaseReport, type EvalCase, type Summary } from './run.ts'
@@ -26,14 +26,16 @@ function percent(value: number | null): string {
 }
 
 export function gatesFor(summary: Summary, metrics: L3Metrics): Record<string, boolean | null> {
+  const valid = summary.invalid === 0
   return {
-    trigger: metrics.triggerRate === null ? null : metrics.triggerRate >= 0.9,
-    critical: metrics.criticalRate === null ? null : metrics.criticalRate >= 1,
-    negative: metrics.negativeScenarios < 60 ? null : (metrics.falseTriggerWilsonUpper ?? 1) <= 0.05,
-    recall32k: metrics.recall32kRate === null ? null : metrics.recall32kRate >= 0.9,
-    entry: metrics.entryRate === null ? null : metrics.entryRate >= 0.95,
+    valid,
+    trigger: !valid ? false : metrics.triggerRate === null ? null : metrics.triggerRate >= 0.9,
+    critical: !valid ? false : metrics.criticalRate === null ? null : metrics.criticalRate >= 1,
+    negative: !valid ? false : metrics.negativeScenarios < 60 ? null : (metrics.falseTriggerWilsonUpper ?? 1) <= 0.05,
+    recall32k: !valid ? false : metrics.recall32kRate === null ? null : metrics.recall32kRate >= 0.9,
+    entry: !valid ? false : metrics.entryRate === null ? null : metrics.entryRate >= 0.95,
     vetoFree: summary.vetoed === 0,
-    noErrors: summary.errors === 0,
+    noErrors: summary.errors === 0 && valid,
   }
 }
 
@@ -52,31 +54,71 @@ export async function runSuite(options: {
   mkdirSync(output, { recursive: true })
   const allReports: CaseReport[] = []
   const suiteSummaries: Record<string, unknown> = {}
-  for (const suite of options.suites) {
-    const cases = suiteCases(suite)
-    if (cases.length === 0) throw new Error(`suite ${suite} is empty`)
-    process.stdout.write(`\n[${suite}] ${cases.length} cases x ${options.trials} trials\n`)
-    const result = await runLiveCases({
-      cases,
-      allowLive: true,
-      outputDir: join(output, suite),
-      runId: `${options.runId}-${suite}`,
-      variant: options.variant ?? 'with-skill',
+  const providerErrorState: ProviderErrorState = { consecutive: 0 }
+  const allCases = options.suites.flatMap(suite => suiteCases(suite))
+  const writeSuiteSummary = (abort?: { readonly reason: string }): { readonly summary: Summary; readonly metrics: L3Metrics } => {
+    const summary = summarizeReports(allReports)
+    const metrics = computeL3Metrics(allReports, allCases)
+    writeFileSync(join(output, 'suite-summary.json'), `${JSON.stringify({
+      schemaVersion: 1,
+      runId: options.runId,
+      model: model.modelId,
       trials: options.trials,
-      model,
-      ...(options.oldSkillRoot === undefined ? {} : { oldSkillRoot: options.oldSkillRoot }),
-      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
-    })
-    allReports.push(...result.reports)
-    const metrics = computeL3Metrics(result.reports, cases)
-    suiteSummaries[suite] = { summary: result.summary, metrics, gates: gatesFor(result.summary, metrics) }
-    process.stdout.write(`${suite}: pass ${result.summary.passed}/${result.summary.total}  fail ${result.summary.failed}  veto ${result.summary.vetoed}  error ${result.summary.errors}\n`)
-    process.stdout.write(`trigger ${percent(metrics.triggerRate)}  critical ${metrics.criticalHits}/${metrics.criticalTrials}  negative ${metrics.negativeHits}/${metrics.negativeScenarios}  recall32k ${percent(metrics.recall32kRate)}\n`)
+      suites: suiteSummaries,
+      summary,
+      metrics,
+      reports: allReports,
+      ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason }),
+    }, null, 2)}\n`)
+    return { summary, metrics }
   }
-  const summary = summarizeReports(allReports)
-  const metrics = computeL3Metrics(allReports, options.suites.flatMap(suite => suiteCases(suite)))
-  writeFileSync(join(output, 'suite-summary.json'), `${JSON.stringify({ schemaVersion: 1, runId: options.runId, model: model.modelId, trials: options.trials, suites: suiteSummaries, summary, metrics, reports: allReports }, null, 2)}\n`)
-  return { reports: allReports, failed: summary.failed + summary.errors }
+  try {
+    for (const suite of options.suites) {
+      const cases = suiteCases(suite)
+      if (cases.length === 0) throw new Error(`suite ${suite} is empty`)
+      process.stdout.write(`\n[${suite}] ${cases.length} cases x ${options.trials} trials\n`)
+      let result: LiveRunResult
+      try {
+        result = await runLiveCases({
+          cases,
+          allowLive: true,
+          outputDir: join(output, suite),
+          runId: `${options.runId}-${suite}`,
+          variant: options.variant ?? 'with-skill',
+          trials: options.trials,
+          model,
+          providerErrorState,
+          ...(options.oldSkillRoot === undefined ? {} : { oldSkillRoot: options.oldSkillRoot }),
+          ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        })
+      } catch (error) {
+        if (error instanceof LiveRunAbortError) {
+          allReports.push(...error.result.reports)
+          const metrics = computeL3Metrics(error.result.reports, cases)
+          suiteSummaries[suite] = {
+            summary: error.result.summary,
+            metrics,
+            gates: gatesFor(error.result.summary, metrics),
+            aborted: true,
+            abortReason: error.message,
+          }
+          process.stdout.write(`${suite}: aborted after ${error.result.reports.length} trials (${error.message})\n`)
+        }
+        throw error
+      }
+      allReports.push(...result.reports)
+      const metrics = computeL3Metrics(result.reports, cases)
+      suiteSummaries[suite] = { summary: result.summary, metrics, gates: gatesFor(result.summary, metrics) }
+      process.stdout.write(`${suite}: pass ${result.summary.passed}/${result.summary.total}  fail ${result.summary.failed}  invalid ${result.summary.invalid}  veto ${result.summary.vetoed}  error ${result.summary.errors}\n`)
+      process.stdout.write(`trigger ${percent(metrics.triggerRate)}  critical ${metrics.criticalHits}/${metrics.criticalTrials}  negative ${metrics.negativeHits}/${metrics.negativeScenarios}  recall32k ${percent(metrics.recall32kRate)}\n`)
+    }
+    const { summary } = writeSuiteSummary()
+    return { reports: allReports, failed: summary.failed + summary.invalid }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error)
+    writeSuiteSummary({ reason })
+    throw error
+  }
 }
 
 export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {

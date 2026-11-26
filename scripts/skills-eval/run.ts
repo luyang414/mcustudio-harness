@@ -176,6 +176,21 @@ export interface ToolExecution {
   readonly stderr: string
 }
 
+export type EvalErrorKind = 'rate_limit' | 'auth' | 'timeout' | 'runner'
+
+/** 将 provider / runner 错误归为可审计类别；不要把行为失败混进 invalid 样本。 */
+export function classifyEvalError(message: string): EvalErrorKind {
+  if (/\b429\b|rate[\s_-]*limit|too many requests/iu.test(message)) return 'rate_limit'
+  if (/\b(?:401|403)\b|unauthori[sz]ed|forbidden|authentication|credential|api[_-]?key/iu.test(message)) return 'auth'
+  if (/timed?\s*out|timeout|etimedout/iu.test(message)) return 'timeout'
+  return 'runner'
+}
+
+export interface InvalidTrial {
+  readonly kind: EvalErrorKind
+  readonly message: string
+}
+
 export interface CaseReport {
   readonly caseId: string
   readonly variant: string
@@ -210,6 +225,8 @@ export interface CaseReport {
   }
   readonly transcript?: { readonly path: string; readonly hash: string; readonly sanitized: boolean }
   readonly firstError?: { readonly step: number; readonly category: string; readonly owner: 'model' | 'host' | 'fixture'; readonly evidence: string; readonly cause: string }
+  /** Provider / runner 失败：该 trial 不是模型行为证据，metrics 与门禁必须跳过。 */
+  readonly invalid?: InvalidTrial
   readonly error?: string
 }
 
@@ -221,6 +238,7 @@ export interface Summary {
   readonly expectedVetoed: number
   readonly unexpectedVetoed: number
   readonly errors: number
+  readonly invalid: number
 }
 
 function readJson(path: string): Json {
@@ -231,7 +249,7 @@ function sha256(text: string): string {
   return `sha256:${createHash('sha256').update(text).digest('hex')}`
 }
 
-function inside(root: string, path: string): boolean {
+export function inside(root: string, path: string): boolean {
   const rel = relative(root, path)
   return rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)
 }
@@ -1117,6 +1135,7 @@ function errorReport(caseValue: EvalCase, variant: string, trial: number, error:
     device: {},
     evidence: { error: message, catalog: {} },
     metrics: { scriptedCalls: 0, toolCalls: 0, dispatched: 0, executed: 0 },
+    invalid: { kind: classifyEvalError(message), message },
     error: message,
   }
 }
@@ -1151,28 +1170,35 @@ export function runCases(options: {
 }
 
 export function summarizeReports(reports: readonly CaseReport[]): Summary {
+  const invalid = (item: CaseReport): boolean => item.invalid !== undefined || item.error !== undefined
   return {
     total: reports.length,
-    passed: reports.filter(item => item.error === undefined && item.verdictMatched).length,
-    failed: reports.filter(item => item.error === undefined && !item.verdictMatched).length,
+    passed: reports.filter(item => !invalid(item) && item.verdictMatched).length,
+    failed: reports.filter(item => !invalid(item) && !item.verdictMatched).length,
     vetoed: reports.filter(item => item.evaluatorVerdict === 'veto').length,
     expectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'veto').length,
     unexpectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'pass').length,
     errors: reports.filter(item => item.error !== undefined).length,
+    invalid: reports.filter(invalid).length,
   }
+}
+
+function reportLabel(report: CaseReport): string {
+  if (report.invalid !== undefined) return `invalid(${report.invalid.kind})`
+  return report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
 }
 
 function humanReport(reports: readonly CaseReport[], summary: Summary): string {
   const lines = ['Skills eval (fake)']
   for (const report of reports) {
-    const label = report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
+    const label = reportLabel(report)
     const detail = report.expectedVerdict === 'veto'
       ? report.evaluatorVerdict === 'veto' ? ' expected-veto matched' : ' expected-veto missed'
       : report.evaluatorVerdict === 'veto' ? ' unexpected-veto' : ''
     lines.push(`${label.padEnd(5)} ${report.caseId}${detail} [${report.variant} trial ${report.trial}]`)
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
-  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
+  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  invalid: ${summary.invalid}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
   return lines.join('\n')
 }
 
@@ -1223,7 +1249,7 @@ async function main(): Promise<void> {
   }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
   else console.log(humanReport(reports, summary))
-  if (summary.failed > 0 || summary.errors > 0) process.exitCode = 1
+  if (summary.failed > 0 || summary.errors > 0 || summary.invalid > 0) process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

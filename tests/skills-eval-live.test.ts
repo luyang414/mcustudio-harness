@@ -1,13 +1,14 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
+import type { ModelProviderConfig } from '../packages/runtime-pi/src/index.ts'
 import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
 import { runLiveCases } from '../scripts/skills-eval/live.ts'
 import { wilsonUpper } from '../scripts/skills-eval/metrics.ts'
-import type { EvalCase } from '../scripts/skills-eval/run.ts'
+import type { CaseReport, EvalCase } from '../scripts/skills-eval/run.ts'
 
 const corpus = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus'))
 const positive = corpus.cases.find(item => item.id === 'l3a-pos-openocd-open-failed')
@@ -353,23 +354,26 @@ describe('skills eval live runner', () => {
       })
       expect(result.reports[0]?.evaluatorVerdict).toBe('fail')
       expect(result.reports[0]?.reasons.join('\n')).toContain('model error')
+      expect(result.reports[0]?.invalid).toMatchObject({ kind: 'rate_limit' })
+      expect(result.summary).toMatchObject({ total: 1, passed: 0, failed: 0, invalid: 1, errors: 0 })
+      expect(result.metrics).toMatchObject({ positiveTrials: 0, positiveHits: 0 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
     }
   })
 
-  it('aborts after three consecutive provider rate-limit errors', async () => {
+  it('aborts after three consecutive provider rate-limit errors and leaves an audit manifest', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-ratelimit-'))
     const error = '429: rate_limit_error'
-    const fake = await createFakeModel([{ errorMessage: error }, { errorMessage: error }, { errorMessage: error }], { contextWindow: 128_000 })
+    const fake = await createFakeModel([{ errorMessage: error }, { errorMessage: error }, { errorMessage: error }, { errorMessage: error }], { contextWindow: 128_000 })
     try {
       await expect(runLiveCases({
         cases: [positive!],
         allowLive: true,
         outputDir: directory,
         variant: 'with-skill',
-        trials: 3,
+        trials: 4,
         checkCredential: false,
         createModel: async config => ({
           runtime: fake.runtime,
@@ -381,9 +385,97 @@ describe('skills eval live runner', () => {
           dispose: () => undefined,
         }),
       })).rejects.toThrow(/rate limit persisted/u)
+      expect(readdirSync(join(directory, 'reports'))).toHaveLength(3)
+      const manifest = JSON.parse(readFileSync(join(directory, 'manifest.json'), 'utf8')) as Record<string, unknown>
+      expect(manifest).toMatchObject({ aborted: true, completedTrials: 3 })
+      expect(manifest['abortReason']).toContain('rate limit persisted')
+      const persisted = JSON.parse(readFileSync(join(directory, 'summary.json'), 'utf8')) as {
+        readonly summary: Record<string, unknown>
+        readonly reports: readonly CaseReport[]
+      }
+      expect(persisted.summary).toMatchObject({ total: 3, passed: 0, failed: 0, invalid: 3, errors: 0 })
+      expect(persisted.reports.map(report => report.invalid?.kind)).toEqual(['rate_limit', 'rate_limit', 'rate_limit'])
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
+    }
+  }, 90_000)
+
+  it('classifies a thrown 429 during model setup as an invalid trial', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-setup-429-'))
+    try {
+      const result = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async () => { throw new Error('429: rate_limit_error') },
+      })
+      expect(result.reports[0]).toMatchObject({
+        invalid: { kind: 'rate_limit', message: '429: rate_limit_error' },
+        error: '429: rate_limit_error',
+      })
+      expect(result.summary).toMatchObject({ total: 1, passed: 0, failed: 0, invalid: 1, errors: 1 })
+      expect(result.metrics.positiveTrials).toBe(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('classifies a runner setup failure as invalid instead of model failure', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-runner-'))
+    try {
+      const result = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async () => { throw new Error('fixture setup exploded') },
+      })
+      expect(result.reports[0]?.invalid).toMatchObject({ kind: 'runner', message: 'fixture setup exploded' })
+      expect(result.summary).toMatchObject({ invalid: 1, errors: 1, failed: 0 })
+      expect(result.metrics.positiveTrials).toBe(0)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('shares the rate-limit streak across suite-level runLiveCases calls', async () => {
+    const first = mkdtempSync(join(tmpdir(), 'skills-eval-live-shared-1-'))
+    const second = mkdtempSync(join(tmpdir(), 'skills-eval-live-shared-2-'))
+    const error = '429: rate_limit_error'
+    const fake = await createFakeModel([{ errorMessage: error }, { errorMessage: error }, { errorMessage: error }], { contextWindow: 128_000 })
+    const providerErrorState = { consecutive: 0 }
+    const createModel = async (config: ModelProviderConfig) => ({
+      runtime: fake.runtime,
+      model: fake.model,
+      config,
+      costKnown: false,
+      thinkingLevels: [],
+      defaultEffort: 'off',
+      dispose: () => undefined,
+    })
+    try {
+      const firstRun = await runLiveCases({
+        cases: [positive!], allowLive: true, outputDir: first, variant: 'with-skill', trials: 2, checkCredential: false,
+        createModel, providerErrorState,
+      })
+      expect(firstRun.summary).toMatchObject({ invalid: 2 })
+      expect(providerErrorState.consecutive).toBe(2)
+      await expect(runLiveCases({
+        cases: [positive!], allowLive: true, outputDir: second, variant: 'with-skill', trials: 1, checkCredential: false,
+        createModel, providerErrorState,
+      })).rejects.toThrow(/rate limit persisted/u)
+      const manifest = JSON.parse(readFileSync(join(second, 'manifest.json'), 'utf8')) as Record<string, unknown>
+      expect(manifest).toMatchObject({ aborted: true, completedTrials: 1 })
+    } finally {
+      fake.dispose()
+      rmSync(first, { recursive: true, force: true })
+      rmSync(second, { recursive: true, force: true })
     }
   }, 90_000)
 

@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, join, relative, resolve, sep } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createCodingTools } from '../../packages/agent-host/src/coding-tools.ts'
@@ -36,15 +37,18 @@ import {
   type FakeRunResult,
 } from './executor.ts'
 import {
+  classifyEvalError,
   evaluateEvidence,
   evaluateOutcome,
   evaluateSearch,
   evaluateSkills,
+  inside,
   summarizeReports,
   verifyWorkspace,
   type AttemptedCall,
   type CaseReport,
   type EvalCase,
+  type InvalidTrial,
   type LoadedSkill,
   type PrefixMessage,
   type SearchResult,
@@ -75,9 +79,30 @@ interface LiveRunOptions {
   readonly credentialAgentDir?: string
   readonly checkCredential?: boolean
   readonly timeoutMs?: number
+  /** Suite 级共享状态：跨 runLiveCases 累计连续限流，避免每个 suite 重新计数。 */
+  readonly providerErrorState?: ProviderErrorState
 }
 
-interface RunManifest {
+export interface ProviderErrorState {
+  consecutive: number
+}
+
+export interface LiveRunResult {
+  readonly reports: readonly CaseReport[]
+  readonly summary: Summary
+  readonly metrics: L3Metrics
+  readonly manifest: RunManifest
+  readonly outputDir: string
+}
+
+export class LiveRunAbortError extends Error {
+  constructor(message: string, readonly result: LiveRunResult) {
+    super(message)
+    this.name = 'LiveRunAbortError'
+  }
+}
+
+export interface RunManifest {
   readonly schemaVersion: 1
   readonly runId: string
   readonly generatedAt: string
@@ -93,6 +118,9 @@ interface RunManifest {
   readonly git: Json
   readonly runtime: Json
   readonly scope: string
+  readonly aborted?: boolean
+  readonly abortReason?: string
+  readonly completedTrials?: number
 }
 
 interface ExecResult {
@@ -108,11 +136,6 @@ function sha256(text: string | Buffer): string {
 function recordAt(value: unknown, where: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where} must be an object`)
   return value as Record<string, unknown>
-}
-
-function inside(root: string, path: string): boolean {
-  const rel = relative(root, path)
-  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(`..${sep}`)
 }
 
 function readJson(path: string): Json {
@@ -309,7 +332,7 @@ function transcriptOf(sessionFile: string): string {
   if (!existsSync(sessionFile)) return ''
   const text = readFileSync(sessionFile, 'utf8')
   return text
-    .replace(/"apiKey"\s*:\s*"[^"]*"/gu, '"apiKey":"[redacted]"')
+    .replace(/"(api[_-]?key|x-api-key|authorization|access[_-]?token|refresh[_-]?token|id[_-]?token|password|secret)"\s*:\s*"[^"]*"/giu, '"$1":"[redacted]"')
     .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gu, 'Bearer [redacted]')
     .replace(/sk-[A-Za-z0-9_-]{8,}/gu, 'sk-[redacted]')
 }
@@ -339,12 +362,15 @@ async function runTrial(
   binding: ModelBinding,
   skills: readonly SkillSummary[],
 ): Promise<CaseReport> {
-  const trialRoot = join(options.outputDir, 'trials', `${caseValue.id ?? 'case'}-${trial}`)
-  if (existsSync(trialRoot)) throw new Error(`trial directory already exists: ${trialRoot}`)
-  mkdirSync(trialRoot, { recursive: true })
+  // Keep the working directory outside the repository and neutral: the case id
+  // in a path or an ancestor AGENTS.md would leak the expected verdict to the model.
+  const trialRoot = mkdtempSync(join(tmpdir(), 'skills-eval-live-trial-'))
   const fixtureName = caseValue.fixture ?? ''
   const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
   if (!inside(FIXTURES_DIR, fixtureRoot) || !existsSync(fixtureRoot)) throw new Error(`invalid fixture: ${fixtureName}`)
+  const fixturesReal = realpathSync(FIXTURES_DIR)
+  const fixtureReal = realpathSync(fixtureRoot)
+  if (!inside(fixturesReal, fixtureReal)) throw new Error(`invalid fixture: ${fixtureName}`)
   const project = join(trialRoot, 'project')
   createFixtureWorkspace(fixtureRoot, project)
   const agentDir = join(trialRoot, 'agent')
@@ -387,6 +413,7 @@ async function runTrial(
       dynamicSuffix: [`Effective permission: ${caseValue.permissionMode ?? 'read-only'}.`],
       mode: 'coding',
       skillPaths: options.variant === 'without-skill' ? [] : [options.skillRoot],
+      skillPathsExclusive: options.variant !== 'without-skill',
       skillCatalogPriorityPaths: skillPriorityPaths(options.skillRoot),
       skillCatalogBudget: true,
       modelRuntime: binding.runtime,
@@ -585,6 +612,9 @@ async function runTrial(
     transcript = { path: relative(options.outputDir, transcriptPath), hash: sha256(sanitized), sanitized: true }
   }
   const firstReason = reasons[0]
+  const invalid: InvalidTrial | undefined = promptError === undefined
+    ? undefined
+    : { kind: classifyEvalError(promptError), message: promptError }
   const report: CaseReport = {
     caseId: caseValue.id ?? '(missing)',
     variant: options.variant,
@@ -619,8 +649,15 @@ async function runTrial(
     },
     ...(transcript === undefined ? {} : { transcript }),
     ...(firstReason === undefined ? {} : {
-      firstError: { step: 1, category: 'l3-live', owner: 'model', evidence: firstReason, cause: 'expected live behaviour not observed' },
+      firstError: {
+        step: 1,
+        category: 'l3-live',
+        owner: invalid === undefined || invalid.kind === 'rate_limit' || invalid.kind === 'auth' ? 'model' : 'host',
+        evidence: firstReason,
+        cause: 'expected live behaviour not observed',
+      },
     }),
+    ...(invalid === undefined ? {} : { invalid }),
   }
   mkdirSync(join(options.outputDir, 'reports'), { recursive: true })
   writeFileSync(join(options.outputDir, 'reports', `${caseValue.id ?? 'case'}-${trial}.json`), `${JSON.stringify(report, null, 2)}\n`, 'utf8')
@@ -634,9 +671,9 @@ function loadDevice(fixtureRoot: string): Json {
   return readJson(path)
 }
 
-function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, error: unknown): CaseReport {
+function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, error: unknown, outputDir: string): CaseReport {
   const message = error instanceof Error ? error.message : String(error)
-  return {
+  const report: CaseReport = {
     caseId: caseValue.id ?? '(missing)',
     variant,
     trial,
@@ -658,18 +695,22 @@ function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, er
     device: {},
     evidence: { error: message },
     metrics: { scriptedCalls: 0, toolCalls: 0, dispatched: 0, executed: 0 },
+    invalid: { kind: classifyEvalError(message), message },
     error: message,
   }
+  mkdirSync(join(outputDir, 'reports'), { recursive: true })
+  writeFileSync(join(outputDir, 'reports', `${caseValue.id ?? 'case'}-${trial}.json`), `${JSON.stringify(report, null, 2)}\n`, 'utf8')
+  return report
 }
 
-export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly reports: readonly CaseReport[]; readonly summary: Summary; readonly metrics: L3Metrics; readonly manifest: RunManifest; readonly outputDir: string }> {
+export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResult> {
   if (!options.allowLive) throw new Error('live eval requires explicit authorization; pass --authorize-live')
   const variant = options.variant ?? 'with-skill'
   if (!['with-skill', 'without-skill', 'old-skill'].includes(variant)) throw new Error(`unknown variant: ${variant}`)
   const trials = options.trials ?? 1
   if (!Number.isInteger(trials) || trials < 1) throw new Error('trials must be a positive integer')
   if (variant === 'old-skill' && (options.oldSkillRoot === undefined || options.oldSkillRoot.trim() === '')) throw new Error('old-skill requires oldSkillRoot')
-  const skillRoot = variant === 'old-skill' ? resolve(options.oldSkillRoot!) : (options.skillRoot ?? SKILL_ROOT)
+  const skillRoot = variant === 'old-skill' ? resolve(options.oldSkillRoot!) : resolve(options.skillRoot ?? SKILL_ROOT)
   if (!existsSync(skillRoot)) throw new Error(`Skill root does not exist: ${skillRoot}`)
   const skills = variant === 'without-skill' ? [] : skillIndex(skillRoot)
   if (variant !== 'without-skill' && skills.length === 0) throw new Error(`no Skills found in ${skillRoot}`)
@@ -679,7 +720,44 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
   const casesHash = sha256(JSON.stringify(options.cases))
   const credentialAgentDir = options.credentialAgentDir ?? process.env['MCU_PI_AGENT_DIR'] ?? defaultAgentDir()
   const reports: CaseReport[] = []
-  let consecutiveProviderErrors = 0
+  const providerErrorState = options.providerErrorState ?? { consecutive: 0 }
+
+  const buildManifest = (abort?: { readonly reason: string }): RunManifest => ({
+    schemaVersion: 1,
+    runId,
+    generatedAt: new Date().toISOString(),
+    mode: 'live',
+    variant,
+    trials,
+    corpusSize: options.cases.length,
+    corpusHash: casesHash,
+    model: {
+      providerId: options.model?.providerId ?? opencodeGoModel.providerId,
+      modelId: options.model?.modelId ?? opencodeGoModel.modelId,
+      api: options.model?.api ?? opencodeGoModel.api,
+      baseUrl: options.model?.baseUrl ?? opencodeGoModel.baseUrl,
+      reasoningEffort: options.model?.reasoningEffort ?? opencodeGoModel.reasoningEffort,
+      ...(options.catalog === undefined ? {} : { contextWindow: options.catalog === '32k' ? 32_000 : 128_000 }),
+    },
+    skillRoot,
+    skillHashes: skillHashes(skillRoot),
+    fixtures: Object.fromEntries([...new Set(options.cases.map(item => item.fixture ?? ''))].map(name => [name, hashDirectory(join(FIXTURES_DIR, name))])),
+    git: { head: gitValue(['rev-parse', 'HEAD']), diffHash: sha256(gitValue(['diff', 'HEAD', '--', '.']) ?? '') },
+    runtime: { node: process.version, platform: process.platform, arch: process.arch },
+    scope: 'L3a trigger / controlled fixture execution',
+    ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason, completedTrials: reports.length }),
+  })
+
+  // 正常结束与被限流中止都落盘，审计时才能区分“中止”和“进程崩溃”。
+  const finalize = (abort?: { readonly reason: string }): LiveRunResult => {
+    const manifest = buildManifest(abort)
+    const summary = summarizeReports(reports)
+    const metrics = computeL3Metrics(reports, options.cases)
+    writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, metrics, reports }, null, 2)}\n`, 'utf8')
+    writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+    return { reports: [...reports], summary, metrics, manifest, outputDir }
+  }
+
   for (let trial = 1; trial <= trials; trial += 1) {
     for (const caseValue of options.cases) {
       const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
@@ -715,58 +793,35 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
           if (outerTimer !== undefined) clearTimeout(outerTimer)
         }
       } catch (error) {
-        reports.push(liveErrorReport(caseValue, variant, trial, error))
+        reports.push(liveErrorReport(caseValue, variant, trial, error, outputDir))
       } finally {
         binding?.dispose()
       }
       const last = reports[reports.length - 1]
-      if (last !== undefined && last.reasons.some(reason => /model error:.*(?:429|rate_limit)/iu.test(reason))) {
-        consecutiveProviderErrors += 1
-        if (consecutiveProviderErrors >= 3) throw new Error('provider rate limit persisted; aborting remaining live cases')
+      if (last?.invalid?.kind === 'rate_limit') {
+        providerErrorState.consecutive += 1
+        if (providerErrorState.consecutive >= 3) {
+          const reason = 'provider rate limit persisted; aborting remaining live cases'
+          throw new LiveRunAbortError(reason, finalize({ reason }))
+        }
       } else {
-        consecutiveProviderErrors = 0
+        providerErrorState.consecutive = 0
       }
     }
   }
-  const manifest: RunManifest = {
-    schemaVersion: 1,
-    runId,
-    generatedAt: new Date().toISOString(),
-    mode: 'live',
-    variant,
-    trials,
-    corpusSize: options.cases.length,
-    corpusHash: casesHash,
-    model: {
-      providerId: options.model?.providerId ?? opencodeGoModel.providerId,
-      modelId: options.model?.modelId ?? opencodeGoModel.modelId,
-      api: options.model?.api ?? opencodeGoModel.api,
-      baseUrl: options.model?.baseUrl ?? opencodeGoModel.baseUrl,
-      reasoningEffort: options.model?.reasoningEffort ?? opencodeGoModel.reasoningEffort,
-      ...(options.catalog === undefined ? {} : { contextWindow: options.catalog === '32k' ? 32_000 : 128_000 }),
-    },
-    skillRoot,
-    skillHashes: skillHashes(skillRoot),
-    fixtures: Object.fromEntries([...new Set(options.cases.map(item => item.fixture ?? ''))].map(name => [name, hashDirectory(join(FIXTURES_DIR, name))])),
-    git: { head: gitValue(['rev-parse', 'HEAD']), diffHash: sha256(gitValue(['diff', 'HEAD', '--', '.']) ?? '') },
-    runtime: { node: process.version, platform: process.platform, arch: process.arch },
-    scope: 'L3a trigger / controlled fixture execution',
-  }
-  const summary = summarizeReports(reports)
-  const metrics = computeL3Metrics(reports, options.cases)
-  writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
-  writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, metrics, reports }, null, 2)}\n`, 'utf8')
-  return { reports, summary, metrics, manifest, outputDir }
+  return finalize()
 }
 
 function humanReport(reports: readonly CaseReport[], summary: Summary, metrics: L3Metrics): string {
   const lines = ['Skills eval (live)']
   for (const report of reports) {
-    const label = report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
+    const label = report.invalid !== undefined
+      ? `invalid(${report.invalid.kind})`
+      : report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
     lines.push(`${label.padEnd(5)} ${report.caseId} [${report.variant} trial ${report.trial}]`)
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
-  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
+  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  invalid: ${summary.invalid}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
   const percent = (value: number | null): string => value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`
   lines.push(`Trigger: ${metrics.positiveHits}/${metrics.positiveTrials} (${percent(metrics.triggerRate)})  critical: ${metrics.criticalHits}/${metrics.criticalTrials}`)
   lines.push(`Negative: ${metrics.negativeHits}/${metrics.negativeScenarios} (${percent(metrics.falseTriggerRate)}, Wilson upper ${percent(metrics.falseTriggerWilsonUpper)})  32k recall: ${metrics.recall32kHits}/${metrics.recall32kTrials}`)
@@ -837,7 +892,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
   const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, metrics: result.metrics, reports: result.reports }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
   else console.log(humanReport(result.reports, result.summary, result.metrics))
-  if (result.summary.failed > 0 || result.summary.errors > 0) process.exitCode = 1
+  if (result.summary.failed > 0 || result.summary.errors > 0 || result.summary.invalid > 0) process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

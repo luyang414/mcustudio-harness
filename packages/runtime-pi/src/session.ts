@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import {
   createAgentSession,
   DefaultResourceLoader,
@@ -78,6 +78,12 @@ export interface HostSessionSpec {
    * `read_skill` 目录，按名称/相对路径加载正文与 Reference。缺省时不改变资源面。
    */
   skillPaths?: readonly string[]
+  /**
+   * When true, only Skills under `skillPaths` are admitted. Used by isolated
+   * evaluations so project and user compatibility roots cannot change the
+   * catalog between runs.
+   */
+  skillPathsExclusive?: boolean
   modelRuntime: NonNullable<CreateAgentSessionOptions['modelRuntime']>
   model: NonNullable<CreateAgentSessionOptions['model']>
   /** Coding 模式使用独立工具集；task 模式必须提供 handlers。 */
@@ -390,6 +396,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path)) }
       },
       skillsOverride: base => {
+        if (spec.skillPathsExclusive === true && spec.skillPaths !== undefined && spec.skillPaths.length > 0) {
+          const roots = spec.skillPaths
+          return { ...base, skills: base.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
+        }
         if (project === undefined) return compatibilitySkills(spec.cwd, spec.agentDir, base, true)
         const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path))
         const approved = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: grantPaths, includeDefaults: false })

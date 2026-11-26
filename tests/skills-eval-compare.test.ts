@@ -69,6 +69,31 @@ describe('skills eval compare', () => {
     }
   })
 
+  it('does not pair trials with invalid provider failures', () => {
+    const root = mkdtempSync(join(tmpdir(), 'skills-eval-compare-invalid-'))
+    const base = join(root, 'base')
+    const candidate = join(root, 'candidate')
+    try {
+      writeRun(base, 'with-skill', [report('case-a', true), report('case-b', false)])
+      writeRun(candidate, 'with-skill', [
+        report('case-a', true),
+        { ...report('case-b', false), invalid: { kind: 'rate_limit', message: 'model error: 429' } },
+      ])
+      const comparison = compareRuns(base, candidate)
+      expect(comparison).toMatchObject({
+        paired: 1,
+        bothPass: 1,
+        baseOnlyPass: 0,
+        candidateOnlyPass: 0,
+        neitherPass: 0,
+        regressions: [],
+        improvements: [],
+      })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('rejects a missing summary', () => {
     const root = mkdtempSync(join(tmpdir(), 'skills-eval-compare-missing-'))
     try {
