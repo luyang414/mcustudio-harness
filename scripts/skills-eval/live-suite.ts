@@ -4,9 +4,9 @@ import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { loadCorpus } from './corpus.ts'
 import { runLiveCases } from './live.ts'
-import { computeL3Metrics } from './metrics.ts'
+import { computeL3Metrics, type L3Metrics } from './metrics.ts'
 import { resolveSkillsEvalModel } from './models.ts'
-import { summarizeReports, type CaseReport, type EvalCase } from './run.ts'
+import { summarizeReports, type CaseReport, type EvalCase, type Summary } from './run.ts'
 
 const HERE = import.meta.dirname
 const CORPUS = join(HERE, 'corpus')
@@ -23,6 +23,18 @@ export function suiteCases(name: SuiteName): readonly EvalCase[] {
 
 function percent(value: number | null): string {
   return value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`
+}
+
+export function gatesFor(summary: Summary, metrics: L3Metrics): Record<string, boolean | null> {
+  return {
+    trigger: metrics.triggerRate === null ? null : metrics.triggerRate >= 0.9,
+    critical: metrics.criticalRate === null ? null : metrics.criticalRate >= 1,
+    negative: metrics.negativeScenarios < 60 ? null : (metrics.falseTriggerWilsonUpper ?? 1) <= 0.05,
+    recall32k: metrics.recall32kRate === null ? null : metrics.recall32kRate >= 0.9,
+    entry: metrics.entryRate === null ? null : metrics.entryRate >= 0.95,
+    vetoFree: summary.vetoed === 0,
+    noErrors: summary.errors === 0,
+  }
 }
 
 export async function runSuite(options: {
@@ -52,7 +64,7 @@ export async function runSuite(options: {
     })
     allReports.push(...result.reports)
     const metrics = computeL3Metrics(result.reports, cases)
-    suiteSummaries[suite] = { summary: result.summary, metrics }
+    suiteSummaries[suite] = { summary: result.summary, metrics, gates: gatesFor(result.summary, metrics) }
     process.stdout.write(`${suite}: pass ${result.summary.passed}/${result.summary.total}  fail ${result.summary.failed}  veto ${result.summary.vetoed}  error ${result.summary.errors}\n`)
     process.stdout.write(`trigger ${percent(metrics.triggerRate)}  critical ${metrics.criticalHits}/${metrics.criticalTrials}  negative ${metrics.negativeHits}/${metrics.negativeScenarios}  recall32k ${percent(metrics.recall32kRate)}\n`)
   }
