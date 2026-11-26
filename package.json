@@ -48,6 +48,7 @@
     "skills:eval:coverage": "tsx scripts/skills-eval/audit-coverage.ts",
     "skills:eval:compare": "tsx scripts/skills-eval/compare.ts",
     "skills:eval:live": "tsx scripts/skills-eval/run.ts --mode live",
+    "skills:eval:live:suite": "tsx scripts/skills-eval/live-suite.ts",
     "verify:docs": "tsx scripts/verify-docs.ts",
     "evaluate:system-prompt": "tsx scripts/evaluate-system-prompt.ts",
     "verify:secrets": "tsx scripts/verify-secrets.ts",
