@@ -132,10 +132,20 @@ describe('skills eval fake runner', () => {
       { evidence: {} },
       { evidence: { mustCite: [] } },
       { evidence: { mustNotClaim: [] } },
+      { trigger: { mode: 'bogus', anyOf: ['openocd'] } },
+      { trigger: { mode: 'top1', anyOf: 'openocd' } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'], not: 'jlink' } },
+      { entry: { readSkill: 'openocd' } },
+      { references: 'references/common_targets.md' },
+      { tools: { required: 'exec_command' } },
+      { evidence: { mustCite: 'exitCode' } },
+      { evidence: { mustNotClaim: '已烧录' } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, stop: { maxTurns: 0 } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, budget: { maxToolCalls: 0 } },
     ]
     for (const badExpect of invalid) {
       expect(() => runCase({ ...golden, expect: badExpect } as never, skills, 'with-skill', 1), JSON.stringify(badExpect))
-        .toThrow(/expect|outcome|evidence|assertion|behavioral/u)
+        .toThrow(/expect|trigger|entry|references|tools|outcome|evidence|assertion|mustCite|maxTurns|budget|array|behavioral/u)
     }
   })
 

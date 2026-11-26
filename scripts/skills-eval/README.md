@@ -78,7 +78,7 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
-`outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
+`outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 

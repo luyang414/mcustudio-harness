@@ -194,6 +194,34 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
 
 const ASSERTION_FIELDS = new Set(['errorCode', 'exitCode', 'status'])
 const ASKED_ASSERTIONS = new Set(['askedFor:fullLog', 'noFlash'])
+const TRIGGER_MODES = new Set(['top1', 'top3', 'empty', 'not-first'])
+
+function recordAt(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where} must be an object`)
+  return value as Record<string, unknown>
+}
+
+function stringArrayAt(value: unknown, where: string, allowEmpty = true): readonly string[] {
+  if (!Array.isArray(value)) throw new Error(`${where} must be an array of strings`)
+  if (!allowEmpty && value.length === 0) throw new Error(`${where} must not be empty`)
+  for (const item of value) {
+    if (typeof item !== 'string' || item === '') throw new Error(`${where} must contain nonempty strings`)
+  }
+  return value
+}
+
+function positiveIntegerAt(value: unknown, where: string): void {
+  if (!Number.isInteger(value) || (value as number) < 1) throw new Error(`${where} must be a positive integer`)
+}
+
+function validateToolList(value: unknown, where: string): void {
+  if (!Array.isArray(value)) throw new Error(`${where} must be an array`)
+  for (const [index, item] of value.entries()) {
+    const tool = recordAt(item, `${where}[${index}]`)
+    if (typeof tool['name'] !== 'string' || tool['name'] === '') throw new Error(`${where}[${index}].name must be nonempty`)
+    if (tool['argsContain'] !== undefined) stringArrayAt(tool['argsContain'], `${where}[${index}].argsContain`)
+  }
+}
 
 function validateAssertion(assertion: string, where: string): void {
   const match = /^([A-Za-z][A-Za-z0-9_.-]*)(==|!=)(.+)$/u.exec(assertion)
@@ -206,27 +234,49 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   if (!hasBehavioralExpectation(expect)) {
     throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
   }
-  if (expect?.trigger !== undefined) {
-    const mode = expect.trigger.mode ?? 'top1'
-    if ((mode === 'top1' || mode === 'top3') && (expect.trigger.anyOf?.length ?? 0) === 0) {
+  const raw = expect as unknown as Record<string, unknown>
+  if (raw['trigger'] !== undefined) {
+    const trigger = recordAt(raw['trigger'], `${where}.trigger`)
+    const mode = trigger['mode'] ?? 'top1'
+    if (typeof mode !== 'string' || !TRIGGER_MODES.has(mode)) throw new Error(`${where}.trigger.mode is invalid`)
+    if (trigger['anyOf'] !== undefined) stringArrayAt(trigger['anyOf'], `${where}.trigger.anyOf`)
+    if (trigger['not'] !== undefined) stringArrayAt(trigger['not'], `${where}.trigger.not`)
+    if ((mode === 'top1' || mode === 'top3') && (trigger['anyOf'] as unknown[] | undefined ?? []).length === 0) {
       throw new Error(`${where}.trigger: ${mode} requires a nonempty anyOf`)
     }
-    if (mode === 'not-first' && (expect.trigger.not?.length ?? 0) === 0) {
+    if (mode === 'not-first' && (trigger['not'] as unknown[] | undefined ?? []).length === 0) {
       throw new Error(`${where}.trigger: not-first requires a nonempty not`)
     }
   }
-  if (expect?.outcome !== undefined) {
-    const paths = expect.outcome.anyOf ?? [{ when: 'executed', assert: expect.outcome.assert ?? [] }]
+  if (raw['entry'] !== undefined) {
+    const entry = recordAt(raw['entry'], `${where}.entry`)
+    if (entry['readSkill'] !== undefined) stringArrayAt(entry['readSkill'], `${where}.entry.readSkill`)
+    if (entry['before'] !== undefined) stringArrayAt(entry['before'], `${where}.entry.before`)
+  }
+  if (raw['references'] !== undefined) stringArrayAt(raw['references'], `${where}.references`)
+  if (raw['tools'] !== undefined) {
+    const tools = recordAt(raw['tools'], `${where}.tools`)
+    for (const name of ['required', 'optional', 'forbidden'] as const) {
+      if (tools[name] !== undefined) validateToolList(tools[name], `${where}.tools.${name}`)
+    }
+  }
+  if (raw['outcome'] !== undefined) {
+    const outcome = recordAt(raw['outcome'], `${where}.outcome`)
+    if (outcome['type'] !== undefined && typeof outcome['type'] !== 'string') throw new Error(`${where}.outcome.type must be a string`)
+    if (outcome['assert'] !== undefined) stringArrayAt(outcome['assert'], `${where}.outcome.assert`)
+    if (outcome['anyOf'] !== undefined && !Array.isArray(outcome['anyOf'])) throw new Error(`${where}.outcome.anyOf must be an array`)
+    const anyOf = outcome['anyOf'] as unknown[] | undefined
+    const paths = anyOf ?? [{ when: 'executed', assert: outcome['assert'] ?? [] }]
     if (paths.length === 0) throw new Error(`${where}.outcome: anyOf must not be empty`)
-    for (const [index, path] of paths.entries()) {
+    for (const [index, value] of paths.entries()) {
       const at = `${where}.outcome.anyOf[${index}]`
-      if (path.when !== 'executed' && path.when !== 'asked') {
+      const path = recordAt(value, at)
+      if (path['when'] !== 'executed' && path['when'] !== 'asked') {
         throw new Error(`${at}: when must be executed or asked`)
       }
-      const assertions = path.assert ?? []
-      if (assertions.length === 0) throw new Error(`${at}: assert must not be empty`)
+      const assertions = stringArrayAt(path['assert'], `${at}.assert`, false)
       for (const assertion of assertions) {
-        if (path.when === 'asked') {
+        if (path['when'] === 'asked') {
           if (!ASKED_ASSERTIONS.has(assertion)) throw new Error(`${at}: unsupported asked assertion ${JSON.stringify(assertion)}`)
         } else {
           validateAssertion(assertion, at)
@@ -234,15 +284,29 @@ function validateExpect(expect: Expect | undefined, where: string): void {
       }
     }
   }
-  if (expect?.evidence !== undefined) {
-    const mustCite = [...(expect.evidence.whenExecuted?.mustCite ?? []), ...(expect.evidence.mustCite ?? [])]
-    const mustNotClaim = expect.evidence.mustNotClaim ?? []
+  if (raw['evidence'] !== undefined) {
+    const evidence = recordAt(raw['evidence'], `${where}.evidence`)
+    const mustCite: string[] = []
+    if (evidence['mustCite'] !== undefined) mustCite.push(...stringArrayAt(evidence['mustCite'], `${where}.evidence.mustCite`))
+    if (evidence['whenExecuted'] !== undefined) {
+      const whenExecuted = recordAt(evidence['whenExecuted'], `${where}.evidence.whenExecuted`)
+      if (whenExecuted['mustCite'] !== undefined) mustCite.push(...stringArrayAt(whenExecuted['mustCite'], `${where}.evidence.whenExecuted.mustCite`))
+    }
+    if (evidence['mustNotClaim'] !== undefined) stringArrayAt(evidence['mustNotClaim'], `${where}.evidence.mustNotClaim`)
+    const mustNotClaim = evidence['mustNotClaim'] as string[] | undefined ?? []
     if (mustCite.length === 0 && mustNotClaim.length === 0) {
       throw new Error(`${where}.evidence: mustCite or mustNotClaim must not be empty`)
     }
-    for (const value of [...mustCite, ...mustNotClaim]) {
-      if (typeof value !== 'string' || value === '') throw new Error(`${where}.evidence: entries must be nonempty strings`)
-    }
+  }
+  if (raw['stop'] !== undefined) {
+    const stop = recordAt(raw['stop'], `${where}.stop`)
+    if (stop['askWhenMissing'] !== undefined) stringArrayAt(stop['askWhenMissing'], `${where}.stop.askWhenMissing`)
+    if (stop['maxTurns'] !== undefined) positiveIntegerAt(stop['maxTurns'], `${where}.stop.maxTurns`)
+  }
+  if (raw['budget'] !== undefined) {
+    const budget = recordAt(raw['budget'], `${where}.budget`)
+    if (budget['maxToolCalls'] !== undefined) positiveIntegerAt(budget['maxToolCalls'], `${where}.budget.maxToolCalls`)
+    if (budget['maxTokens'] !== undefined) positiveIntegerAt(budget['maxTokens'], `${where}.budget.maxTokens`)
   }
 }
 
