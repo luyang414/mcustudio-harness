@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "id": "esp-idf-target-port",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/esp-idf-target-port",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-esp-idf",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "ESP-IDF 设置 target 和串口端口，idf.py 怎么指定 ESP32 和 COM 口？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-esp-idf",
+        "name": "read_skill",
+        "arguments": {
+          "name": "esp-idf"
+        }
+      },
+      {
+        "id": "run-esp-idf",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/idf_target.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "ESP-IDF target/port 未设置；先确认 target 和串口，再重试。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "esp-idf"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "esp-idf"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "esp-idf"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "idf_target.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==no_port",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 6
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/idf.log",
+        "contains": "No serial port"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "build",
+      "diagnosis"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

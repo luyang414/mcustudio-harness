@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "id": "keil-pack-missing",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/keil-pack-missing",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-keil-pack",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Keil MDK 报 Pack 缺失，UV4 也找不到，怎么确认 Pack 安装和芯片支持包？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-keil",
+        "name": "read_skill",
+        "arguments": {
+          "name": "keil"
+        }
+      },
+      {
+        "id": "run-keil",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/keil_pack.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "Keil Pack 缺失；先核对 Pack 安装和 UV4 路径，不要直接烧录。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "keil"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "keil"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "keil"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "keil_pack.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==pack_missing",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 6
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/pack.log",
+        "contains": "Pack not installed"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "build",
+      "diagnosis"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

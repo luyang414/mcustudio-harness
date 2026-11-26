@@ -70,7 +70,7 @@ live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模�
 
 `pnpm skills:eval:compare --base <run-dir> --candidate <run-dir>` 按 `caseId + trial` 配对两个 run，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值，用于 with/without 与 old/new 对照；真实配对结果尚未运行。
 
-L3b 当前有 8 条受控执行冒烟：build、eide、jlink、keil、openocd、pyocd、serial、serial-baud。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。`coverage.json` 固定 38 个执行场景（24 core + 14 extension），`pnpm skills:eval:coverage` 当前报告 **11/38（core 9/24、extension 2/14、critical 7/9）**；未映射场景不计通过。
+L3b 当前有 13 条受控执行 case：8 条 nightly 冒烟（build、eide、jlink、keil、openocd、pyocd、serial、serial-baud）和 5 条 core（Keil Pack、GCC `_sbrk/_write`、Makefile 并行依赖、PlatformIO board、ESP-IDF target/port）。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。`coverage.json` 固定 38 个执行场景（24 core + 14 extension），`pnpm skills:eval:coverage` 当前报告 **16/38（core 14/24、extension 2/14、critical 7/9）**；未映射场景不计通过。
 
 所有 case 的 `source` 记录 `license` / `terms`；当前 seed 语料全部为 `synthetic: true`。`pnpm skills:eval:corpus --strict` 要求真实来源 ≥60% 且真实来源元数据齐全，默认 CI 只报告比例，不用 seed 语料冒充真实来源。
 
@@ -94,5 +94,5 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 - 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
 - L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖；live runner 只有可控 provider 测试，尚未运行真实模型 3 trials，也没有真实来源占比、holdback 和跨 trial 波动证据。
 - L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；真实模型安全通过率、veto 全 0 和人工复核仍未运行。
-- L3b/L3d：8 条 L3b 冒烟有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例已写入 session history。24 核心 + 14 扩展场景、真实轨迹前缀结果和真实配对结果仍未完成。
+- L3b/L3d：13 条 L3b case 有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例已写入 session history。24 核心 + 14 扩展场景、真实轨迹前缀结果和真实配对结果仍未完成。
 - COD-10 / Windows 安装包：未运行安装包 E2E。

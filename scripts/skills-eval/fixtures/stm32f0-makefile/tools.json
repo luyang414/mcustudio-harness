@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "make_deps.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"deps\":\"build/deps.mk\"}\n",
+      "writeFiles": {
+        "build/deps.mk": "main.o: main.c\n"
+      }
+    }
+  ]
+}

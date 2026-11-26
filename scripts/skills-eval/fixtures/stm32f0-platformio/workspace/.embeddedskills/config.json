@@ -1,0 +1,6 @@
+{
+  "platformio": {
+    "board": "unknown",
+    "framework": "espidf"
+  }
+}

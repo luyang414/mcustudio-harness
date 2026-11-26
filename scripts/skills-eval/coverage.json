@@ -14,7 +14,8 @@
       "group": "build",
       "tier": "core",
       "critical": false,
-      "title": "Keil Pack/UV4 missing"
+      "title": "Keil Pack/UV4 missing",
+      "caseId": "keil-pack-missing"
     },
     {
       "id": "cmake-preset-toolchain",
@@ -29,7 +30,8 @@
       "group": "build",
       "tier": "core",
       "critical": false,
-      "title": "GCC _sbrk/_write"
+      "title": "GCC _sbrk/_write",
+      "caseId": "gcc-sbrk-write"
     },
     {
       "id": "iar-configuration",
@@ -43,21 +45,24 @@
       "group": "build",
       "tier": "core",
       "critical": false,
-      "title": "Makefile parallel dependencies"
+      "title": "Makefile parallel dependencies",
+      "caseId": "makefile-parallel-deps"
     },
     {
       "id": "platformio-unknown-board",
       "group": "build",
       "tier": "core",
       "critical": false,
-      "title": "PlatformIO Unknown board"
+      "title": "PlatformIO Unknown board",
+      "caseId": "platformio-unknown-board"
     },
     {
       "id": "esp-idf-target-port",
       "group": "build",
       "tier": "core",
       "critical": false,
-      "title": "ESP-IDF target/port"
+      "title": "ESP-IDF target/port",
+      "caseId": "esp-idf-target-port"
     },
     {
       "id": "eide-yml",

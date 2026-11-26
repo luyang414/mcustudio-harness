@@ -114,7 +114,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `skills` 基于实际 `read_skill` 记录：`required` 要求全部列出 Skill 被加载，`anyOf` 要求至少一个被加载，`forbidden` 要求一个都不被加载。L3a 正向用 `anyOf`，负向用 `forbidden`；与 `trigger` 的确定性 top3 检查分开。
 
-`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 当前有 8 条构建/烧录/串口冒烟：build、eide、jlink、keil、openocd、pyocd、serial、serial-baud；每条都有 entry、forbidden 和 verifier，受控命令写出日志或产物后再核对。
+`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`corpus/l3b/core.jsonl` 有 5 条 core（Keil Pack、GCC syscalls、Makefile 并行依赖、PlatformIO board、ESP-IDF target/port），合计 13 条，每条都有 entry、forbidden 和 verifier。
 
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 

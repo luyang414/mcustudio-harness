@@ -1,0 +1,6 @@
+{
+  "esp-idf": {
+    "target": "esp32",
+    "port": "unset"
+  }
+}

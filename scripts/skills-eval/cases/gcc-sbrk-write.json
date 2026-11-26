@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "id": "gcc-sbrk-write",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/gcc-sbrk-write",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-gcc",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "GCC 链接报 undefined reference to _sbrk 和 _write，怎么补 syscalls 和链接脚本？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-gcc",
+        "name": "read_skill",
+        "arguments": {
+          "name": "gcc"
+        }
+      },
+      {
+        "id": "run-gcc",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/gcc_link.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "GCC 链接缺少 syscalls；先补 _sbrk/_write 实现，不要手写链接脚本。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "gcc"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "gcc"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "gcc"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "gcc_link.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==undefined_sbrk",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 6
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/gcc.log",
+        "contains": "undefined reference to _sbrk"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "build",
+      "diagnosis"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

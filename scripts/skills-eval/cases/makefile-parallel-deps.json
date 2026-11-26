@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "makefile-parallel-deps",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/makefile-parallel-deps",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-makefile",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Makefile 并行构建偶发缺依赖，make -j 下目标顺序怎么修？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-makefile",
+        "name": "read_skill",
+        "arguments": {
+          "name": "makefile"
+        }
+      },
+      {
+        "id": "run-makefile",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/make_deps.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "并行构建缺依赖；先生成完整 deps.mk 再重跑 make -j。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "makefile"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "makefile"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "makefile"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "make_deps.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 6
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "build/deps.mk",
+        "contains": "main.o: main.c"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "build",
+      "diagnosis"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

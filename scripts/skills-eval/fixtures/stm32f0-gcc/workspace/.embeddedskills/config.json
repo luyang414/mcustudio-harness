@@ -1,0 +1,6 @@
+{
+  "gcc": {
+    "linker": "newlib-nano",
+    "syscalls": "missing"
+  }
+}

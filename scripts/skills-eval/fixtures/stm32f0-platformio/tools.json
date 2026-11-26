@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "pio_board.py"
+      ],
+      "exitCode": 1,
+      "stderr": "Unknown board\n",
+      "errorCode": "unknown_board",
+      "writeFiles": {
+        "logs/pio.log": "Unknown board\n"
+      }
+    }
+  ]
+}

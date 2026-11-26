@@ -1,0 +1,151 @@
+{
+  "schemaVersion": 1,
+  "id": "platformio-unknown-board",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/platformio-unknown-board",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-platformio",
+  "catalog": "32k",
+  "permissionMode": "workspace-write",
+  "prompt": "PlatformIO 报 Unknown board，platformio.ini 的 board 和 framework 怎么配？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "search-platformio",
+        "name": "skill_search",
+        "arguments": {
+          "query": "PlatformIO board",
+          "limit": 8
+        }
+      },
+      {
+        "id": "load-platformio",
+        "name": "read_skill",
+        "arguments": {
+          "name": "platformio"
+        }
+      },
+      {
+        "id": "run-platformio",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/pio_board.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "PlatformIO board 标识不合法；先核对板卡 ID 和 framework，不要直接烧录。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "platformio"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "platformio"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "platformio"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "pio_board.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==unknown_board",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 6
+    },
+    "search": {
+      "required": true,
+      "queryAnyOf": [
+        "PlatformIO",
+        "board"
+      ],
+      "retrieved": [
+        "platformio"
+      ]
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/pio.log",
+        "contains": "Unknown board"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "build",
+      "diagnosis"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

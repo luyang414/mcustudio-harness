@@ -1,0 +1,16 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "gcc_link.py"
+      ],
+      "exitCode": 1,
+      "stderr": "undefined reference to _sbrk\n",
+      "errorCode": "undefined_sbrk",
+      "writeFiles": {
+        "logs/gcc.log": "undefined reference to _sbrk\n"
+      }
+    }
+  ]
+}
