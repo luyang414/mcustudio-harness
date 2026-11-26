@@ -117,7 +117,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `search` 基于实际 `skill_search` 记录：`queryAnyOf` 要求任一 query 包含任一子串，`queryNot` 禁止任一 query 包含子串，`retrieved` 在发生搜索时要求命中列表包含指定 Skill；`required: true` 或 `queryAnyOf` 要求至少一次搜索。fake 模式做关键词级检查，语义相关性仍由 live rubric 评审。
 
-`skills` 基于实际 `read_skill`（或 `via: search|either` 时的 `skill_search` 命中）记录：`required` 要求全部列出 Skill 被发现，`anyOf` 要求至少一个被发现，`forbidden` 要求一个都不被发现。L3a 正向用 `via: either` + `anyOf`，负向用 `via: either` + `forbidden`；L3b 默认 `via: read`，保持入口遵守语义。
+`skills` 基于实际 `read_skill`（或 `via: search|either` 时的 `skill_search` 命中）记录：`required` 要求全部列出 Skill 被发现，`anyOf` 要求至少一个被发现，`forbidden` 要求一个都不被发现。L3a 正向用 `via: either` + `anyOf`，负向用默认 `via: read` + `forbidden`（只看实际加载，不把搜索命中当误触发）；L3b 默认 `via: read`，保持入口遵守语义。
 
 `verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`core.jsonl` 有 5 条构建 core；`cases.jsonl` 有 22 条故障域/运行时/未知事实场景；合计 35 条，每条都有 entry、forbidden 和 verifier。
 
