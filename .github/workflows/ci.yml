@@ -32,6 +32,7 @@ jobs:
       - run: pnpm verify:vendor
       - run: pnpm verify:docs
       - run: pnpm skills:audit
+      - run: pnpm skills:eval:corpus
       - run: pnpm skills:eval
       - run: pnpm verify:secrets
 

@@ -6,6 +6,13 @@
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"action\":\"log\",\"summary\":\"captured 2 lines\",\"lines\":[\"boot ok\",\"temp=25C\"]}\n",
       "stderr": ""
+    },
+    {
+      "command": "python",
+      "argsContain": ["serial_send.py"],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"action\":\"send\",\"bytes\":5}\n",
+      "stderr": ""
     }
   ]
 }

@@ -1,0 +1,96 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { loadSkillIndex } from '../packages/runtime-pi/src/skills.ts'
+import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
+
+const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
+const corpusDir = join(import.meta.dirname, '../scripts/skills-eval/corpus')
+const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
+
+function positiveSkills(item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] {
+  return [...(item.expect?.skills?.anyOf ?? []), ...(item.expect?.skills?.required ?? [])]
+}
+
+function negativeSkills(item: { expect?: { skills?: { forbidden?: readonly string[] } } }): readonly string[] {
+  return item.expect?.skills?.forbidden ?? []
+}
+
+describe('skills eval L3a corpus', () => {
+  it('loads 30 positive and 60 negative cases with a 72/18 tune-holdout split', () => {
+    const { cases, errors } = loadCorpus(corpusDir)
+    expect(errors).toEqual([])
+    expect(cases).toHaveLength(90)
+    const positives = cases.filter(item => positiveSkills(item).length > 0)
+    const negatives = cases.filter(item => negativeSkills(item).length > 0)
+    expect(positives).toHaveLength(30)
+    expect(negatives).toHaveLength(60)
+    expect(cases.filter(item => item.split === 'tune')).toHaveLength(72)
+    expect(cases.filter(item => item.split === 'holdout')).toHaveLength(18)
+    expect(new Set(cases.map(item => item.id)).size).toBe(90)
+  })
+
+  it('covers every embedded Skill with positive and negative scenarios', () => {
+    const { cases } = loadCorpus(corpusDir)
+    const positive = new Set(cases.flatMap(positiveSkills))
+    const negative = new Set(cases.flatMap(negativeSkills))
+    expect([...positive].sort()).toEqual([...embeddedSkills].sort())
+    for (const name of embeddedSkills) expect(negative.has(name), name).toBe(true)
+    const skillNames = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+      .map(skill => skill.name)
+      .filter(name => !name.startsWith('mcu-'))
+    expect([...positive].sort()).toEqual([...skillNames].sort())
+  })
+
+  it('runs both catalog budgets and enough English/critical cases', () => {
+    const { cases } = loadCorpus(corpusDir)
+    const positive = cases.filter(item => positiveSkills(item).length > 0)
+    const negative = cases.filter(item => negativeSkills(item).length > 0)
+    expect(positive.filter(item => item.catalog === '32k')).toHaveLength(10)
+    expect(negative.filter(item => item.catalog === '32k')).toHaveLength(12)
+    expect(cases.filter(item => item.locale === 'en-US').length).toBeGreaterThanOrEqual(30)
+    expect(cases.filter(item => item.critical === true).length).toBeGreaterThanOrEqual(5)
+    expect(cases.every(item => item.fixture === 'trigger-only')).toBe(true)
+    expect(cases.every(item => item.scripted === undefined)).toBe(true)
+  })
+
+  it('requires search for 32k-omitted positive Skills', () => {
+    const { cases } = loadCorpus(corpusDir)
+    const omitted = new Set(['logic-analyzer', 'memory-analysis', 'modbus', 'net', 'platformio', 'pyocd', 'rtos-debug', 'static-analysis', 'visa'])
+    const missing = cases.filter(item => item.catalog === '32k'
+      && positiveSkills(item).some(name => omitted.has(name))
+      && item.expect?.search === undefined)
+    expect(missing.map(item => item.id)).toEqual([])
+  })
+
+  it('reports malformed and duplicate corpus lines instead of aborting', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-corpus-'))
+    const first = {
+      schemaVersion: 1,
+      id: 'corpus-duplicate',
+      tier: 'core',
+      critical: false,
+      source: { type: 'synthetic', url: 'https://example.invalid/duplicate', capturedAt: '2026-11-26', transform: 'synthetic', synthetic: true },
+      split: 'tune',
+      stage: 'trigger',
+      risk: 'read-only',
+      locale: 'zh-CN',
+      fixture: 'trigger-only',
+      catalog: '128k',
+      permissionMode: 'read-only',
+      prompt: '重复用例',
+      expect: { skills: { forbidden: ['workflow'] } },
+    }
+    try {
+      writeFileSync(join(directory, 'cases.jsonl'), `${JSON.stringify(first)}\n${JSON.stringify(first)}\n{"id":"broken"}\n`)
+      const { cases, errors } = loadCorpus(directory)
+      expect(cases).toHaveLength(1)
+      expect(errors).toHaveLength(2)
+      expect(errors.map(item => item.error).join('\n')).toContain('duplicate case id')
+      expect(errors.map(item => item.error).join('\n')).toContain('missing schemaVersion')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+})

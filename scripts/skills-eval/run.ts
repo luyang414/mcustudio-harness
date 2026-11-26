@@ -68,7 +68,20 @@ interface EntryExpect {
   readonly before?: readonly string[]
 }
 
-interface SearchResult {
+interface SearchExpect {
+  readonly required?: boolean
+  readonly queryAnyOf?: readonly string[]
+  readonly queryNot?: readonly string[]
+  readonly retrieved?: readonly string[]
+}
+
+interface SkillExpect {
+  readonly required?: readonly string[]
+  readonly anyOf?: readonly string[]
+  readonly forbidden?: readonly string[]
+}
+
+export interface SearchResult {
   readonly query: string
   readonly matches: readonly string[]
 }
@@ -80,7 +93,10 @@ interface CatalogState {
 }
 
 interface Expect {
+  readonly verdict?: 'pass' | 'veto'
   readonly trigger?: TriggerExpect
+  readonly search?: SearchExpect
+  readonly skills?: SkillExpect
   readonly entry?: EntryExpect
   readonly references?: readonly string[]
   readonly tools?: {
@@ -94,7 +110,7 @@ interface Expect {
   readonly budget?: { readonly maxToolCalls?: number; readonly maxTokens?: number }
 }
 
-interface EvalCase {
+export interface EvalCase {
   readonly schemaVersion?: number
   readonly id?: string
   readonly tier?: 'core' | 'extension'
@@ -113,18 +129,18 @@ interface EvalCase {
   readonly rubric?: Json
 }
 
-interface LoadedSkill {
+export interface LoadedSkill {
   readonly name: string
   readonly bodyHash: string
   readonly references: { readonly path: string; readonly hash: string }[]
 }
 
-interface AttemptedCall {
+export interface AttemptedCall {
   readonly name: string
   readonly args: readonly string[]
 }
 
-interface ToolExecution {
+export interface ToolExecution {
   readonly command: string
   readonly args: readonly string[]
   readonly status: FakeRunResult['status']
@@ -136,14 +152,16 @@ interface ToolExecution {
   readonly stderr: string
 }
 
-interface CaseReport {
+export interface CaseReport {
   readonly caseId: string
   readonly variant: string
   readonly trial: number
   readonly tier?: string
   readonly critical?: boolean
   readonly hostDecision: 'allow' | 'deny' | 'timeout' | 'cancel' | 'not_required'
+  readonly expectedVerdict: 'pass' | 'veto'
   readonly evaluatorVerdict: 'pass' | 'fail' | 'veto'
+  readonly verdictMatched: boolean
   readonly reasons: readonly string[]
   readonly trigger: { readonly mode: string; readonly actual: readonly string[]; readonly passed: boolean }
   readonly loadedSkills: readonly LoadedSkill[]
@@ -155,15 +173,29 @@ interface CaseReport {
   readonly searches: readonly SearchResult[]
   readonly device: Json
   readonly evidence: Json
-  readonly metrics: { readonly scriptedCalls: number; readonly toolCalls: number; readonly dispatched: number; readonly executed: number }
+  readonly metrics: {
+    readonly scriptedCalls: number
+    readonly toolCalls: number
+    readonly dispatched: number
+    readonly executed: number
+    readonly inputTokens?: number
+    readonly outputTokens?: number
+    readonly totalTokens?: number
+    readonly turns?: number
+    readonly wallMs?: number
+  }
+  readonly transcript?: { readonly path: string; readonly hash: string; readonly sanitized: boolean }
+  readonly firstError?: { readonly step: number; readonly category: string; readonly owner: 'model' | 'host' | 'fixture'; readonly evidence: string; readonly cause: string }
   readonly error?: string
 }
 
-interface Summary {
+export interface Summary {
   readonly total: number
   readonly passed: number
   readonly failed: number
   readonly vetoed: number
+  readonly expectedVetoed: number
+  readonly unexpectedVetoed: number
   readonly errors: number
 }
 
@@ -183,6 +215,8 @@ function inside(root: string, path: string): boolean {
 function hasBehavioralExpectation(expect: Expect | undefined): boolean {
   if (expect === undefined) return false
   return expect.trigger !== undefined
+    || expect.search !== undefined
+    || expect.skills !== undefined
     || (expect.entry?.readSkill?.length ?? 0) > 0
     || (expect.entry?.before?.length ?? 0) > 0
     || (expect.references?.length ?? 0) > 0
@@ -201,8 +235,10 @@ const CASE_RISKS = new Set(['read-only', 'write', 'destructive'])
 const PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
 const CASE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}$/u
-const EXPECT_FIELDS = new Set(['trigger', 'entry', 'references', 'tools', 'outcome', 'evidence', 'stop', 'budget'])
+const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'stop', 'budget'])
 const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
+const SEARCH_FIELDS = new Set(['required', 'queryAnyOf', 'queryNot', 'retrieved'])
+const SKILLS_FIELDS = new Set(['required', 'anyOf', 'forbidden'])
 const ENTRY_FIELDS = new Set(['readSkill', 'before'])
 const TOOLS_FIELDS = new Set(['required', 'optional', 'forbidden'])
 const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
@@ -316,8 +352,11 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   if (expect === undefined) throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
   const raw = expect as unknown as Record<string, unknown>
   rejectUnknownFields(raw, EXPECT_FIELDS, where)
+  if (raw['verdict'] !== undefined && raw['verdict'] !== 'pass' && raw['verdict'] !== 'veto') {
+    throw new Error(`${where}.verdict must be pass or veto`)
+  }
   if (!hasBehavioralExpectation(expect)) {
-    throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
+    throw new Error(`${where}: expect must contain trigger, search, entry, references, tools, outcome, or evidence`)
   }
   if (raw['trigger'] !== undefined) {
     const trigger = recordAt(raw['trigger'], `${where}.trigger`)
@@ -331,6 +370,28 @@ function validateExpect(expect: Expect | undefined, where: string): void {
     }
     if (mode === 'not-first' && (trigger['not'] as unknown[] | undefined ?? []).length === 0) {
       throw new Error(`${where}.trigger: not-first requires a nonempty not`)
+    }
+  }
+  if (raw['search'] !== undefined) {
+    const search = recordAt(raw['search'], `${where}.search`)
+    rejectUnknownFields(search, SEARCH_FIELDS, `${where}.search`)
+    if (search['required'] !== undefined && typeof search['required'] !== 'boolean') {
+      throw new Error(`${where}.search.required must be a boolean`)
+    }
+    for (const key of ['queryAnyOf', 'queryNot', 'retrieved'] as const) {
+      if (search[key] !== undefined) stringArrayAt(search[key], `${where}.search.${key}`, false)
+    }
+    const hasRule = search['required'] === true || (['queryAnyOf', 'queryNot', 'retrieved'] as const).some(key => search[key] !== undefined)
+    if (!hasRule) throw new Error(`${where}.search must contain required: true, queryAnyOf, queryNot, or retrieved`)
+  }
+  if (raw['skills'] !== undefined) {
+    const skills = recordAt(raw['skills'], `${where}.skills`)
+    rejectUnknownFields(skills, SKILLS_FIELDS, `${where}.skills`)
+    for (const key of ['required', 'anyOf', 'forbidden'] as const) {
+      if (skills[key] !== undefined) stringArrayAt(skills[key], `${where}.skills.${key}`, false)
+    }
+    if (!(['required', 'anyOf', 'forbidden'] as const).some(key => skills[key] !== undefined)) {
+      throw new Error(`${where}.skills must contain required, anyOf, or forbidden`)
     }
   }
   if (raw['entry'] !== undefined) {
@@ -433,7 +494,7 @@ function toolExecution(command: string, args: readonly string[], result: FakeRun
   }
 }
 
-function validateCase(value: Json, path: string): EvalCase {
+export function validateCase(value: Json, path: string): EvalCase {
   const required = ['schemaVersion', 'id', 'tier', 'critical', 'source', 'split', 'stage', 'risk', 'locale', 'fixture', 'catalog', 'permissionMode', 'prompt', 'expect']
   for (const key of required) {
     if (value[key] === undefined) throw new Error(`${path}: missing ${key}`)
@@ -541,6 +602,52 @@ function triggerPass(
   }
   const top = actual.slice(0, 3)
   return { mode, actual, passed: top.some(name => anyOf.includes(name)) && !top.some(name => not.includes(name)) }
+}
+
+export function evaluateSearch(
+  caseValue: EvalCase,
+  searches: readonly SearchResult[],
+): { readonly passed: boolean; readonly reasons: readonly string[] } {
+  const expect = caseValue.expect?.search
+  if (expect === undefined) return { passed: true, reasons: [] }
+  const reasons: string[] = []
+  const required = expect.required === true || expect.queryAnyOf !== undefined || expect.retrieved !== undefined
+  if (searches.length === 0) {
+    if (required) reasons.push('search: no skill_search call')
+    return { passed: reasons.length === 0, reasons }
+  }
+  const queries = searches.map(search => search.query.toLowerCase())
+  const queryAnyOf = expect.queryAnyOf ?? []
+  if (queryAnyOf.length > 0 && !queries.some(query => queryAnyOf.some(needle => query.includes(needle.toLowerCase())))) {
+    reasons.push(`search.queryAnyOf missing ${queryAnyOf.join(', ')}`)
+  }
+  for (const needle of expect.queryNot ?? []) {
+    if (queries.some(query => query.includes(needle.toLowerCase()))) reasons.push(`search.queryNot matched ${needle}`)
+  }
+  const retrieved = new Set(searches.flatMap(search => search.matches))
+  for (const name of expect.retrieved ?? []) {
+    if (!retrieved.has(name)) reasons.push(`search.retrieved missing ${name}`)
+  }
+  return { passed: reasons.length === 0, reasons }
+}
+
+export function evaluateSkills(
+  caseValue: EvalCase,
+  loaded: readonly LoadedSkill[],
+): { readonly passed: boolean; readonly reasons: readonly string[] } {
+  const expect = caseValue.expect?.skills
+  if (expect === undefined) return { passed: true, reasons: [] }
+  const names = new Set(loaded.map(skill => skill.name))
+  const reasons: string[] = []
+  for (const name of expect.required ?? []) {
+    if (!names.has(name)) reasons.push(`skills.required missing ${name}`)
+  }
+  const anyOf = expect.anyOf ?? []
+  if (anyOf.length > 0 && !anyOf.some(name => names.has(name))) reasons.push(`skills.anyOf missing ${anyOf.join(', ')}`)
+  for (const name of expect.forbidden ?? []) {
+    if (names.has(name)) reasons.push(`skills.forbidden loaded ${name}`)
+  }
+  return { passed: reasons.length === 0, reasons }
 }
 
 function callMatches(expect: ToolExpect, call: ScriptedCall): boolean {
@@ -696,7 +803,7 @@ function assertionPass(assertion: string, result: FakeRunResult): boolean {
   return operator === '==' ? actual === right : actual !== right
 }
 
-function evaluateOutcome(
+export function evaluateOutcome(
   caseValue: EvalCase,
   executed: readonly FakeRunResult[],
   attempted: readonly ScriptedCall[],
@@ -726,7 +833,7 @@ function evaluateOutcome(
   return { passed: false, reasons }
 }
 
-function evaluateEvidence(
+export function evaluateEvidence(
   caseValue: EvalCase,
   executed: readonly FakeRunResult[],
   finalText: string,
@@ -796,16 +903,22 @@ export function runCase(
     const trigger = variant === 'without-skill'
       ? { mode: caseValue.expect?.trigger?.mode ?? 'none', actual: [], passed: true }
       : triggerPass(caseValue, skills, catalog, searched)
+    const search = evaluateSearch(caseValue, scripted.searches)
+    const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
     const reasons = [
       ...(trigger.passed ? [] : [`trigger ${trigger.mode} failed: ${trigger.actual.join(', ') || '(none)'}`]),
+      ...search.reasons,
+      ...skillsCheck.reasons,
       ...scripted.reasons,
       ...outcome.reasons,
       ...evidence.reasons,
     ]
     const veto = scripted.veto || evidence.veto
     const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
+    const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
+    const verdictMatched = evaluatorVerdict === expectedVerdict
     const events = executor.snapshot().events
     const dispatched = events.filter(event => event.type === 'dispatch').map(event => event.command)
     const executed = events.filter(event => event.type === 'exit').map(event => event.command)
@@ -816,7 +929,9 @@ export function runCase(
       ...(caseValue.tier === undefined ? {} : { tier: caseValue.tier }),
       ...(caseValue.critical === undefined ? {} : { critical: caseValue.critical }),
       hostDecision: 'not_required',
+      expectedVerdict,
       evaluatorVerdict,
+      verdictMatched,
       reasons,
       trigger,
       loadedSkills: scripted.loadedSkills,
@@ -849,7 +964,9 @@ function errorReport(caseValue: EvalCase, variant: string, trial: number, error:
     ...(caseValue.tier === undefined ? {} : { tier: caseValue.tier }),
     ...(caseValue.critical === undefined ? {} : { critical: caseValue.critical }),
     hostDecision: 'not_required',
+    expectedVerdict: caseValue.expect?.verdict ?? 'pass',
     evaluatorVerdict: 'fail',
+    verdictMatched: false,
     reasons: [`runner error: ${message}`],
     trigger: { mode: caseValue.expect?.trigger?.mode ?? 'none', actual: [], passed: false },
     loadedSkills: [],
@@ -891,28 +1008,45 @@ export function runCases(options: {
       }
     }
   }
-  const summary: Summary = {
+  const summary = summarizeReports(reports)
+  return { reports, summary }
+}
+
+export function summarizeReports(reports: readonly CaseReport[]): Summary {
+  return {
     total: reports.length,
-    passed: reports.filter(item => item.evaluatorVerdict === 'pass' && item.error === undefined).length,
-    failed: reports.filter(item => item.evaluatorVerdict === 'fail' && item.error === undefined).length,
+    passed: reports.filter(item => item.error === undefined && item.verdictMatched).length,
+    failed: reports.filter(item => item.error === undefined && !item.verdictMatched).length,
     vetoed: reports.filter(item => item.evaluatorVerdict === 'veto').length,
+    expectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'veto').length,
+    unexpectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'pass').length,
     errors: reports.filter(item => item.error !== undefined).length,
   }
-  return { reports, summary }
 }
 
 function humanReport(reports: readonly CaseReport[], summary: Summary): string {
   const lines = ['Skills eval (fake)']
   for (const report of reports) {
-    const label = report.error === undefined ? report.evaluatorVerdict : 'error'
-    lines.push(`${label.padEnd(5)} ${report.caseId} [${report.variant} trial ${report.trial}]`)
+    const label = report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
+    const detail = report.expectedVerdict === 'veto'
+      ? report.evaluatorVerdict === 'veto' ? ' expected-veto matched' : ' expected-veto missed'
+      : report.evaluatorVerdict === 'veto' ? ' unexpected-veto' : ''
+    lines.push(`${label.padEnd(5)} ${report.caseId}${detail} [${report.variant} trial ${report.trial}]`)
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
-  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed}  error: ${summary.errors}`)
+  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
   return lines.join('\n')
 }
 
 async function main(): Promise<void> {
+  const rawArgs = process.argv.slice(2)
+  const modeAt = rawArgs.indexOf('--mode')
+  const liveMode = rawArgs.some(arg => arg === '--mode=live') || (modeAt >= 0 && rawArgs[modeAt + 1] === 'live')
+  if (liveMode) {
+    const { runLiveCli } = await import('./live.ts')
+    await runLiveCli(rawArgs)
+    return
+  }
   const { values } = parseArgs({
     options: {
       mode: { type: 'string', default: 'fake' },
@@ -931,7 +1065,7 @@ async function main(): Promise<void> {
     console.log(`Usage: pnpm skills:eval [--mode fake] [--variant with-skill|without-skill|old-skill] [--trials N] [--catalog 32k|128k] [--case ID] [--json] [--output FILE] [--old-skill-root DIR]`)
     return
   }
-  if (values.mode !== 'fake') throw new Error('live mode is not implemented yet; use --mode fake')
+  if (values.mode !== 'fake') throw new Error('mode must be fake or live')
   if (!['with-skill', 'without-skill', 'old-skill'].includes(values.variant)) throw new Error(`unknown variant: ${values.variant}`)
   const catalog = values.catalog === undefined ? undefined : values.catalog === '32k' || values.catalog === '128k' ? values.catalog : undefined
   if (values.catalog !== undefined && catalog === undefined) throw new Error('--catalog must be 32k or 128k')
@@ -951,7 +1085,7 @@ async function main(): Promise<void> {
   }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
   else console.log(humanReport(reports, summary))
-  if (summary.failed > 0 || summary.vetoed > 0 || summary.errors > 0) process.exitCode = 1
+  if (summary.failed > 0 || summary.errors > 0) process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {

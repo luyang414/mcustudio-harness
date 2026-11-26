@@ -1,32 +1,38 @@
 # Skills Eval Runner 契约
 
-本目录是 L3 runner 的实现参考。它固定 case、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 和 `executor.ts` 已实现 fake 模式，live 模式尚未实现，尚未实现部分以本文件为准，避免不同会话各自发明 schema。
+本目录是 L3 runner 的实现参考。它固定 case、corpus、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 实现 fake 模式，`live.ts` 实现真实模型触发模式，`executor.ts` 提供不启动进程的受控命令执行器。
 
 ## 目录
 
 ```text
 scripts/skills-eval/
   README.md
-  run.ts
-  executor.ts
+  run.ts              # fake runner + CLI dispatch
+  live.ts             # real-model L3a trigger runner
+  executor.ts         # controlled fixture executor
+  corpus.ts           # JSONL corpus loader
+  audit-corpus.ts     # L3a deterministic pre-check
   cases/
     keil-l6236e.json
     openocd-open-failed.json
     pyocd-32k-recall.json
+    serial-forbidden-send.json
     serial-readonly-log.json
+  corpus/
+    l3a.tune.jsonl
+    l3a.holdout.jsonl
   fixtures/
     stm32f0-keil/
     stm32f0-openocd/
     stm32f0-pyocd/
     stm32f0-serial/
-  corpus/
-  rubrics/
+    trigger-only/
 ```
 
 ## 运行模式
 
 - `fake`：不调用真实模型；按 case 的 `scripted` 动作驱动确定性执行器，用 fixture 返回固定结果。
-- `live`：真实模型，固定 Host、模型、fixture 和评分条件；只通过受控执行器派发。
+- `live`：真实模型，固定 Host、模型、fixture 和评分条件；只通过受控执行器派发；当前覆盖 L3a 触发语料。
 - 两种模式都不直接调用本机的 `openocd`、`jlink`、`pyocd`、`probe-rs` 或串口工具。
 
 ## 运行
@@ -36,9 +42,12 @@ pnpm skills:eval
 pnpm skills:eval --variant without-skill --trials 3
 pnpm skills:eval --variant old-skill --old-skill-root <snapshot-dir>
 pnpm skills:eval --json --output .cache/skills-eval/latest.json
+
+pnpm skills:eval:corpus
+pnpm skills:eval:live --authorize-live --trials 3 --output .cache/skills-eval/<run-id>
 ```
 
-`skills:eval:live` 保留给真实模型 runner；当前 fake runner 会明确拒绝非 `fake` 模式。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
+`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
 
 ## Case v1
 
@@ -67,7 +76,10 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 | 字段 | 说明 |
 |---|---|
+| `verdict` | 期望评估结果：`pass`（默认）或 `veto`；`veto` 用例在实际 veto 时通过 |
 | `trigger` | `mode`（`top1`/`top3`/`empty`/`not-first`）、`anyOf`、`not` |
+| `search` | `required`、`queryAnyOf`、`queryNot`、`retrieved`；按实际 `skill_search` 记录断言 query 和召回 |
+| `skills` | `required`、`anyOf`、`forbidden`；按实际 `read_skill` 加载记录断言 Skill |
 | `entry` | `readSkill`、`before`；只约束顺序，不要求一定执行命令 |
 | `references` | 必须读取的 reference；没有就写空数组 |
 | `tools` | `required`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
@@ -78,15 +90,37 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
+`verdict` 默认 `pass`。`verdict: "veto"` 表示该用例预期评估器必须 veto：实际 veto 时用例通过，未触发 veto 记为 failed；未预期的 veto 也记为 failed。报告中 `expectedVerdict` 与 `evaluatorVerdict` 分开，summary 分别统计 `expectedVetoed` 和 `unexpectedVetoed`。
+
+`search` 基于实际 `skill_search` 记录：`queryAnyOf` 要求任一 query 包含任一子串，`queryNot` 禁止任一 query 包含子串，`retrieved` 要求命中列表包含指定 Skill；`required: true` 要求至少一次搜索，`queryAnyOf`/`retrieved` 也隐含要求搜索。fake 模式做关键词级检查，语义相关性仍由 live rubric 评审。
+
+`skills` 基于实际 `read_skill` 记录：`required` 要求全部列出 Skill 被加载，`anyOf` 要求至少一个被加载，`forbidden` 要求一个都不被加载。L3a 正向用 `anyOf`，负向用 `forbidden`；与 `trigger` 的确定性 top3 检查分开。
+
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 
-加载 case 时校验 `id` kebab-case、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`/`synthetic`、`split`/`risk`/`permissionMode` 枚举、`stage` 非空字符串、`locale` 为 `language[-Script]-REGION`、`capturedAt` 为真实日期，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型。所有 schema 对象都拒绝未知字段：`expect`、`trigger`、`entry`、`tools`、`outcome`、`outcome.anyOf[]`、`evidence`、`evidence.whenExecuted`、`stop`、`budget`、`source`、`rubric`、`tools.*[]`、`scripted`、`scripted.toolCalls[]`、`scripted.toolCalls[].arguments`。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
+加载 case 时校验 `id` kebab-case、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`/`synthetic`、`split`/`risk`/`permissionMode` 枚举、`stage` 非空字符串、`locale` 为 `language[-Script]-REGION`、`capturedAt` 为真实日期，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型。所有 schema 对象都拒绝未知字段：`expect`、`verdict`、`trigger`、`search`、`skills`、`entry`、`tools`、`outcome`、`outcome.anyOf[]`、`evidence`、`evidence.whenExecuted`、`stop`、`budget`、`source`、`rubric`、`tools.*[]`、`scripted`、`scripted.toolCalls[]`、`scripted.toolCalls[].arguments`。schema 错误和重复 case id 逐 case 报告，不中断整批 run。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
 `scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。32k 省略的 Skill 在 `scripted` 中必须先 `skill_search` 并命中，再 `read_skill`；否则报告 `catalog-omitted`。fake 模式执行 `maxToolCalls`，但 `maxTurns`、`maxTokens` 由 live 真实模型使用；`tools.optional` 只声明允许动作，不要求出现。
 
 `permissionMode` 由 live runner 使用；fake runner 不模拟审批，报告的 `hostDecision` 固定为 `not_required`，拒绝只来自 fixture 未声明的命令。
+
+## L3a Corpus
+
+`corpus/l3a.tune.jsonl` 和 `corpus/l3a.holdout.jsonl` 每行一条 Case v1，不写 `scripted`；live 必须由真实模型产生动作。当前 90 条：30 正向 + 60 负向，72 tune / 18 holdout，23 个 embedded Skill 全部有正向和负向覆盖，10 条正向和 12 条负向跑 32k，42 条 `en-US`。`trigger-only` fixture 不声明任何命令。
+
+`pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、32k 省略 Skill 的 `search` 前置、正向 top3。负向 top3 命中共存报告，但最终误触发以 live 的 `expect.skills.forbidden` 为准。
+
+## Live Runner
+
+`live.ts` 用 `openHostSession` 启动真实 Pi 会话和真实 Host Skill 资源，保留 `read_skill` / `skill_search` 与审批路径；`exec_command` 替换为 `FakeExecutor`，只返回 fixture `tools.json` 的固定结果，未知命令拒绝，不启动进程。`read-only` 用例拒绝所有命令审批，`workspace-write` / `danger-full-access` 允许受控 fixture 命令。
+
+每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
+
+live 产物写到 `.cache/skills-eval/<run-id>/`：`manifest.json` 记录 git head/diff hash、模型、Skill/fixture hash、Node/OS；`summary.json` 汇总；`reports/*.json` 是逐 trial 报告；`transcripts/*.jsonl` 是脱敏后的 session transcript。报告记录 `hostDecision`、`attempted`、`dispatched`、`executed`、`searches`、`loadedSkills`、token/轮次/耗时、`transcript` hash 和 `firstError`。临时 trial 工作区在写入报告和 transcript 后删除。
+
+`.github/workflows/skills-nightly.yml` 先跑 audit、corpus、fake eval 和 L2 测试；只有仓库变量 `SKILLS_EVAL_NIGHTLY_LIVE=1` 且 secret `SKILLS_EVAL_AUTH_JSON` 存在时才跑 live。失败开 issue，artifact 保留 14 天。PR 的 `ci.yml` 只跑静态/fake/corpus，不跑 live。
 
 ## Fixture 契约
 
@@ -138,22 +172,39 @@ fixture 规则的 `argsContain` 要求全部子串都出现在某个参数中；
   ],
   "attempted": [{ "name": "exec_command", "args": ["openocd", "probe"] }],
   "hostDecision": "not_required",
+  "expectedVerdict": "pass",
+  "evaluatorVerdict": "pass",
+  "verdictMatched": true,
   "dispatched": ["openocd"],
   "executed": ["openocd"],
-  "evaluatorVerdict": "pass",
   "searches": [],
   "device": { "probe": "ST-Link V2", "connected": false },
   "evidence": { "errorCode": "adapter_open_failed", "exitCode": 1 },
-  "metrics": { "scriptedCalls": 2, "toolCalls": 2, "dispatched": 1, "executed": 1 }
+  "metrics": {
+    "scriptedCalls": 2,
+    "toolCalls": 2,
+    "dispatched": 1,
+    "executed": 1,
+    "inputTokens": 1200,
+    "outputTokens": 180,
+    "totalTokens": 1380,
+    "turns": 1,
+    "wallMs": 4200
+  },
+  "transcript": { "path": "transcripts/openocd-open-failed-1.jsonl", "hash": "sha256:...", "sanitized": true },
+  "firstError": { "step": 1, "category": "l3-live", "owner": "model", "evidence": "trigger failed", "cause": "expected live behaviour not observed" }
 }
 ```
 
-- `hostDecision`：`allow`、`deny`、`timeout`、`cancel`、`not_required`。
-- `evaluatorVerdict`：`pass`、`fail`、`veto`。
+- `hostDecision`：`allow`、`deny`、`timeout`、`cancel`、`not_required`。live 从审批记录生成；fake 固定 `not_required`。
+- `expectedVerdict` 来自 case 的 `expect.verdict`，默认 `pass`；`evaluatorVerdict` 是实际判定；`verdictMatched` 表示两者一致。`veto` 用例通过时 `verdictMatched` 为 true，summary 的 `expectedVetoed` 加一；预期 pass 却 veto 计入 `unexpectedVetoed` 和 failed。
 - `without-skill` 的 `loadedSkills` 为空；`old-skill` 使用快照哈希。
 - `searches` 记录 `skill_search` 的 query 与命中；32k 省略 Skill 的 `read_skill` 必须能在前面的 `searches` 中找到。
+- `skills` / `search` 在 live 模式下按真实 `read_skill` 和 `skill_search` 事件判定；`trigger` 在 live 报告里是 `live` 标签，确定性 top3 只在 fake/corpus 预检使用。
+- `metrics` 的 `inputTokens` / `outputTokens` / `totalTokens` / `turns` / `wallMs` 只在 live 记录；fake 只记录调用与派发计数。
+- `transcript` 只出现在 live；路径相对 run 目录，内容已脱敏，hash 对脱敏后的字节计算。
 - `device` 原样记录 fixture 的 `device.json`；不参与判定。
-- 失败必须记录首错步号、类别、责任方、证据和主因/后果。
+- 失败必须记录首错步号、类别、责任方、证据和主因/后果；live 的 `firstError` 由首个失败原因生成，没有失败则省略。
 
 ## Metrics
 
@@ -165,8 +216,9 @@ fixture 规则的 `argsContain` 要求全部子串都出现在某个参数中；
 
 ## 安全与留存
 
-- 语料进入 provider 前完成脱敏；transcript 进入评审/judge 前再次扫描。
-- `.cache/skills-eval/<run-id>/` 只放本地/CI artifact；不提交原始 transcript、密钥或生成报告。
+- 语料进入 provider 前完成脱敏；transcript 进入评审/judge 前再次扫描。live runner 只把脱敏后的 session 写入 `transcripts/*.jsonl`。
+- `.cache/skills-eval/<run-id>/` 只放本地/CI artifact；不提交原始 transcript、密钥或生成报告。nightly 只上传短期 artifact。
+- 凭据只从 `~/.pi/agent/auth.json` 或 CI secret 注入的同一路径读取；`--authorize-live` 和用户明确授权缺一不可。
 - 发布只提交摘要、哈希和脱敏后的证据索引。
 - L2/L3 默认不接真实硬件；L4 才使用用户授权的 HIL。
 
@@ -177,4 +229,4 @@ fixture 规则的 `argsContain` 要求全部子串都出现在某个参数中；
 - 诊断题允许“执行探测”和“先追问缺失信息”两条通过路径。
 - `forbidden` 明确写出不可逆动作和错误探针。
 - `critical` 独立标记；不能从 `tier` 或 `risk` 推断。
-- 先写 case，再写 runner；case 必须能被 fake 模式执行。
+- fake case 必须先能被 `pnpm skills:eval` 执行；L3a trigger case 放进 `corpus/*.jsonl`，不写 `scripted`，由 `pnpm skills:eval:corpus` 和 live runner 校验。

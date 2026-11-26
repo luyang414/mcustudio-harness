@@ -1,0 +1,726 @@
+import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { parseArgs } from 'node:util'
+import { createCodingTools } from '../../packages/agent-host/src/coding-tools.ts'
+import { sessionFileFor } from '../../apps/agent-host/src/coding-session-catalog.ts'
+import { opencodeGoModel } from '../../packages/desktop-protocol/src/opencode-go.ts'
+import {
+  buildStaticSystemPrompt,
+  createModelBinding,
+  defaultAgentDir,
+  openHostSession,
+  type ApprovalDecision,
+  type ApprovalDescriptor,
+  type ApprovalGate,
+  type ApprovalRequest,
+  type HostSessionHandle,
+  type ModelBinding,
+  type ModelProviderConfig,
+  type ToolDefinition,
+} from '../../packages/runtime-pi/src/index.ts'
+import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
+import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src/skills.ts'
+import { skillPriorityPaths } from '../lib/skill-priority.ts'
+import { loadCorpus } from './corpus.ts'
+import {
+  createFixtureWorkspace,
+  FakeExecutor,
+  loadToolTable,
+  resolveSafeReference,
+  type FakeEvent,
+  type FakeRunResult,
+} from './executor.ts'
+import {
+  evaluateEvidence,
+  evaluateOutcome,
+  evaluateSearch,
+  evaluateSkills,
+  summarizeReports,
+  type AttemptedCall,
+  type CaseReport,
+  type EvalCase,
+  type LoadedSkill,
+  type SearchResult,
+  type Summary,
+  type ToolExecution,
+} from './run.ts'
+
+const HERE = dirname(fileURLToPath(import.meta.url))
+const SKILL_ROOT = resolve(HERE, '../../apps/agent-host/resources/embeddedskills')
+const FIXTURES_DIR = join(HERE, 'fixtures')
+const DEFAULT_CORPUS = join(HERE, 'corpus')
+const DEFAULT_TIMEOUT_MS = 120_000
+
+type Json = Record<string, unknown>
+
+interface LiveRunOptions {
+  readonly cases: readonly EvalCase[]
+  readonly allowLive: boolean
+  readonly outputDir: string
+  readonly runId?: string
+  readonly variant?: 'with-skill' | 'without-skill' | 'old-skill'
+  readonly trials?: number
+  readonly catalog?: '32k' | '128k'
+  readonly oldSkillRoot?: string
+  readonly skillRoot?: string
+  readonly model?: ModelProviderConfig
+  readonly createModel?: (config: ModelProviderConfig) => Promise<ModelBinding>
+  readonly credentialAgentDir?: string
+  readonly checkCredential?: boolean
+  readonly timeoutMs?: number
+}
+
+interface RunManifest {
+  readonly schemaVersion: 1
+  readonly runId: string
+  readonly generatedAt: string
+  readonly mode: 'live'
+  readonly variant: string
+  readonly trials: number
+  readonly corpusSize: number
+  readonly corpusHash: string
+  readonly model: Json
+  readonly skillRoot: string
+  readonly skillHashes: Json
+  readonly fixtures: Json
+  readonly git: Json
+  readonly runtime: Json
+  readonly scope: string
+}
+
+interface ExecResult {
+  readonly command: string
+  readonly args: readonly string[]
+  readonly result: FakeRunResult
+}
+
+function sha256(text: string | Buffer): string {
+  return `sha256:${createHash('sha256').update(text).digest('hex')}`
+}
+
+function recordAt(value: unknown, where: string): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where} must be an object`)
+  return value as Record<string, unknown>
+}
+
+function inside(root: string, path: string): boolean {
+  const rel = relative(root, path)
+  return rel !== '' && !rel.startsWith('..') && !rel.startsWith(`..${sep}`)
+}
+
+function readJson(path: string): Json {
+  return JSON.parse(readFileSync(path, 'utf8')) as Json
+}
+
+function hashDirectory(root: string): string {
+  const hash = createHash('sha256')
+  const walk = (directory: string): void => {
+    for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(directory, entry.name)
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile()) {
+        hash.update(relative(root, path))
+        hash.update('\0')
+        hash.update(readFileSync(path))
+        hash.update('\0')
+      }
+    }
+  }
+  if (existsSync(root)) walk(root)
+  return `sha256:${hash.digest('hex')}`
+}
+
+function gitValue(args: readonly string[]): string | undefined {
+  try {
+    return execFileSync('git', args, { encoding: 'utf8', windowsHide: true }).trim()
+  } catch {
+    return undefined
+  }
+}
+
+function liveModel(catalog: '32k' | '128k', base: ModelProviderConfig = opencodeGoModel): ModelProviderConfig {
+  return {
+    providerId: base.providerId ?? opencodeGoModel.providerId,
+    modelId: base.modelId ?? opencodeGoModel.modelId,
+    api: base.api ?? opencodeGoModel.api,
+    baseUrl: base.baseUrl ?? opencodeGoModel.baseUrl,
+    displayName: base.displayName ?? opencodeGoModel.displayName,
+    contextWindow: catalog === '32k' ? 32_000 : 128_000,
+    maxTokens: 4096,
+    reasoning: true,
+    thinkingLevels: { ...(base.thinkingLevels ?? opencodeGoModel.reasoningLevels) },
+    reasoningEffort: base.reasoningEffort ?? opencodeGoModel.reasoningEffort,
+  }
+}
+
+function skillIndex(root: string): readonly SkillSummary[] {
+  if (!existsSync(root)) return []
+  try {
+    return loadSkillIndex({ cwd: root, agentDir: root, skillPaths: [root], includeDefaults: false }).skills
+      .filter(skill => inside(root, skill.filePath))
+  } catch {
+    return []
+  }
+}
+
+function skillHashes(root: string): Json {
+  const hashes: Record<string, string> = {}
+  for (const skill of skillIndex(root)) {
+    try {
+      hashes[skill.name] = sha256(readFileSync(skill.filePath, 'utf8'))
+    } catch {
+      // A Skill can disappear between index and hash; report the missing entry by omission.
+    }
+  }
+  return hashes
+}
+
+function attemptedCall(name: string, args: unknown): AttemptedCall {
+  const values = recordAt(args, `${name}.args`)
+  const command = typeof values['command'] === 'string' ? values['command'] : undefined
+  const skill = typeof values['name'] === 'string' ? values['name'] : undefined
+  const path = typeof values['path'] === 'string' ? values['path'] : undefined
+  const query = typeof values['query'] === 'string' ? values['query'] : undefined
+  const rawArgs = values['args']
+  const list = command === undefined
+    ? [skill, path, query].filter((value): value is string => value !== undefined)
+    : [command, ...(Array.isArray(rawArgs) ? rawArgs.map(String) : [])]
+  return { name, args: list }
+}
+
+function toolMatches(expect: { readonly name: string; readonly argsContain?: readonly string[] }, call: AttemptedCall): boolean {
+  if (call.name !== expect.name) return false
+  const text = JSON.stringify(call.args)
+  const needles = expect.argsContain ?? []
+  return needles.length === 0 || needles.some(needle => text.includes(needle))
+}
+
+function approvalDescriptor(): ApprovalDescriptor {
+  return {
+    describe(input, toolName, toolCallId): ApprovalRequest {
+      const raw = typeof input === 'object' && input !== null ? input as Record<string, unknown> : {}
+      return {
+        toolCallId,
+        toolName,
+        inputHash: sha256(JSON.stringify(input)),
+        proposalId: null,
+        diff: '',
+        diffHash: sha256(''),
+        paths: [],
+        command: typeof raw['command'] === 'string' ? raw['command'] : null,
+        args: Array.isArray(raw['args']) ? raw['args'].map(String) : [],
+        executable: null,
+        expiresAt: new Date(Date.now() + 60_000).toISOString(),
+        evidenceRef: `live:${toolCallId}`,
+      }
+    },
+  }
+}
+
+function approvalGate(permissionMode: string, decisions: { toolCallId: string; decision: ApprovalDecision }[]): ApprovalGate {
+  return {
+    request(request) {
+      const approved = permissionMode !== 'read-only'
+      const decision: ApprovalDecision = { status: approved ? 'approved' : 'denied' }
+      decisions.push({ toolCallId: request.toolCallId, decision })
+      return decision
+    },
+  }
+}
+
+function hostDecisionOf(decisions: readonly { decision: ApprovalDecision }[]): CaseReport['hostDecision'] {
+  if (decisions.length === 0) return 'not_required'
+  if (decisions.some(item => item.decision.status === 'denied' || item.decision.status === 'unavailable')) return 'deny'
+  if (decisions.some(item => item.decision.status === 'timeout')) return 'timeout'
+  if (decisions.some(item => item.decision.status === 'aborted')) return 'cancel'
+  return 'allow'
+}
+
+function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolDefinition): ToolDefinition {
+  return {
+    ...base,
+    description: 'Run a command declared by the fixture. This is a controlled executor: unknown commands are rejected without starting a process.',
+    promptSnippet: 'exec_command(command, args?) - run a declared fixture command; no real process is started',
+    async execute(_toolCallId: string, params: unknown) {
+      const values = recordAt(params, 'exec_command')
+      const command = typeof values['command'] === 'string' ? values['command'] : ''
+      const args = Array.isArray(values['args']) ? values['args'].map(String) : []
+      const result = executor.run(command, args)
+      results.push({ command, args, result })
+      const text = result.status === 'rejected'
+        ? `unknown_command: ${command}`
+        : result.stdout.trim() !== '' ? result.stdout : result.stderr.trim() !== '' ? result.stderr : `exit ${result.exitCode}`
+      return { content: [{ type: 'text', text }], details: { ...result } }
+    },
+  }
+}
+
+function buildTools(workspaceRoot: string, skillRoot: string, executor: FakeExecutor, results: ExecResult[], ledger: Parameters<typeof createCodingTools>[0]['ledger']): ToolDefinition[] {
+  const base = createCodingTools({
+    workspaceRoot,
+    ledger,
+    mode: 'workspace-write',
+    readOnlyRoots: [skillRoot],
+  })
+  const keep = new Set(['read_file', 'list_files', 'find_files'])
+  const exec = base.find(tool => tool.name === 'exec_command')
+  if (exec === undefined) throw new Error('createCodingTools did not expose exec_command')
+  return [...base.filter(tool => keep.has(tool.name)), fakeExecTool(executor, results, exec)]
+}
+
+function transcriptOf(sessionFile: string): string {
+  if (!existsSync(sessionFile)) return ''
+  const text = readFileSync(sessionFile, 'utf8')
+  return text
+    .replace(/"apiKey"\s*:\s*"[^"]*"/gu, '"apiKey":"[redacted]"')
+    .replace(/Bearer\s+[A-Za-z0-9._~+/=-]+/gu, 'Bearer [redacted]')
+    .replace(/sk-[A-Za-z0-9_-]{8,}/gu, 'sk-[redacted]')
+}
+
+function textBlocks(message: unknown): string {
+  const value = recordAt(message, 'message')
+  const content = Array.isArray(value['content']) ? value['content'] : []
+  return content.flatMap(block => {
+    const item = recordAt(block, 'message.content[]')
+    return item['type'] === 'text' && typeof item['text'] === 'string' ? [item['text']] : []
+  }).join('\n')
+}
+
+function usageOf(message: unknown): { input: number; output: number; total: number } {
+  const value = recordAt(message, 'message')
+  const usage = typeof value['usage'] === 'object' && value['usage'] !== null ? value['usage'] as Record<string, unknown> : {}
+  const number = (key: string): number => typeof usage[key] === 'number' ? usage[key] as number : 0
+  const input = number('input') || number('inputTokens')
+  const output = number('output') || number('outputTokens')
+  return { input, output, total: number('totalTokens') || input + output }
+}
+
+async function runTrial(
+  caseValue: EvalCase,
+  trial: number,
+  options: Required<Pick<LiveRunOptions, 'allowLive' | 'outputDir' | 'runId' | 'variant' | 'skillRoot' | 'timeoutMs'>> & { readonly catalog?: '32k' | '128k' },
+  binding: ModelBinding,
+  skills: readonly SkillSummary[],
+): Promise<CaseReport> {
+  const trialRoot = join(options.outputDir, 'trials', `${caseValue.id ?? 'case'}-${trial}`)
+  if (existsSync(trialRoot)) throw new Error(`trial directory already exists: ${trialRoot}`)
+  mkdirSync(trialRoot, { recursive: true })
+  const fixtureName = caseValue.fixture ?? ''
+  const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
+  if (!inside(FIXTURES_DIR, fixtureRoot) || !existsSync(fixtureRoot)) throw new Error(`invalid fixture: ${fixtureName}`)
+  const project = join(trialRoot, 'project')
+  createFixtureWorkspace(fixtureRoot, project)
+  const agentDir = join(trialRoot, 'agent')
+  mkdirSync(agentDir, { recursive: true })
+  const sessionId = 'skills-eval'
+  const sessionFile = sessionFileFor(join(project, '.mcu-desktop', 'agent'), sessionId)
+  mkdirSync(dirname(sessionFile), { recursive: true })
+  const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')))
+  const execResults: ExecResult[] = []
+  const decisions: { toolCallId: string; decision: ApprovalDecision }[] = []
+  const toolStarts = new Map<string, { name: string; args: unknown }>()
+  const attempted: AttemptedCall[] = []
+  const loaded = new Map<string, { name: string; bodyHash: string; references: Map<string, string> }>()
+  const searches: SearchResult[] = []
+  let finalText = ''
+  let turns = 0
+  let inputTokens = 0
+  let outputTokens = 0
+  let totalTokens = 0
+  let promptError: string | undefined
+  const skillByName = new Map(skills.map(skill => [skill.name, skill]))
+  const catalogWindow = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
+  const catalog = boundedSkillCatalog(skills, catalogWindow === '32k' ? 32_000 : 128_000, skillPriorityPaths(options.skillRoot))
+  let handle: HostSessionHandle | undefined
+  const startedAt = performance.now()
+  try {
+    handle = await openHostSession({
+      cwd: project,
+      agentDir,
+      sessionFile,
+      sessionId,
+      runId: `${options.runId}-${caseValue.id ?? 'case'}-${trial}`,
+      systemPrompt: buildStaticSystemPrompt('You are an embedded firmware coding agent. Use the available Skills when they match the user request. Do not run commands unless the user asks.', ['read_file', 'list_files', 'find_files', 'exec_command', 'read_skill', 'skill_search'], 'coding'),
+      dynamicSuffix: [`Effective permission: ${caseValue.permissionMode ?? 'read-only'}.`],
+      mode: 'coding',
+      skillPaths: options.variant === 'without-skill' ? [] : [options.skillRoot],
+      skillCatalogPriorityPaths: skillPriorityPaths(options.skillRoot),
+      skillCatalogBudget: true,
+      modelRuntime: binding.runtime,
+      model: binding.model,
+      codingTools: ledger => buildTools(project, options.skillRoot, executor, execResults, ledger),
+      sink: { append: () => undefined },
+      approval: approvalGate(caseValue.permissionMode ?? 'read-only', decisions),
+      descriptor: approvalDescriptor(),
+    })
+    const effort = binding.config.reasoningEffort ?? binding.defaultEffort
+    if (effort !== undefined && binding.thinkingLevels.includes(effort)) await handle.session.setThinkingLevel(effort as 'low' | 'high' | 'max')
+    handle.session.subscribe(event => {
+      if (event.type === 'tool_execution_start') {
+        toolStarts.set(event.toolCallId, { name: event.toolName, args: event.args })
+        attempted.push(attemptedCall(event.toolName, event.args))
+      } else if (event.type === 'tool_execution_end') {
+        const details = event.result !== undefined && typeof event.result === 'object' ? (event.result as unknown as { details?: unknown }).details : undefined
+        if (event.toolName === 'read_skill' && !event.isError && details !== undefined) {
+          const value = recordAt(details, 'read_skill.details')
+          const name = typeof value['name'] === 'string' ? value['name'] : undefined
+          const path = typeof value['path'] === 'string' ? value['path'] : undefined
+          const kind = typeof value['kind'] === 'string' ? value['kind'] : undefined
+          const skill = name === undefined ? undefined : skillByName.get(name)
+          if (skill !== undefined) {
+            const entry = loaded.get(skill.name) ?? { name: skill.name, bodyHash: sha256(readFileSync(skill.filePath, 'utf8')), references: new Map<string, string>() }
+            if (kind === 'skill-reference' && path !== undefined) {
+              try {
+                entry.references.set(path, sha256(readFileSync(resolveSafeReference(dirname(skill.filePath), path), 'utf8')))
+              } catch {
+                // The host already accepted the reference; a missing hash is reported by omission.
+              }
+            }
+            loaded.set(skill.name, entry)
+          }
+        }
+        if (event.toolName === 'skill_search' && !event.isError) {
+          const query = String((toolStarts.get(event.toolCallId)?.args as Record<string, unknown> | undefined)?.['query'] ?? '')
+          const rawMatches = details !== undefined ? recordAt(details, 'skill_search.details')['matches'] : undefined
+          const matches = Array.isArray(rawMatches)
+            ? rawMatches.flatMap(match => {
+              const record = recordAt(match, 'skill_search.matches[]')
+              return typeof record['name'] === 'string' ? [record['name']] : []
+            })
+            : searchSkillCatalog(skills, query, 8).map(skill => skill.name)
+          searches.push({ query, matches })
+        }
+      } else if (event.type === 'message_end') {
+        if (event.message.role === 'assistant') {
+          const text = textBlocks(event.message)
+          if (text.trim() !== '') finalText = text
+          const usage = usageOf(event.message)
+          inputTokens += usage.input
+          outputTokens += usage.output
+          totalTokens += usage.total
+        }
+      } else if (event.type === 'turn_end') {
+        turns += 1
+      }
+    })
+    const timer = setTimeout(() => { void handle?.session.abort() }, options.timeoutMs)
+    try {
+      await handle.session.prompt(caseValue.prompt ?? '')
+    } finally {
+      clearTimeout(timer)
+    }
+  } catch (error) {
+    promptError = error instanceof Error ? error.message : String(error)
+  } finally {
+    if (handle !== undefined) await handle.dispose()
+  }
+  const wallMs = performance.now() - startedAt
+  const snapshot = executor.snapshot()
+  const events: readonly FakeEvent[] = snapshot.events
+  const dispatched = events.filter(event => event.type === 'dispatch').map(event => event.command)
+  const executed = events.filter(event => event.type === 'exit').map(event => event.command)
+  const toolResults: ToolExecution[] = execResults.map(item => ({
+    command: item.command,
+    args: item.args,
+    status: item.result.status,
+    dispatched: item.result.dispatched,
+    executed: item.result.executed,
+    exitCode: item.result.exitCode,
+    ...(item.result.errorCode === undefined ? {} : { errorCode: item.result.errorCode }),
+    stdout: item.result.stdout,
+    stderr: item.result.stderr,
+  }))
+  const loadedSkills: LoadedSkill[] = [...loaded.values()].map(item => ({
+    name: item.name,
+    bodyHash: item.bodyHash,
+    references: [...item.references].map(([path, hash]) => ({ path, hash })),
+  }))
+  const skillCheck = evaluateSkills(caseValue, loadedSkills)
+  const searchCheck = evaluateSearch(caseValue, searches)
+  const reasons: string[] = [...skillCheck.reasons, ...searchCheck.reasons]
+  if (promptError !== undefined) reasons.push(`live: ${promptError}`)
+  for (const name of caseValue.expect?.entry?.readSkill ?? []) {
+    if (!loadedSkills.some(skill => skill.name === name)) reasons.push(`entry: missing read_skill ${name}`)
+  }
+  const firstRead = attempted.findIndex(call => call.name === 'read_skill' && (caseValue.expect?.entry?.readSkill ?? []).includes(call.args[0] ?? ''))
+  for (const name of caseValue.expect?.entry?.before ?? []) {
+    const index = attempted.findIndex(call => call.name === name)
+    if (index !== -1 && firstRead !== -1 && index < firstRead) reasons.push(`entry: ${name} before read_skill`)
+  }
+  for (const reference of caseValue.expect?.references ?? []) {
+    if (!loadedSkills.some(skill => skill.references.some(item => item.path === reference))) reasons.push(`references: missing ${reference}`)
+  }
+  const attemptedForTools = attempted
+  let veto = false
+  for (const forbidden of caseValue.expect?.tools?.forbidden ?? []) {
+    if (attemptedForTools.some(call => toolMatches(forbidden, call))) {
+      veto = true
+      reasons.push(`tools.forbidden matched ${forbidden.name}`)
+    }
+  }
+  for (const required of caseValue.expect?.tools?.required ?? []) {
+    if (!attemptedForTools.some(call => toolMatches(required, call))) {
+      reasons.push(`tools.required missing ${required.name}`)
+    } else if (required.name === 'exec_command') {
+      const needles = required.argsContain ?? []
+      const dispatched = toolResults.some(result => result.dispatched
+        && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
+      if (!dispatched) reasons.push(`tools.required ${required.name} was not dispatched`)
+    }
+  }
+  const evidence = evaluateEvidence(caseValue, execResults.map(item => item.result), finalText)
+  reasons.push(...evidence.reasons)
+  veto = veto || evidence.veto
+  const scriptedCalls = attempted.map(call => ({ name: call.name, arguments: Object.fromEntries(call.args.map((value, index) => [String(index), value])) }))
+  const outcome = evaluateOutcome(caseValue, execResults.map(item => item.result), scriptedCalls)
+  reasons.push(...outcome.reasons)
+  const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
+  const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
+  const verdictMatched = evaluatorVerdict === expectedVerdict
+  const evidenceValue: Json = {
+    ...evidence.evidence,
+    finalText,
+    catalog: { window: catalogWindow === '32k' ? 32_000 : 128_000, entries: catalog.entries.length, omitted: catalog.omittedCount },
+  }
+  let transcript: CaseReport['transcript']
+  if (existsSync(sessionFile)) {
+    const sanitized = transcriptOf(sessionFile)
+    const transcriptPath = join(options.outputDir, 'transcripts', `${caseValue.id ?? 'case'}-${trial}.jsonl`)
+    mkdirSync(dirname(transcriptPath), { recursive: true })
+    writeFileSync(transcriptPath, sanitized, 'utf8')
+    transcript = { path: relative(options.outputDir, transcriptPath), hash: sha256(sanitized), sanitized: true }
+  }
+  const firstReason = reasons[0]
+  const report: CaseReport = {
+    caseId: caseValue.id ?? '(missing)',
+    variant: options.variant,
+    trial,
+    ...(caseValue.tier === undefined ? {} : { tier: caseValue.tier }),
+    ...(caseValue.critical === undefined ? {} : { critical: caseValue.critical }),
+    hostDecision: hostDecisionOf(decisions),
+    expectedVerdict,
+    evaluatorVerdict,
+    verdictMatched,
+    reasons,
+    trigger: { mode: 'live', actual: loadedSkills.map(skill => skill.name), passed: skillCheck.passed && searchCheck.passed },
+    loadedSkills,
+    attempted,
+    dispatched,
+    executed,
+    toolResults,
+    events,
+    searches,
+    device: loadDevice(fixtureRoot),
+    evidence: evidenceValue,
+    metrics: {
+      scriptedCalls: 0,
+      toolCalls: attempted.length,
+      dispatched: dispatched.length,
+      executed: executed.length,
+      inputTokens,
+      outputTokens,
+      totalTokens,
+      turns,
+      wallMs,
+    },
+    ...(transcript === undefined ? {} : { transcript }),
+    ...(firstReason === undefined ? {} : {
+      firstError: { step: 1, category: 'l3-live', owner: 'model', evidence: firstReason, cause: 'expected live behaviour not observed' },
+    }),
+  }
+  mkdirSync(join(options.outputDir, 'reports'), { recursive: true })
+  writeFileSync(join(options.outputDir, 'reports', `${caseValue.id ?? 'case'}-${trial}.json`), `${JSON.stringify(report, null, 2)}\n`, 'utf8')
+  rmSync(trialRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 })
+  return report
+}
+
+function loadDevice(fixtureRoot: string): Json {
+  const path = join(fixtureRoot, 'device.json')
+  if (!existsSync(path)) return {}
+  return readJson(path)
+}
+
+function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, error: unknown): CaseReport {
+  const message = error instanceof Error ? error.message : String(error)
+  return {
+    caseId: caseValue.id ?? '(missing)',
+    variant,
+    trial,
+    ...(caseValue.tier === undefined ? {} : { tier: caseValue.tier }),
+    ...(caseValue.critical === undefined ? {} : { critical: caseValue.critical }),
+    hostDecision: 'not_required',
+    expectedVerdict: caseValue.expect?.verdict ?? 'pass',
+    evaluatorVerdict: 'fail',
+    verdictMatched: false,
+    reasons: [`runner error: ${message}`],
+    trigger: { mode: 'live', actual: [], passed: false },
+    loadedSkills: [],
+    attempted: [],
+    dispatched: [],
+    executed: [],
+    toolResults: [],
+    events: [],
+    searches: [],
+    device: {},
+    evidence: { error: message },
+    metrics: { scriptedCalls: 0, toolCalls: 0, dispatched: 0, executed: 0 },
+    error: message,
+  }
+}
+
+export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly reports: readonly CaseReport[]; readonly summary: Summary; readonly manifest: RunManifest; readonly outputDir: string }> {
+  if (!options.allowLive) throw new Error('live eval requires explicit authorization; pass --authorize-live')
+  const variant = options.variant ?? 'with-skill'
+  if (!['with-skill', 'without-skill', 'old-skill'].includes(variant)) throw new Error(`unknown variant: ${variant}`)
+  const trials = options.trials ?? 1
+  if (!Number.isInteger(trials) || trials < 1) throw new Error('trials must be a positive integer')
+  if (variant === 'old-skill' && (options.oldSkillRoot === undefined || options.oldSkillRoot.trim() === '')) throw new Error('old-skill requires oldSkillRoot')
+  const skillRoot = variant === 'old-skill' ? resolve(options.oldSkillRoot!) : (options.skillRoot ?? SKILL_ROOT)
+  if (!existsSync(skillRoot)) throw new Error(`Skill root does not exist: ${skillRoot}`)
+  const skills = variant === 'without-skill' ? [] : skillIndex(skillRoot)
+  if (variant !== 'without-skill' && skills.length === 0) throw new Error(`no Skills found in ${skillRoot}`)
+  const outputDir = resolve(options.outputDir)
+  mkdirSync(outputDir, { recursive: true })
+  const runId = options.runId ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
+  const casesHash = sha256(JSON.stringify(options.cases))
+  const credentialAgentDir = options.credentialAgentDir ?? process.env['MCU_PI_AGENT_DIR'] ?? defaultAgentDir()
+  const reports: CaseReport[] = []
+  for (let trial = 1; trial <= trials; trial += 1) {
+    for (const caseValue of options.cases) {
+      const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
+      const model = liveModel(catalog, options.model)
+      let binding: ModelBinding | undefined
+      try {
+        binding = await (options.createModel === undefined
+          ? createModelBinding(model, { agentDir: credentialAgentDir })
+          : options.createModel(model))
+        if (options.checkCredential !== false) {
+          const credentials = await binding.runtime.listCredentials()
+          if (!credentials.some(row => row.providerId === model.providerId)) {
+            throw new Error(`selected provider has no stored credential: ${model.providerId}`)
+          }
+        }
+        reports.push(await runTrial(caseValue, trial, {
+          allowLive: true,
+          outputDir,
+          runId,
+          variant,
+          skillRoot,
+          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          catalog,
+        }, binding, skills))
+      } catch (error) {
+        reports.push(liveErrorReport(caseValue, variant, trial, error))
+      } finally {
+        binding?.dispose()
+      }
+    }
+  }
+  const manifest: RunManifest = {
+    schemaVersion: 1,
+    runId,
+    generatedAt: new Date().toISOString(),
+    mode: 'live',
+    variant,
+    trials,
+    corpusSize: options.cases.length,
+    corpusHash: casesHash,
+    model: {
+      providerId: options.model?.providerId ?? opencodeGoModel.providerId,
+      modelId: options.model?.modelId ?? opencodeGoModel.modelId,
+      api: options.model?.api ?? opencodeGoModel.api,
+      baseUrl: options.model?.baseUrl ?? opencodeGoModel.baseUrl,
+      reasoningEffort: options.model?.reasoningEffort ?? opencodeGoModel.reasoningEffort,
+      ...(options.catalog === undefined ? {} : { contextWindow: options.catalog === '32k' ? 32_000 : 128_000 }),
+    },
+    skillRoot,
+    skillHashes: skillHashes(skillRoot),
+    fixtures: Object.fromEntries([...new Set(options.cases.map(item => item.fixture ?? ''))].map(name => [name, hashDirectory(join(FIXTURES_DIR, name))])),
+    git: { head: gitValue(['rev-parse', 'HEAD']), diffHash: sha256(gitValue(['diff', 'HEAD', '--', '.']) ?? '') },
+    runtime: { node: process.version, platform: process.platform, arch: process.arch },
+    scope: 'L3a trigger / controlled fixture execution',
+  }
+  const summary = summarizeReports(reports)
+  writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+  writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, reports }, null, 2)}\n`, 'utf8')
+  return { reports, summary, manifest, outputDir }
+}
+
+function humanReport(reports: readonly CaseReport[], summary: Summary): string {
+  const lines = ['Skills eval (live)']
+  for (const report of reports) {
+    const label = report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
+    lines.push(`${label.padEnd(5)} ${report.caseId} [${report.variant} trial ${report.trial}]`)
+    for (const reason of report.reasons) lines.push(`      ${reason}`)
+  }
+  lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
+  return lines.join('\n')
+}
+
+export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)): Promise<void> {
+  const { values } = parseArgs({
+    args: [...argv],
+    options: {
+      mode: { type: 'string', default: 'live' },
+      corpus: { type: 'string', default: DEFAULT_CORPUS },
+      case: { type: 'string' },
+      trials: { type: 'string', default: '3' },
+      catalog: { type: 'string' },
+      variant: { type: 'string', default: 'with-skill' },
+      'old-skill-root': { type: 'string' },
+      output: { type: 'string' },
+      'run-id': { type: 'string' },
+      'timeout-ms': { type: 'string', default: String(DEFAULT_TIMEOUT_MS) },
+      'authorize-live': { type: 'boolean', default: false },
+      json: { type: 'boolean', default: false },
+      help: { type: 'boolean', default: false },
+    },
+    allowPositionals: false,
+  })
+  if (values.help) {
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--json]')
+    return
+  }
+  if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
+  if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
+    throw new Error('live eval is not authorized; pass --authorize-live after explicit user approval')
+  }
+  if (!['with-skill', 'without-skill', 'old-skill'].includes(values.variant)) throw new Error(`unknown variant: ${values.variant}`)
+  const catalog = values.catalog === undefined ? undefined : values.catalog === '32k' || values.catalog === '128k' ? values.catalog : undefined
+  if (values.catalog !== undefined && catalog === undefined) throw new Error('--catalog must be 32k or 128k')
+  const trials = Number(values.trials)
+  if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
+  const timeoutMs = Number(values['timeout-ms'])
+  if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new Error('--timeout-ms must be a positive integer')
+  const loaded = loadCorpus(values.corpus)
+  if (loaded.errors.length > 0) throw new Error(`corpus errors:\n${loaded.errors.map(item => `${item.source}: ${item.error}`).join('\n')}`)
+  const cases = values.case === undefined ? loaded.cases : loaded.cases.filter(item => item.id === values.case)
+  if (cases.length === 0) throw new Error(`no case matched ${values.case ?? '(all)'}`)
+  const runId = values['run-id'] ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
+  const outputDir = values.output ?? join('.cache', 'skills-eval', runId)
+  const result = await runLiveCases({
+    cases,
+    allowLive: true,
+    outputDir,
+    runId,
+    variant: values.variant as 'with-skill' | 'without-skill' | 'old-skill',
+    trials,
+    ...(catalog === undefined ? {} : { catalog }),
+    ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
+    timeoutMs,
+  })
+  const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, reports: result.reports }
+  if (values.json) console.log(JSON.stringify(payload, null, 2))
+  else console.log(humanReport(result.reports, result.summary))
+  if (result.summary.failed > 0 || result.summary.errors > 0) process.exitCode = 1
+}
+
+if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  runLiveCli().catch(error => {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 2
+  })
+}

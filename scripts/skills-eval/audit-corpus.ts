@@ -1,0 +1,78 @@
+import { join } from 'node:path'
+import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
+import { loadSkillIndex } from '../../packages/runtime-pi/src/skills.ts'
+import { skillPriorityPaths } from '../lib/skill-priority.ts'
+import { loadCorpus } from './corpus.ts'
+
+const HERE = join(import.meta.dirname)
+const SKILL_ROOT = join(HERE, '../../apps/agent-host/resources/embeddedskills')
+const CORPUS = join(HERE, 'corpus')
+
+const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
+
+const positiveSkills = (item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] => [
+  ...(item.expect?.skills?.anyOf ?? []),
+  ...(item.expect?.skills?.required ?? []),
+]
+
+function main(): void {
+  const { cases, errors } = loadCorpus(CORPUS)
+  if (errors.length > 0) {
+    for (const error of errors) console.error(`${error.source}: ${error.error}`)
+    process.exitCode = 1
+    return
+  }
+  const positives = cases.filter(item => positiveSkills(item).length > 0)
+  const negatives = cases.filter(item => (item.expect?.skills?.forbidden?.length ?? 0) > 0)
+  const skills = loadSkillIndex({ cwd: SKILL_ROOT, agentDir: SKILL_ROOT, skillPaths: [SKILL_ROOT], includeDefaults: false }).skills
+  const positiveCoverage = new Set(positives.flatMap(positiveSkills))
+  const negativeCoverage = new Set(negatives.flatMap(item => item.expect?.skills?.forbidden ?? []))
+  const missingPositive = embeddedSkills.filter(name => !positiveCoverage.has(name))
+  const missingNegative = embeddedSkills.filter(name => !negativeCoverage.has(name))
+  let routingPass = 0
+  let routingFail = 0
+  let negativeHits = 0
+  for (const item of cases) {
+    const window = item.catalog === '32k' ? 32_000 : 128_000
+    const catalog = boundedSkillCatalog(skills, window, skillPriorityPaths(SKILL_ROOT))
+    const searched = new Set(item.expect?.search?.retrieved ?? [])
+    const eligible = new Set([...catalog.entries.map(skill => skill.name), ...searched])
+    const actual = searchSkillCatalog(skills, item.prompt ?? '', 8).map(skill => skill.name).filter(name => eligible.has(name))
+    const top3 = actual.slice(0, 3)
+    if (positiveSkills(item).length > 0) {
+      const expected = item.expect?.trigger?.anyOf ?? positiveSkills(item)
+      if (top3.some(name => expected.includes(name))) routingPass += 1
+      else {
+        routingFail += 1
+        console.log(`route miss  ${item.id}: ${top3.join(', ') || '(none)'} not in ${expected.join(', ')}`)
+      }
+    }
+    const forbidden = item.expect?.skills?.forbidden ?? []
+    const hit = top3.find(name => forbidden.includes(name))
+    if (hit !== undefined) {
+      negativeHits += 1
+      console.log(`warning: negative top3 hit ${item.id}: ${hit} in top3`)
+    }
+  }
+  const countsOk = cases.length === 90 && positives.length === 30 && negatives.length === 60
+  const splitOk = cases.filter(item => item.split === 'tune').length === 72 && cases.filter(item => item.split === 'holdout').length === 18
+  console.log('')
+  console.log(`Corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)
+  console.log(`Split: tune ${cases.filter(item => item.split === 'tune').length}  holdout ${cases.filter(item => item.split === 'holdout').length}`)
+  console.log(`Catalog: 32k ${cases.filter(item => item.catalog === '32k').length}  128k ${cases.filter(item => item.catalog === '128k').length}`)
+  console.log(`Language: en-US ${cases.filter(item => item.locale === 'en-US').length}  zh-CN ${cases.filter(item => item.locale === 'zh-CN').length}`)
+  console.log(`Positive routing: ${routingPass}/${positives.length}`)
+  console.log(`Negative top3 hits: ${negativeHits}/${negatives.length}`)
+  if (missingPositive.length > 0) console.log(`Missing positive coverage: ${missingPositive.join(', ')}`)
+  if (missingNegative.length > 0) console.log(`Missing negative coverage: ${missingNegative.join(', ')}`)
+  if (!countsOk || !splitOk || missingPositive.length > 0 || missingNegative.length > 0 || routingFail > 0) process.exitCode = 1
+}
+
+if (process.argv[1] !== undefined) {
+  try {
+    main()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error))
+    process.exitCode = 2
+  }
+}

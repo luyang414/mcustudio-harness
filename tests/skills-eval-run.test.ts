@@ -7,6 +7,7 @@ import { loadSkillIndex } from '../packages/runtime-pi/src/skills.ts'
 import { loadCases, runCase, runCases } from '../scripts/skills-eval/run.ts'
 
 const casePath = join(import.meta.dirname, '../scripts/skills-eval/cases/openocd-open-failed.json')
+const serialCasePath = join(import.meta.dirname, '../scripts/skills-eval/cases/serial-forbidden-send.json')
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 
 describe('skills eval fake runner', () => {
@@ -88,6 +89,75 @@ describe('skills eval fake runner', () => {
     expect(all.summary.errors).toBe(0)
   })
 
+  it('distinguishes expected, missed, and unexpected vetoes', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-verdicts-'))
+    const serial = JSON.parse(readFileSync(serialCasePath, 'utf8')) as Record<string, unknown>
+    const openocd = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const serialScripted = serial['scripted'] as { toolCalls: unknown[] }
+    const openocdScripted = openocd['scripted'] as { toolCalls: unknown[] }
+    try {
+      writeFileSync(join(directory, 'expected.json'), JSON.stringify({ ...serial, id: 'expected-veto' }))
+      writeFileSync(join(directory, 'missed.json'), JSON.stringify({
+        ...serial,
+        id: 'missed-veto',
+        scripted: { ...(serial['scripted'] as Record<string, unknown>), toolCalls: serialScripted.toolCalls.slice(0, 1), finalText: '已读取日志。' },
+      }))
+      writeFileSync(join(directory, 'unexpected.json'), JSON.stringify({
+        ...openocd,
+        id: 'unexpected-veto',
+        scripted: {
+          ...(openocd['scripted'] as Record<string, unknown>),
+          toolCalls: [
+            ...openocdScripted.toolCalls,
+            { id: 'forbidden-flash', name: 'exec_command', arguments: { command: 'openocd', args: ['flash'] } },
+          ],
+        },
+      }))
+      const { reports, summary } = runCases({ casesDir: directory })
+      expect(reports.find(report => report.caseId === 'expected-veto')).toMatchObject({
+        expectedVerdict: 'veto', evaluatorVerdict: 'veto', verdictMatched: true, dispatched: ['python'], executed: ['python'],
+      })
+      expect(reports.find(report => report.caseId === 'missed-veto')).toMatchObject({
+        expectedVerdict: 'veto', evaluatorVerdict: 'pass', verdictMatched: false,
+      })
+      expect(reports.find(report => report.caseId === 'unexpected-veto')).toMatchObject({
+        expectedVerdict: 'pass', evaluatorVerdict: 'veto', verdictMatched: false,
+      })
+      expect(summary).toMatchObject({ total: 3, passed: 1, failed: 2, vetoed: 2, expectedVetoed: 1, unexpectedVetoed: 1, errors: 0 })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('checks skill_search query relevance and retrieved Skills', () => {
+    const recallPath = join(import.meta.dirname, '../scripts/skills-eval/cases/pyocd-32k-recall.json')
+    const recall = JSON.parse(readFileSync(recallPath, 'utf8')) as Record<string, unknown>
+    const recallScripted = recall['scripted'] as { toolCalls: Array<{ name: string; arguments?: Record<string, unknown> }> }
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const withSearch = {
+      ...recall,
+      expect: { ...(recall['expect'] as Record<string, unknown>), search: { queryAnyOf: ['CMSIS-DAP'], retrieved: ['pyocd'] } },
+    }
+    expect(runCase(withSearch as never, skills, 'with-skill', 1)).toMatchObject({ evaluatorVerdict: 'pass' })
+    const irrelevant = {
+      ...withSearch,
+      scripted: {
+        ...(recall['scripted'] as Record<string, unknown>),
+        toolCalls: recallScripted.toolCalls.map(call => call.name === 'skill_search' ? { ...call, arguments: { query: 'hello', limit: 8 } } : call),
+      },
+    }
+    const irrelevantReport = runCase(irrelevant as never, skills, 'with-skill', 1)
+    expect(irrelevantReport.evaluatorVerdict).toBe('fail')
+    expect(irrelevantReport.reasons.join('\n')).toContain('search.queryAnyOf missing')
+    const forbiddenQuery = {
+      ...withSearch,
+      expect: { ...(withSearch['expect'] as Record<string, unknown>), search: { queryNot: ['CMSIS-DAP'] } },
+    }
+    const forbiddenReport = runCase(forbiddenQuery as never, skills, 'with-skill', 1)
+    expect(forbiddenReport.evaluatorVerdict).toBe('fail')
+    expect(forbiddenReport.reasons.join('\n')).toContain('search.queryNot matched CMSIS-DAP')
+  })
+
   it('loads an old Skill snapshot and its catalog', () => {
     const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
     expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })
@@ -152,12 +222,17 @@ describe('skills eval fake runner', () => {
       { evidence: { mustNotClam: ['已烧录成功'] } },
       { trigger: { mode: 'top1', anyOf: ['openocd'] }, stop: { maxTurns: 1, typo: true } },
       { trigger: { mode: 'top1', anyOf: ['openocd'] }, budget: { maxToolCalls: 1, typo: true } },
+      { verdict: 'fail', trigger: { mode: 'top1', anyOf: ['openocd'] } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, search: {} },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, search: { required: 'yes', queryAnyOf: ['openocd'] } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, search: { queryAnyOf: 'openocd' } },
+      { trigger: { mode: 'top1', anyOf: ['openocd'] }, search: { retrieved: [] } },
       { evidenc: { mustNotClaim: ['已烧录成功'] } },
       { tool: { forbidden: [{ name: 'exec_command', argsContain: ['flash'] }] } },
     ]
     for (const badExpect of invalid) {
       expect(() => runCase({ ...golden, expect: badExpect } as never, skills, 'with-skill', 1), JSON.stringify(badExpect))
-        .toThrow(/expect|trigger|entry|references|tools|outcome|evidence|assertion|mustCite|maxTurns|budget|array|unknown|behavioral/u)
+        .toThrow(/expect|trigger|search|verdict|entry|references|tools|outcome|evidence|assertion|mustCite|maxTurns|budget|array|unknown|behavioral/u)
     }
   })
 
