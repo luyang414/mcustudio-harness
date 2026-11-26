@@ -10,9 +10,13 @@ scripts/skills-eval/
   run.ts
   executor.ts
   cases/
+    keil-l6236e.json
     openocd-open-failed.json
+    serial-readonly-log.json
   fixtures/
+    stm32f0-keil/
     stm32f0-openocd/
+    stm32f0-serial/
   corpus/
   rubrics/
 ```

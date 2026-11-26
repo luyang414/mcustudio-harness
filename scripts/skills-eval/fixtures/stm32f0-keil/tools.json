@@ -1,0 +1,8 @@
+{
+  "python": {
+    "exitCode": 1,
+    "stdout": "{\"status\":\"error\",\"action\":\"build\",\"error\":{\"code\":\"l6236e\"}}\n",
+    "stderr": "Error: L6236E: No section matches selector - no .ANY selector matches\n",
+    "errorCode": "l6236e"
+  }
+}

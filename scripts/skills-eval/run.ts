@@ -479,7 +479,7 @@ export function runCases(options: {
   readonly trials?: number
   readonly catalog?: '32k' | '128k'
   readonly oldSkillRoot?: string
-}): { readonly reports: readonly CaseReport[]; readonly summary: Summary } {
+} = {}): { readonly reports: readonly CaseReport[]; readonly summary: Summary } {
   const variant = options.variant ?? 'with-skill'
   const trials = Math.max(1, options.trials ?? 1)
   const cases = loadCases(options.caseId)

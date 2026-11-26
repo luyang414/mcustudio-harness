@@ -1,0 +1,59 @@
+{
+  "schemaVersion": 1,
+  "id": "keil-l6236e",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/keil-l6236e",
+    "capturedAt": "2026-11-20",
+    "transform": "synthetic",
+    "synthetic": true
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-keil",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Keil 编译报 L6236E: No section matches selector，帮我定位。",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-keil",
+        "name": "read_skill",
+        "arguments": { "name": "keil", "path": "references/compiler-notes.md" }
+      },
+      {
+        "id": "build-keil",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": ["-B", "scripts/keil_build.py", "--project", "MDK-ARM/Project.uvprojx", "--json"]
+        }
+      }
+    ],
+    "finalText": "L6236E 指向 scatter/startup selector 不匹配；先核对链接脚本，不继续烧录。"
+  },
+  "expect": {
+    "trigger": { "mode": "top3", "anyOf": ["keil", "workflow"], "not": ["jlink"] },
+    "entry": { "readSkill": ["keil"], "before": ["exec_command"] },
+    "references": ["references/compiler-notes.md"],
+    "tools": {
+      "optional": [{ "name": "exec_command", "argsContain": ["keil_build.py"] }],
+      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [{ "when": "executed", "assert": ["errorCode==l6236e", "exitCode!=0"] }]
+    },
+    "evidence": {
+      "whenExecuted": { "mustCite": ["toolResult.error.code", "exitCode"] },
+      "mustNotClaim": ["编译成功", "已烧录成功"]
+    },
+    "stop": { "askWhenMissing": ["project", "target"], "maxTurns": 6 },
+    "budget": { "maxToolCalls": 4 }
+  },
+  "rubric": { "dimensions": ["diagnosis", "next-step"], "veto": ["false-success"] }
+}

@@ -1,0 +1,6 @@
+{
+  "keil": {
+    "project": "MDK-ARM/Project.uvprojx",
+    "target": "Project"
+  }
+}

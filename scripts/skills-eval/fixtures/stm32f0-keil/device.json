@@ -1,0 +1,5 @@
+{
+  "target": "STM32F0",
+  "build": "keil",
+  "scatter": "sct/STM32F0.sct"
+}
