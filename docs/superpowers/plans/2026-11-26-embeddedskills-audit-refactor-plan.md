@@ -168,13 +168,11 @@ Hub 不复制阶段方法、工具矩阵、命令参数或模板内容。
 - `license`、`compatibility` 只在有实际分发需求时添加，不批量补。
 - 不把 `allowed-tools` 当作权限边界；当前宿主的权限模型不由 Skill 字段授权。
 
-### 阶段 5 — 可选压缩（当前关闭）
+### 阶段 5 — 资产质量优化（由独立计划接管）
 
-当前 catalog、路由和正文 token 稳定；本阶段不执行，保留为后续优化，不作为本计划完成条件。若未来指标触发，再按以下顺序执行。
+当前 catalog、路由和正文 token 稳定，单纯按体积压缩不触发；但正文信息配比、reference 可发现性和脚本契约仍需单独处理。具体范围、顺序和验收见 [Embedded Skills 资产质量计划](2026-11-26-embeddedskills-asset-quality-plan.md)。
 
-- `serial` 的 mux 段移到 `references/mux.md`，正文保留一行指针。
-- `openocd`、`jlink` 的命令示例移到 `references/commands.md`，正文保留子命令表、配置要点、安全规则和停止条件。
-- `eide`、`gcc`、`net`、`can` 优先缩短 description 的长尾触发词，把关键词移到 `metadata.keywords`；正文不强制压缩。
+- `serial` 的 mux 段、`openocd`/`jlink` 的命令示例、`eide`/`gcc`/`net`/`can` 的输出示例按该计划移动。
 - 任何移动都更新本地链接、来源清单和哈希。
 
 ### 阶段 6 — 验证与来源清单

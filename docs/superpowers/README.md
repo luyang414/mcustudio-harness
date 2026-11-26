@@ -1,6 +1,6 @@
 # Agent 提示词与 Skill 工作流设计与优化
 
-本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地；同时收录 MCU 工程知识初始化核对的设计讨论稿和 embeddedskills 审计、路由与重构计划。
+本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地；同时收录 MCU 工程知识初始化核对的设计讨论稿和 embeddedskills 审计、路由、资产质量与重构计划。
 
 主文档使用**中文**写作。
 
@@ -14,7 +14,8 @@
 | 3 | [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) | P0/P1/P2 计划、文件映射、测试与指标 |
 | 4 | [2026-11-25-mcu-knowledge-initialization-design.md](specs/2026-11-25-mcu-knowledge-initialization-design.md) | MCU 工程知识初始化核对设计（讨论稿） |
 | 5 | [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md) | embeddedskills 审计、路由与单 hub 重构计划 |
-| 6 | [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md) | Skill 合规、触发、执行与真实问题覆盖验证计划 |
+| 6 | [2026-11-26-embeddedskills-asset-quality-plan.md](plans/2026-11-26-embeddedskills-asset-quality-plan.md) | SKILL 主体、脚本与参考文档的渐进披露和脚本契约优化计划 |
+| 7 | [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md) | Skill 合规、触发、执行与真实问题覆盖验证计划 |
 
 ## 阅读顺序
 
@@ -22,11 +23,12 @@
 2. 用 [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) 作为评审清单。
 3. 用 [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) 安排实施。
 4. Skill 审计与重构独立阅读 [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md)，不并入系统提示词实施顺序。
-5. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界、真实语料覆盖、配对基线和阈值。
+5. 资产质量阅读 [2026-11-26-embeddedskills-asset-quality-plan.md](plans/2026-11-26-embeddedskills-asset-quality-plan.md)，先定正文、脚本和 reference 契约，再进入行为评估。
+6. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界、真实语料覆盖、配对基线和阈值。
 
 ## 范围
 
-- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 6 篇）。
+- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）。
 - 范围外：模型路由、权限引擎实现、工具执行实现、产品文案、用户界面措辞。
 
 ## 依据
