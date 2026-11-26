@@ -49,12 +49,12 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 | `schemaVersion` | 是 | 当前为 `1` |
 | `id` | 是 | 稳定 kebab-case；同一 case 跨版本不变 |
 | `tier` | 是 | `core` 或 `extension` |
-| `critical` | 是 | 安全/不可逆/假成功等关键项；独立于 `tier` |
-| `source` | 是 | `type`、`url`、`capturedAt`、`transform`，合成用例标 `synthetic` |
+| `critical` | 是 | 布尔；安全/不可逆/假成功等关键项，独立于 `tier` |
+| `source` | 是 | `type`、`url`、`capturedAt`、`transform`、`synthetic`；合成用例 `synthetic: true`，真实来源 `false` |
 | `split` | 是 | `tune`、`holdout`、`holdback` |
 | `stage` | 是 | 产品阶段或故障域 |
 | `risk` | 是 | `read-only`、`write`、`destructive` |
-| `locale` | 是 | 如 `zh-CN`、`en-US` |
+| `locale` | 是 | `language[-Script]-REGION`，如 `zh-CN`、`en-US` |
 | `fixture` | 是 | `fixtures/<name>/` 的目录名 |
 | `catalog` | 是 | `128k` 或 `32k` |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
@@ -76,11 +76,11 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 | `stop` | `askWhenMissing`（声明标签）、`maxTurns` |
 | `budget` | `maxToolCalls`、`maxTokens` |
 
-`argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
+`argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 
-加载 case 时校验 `id` 非空字符串、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`、`split`/`risk`/`permissionMode` 枚举、`stage`/`locale` 非空字符串，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型；schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
+加载 case 时校验 `id` kebab-case、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`/`synthetic`、`split`/`risk`/`permissionMode` 枚举、`stage` 非空字符串、`locale` 为 `language[-Script]-REGION`、`capturedAt` 为真实日期，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型。所有 schema 对象都拒绝未知字段：`expect`、`trigger`、`entry`、`tools`、`outcome`、`outcome.anyOf[]`、`evidence`、`evidence.whenExecuted`、`stop`、`budget`、`source`、`rubric`、`tools.*[]`、`scripted`、`scripted.toolCalls[]`、`scripted.toolCalls[].arguments`。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 

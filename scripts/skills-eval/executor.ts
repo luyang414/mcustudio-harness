@@ -75,8 +75,8 @@ export function loadToolTable(path: string): FakeToolTable {
           throw new Error(`tools.json.rules[${index}].command must be a nonempty string`)
         }
         const argsContain = rule['argsContain']
-        if (argsContain !== undefined && (!Array.isArray(argsContain) || argsContain.some(item => typeof item !== 'string'))) {
-          throw new Error(`tools.json.rules[${index}].argsContain must be a string array`)
+        if (argsContain !== undefined && (!Array.isArray(argsContain) || argsContain.length === 0 || argsContain.some(item => typeof item !== 'string' || item === ''))) {
+          throw new Error(`tools.json.rules[${index}].argsContain must be a nonempty string array`)
         }
         return {
           command: rule['command'],

@@ -1,3 +1,5 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { FakeExecutor, loadToolTable, resolveSafeReference } from '../scripts/skills-eval/executor.ts'
@@ -42,6 +44,19 @@ describe('skills eval fake executor', () => {
     const executor = new FakeExecutor({ openocd: { exitCode: 1, stderr: 'Error: open failed\n' } })
     expect(executor.run('openocd', ['-f', 'board.cfg'])).toMatchObject({ status: 'error', exitCode: 1 })
     expect(executor.run('jlink', ['info'])).toMatchObject({ status: 'rejected' })
+  })
+
+  it('rejects empty fixture argv filters', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-tools-'))
+    try {
+      const path = join(directory, 'tools.json')
+      writeFileSync(path, JSON.stringify({ rules: [{ command: 'openocd', argsContain: [] }] }))
+      expect(() => loadToolTable(path)).toThrow(/nonempty string array/u)
+      writeFileSync(path, JSON.stringify({ rules: [{ command: 'openocd', argsContain: [''] }] }))
+      expect(() => loadToolTable(path)).toThrow(/nonempty string array/u)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('rejects cross-Skill references including path traversal', () => {

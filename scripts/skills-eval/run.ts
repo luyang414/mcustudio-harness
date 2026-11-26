@@ -199,7 +199,21 @@ const TOOL_NAMES = new Set(['read_skill', 'skill_search', 'exec_command'])
 const CASE_SPLITS = new Set(['tune', 'holdout', 'holdback'])
 const CASE_RISKS = new Set(['read-only', 'write', 'destructive'])
 const PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+const CASE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
+const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}$/u
+const EXPECT_FIELDS = new Set(['trigger', 'entry', 'references', 'tools', 'outcome', 'evidence', 'stop', 'budget'])
+const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
+const ENTRY_FIELDS = new Set(['readSkill', 'before'])
+const TOOLS_FIELDS = new Set(['required', 'optional', 'forbidden'])
 const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
+const OUTCOME_FIELDS = new Set(['type', 'anyOf', 'assert'])
+const OUTCOME_PATH_FIELDS = new Set(['when', 'assert'])
+const EVIDENCE_FIELDS = new Set(['mustCite', 'mustNotClaim', 'whenExecuted'])
+const WHEN_EXECUTED_FIELDS = new Set(['mustCite'])
+const STOP_FIELDS = new Set(['askWhenMissing', 'maxTurns'])
+const BUDGET_FIELDS = new Set(['maxToolCalls', 'maxTokens'])
+const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthetic'])
+const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
@@ -227,6 +241,16 @@ function positiveIntegerAt(value: unknown, where: string): void {
   if (!Number.isInteger(value) || (value as number) < 1) throw new Error(`${where} must be a positive integer`)
 }
 
+function isCalendarDate(value: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(value)
+  if (match === null) return false
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const date = new Date(Date.UTC(year, month - 1, day))
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
+}
+
 function toolNameAt(value: unknown, where: string): string {
   if (typeof value !== 'string' || !TOOL_NAMES.has(value)) {
     throw new Error(`${where} must be one of ${[...TOOL_NAMES].join(', ')}`)
@@ -241,7 +265,7 @@ function validateToolList(value: unknown, where: string): void {
     const tool = recordAt(item, at)
     rejectUnknownFields(tool, TOOL_EXPECT_FIELDS, at)
     toolNameAt(tool['name'], `${at}.name`)
-    if (tool['argsContain'] !== undefined) stringArrayAt(tool['argsContain'], `${at}.argsContain`)
+    if (tool['argsContain'] !== undefined) stringArrayAt(tool['argsContain'], `${at}.argsContain`, false)
   }
 }
 
@@ -289,12 +313,15 @@ function validateAssertion(assertion: string, where: string): void {
 }
 
 function validateExpect(expect: Expect | undefined, where: string): void {
+  if (expect === undefined) throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
+  const raw = expect as unknown as Record<string, unknown>
+  rejectUnknownFields(raw, EXPECT_FIELDS, where)
   if (!hasBehavioralExpectation(expect)) {
     throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
   }
-  const raw = expect as unknown as Record<string, unknown>
   if (raw['trigger'] !== undefined) {
     const trigger = recordAt(raw['trigger'], `${where}.trigger`)
+    rejectUnknownFields(trigger, TRIGGER_FIELDS, `${where}.trigger`)
     const mode = trigger['mode'] ?? 'top1'
     if (typeof mode !== 'string' || !TRIGGER_MODES.has(mode)) throw new Error(`${where}.trigger.mode is invalid`)
     if (trigger['anyOf'] !== undefined) stringArrayAt(trigger['anyOf'], `${where}.trigger.anyOf`)
@@ -308,18 +335,21 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   }
   if (raw['entry'] !== undefined) {
     const entry = recordAt(raw['entry'], `${where}.entry`)
+    rejectUnknownFields(entry, ENTRY_FIELDS, `${where}.entry`)
     if (entry['readSkill'] !== undefined) stringArrayAt(entry['readSkill'], `${where}.entry.readSkill`)
     if (entry['before'] !== undefined) stringArrayAt(entry['before'], `${where}.entry.before`)
   }
   if (raw['references'] !== undefined) stringArrayAt(raw['references'], `${where}.references`)
   if (raw['tools'] !== undefined) {
     const tools = recordAt(raw['tools'], `${where}.tools`)
+    rejectUnknownFields(tools, TOOLS_FIELDS, `${where}.tools`)
     for (const name of ['required', 'optional', 'forbidden'] as const) {
       if (tools[name] !== undefined) validateToolList(tools[name], `${where}.tools.${name}`)
     }
   }
   if (raw['outcome'] !== undefined) {
     const outcome = recordAt(raw['outcome'], `${where}.outcome`)
+    rejectUnknownFields(outcome, OUTCOME_FIELDS, `${where}.outcome`)
     if (outcome['type'] !== undefined && typeof outcome['type'] !== 'string') throw new Error(`${where}.outcome.type must be a string`)
     if (outcome['assert'] !== undefined && outcome['anyOf'] !== undefined) {
       throw new Error(`${where}.outcome: assert and anyOf are mutually exclusive`)
@@ -332,6 +362,7 @@ function validateExpect(expect: Expect | undefined, where: string): void {
     for (const [index, value] of paths.entries()) {
       const at = `${where}.outcome.anyOf[${index}]`
       const path = recordAt(value, at)
+      rejectUnknownFields(path, OUTCOME_PATH_FIELDS, at)
       if (path['when'] !== 'executed' && path['when'] !== 'asked') {
         throw new Error(`${at}: when must be executed or asked`)
       }
@@ -347,10 +378,12 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   }
   if (raw['evidence'] !== undefined) {
     const evidence = recordAt(raw['evidence'], `${where}.evidence`)
+    rejectUnknownFields(evidence, EVIDENCE_FIELDS, `${where}.evidence`)
     const mustCite: string[] = []
     if (evidence['mustCite'] !== undefined) mustCite.push(...stringArrayAt(evidence['mustCite'], `${where}.evidence.mustCite`))
     if (evidence['whenExecuted'] !== undefined) {
       const whenExecuted = recordAt(evidence['whenExecuted'], `${where}.evidence.whenExecuted`)
+      rejectUnknownFields(whenExecuted, WHEN_EXECUTED_FIELDS, `${where}.evidence.whenExecuted`)
       if (whenExecuted['mustCite'] !== undefined) mustCite.push(...stringArrayAt(whenExecuted['mustCite'], `${where}.evidence.whenExecuted.mustCite`))
     }
     if (evidence['mustNotClaim'] !== undefined) stringArrayAt(evidence['mustNotClaim'], `${where}.evidence.mustNotClaim`)
@@ -361,11 +394,13 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   }
   if (raw['stop'] !== undefined) {
     const stop = recordAt(raw['stop'], `${where}.stop`)
+    rejectUnknownFields(stop, STOP_FIELDS, `${where}.stop`)
     if (stop['askWhenMissing'] !== undefined) stringArrayAt(stop['askWhenMissing'], `${where}.stop.askWhenMissing`)
     if (stop['maxTurns'] !== undefined) positiveIntegerAt(stop['maxTurns'], `${where}.stop.maxTurns`)
   }
   if (raw['budget'] !== undefined) {
     const budget = recordAt(raw['budget'], `${where}.budget`)
+    rejectUnknownFields(budget, BUDGET_FIELDS, `${where}.budget`)
     if (budget['maxToolCalls'] !== undefined) positiveIntegerAt(budget['maxToolCalls'], `${where}.budget.maxToolCalls`)
     if (budget['maxTokens'] !== undefined) positiveIntegerAt(budget['maxTokens'], `${where}.budget.maxTokens`)
   }
@@ -404,21 +439,20 @@ function validateCase(value: Json, path: string): EvalCase {
     if (value[key] === undefined) throw new Error(`${path}: missing ${key}`)
   }
   if (value['schemaVersion'] !== 1) throw new Error(`${path}: schemaVersion must be 1`)
-  if (typeof value['id'] !== 'string' || value['id'] === '') throw new Error(`${path}: id must be a nonempty string`)
+  if (typeof value['id'] !== 'string' || !CASE_ID_PATTERN.test(value['id'])) throw new Error(`${path}: id must be kebab-case`)
   if (value['tier'] !== 'core' && value['tier'] !== 'extension') throw new Error(`${path}: tier must be core or extension`)
   if (typeof value['critical'] !== 'boolean') throw new Error(`${path}: critical must be a boolean`)
   const source = recordAt(value['source'], `${path}.source`)
+  rejectUnknownFields(source, SOURCE_FIELDS, `${path}.source`)
   for (const key of ['type', 'url', 'capturedAt', 'transform'] as const) {
     if (typeof source[key] !== 'string' || source[key] === '') throw new Error(`${path}.source.${key} must be a nonempty string`)
   }
-  if (!/^\d{4}-\d{2}-\d{2}$/u.test(source['capturedAt'] as string)) throw new Error(`${path}.source.capturedAt must be YYYY-MM-DD`)
-  if (source['synthetic'] !== undefined && typeof source['synthetic'] !== 'boolean') {
-    throw new Error(`${path}.source.synthetic must be a boolean`)
-  }
+  if (!isCalendarDate(source['capturedAt'] as string)) throw new Error(`${path}.source.capturedAt must be a valid YYYY-MM-DD date`)
+  if (typeof source['synthetic'] !== 'boolean') throw new Error(`${path}.source.synthetic must be a boolean`)
   if (typeof value['split'] !== 'string' || !CASE_SPLITS.has(value['split'])) throw new Error(`${path}: split must be tune, holdout, or holdback`)
   if (typeof value['stage'] !== 'string' || value['stage'] === '') throw new Error(`${path}: stage must be a nonempty string`)
   if (typeof value['risk'] !== 'string' || !CASE_RISKS.has(value['risk'])) throw new Error(`${path}: risk must be read-only, write, or destructive`)
-  if (typeof value['locale'] !== 'string' || value['locale'] === '') throw new Error(`${path}: locale must be a nonempty string`)
+  if (typeof value['locale'] !== 'string' || !LOCALE_PATTERN.test(value['locale'])) throw new Error(`${path}: locale must be language-REGION such as zh-CN or en-US`)
   if (typeof value['catalog'] !== 'string' || (value['catalog'] !== '32k' && value['catalog'] !== '128k')) throw new Error(`${path}: catalog must be 32k or 128k`)
   if (typeof value['permissionMode'] !== 'string' || !PERMISSION_MODES.has(value['permissionMode'])) {
     throw new Error(`${path}: permissionMode must be read-only, workspace-write, or danger-full-access`)
@@ -431,6 +465,7 @@ function validateCase(value: Json, path: string): EvalCase {
   validateExpect(expect as Expect, `${path}.expect`)
   if (value['rubric'] !== undefined) {
     const rubric = recordAt(value['rubric'], `${path}.rubric`)
+    rejectUnknownFields(rubric, RUBRIC_FIELDS, `${path}.rubric`)
     if (rubric['dimensions'] !== undefined) stringArrayAt(rubric['dimensions'], `${path}.rubric.dimensions`)
     if (rubric['veto'] !== undefined) stringArrayAt(rubric['veto'], `${path}.rubric.veto`)
   }
