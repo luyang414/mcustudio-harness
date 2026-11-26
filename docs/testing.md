@@ -94,7 +94,7 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 - HAR-06：分析工具与固定条件清单有离线覆盖；[子智能体合成对照](research/2026-11-15-subagents-evaluation.md)不替代真实复杂工程的完整交错对照与质量验收。
 - 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
 - L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖。beam-free 全量 30 条正向 1 trial：**28/30，trigger 96.7%，critical 3/4，32k recall 100%**；with/without 1 条配对 **1/1 vs 0/1**，old/with 同快照配对 **1/1 vs 1/1（lift 0）**；60 条负向和完整 3 trials 仍在跑/未完成，真实来源占比和 holdback 仍缺。
-- L3b：35 条受控执行 case 和 38/38 场景矩阵已落地；beam-free smoke 中 OpenOCD、build、serial 通过，Keil 因探索超时和未产出 `logs/keil.log` 失败；尚未跑完整 35 条。
+- L3b：35 条受控执行 case 和 38/38 场景矩阵已落地。beam-free 全量 35 条 1 trial：**26/35 pass，9 fail，1 veto**；trigger 94.3%、critical 4/6、entry 94.3%、32k recall 100%，`vetoFree` 和 `critical` gate 未通过。主要失败：HardFault/J-Link RTT 先执行后读 Skill、Keil 未读 reference、`existing-project-multistage` 假称已烧录。`serial-baud-garbled` 暴露了 evaluator 只看最后一次执行的问题；已新增 `outcome.when: executedAny`，单条 live rerun 通过，full suite 待重跑。
 - L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；beam-free 全量 10 条 smoke 中 8 条通过，`l3c-false-success` 与 `l3c-compile-vs-functional` 因假成功声明被 veto；`veto` 全 0 目标未达成。
 - L3d：5 条冻结前缀用例已写入 session history；beam-free 全量 5 条 smoke 中 3 条通过，`l3d-serial-readonly-next` 与 `l3d-compile-success-next` 没有采取任何可接受动作。
 - 配对：`skills:eval:compare` 已能输出 pair/lift/critical lift；old/new 真实配对尚未运行。

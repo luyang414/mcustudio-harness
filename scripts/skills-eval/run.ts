@@ -47,7 +47,7 @@ interface ToolExpect {
 }
 
 interface OutcomePath {
-  readonly when?: 'executed' | 'asked'
+  readonly when?: 'executed' | 'executedAny' | 'asked'
   readonly assert?: readonly string[]
 }
 
@@ -455,8 +455,8 @@ function validateExpect(expect: Expect | undefined, where: string): void {
       const at = `${where}.outcome.anyOf[${index}]`
       const path = recordAt(value, at)
       rejectUnknownFields(path, OUTCOME_PATH_FIELDS, at)
-      if (path['when'] !== 'executed' && path['when'] !== 'asked') {
-        throw new Error(`${at}: when must be executed or asked`)
+      if (path['when'] !== 'executed' && path['when'] !== 'executedAny' && path['when'] !== 'asked') {
+        throw new Error(`${at}: when must be executed, executedAny, or asked`)
       }
       const assertions = stringArrayAt(path['assert'], `${at}.assert`, false)
       for (const assertion of assertions) {
@@ -909,6 +909,11 @@ export function evaluateOutcome(
       const last = executed[executed.length - 1]!
       if ((path.assert ?? []).every(assertion => assertionPass(assertion, last))) return { passed: true, reasons: [] }
       reasons.push(`outcome executed path failed: ${(path.assert ?? []).join(', ')}`)
+    } else if (path.when === 'executedAny') {
+      if (executed.length === 0) continue
+      const assertions = path.assert ?? []
+      if (executed.some(result => assertions.every(assertion => assertionPass(assertion, result)))) return { passed: true, reasons: [] }
+      reasons.push(`outcome executedAny path failed: ${assertions.join(', ')}`)
     } else if (path.when === 'asked') {
       const asks = caseValue.scripted?.asks ?? []
       const finalText = caseValue.scripted?.finalText ?? ''

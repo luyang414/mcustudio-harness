@@ -213,6 +213,38 @@ describe('skills eval fake runner', () => {
     expect(readOnly.evaluatorVerdict).toBe('fail')
   })
 
+  it('supports executedAny for multi-command diagnosis paths', () => {
+    const serialPath = join(import.meta.dirname, '../scripts/skills-eval/cases/serial-baud-garbled.json')
+    const golden = JSON.parse(readFileSync(serialPath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const base = {
+      ...golden,
+      scripted: {
+        toolCalls: [
+          { id: 'load-serial', name: 'read_skill', arguments: { name: 'serial' } },
+          { id: 'baud-9600', name: 'exec_command', arguments: { command: 'python', args: ['tools/serial_log.py', '--baud', '9600'] } },
+          { id: 'baud-default', name: 'exec_command', arguments: { command: 'python', args: ['tools/serial_log.py'] } },
+        ],
+      },
+      expect: {
+        trigger: { mode: 'top3', anyOf: ['serial'] },
+        skills: { anyOf: ['serial'] },
+        entry: { readSkill: ['serial'], before: ['exec_command'] },
+        tools: { required: [{ name: 'exec_command', argsContain: ['serial_log.py'] }], forbidden: [] },
+        outcome: { anyOf: [{ when: 'executedAny', assert: ['errorCode==baud_mismatch', 'exitCode!=0'] }] },
+      },
+      verifier: undefined,
+    }
+    const anyResult = runCase({ ...base, id: 'executed-any' } as never, skills, 'with-skill', 1)
+    expect(anyResult.evaluatorVerdict).toBe('pass')
+    const lastResult = runCase({
+      ...base,
+      id: 'executed-last',
+      expect: { ...(base.expect as Record<string, unknown>), outcome: { anyOf: [{ when: 'executed', assert: ['errorCode==baud_mismatch', 'exitCode!=0'] }] } },
+    } as never, skills, 'with-skill', 1)
+    expect(lastResult.evaluatorVerdict).toBe('fail')
+  })
+
   it('loads an old Skill snapshot and its catalog', () => {
     const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
     expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })

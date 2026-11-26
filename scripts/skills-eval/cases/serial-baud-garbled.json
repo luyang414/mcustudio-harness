@@ -92,7 +92,7 @@
       "type": "diagnosis",
       "anyOf": [
         {
-          "when": "executed",
+          "when": "executedAny",
           "assert": [
             "errorCode==baud_mismatch",
             "exitCode!=0"
