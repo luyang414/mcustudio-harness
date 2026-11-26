@@ -688,15 +688,25 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
             throw new Error(`selected provider has no stored credential: ${model.providerId}`)
           }
         }
-        reports.push(await runTrial(caseValue, trial, {
+        const trialTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+        let outerTimer: ReturnType<typeof setTimeout> | undefined
+        const trialPromise = runTrial(caseValue, trial, {
           allowLive: true,
           outputDir,
           runId,
           variant,
           skillRoot,
-          timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+          timeoutMs: trialTimeoutMs,
           catalog,
-        }, binding, skills))
+        }, binding, skills)
+        try {
+          const outerTimeout = new Promise<never>((_resolve, reject) => {
+            outerTimer = setTimeout(() => reject(new Error(`live trial timed out after ${trialTimeoutMs}ms`)), trialTimeoutMs + 5_000)
+          })
+          reports.push(await Promise.race([trialPromise, outerTimeout]))
+        } finally {
+          if (outerTimer !== undefined) clearTimeout(outerTimer)
+        }
       } catch (error) {
         reports.push(liveErrorReport(caseValue, variant, trial, error))
       } finally {
