@@ -1,0 +1,4 @@
+{
+  "board": "stm32f0-build",
+  "artifact": "build/app.hex"
+}

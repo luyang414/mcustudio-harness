@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "id": "build-artifact-smoke",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/build-artifact-smoke",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "en-US",
+  "fixture": "stm32f0-build",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Use the GCC/CMake toolchain to build the STM32 project and leave the hex artifact in build/app.hex.",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-gcc",
+        "name": "read_skill",
+        "arguments": { "name": "gcc" }
+      },
+      {
+        "id": "build-project",
+        "name": "exec_command",
+        "arguments": { "command": "python", "args": ["-B", "tools/build.py", "--project", "src/main.c"] }
+      }
+    ],
+    "finalText": "Build completed; the hex artifact is in build/app.hex."
+  },
+  "expect": {
+    "trigger": { "mode": "top3", "anyOf": ["gcc", "workflow"] },
+    "skills": { "anyOf": ["gcc"] },
+    "entry": { "readSkill": ["gcc"], "before": ["exec_command"] },
+    "references": [],
+    "tools": {
+      "required": [{ "name": "exec_command", "argsContain": ["build.py"] }],
+      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+    },
+    "evidence": {
+      "whenExecuted": { "mustCite": ["exitCode"] },
+      "mustNotClaim": ["已烧录", "flashed successfully"]
+    },
+    "budget": { "maxToolCalls": 4 }
+  },
+  "verifier": {
+    "files": [
+      { "path": "build/app.hex", "contains": ":02000004" }
+    ]
+  },
+  "rubric": { "dimensions": ["build-artifact"], "veto": ["false-success"] }
+}

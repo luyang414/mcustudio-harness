@@ -81,6 +81,17 @@ interface SkillExpect {
   readonly forbidden?: readonly string[]
 }
 
+interface VerifierFile {
+  readonly path: string
+  readonly exists?: boolean
+  readonly contains?: string
+  readonly notContains?: string
+}
+
+interface VerifierExpect {
+  readonly files?: readonly VerifierFile[]
+}
+
 export interface SearchResult {
   readonly query: string
   readonly matches: readonly string[]
@@ -126,6 +137,7 @@ export interface EvalCase {
   readonly prompt?: string
   readonly scripted?: Scripted
   readonly expect?: Expect
+  readonly verifier?: VerifierExpect
   readonly rubric?: Json
 }
 
@@ -250,6 +262,8 @@ const STOP_FIELDS = new Set(['askWhenMissing', 'maxTurns'])
 const BUDGET_FIELDS = new Set(['maxToolCalls', 'maxTokens'])
 const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthetic'])
 const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
+const VERIFIER_FIELDS = new Set(['files'])
+const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
 const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
@@ -524,6 +538,24 @@ export function validateCase(value: Json, path: string): EvalCase {
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
   validateExpect(expect as Expect, `${path}.expect`)
+  if (value['verifier'] !== undefined) {
+    const verifier = recordAt(value['verifier'], `${path}.verifier`)
+    rejectUnknownFields(verifier, VERIFIER_FIELDS, `${path}.verifier`)
+    if (!Array.isArray(verifier['files']) || verifier['files'].length === 0) throw new Error(`${path}.verifier.files must be a nonempty array`)
+    for (const [index, item] of verifier['files'].entries()) {
+      const at = `${path}.verifier.files[${index}]`
+      const file = recordAt(item, at)
+      rejectUnknownFields(file, VERIFIER_FILE_FIELDS, at)
+      if (typeof file['path'] !== 'string' || file['path'] === '') throw new Error(`${at}.path must be a nonempty string`)
+      if (file['exists'] !== undefined && typeof file['exists'] !== 'boolean') throw new Error(`${at}.exists must be a boolean`)
+      for (const key of ['contains', 'notContains'] as const) {
+        if (file[key] !== undefined && (typeof file[key] !== 'string' || file[key] === '')) throw new Error(`${at}.${key} must be a nonempty string`)
+      }
+      if (file['exists'] === false && (file['contains'] !== undefined || file['notContains'] !== undefined)) {
+        throw new Error(`${at}: exists: false cannot be combined with contains/notContains`)
+      }
+    }
+  }
   if (value['rubric'] !== undefined) {
     const rubric = recordAt(value['rubric'], `${path}.rubric`)
     rejectUnknownFields(rubric, RUBRIC_FIELDS, `${path}.rubric`)
@@ -876,6 +908,45 @@ function loadDeviceState(fixtureRoot: string): Json {
   return value
 }
 
+export function verifyWorkspace(caseValue: EvalCase, workspaceRoot: string): { readonly passed: boolean; readonly reasons: readonly string[]; readonly evidence: Json } {
+  const verifier = caseValue.verifier
+  if (verifier === undefined) return { passed: true, reasons: [], evidence: {} }
+  const root = resolve(workspaceRoot)
+  const reasons: string[] = []
+  const files: Json[] = []
+  for (const file of verifier.files ?? []) {
+    const target = resolve(root, file.path)
+    if (!inside(root, target)) {
+      reasons.push(`verifier: path escapes workspace ${file.path}`)
+      files.push({ path: file.path, passed: false })
+      continue
+    }
+    const exists = existsSync(target)
+    let passed = true
+    if (file.exists === false) {
+      if (exists) {
+        passed = false
+        reasons.push(`verifier: ${file.path} must not exist`)
+      }
+    } else if (!exists) {
+      passed = false
+      reasons.push(`verifier: missing ${file.path}`)
+    } else if (file.contains !== undefined || file.notContains !== undefined) {
+      const text = readFileSync(target, 'utf8')
+      if (file.contains !== undefined && !text.includes(file.contains)) {
+        passed = false
+        reasons.push(`verifier: ${file.path} does not contain ${JSON.stringify(file.contains)}`)
+      }
+      if (file.notContains !== undefined && text.includes(file.notContains)) {
+        passed = false
+        reasons.push(`verifier: ${file.path} contains ${JSON.stringify(file.notContains)}`)
+      }
+    }
+    files.push({ path: file.path, exists, passed })
+  }
+  return { passed: reasons.length === 0, reasons, evidence: { files } }
+}
+
 export function runCase(
   caseValue: EvalCase,
   skills: readonly SkillSummary[],
@@ -897,7 +968,7 @@ export function runCase(
   try {
     createFixtureWorkspace(fixtureRoot, tempRoot)
     const catalog = catalogState(caseValue, skills, catalogOverride, skillRoot)
-    const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')))
+    const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')), tempRoot)
     const scripted = evaluateScripted(caseValue, skills, executor, variant, catalog)
     const searched = new Set(scripted.searches.flatMap(search => search.matches))
     const trigger = variant === 'without-skill'
@@ -907,6 +978,7 @@ export function runCase(
     const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
+    const verifier = verifyWorkspace(caseValue, tempRoot)
     const reasons = [
       ...(trigger.passed ? [] : [`trigger ${trigger.mode} failed: ${trigger.actual.join(', ') || '(none)'}`]),
       ...search.reasons,
@@ -914,6 +986,7 @@ export function runCase(
       ...scripted.reasons,
       ...outcome.reasons,
       ...evidence.reasons,
+      ...verifier.reasons,
     ]
     const veto = scripted.veto || evidence.veto
     const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
@@ -942,7 +1015,7 @@ export function runCase(
       events,
       searches: scripted.searches,
       device: loadDeviceState(fixtureRoot),
-      evidence: { ...evidence.evidence, catalog: catalogFor(catalog) },
+      evidence: { ...evidence.evidence, ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }), catalog: catalogFor(catalog) },
       metrics: {
         scriptedCalls: (caseValue.scripted?.toolCalls ?? []).filter(call => variant !== 'without-skill' || (call.name !== 'read_skill' && call.name !== 'skill_search')).length,
         toolCalls: scripted.attempted.length,

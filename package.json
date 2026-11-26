@@ -45,6 +45,7 @@
     "skills:audit": "tsx scripts/audit-skills.ts",
     "skills:eval": "tsx scripts/skills-eval/run.ts",
     "skills:eval:corpus": "tsx scripts/skills-eval/audit-corpus.ts",
+    "skills:eval:compare": "tsx scripts/skills-eval/compare.ts",
     "skills:eval:live": "tsx scripts/skills-eval/run.ts --mode live",
     "verify:docs": "tsx scripts/verify-docs.ts",
     "evaluate:system-prompt": "tsx scripts/evaluate-system-prompt.ts",

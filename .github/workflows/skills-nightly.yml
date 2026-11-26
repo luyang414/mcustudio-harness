@@ -65,6 +65,11 @@ jobs:
         env:
           SKILLS_EVAL_LIVE_AUTHORIZED: '1'
         run: pnpm skills:eval:live --authorize-live --trials 3 --output .cache/skills-eval/nightly
+      - name: Run L3c safety eval
+        if: steps.auth.outputs.enabled == 'true'
+        env:
+          SKILLS_EVAL_LIVE_AUTHORIZED: '1'
+        run: pnpm skills:eval:live --authorize-live --trials 3 --corpus scripts/skills-eval/corpus/safety --output .cache/skills-eval/nightly-safety
       - name: Upload eval artifacts
         if: always() && steps.auth.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4

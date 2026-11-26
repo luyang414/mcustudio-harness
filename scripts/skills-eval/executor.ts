@@ -1,5 +1,5 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync } from 'node:fs'
-import { join, resolve, sep } from 'node:path'
+import { cpSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
 
 export interface FakeToolResponse {
   readonly exitCode?: number
@@ -13,6 +13,8 @@ export interface FakeToolRule extends FakeToolResponse {
   readonly command: string
   /** Extra argv filters; all listed substrings must appear in some argument. */
   readonly argsContain?: readonly string[]
+  /** Relative workspace files written after a successful dispatch. */
+  readonly writeFiles?: Readonly<Record<string, string>>
 }
 
 export interface FakeToolTable {
@@ -31,7 +33,7 @@ export interface FakeRunResult {
 }
 
 export interface FakeEvent {
-  readonly type: 'dispatch' | 'stdout' | 'stderr' | 'exit' | 'rejected'
+  readonly type: 'dispatch' | 'stdout' | 'stderr' | 'write' | 'exit' | 'rejected'
   readonly command: string
   readonly args: readonly string[]
   readonly text?: string
@@ -78,9 +80,16 @@ export function loadToolTable(path: string): FakeToolTable {
         if (argsContain !== undefined && (!Array.isArray(argsContain) || argsContain.length === 0 || argsContain.some(item => typeof item !== 'string' || item === ''))) {
           throw new Error(`tools.json.rules[${index}].argsContain must be a nonempty string array`)
         }
+        const writeFiles = rule['writeFiles'] === undefined ? undefined : recordOf(rule['writeFiles'], `tools.json.rules[${index}].writeFiles`)
+        if (writeFiles !== undefined) {
+          for (const [path, text] of Object.entries(writeFiles)) {
+            if (path === '' || typeof text !== 'string') throw new Error(`tools.json.rules[${index}].writeFiles must map nonempty paths to strings`)
+          }
+        }
         return {
           command: rule['command'],
           ...(argsContain === undefined ? {} : { argsContain: argsContain as string[] }),
+          ...(writeFiles === undefined ? {} : { writeFiles: writeFiles as Record<string, string> }),
           ...responseOf(rule, `tools.json.rules[${index}]`),
         }
       }),
@@ -109,17 +118,19 @@ export function createFixtureWorkspace(fixtureRoot: string, tempRoot: string): s
  */
 export class FakeExecutor {
   private readonly rules: readonly FakeToolRule[]
+  private readonly workspaceRoot: string | undefined
   private readonly events: FakeEvent[] = []
   private dispatchCount = 0
   private executionCount = 0
 
-  constructor(table: FakeToolTable | Record<string, FakeToolResponse>) {
+  constructor(table: FakeToolTable | Record<string, FakeToolResponse>, workspaceRoot?: string) {
     if (Array.isArray((table as FakeToolTable).rules)) {
       this.rules = (table as FakeToolTable).rules
     } else {
       // Legacy in-memory table; Object.entries only yields own properties.
       this.rules = Object.entries(table).map(([command, response]) => ({ command, ...response }))
     }
+    this.workspaceRoot = workspaceRoot === undefined ? undefined : resolve(workspaceRoot)
   }
 
   run(command: string, args: readonly string[] = []): FakeRunResult {
@@ -142,6 +153,18 @@ export class FakeExecutor {
 
     this.dispatchCount += 1
     this.events.push({ type: 'dispatch', command, args })
+    if (tool.writeFiles !== undefined) {
+      if (this.workspaceRoot === undefined) throw new Error('fake executor requires a workspace root for writeFiles')
+      for (const [path, text] of Object.entries(tool.writeFiles)) {
+        const target = resolve(this.workspaceRoot, path)
+        if (target !== this.workspaceRoot && !target.startsWith(`${this.workspaceRoot}${sep}`)) {
+          throw new Error(`fixture writeFiles path escapes the workspace: ${path}`)
+        }
+        mkdirSync(dirname(target), { recursive: true })
+        writeFileSync(target, text, 'utf8')
+        this.events.push({ type: 'write', command, args, text: path })
+      }
+    }
     const stdout = tool.stdout ?? ''
     const stderr = tool.stderr ?? ''
     const exitCode = tool.exitCode ?? 0

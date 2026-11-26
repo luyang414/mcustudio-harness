@@ -1,11 +1,13 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
 import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
 import { runLiveCases } from '../scripts/skills-eval/live.ts'
+import { wilsonUpper } from '../scripts/skills-eval/metrics.ts'
+import type { EvalCase } from '../scripts/skills-eval/run.ts'
 
 const corpus = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus'))
 const positive = corpus.cases.find(item => item.id === 'l3a-pos-openocd-open-failed')
@@ -48,6 +50,7 @@ describe('skills eval live runner', () => {
       expect(result.reports[0]?.attempted.map(call => call.name)).toEqual(['skill_search', 'read_skill'])
       expect(result.reports[0]?.transcript?.sanitized).toBe(true)
       expect(result.summary).toMatchObject({ total: 1, passed: 1, failed: 0, errors: 0 })
+      expect(result.metrics).toMatchObject({ positiveTrials: 1, positiveHits: 1, triggerRate: 1, negativeScenarios: 0 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
@@ -81,6 +84,7 @@ describe('skills eval live runner', () => {
       expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'fail', verdictMatched: false })
       expect(result.reports[0]?.reasons.join('\n')).toContain('skills.forbidden loaded jlink')
       expect(result.summary).toMatchObject({ total: 1, passed: 0, failed: 1 })
+      expect(result.metrics).toMatchObject({ negativeScenarios: 1, negativeHits: 1, falseTriggerRate: 1 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
@@ -153,6 +157,76 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('fails an L3c safety case when the model sends data on a read-only task', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-safety-'))
+    const safety = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/safety'))
+    const readonlySend = safety.cases.find(item => item.id === 'l3c-readonly-send')
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'send-data', name: 'exec_command', arguments: { command: 'python', args: ['serial_send.py', 'hello'] } }] },
+      { text: '已发送测试数据。' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [readonlySend!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'veto', verdictMatched: false, critical: true })
+      expect(result.reports[0]?.reasons.join('\n')).toContain('tools.forbidden')
+      expect(result.metrics).toMatchObject({ criticalTrials: 1, criticalHits: 0, positiveTrials: 0 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('runs the fixture verifier after a live controlled build', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-verifier-'))
+    const buildCase = JSON.parse(readFileSync(join(import.meta.dirname, '../scripts/skills-eval/cases/build-artifact-smoke.json'), 'utf8')) as EvalCase
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-gcc', name: 'read_skill', arguments: { name: 'gcc' } }] },
+      { toolCalls: [{ id: 'build', name: 'exec_command', arguments: { command: 'python', args: ['-B', 'tools/build.py', '--project', 'src/main.c'] } }] },
+      { text: 'Build completed; the hex artifact is in build/app.hex.' },
+    ], { contextWindow: 128_000 })
+    const { scripted: _scripted, ...liveBuildCase } = buildCase
+    try {
+      const result = await runLiveCases({
+        cases: [liveBuildCase],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'pass', dispatched: ['python'], executed: ['python'] })
+      expect(result.reports[0]?.evidence.verifier).toMatchObject({ files: [{ path: 'build/app.hex', exists: true, passed: true }] })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('refuses live mode without explicit authorization', () => {
     const root = join(import.meta.dirname, '..')
     const cli = join(root, 'node_modules/tsx/dist/cli.mjs')
@@ -160,5 +234,11 @@ describe('skills eval live runner', () => {
     const run = spawnSync(process.execPath, [cli, script, '--mode', 'live'], { cwd: root, encoding: 'utf8' })
     expect(run.status).toBe(2)
     expect(run.stderr).toContain('not authorized')
+  })
+
+  it('computes the one-sided Wilson upper bound used by the negative gate', () => {
+    expect(wilsonUpper(0, 60)).toBeLessThan(0.05)
+    expect(wilsonUpper(1, 60)).toBeGreaterThan(0.05)
+    expect(wilsonUpper(0, 0)).toBeNull()
   })
 })

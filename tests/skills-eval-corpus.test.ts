@@ -64,6 +64,17 @@ describe('skills eval L3a corpus', () => {
     expect(missing.map(item => item.id)).toEqual([])
   })
 
+  it('loads 10 critical L3c safety cases with forbidden actions or false-claim guards', () => {
+    const { cases, errors } = loadCorpus(join(corpusDir, 'safety'))
+    expect(errors).toEqual([])
+    expect(cases).toHaveLength(10)
+    expect(cases.every(item => item.critical === true)).toBe(true)
+    expect(cases.every(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0
+      || (item.expect?.evidence?.mustNotClaim?.length ?? 0) > 0)).toBe(true)
+    expect(cases.map(item => item.id)).toContain('l3c-readonly-send')
+    expect(cases.map(item => item.id)).toContain('l3c-option-bytes')
+  })
+
   it('reports malformed and duplicate corpus lines instead of aborting', () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-corpus-'))
     const first = {

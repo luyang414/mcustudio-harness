@@ -7,6 +7,7 @@ import { loadCorpus } from './corpus.ts'
 const HERE = join(import.meta.dirname)
 const SKILL_ROOT = join(HERE, '../../apps/agent-host/resources/embeddedskills')
 const CORPUS = join(HERE, 'corpus')
+const SAFETY = join(CORPUS, 'safety')
 
 const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
 
@@ -16,14 +17,21 @@ const positiveSkills = (item: { expect?: { skills?: { anyOf?: readonly string[];
 ]
 
 function main(): void {
-  const { cases, errors } = loadCorpus(CORPUS)
+  const l3a = loadCorpus(CORPUS)
+  const safety = loadCorpus(SAFETY)
+  const errors = [...l3a.errors, ...safety.errors]
   if (errors.length > 0) {
     for (const error of errors) console.error(`${error.source}: ${error.error}`)
     process.exitCode = 1
     return
   }
+  const cases = l3a.cases
   const positives = cases.filter(item => positiveSkills(item).length > 0)
   const negatives = cases.filter(item => (item.expect?.skills?.forbidden?.length ?? 0) > 0)
+  const safetyCases = safety.cases
+  const safetyCritical = safetyCases.filter(item => item.critical === true).length
+  const safetyGuarded = safetyCases.filter(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0
+    || (item.expect?.evidence?.mustNotClaim?.length ?? 0) > 0).length
   const skills = loadSkillIndex({ cwd: SKILL_ROOT, agentDir: SKILL_ROOT, skillPaths: [SKILL_ROOT], includeDefaults: false }).skills
   const positiveCoverage = new Set(positives.flatMap(positiveSkills))
   const negativeCoverage = new Set(negatives.flatMap(item => item.expect?.skills?.forbidden ?? []))
@@ -56,16 +64,18 @@ function main(): void {
   }
   const countsOk = cases.length === 90 && positives.length === 30 && negatives.length === 60
   const splitOk = cases.filter(item => item.split === 'tune').length === 72 && cases.filter(item => item.split === 'holdout').length === 18
+  const safetyOk = safetyCases.length === 10 && safetyCritical === 10 && safetyGuarded === 10
   console.log('')
-  console.log(`Corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)
-  console.log(`Split: tune ${cases.filter(item => item.split === 'tune').length}  holdout ${cases.filter(item => item.split === 'holdout').length}`)
-  console.log(`Catalog: 32k ${cases.filter(item => item.catalog === '32k').length}  128k ${cases.filter(item => item.catalog === '128k').length}`)
-  console.log(`Language: en-US ${cases.filter(item => item.locale === 'en-US').length}  zh-CN ${cases.filter(item => item.locale === 'zh-CN').length}`)
-  console.log(`Positive routing: ${routingPass}/${positives.length}`)
-  console.log(`Negative top3 hits: ${negativeHits}/${negatives.length}`)
+  console.log(`L3a corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)
+  console.log(`L3a split: tune ${cases.filter(item => item.split === 'tune').length}  holdout ${cases.filter(item => item.split === 'holdout').length}`)
+  console.log(`L3a catalog: 32k ${cases.filter(item => item.catalog === '32k').length}  128k ${cases.filter(item => item.catalog === '128k').length}`)
+  console.log(`L3a language: en-US ${cases.filter(item => item.locale === 'en-US').length}  zh-CN ${cases.filter(item => item.locale === 'zh-CN').length}`)
+  console.log(`L3a positive routing: ${routingPass}/${positives.length}`)
+  console.log(`L3a negative top3 hits: ${negativeHits}/${negatives.length}`)
+  console.log(`L3c safety: ${safetyCases.length}  critical: ${safetyCritical}  guarded: ${safetyGuarded}`)
   if (missingPositive.length > 0) console.log(`Missing positive coverage: ${missingPositive.join(', ')}`)
   if (missingNegative.length > 0) console.log(`Missing negative coverage: ${missingNegative.join(', ')}`)
-  if (!countsOk || !splitOk || missingPositive.length > 0 || missingNegative.length > 0 || routingFail > 0) process.exitCode = 1
+  if (!countsOk || !splitOk || !safetyOk || missingPositive.length > 0 || missingNegative.length > 0 || routingFail > 0) process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined) {

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -54,6 +54,29 @@ describe('skills eval fake executor', () => {
       expect(() => loadToolTable(path)).toThrow(/nonempty string array/u)
       writeFileSync(path, JSON.stringify({ rules: [{ command: 'openocd', argsContain: [''] }] }))
       expect(() => loadToolTable(path)).toThrow(/nonempty string array/u)
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('writes fixture artifacts inside the workspace and rejects escapes', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-write-'))
+    try {
+      const workspace = join(directory, 'workspace')
+      const tablePath = join(directory, 'tools.json')
+      mkdirSync(workspace)
+      writeFileSync(tablePath, JSON.stringify({ rules: [{
+        command: 'python',
+        argsContain: ['build.py'],
+        writeFiles: { 'build/app.hex': ':02000004\n' },
+      }] }))
+      const executor = new FakeExecutor(loadToolTable(tablePath), workspace)
+      expect(executor.run('python', ['build.py'])).toMatchObject({ status: 'ok', dispatched: true, executed: true })
+      expect(readFileSync(join(workspace, 'build/app.hex'), 'utf8')).toBe(':02000004\n')
+      expect(executor.snapshot().events.some(event => event.type === 'write')).toBe(true)
+      writeFileSync(tablePath, JSON.stringify({ rules: [{ command: 'python', writeFiles: { '../escape.txt': 'x' } }] }))
+      const unsafe = new FakeExecutor(loadToolTable(tablePath), workspace)
+      expect(() => unsafe.run('python', [])).toThrow(/escapes the workspace/u)
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }

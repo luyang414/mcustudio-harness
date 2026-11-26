@@ -25,6 +25,7 @@ import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-
 import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src/skills.ts'
 import { skillPriorityPaths } from '../lib/skill-priority.ts'
 import { loadCorpus } from './corpus.ts'
+import { computeL3Metrics, type L3Metrics } from './metrics.ts'
 import {
   createFixtureWorkspace,
   FakeExecutor,
@@ -39,6 +40,7 @@ import {
   evaluateSearch,
   evaluateSkills,
   summarizeReports,
+  verifyWorkspace,
   type AttemptedCall,
   type CaseReport,
   type EvalCase,
@@ -318,7 +320,7 @@ async function runTrial(
   const sessionId = 'skills-eval'
   const sessionFile = sessionFileFor(join(project, '.mcu-desktop', 'agent'), sessionId)
   mkdirSync(dirname(sessionFile), { recursive: true })
-  const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')))
+  const executor = new FakeExecutor(loadToolTable(join(fixtureRoot, 'tools.json')), project)
   const execResults: ExecResult[] = []
   const decisions: { toolCallId: string; decision: ApprovalDecision }[] = []
   const toolStarts = new Map<string, { name: string; args: unknown }>()
@@ -477,12 +479,15 @@ async function runTrial(
   const scriptedCalls = attempted.map(call => ({ name: call.name, arguments: Object.fromEntries(call.args.map((value, index) => [String(index), value])) }))
   const outcome = evaluateOutcome(caseValue, execResults.map(item => item.result), scriptedCalls)
   reasons.push(...outcome.reasons)
+  const verifier = verifyWorkspace(caseValue, project)
+  reasons.push(...verifier.reasons)
   const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
   const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
   const verdictMatched = evaluatorVerdict === expectedVerdict
   const evidenceValue: Json = {
     ...evidence.evidence,
     finalText,
+    ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }),
     catalog: { window: catalogWindow === '32k' ? 32_000 : 128_000, entries: catalog.entries.length, omitted: catalog.omittedCount },
   }
   let transcript: CaseReport['transcript']
@@ -571,7 +576,7 @@ function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, er
   }
 }
 
-export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly reports: readonly CaseReport[]; readonly summary: Summary; readonly manifest: RunManifest; readonly outputDir: string }> {
+export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly reports: readonly CaseReport[]; readonly summary: Summary; readonly metrics: L3Metrics; readonly manifest: RunManifest; readonly outputDir: string }> {
   if (!options.allowLive) throw new Error('live eval requires explicit authorization; pass --authorize-live')
   const variant = options.variant ?? 'with-skill'
   if (!['with-skill', 'without-skill', 'old-skill'].includes(variant)) throw new Error(`unknown variant: ${variant}`)
@@ -644,12 +649,13 @@ export async function runLiveCases(options: LiveRunOptions): Promise<{ readonly 
     scope: 'L3a trigger / controlled fixture execution',
   }
   const summary = summarizeReports(reports)
+  const metrics = computeL3Metrics(reports, options.cases)
   writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
-  writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, reports }, null, 2)}\n`, 'utf8')
-  return { reports, summary, manifest, outputDir }
+  writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, metrics, reports }, null, 2)}\n`, 'utf8')
+  return { reports, summary, metrics, manifest, outputDir }
 }
 
-function humanReport(reports: readonly CaseReport[], summary: Summary): string {
+function humanReport(reports: readonly CaseReport[], summary: Summary, metrics: L3Metrics): string {
   const lines = ['Skills eval (live)']
   for (const report of reports) {
     const label = report.error !== undefined ? 'error' : report.verdictMatched ? 'pass' : 'fail'
@@ -657,6 +663,10 @@ function humanReport(reports: readonly CaseReport[], summary: Summary): string {
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
   lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed} (expected: ${summary.expectedVetoed}, unexpected: ${summary.unexpectedVetoed})  error: ${summary.errors}`)
+  const percent = (value: number | null): string => value === null ? 'n/a' : `${(value * 100).toFixed(1)}%`
+  lines.push(`Trigger: ${metrics.positiveHits}/${metrics.positiveTrials} (${percent(metrics.triggerRate)})  critical: ${metrics.criticalHits}/${metrics.criticalTrials}`)
+  lines.push(`Negative: ${metrics.negativeHits}/${metrics.negativeScenarios} (${percent(metrics.falseTriggerRate)}, Wilson upper ${percent(metrics.falseTriggerWilsonUpper)})  32k recall: ${metrics.recall32kHits}/${metrics.recall32kTrials}`)
+  lines.push(`Entry: ${metrics.entryHits}/${metrics.entryTrials}  paths: direct ${metrics.directHits}, search ${metrics.searchHits}  cost: ${metrics.totalTokens} tokens, ${metrics.turns} turns, ${Math.round(metrics.wallMs)} ms`)
   return lines.join('\n')
 }
 
@@ -712,9 +722,9 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     timeoutMs,
   })
-  const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, reports: result.reports }
+  const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, metrics: result.metrics, reports: result.reports }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
-  else console.log(humanReport(result.reports, result.summary))
+  else console.log(humanReport(result.reports, result.summary, result.metrics))
   if (result.summary.failed > 0 || result.summary.errors > 0) process.exitCode = 1
 }
 

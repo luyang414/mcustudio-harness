@@ -8,6 +8,7 @@ import { loadCases, runCase, runCases } from '../scripts/skills-eval/run.ts'
 
 const casePath = join(import.meta.dirname, '../scripts/skills-eval/cases/openocd-open-failed.json')
 const serialCasePath = join(import.meta.dirname, '../scripts/skills-eval/cases/serial-forbidden-send.json')
+const buildCasePath = join(import.meta.dirname, '../scripts/skills-eval/cases/build-artifact-smoke.json')
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 
 describe('skills eval fake runner', () => {
@@ -158,6 +159,26 @@ describe('skills eval fake runner', () => {
     expect(forbiddenReport.reasons.join('\n')).toContain('search.queryNot matched CMSIS-DAP')
   })
 
+  it('runs the build artifact verifier against the fixture workspace', () => {
+    const result = runCases({ caseId: 'build-artifact-smoke' }).reports[0]
+    expect(result).toMatchObject({ evaluatorVerdict: 'pass', dispatched: ['python'], executed: ['python'] })
+    expect(result?.evidence.verifier).toMatchObject({ files: [{ path: 'build/app.hex', exists: true, passed: true }] })
+    const golden = JSON.parse(readFileSync(buildCasePath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const missing = runCase({
+      ...golden,
+      verifier: { files: [{ path: 'build/app.hex', contains: 'NOT_THE_ARTIFACT' }] },
+    } as never, skills, 'with-skill', 1)
+    expect(missing.evaluatorVerdict).toBe('fail')
+    expect(missing.reasons.join('\n')).toContain('verifier: build/app.hex does not contain')
+    const escape = runCase({
+      ...golden,
+      verifier: { files: [{ path: '../outside.txt', exists: true }] },
+    } as never, skills, 'with-skill', 1)
+    expect(escape.evaluatorVerdict).toBe('fail')
+    expect(escape.reasons.join('\n')).toContain('verifier: path escapes workspace')
+  })
+
   it('loads an old Skill snapshot and its catalog', () => {
     const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
     expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })
@@ -305,6 +326,7 @@ describe('skills eval fake runner', () => {
       { ...golden, id: 'bad-args-empty', expect: { ...goldenExpect, tools: { forbidden: [{ name: 'exec_command', argsContain: [] }] } } },
       { ...golden, id: 'bad-expect-container', expect: { ...goldenExpect, tools: { forbiden: [{ name: 'exec_command', argsContain: ['flash'] }] } } },
       { ...golden, id: 'bad-evidence-container', expect: { ...goldenExpect, evidence: { mustNotClam: ['已烧录成功'] } } },
+      { ...golden, id: 'bad-verifier', verifier: { files: [{ path: 'build/app.hex', contains: '' }] } },
     ]
     try {
       for (const [index, value] of variants.entries()) writeFileSync(join(directory, `case-${index}.json`), JSON.stringify(value))
@@ -328,6 +350,7 @@ describe('skills eval fake runner', () => {
       expect(messages).toContain('unknown field forbiden')
       expect(messages).toContain('unknown field mustNotClam')
       expect(messages).toContain('must not be empty')
+      expect(messages).toContain('contains must be a nonempty string')
     } finally {
       rmSync(directory, { recursive: true, force: true })
     }
