@@ -43,6 +43,9 @@ export async function runSuite(options: {
   readonly model: string
   readonly output: string
   readonly runId: string
+  readonly variant?: 'with-skill' | 'without-skill' | 'old-skill'
+  readonly oldSkillRoot?: string
+  readonly timeoutMs?: number
 }): Promise<{ readonly reports: readonly CaseReport[]; readonly failed: number }> {
   const model = resolveSkillsEvalModel(options.model)
   const output = resolve(options.output)
@@ -58,9 +61,11 @@ export async function runSuite(options: {
       allowLive: true,
       outputDir: join(output, suite),
       runId: `${options.runId}-${suite}`,
-      variant: 'with-skill',
+      variant: options.variant ?? 'with-skill',
       trials: options.trials,
       model,
+      ...(options.oldSkillRoot === undefined ? {} : { oldSkillRoot: options.oldSkillRoot }),
+      ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
     })
     allReports.push(...result.reports)
     const metrics = computeL3Metrics(result.reports, cases)
@@ -81,6 +86,9 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
       suites: { type: 'string', default: 'all' },
       trials: { type: 'string', default: '1' },
       model: { type: 'string', default: 'beam-free' },
+      variant: { type: 'string', default: 'with-skill' },
+      'old-skill-root': { type: 'string' },
+      'timeout-ms': { type: 'string' },
       output: { type: 'string' },
       'run-id': { type: 'string' },
       'authorize-live': { type: 'boolean', default: false },
@@ -89,7 +97,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model beam-free] [--output DIR]')
+    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model beam-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--output DIR]')
     return
   }
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
@@ -101,9 +109,22 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
   }
   const trials = Number(values.trials)
   if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
+  if (!['with-skill', 'without-skill', 'old-skill'].includes(values.variant)) throw new Error(`unknown variant: ${values.variant}`)
+  if (values.variant === 'old-skill' && values['old-skill-root'] === undefined) throw new Error('old-skill requires --old-skill-root')
+  const timeoutMs = values['timeout-ms'] === undefined ? undefined : Number(values['timeout-ms'])
+  if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1)) throw new Error('--timeout-ms must be a positive integer')
   const runId = values['run-id'] ?? `skills-suite-${new Date().toISOString().replace(/[:.]/gu, '-')}`
   const output = values.output ?? join('.cache', 'skills-eval', runId)
-  const result = await runSuite({ suites: selected, trials, model: values.model, output, runId })
+  const result = await runSuite({
+    suites: selected,
+    trials,
+    model: values.model,
+    output,
+    runId,
+    variant: values.variant as 'with-skill' | 'without-skill' | 'old-skill',
+    ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  })
   if (result.failed > 0) process.exitCode = 1
 }
 
