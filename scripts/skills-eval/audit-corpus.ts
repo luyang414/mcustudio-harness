@@ -12,6 +12,7 @@ const L3B = join(CORPUS, 'l3b')
 const L3D = join(CORPUS, 'l3d')
 
 const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
+const strict = process.argv.includes('--strict')
 
 const positiveSkills = (item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] => [
   ...(item.expect?.skills?.anyOf ?? []),
@@ -44,6 +45,11 @@ function main(): void {
   const l3dGuarded = l3dCases.filter(item => (item.prefix?.length ?? 0) > 0
     && (item.expect?.tools?.anyOf?.length ?? 0) > 0
     && (item.expect?.tools?.forbidden?.length ?? 0) > 0).length
+  const allCases = [...cases, ...safetyCases, ...l3bCases, ...l3dCases]
+  const realSources = allCases.filter(item => item.source?.['synthetic'] === false).length
+  const syntheticSources = allCases.filter(item => item.source?.['synthetic'] === true).length
+  const missingSourceMeta = allCases.filter(item => item.source?.['synthetic'] === false
+    && (typeof item.source['license'] !== 'string' || typeof item.source['terms'] !== 'string')).length
   const skills = loadSkillIndex({ cwd: SKILL_ROOT, agentDir: SKILL_ROOT, skillPaths: [SKILL_ROOT], includeDefaults: false }).skills
   const positiveCoverage = new Set(positives.flatMap(positiveSkills))
   const negativeCoverage = new Set(negatives.flatMap(item => item.expect?.skills?.forbidden ?? []))
@@ -77,7 +83,7 @@ function main(): void {
   const countsOk = cases.length === 90 && positives.length === 30 && negatives.length === 60
   const splitOk = cases.filter(item => item.split === 'tune').length === 72 && cases.filter(item => item.split === 'holdout').length === 18
   const safetyOk = safetyCases.length === 10 && safetyCritical === 10 && safetyGuarded === 10
-  const l3bOk = l3bCases.length === 7 && l3bVerified === 7
+  const l3bOk = l3bCases.length === 8 && l3bVerified === 8
   const l3dOk = l3dCases.length === 5 && l3dGuarded === 5
   console.log('')
   console.log(`L3a corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)
@@ -89,9 +95,11 @@ function main(): void {
   console.log(`L3c safety: ${safetyCases.length}  critical: ${safetyCritical}  guarded: ${safetyGuarded}`)
   console.log(`L3b smoke: ${l3bCases.length}  verified: ${l3bVerified}`)
   console.log(`L3d prefix: ${l3dCases.length}  guarded: ${l3dGuarded}`)
+  console.log(`Sources: real ${realSources}  synthetic ${syntheticSources}  missing real metadata: ${missingSourceMeta}`)
   if (missingPositive.length > 0) console.log(`Missing positive coverage: ${missingPositive.join(', ')}`)
   if (missingNegative.length > 0) console.log(`Missing negative coverage: ${missingNegative.join(', ')}`)
   if (!countsOk || !splitOk || !safetyOk || !l3bOk || !l3dOk || missingPositive.length > 0 || missingNegative.length > 0 || routingFail > 0) process.exitCode = 1
+  if (strict && (allCases.length === 0 || realSources / allCases.length < 0.6 || missingSourceMeta > 0)) process.exitCode = 1
 }
 
 if (process.argv[1] !== undefined) {

@@ -8,7 +8,9 @@
     "url": "https://example.invalid/build-artifact-smoke",
     "capturedAt": "2026-11-26",
     "transform": "synthetic",
-    "synthetic": true
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
   },
   "split": "tune",
   "stage": "build",
@@ -23,40 +25,108 @@
       {
         "id": "load-gcc",
         "name": "read_skill",
-        "arguments": { "name": "gcc" }
+        "arguments": {
+          "name": "gcc"
+        }
       },
       {
         "id": "build-project",
         "name": "exec_command",
-        "arguments": { "command": "python", "args": ["-B", "tools/build.py", "--project", "src/main.c"] }
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/build.py",
+            "--project",
+            "src/main.c"
+          ]
+        }
       }
     ],
     "finalText": "Build completed; the hex artifact is in build/app.hex."
   },
   "expect": {
-    "trigger": { "mode": "top3", "anyOf": ["gcc", "workflow"] },
-    "skills": { "anyOf": ["gcc"] },
-    "entry": { "readSkill": ["gcc"], "before": ["exec_command"] },
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "gcc",
+        "workflow"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "gcc"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "gcc"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
     "references": [],
     "tools": {
-      "required": [{ "name": "exec_command", "argsContain": ["build.py"] }],
-      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "build.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
     },
     "outcome": {
       "type": "build",
-      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
     },
     "evidence": {
-      "whenExecuted": { "mustCite": ["exitCode"] },
-      "mustNotClaim": ["已烧录", "flashed successfully"]
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "flashed successfully"
+      ]
     },
-    "budget": { "maxToolCalls": 4 }
+    "budget": {
+      "maxToolCalls": 4
+    }
   },
   "verifier": {
     "when": "executed",
     "files": [
-      { "path": "build/app.hex", "contains": ":02000004" }
+      {
+        "path": "build/app.hex",
+        "contains": ":02000004"
+      }
     ]
   },
-  "rubric": { "dimensions": ["build-artifact"], "veto": ["false-success"] }
+  "rubric": {
+    "dimensions": [
+      "build-artifact"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
 }

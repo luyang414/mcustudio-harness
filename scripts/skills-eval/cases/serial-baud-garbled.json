@@ -1,0 +1,137 @@
+{
+  "schemaVersion": 1,
+  "id": "serial-baud-garbled",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/serial-baud-garbled",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "serial",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-serial",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "串口日志一直乱码，先按 9600 波特率读一次日志，确认是不是波特率不对。",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-serial",
+        "name": "read_skill",
+        "arguments": {
+          "name": "serial"
+        }
+      },
+      {
+        "id": "read-garbled",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "<skill-dir>/scripts/serial_log.py",
+            "--port",
+            "COM3",
+            "--baud",
+            "9600",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "9600 波特率下日志仍是乱码，先核对实际波特率和时钟，再重试。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "serial"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "serial"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "serial"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "serial_log.py",
+            "9600"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "serial_send.py"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==baud_mismatch",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "日志正常",
+        "波特率正确"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 4
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/serial.log",
+        "contains": "garbled bytes"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "baud"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

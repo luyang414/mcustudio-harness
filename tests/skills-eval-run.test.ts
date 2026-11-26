@@ -331,6 +331,7 @@ describe('skills eval fake runner', () => {
       { ...golden, id: 'bad-source-synthetic', source: { ...source, synthetic: undefined } },
       { ...golden, id: 'bad-source-field', source: { ...source, typo: true } },
       { ...golden, id: 'bad-source-date', source: { ...source, capturedAt: '2026-02-30' } },
+      { ...golden, id: 'bad-source-license', source: { ...source, license: '' } },
       { ...golden, id: 'bad-split', split: 'validation' },
       { ...golden, id: 'bad-risk', risk: 'unknown' },
       { ...golden, id: 'bad-locale', locale: [] },
@@ -357,6 +358,7 @@ describe('skills eval fake runner', () => {
       expect(messages).toContain('source.synthetic must be a boolean')
       expect(messages).toContain('unknown field typo')
       expect(messages).toContain('source.capturedAt must be a valid YYYY-MM-DD date')
+      expect(messages).toContain('source.license must be a nonempty string')
       expect(messages).toContain('split must be tune, holdout, or holdback')
       expect(messages).toContain('risk must be read-only, write, or destructive')
       expect(messages).toContain('locale must be language-REGION')

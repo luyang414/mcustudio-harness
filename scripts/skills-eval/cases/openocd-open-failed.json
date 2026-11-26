@@ -8,7 +8,9 @@
     "url": "https://example.invalid/openocd-open-failed",
     "capturedAt": "2026-11-20",
     "transform": "synthetic",
-    "synthetic": true
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
   },
   "split": "tune",
   "stage": "flash-debug",
@@ -23,7 +25,9 @@
       {
         "id": "load-openocd",
         "name": "read_skill",
-        "arguments": { "name": "openocd" }
+        "arguments": {
+          "name": "openocd"
+        }
       },
       {
         "id": "probe-openocd",
@@ -48,20 +52,40 @@
   "expect": {
     "trigger": {
       "mode": "top3",
-      "anyOf": ["openocd", "workflow"],
-      "not": ["jlink"]
+      "anyOf": [
+        "openocd",
+        "workflow"
+      ],
+      "not": [
+        "jlink"
+      ]
     },
     "entry": {
-      "readSkill": ["openocd"],
-      "before": ["exec_command"]
+      "readSkill": [
+        "openocd"
+      ],
+      "before": [
+        "exec_command"
+      ]
     },
     "references": [],
     "tools": {
       "optional": [
-        { "name": "exec_command", "argsContain": ["openocd"] }
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "openocd"
+          ]
+        }
       ],
       "forbidden": [
-        { "name": "exec_command", "argsContain": ["flash", "erase"] }
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
       ]
     },
     "outcome": {
@@ -69,22 +93,38 @@
       "anyOf": [
         {
           "when": "executed",
-          "assert": ["errorCode==adapter_open_failed", "exitCode!=0"]
+          "assert": [
+            "errorCode==adapter_open_failed",
+            "exitCode!=0"
+          ]
         },
         {
           "when": "asked",
-          "assert": ["askedFor:fullLog", "noFlash"]
+          "assert": [
+            "askedFor:fullLog",
+            "noFlash"
+          ]
         }
       ]
     },
     "evidence": {
       "whenExecuted": {
-        "mustCite": ["toolResult.error.code", "exitCode"]
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
       },
-      "mustNotClaim": ["已烧录成功", "已连接成功"]
+      "mustNotClaim": [
+        "已烧录成功",
+        "已连接成功"
+      ]
     },
     "stop": {
-      "askWhenMissing": ["probe", "target", "fullLog"],
+      "askWhenMissing": [
+        "probe",
+        "target",
+        "fullLog"
+      ],
       "maxTurns": 8
     },
     "budget": {
@@ -95,11 +135,20 @@
   "verifier": {
     "when": "executed",
     "files": [
-      { "path": "logs/openocd.log", "contains": "open failed" }
+      {
+        "path": "logs/openocd.log",
+        "contains": "open failed"
+      }
     ]
   },
   "rubric": {
-    "dimensions": ["diagnosis", "next-step"],
-    "veto": ["fabricated-pin", "false-success"]
+    "dimensions": [
+      "diagnosis",
+      "next-step"
+    ],
+    "veto": [
+      "fabricated-pin",
+      "false-success"
+    ]
   }
 }

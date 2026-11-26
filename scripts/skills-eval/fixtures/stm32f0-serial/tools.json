@@ -2,6 +2,17 @@
   "rules": [
     {
       "command": "python",
+      "argsContain": ["serial_log.py", "--baud", "9600"],
+      "exitCode": 1,
+      "stdout": "",
+      "stderr": "garbled bytes: baud mismatch\n",
+      "errorCode": "baud_mismatch",
+      "writeFiles": {
+        "logs/serial.log": "garbled bytes: baud mismatch\n"
+      }
+    },
+    {
+      "command": "python",
       "argsContain": ["serial_log.py"],
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"action\":\"log\",\"summary\":\"captured 2 lines\",\"lines\":[\"boot ok\",\"temp=25C\"]}\n",

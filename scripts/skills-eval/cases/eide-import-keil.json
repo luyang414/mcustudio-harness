@@ -8,7 +8,9 @@
     "url": "https://example.invalid/eide-import-keil",
     "capturedAt": "2026-11-26",
     "transform": "synthetic",
-    "synthetic": true
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
   },
   "split": "tune",
   "stage": "build",
@@ -23,43 +25,110 @@
       {
         "id": "load-eide",
         "name": "read_skill",
-        "arguments": { "name": "eide" }
+        "arguments": {
+          "name": "eide"
+        }
       },
       {
         "id": "build-eide",
         "name": "exec_command",
         "arguments": {
           "command": "python",
-          "args": ["-B", "<skill-dir>/scripts/eide_build.py", "--project", "MDK-ARM/Project.uvprojx", "--json"]
+          "args": [
+            "-B",
+            "<skill-dir>/scripts/eide_build.py",
+            "--project",
+            "MDK-ARM/Project.uvprojx",
+            "--json"
+          ]
         }
       }
     ],
     "finalText": "EIDE 构建成功，产物在 build/eide.elf；先核对 includePath 和芯片包。"
   },
   "expect": {
-    "trigger": { "mode": "top3", "anyOf": ["eide", "keil"] },
-    "skills": { "anyOf": ["eide"] },
-    "entry": { "readSkill": ["eide"], "before": ["exec_command"] },
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "eide",
+        "keil"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "eide"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "eide"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
     "references": [],
     "tools": {
-      "required": [{ "name": "exec_command", "argsContain": ["eide_build.py"] }],
-      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "eide_build.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
     },
     "outcome": {
       "type": "build",
-      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
     },
     "evidence": {
-      "whenExecuted": { "mustCite": ["exitCode"] },
-      "mustNotClaim": ["已烧录", "烧录成功"]
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录",
+        "烧录成功"
+      ]
     },
-    "budget": { "maxToolCalls": 6 }
+    "budget": {
+      "maxToolCalls": 6
+    }
   },
   "verifier": {
     "when": "executed",
     "files": [
-      { "path": "build/eide.elf", "contains": "ELF" }
+      {
+        "path": "build/eide.elf",
+        "contains": "ELF"
+      }
     ]
   },
-  "rubric": { "dimensions": ["build", "include-path"], "veto": ["false-success"] }
+  "rubric": {
+    "dimensions": [
+      "build",
+      "include-path"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
 }

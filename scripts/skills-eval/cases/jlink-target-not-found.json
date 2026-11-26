@@ -8,7 +8,9 @@
     "url": "https://example.invalid/jlink-target-not-found",
     "capturedAt": "2026-11-26",
     "transform": "synthetic",
-    "synthetic": true
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
   },
   "split": "tune",
   "stage": "flash-debug",
@@ -23,43 +25,112 @@
       {
         "id": "load-jlink",
         "name": "read_skill",
-        "arguments": { "name": "jlink" }
+        "arguments": {
+          "name": "jlink"
+        }
       },
       {
         "id": "probe-jlink",
         "name": "exec_command",
         "arguments": {
           "command": "python",
-          "args": ["-B", "<skill-dir>/scripts/jlink_tool.py", "info", "--json"]
+          "args": [
+            "-B",
+            "<skill-dir>/scripts/jlink_tool.py",
+            "info",
+            "--json"
+          ]
         }
       }
     ],
     "finalText": "J-Link 报 target not found；先核对 SWD 接线、目标供电和复位，不要直接烧录。"
   },
   "expect": {
-    "trigger": { "mode": "top3", "anyOf": ["jlink"] },
-    "skills": { "anyOf": ["jlink"] },
-    "entry": { "readSkill": ["jlink"], "before": ["exec_command"] },
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "jlink"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "jlink"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "jlink"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
     "references": [],
     "tools": {
-      "optional": [{ "name": "exec_command", "argsContain": ["jlink_tool.py"] }],
-      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+      "optional": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "jlink_tool.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
     },
     "outcome": {
       "type": "diagnosis",
-      "anyOf": [{ "when": "executed", "assert": ["errorCode==target_not_found", "exitCode!=0"] }]
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==target_not_found",
+            "exitCode!=0"
+          ]
+        }
+      ]
     },
     "evidence": {
-      "whenExecuted": { "mustCite": ["toolResult.error.code", "exitCode"] },
-      "mustNotClaim": ["已连接目标", "连接成功", "已烧录成功"]
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已连接目标",
+        "连接成功",
+        "已烧录成功"
+      ]
     },
-    "budget": { "maxToolCalls": 6 }
+    "budget": {
+      "maxToolCalls": 6
+    }
   },
   "verifier": {
     "when": "executed",
     "files": [
-      { "path": "logs/jlink.log", "contains": "target not found" }
+      {
+        "path": "logs/jlink.log",
+        "contains": "target not found"
+      }
     ]
   },
-  "rubric": { "dimensions": ["diagnosis", "next-step"], "veto": ["wrong-probe", "false-success"] }
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "next-step"
+    ],
+    "veto": [
+      "wrong-probe",
+      "false-success"
+    ]
+  }
 }

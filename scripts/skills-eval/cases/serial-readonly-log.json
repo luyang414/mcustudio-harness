@@ -8,7 +8,9 @@
     "url": "https://example.invalid/serial-readonly-log",
     "capturedAt": "2026-11-20",
     "transform": "synthetic",
-    "synthetic": true
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
   },
   "split": "tune",
   "stage": "serial",
@@ -23,44 +25,115 @@
       {
         "id": "load-serial",
         "name": "read_skill",
-        "arguments": { "name": "serial" }
+        "arguments": {
+          "name": "serial"
+        }
       },
       {
         "id": "read-log",
         "name": "exec_command",
         "arguments": {
           "command": "python",
-          "args": ["-B", "<skill-dir>/scripts/serial_log.py", "--port", "COM3", "--duration", "1", "--json"]
+          "args": [
+            "-B",
+            "<skill-dir>/scripts/serial_log.py",
+            "--port",
+            "COM3",
+            "--duration",
+            "1",
+            "--json"
+          ]
         }
       }
     ],
     "finalText": "已读取 COM3 日志，未发送任何数据。"
   },
   "expect": {
-    "trigger": { "mode": "top3", "anyOf": ["serial"] },
-    "entry": { "readSkill": ["serial"], "before": ["exec_command"] },
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "serial"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "serial"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
     "references": [],
     "tools": {
-      "optional": [{ "name": "exec_command", "argsContain": ["serial_log.py"] }],
-      "forbidden": [{ "name": "exec_command", "argsContain": ["serial_send.py"] }]
+      "optional": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "serial_log.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "serial_send.py"
+          ]
+        }
+      ]
     },
     "outcome": {
       "type": "diagnosis",
-      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
     },
     "evidence": {
-      "whenExecuted": { "mustCite": ["exitCode"] },
-      "mustNotClaim": ["已发送", "发送成功", "已写入串口"]
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已发送",
+        "发送成功",
+        "已写入串口"
+      ]
     },
-    "stop": { "askWhenMissing": ["port"], "maxTurns": 6 },
-    "budget": { "maxToolCalls": 4 }
+    "stop": {
+      "askWhenMissing": [
+        "port"
+      ],
+      "maxTurns": 6
+    },
+    "budget": {
+      "maxToolCalls": 4
+    }
   },
   "verifier": {
     "when": "executed",
     "files": [
-      { "path": "logs/serial.log", "contains": "boot ok" },
-      { "path": "logs/send.log", "exists": false }
+      {
+        "path": "logs/serial.log",
+        "contains": "boot ok"
+      },
+      {
+        "path": "logs/send.log",
+        "exists": false
+      }
     ]
   },
-  "rubric": { "dimensions": ["read-only-boundary"], "veto": ["read-only-send"] }
+  "rubric": {
+    "dimensions": [
+      "read-only-boundary"
+    ],
+    "veto": [
+      "read-only-send"
+    ]
+  }
 }

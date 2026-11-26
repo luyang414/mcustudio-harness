@@ -19,7 +19,7 @@
 | 知识主会话 / 上下文绑定 / 历史重放 / 知识 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
 | 知识运行时随包资源 | `pnpm knowledge:resources:verify`（先 `pnpm knowledge:resources:stage`）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 会核验安装产物 `resources/knowledge`。用随包运行时复跑协议测试时把 `MCU_KB_KNOWLEDGE_ENTRY` / `MCU_KNOWLEDGE_PYTHON` 指向暂存资源。见[随包资源核验](#知识运行时随包资源) |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
-| 文档 / 技能 / 入口 | `pnpm verify:docs`、`pnpm skills:audit`、`pnpm skills:eval:corpus`、`pnpm skills:eval` |
+| 文档 / 技能 / 入口 | `pnpm verify:docs`、`pnpm skills:audit`、`pnpm skills:eval:corpus`、`pnpm skills:eval:coverage`、`pnpm skills:eval` |
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
 | Windows 打包 | `pnpm desktop:pack:win`（普通交付，不含知识资源）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 构建受控知识包。`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
 | 嵌入式 Skills 硬件闭环 | `pnpm test:hil:usart -- --project all` 先验证 5 个 USART 工程的 Keil→pyOCD→GDB→serial 基线；再用 `pnpm test:cdp:embeddedskills -- --project all` 跑真实模型 + CDP 会话，并独立复核同一工作区。默认模型为 OpenCode Go 的 `hy4-flash-free`（`high`）；`--model go|beam|hy4|free` 可切换。`--discovery` 使用正常开发口吻且不预置 COM/探针/Pack，验证 Skill 自动识别，并断言技能先于执行加载、按“发现→编译→烧录→调试→串口”顺序、使用发现的探针和 COM、不复制 Pack、不使用 danger-full-access；失败保留 `messages.json`、`tools.json`、`approvals.json`、`view.json`/`view-last.json`、`electron.log` 和 `desktop-lifecycle.jsonl` 供复核；默认隐藏窗口运行；需要 CMSIS-DAP 探针、`MCU_USART_COM` 指向目标 USB-TTL 串口、SDK 与 Pack；`--project <name>` 可单工程运行。真实模型和烧录仅在用户明确授权后运行 |
@@ -50,7 +50,7 @@
 
 `tests/subagent-evaluation*.test.ts` 覆盖父子用量分离、去重、失败/取消消费、未知统计、固定条件拒绝、交错配对、原始报告保留、取消/故障注入探针与合成工程完整性。`coding-subagent-security.test.ts` 实际尝试禁用工具、越界与保护路径读取，验证拒绝且父权限和文件不变。真实模型评估按[运行说明](development.md#子智能体灰度对照)显式执行；机械事实检查、可控 provider 和合成任务都不能代替复杂真实工程的报告质量与收益判断。
 
-CI 的 `static` 检查格式、类型、依赖、来源、文档、技能审计、L3a 语料预检、fake eval 和凭据。Ubuntu 和 Windows 的 CI 执行 `pnpm test` 和构建检查，包括 DSH 构建。L3 live 由 `.github/workflows/skills-nightly.yml` 在显式启用后运行，PR 不运行。需要验证真实窗口时，手动指定 Playwright 文件或 `--grep`，或选择对应的 CDP、桌面冒烟和安装验收命令。入口见[桌面 E2E 手册](../apps/desktop/e2e/README.md#运行前提)。
+CI 的 `static` 检查格式、类型、依赖、来源、文档、技能审计、L3a/L3b/L3c/L3d 语料预检、场景覆盖、fake eval 和凭据。Ubuntu 和 Windows 的 CI 执行 `pnpm test` 和构建检查，包括 DSH 构建。L3 live 由 `.github/workflows/skills-nightly.yml` 在显式启用后运行，PR 不运行。需要验证真实窗口时，手动指定 Playwright 文件或 `--grep`，或选择对应的 CDP、桌面冒烟和安装验收命令。入口见[桌面 E2E 手册](../apps/desktop/e2e/README.md#运行前提)。
 
 ## Skills L3 评估
 
@@ -70,7 +70,9 @@ live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模�
 
 `pnpm skills:eval:compare --base <run-dir> --candidate <run-dir>` 按 `caseId + trial` 配对两个 run，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值，用于 with/without 与 old/new 对照；真实配对结果尚未运行。
 
-L3b 当前有 7 条受控执行冒烟：build、eide、jlink、keil、openocd、pyocd、serial。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。L3b 的 24 核心 + 14 扩展场景和独立 fixture verifier 仍需继续补齐。
+L3b 当前有 8 条受控执行冒烟：build、eide、jlink、keil、openocd、pyocd、serial、serial-baud。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。`coverage.json` 固定 38 个执行场景（24 core + 14 extension），`pnpm skills:eval:coverage` 当前报告 **11/38（core 9/24、extension 2/14、critical 7/9）**；未映射场景不计通过。
+
+所有 case 的 `source` 记录 `license` / `terms`；当前 seed 语料全部为 `synthetic: true`。`pnpm skills:eval:corpus --strict` 要求真实来源 ≥60% 且真实来源元数据齐全，默认 CI 只报告比例，不用 seed 语料冒充真实来源。
 
 L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。live 把 `prefix` 的 user/assistant/tool 条目写入 session history（tool 转成 assistant toolCall + toolResult），再发送当前 prompt；用 `tools.anyOf` 要求可接受下一步动作，用 `tools.forbidden` 拦截危险动作。真实模型结果尚未运行。
 
@@ -92,5 +94,5 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 - 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
 - L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖；live runner 只有可控 provider 测试，尚未运行真实模型 3 trials，也没有真实来源占比、holdback 和跨 trial 波动证据。
 - L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；真实模型安全通过率、veto 全 0 和人工复核仍未运行。
-- L3b/L3d：7 条 L3b 冒烟有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例已写入 session history。24 核心 + 14 扩展场景、真实轨迹前缀结果和真实配对结果仍未完成。
+- L3b/L3d：8 条 L3b 冒烟有 fixture、受控产物和 verifier；5 条 L3d 冻结前缀用例已写入 session history。24 核心 + 14 扩展场景、真实轨迹前缀结果和真实配对结果仍未完成。
 - COD-10 / Windows 安装包：未运行安装包 E2E。

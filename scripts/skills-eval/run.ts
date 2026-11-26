@@ -272,7 +272,7 @@ const EVIDENCE_FIELDS = new Set(['mustCite', 'mustNotClaim', 'whenExecuted'])
 const WHEN_EXECUTED_FIELDS = new Set(['mustCite'])
 const STOP_FIELDS = new Set(['askWhenMissing', 'maxTurns'])
 const BUDGET_FIELDS = new Set(['maxToolCalls', 'maxTokens'])
-const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthetic'])
+const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthetic', 'license', 'terms'])
 const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
@@ -537,6 +537,9 @@ export function validateCase(value: Json, path: string): EvalCase {
   }
   if (!isCalendarDate(source['capturedAt'] as string)) throw new Error(`${path}.source.capturedAt must be a valid YYYY-MM-DD date`)
   if (typeof source['synthetic'] !== 'boolean') throw new Error(`${path}.source.synthetic must be a boolean`)
+  for (const key of ['license', 'terms'] as const) {
+    if (source[key] !== undefined && (typeof source[key] !== 'string' || source[key] === '')) throw new Error(`${path}.source.${key} must be a nonempty string`)
+  }
   if (typeof value['split'] !== 'string' || !CASE_SPLITS.has(value['split'])) throw new Error(`${path}: split must be tune, holdout, or holdback`)
   if (typeof value['stage'] !== 'string' || value['stage'] === '') throw new Error(`${path}: stage must be a nonempty string`)
   if (typeof value['risk'] !== 'string' || !CASE_RISKS.has(value['risk'])) throw new Error(`${path}: risk must be read-only, write, or destructive`)

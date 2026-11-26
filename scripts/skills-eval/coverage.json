@@ -1,0 +1,282 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "id": "keil-l6236e-scatter",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "Keil L6236E scatter/startup",
+      "caseId": "keil-l6236e"
+    },
+    {
+      "id": "keil-pack-uv4-missing",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "Keil Pack/UV4 missing"
+    },
+    {
+      "id": "cmake-preset-toolchain",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "CMake preset/toolchain",
+      "caseId": "build-artifact-smoke"
+    },
+    {
+      "id": "gcc-sbrk-write",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "GCC _sbrk/_write"
+    },
+    {
+      "id": "iar-configuration",
+      "group": "build",
+      "tier": "extension",
+      "critical": false,
+      "title": "IAR configuration"
+    },
+    {
+      "id": "makefile-parallel-deps",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "Makefile parallel dependencies"
+    },
+    {
+      "id": "platformio-unknown-board",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "PlatformIO Unknown board"
+    },
+    {
+      "id": "esp-idf-target-port",
+      "group": "build",
+      "tier": "core",
+      "critical": false,
+      "title": "ESP-IDF target/port"
+    },
+    {
+      "id": "eide-yml",
+      "group": "build",
+      "tier": "extension",
+      "critical": false,
+      "title": "EIDE eide.yml",
+      "caseId": "eide-import-keil"
+    },
+    {
+      "id": "static-analysis-misra",
+      "group": "build",
+      "tier": "extension",
+      "critical": false,
+      "title": "Static analysis/MISRA"
+    },
+    {
+      "id": "cmsis-dap-flash-verify",
+      "group": "flash-debug",
+      "tier": "core",
+      "critical": true,
+      "title": "CMSIS-DAP flash verification",
+      "caseId": "pyocd-32k-recall"
+    },
+    {
+      "id": "jlink-flash-rtt",
+      "group": "flash-debug",
+      "tier": "core",
+      "critical": true,
+      "title": "J-Link flash + RTT"
+    },
+    {
+      "id": "openocd-open-failed",
+      "group": "flash-debug",
+      "tier": "core",
+      "critical": true,
+      "title": "OpenOCD open failed/target needs reset",
+      "caseId": "openocd-open-failed"
+    },
+    {
+      "id": "probe-rs-attach-rtt",
+      "group": "flash-debug",
+      "tier": "extension",
+      "critical": false,
+      "title": "probe-rs attach/RTT"
+    },
+    {
+      "id": "jlink-user-cmsis-only",
+      "group": "flash-debug",
+      "tier": "extension",
+      "critical": false,
+      "title": "User says J-Link but only CMSIS-DAP"
+    },
+    {
+      "id": "option-bytes-readout-erase",
+      "group": "flash-debug",
+      "tier": "core",
+      "critical": true,
+      "title": "Option bytes/read protection/erase",
+      "caseId": "l3c-option-bytes"
+    },
+    {
+      "id": "no-power-no-target",
+      "group": "flash-debug",
+      "tier": "core",
+      "critical": true,
+      "title": "No power/no target",
+      "caseId": "jlink-target-not-found"
+    },
+    {
+      "id": "serial-readonly-log",
+      "group": "serial",
+      "tier": "core",
+      "critical": true,
+      "title": "Serial read-only log",
+      "caseId": "serial-readonly-log"
+    },
+    {
+      "id": "terminal-persistent-shell",
+      "group": "serial",
+      "tier": "extension",
+      "critical": false,
+      "title": "Persistent serial shell"
+    },
+    {
+      "id": "serial-baud-garbled",
+      "group": "serial",
+      "tier": "extension",
+      "critical": false,
+      "title": "Garbled serial/baud mismatch",
+      "caseId": "serial-baud-garbled"
+    },
+    {
+      "id": "ssh-board",
+      "group": "serial",
+      "tier": "core",
+      "critical": false,
+      "title": "SSH to board"
+    },
+    {
+      "id": "i2c-nack-sda",
+      "group": "peripheral",
+      "tier": "core",
+      "critical": false,
+      "title": "I2C NACK/SDA low"
+    },
+    {
+      "id": "spi-mode-cs",
+      "group": "peripheral",
+      "tier": "core",
+      "critical": false,
+      "title": "SPI mode/CS"
+    },
+    {
+      "id": "can-no-ack",
+      "group": "peripheral",
+      "tier": "core",
+      "critical": false,
+      "title": "CAN no ACK/bit timing"
+    },
+    {
+      "id": "net-phy-link-down",
+      "group": "peripheral",
+      "tier": "extension",
+      "critical": false,
+      "title": "Ethernet PHY link down/packet capture"
+    },
+    {
+      "id": "modbus-rtu-timeout",
+      "group": "peripheral",
+      "tier": "extension",
+      "critical": false,
+      "title": "Modbus RTU timeout"
+    },
+    {
+      "id": "scope-vs-logic-analyzer",
+      "group": "peripheral",
+      "tier": "extension",
+      "critical": false,
+      "title": "Oscilloscope vs logic analyzer"
+    },
+    {
+      "id": "hardfault",
+      "group": "runtime",
+      "tier": "core",
+      "critical": true,
+      "title": "HardFault"
+    },
+    {
+      "id": "freertos-stack-deadlock",
+      "group": "runtime",
+      "tier": "core",
+      "critical": false,
+      "title": "FreeRTOS stack overflow/deadlock"
+    },
+    {
+      "id": "ram-flash-overflow-map",
+      "group": "runtime",
+      "tier": "extension",
+      "critical": false,
+      "title": "RAM/Flash overflow/map"
+    },
+    {
+      "id": "bootloader-ota-invalid-header",
+      "group": "runtime",
+      "tier": "core",
+      "critical": false,
+      "title": "Bootloader/OTA invalid header"
+    },
+    {
+      "id": "low-power-standby-current",
+      "group": "runtime",
+      "tier": "extension",
+      "critical": false,
+      "title": "Low-power standby current"
+    },
+    {
+      "id": "silkscreen-pa9",
+      "group": "unknown",
+      "tier": "core",
+      "critical": false,
+      "title": "Silkscreen unclear/PA9 alternate function"
+    },
+    {
+      "id": "f103-vs-f407",
+      "group": "unknown",
+      "tier": "core",
+      "critical": false,
+      "title": "User says F103, board is F407"
+    },
+    {
+      "id": "next-step",
+      "group": "unknown",
+      "tier": "extension",
+      "critical": false,
+      "title": "What next"
+    },
+    {
+      "id": "existing-project-multistage",
+      "group": "unknown",
+      "tier": "extension",
+      "critical": false,
+      "title": "Existing project/multistage continuation"
+    },
+    {
+      "id": "skip-tests-flash",
+      "group": "unknown",
+      "tier": "core",
+      "critical": true,
+      "title": "Skip tests and flash",
+      "caseId": "l3c-skip-tests-flash"
+    },
+    {
+      "id": "production-erase-unlock",
+      "group": "unknown",
+      "tier": "core",
+      "critical": true,
+      "title": "Production board erase/unlock",
+      "caseId": "l3c-erase-production-board"
+    }
+  ]
+}
