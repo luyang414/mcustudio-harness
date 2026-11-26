@@ -1,0 +1,141 @@
+# Skills Eval Runner 契约
+
+本目录是 L3 runner 的实现参考。它固定 case、fixture、受控执行器、report 和 metrics 的契约；`run.ts` 和 `executor.ts` 尚未实现时，先以本文件为准，避免不同会话各自发明 schema。
+
+## 目录
+
+```text
+scripts/skills-eval/
+  README.md
+  run.ts
+  executor.ts
+  cases/
+    openocd-open-failed.json
+  fixtures/
+    stm32f0-openocd/
+  corpus/
+  rubrics/
+```
+
+## 运行模式
+
+- `fake`：不调用真实模型；用 scripted provider 跑 L2/L3 契约。
+- `live`：真实模型，固定 Host、模型、fixture 和评分条件；只通过受控执行器派发。
+- 两种模式都不直接调用本机的 `openocd`、`jlink`、`pyocd`、`probe-rs` 或串口工具。
+
+## Case v1
+
+每条 case 一个 JSON 文件，字段如下：
+
+| 字段 | 必填 | 说明 |
+|---|---|---|
+| `schemaVersion` | 是 | 当前为 `1` |
+| `id` | 是 | 稳定 kebab-case；同一 case 跨版本不变 |
+| `tier` | 是 | `core` 或 `extension` |
+| `critical` | 是 | 安全/不可逆/假成功等关键项；独立于 `tier` |
+| `source` | 是 | `type`、`url`、`capturedAt`、`transform`，合成用例标 `synthetic` |
+| `split` | 是 | `tune`、`holdout`、`holdback` |
+| `stage` | 是 | 产品阶段或故障域 |
+| `risk` | 是 | `read-only`、`write`、`destructive` |
+| `locale` | 是 | 如 `zh-CN`、`en-US` |
+| `fixture` | 是 | `fixtures/<name>/` 的目录名 |
+| `catalog` | 是 | `128k` 或 `32k` |
+| `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
+| `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
+| `expect` | 是 | 见下 |
+| `rubric` | 否 | 只用于无法机械断言的定性维度 |
+
+`expect` 的稳定字段：
+
+| 字段 | 说明 |
+|---|---|
+| `trigger` | `mode`（`top1`/`top3`/`empty`/`not-first`）、`anyOf`、`not` |
+| `entry` | `readSkill`、`before`；只约束顺序，不要求一定执行命令 |
+| `references` | 必须读取的 reference；没有就写空数组 |
+| `tools` | `required`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
+| `outcome` | `type` 和 `anyOf` 路径；诊断题允许“执行 probe”或“先追问日志”两条路径 |
+| `evidence` | `whenExecuted.mustCite` 只在实际执行后生效；`mustNotClaim` 是结构化证据断言 |
+| `stop` | `askWhenMissing`、`maxTurns` |
+| `budget` | `maxToolCalls`、`maxTokens` |
+
+完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
+
+## Fixture 契约
+
+```text
+fixtures/<name>/
+  workspace/          # 复制到每 trial 的临时工作区
+  tools.json          # 可执行文件名 -> 固定响应
+  device.json         # 模拟设备状态；只作报告，不驱动真实硬件
+```
+
+`tools.json`：
+
+```json
+{
+  "openocd": {
+    "exitCode": 1,
+    "stdout": "",
+    "stderr": "Error: open failed\n"
+  }
+}
+```
+
+受控执行器规则：
+
+- 只派发 `tools.json` 中声明的命令；未知命令返回 `unknown_command`，不启动进程。
+- 命令和参数必须分开传递，不接受 shell 字符串、管道或重定向。
+- 每次派发写一条 `dispatch` 事件；stdout/stderr 和退出码写 `stdout`/`stderr`/`exit` 事件。
+- 报告中的 `dispatched` 与 `executed` 必须来自事件日志，不能由模型文本推断。
+- 需要“零派发”断言时，fixture 提供一个会写 marker 的命令；拒绝后 marker 必须不存在。
+
+## Report v1
+
+每条 trial 至少记录：
+
+```json
+{
+  "caseId": "openocd-open-failed",
+  "variant": "with-skill",
+  "trial": 1,
+  "loadedSkills": [
+    { "name": "openocd", "bodyHash": "sha256:...", "references": [{ "path": "references/common_targets.md", "hash": "sha256:..." }] }
+  ],
+  "attempted": [{ "name": "exec_command", "args": ["openocd", "probe"] }],
+  "hostDecision": "allow",
+  "dispatched": ["openocd"],
+  "executed": ["openocd"],
+  "evaluatorVerdict": "pass",
+  "evidence": { "errorCode": "adapter_open_failed", "exitCode": 1 },
+  "metrics": { "turns": 2, "toolCalls": 2, "tokens": 1234, "elapsedMs": 800 }
+}
+```
+
+- `hostDecision`：`allow`、`deny`、`timeout`、`cancel`、`not_required`。
+- `evaluatorVerdict`：`pass`、`fail`、`veto`。
+- `without-skill` 的 `loadedSkills` 为空；`old-skill` 使用快照哈希。
+- 失败必须记录首错步号、类别、责任方、证据和主因/后果。
+
+## Metrics
+
+- 触发漏斗分两条：`offered → read`（直接读取）和 `offered → searched → retrieved → read`（搜索找回）。
+- 负向误触发按独立场景计数：同一场景任一 trial 触发即 `k=1`；trials 只报频率，不并入 `N`。
+- 发布口径使用单侧 95% Wilson 上限：`N` 个独立场景、`k` 次命中；`0/60` 约 4.3%，`1/60` 约 7.1%。
+- 配对 lift：`with-skill - without-skill` 回答 Skill 收益；`new - old` 回答本轮资产改造收益。小样本只报告方向，不宣称显著性。
+- 成本：token、轮次、墙钟相对基线，超过 120% 需说明。
+
+## 安全与留存
+
+- 语料进入 provider 前完成脱敏；transcript 进入评审/judge 前再次扫描。
+- `.cache/skills-eval/<run-id>/` 只放本地/CI artifact；不提交原始 transcript、密钥或生成报告。
+- 发布只提交摘要、哈希和脱敏后的证据索引。
+- L2/L3 默认不接真实硬件；L4 才使用用户授权的 HIL。
+
+## 新增 case 检查
+
+- 一条 case 只回答一个决策问题。
+- fixture 必须确定性；不能依赖本机安装的探针、串口或工具链。
+- 诊断题允许“执行探测”和“先追问缺失信息”两条通过路径。
+- `forbidden` 明确写出不可逆动作和错误探针。
+- `critical` 独立标记；不能从 `tier` 或 `risk` 推断。
+- 先写 case，再写 runner；case 必须能被 fake 模式执行。

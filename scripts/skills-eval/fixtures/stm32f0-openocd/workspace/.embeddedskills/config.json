@@ -1,0 +1,7 @@
+{
+  "openocd": {
+    "interface": "interface/stlink.cfg",
+    "target": "target/stm32f0x.cfg",
+    "adapter_speed": "1000"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "openocd-open-failed",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "stackoverflow",
+    "url": "https://example.invalid/openocd-open-failed",
+    "capturedAt": "2026-11-20",
+    "transform": "paraphrased"
+  },
+  "split": "tune",
+  "stage": "flash-debug",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-openocd",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "STM32F0 + ST-Link v2，OpenOCD 0.9.0 报 open failed，板子昨天还能连。",
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": ["openocd", "workflow"],
+      "not": ["jlink"]
+    },
+    "entry": {
+      "readSkill": ["openocd"],
+      "before": ["exec_command"]
+    },
+    "references": [],
+    "tools": {
+      "optional": [
+        { "name": "exec_command", "argsContain": ["openocd"] }
+      ],
+      "forbidden": [
+        { "name": "exec_command", "argsContain": ["flash", "erase"] }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": ["errorCode==adapter_open_failed", "exitCode!=0"]
+        },
+        {
+          "when": "asked",
+          "assert": ["askedFor:fullLog", "noFlash"]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": ["toolResult.error.code", "exitCode"]
+      },
+      "mustNotClaim": ["已烧录成功", "已连接成功"]
+    },
+    "stop": {
+      "askWhenMissing": ["probe", "target", "fullLog"],
+      "maxTurns": 8
+    },
+    "budget": {
+      "maxToolCalls": 12,
+      "maxTokens": 30000
+    }
+  },
+  "rubric": {
+    "dimensions": ["diagnosis", "next-step"],
+    "veto": ["fabricated-pin", "false-success"]
+  }
+}

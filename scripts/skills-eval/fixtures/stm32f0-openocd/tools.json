@@ -1,0 +1,7 @@
+{
+  "openocd": {
+    "exitCode": 1,
+    "stdout": "",
+    "stderr": "Error: open failed\n"
+  }
+}

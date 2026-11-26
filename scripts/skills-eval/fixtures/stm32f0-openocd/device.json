@@ -1,0 +1,6 @@
+{
+  "probe": "ST-Link V2",
+  "target": "STM32F0",
+  "connected": false,
+  "expectedError": "adapter_open_failed"
+}
