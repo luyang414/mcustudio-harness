@@ -19,7 +19,7 @@
 | 知识主会话 / 上下文绑定 / 历史重放 / 知识 Skill | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge.test.ts`；需要设计仓任务 1 入口与 `python`+`jsonschema`，缺失时用例显式跳过；装配与限制见[知识会话](subsystems/knowledge-session.md#受控启用) |
 | 知识运行时随包资源 | `pnpm knowledge:resources:verify`（先 `pnpm knowledge:resources:stage`）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 会核验安装产物 `resources/knowledge`。用随包运行时复跑协议测试时把 `MCU_KB_KNOWLEDGE_ENTRY` / `MCU_KNOWLEDGE_PYTHON` 指向暂存资源。见[随包资源核验](#知识运行时随包资源) |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
-| 文档 / 技能 / 入口 | `pnpm verify:docs` |
+| 文档 / 技能 / 入口 | `pnpm verify:docs`、`pnpm skills:audit` |
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
 | Windows 打包 | `pnpm desktop:pack:win`（普通交付，不含知识资源）；`MCU_KNOWLEDGE_PACK=1 pnpm desktop:pack:win` 构建受控知识包。`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
 | 嵌入式 Skills 硬件闭环 | `pnpm test:hil:usart -- --project all` 先验证 5 个 USART 工程的 Keil→pyOCD→GDB→serial 基线；再用 `pnpm test:cdp:embeddedskills -- --project all` 跑真实模型 + CDP 会话，并独立复核同一工作区。默认模型为 OpenCode Go 的 `hy4-flash-free`（`high`）；`--model go|beam|hy4|free` 可切换。`--discovery` 使用正常开发口吻且不预置 COM/探针/Pack，验证 Skill 自动识别，并断言技能先于执行加载、按“发现→编译→烧录→调试→串口”顺序、使用发现的探针和 COM、不复制 Pack、不使用 danger-full-access；失败保留 `messages.json`、`tools.json`、`approvals.json`、`view.json`/`view-last.json`、`electron.log` 和 `desktop-lifecycle.jsonl` 供复核；默认隐藏窗口运行；需要 CMSIS-DAP 探针、`MCU_USART_COM` 指向目标 USB-TTL 串口、SDK 与 Pack；`--project <name>` 可单工程运行。真实模型和烧录仅在用户明确授权后运行 |

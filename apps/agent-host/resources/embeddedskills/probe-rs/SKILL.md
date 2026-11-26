@@ -6,7 +6,8 @@ description: >-
   CMSIS-DAP, ST-Link, J-Link, flashing, chip info, connect under reset, probe selectors, probe-rs gdb, or
   probe-rs attach. For J-Link-only capabilities use the matching probe Skill; for CMSIS-DAP flashing compare
   the other probe Skill; use a serial Skill for serial traffic.
-keywords: [probe-rs, cargo-embed, DAP, RTT, CMSIS-DAP, ST-Link, J-Link, 烧录, 芯片信息, under reset, probe-rs gdb, attach]
+metadata:
+  keywords: "probe-rs,cargo-embed,DAP,RTT,CMSIS-DAP,ST-Link,J-Link,烧录,芯片信息,under reset,probe-rs gdb,attach"
 argument-hint: "[list|info|flash|erase|reset|read-mem|write-mem|attach|run|gdb|rtt] ..."
 ---
 
@@ -14,7 +15,7 @@ argument-hint: "[list|info|flash|erase|reset|read-mem|write-mem|attach|run|gdb|r
 
 本 skill 提供 `probe-rs` CLI 的结构化包装，覆盖探针发现、目标信息、烧录、复位、内存读写、one-shot GDB 调试和 RTT 日志读取。
 
-附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md` 查看通用流程。探针和连接参数按本 Skill 选择。 [GDB 会话指南](../workflow/references/gdb-sessions.md)
+附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md` 查看通用流程。探针和连接参数按本 Skill 选择。
 
 Windows 下优先使用 `py -3` 调用脚本；若 `arm-none-eabi-gdb` 已在 `PATH` 中，`gdb` 子命令可自动发现，不强依赖 skill `config.json`。
 

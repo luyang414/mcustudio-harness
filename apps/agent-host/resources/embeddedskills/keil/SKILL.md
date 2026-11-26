@@ -6,7 +6,8 @@ description: >-
   flash subcommand is kept only as a compatibility entry. Use when the user mentions Keil, MDK, uVision,
   UV4, Target enumeration, build, rebuild, clean, flash, or download firmware. For other build entries use
   the matching build Skill; use a probe Skill for flashing or debugging and a serial Skill for serial traffic.
-keywords: [Keil, MDK, uVision, UV4, uvprojx, Target, 编译, 重建, 清理, 烧录, 下载固件, flash]
+metadata:
+  keywords: "Keil,MDK,uVision,UV4,uvprojx,Target,编译,重建,清理,烧录,下载固件,flash"
 argument-hint: "[scan|targets|build|rebuild|clean|flash] ..."
 ---
 

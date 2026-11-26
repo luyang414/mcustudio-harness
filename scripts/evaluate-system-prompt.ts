@@ -19,6 +19,7 @@ import { buildCodingSystemPrompt } from '../apps/agent-host/src/coding-system-pr
 import { promptBundleVersion } from '../apps/agent-host/src/prompt-version.ts'
 import { createCodingTools } from '../packages/agent-host/src/index.ts'
 import { ApprovalLedger } from '../packages/runtime-pi/src/index.ts'
+import { systemPromptEvalCategories, systemPromptEvaluationTasks } from './lib/system-prompt-evaluation-fixture.ts'
 
 interface Variant {
   readonly key: string
@@ -71,14 +72,26 @@ try {
     }
   })
 
-  const report = { format: 'mcustudio-prompt-eval/0.1', generated_at: new Date().toISOString(), variants: rows }
+  const coveredCategories = [...new Set(systemPromptEvaluationTasks.map(task => task.category))]
+  const missingCategories = systemPromptEvalCategories.filter(category => !coveredCategories.includes(category))
+  if (missingCategories.length > 0) {
+    throw new Error(`prompt evaluation set is missing categories: ${missingCategories.join(', ')}`)
+  }
+  const evaluation = {
+    task_count: systemPromptEvaluationTasks.length,
+    categories: coveredCategories,
+    tasks: systemPromptEvaluationTasks.map(task => ({ id: task.id, category: task.category, prompt: task.prompt })),
+  }
+
+  const report = { format: 'mcustudio-prompt-eval/0.1', generated_at: new Date().toISOString(), variants: rows, evaluation }
   const outDir = join(repoRoot, '.cache', 'prompt-eval')
   mkdirSync(outDir, { recursive: true })
   const outFile = join(outDir, 'latest.json')
   writeFileSync(outFile, `${JSON.stringify(report, null, 2)}\n`, 'utf8')
 
   console.log(JSON.stringify(report, null, 2))
-  console.log(`\nwritten ${outFile}`)
+  console.log(`\nevaluation tasks: ${evaluation.task_count} across ${evaluation.categories.length} categories`)
+  console.log(`written ${outFile}`)
 
   const baselineFlag = process.argv.indexOf('--baseline')
   if (baselineFlag >= 0) {

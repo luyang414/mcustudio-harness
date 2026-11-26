@@ -10,6 +10,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 import { loadSkills, parseSkillBlock, type InlineExtension,
   type ResourceLoader, type ToolDefinition } from '@earendil-works/pi-coding-agent'
 import { boundedSkillCatalog, searchSkillCatalog } from './skill-catalog.js'
+import { formatAgentStatus, type AgentStatusInput } from './agent-status.js'
 import { carrySkills, loadRecord, SKILL_LOAD_METADATA } from './skill-carryover.js'
 import { carryTodos, latestTodos, TODO_METADATA } from './todo-carryover.js'
 import { formatSkillIndex, skillBodyOf } from './skills.js'
@@ -112,15 +113,25 @@ function timeText(now: number, previous?: number): string {
     + `Elapsed since the preceding context: ${previous === undefined ? 'unavailable' : `${Math.max(0, Math.floor((now - previous) / 1000))}s`}.`
 }
 
+export interface CodingResourceFeatures {
+  readonly budget: boolean
+  readonly carryover: boolean
+  readonly priorityPaths: readonly string[]
+  readonly additionalPaths: readonly string[]
+  /** Code-computed status provider; appended as a trailing custom message at turn end. */
+  readonly agentStatus?: () => AgentStatusInput | undefined
+}
+
 /** All injections remain Pi-owned durable sections or boundary entries; no second history/loop. */
 export function codingResources(getSkills: () => LoadedSkills, runtime: readonly string[],
   allowsSkill: (path: string, scope: string) => boolean = () => true,
-  scoped?: ReturnType<typeof scopedInstructions>, features = {
+  scoped?: ReturnType<typeof scopedInstructions>, features: CodingResourceFeatures = {
     budget: true, carryover: true, priorityPaths: [] as readonly string[], additionalPaths: [] as readonly string[],
   }): { tools: ToolDefinition[]; extension: InlineExtension } {
   const bounded = (skills: LoadedSkills['skills'], contextWindow: number | undefined) =>
     boundedSkillCatalog(skills, contextWindow, features.priorityPaths, features.additionalPaths)
   let explicitSkill: string | undefined
+  let lastStatus: string | undefined
   let previousInstructions = new Map<string, string>()
   const admittedFiles = new Map<string, { canonical: string; version: string }>()
   const admitted = (path: string) => {
@@ -216,12 +227,39 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       if (messages !== event.messages) return { messages }
       return undefined
     })
-    pi.on('turn_end', event => {
+    pi.on('turn_end', (event, ctx) => {
+      const entries = [...event.entries]
+      let appended = false
       const now = Date.now()
-      if (event.toolResults.length === 0 || sampledAt === undefined || now - sampledAt < TIME_REFRESH_MS) return
-      const content = `<time_context>\nThis time reading supersedes earlier readings.\n${timeText(now, sampledAt)}\n</time_context>`
-      sampledAt = now
-      return { entries: [...event.entries, { type: 'custom_message', customType: 'coding-time-context', content, display: false, details: { source: { sections: [{ name: 'time_context', text: content }] } } }] }
+      if (event.toolResults.length > 0 && sampledAt !== undefined && now - sampledAt >= TIME_REFRESH_MS) {
+        const content = `<time_context>\nThis time reading supersedes earlier readings.\n${timeText(now, sampledAt)}\n</time_context>`
+        sampledAt = now
+        entries.push({ type: 'custom_message', customType: 'coding-time-context', content, display: false, details: { source: { sections: [{ name: 'time_context', text: content }] } } })
+        appended = true
+      }
+      const base = features.agentStatus?.()
+      if (base !== undefined) {
+        const todoRecords = ctx.sessionManager.getBranch().flatMap(entry =>
+          entry.type === 'custom' && entry.customType === TODO_METADATA ? [entry.data] : [])
+        const todos = latestTodos(todoRecords)
+        const content = formatAgentStatus({
+          ...base,
+          ...(todos === undefined ? {} : {
+            todos: {
+              completed: todos.filter(todo => todo.status === 'completed').length,
+              inProgress: todos.filter(todo => todo.status === 'in_progress').length,
+              pending: todos.filter(todo => todo.status === 'pending').length,
+            },
+          }),
+        })
+        // Only append when the computed status actually changed; the newest block stays closest to the next request.
+        if (content !== lastStatus) {
+          lastStatus = content
+          entries.push({ type: 'custom_message', customType: 'coding-agent-status', content, display: false, details: { source: { sections: [{ name: 'agent_status', text: content }] } } })
+          appended = true
+        }
+      }
+      return appended ? { entries } : undefined
     })
   }
   const tool: ToolDefinition = {

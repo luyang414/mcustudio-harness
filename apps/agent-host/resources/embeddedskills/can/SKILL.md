@@ -5,7 +5,8 @@ description: >-
   logging, database decoding, and bus statistics. Use when the user mentions CAN, CAN-FD, DBC decoding,
   bus capture, USB-CAN bring-up, frame transmission, bus statistics, PCAN, Vector, slcan, CAN interface
   scan, CAN ID filtering, ASC logs, or BLF files. Do not use for UART/serial traffic; use serial.
-keywords: [CAN, CAN-FD, DBC, 总线抓包, 报文发送, 总线统计, PCAN, Vector, slcan, 接口扫描, CAN ID 过滤, ASC, BLF, 看看 CAN 报文, 发一帧, 解码 DBC]
+metadata:
+  keywords: "CAN,CAN-FD,DBC,总线抓包,报文发送,总线统计,PCAN,Vector,slcan,接口扫描,CAN ID 过滤,ASC,BLF,看看 CAN 报文,发一帧,解码 DBC"
 argument-hint: "[scan|monitor|send|log|decode|stats|remote-scan] ..."
 ---
 

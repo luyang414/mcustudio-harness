@@ -8,10 +8,50 @@ const chineseWords = new Intl.Segmenter('zh', { granularity: 'word' })
 const fillerWords = new Set(['这个', '那个', '这些', '那些', '然后', '看看', '一下', '什么', '怎么', '为什么',
   '能不能', '不能', '可以', '需要', '帮我', '我们', '你们', '他们', '先别', '不要', '不用'])
 
+interface TopicSkill {
+  readonly pattern: RegExp
+  readonly target: string
+  readonly weight?: number
+}
+
 // 裸主题词（如「串口」）会同时命中 serial 之外的多个后端 Skill；主题词明确归属时优先所属 Skill。
 // ASCII 别名用词边界，避免 uart 命中 quartz/quarter；中文只收明确指串口的语境，避免「串行执行」误触。
-const topicSkills: ReadonlyArray<readonly [RegExp, string]> = [
-  [/串口|串行口|串行通信/u, 'serial'], [/\buart\b/iu, 'serial'],
+// 权重让「持续串口会话」压过裸「串口」，但不会改变「串口」「UART」落到 serial 的默认归属。
+// 普通软件/网页请求没有嵌入式上下文时，不应落入内置 MCU Skill 目录。
+const embeddedContext = /嵌入式|单片机|MCU|firmware|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|示波器|逻辑分析仪|sensor|motor|display|microcontroller|embedded/iu
+const softwareContext = /\b(react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python)\b/iu
+
+const topicSkills: readonly TopicSkill[] = [
+  { pattern: /串口|串行口|串行通信/u, target: 'serial' },
+  { pattern: /\buart\b/iu, target: 'serial' },
+  { pattern: /\bssh\b|远程登录|远程\s*shell|远程终端/iu, target: 'terminal', weight: 5 },
+  { pattern: /(保持|交互|attach).*(串口|会话)|(串口|会话).*(保持|交互|attach)|串口.*会话|持续发命令/iu, target: 'terminal', weight: 6 },
+  { pattern: /(persistent|interactive|keep|attach|maintain).*(serial|session)|(serial|session).*(persistent|interactive|attach)/iu, target: 'terminal', weight: 6 },
+  { pattern: /\bcmsis-?dap\b|\bdap-?link\b/iu, target: 'pyocd', weight: 5 },
+  { pattern: /以太网|\bethernet\b|网络抓包/iu, target: 'net', weight: 5 },
+  { pattern: /\bi2c\b.*(波形|解码|协议|分析)|(波形|解码|协议|分析).*\bi2c\b/iu, target: 'logic-analyzer', weight: 5 },
+  { pattern: /(我想做|做一个).*(设备|样机|嵌入式|MCU|单片机|板子|硬件|传感器|电机|显示屏)|研发导航/u, target: 'embedded-product-workflow', weight: 5 },
+  { pattern: /编译.*烧录|烧录.*编译|固件调试|烧录.*调试|调试.*烧录/u, target: 'workflow', weight: 5 },
+  { pattern: /\b(firmware|embedded)\s+(debugging|debug)\b|\bdebug(ging)?\s+(firmware|embedded)\b/iu, target: 'workflow', weight: 5 },
+  { pattern: /\b(requirements analysis|hardware bring-?up|module development|integration testing|product definition|what should i do next|next step)\b/iu, target: 'embedded-product-workflow', weight: 5 },
+]
+
+// 显式工具名是用户已经做出的选择，不能被子串口/探针/波形等主题词覆盖。
+const explicitSkills: ReadonlyArray<readonly [RegExp, string]> = [
+  [/\bopenocd\b/iu, 'openocd'],
+  [/\bj-?link\b/iu, 'jlink'],
+  [/\bpyocd\b/iu, 'pyocd'],
+  [/\bprobe-rs\b/iu, 'probe-rs'],
+  [/\bkeil\b|\bmdk\b|\buvprojx?\b/iu, 'keil'],
+  [/\biar\b|\bewarm\b/iu, 'iar'],
+  [/\bplatformio\b/iu, 'platformio'],
+  [/\besp-idf\b|\bidf\.py\b/iu, 'esp-idf'],
+  [/\beide\b/iu, 'eide'],
+  [/\bcmake\b|\bgcc\b/iu, 'gcc'],
+  [/\bmakefile\b/iu, 'makefile'],
+  [/示波器|oscilloscope/iu, 'visa'],
+  [/\bsaleae\b|logic\s*2/iu, 'logic-analyzer'],
+  [/can\s*(bus|fd)|can总线/iu, 'can'],
 ]
 
 // Intl.Segmenter 会把「串口」等两字领域词拆成单字；补二字切分，避免丢失领域关键词。
@@ -78,8 +118,18 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
   const meaningfulPhrases = phrases.filter(phrase => phrase.length > 1 && !fillerWords.has(phrase))
   const features = chineseFeatures(phrases)
   const terms = [...words(normalized.replace(/\p{Script=Han}+/gu, ' '))]
-  const topicTargets = new Set(topicSkills.filter(([topic]) => topic.test(normalized)).map(([, target]) => target))
+  const topicWeights = new Map<string, number>()
+  for (const topic of topicSkills) {
+    if (!topic.pattern.test(normalized)) continue
+    topicWeights.set(topic.target, Math.max(topicWeights.get(topic.target) ?? 0, topic.weight ?? 5))
+  }
+  const explicitWeights = new Map<string, number>()
+  for (const [pattern, target] of explicitSkills) {
+    if (pattern.test(normalized)) explicitWeights.set(target, 20)
+  }
+  const softwareOnly = softwareContext.test(normalized) && !embeddedContext.test(normalized)
   return skills.filter(skill => !skill.disableModelInvocation).map(skill => {
+    if (softwareOnly) return { skill, score: 0 }
     const name = words(skill.name)
     const description = words(skill.description)
     const keywords = skill.keywords ?? readSkillKeywords(skill.filePath)
@@ -89,7 +139,8 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
     const score = terms.reduce((sum, term) => sum + (name.has(term) ? 5 : description.has(term) || keywordWords.has(term) ? 1 : 0), 0)
       + meaningfulPhrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
       + features.reduce((sum, feature) => sum + (summary.includes(feature) ? 1 : 0), 0)
-      + (topicTargets.has(skill.name) ? 5 : 0)
+      + (topicWeights.get(skill.name) ?? 0)
+      + (explicitWeights.get(skill.name) ?? 0)
     return { skill, score }
   }).filter(entry => entry.score > 0).sort((a, b) => b.score - a.score || (a.skill.name < b.skill.name ? -1 : a.skill.name > b.skill.name ? 1 : 0))
     .slice(0, Math.max(1, Math.min(8, limit))).map(entry => entry.skill)

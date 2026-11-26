@@ -3,7 +3,9 @@ name: platformio
 description: >-
   Operate PlatformIO MCU projects that contain platformio.ini. Parse environments and boards; build, clean,
   upload, and discover serial devices; or flash/debug, attach, and capture crash scenes with PlatformIO/GDB.
-keywords: [PlatformIO, platformio.ini, 构建, 上传, 串口, GDB, 调试, 板卡, 环境]
+  Do not use for non-PlatformIO projects; use the matching build or probe Skill.
+metadata:
+  keywords: "PlatformIO,platformio.ini,构建,上传,串口,GDB,调试,板卡,环境"
 ---
 
 # PlatformIO 工程

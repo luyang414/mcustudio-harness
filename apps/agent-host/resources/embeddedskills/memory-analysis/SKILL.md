@@ -1,7 +1,8 @@
 ---
 name: memory-analysis
-description: Analyze MCU Flash and RAM layout, GNU ld .map files, ELF load segments, and large symbols. Use to locate firmware artifacts, report per-region section usage, or compare memory changes between two builds.
-keywords: [Flash, RAM, map, ELF, 内存, 段占用, 大符号, 链接脚本, 布局]
+description: Analyze MCU Flash and RAM layout, GNU ld .map files, ELF load segments, and large symbols. Use to locate firmware artifacts, report per-region section usage, or compare memory changes between two builds. Do not use to build or flash firmware; use the matching build and probe Skills.
+metadata:
+  keywords: "Flash,RAM,map,ELF,内存,段占用,大符号,链接脚本,布局"
 ---
 
 # 固件内存分析

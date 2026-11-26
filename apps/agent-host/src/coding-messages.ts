@@ -339,7 +339,8 @@ export function projectCodingMessages(
         } catch { /* Older or incomplete metadata should not break history. */ }
       }
       const kinds = { project_context: { kind: 'agent-instructions', form: 'instructions' },
-        runtime_context: { kind: 'runtime-context', form: 'snapshot' }, skills: { kind: 'skill-catalog', form: 'catalog' },
+        runtime_context: { kind: 'runtime-context', form: 'snapshot' }, agent_status: { kind: 'runtime-context', form: 'snapshot' },
+        skills: { kind: 'skill-catalog', form: 'catalog' },
         time_context: { kind: 'time-context', form: 'snapshot' } } as const
       for (const [section, context] of Object.entries(kinds)) {
         const text = message.sections?.[section]
@@ -349,6 +350,10 @@ export function projectCodingMessages(
       const text = typeof message.content === 'string' ? message.content
         : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
       appendContext(entry, text, 'time_context', { kind: 'time-context', form: 'snapshot' }, { sections: [{ name: 'time_context', text: fullText ? text : text.slice(0, 64 * 1024) }] })
+    } else if (message.role === 'custom' && message.customType === 'coding-agent-status') {
+      const text = typeof message.content === 'string' ? message.content
+        : message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+      appendContext(entry, text, 'agent_status', { kind: 'runtime-context', form: 'snapshot' }, { sections: [{ name: 'agent_status', text: fullText ? text : text.slice(0, 64 * 1024) }] })
     }
     previous = entry.id
   }

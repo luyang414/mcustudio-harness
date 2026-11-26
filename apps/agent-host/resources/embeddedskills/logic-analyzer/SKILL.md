@@ -1,7 +1,8 @@
 ---
 name: logic-analyzer
-description: Capture digital channels with Saleae Logic 2, export raw CSV, or generate I2C, SPI, UART, and CAN decode tables with the built-in analyzers. Use can for transceiving CAN frames through a CAN adapter.
-keywords: [Saleae, Logic 2, 逻辑分析仪, 数字通道, I2C, SPI, UART, CAN 解码, CSV, 采集]
+description: Capture digital channels with Saleae Logic 2, export raw CSV, or generate I2C, SPI, UART, and CAN decode tables with the built-in analyzers. Use can for transceiving CAN frames through a CAN adapter. Do not use for serial console interaction; use serial.
+metadata:
+  keywords: "Saleae,Logic 2,逻辑分析仪,数字通道,I2C,SPI,UART,CAN 解码,CSV,信号采集,协议解码,I2C 解码"
 ---
 
 # Saleae 数字信号采集

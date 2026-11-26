@@ -6,7 +6,8 @@ description: >-
   GCC, arm-none-eabi, CMake embedded builds, Ninja, ELF size, arm-gcc, cross-compilation, cmake --build, or
   cmake --preset. For non-CMake projects use the matching build Skill; use a probe Skill for flashing or
   debugging and a serial Skill for serial traffic.
-keywords: [GCC, arm-none-eabi, CMake, Ninja, ELF 大小, arm-gcc, 交叉编译, cmake --build, cmake --preset, 编译]
+metadata:
+  keywords: "GCC,arm-none-eabi,CMake,Ninja,ELF 大小,arm-gcc,交叉编译,cmake --build,cmake --preset,编译"
 argument-hint: "[scan|presets|configure|build|rebuild|clean|size] ..."
 ---
 

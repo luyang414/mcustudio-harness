@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { ApprovalLedger, thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger, thinkingLevelsOf, formatAgentStatus } from '@agent-desktop/runtime-pi'
 import { createCodingTools } from '@agent-desktop/agent-host'
 import { createCodingService } from '../src/coding-service.ts'
-import { buildCodingSystemPrompt, formatAgentStatus } from '../src/coding-system-prompt.ts'
+import { buildCodingSystemPrompt, codingRuntimeContext } from '../src/coding-system-prompt.ts'
 import { promptBundleVersion } from '../src/prompt-version.ts'
 import { createFakeModel } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
@@ -86,6 +86,14 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     expect(full).toContain('without per-call user confirmation')
     expect(full).not.toContain('commands require a per-call user confirmation')
     expect(full).not.toContain('Effective permission mode: workspace-write')
+    const sessionsDir = join(root, '.mcu-desktop', 'agent', 'sessions')
+    const raw = readdirSync(sessionsDir).map(name => readFileSync(join(sessionsDir, name), 'utf8')).join('\n')
+    expect(raw).toContain('coding-agent-status')
+    expect(raw).toContain('<agent_status>')
+    const injected = service.snapshot().coding?.messages
+      .flatMap(message => message.contextInjections ?? []).map(injection => injection.text).join('\n') ?? ''
+    expect(injected).toContain('<agent_status>')
+    expect(full).not.toContain('<agent_status>')
 
     expect(await service.setPermissionMode('workspace-write')).toBe(true)
     await service.prompt('continue with workspace access')
@@ -157,10 +165,20 @@ it('知识关闭时无知识块；知识开启只有一句路由，不含完整�
   const on = buildCodingSystemPrompt('workspace-write', false, false, true)
   expect(on.match(/<knowledge_policy>/gu)).toHaveLength(1)
   expect(on).toContain('<knowledge_policy>')
-  expect(on).toContain('mcu-peripheral-config')
+  expect(on).toContain('kb-*')
+  expect(on).not.toContain('mcu-peripheral-config')
   // Detailed flows live in Skills/References, not the static prefix.
   expect(on).not.toContain('BRR')
   expect(on).not.toContain('transfer-length')
+})
+
+it('同一模式重复构建静态前缀字节一致，动态上下文不进入静态前缀（SP-03）', () => {
+  const prompt = buildCodingSystemPrompt('workspace-write', false, true, true)
+  expect(buildCodingSystemPrompt('workspace-write', false, true, true)).toBe(prompt)
+  expect(prompt).not.toContain('Runtime context:')
+  expect(prompt).not.toContain('<agent_status>')
+  expect(codingRuntimeContext('C:/one', 'model-a', 'workspace-write')[0])
+    .not.toBe(codingRuntimeContext('C:/two', 'model-a', 'workspace-write')[0])
 })
 
 it('把外部数据固定在证据边界内，技能文档不能自我授权（SP-13）', () => {

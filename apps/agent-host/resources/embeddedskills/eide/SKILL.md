@@ -6,7 +6,8 @@ description: >-
   by jlink/openocd. Use when the user mentions EIDE, Embedded IDE, eide.yml, unify_builder, the VS Code
   EIDE extension, or Cl.eide. If there is no eide.yml (or only a legacy .eide/eide.json), use the matching
   build Skill instead; do not hand-assemble build commands.
-keywords: [EIDE, Embedded IDE, eide.yml, unify_builder, VS Code EIDE, Cl.eide, 用 EIDE 编译, EIDE 烧录]
+metadata:
+  keywords: "EIDE,Embedded IDE,eide.yml,unify_builder,VS Code EIDE,Cl.eide,用 EIDE 编译,EIDE 烧录"
 argument-hint: "[scan|configs|build|rebuild|clean|size] ..."
 ---
 

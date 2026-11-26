@@ -2,8 +2,10 @@
 name: esp-idf
 description: >-
   Build native Espressif ESP-IDF projects. Select the IDF installation, target, and build directory; use
-  idf.py to build, clean, flash over serial, or erase; monitor logs; and debug with OpenOCD/GDB.
-keywords: [ESP-IDF, Espressif, idf.py, target, 串口烧录, 烧录, 监视日志, OpenOCD, GDB]
+  idf.py to build, clean, flash over serial, or erase; monitor logs; and debug with OpenOCD/GDB. Do not use
+  for non-ESP-IDF projects; use the matching build or probe Skill.
+metadata:
+  keywords: "ESP-IDF,Espressif,idf.py,target,串口烧录,烧录,监视日志,OpenOCD,GDB"
 ---
 
 # ESP-IDF 工程

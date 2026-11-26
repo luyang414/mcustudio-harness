@@ -1,13 +1,12 @@
 ---
 name: jlink
 description: >-
-  J-Link flashing and online debugging tool for probing devices, flashing firmware, reading and writing
-  memory, viewing registers, resetting the target, reading RTT/SWO logs, and online debugging
-  (halt/resume/step/run-to-breakpoint/call stack/variables). Use when the user mentions J-Link, JLink, RTT,
-  firmware flashing, memory read/write, registers, target reset, probe connectivity, online debugging,
-  stepping, breakpoints, or call stacks. For CMSIS-DAP/DAPLink probes use the matching probe Skill; use a
-  serial Skill for serial traffic.
-keywords: [J-Link, JLink, RTT, SWO, 烧录固件, 写内存, 读内存, 寄存器, 复位, 在线调试, 单步, 断点, 调用栈, 探针]
+  J-Link flashing and online debugging: probe discovery, firmware flash, memory/register access, reset,
+  RTT/SWO logs, halt/resume/step/run-to-breakpoint, call stack and variables. Use for J-Link, JLink, RTT,
+  SWO, firmware flashing, registers, reset or online debugging. For CMSIS-DAP/DAPLink use pyocd; for
+  serial traffic use serial.
+metadata:
+  keywords: "J-Link,JLink,RTT,SWO,烧录固件,写内存,读内存,寄存器,复位,在线调试,单步,断点,调用栈,探针"
 argument-hint: "[info|flash|read-mem|write-mem|regs|reset|halt|go|step|run-to|rtt|swo|gdb] ..."
 ---
 
@@ -15,7 +14,7 @@ argument-hint: "[info|flash|read-mem|write-mem|regs|reset|halt|go|step|run-to|rt
 
 本 skill 提供 J-Link 探针的设备探测、固件烧录、内存读写、寄存器查看、目标复位、RTT 日志读取，以及轻量在线调试和 GDB 源码级调试能力。
 
-选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`。 [GDB 会话指南](../workflow/references/gdb-sessions.md)
+选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`。
 
 ## 运行依赖
 

@@ -34,7 +34,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
     '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
-    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill (or mcu-peripheral-config), then query mcu_knowledge.'] : []),
+    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then query mcu_knowledge; if no skill matches, query directly and state the gap.'] : []),
     '</examples>',
 
     '<working_rules>',
@@ -55,7 +55,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     ...(knowledgeEnabled ? [
       '<knowledge_policy>',
-      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series, otherwise load mcu-peripheral-config, then query mcu_knowledge. Follow the skill and its references for the detailed steps. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
+      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series; otherwise query mcu_knowledge directly and state the gap instead of inventing a Skill name. Follow the skill and its references for the detailed steps. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
       '</knowledge_policy>',
     ] : []),
 
@@ -95,36 +95,6 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     'State the conclusion first. When citing code in the workspace, use file_path:line_number. Do not narrate with filler such as "Let me..." before a tool call. Do not use emoji unless the user asks.',
     '</output_policy>',
   ].join('\n\n')
-}
-
-export interface AgentStatusInput {
-  readonly permission: CodingPermissionMode
-  readonly planMode: boolean
-  readonly changedFiles: readonly string[]
-  readonly goal?: { readonly objective: string; readonly phase: string }
-}
-
-/**
- * Code-generated status block appended after the static prefix (SP-09).
- *
- * Only facts the Host can compute are included. Checks, unresolved questions, and
- * todo progress keep their original tool/result evidence and are not synthesized here.
- */
-export function formatAgentStatus(input: AgentStatusInput): string {
-  const files = [...input.changedFiles].slice(0, 20)
-  const more = input.changedFiles.length - files.length
-  const changed = files.length === 0
-    ? '0'
-    : `${input.changedFiles.length} (${files.join(', ')}${more > 0 ? `, +${more} more` : ''})`
-  return [
-    '<agent_status>',
-    `goal: ${input.goal?.objective ?? 'none'}`,
-    `goal_phase: ${input.goal?.phase ?? 'none'}`,
-    `permission: ${input.permission}`,
-    `plan_mode: ${input.planMode}`,
-    `changed_files: ${changed}`,
-    '</agent_status>',
-  ].join('\n')
 }
 
 export function codingRuntimeContext(workspaceRoot: string, modelId: string, mode: CodingPermissionMode): readonly string[] {

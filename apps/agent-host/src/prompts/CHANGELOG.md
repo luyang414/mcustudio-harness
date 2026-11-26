@@ -2,6 +2,16 @@
 
 本文件记录会改变模型可见静态前缀的改动（system prompt、工具声明、技能目录描述），供 SP-14 评估与回溯。版本号是 `promptBundleVersion()` 的 content hash，不手写 semver。
 
+## 2026-11-25 — 评估集与收尾（SP-03/09/14）
+
+- SP-09：`<agent_status>` 改为 `turn_end` 末尾 `custom_message`，不再拼进 system prompt；包含 goal/phase、permission、plan_mode、changed_files、todo 计数与 goal blocked 的 unresolved。Host 快照把同一份状态挂到最后一条完成的 assistant 消息的 contextInjections，UI 轨迹可见。checks 不合成，保留工具回执证据。
+- SP-14：新增 `scripts/lib/system-prompt-evaluation-fixture.ts`，覆盖缺信息、简单编辑、多文件、失败测试、知识问题、技能路由、权限模式 7 类任务；评估 runner 校验覆盖并写入报告。
+- SP-03/12：`docs/subsystems/runtime-pi.md` 记录 6 个代表变体与缓存边界；测试补同模式重复构建字节一致、动态上下文不进静态前缀。
+
+## 2026-11-25 — 技能描述补全路由边界（SP-08 收尾）
+
+- 变更：剩余 10 个技能描述补 “Do not use …; use …” 边界（esp-idf、logic-analyzer、memory-analysis、modbus、net、platformio、rtos-debug、static-analysis、terminal、visa）。
+
 ## 2026-11-25 — 技能描述统一英文 + 隐藏中文触发词
 
 - 变更：`embeddedskills/*/SKILL.md` 的 `description` 全部改为英文，与 system prompt/工具描述一致。

@@ -5,7 +5,8 @@ description: >-
   IarBuild for incremental build, rebuild, or clean, and locate the ELF/HEX/BIN artifacts. For Keil or
   CMake projects use the matching build Skill; use a probe Skill for flashing or debugging and a serial
   Skill for serial traffic.
-keywords: [IAR, EWARM, ewp, IarBuild, Configuration, 增量构建, 编译]
+metadata:
+  keywords: "IAR,EWARM,ewp,IarBuild,Configuration,增量构建,编译"
 ---
 
 # IAR Embedded Workbench

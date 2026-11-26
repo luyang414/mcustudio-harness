@@ -1,7 +1,8 @@
 ---
 name: modbus
-description: Read and write Modbus RTU or TCP registers and coils, probe a bounded range of unit IDs on a given endpoint, or poll a fixed number of times. Use to check a specific Modbus device or bench bus.
-keywords: [Modbus, RTU, TCP, 寄存器, 线圈, 单元 ID, 轮询, 台架, 读写]
+description: Read and write Modbus RTU or TCP registers and coils, probe a bounded range of unit IDs on a given endpoint, or poll a fixed number of times. Use to check a specific Modbus device or bench bus. Do not use for raw serial or network packet capture; use serial or net.
+metadata:
+  keywords: "Modbus,RTU,TCP,寄存器,线圈,单元 ID,轮询,台架,读写"
 ---
 
 # Modbus RTU 与 TCP

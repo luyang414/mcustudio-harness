@@ -1,7 +1,8 @@
 ---
 name: terminal
-description: Agent terminal tool that independently provides SSH, serial, and local process access. Use for remote commands, SSH host configuration, probing, transfer, tunnels, and persistent multi-turn sessions over any backend.
-keywords: [终端, SSH, 串口, 本地进程, 远程命令, 隧道, 持续会话, shell]
+description: Agent terminal tool that independently provides SSH, serial, and local process access. Use for remote commands, SSH host configuration, probing, transfer, tunnels, and persistent multi-turn sessions over any backend. Do not use for project builds or MCU flashing; use a build or probe Skill.
+metadata:
+  keywords: "终端,SSH,串口,本地进程,远程命令,隧道,持续会话,shell"
 argument-hint: "[exec|start|list|status|send|read|stop|attach|serial|ssh] ..."
 ---
 

@@ -29,6 +29,7 @@ import { hostMessages } from './session-messages.js'
 import { readAndValidateSessionLog } from './session-history.js'
 import { catalogFromResourceLoader } from './skills.js'
 import { codingResources, compatibilitySkills, mergeInstructionFiles } from './coding-resources.js'
+import type { AgentStatusInput } from './agent-status.js'
 import { pathWithin, projectResources, resourceIdentity, type ProjectResourceGrant } from './project-resources.js'
 import { scopedInstructions } from './scoped-instructions.js'
 import { createSubmissionIdentity, type SubmissionIdentity } from './submission-identity.js'
@@ -54,6 +55,8 @@ export interface HostSessionSpec {
   dynamicSuffix?: readonly string[]
   /** Live Coding state appended to Pi's resource-loaded system prompt on each request. */
   contextSuffix?: () => readonly string[]
+  /** Code-computed status appended as a trailing custom message at turn end. */
+  agentStatus?: () => AgentStatusInput | undefined
   /** Coding continuation admitted at Pi's public settlement boundary. */
   codingContinuation?: () => string | undefined
   codingSettled?: (result: CodingSettlement) => void
@@ -290,6 +293,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     project === undefined ? undefined : scopedInstructions(spec.cwd, project), {
       budget: spec.skillCatalogBudget !== false, carryover: spec.skillCarryover !== false,
       priorityPaths: spec.skillCatalogPriorityPaths ?? [], additionalPaths: spec.skillPaths ?? [],
+      ...(spec.agentStatus === undefined ? {} : { agentStatus: spec.agentStatus }),
     }) : undefined
   if (resources !== undefined) codingTools.push(...resources.tools)
   const timing = mode === 'coding'

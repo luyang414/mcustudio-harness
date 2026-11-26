@@ -5,7 +5,8 @@ description: >-
   target and Flash algorithm from a CMSIS Pack. Use for boards that J-Link/OpenOCD do not support (such as
   PY32) and for on-board debuggers that expose only CMSIS-DAP. For J-Link probes use the matching probe Skill;
   for general OpenOCD probes use the other probe Skill; use a serial Skill for serial traffic.
-keywords: [pyOCD, CMSIS-DAP, DAPLink, 烧录, 复位, 整片擦除, CMSIS Pack, PY32, 探针]
+metadata:
+  keywords: "pyOCD,CMSIS-DAP,DAPLink,烧录,复位,整片擦除,CMSIS Pack,PY32,探针"
 ---
 
 # pyOCD / CMSIS-DAP

@@ -4,8 +4,10 @@ description: >-
   Embedded network debugging tool for discovering interfaces, capturing packets, analyzing pcap/pcapng,
   connectivity tests, port scans, and traffic statistics. Use when the user mentions Wireshark, tshark,
   Npcap, packet capture, network bring-up, port scan, connectivity troubleshooting, pcap analysis, network
-  interfaces, ping, traceroute, traffic statistics, or protocols such as Modbus TCP and EtherNet/IP.
-keywords: [Wireshark, tshark, Npcap, 抓包, 网络, 端口扫描, 连通性, pcap, ping, traceroute, 流量统计, 排查]
+  interfaces, ping, traceroute, traffic statistics, or protocols such as Modbus TCP and EtherNet/IP. Do not
+  use for CAN bus capture; use can.
+metadata:
+  keywords: "Wireshark,tshark,Npcap,抓包,网络,端口扫描,连通性,pcap,ping,traceroute,流量统计,排查"
 argument-hint: "[iface|capture|analyze|ping|scan|stats] ..."
 ---
 

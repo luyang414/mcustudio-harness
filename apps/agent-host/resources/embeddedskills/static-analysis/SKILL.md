@@ -1,7 +1,8 @@
 ---
 name: static-analysis
-description: Run cppcheck, clang-tidy, or GCC -fanalyzer on embedded C/C++ using the selected firmware's build context. Use to summarize diagnostics and to screen MISRA C rules within an explicit scope.
-keywords: [cppcheck, clang-tidy, fanalyzer, MISRA C, 静态分析, 嵌入式 C, 诊断]
+description: Run cppcheck, clang-tidy, or GCC -fanalyzer on embedded C/C++ using the selected firmware's build context. Use to summarize diagnostics and to screen MISRA C rules within an explicit scope. Do not use to build firmware; use a build Skill.
+metadata:
+  keywords: "cppcheck,clang-tidy,fanalyzer,MISRA C,静态分析,嵌入式 C,诊断"
 ---
 
 # 固件静态分析

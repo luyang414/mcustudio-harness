@@ -1,14 +1,12 @@
 ---
 name: openocd
 description: >-
-  OpenOCD flashing and debugging tool for probe discovery, firmware flashing, Flash erase, GDB Server,
-  target reset control, Telnet online debugging (halt/resume/step/registers/memory/breakpoints), GDB
-  source-level debugging, and Semihosting/ITM capture and low-level queries. Use when the user mentions
-  OpenOCD, ST-Link, CMSIS-DAP, DAPLink, FTDI, firmware flashing, Flash erase, GDB Server, reset,
-  interface/target/board configuration, openocd.cfg, online debugging, stepping, breakpoints, registers,
-  memory read/write, or semihosting. For J-Link-only capabilities use the matching probe Skill; for
-  CMSIS-DAP flash-only work compare the other probe Skill; use a serial Skill for serial traffic.
-keywords: [OpenOCD, ST-Link, CMSIS-DAP, DAPLink, FTDI, 烧录, 擦除 Flash, GDB Server, reset, openocd.cfg, 在线调试, 单步, 断点, 寄存器, semihosting, ITM, 烧录一下]
+  OpenOCD flashing and debugging over ST-Link, CMSIS-DAP, DAPLink or FTDI: probe discovery, flash/erase,
+  GDB Server, reset, Telnet online debugging, GDB source-level debugging, and Semihosting/ITM capture.
+  Use for OpenOCD, openocd.cfg, interface/target/board configuration, registers, memory or breakpoints.
+  For J-Link use jlink; for CMSIS-DAP flash-only compare pyocd; for serial traffic use serial.
+metadata:
+  keywords: "OpenOCD,ST-Link,CMSIS-DAP,DAPLink,FTDI,烧录,擦除 Flash,GDB Server,reset,openocd.cfg,在线调试,单步,断点,寄存器,semihosting,ITM,烧录一下"
 argument-hint: "[probe|flash|erase|reset|reset-init|targets|flash-banks|adapter-info|raw|gdb-server|gdb|halt|resume|step|reg|read-mem|write-mem|bp|rbp|run-to|semihosting|itm] ..."
 ---
 
@@ -17,7 +15,7 @@ argument-hint: "[probe|flash|erase|reset|reset-init|targets|flash-banks|adapter-
 本 skill 提供 OpenOCD 的探针探测、固件烧录、Flash 擦除、GDB Server 启动、目标复位、
 Telnet 在线调试、GDB 源码级调试和 Semihosting 输出捕获能力。
 
-选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`。 [GDB 会话指南](../workflow/references/gdb-sessions.md)
+选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`。
 
 ## 运行依赖
 

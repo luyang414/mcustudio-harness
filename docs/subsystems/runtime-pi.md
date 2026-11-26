@@ -20,6 +20,10 @@
 
 Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。Python 和每个 Skill 要求的外部工具由本机提供。工作区写入模式下，调用工程外的内置脚本或工具配置需要单次完全权限审批。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
 
+## 提示词变体与缓存边界
+
+静态前缀由 `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` 生成，只包含角色、任务循环、工具策略、知识路由（仅知识开启）、编辑/执行/验证策略（仅可写模式）、不可信数据与输出策略；不含时间、权限快照、当前目标、改文件列表或状态栏。评估基线枚举 6 个代表变体：`read-only`、`workspace-write`、`workspace-write+plan`、`danger-full-access`、`workspace-write+subagents`、`workspace-write+knowledge`。同一变体重复构建字节一致；动态内容通过 `contextSuffix` 和末尾 `agent_status` 消息在缓存边界之后追加，`pnpm evaluate:system-prompt` 输出逐变体 content hash 与 token 估算。
+
 会话构建按 `workflow` 的操作指引加载工具链 Skill，通过 `exec_command` 运行相应脚本或原生工具。构建结果来自当前会话的命令回执和原生日志。 [会话构建指引](../../apps/agent-host/resources/embeddedskills/workflow/references/session-build.md)
 
 预算不足时优先插入 MCU 主链路和知识 Skill，再考虑项目与其他 Skill。整条省略时提示 skill_search；中文查询支持短语和分词匹配，正文仍按名称读取。Host 按 MCU_PYTHON、PATH 中的 python、Windows py -3 或其他平台 python3 查找可用解释器，把解析出的解释器路径加入写入会话的运行上下文。会话内的脚本仍走现有命令权限。 [环境配置](../development.md#嵌入式工具环境)

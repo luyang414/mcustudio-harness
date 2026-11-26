@@ -2,6 +2,7 @@
 
 import { readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
+import { parse } from 'yaml'
 import { loadSkills, type ResourceLoader } from '@earendil-works/pi-coding-agent'
 
 export interface SkillSummary {
@@ -35,12 +36,20 @@ export function skillCatalogVersion(result: ReturnType<ResourceLoader['getSkills
     .update(JSON.stringify(result.diagnostics)).digest('hex')
 }
 
+function keywordList(value: string): string[] {
+  const trimmed = value.trim()
+  const inner = trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1) : trimmed
+  return inner.split(/[,，]/u).map(item => item.trim().replace(/^["']|["']$/gu, '')).filter(Boolean)
+}
+
 /**
- * Read `keywords:` from a Skill's YAML frontmatter for retrieval only.
+ * Read retrieval keywords from a Skill's YAML frontmatter.
  *
- * Keywords are deliberately not rendered into the model-visible catalog; they let
- * a localized Skill keep recall for non-English queries while its `description`
- * stays in the single technical language of the system prompt.
+ * `metadata.keywords` is the portable location; top-level `keywords` remains a
+ * fallback for existing Skills. Keywords are deliberately not rendered into the
+ * model-visible catalog: they let a localized Skill keep recall for non-English
+ * queries while its `description` stays in the single technical language of the
+ * system prompt.
  */
 export function readSkillKeywords(filePath: string): string[] {
   let text: string
@@ -52,29 +61,25 @@ export function readSkillKeywords(filePath: string): string[] {
   if (!text.startsWith('---')) return []
   const end = text.indexOf('\n---', 3)
   if (end === -1) return []
-  const lines = text.slice(3, end).split('\n')
-  const values: string[] = []
-  for (let index = 0; index < lines.length; index += 1) {
-    const match = /^keywords:\s*(.*)$/u.exec(lines[index] ?? '')
-    if (match === null) continue
-    const inline = (match[1] ?? '').trim()
-    if (inline !== '') {
-      const stripped = inline.startsWith('[') && inline.endsWith(']') ? inline.slice(1, -1) : inline
-      for (const item of stripped.split(',')) {
-        const value = item.trim().replace(/^["']|["']$/gu, '')
-        if (value !== '') values.push(value)
-      }
-      break
-    }
-    for (let next = index + 1; next < lines.length; next += 1) {
-      const item = /^\s*-\s*(.+)$/u.exec(lines[next] ?? '')
-      if (item === null) break
-      const value = (item[1] ?? '').trim().replace(/^["']|["']$/gu, '')
-      if (value !== '') values.push(value)
-    }
-    break
+  let frontmatter: unknown
+  try {
+    frontmatter = parse(text.slice(3, end))
+  } catch {
+    return []
   }
-  return values
+  if (frontmatter === null || typeof frontmatter !== 'object' || Array.isArray(frontmatter)) return []
+  const data = frontmatter as Record<string, unknown>
+  const metadata = data['metadata']
+  const metadataKeywords = metadata !== null && typeof metadata === 'object' && !Array.isArray(metadata)
+    ? keywordValues((metadata as Record<string, unknown>)['keywords'])
+    : []
+  return metadataKeywords.length > 0 ? metadataKeywords : keywordValues(data['keywords'])
+}
+
+function keywordValues(value: unknown): string[] {
+  if (typeof value === 'string') return keywordList(value)
+  if (Array.isArray(value)) return value.flatMap(item => typeof item === 'string' ? keywordList(item) : [])
+  return []
 }
 
 /** Project DTO derived directly from the session's already-loaded Pi resource catalog. */

@@ -13,6 +13,29 @@ it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
   expect(candidates('烧进去然后断在 main')).toContain('workflow')
 })
 
+it('阶段、串口会话与探针边界保持主路径 top-1', () => {
+  expect(candidates('我想做一个带屏幕和报警的采集设备')[0]).toBe('embedded-product-workflow')
+  expect(candidates('编译并烧录')[0]).toBe('workflow')
+  expect(candidates('固件调试')[0]).toBe('workflow')
+  expect(candidates('CMSIS-DAP 烧录')[0]).toBe('pyocd')
+  expect(candidates('以太网抓包')[0]).toBe('net')
+  expect(candidates('I2C 波形')[0]).toBe('logic-analyzer')
+  expect(candidates('保持串口会话，持续发命令')[0]).toBe('terminal')
+  expect(candidates('SSH 到板子')[0]).toBe('terminal')
+  expect(candidates('persistent serial session')[0]).toBe('terminal')
+  expect(candidates('firmware debugging')[0]).toBe('workflow')
+  expect(candidates('requirements analysis')[0]).toBe('embedded-product-workflow')
+  expect(candidates('hardware bring-up')[0]).toBe('embedded-product-workflow')
+  expect(candidates('用 OpenOCD 烧录 CMSIS-DAP 目标')[0]).toBe('openocd')
+  expect(candidates('J-Link 烧录 CMSIS-DAP 目标')[0]).toBe('jlink')
+  expect(candidates('持续抓两小时串口日志')[0]).toBe('serial')
+  expect(candidates('示波器抓 I2C 波形测上升时间')[0]).toBe('visa')
+  expect(candidates('我想做一个 CSS 动画')).toEqual([])
+  expect(candidates('我想做一个 SaaS 产品')).toEqual([])
+  expect(candidates('学普通 JavaScript 应该从哪开始')).toEqual([])
+  expect(candidates('What should I do next in this React tutorial?')).toEqual([])
+})
+
 it('明确入口、串口与调试请求保持对应 Skill，普通请求不误触嵌入式 Skill', () => {
   expect(candidates('IAR')).toContain('iar')
   expect(candidates('Makefile')).toContain('makefile')
@@ -32,6 +55,15 @@ it('明确入口、串口与调试请求保持对应 Skill，普通请求不误�
   expect(candidates('用 Makefile 编译')[0]).toBe('makefile')
   expect(candidates('编译 Keil 工程')[0]).toBe('keil')
   expect(candidates('这个 IAR 工程能不能编过去')[0]).toBe('iar')
+})
+
+it('32k catalog 的省略项仍能通过检索找回', () => {
+  const catalog = boundedSkillCatalog(bundledSkills, 32_000)
+  expect(catalog.omittedCount).toBeGreaterThan(0)
+  expect(searchSkillCatalog(bundledSkills, '以太网抓包', 8)[0]?.name).toBe('net')
+  expect(searchSkillCatalog(bundledSkills, 'CMSIS-DAP 烧录', 8)[0]?.name).toBe('pyocd')
+  expect(searchSkillCatalog(bundledSkills, 'I2C 波形', 8)[0]?.name).toBe('logic-analyzer')
+  expect(searchSkillCatalog(bundledSkills, '下一步做什么', 8)[0]?.name).toBe('embedded-product-workflow')
 })
 
 it('大目录不截断单条，优先项目资源，检索仍能找到省略项', () => {

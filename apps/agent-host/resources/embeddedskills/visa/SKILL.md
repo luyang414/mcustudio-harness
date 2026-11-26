@@ -1,7 +1,8 @@
 ---
 name: visa
-description: Enumerate VISA instruments, send and receive SCPI messages, and save waveform samples or screenshots from instruments such as oscilloscopes over VISA.
-keywords: [VISA, SCPI, 示波器, 波形, 截屏, 仪器, 万用表]
+description: Enumerate VISA instruments, send and receive SCPI messages, and save waveform samples or screenshots from instruments such as oscilloscopes over VISA. Do not use for serial or bus protocol debugging; use serial, net, or can.
+metadata:
+  keywords: "VISA,SCPI,示波器,波形,截屏,仪器,万用表"
 ---
 
 # VISA 仪器与 SCPI

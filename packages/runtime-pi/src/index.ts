@@ -115,6 +115,7 @@ export {
   formatSkillIndex,
   loadSkillIndex,
   readSkillBody,
+  readSkillKeywords,
   type SkillDiagnostic,
   type SkillIndex,
   type SkillIndexOptions,
@@ -123,6 +124,8 @@ export {
   catalogFromResourceLoader,
   skillCatalogVersion,
 } from './skills.js'
+
+export { formatAgentStatus, type AgentStatusInput } from './agent-status.js'
 
 export {
   MAX_UNTRUSTED_BYTES,

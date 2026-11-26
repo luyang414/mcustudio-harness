@@ -40,6 +40,7 @@ import {
   openHostSession,
   readModelConfig,
   reconfigureModelMetadata,
+  formatAgentStatus,
   ApprovalLedger,
   removeSubagentDirectory,
   clearProviderCredential,
@@ -72,7 +73,7 @@ import {
 import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
-import { buildCodingSystemPrompt, codingRuntimeContext, formatAgentStatus } from './coding-system-prompt.js'
+import { buildCodingSystemPrompt, codingRuntimeContext } from './coding-system-prompt.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
@@ -1046,6 +1047,31 @@ const settleFinalizing = async (): Promise<void> => {
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })
     const todos = session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos'))
+    const agentStatus = formatAgentStatus({
+      permission: permissionMode,
+      planMode,
+      changedFiles: [...changedFiles],
+      ...(goal == null ? {} : { goal: { objective: goal.objective, phase: goal.phase } }),
+      ...(goal?.blockedReason === undefined ? {} : { unresolved: [goal.blockedReason.message] }),
+      ...(todos === undefined ? {} : {
+        todos: {
+          completed: todos.filter(todo => todo.status === 'completed').length,
+          inProgress: todos.filter(todo => todo.status === 'in_progress').length,
+          pending: todos.filter(todo => todo.status === 'pending').length,
+        },
+      }),
+    })
+    const lastAssistant = [...messages].reverse().find(message => message.role === 'assistant' && message.state === 'complete')
+    const messagesWithStatus = lastAssistant === undefined ? messages : messages.map(message => message.id === lastAssistant.id ? {
+      ...message,
+      contextInjections: [...(message.contextInjections ?? []), {
+        id: `${message.id}:agent_status`,
+        timestamp: message.timestamp,
+        kind: 'runtime-context' as const,
+        form: 'snapshot' as const,
+        text: agentStatus,
+      }],
+    } : message)
     const visibleRecovery = queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined
       ? queueRecovery : submissionRecovery ?? queueRecovery
     const visibleQueue = [...[...durableSteering].map(([requestId, { token, text }]) => ({ id: 's:' + token, requestId, text, lane: 'steer' as const })),
@@ -1093,7 +1119,7 @@ const settleFinalizing = async (): Promise<void> => {
         questions: questions.views(),
         submissionReceipts: true,
         toolCalls: toolCalls.map((call) => ({ ...call })),
-        messages,
+        messages: messagesWithStatus,
         journal,
         sessions: [...sessions.values()],
         ...(contextUsage === undefined ? {} : { contextUsage: {
@@ -1460,14 +1486,15 @@ const settleFinalizing = async (): Promise<void> => {
           ]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
-          formatAgentStatus({
-            permission: executionMode,
-            planMode: executionPlanMode,
-            changedFiles: [...changedFiles],
-            ...(goal?.phase === 'active' ? { goal: { objective: goal.objective, phase: goal.phase } } : {}),
-          }),
         ]
       },
+      agentStatus: () => ({
+        permission: executionMode,
+        planMode: executionPlanMode,
+        changedFiles: [...changedFiles],
+        ...(goal == null ? {} : { goal: { objective: goal.objective, phase: goal.phase } }),
+        ...(goal?.blockedReason === undefined ? {} : { unresolved: [goal.blockedReason.message] }),
+      }),
       codingContinuation: () => {
         if (disposed || durableQueue.size > 0 || submissionRecovery !== undefined || queueRecovery?.status === 'rebuilding' || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)
           || !allowsTool('update_goal') || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
