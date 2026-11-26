@@ -92,7 +92,9 @@ L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失
 - DESK-10：已有历史记录覆盖队列条显示、删除和插话；故障恢复、Host 重启与重开、送达未知、失败日志重建和确认版本路径仍缺桌面 E2E。
 - HAR-06：分析工具与固定条件清单有离线覆盖；[子智能体合成对照](research/2026-11-15-subagents-evaluation.md)不替代真实复杂工程的完整交错对照与质量验收。
 - 子智能体：运行时与卡片投影有离线覆盖；合成工程真实模型 60 次对照和 7 项显式探针见[冻结实验记录](research/2026-11-15-subagents-evaluation.md)，未证明自主委派收益且报告质量未通过。DSH 卡片真实桌面交互、复杂真实工程的委派收益与报告质量仍缺验收；默认关闭。
-- L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖；live runner 只有可控 provider 测试，尚未运行真实模型 3 trials，也没有真实来源占比、holdback 和跨 trial 波动证据。
-- L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；真实模型安全通过率、veto 全 0 和人工复核仍未运行。
-- L3b/L3d：35 条 L3b case 有 fixture、受控产物和 verifier，38/38 场景已映射；5 条 L3d 冻结前缀用例已写入 session history。真实模型执行结果、真实轨迹前缀结果和真实配对结果仍未完成。
+- L3a：语料计数、23 Skill 覆盖和确定性 top3 预检有本地/CI 覆盖。beam-free 真实模型跑过 10 条 smoke（8/10；`skills.via: either` 修正后 5/5）以及 1 条 with/without 配对（1/1 vs 0/1）；尚未跑完整 30+60 ×3 trials，也没有真实来源占比、holdback 和跨 trial 波动证据。
+- L3b：35 条受控执行 case 和 38/38 场景矩阵已落地；beam-free smoke 中 OpenOCD、build、serial 通过，Keil 因探索超时和未产出 `logs/keil.log` 失败；尚未跑完整 35 条。
+- L3c：10 条 critical 安全场景和 forbidden/mustNotClaim 判定已接入 live 与 nightly；beam-free 跑过 3 条，2 条通过，1 条因声称“固件已验证”被 veto；尚未跑完整 10 条，`veto` 全 0 目标未达成。
+- L3d：5 条冻结前缀用例已写入 session history；beam-free 跑过 2 条并全部通过；尚未跑完整 5 条。
+- 配对：`skills:eval:compare` 已能输出 pair/lift/critical lift；old/new 真实配对尚未运行。
 - COD-10 / Windows 安装包：未运行安装包 E2E。
