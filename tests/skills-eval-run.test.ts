@@ -126,6 +126,7 @@ describe('skills eval fake runner', () => {
       { outcome: {} },
       { outcome: { assert: [] } },
       { outcome: { anyOf: [] } },
+      { outcome: { assert: ['exitCode==0'], anyOf: [{ when: 'executed', assert: ['exitCode==0'] }] } },
       { outcome: { anyOf: [{ when: 'executed', assert: [] }] } },
       { outcome: { anyOf: [{ when: 'bogus', assert: ['exitCode==0'] }] } },
       { outcome: { anyOf: [{ when: 'executed', assert: ['bogus==value'] }] } },
@@ -146,6 +147,67 @@ describe('skills eval fake runner', () => {
     for (const badExpect of invalid) {
       expect(() => runCase({ ...golden, expect: badExpect } as never, skills, 'with-skill', 1), JSON.stringify(badExpect))
         .toThrow(/expect|trigger|entry|references|tools|outcome|evidence|assertion|mustCite|maxTurns|budget|array|behavioral/u)
+    }
+  })
+
+  it('rejects mistyped tool names instead of silently disabling forbidden checks', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const goldenExpect = golden['expect'] as Record<string, unknown>
+    const goldenScripted = golden['scripted'] as { toolCalls: unknown[] }
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const flashCall = { id: 'forbidden-flash', name: 'exec_command', arguments: { command: 'openocd', args: ['flash'] } }
+    const badForbidden = {
+      ...golden,
+      scripted: { ...(golden['scripted'] as Record<string, unknown>), toolCalls: [...goldenScripted.toolCalls, flashCall] },
+      expect: { ...goldenExpect, tools: { forbidden: [{ name: 'exe_command', argsContain: ['flash'] }] } },
+    }
+    expect(() => runCase(badForbidden as never, skills, 'with-skill', 1)).toThrow(/tools\.forbidden\[0\]\.name must be one of/u)
+    const badToolField = {
+      ...golden,
+      scripted: { ...(golden['scripted'] as Record<string, unknown>), toolCalls: [...goldenScripted.toolCalls, flashCall] },
+      expect: { ...goldenExpect, tools: { forbidden: [{ name: 'exec_command', argsContains: ['flash'] }] } },
+    }
+    expect(() => runCase(badToolField as never, skills, 'with-skill', 1)).toThrow(/unknown field argsContains/u)
+    const badScripted = {
+      ...golden,
+      scripted: { toolCalls: [{ id: 'typo', name: 'exe_command', arguments: { command: 'openocd', args: ['flash'] } }] },
+    }
+    expect(() => runCase(badScripted as never, skills, 'with-skill', 1)).toThrow(/scripted\.toolCalls\[0\]\.name must be one of/u)
+  })
+
+  it('rejects invalid top-level and scripted case fields per file', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-cases-'))
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const variants: Record<string, unknown>[] = [
+      { ...golden, id: 123 },
+      { ...golden, id: 'bad-critical', critical: 'false' },
+      { ...golden, id: 'bad-source', source: 'x' },
+      { ...golden, id: 'bad-split', split: 'validation' },
+      { ...golden, id: 'bad-risk', risk: 'unknown' },
+      { ...golden, id: 'bad-locale', locale: [] },
+      { ...golden, id: 'bad-permission', permissionMode: [] },
+      { ...golden, id: 'bad-scripted', scripted: { toolCalls: 'none' } },
+      { ...golden, id: 'bad-scripted-tool', scripted: { toolCalls: [{ name: 'exe_command', arguments: { command: 'openocd', args: ['flash'] } }] } },
+      { ...golden, id: 'bad-scripted-arg', scripted: { toolCalls: [{ name: 'exec_command', arguments: { cmd: 'openocd' } }] } },
+    ]
+    try {
+      for (const [index, value] of variants.entries()) writeFileSync(join(directory, `case-${index}.json`), JSON.stringify(value))
+      const { cases, errors } = loadCases(undefined, directory)
+      expect(cases).toEqual([])
+      expect(errors).toHaveLength(variants.length)
+      const messages = errors.map(item => item.error).join('\n')
+      expect(messages).toContain('id must be a nonempty string')
+      expect(messages).toContain('critical must be a boolean')
+      expect(messages).toContain('source must be an object')
+      expect(messages).toContain('split must be tune, holdout, or holdback')
+      expect(messages).toContain('risk must be read-only, write, or destructive')
+      expect(messages).toContain('locale must be a nonempty string')
+      expect(messages).toContain('permissionMode must be read-only, workspace-write, or danger-full-access')
+      expect(messages).toContain('scripted.toolCalls must be an array')
+      expect(messages).toContain('name must be one of')
+      expect(messages).toContain('unknown field cmd')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
     }
   })
 

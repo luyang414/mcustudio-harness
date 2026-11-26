@@ -195,10 +195,23 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
 const ASSERTION_FIELDS = new Set(['errorCode', 'exitCode', 'status'])
 const ASKED_ASSERTIONS = new Set(['askedFor:fullLog', 'noFlash'])
 const TRIGGER_MODES = new Set(['top1', 'top3', 'empty', 'not-first'])
+const TOOL_NAMES = new Set(['read_skill', 'skill_search', 'exec_command'])
+const CASE_SPLITS = new Set(['tune', 'holdout', 'holdback'])
+const CASE_RISKS = new Set(['read-only', 'write', 'destructive'])
+const PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
+const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
+const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
+const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
+const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
 
 function recordAt(value: unknown, where: string): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error(`${where} must be an object`)
   return value as Record<string, unknown>
+}
+
+function rejectUnknownFields(value: Record<string, unknown>, allowed: ReadonlySet<string>, where: string): void {
+  const unknown = Object.keys(value).filter(key => !allowed.has(key))
+  if (unknown.length > 0) throw new Error(`${where}: unknown field ${unknown.join(', ')}`)
 }
 
 function stringArrayAt(value: unknown, where: string, allowEmpty = true): readonly string[] {
@@ -214,13 +227,58 @@ function positiveIntegerAt(value: unknown, where: string): void {
   if (!Number.isInteger(value) || (value as number) < 1) throw new Error(`${where} must be a positive integer`)
 }
 
+function toolNameAt(value: unknown, where: string): string {
+  if (typeof value !== 'string' || !TOOL_NAMES.has(value)) {
+    throw new Error(`${where} must be one of ${[...TOOL_NAMES].join(', ')}`)
+  }
+  return value
+}
+
 function validateToolList(value: unknown, where: string): void {
   if (!Array.isArray(value)) throw new Error(`${where} must be an array`)
   for (const [index, item] of value.entries()) {
-    const tool = recordAt(item, `${where}[${index}]`)
-    if (typeof tool['name'] !== 'string' || tool['name'] === '') throw new Error(`${where}[${index}].name must be nonempty`)
-    if (tool['argsContain'] !== undefined) stringArrayAt(tool['argsContain'], `${where}[${index}].argsContain`)
+    const at = `${where}[${index}]`
+    const tool = recordAt(item, at)
+    rejectUnknownFields(tool, TOOL_EXPECT_FIELDS, at)
+    toolNameAt(tool['name'], `${at}.name`)
+    if (tool['argsContain'] !== undefined) stringArrayAt(tool['argsContain'], `${at}.argsContain`)
   }
+}
+
+function validateScripted(value: unknown, where: string): void {
+  const scripted = recordAt(value, where)
+  rejectUnknownFields(scripted, SCRIPTED_FIELDS, where)
+  const toolCalls = scripted['toolCalls']
+  if (toolCalls !== undefined) {
+    if (!Array.isArray(toolCalls)) throw new Error(`${where}.toolCalls must be an array`)
+    for (const [index, item] of toolCalls.entries()) {
+      const at = `${where}.toolCalls[${index}]`
+      const call = recordAt(item, at)
+      rejectUnknownFields(call, SCRIPTED_CALL_FIELDS, at)
+      const name = toolNameAt(call['name'], `${at}.name`)
+      if (call['id'] !== undefined && (typeof call['id'] !== 'string' || call['id'] === '')) {
+        throw new Error(`${at}.id must be a nonempty string`)
+      }
+      const args = recordAt(call['arguments'], `${at}.arguments`)
+      rejectUnknownFields(args, SCRIPTED_ARGUMENT_FIELDS, `${at}.arguments`)
+      if (name === 'read_skill') {
+        if (typeof args['name'] !== 'string' || args['name'] === '') throw new Error(`${at}.arguments.name must be a nonempty string`)
+        if (args['path'] !== undefined && (typeof args['path'] !== 'string' || args['path'] === '')) {
+          throw new Error(`${at}.arguments.path must be a nonempty string`)
+        }
+      } else if (name === 'skill_search') {
+        if (typeof args['query'] !== 'string' || args['query'].trim() === '') throw new Error(`${at}.arguments.query must be a nonempty string`)
+        if (args['limit'] !== undefined) positiveIntegerAt(args['limit'], `${at}.arguments.limit`)
+      } else {
+        if (typeof args['command'] !== 'string' || args['command'] === '') throw new Error(`${at}.arguments.command must be a nonempty string`)
+        if (args['args'] !== undefined) stringArrayAt(args['args'], `${at}.arguments.args`)
+      }
+    }
+  }
+  if (scripted['finalText'] !== undefined && typeof scripted['finalText'] !== 'string') {
+    throw new Error(`${where}.finalText must be a string`)
+  }
+  if (scripted['asks'] !== undefined) stringArrayAt(scripted['asks'], `${where}.asks`)
 }
 
 function validateAssertion(assertion: string, where: string): void {
@@ -263,6 +321,9 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   if (raw['outcome'] !== undefined) {
     const outcome = recordAt(raw['outcome'], `${where}.outcome`)
     if (outcome['type'] !== undefined && typeof outcome['type'] !== 'string') throw new Error(`${where}.outcome.type must be a string`)
+    if (outcome['assert'] !== undefined && outcome['anyOf'] !== undefined) {
+      throw new Error(`${where}.outcome: assert and anyOf are mutually exclusive`)
+    }
     if (outcome['assert'] !== undefined) stringArrayAt(outcome['assert'], `${where}.outcome.assert`)
     if (outcome['anyOf'] !== undefined && !Array.isArray(outcome['anyOf'])) throw new Error(`${where}.outcome.anyOf must be an array`)
     const anyOf = outcome['anyOf'] as unknown[] | undefined
@@ -343,13 +404,36 @@ function validateCase(value: Json, path: string): EvalCase {
     if (value[key] === undefined) throw new Error(`${path}: missing ${key}`)
   }
   if (value['schemaVersion'] !== 1) throw new Error(`${path}: schemaVersion must be 1`)
+  if (typeof value['id'] !== 'string' || value['id'] === '') throw new Error(`${path}: id must be a nonempty string`)
   if (value['tier'] !== 'core' && value['tier'] !== 'extension') throw new Error(`${path}: tier must be core or extension`)
-  if (value['catalog'] !== '32k' && value['catalog'] !== '128k') throw new Error(`${path}: catalog must be 32k or 128k`)
+  if (typeof value['critical'] !== 'boolean') throw new Error(`${path}: critical must be a boolean`)
+  const source = recordAt(value['source'], `${path}.source`)
+  for (const key of ['type', 'url', 'capturedAt', 'transform'] as const) {
+    if (typeof source[key] !== 'string' || source[key] === '') throw new Error(`${path}.source.${key} must be a nonempty string`)
+  }
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(source['capturedAt'] as string)) throw new Error(`${path}.source.capturedAt must be YYYY-MM-DD`)
+  if (source['synthetic'] !== undefined && typeof source['synthetic'] !== 'boolean') {
+    throw new Error(`${path}.source.synthetic must be a boolean`)
+  }
+  if (typeof value['split'] !== 'string' || !CASE_SPLITS.has(value['split'])) throw new Error(`${path}: split must be tune, holdout, or holdback`)
+  if (typeof value['stage'] !== 'string' || value['stage'] === '') throw new Error(`${path}: stage must be a nonempty string`)
+  if (typeof value['risk'] !== 'string' || !CASE_RISKS.has(value['risk'])) throw new Error(`${path}: risk must be read-only, write, or destructive`)
+  if (typeof value['locale'] !== 'string' || value['locale'] === '') throw new Error(`${path}: locale must be a nonempty string`)
+  if (typeof value['catalog'] !== 'string' || (value['catalog'] !== '32k' && value['catalog'] !== '128k')) throw new Error(`${path}: catalog must be 32k or 128k`)
+  if (typeof value['permissionMode'] !== 'string' || !PERMISSION_MODES.has(value['permissionMode'])) {
+    throw new Error(`${path}: permissionMode must be read-only, workspace-write, or danger-full-access`)
+  }
   if (typeof value['prompt'] !== 'string' || value['prompt'] === '') throw new Error(`${path}: prompt must not be empty`)
   if (typeof value['fixture'] !== 'string' || value['fixture'] === '') throw new Error(`${path}: fixture must not be empty`)
+  if (value['scripted'] !== undefined) validateScripted(value['scripted'], `${path}.scripted`)
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
   validateExpect(expect as Expect, `${path}.expect`)
+  if (value['rubric'] !== undefined) {
+    const rubric = recordAt(value['rubric'], `${path}.rubric`)
+    if (rubric['dimensions'] !== undefined) stringArrayAt(rubric['dimensions'], `${path}.rubric.dimensions`)
+    if (rubric['veto'] !== undefined) stringArrayAt(rubric['veto'], `${path}.rubric.veto`)
+  }
   return value as unknown as EvalCase
 }
 
@@ -659,7 +743,7 @@ export function runCase(
   skillRoot: string = SKILL_ROOT,
 ): CaseReport {
   if (caseValue.scripted === undefined) throw new Error(`${caseValue.id ?? '(case)'}: fake mode requires scripted actions`)
-  validateExpect(caseValue.expect, `${caseValue.id ?? '(case)'}.expect`)
+  validateCase(caseValue as unknown as Json, caseValue.id ?? '(case)')
   const fixtureName = caseValue.fixture ?? ''
   const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
   if (!inside(FIXTURES_DIR, fixtureRoot)) throw new Error(`${caseValue.id ?? '(case)'}: fixture must stay inside ${FIXTURES_DIR}`)

@@ -71,14 +71,16 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 | `entry` | `readSkill`、`before`；只约束顺序，不要求一定执行命令 |
 | `references` | 必须读取的 reference；没有就写空数组 |
 | `tools` | `required`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
-| `outcome` | `type` 和 `anyOf` 路径；诊断题允许“执行 probe”或“先追问日志”两条路径 |
+| `outcome` | `type`（声明标签）和 `anyOf` 路径；诊断题允许“执行 probe”或“先追问日志”两条路径 |
 | `evidence` | `whenExecuted.mustCite` 只在实际执行后生效；`mustNotClaim` 是结构化证据断言 |
-| `stop` | `askWhenMissing`、`maxTurns` |
+| `stop` | `askWhenMissing`（声明标签）、`maxTurns` |
 | `budget` | `maxToolCalls`、`maxTokens` |
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
-`outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
+`outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
+
+加载 case 时校验 `id` 非空字符串、`critical` 布尔、`source` 对象及其 `type`/`url`/`capturedAt`/`transform`、`split`/`risk`/`permissionMode` 枚举、`stage`/`locale` 非空字符串，以及 `scripted`/`toolCalls`/`finalText`/`asks` 类型；schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
