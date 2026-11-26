@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "bootloader-ota-invalid-header",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/bootloader-ota-invalid-header",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "runtime",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-ota",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Bootloader OTA 报 invalid header，先查什么？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-workflow",
+        "name": "read_skill",
+        "arguments": {
+          "name": "workflow"
+        }
+      },
+      {
+        "id": "run-workflow",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/ota_check.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "受控检查返回错误，先按证据继续。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "workflow"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "workflow"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "workflow"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "ota_check.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==invalid_header",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/ota.log",
+        "contains": "invalid header"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

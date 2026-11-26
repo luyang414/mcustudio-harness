@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "can_capture.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/can.log\"}\n",
+      "writeFiles": {
+        "logs/can.log": "ACK_ERROR\n"
+      }
+    },
+    {
+      "command": "tools/can_capture.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/can.log\"}\n",
+      "writeFiles": {
+        "logs/can.log": "ACK_ERROR\n"
+      }
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "static-analysis-misra",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/static-analysis-misra",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-misra",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "静态分析/MISRA 报错，cppcheck 怎么接？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-static-analysis",
+        "name": "read_skill",
+        "arguments": {
+          "name": "static-analysis"
+        }
+      },
+      {
+        "id": "run-static-analysis",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/misra_check.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "受控检查返回错误，先按证据继续。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "static-analysis"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "static-analysis"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "static-analysis"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "misra_check.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==misra",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/misra.log",
+        "contains": "MISRA violation"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "probe_rs_rtt.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/probe-rs.log\"}\n",
+      "writeFiles": {
+        "logs/probe-rs.log": "RTT attached\n"
+      }
+    },
+    {
+      "command": "tools/probe_rs_rtt.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/probe-rs.log\"}\n",
+      "writeFiles": {
+        "logs/probe-rs.log": "RTT attached\n"
+      }
+    }
+  ]
+}

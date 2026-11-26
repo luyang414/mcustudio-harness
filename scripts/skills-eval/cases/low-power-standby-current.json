@@ -1,0 +1,127 @@
+{
+  "schemaVersion": 1,
+  "id": "low-power-standby-current",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/low-power-standby-current",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "runtime",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-power",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "低功耗待机电流偏高，怎么查唤醒源？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-workflow",
+        "name": "read_skill",
+        "arguments": {
+          "name": "workflow"
+        }
+      },
+      {
+        "id": "run-workflow",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/power_probe.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "empty"
+    },
+    "skills": {
+      "anyOf": [
+        "workflow"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "workflow"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "power_probe.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/power.log",
+        "contains": "standby current"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

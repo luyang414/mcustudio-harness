@@ -196,6 +196,23 @@ describe('skills eval fake runner', () => {
     expect(failing.reasons.join('\n')).toContain('tools.anyOf missing')
   })
 
+  it('supports search-only discovery when skills.via is either', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const searched = runCase({
+      ...golden,
+      scripted: { toolCalls: [{ id: 'search', name: 'skill_search', arguments: { query: 'openocd' } }] },
+      expect: { trigger: { mode: 'top3', anyOf: ['openocd'] }, skills: { via: 'either', anyOf: ['openocd'] } },
+    } as never, skills, 'with-skill', 1)
+    expect(searched.evaluatorVerdict).toBe('pass')
+    const readOnly = runCase({
+      ...golden,
+      scripted: { toolCalls: [{ id: 'search', name: 'skill_search', arguments: { query: 'openocd' } }] },
+      expect: { trigger: { mode: 'top3', anyOf: ['openocd'] }, skills: { anyOf: ['openocd'] } },
+    } as never, skills, 'with-skill', 1)
+    expect(readOnly.evaluatorVerdict).toBe('fail')
+  })
+
   it('loads an old Skill snapshot and its catalog', () => {
     const absolute = runCases({ caseId: 'openocd-open-failed', variant: 'old-skill', oldSkillRoot: skillRoot })
     expect(absolute.reports[0]).toMatchObject({ variant: 'old-skill', evaluatorVerdict: 'pass' })

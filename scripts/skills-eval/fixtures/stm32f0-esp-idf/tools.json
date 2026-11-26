@@ -11,6 +11,15 @@
       "writeFiles": {
         "logs/idf.log": "No serial port\n"
       }
+    },
+    {
+      "command": "tools/idf_target.py",
+      "exitCode": 1,
+      "stderr": "No serial port\n",
+      "errorCode": "no_port",
+      "writeFiles": {
+        "logs/idf.log": "No serial port\n"
+      }
     }
   ]
 }

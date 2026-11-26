@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "ssh_check.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/ssh.log\"}\n",
+      "writeFiles": {
+        "logs/ssh.log": "dmesg ok\n"
+      }
+    },
+    {
+      "command": "tools/ssh_check.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/ssh.log\"}\n",
+      "writeFiles": {
+        "logs/ssh.log": "dmesg ok\n"
+      }
+    }
+  ]
+}

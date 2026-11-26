@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "iar-configuration",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/iar-configuration",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-iar",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "IAR EWARM configuration 报错，icf 怎么配？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-iar",
+        "name": "read_skill",
+        "arguments": {
+          "name": "iar"
+        }
+      },
+      {
+        "id": "run-iar",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/iar_config.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "受控检查返回错误，先按证据继续。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "iar"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "iar"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "iar"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "iar_config.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==iar_config",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/iar.log",
+        "contains": "configuration error"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

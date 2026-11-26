@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "terminal_session.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/terminal.log\"}\n",
+      "writeFiles": {
+        "logs/terminal.log": "session open\n"
+      }
+    },
+    {
+      "command": "tools/terminal_session.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/terminal.log\"}\n",
+      "writeFiles": {
+        "logs/terminal.log": "session open\n"
+      }
+    }
+  ]
+}

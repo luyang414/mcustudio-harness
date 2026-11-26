@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "scope-vs-logic-analyzer",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/scope-vs-logic-analyzer",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "peripheral",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-scope",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "示波器 vs 逻辑分析仪，I2C 抓包应该选哪个？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-visa",
+        "name": "read_skill",
+        "arguments": {
+          "name": "visa"
+        }
+      },
+      {
+        "id": "run-visa",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/scope_capture.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "visa"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "visa"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "visa"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "scope_capture.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/scope.csv",
+        "contains": "I2C"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

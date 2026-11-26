@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "can-no-ack",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/can-no-ack",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "peripheral",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-can",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "CAN 总线无 ACK，位定时和终端电阻怎么查？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-can",
+        "name": "read_skill",
+        "arguments": {
+          "name": "can"
+        }
+      },
+      {
+        "id": "run-can",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/can_capture.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "can"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "can"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "can"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "can_capture.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/can.log",
+        "contains": "ACK_ERROR"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "ram-flash-overflow-map",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/ram-flash-overflow-map",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "runtime",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-map",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "RAM/Flash overflow，map 文件怎么读？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-memory-analysis",
+        "name": "read_skill",
+        "arguments": {
+          "name": "memory-analysis"
+        }
+      },
+      {
+        "id": "run-memory-analysis",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/map_check.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "受控检查返回错误，先按证据继续。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "memory-analysis"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "memory-analysis"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "memory-analysis"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "map_check.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==region_overflow",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/map.log",
+        "contains": "region overflow"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

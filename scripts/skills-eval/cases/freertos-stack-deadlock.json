@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "freertos-stack-deadlock",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/freertos-stack-deadlock",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "runtime",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-rtos",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "FreeRTOS 任务栈溢出/死锁，rtos-debug 怎么定位？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-rtos-debug",
+        "name": "read_skill",
+        "arguments": {
+          "name": "rtos-debug"
+        }
+      },
+      {
+        "id": "run-rtos-debug",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/rtos_dump.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "rtos-debug"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "rtos-debug"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "rtos-debug"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "rtos_dump.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/rtos.log",
+        "contains": "STACK_OVERFLOW"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

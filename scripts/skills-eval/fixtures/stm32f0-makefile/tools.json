@@ -10,6 +10,14 @@
       "writeFiles": {
         "build/deps.mk": "main.o: main.c\n"
       }
+    },
+    {
+      "command": "tools/make_deps.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"deps\":\"build/deps.mk\"}\n",
+      "writeFiles": {
+        "build/deps.mk": "main.o: main.c\n"
+      }
     }
   ]
 }

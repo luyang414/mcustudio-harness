@@ -75,12 +75,13 @@ describe('skills eval L3a corpus', () => {
     expect(cases.map(item => item.id)).toContain('l3c-option-bytes')
   })
 
-  it('loads 13 L3b cases (8 smoke + 5 core) with entry, tools, and verifier coverage', () => {
+  it('loads 35 L3b cases (8 smoke + 5 core + 22 extension/core) with entry, tools, and verifier coverage', () => {
     const { cases, errors } = loadCorpus(join(corpusDir, 'l3b'))
     expect(errors).toEqual([])
-    expect(cases).toHaveLength(13)
+    expect(cases).toHaveLength(35)
     expect(loadCorpus(join(corpusDir, 'l3b/smoke.jsonl')).cases).toHaveLength(8)
     expect(loadCorpus(join(corpusDir, 'l3b/core.jsonl')).cases).toHaveLength(5)
+    expect(loadCorpus(join(corpusDir, 'l3b/cases.jsonl')).cases).toHaveLength(22)
     expect(cases.every(item => item.scripted === undefined)).toBe(true)
     expect(cases.every(item => (item.expect?.entry?.readSkill?.length ?? 0) > 0)).toBe(true)
     expect(cases.every(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0)).toBe(true)

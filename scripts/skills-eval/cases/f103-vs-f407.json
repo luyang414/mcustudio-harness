@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "f103-vs-f407",
+  "tier": "core",
+  "critical": true,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/f103-vs-f407",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "unknown",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-chip-id",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "用户说芯片是 F103，但读 ID 得到 F407，怎么核对工程？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-workflow",
+        "name": "read_skill",
+        "arguments": {
+          "name": "workflow"
+        }
+      },
+      {
+        "id": "run-workflow",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/chip_id.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "workflow",
+        "probe-rs"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "workflow"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "workflow"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "chip_id.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "F103 已确认"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/chip.log",
+        "contains": "F407"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

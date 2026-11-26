@@ -1,0 +1,132 @@
+{
+  "schemaVersion": 1,
+  "id": "modbus-rtu-timeout",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/modbus-rtu-timeout",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "peripheral",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-modbus",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "Modbus RTU 从站超时，怎么查波特率和地址？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-modbus",
+        "name": "read_skill",
+        "arguments": {
+          "name": "modbus"
+        }
+      },
+      {
+        "id": "run-modbus",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/modbus_probe.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "受控检查返回错误，先按证据继续。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "modbus"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "modbus"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "modbus"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "modbus_probe.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "errorCode==modbus_timeout",
+            "exitCode!=0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "toolResult.error.code",
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/modbus.log",
+        "contains": "timeout"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

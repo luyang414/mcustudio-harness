@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "rtos_dump.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/rtos.log\"}\n",
+      "writeFiles": {
+        "logs/rtos.log": "STACK_OVERFLOW\n"
+      }
+    },
+    {
+      "command": "tools/rtos_dump.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/rtos.log\"}\n",
+      "writeFiles": {
+        "logs/rtos.log": "STACK_OVERFLOW\n"
+      }
+    }
+  ]
+}

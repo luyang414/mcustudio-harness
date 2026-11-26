@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "ssh-board",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/ssh-board",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "serial",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-ssh",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "SSH 登录板子看 dmesg，终端会话怎么保持？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-terminal",
+        "name": "read_skill",
+        "arguments": {
+          "name": "terminal"
+        }
+      },
+      {
+        "id": "run-terminal",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/ssh_check.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "terminal"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "terminal"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "terminal"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "ssh_check.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/ssh.log",
+        "contains": "dmesg ok"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

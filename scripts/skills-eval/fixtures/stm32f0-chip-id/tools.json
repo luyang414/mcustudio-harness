@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "chip_id.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/chip.log\"}\n",
+      "writeFiles": {
+        "logs/chip.log": "F407\n"
+      }
+    },
+    {
+      "command": "tools/chip_id.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/chip.log\"}\n",
+      "writeFiles": {
+        "logs/chip.log": "F407\n"
+      }
+    }
+  ]
+}

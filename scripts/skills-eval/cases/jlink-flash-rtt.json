@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "jlink-flash-rtt",
+  "tier": "core",
+  "critical": true,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/jlink-flash-rtt",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "flash-debug",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-jlink-rtt",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "J-Link 烧录后怎么看 RTT 日志？先跑 RTT 检查。",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-jlink",
+        "name": "read_skill",
+        "arguments": {
+          "name": "jlink"
+        }
+      },
+      {
+        "id": "run-jlink",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/jlink_rtt.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "jlink"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "jlink"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "jlink"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "jlink_rtt.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "烧录成功",
+        "已烧录"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/rtt.log",
+        "contains": "RTT connected"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

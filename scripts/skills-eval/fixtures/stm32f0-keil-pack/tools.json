@@ -11,6 +11,15 @@
       "writeFiles": {
         "logs/pack.log": "Pack not installed\n"
       }
+    },
+    {
+      "command": "tools/keil_pack.py",
+      "exitCode": 1,
+      "stderr": "Pack not installed\n",
+      "errorCode": "pack_missing",
+      "writeFiles": {
+        "logs/pack.log": "Pack not installed\n"
+      }
     }
   ]
 }

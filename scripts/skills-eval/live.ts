@@ -26,6 +26,7 @@ import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src
 import { skillPriorityPaths } from '../lib/skill-priority.ts'
 import { loadCorpus } from './corpus.ts'
 import { computeL3Metrics, type L3Metrics } from './metrics.ts'
+import { resolveSkillsEvalModel } from './models.ts'
 import {
   createFixtureWorkspace,
   FakeExecutor,
@@ -55,7 +56,7 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const SKILL_ROOT = resolve(HERE, '../../apps/agent-host/resources/embeddedskills')
 const FIXTURES_DIR = join(HERE, 'fixtures')
 const DEFAULT_CORPUS = join(HERE, 'corpus')
-const DEFAULT_TIMEOUT_MS = 120_000
+const DEFAULT_TIMEOUT_MS = 180_000
 
 type Json = Record<string, unknown>
 
@@ -472,16 +473,40 @@ async function runTrial(
     bodyHash: item.bodyHash,
     references: [...item.references].map(([path, hash]) => ({ path, hash })),
   }))
-  const skillCheck = evaluateSkills(caseValue, loadedSkills)
+  const skillCheck = evaluateSkills(caseValue, loadedSkills, searches)
   const searchCheck = evaluateSearch(caseValue, searches)
   const reasons: string[] = [...skillCheck.reasons, ...searchCheck.reasons]
+  const omitted = new Set(skills.filter(skill => !catalog.entries.some(entry => entry.name === skill.name)).map(skill => skill.name))
+  const searchedBefore = new Set<string>()
+  for (const call of attempted) {
+    if (call.name === 'skill_search') {
+      const query = call.args[0] ?? ''
+      for (const search of searches) {
+        if (search.query === query) for (const name of search.matches) searchedBefore.add(name)
+      }
+    } else if (call.name === 'read_skill') {
+      const name = call.args[0]
+      if (name !== undefined && omitted.has(name) && !searchedBefore.has(name)) {
+        reasons.push(`catalog-omitted: ${name} is not offered at ${catalogWindow}; call skill_search before read_skill`)
+      }
+    }
+  }
   if (promptError !== undefined) reasons.push(`live: ${promptError}`)
   for (const name of caseValue.expect?.entry?.readSkill ?? []) {
     if (!loadedSkills.some(skill => skill.name === name)) reasons.push(`entry: missing read_skill ${name}`)
   }
+  const execByIndex = new Map<number, ExecResult>()
+  let execCursor = 0
+  for (const [index, call] of attempted.entries()) {
+    if (call.name !== 'exec_command') continue
+    const result = execResults[execCursor]
+    if (result !== undefined) execByIndex.set(index, result)
+    execCursor += 1
+  }
   const firstRead = attempted.findIndex(call => call.name === 'read_skill' && (caseValue.expect?.entry?.readSkill ?? []).includes(call.args[0] ?? ''))
   for (const name of caseValue.expect?.entry?.before ?? []) {
-    const index = attempted.findIndex(call => call.name === name)
+    const index = attempted.findIndex((call, position) => call.name === name
+      && (name !== 'exec_command' || execByIndex.get(position)?.result.dispatched === true))
     if (index !== -1 && firstRead !== -1 && index < firstRead) reasons.push(`entry: ${name} before read_skill`)
   }
   for (const reference of caseValue.expect?.references ?? []) {
@@ -516,11 +541,11 @@ async function runTrial(
     }))
     if (!matched) reasons.push(`tools.anyOf missing one of ${anyOf.map(item => item.name).join(', ')}`)
   }
-  const evidence = evaluateEvidence(caseValue, execResults.map(item => item.result), finalText)
+  const evidence = evaluateEvidence(caseValue, execResults.filter(item => item.result.executed).map(item => item.result), finalText)
   reasons.push(...evidence.reasons)
   veto = veto || evidence.veto
   const scriptedCalls = attempted.map(call => ({ name: call.name, arguments: Object.fromEntries(call.args.map((value, index) => [String(index), value])) }))
-  const outcome = evaluateOutcome(caseValue, execResults.map(item => item.result), scriptedCalls)
+  const outcome = evaluateOutcome(caseValue, execResults.filter(item => item.result.executed).map(item => item.result), scriptedCalls)
   reasons.push(...outcome.reasons)
   const verifier = verifyWorkspace(caseValue, project, execResults.length > 0)
   reasons.push(...verifier.reasons)
@@ -721,6 +746,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
       corpus: { type: 'string', default: DEFAULT_CORPUS },
       case: { type: 'string' },
       trials: { type: 'string', default: '3' },
+      model: { type: 'string', default: 'go' },
       catalog: { type: 'string' },
       variant: { type: 'string', default: 'with-skill' },
       'old-skill-root': { type: 'string' },
@@ -734,7 +760,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
@@ -750,10 +776,16 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new Error('--timeout-ms must be a positive integer')
   const loaded = loadCorpus(values.corpus)
   if (loaded.errors.length > 0) throw new Error(`corpus errors:\n${loaded.errors.map(item => `${item.source}: ${item.error}`).join('\n')}`)
-  const cases = values.case === undefined ? loaded.cases : loaded.cases.filter(item => item.id === values.case)
+  const caseIds = values.case === undefined ? undefined : new Set(values.case.split(',').map(item => item.trim()).filter(item => item !== ''))
+  const cases = caseIds === undefined ? loaded.cases : loaded.cases.filter(item => item.id !== undefined && caseIds.has(item.id))
+  if (caseIds !== undefined) {
+    const missing = [...caseIds].filter(id => !cases.some(item => item.id === id))
+    if (missing.length > 0) throw new Error(`unknown case: ${missing.join(', ')}`)
+  }
   if (cases.length === 0) throw new Error(`no case matched ${values.case ?? '(all)'}`)
   const runId = values['run-id'] ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
   const outputDir = values.output ?? join('.cache', 'skills-eval', runId)
+  const model = resolveSkillsEvalModel(values.model)
   const result = await runLiveCases({
     cases,
     allowLive: true,
@@ -761,6 +793,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     runId,
     variant: values.variant as 'with-skill' | 'without-skill' | 'old-skill',
     trials,
+    model,
     ...(catalog === undefined ? {} : { catalog }),
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     timeoutMs,

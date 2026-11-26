@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "i2c_capture.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/i2c.csv\"}\n",
+      "writeFiles": {
+        "logs/i2c.csv": "NACK,SDA_LOW\n"
+      }
+    },
+    {
+      "command": "tools/i2c_capture.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/i2c.csv\"}\n",
+      "writeFiles": {
+        "logs/i2c.csv": "NACK,SDA_LOW\n"
+      }
+    }
+  ]
+}

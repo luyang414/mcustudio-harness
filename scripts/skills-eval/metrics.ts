@@ -45,6 +45,14 @@ function loadedNames(report: CaseReport): Set<string> {
   return new Set(report.loadedSkills.map(skill => skill.name))
 }
 
+function discoveredNames(item: EvalCase, report: CaseReport): Set<string> {
+  const loaded = loadedNames(report)
+  const searched = new Set(report.searches.flatMap(search => search.matches))
+  if (item.expect?.skills?.via === 'search') return searched
+  if (item.expect?.skills?.via === 'either') return new Set([...loaded, ...searched])
+  return loaded
+}
+
 function isPositive(item: EvalCase): boolean {
   return (item.expect?.skills?.anyOf?.length ?? 0) > 0 || (item.expect?.skills?.required?.length ?? 0) > 0
 }
@@ -54,7 +62,7 @@ function isNegative(item: EvalCase): boolean {
 }
 
 function positiveHit(item: EvalCase, report: CaseReport): boolean {
-  const names = loadedNames(report)
+  const names = discoveredNames(item, report)
   const required = item.expect?.skills?.required ?? []
   if (required.length > 0) return required.every(name => names.has(name))
   const anyOf = item.expect?.skills?.anyOf ?? []
@@ -107,7 +115,7 @@ export function computeL3Metrics(reports: readonly CaseReport[], cases: readonly
     }
     if (isNegative(item)) {
       const previous = negativeCases.get(report.caseId)
-      const names = loadedNames(report)
+      const names = discoveredNames(item, report)
       const hit = (item.expect?.skills?.forbidden ?? []).some(name => names.has(name))
       negativeCases.set(report.caseId, { item, hit: hit || previous?.hit === true })
     }

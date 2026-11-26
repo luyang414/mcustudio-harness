@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "spi_capture.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/spi.csv\"}\n",
+      "writeFiles": {
+        "logs/spi.csv": "MODE=3,CS=0\n"
+      }
+    },
+    {
+      "command": "tools/spi_capture.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/spi.csv\"}\n",
+      "writeFiles": {
+        "logs/spi.csv": "MODE=3,CS=0\n"
+      }
+    }
+  ]
+}

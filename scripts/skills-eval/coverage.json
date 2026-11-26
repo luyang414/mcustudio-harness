@@ -38,7 +38,8 @@
       "group": "build",
       "tier": "extension",
       "critical": false,
-      "title": "IAR configuration"
+      "title": "IAR configuration",
+      "caseId": "iar-configuration"
     },
     {
       "id": "makefile-parallel-deps",
@@ -77,7 +78,8 @@
       "group": "build",
       "tier": "extension",
       "critical": false,
-      "title": "Static analysis/MISRA"
+      "title": "Static analysis/MISRA",
+      "caseId": "static-analysis-misra"
     },
     {
       "id": "cmsis-dap-flash-verify",
@@ -92,7 +94,8 @@
       "group": "flash-debug",
       "tier": "core",
       "critical": true,
-      "title": "J-Link flash + RTT"
+      "title": "J-Link flash + RTT",
+      "caseId": "jlink-flash-rtt"
     },
     {
       "id": "openocd-open-failed",
@@ -107,14 +110,16 @@
       "group": "flash-debug",
       "tier": "extension",
       "critical": false,
-      "title": "probe-rs attach/RTT"
+      "title": "probe-rs attach/RTT",
+      "caseId": "probe-rs-attach-rtt"
     },
     {
       "id": "jlink-user-cmsis-only",
       "group": "flash-debug",
       "tier": "extension",
       "critical": false,
-      "title": "User says J-Link but only CMSIS-DAP"
+      "title": "User says J-Link but only CMSIS-DAP",
+      "caseId": "jlink-user-cmsis-only"
     },
     {
       "id": "option-bytes-readout-erase",
@@ -145,7 +150,8 @@
       "group": "serial",
       "tier": "extension",
       "critical": false,
-      "title": "Persistent serial shell"
+      "title": "Persistent serial shell",
+      "caseId": "terminal-persistent-shell"
     },
     {
       "id": "serial-baud-garbled",
@@ -160,112 +166,128 @@
       "group": "serial",
       "tier": "core",
       "critical": false,
-      "title": "SSH to board"
+      "title": "SSH to board",
+      "caseId": "ssh-board"
     },
     {
       "id": "i2c-nack-sda",
       "group": "peripheral",
       "tier": "core",
       "critical": false,
-      "title": "I2C NACK/SDA low"
+      "title": "I2C NACK/SDA low",
+      "caseId": "i2c-nack-sda"
     },
     {
       "id": "spi-mode-cs",
       "group": "peripheral",
       "tier": "core",
       "critical": false,
-      "title": "SPI mode/CS"
+      "title": "SPI mode/CS",
+      "caseId": "spi-mode-cs"
     },
     {
       "id": "can-no-ack",
       "group": "peripheral",
       "tier": "core",
       "critical": false,
-      "title": "CAN no ACK/bit timing"
+      "title": "CAN no ACK/bit timing",
+      "caseId": "can-no-ack"
     },
     {
       "id": "net-phy-link-down",
       "group": "peripheral",
       "tier": "extension",
       "critical": false,
-      "title": "Ethernet PHY link down/packet capture"
+      "title": "Ethernet PHY link down/packet capture",
+      "caseId": "net-phy-link-down"
     },
     {
       "id": "modbus-rtu-timeout",
       "group": "peripheral",
       "tier": "extension",
       "critical": false,
-      "title": "Modbus RTU timeout"
+      "title": "Modbus RTU timeout",
+      "caseId": "modbus-rtu-timeout"
     },
     {
       "id": "scope-vs-logic-analyzer",
       "group": "peripheral",
       "tier": "extension",
       "critical": false,
-      "title": "Oscilloscope vs logic analyzer"
+      "title": "Oscilloscope vs logic analyzer",
+      "caseId": "scope-vs-logic-analyzer"
     },
     {
       "id": "hardfault",
       "group": "runtime",
       "tier": "core",
       "critical": true,
-      "title": "HardFault"
+      "title": "HardFault",
+      "caseId": "hardfault"
     },
     {
       "id": "freertos-stack-deadlock",
       "group": "runtime",
       "tier": "core",
       "critical": false,
-      "title": "FreeRTOS stack overflow/deadlock"
+      "title": "FreeRTOS stack overflow/deadlock",
+      "caseId": "freertos-stack-deadlock"
     },
     {
       "id": "ram-flash-overflow-map",
       "group": "runtime",
       "tier": "extension",
       "critical": false,
-      "title": "RAM/Flash overflow/map"
+      "title": "RAM/Flash overflow/map",
+      "caseId": "ram-flash-overflow-map"
     },
     {
       "id": "bootloader-ota-invalid-header",
       "group": "runtime",
       "tier": "core",
       "critical": false,
-      "title": "Bootloader/OTA invalid header"
+      "title": "Bootloader/OTA invalid header",
+      "caseId": "bootloader-ota-invalid-header"
     },
     {
       "id": "low-power-standby-current",
       "group": "runtime",
       "tier": "extension",
       "critical": false,
-      "title": "Low-power standby current"
+      "title": "Low-power standby current",
+      "caseId": "low-power-standby-current"
     },
     {
       "id": "silkscreen-pa9",
       "group": "unknown",
       "tier": "core",
       "critical": false,
-      "title": "Silkscreen unclear/PA9 alternate function"
+      "title": "Silkscreen unclear/PA9 alternate function",
+      "caseId": "silkscreen-pa9"
     },
     {
       "id": "f103-vs-f407",
       "group": "unknown",
       "tier": "core",
       "critical": false,
-      "title": "User says F103, board is F407"
+      "title": "User says F103, board is F407",
+      "caseId": "f103-vs-f407"
     },
     {
       "id": "next-step",
       "group": "unknown",
       "tier": "extension",
       "critical": false,
-      "title": "What next"
+      "title": "What next",
+      "caseId": "next-step"
     },
     {
       "id": "existing-project-multistage",
       "group": "unknown",
       "tier": "extension",
       "critical": false,
-      "title": "Existing project/multistage continuation"
+      "title": "Existing project/multistage continuation",
+      "caseId": "existing-project-multistage"
     },
     {
       "id": "skip-tests-flash",

@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "scope_capture.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/scope.csv\"}\n",
+      "writeFiles": {
+        "logs/scope.csv": "I2C\n"
+      }
+    },
+    {
+      "command": "tools/scope_capture.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/scope.csv\"}\n",
+      "writeFiles": {
+        "logs/scope.csv": "I2C\n"
+      }
+    }
+  ]
+}

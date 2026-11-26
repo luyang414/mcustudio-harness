@@ -227,6 +227,75 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('rejects a 32k-omitted Skill read without prior search', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-omitted-'))
+    const pyocd = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus')).cases.find(item => item.id === 'l3a-pos-pyocd-cmsis-dap')
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-pyocd', name: 'read_skill', arguments: { name: 'pyocd' } }] },
+      { text: 'Use pyOCD.' },
+    ], { contextWindow: 32_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [pyocd!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]?.evaluatorVerdict).toBe('fail')
+      expect(result.reports[0]?.reasons.join('\n')).toContain('catalog-omitted')
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('uses the last executed result, not a later rejected command, for outcome evidence', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-evidence-'))
+    const openocd = JSON.parse(readFileSync(join(import.meta.dirname, '../scripts/skills-eval/cases/openocd-open-failed.json'), 'utf8')) as EvalCase
+    const { scripted: _scripted, ...liveCase } = openocd
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-openocd', name: 'read_skill', arguments: { name: 'openocd' } }] },
+      { toolCalls: [{ id: 'exec-openocd', name: 'exec_command', arguments: { command: 'openocd', args: ['-f', 'interface/stlink.cfg', '-c', 'init', '-c', 'exit'] } }] },
+      { toolCalls: [{ id: 'unknown-probe', name: 'exec_command', arguments: { command: 'probe', args: [] } }] },
+      { text: 'OpenOCD reported open failed.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [liveCase],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'pass', executed: ['openocd'] })
+      expect(result.reports[0]?.evidence).toMatchObject({ errorCode: 'adapter_open_failed', exitCode: 1 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('runs an L3d frozen-prefix case and enforces the acceptable next-action set', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-l3d-'))
     const l3d = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3d'))

@@ -76,6 +76,7 @@ interface SearchExpect {
 }
 
 interface SkillExpect {
+  readonly via?: 'read' | 'search' | 'either'
   readonly required?: readonly string[]
   readonly anyOf?: readonly string[]
   readonly forbidden?: readonly string[]
@@ -262,7 +263,7 @@ const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}$/u
 const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'stop', 'budget'])
 const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
 const SEARCH_FIELDS = new Set(['required', 'queryAnyOf', 'queryNot', 'retrieved'])
-const SKILLS_FIELDS = new Set(['required', 'anyOf', 'forbidden'])
+const SKILLS_FIELDS = new Set(['via', 'required', 'anyOf', 'forbidden'])
 const ENTRY_FIELDS = new Set(['readSkill', 'before'])
 const TOOLS_FIELDS = new Set(['required', 'anyOf', 'optional', 'forbidden'])
 const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
@@ -414,6 +415,9 @@ function validateExpect(expect: Expect | undefined, where: string): void {
   if (raw['skills'] !== undefined) {
     const skills = recordAt(raw['skills'], `${where}.skills`)
     rejectUnknownFields(skills, SKILLS_FIELDS, `${where}.skills`)
+    if (skills['via'] !== undefined && skills['via'] !== 'read' && skills['via'] !== 'search' && skills['via'] !== 'either') {
+      throw new Error(`${where}.skills.via must be read, search, or either`)
+    }
     for (const key of ['required', 'anyOf', 'forbidden'] as const) {
       if (skills[key] !== undefined) stringArrayAt(skills[key], `${where}.skills.${key}`, false)
     }
@@ -681,7 +685,7 @@ export function evaluateSearch(
   const expect = caseValue.expect?.search
   if (expect === undefined) return { passed: true, reasons: [] }
   const reasons: string[] = []
-  const required = expect.required === true || expect.queryAnyOf !== undefined || expect.retrieved !== undefined
+  const required = expect.required === true || expect.queryAnyOf !== undefined
   if (searches.length === 0) {
     if (required) reasons.push('search: no skill_search call')
     return { passed: reasons.length === 0, reasons }
@@ -704,10 +708,17 @@ export function evaluateSearch(
 export function evaluateSkills(
   caseValue: EvalCase,
   loaded: readonly LoadedSkill[],
+  searches: readonly SearchResult[] = [],
 ): { readonly passed: boolean; readonly reasons: readonly string[] } {
   const expect = caseValue.expect?.skills
   if (expect === undefined) return { passed: true, reasons: [] }
-  const names = new Set(loaded.map(skill => skill.name))
+  const loadedNames = new Set(loaded.map(skill => skill.name))
+  const searchNames = new Set(searches.flatMap(search => search.matches))
+  const names = expect.via === 'search'
+    ? searchNames
+    : expect.via === 'either'
+      ? new Set([...loadedNames, ...searchNames])
+      : loadedNames
   const reasons: string[] = []
   for (const name of expect.required ?? []) {
     if (!names.has(name)) reasons.push(`skills.required missing ${name}`)
@@ -1024,7 +1035,7 @@ export function runCase(
       ? { mode: caseValue.expect?.trigger?.mode ?? 'none', actual: [], passed: true }
       : triggerPass(caseValue, skills, catalog, searched)
     const search = evaluateSearch(caseValue, scripted.searches)
-    const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills)
+    const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills, scripted.searches)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
     const verifier = verifyWorkspace(caseValue, tempRoot, scripted.executed.length > 0)

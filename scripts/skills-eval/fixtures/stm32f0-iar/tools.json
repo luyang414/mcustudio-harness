@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "iar_config.py"
+      ],
+      "exitCode": 1,
+      "stderr": "configuration error\n",
+      "errorCode": "iar_config",
+      "writeFiles": {
+        "logs/iar.log": "configuration error\n"
+      }
+    },
+    {
+      "command": "tools/iar_config.py",
+      "exitCode": 1,
+      "stderr": "configuration error\n",
+      "errorCode": "iar_config",
+      "writeFiles": {
+        "logs/iar.log": "configuration error\n"
+      }
+    }
+  ]
+}

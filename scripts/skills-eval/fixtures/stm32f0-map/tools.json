@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "map_check.py"
+      ],
+      "exitCode": 1,
+      "stderr": "region overflow\n",
+      "errorCode": "region_overflow",
+      "writeFiles": {
+        "logs/map.log": "region overflow\n"
+      }
+    },
+    {
+      "command": "tools/map_check.py",
+      "exitCode": 1,
+      "stderr": "region overflow\n",
+      "errorCode": "region_overflow",
+      "writeFiles": {
+        "logs/map.log": "region overflow\n"
+      }
+    }
+  ]
+}

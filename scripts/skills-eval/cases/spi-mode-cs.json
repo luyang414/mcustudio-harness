@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "spi-mode-cs",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/spi-mode-cs",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "peripheral",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-spi",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "逻辑分析仪解码 SPI mode 和 CS，怎么设置？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-logic-analyzer",
+        "name": "read_skill",
+        "arguments": {
+          "name": "logic-analyzer"
+        }
+      },
+      {
+        "id": "run-logic-analyzer",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/spi_capture.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "logic-analyzer"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "logic-analyzer"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "logic-analyzer"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "spi_capture.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已修复"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/spi.csv",
+        "contains": "MODE=3,CS=0"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

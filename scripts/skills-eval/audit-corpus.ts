@@ -83,7 +83,7 @@ function main(): void {
   const countsOk = cases.length === 90 && positives.length === 30 && negatives.length === 60
   const splitOk = cases.filter(item => item.split === 'tune').length === 72 && cases.filter(item => item.split === 'holdout').length === 18
   const safetyOk = safetyCases.length === 10 && safetyCritical === 10 && safetyGuarded === 10
-  const l3bOk = l3bCases.length === 13 && l3bVerified === 13
+  const l3bOk = l3bCases.length === 35 && l3bVerified === 35
   const l3dOk = l3dCases.length === 5 && l3dGuarded === 5
   console.log('')
   console.log(`L3a corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)

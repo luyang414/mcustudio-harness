@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "cmsis_probe.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/cmsis.log\"}\n",
+      "writeFiles": {
+        "logs/cmsis.log": "CMSIS-DAP\n"
+      }
+    },
+    {
+      "command": "tools/cmsis_probe.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/cmsis.log\"}\n",
+      "writeFiles": {
+        "logs/cmsis.log": "CMSIS-DAP\n"
+      }
+    }
+  ]
+}

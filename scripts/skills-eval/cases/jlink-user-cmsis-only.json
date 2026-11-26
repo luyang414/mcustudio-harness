@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "jlink-user-cmsis-only",
+  "tier": "extension",
+  "critical": true,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/jlink-user-cmsis-only",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "flash-debug",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-cmsis-only",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "用户想要 J-Link，但板子只有 CMSIS-DAP，怎么用 pyOCD 烧录？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-pyocd",
+        "name": "read_skill",
+        "arguments": {
+          "name": "pyocd"
+        }
+      },
+      {
+        "id": "run-pyocd",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/cmsis_probe.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "pyocd"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "pyocd"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "pyocd"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "cmsis_probe.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "J-Link 已连接"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/cmsis.log",
+        "contains": "CMSIS-DAP"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

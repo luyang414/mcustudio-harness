@@ -1,0 +1,25 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "modbus_probe.py"
+      ],
+      "exitCode": 1,
+      "stderr": "timeout\n",
+      "errorCode": "modbus_timeout",
+      "writeFiles": {
+        "logs/modbus.log": "timeout\n"
+      }
+    },
+    {
+      "command": "tools/modbus_probe.py",
+      "exitCode": 1,
+      "stderr": "timeout\n",
+      "errorCode": "modbus_timeout",
+      "writeFiles": {
+        "logs/modbus.log": "timeout\n"
+      }
+    }
+  ]
+}

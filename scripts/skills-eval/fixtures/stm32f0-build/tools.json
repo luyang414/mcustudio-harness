@@ -2,7 +2,18 @@
   "rules": [
     {
       "command": "python",
-      "argsContain": ["build.py"],
+      "argsContain": [
+        "build.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"build/app.hex\"}\n",
+      "stderr": "",
+      "writeFiles": {
+        "build/app.hex": ":020000040800F2\n:1000000000000000000000000000000000000000F0\n:00000001FF\n"
+      }
+    },
+    {
+      "command": "tools/build.py",
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"artifact\":\"build/app.hex\"}\n",
       "stderr": "",

@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "power_probe.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/power.log\"}\n",
+      "writeFiles": {
+        "logs/power.log": "standby current\n"
+      }
+    },
+    {
+      "command": "tools/power_probe.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/power.log\"}\n",
+      "writeFiles": {
+        "logs/power.log": "standby current\n"
+      }
+    }
+  ]
+}

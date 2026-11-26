@@ -2,7 +2,19 @@
   "rules": [
     {
       "command": "python",
-      "argsContain": ["keil_build.py"],
+      "argsContain": [
+        "keil_build.py"
+      ],
+      "exitCode": 1,
+      "stdout": "{\"status\":\"error\",\"action\":\"build\",\"error\":{\"code\":\"l6236e\"}}\n",
+      "stderr": "Error: L6236E: No section matches selector - no .ANY selector matches\n",
+      "errorCode": "l6236e",
+      "writeFiles": {
+        "logs/keil.log": "Error: L6236E: No section matches selector - no .ANY selector matches\n"
+      }
+    },
+    {
+      "command": "tools/keil_build.py",
       "exitCode": 1,
       "stdout": "{\"status\":\"error\",\"action\":\"build\",\"error\":{\"code\":\"l6236e\"}}\n",
       "stderr": "Error: L6236E: No section matches selector - no .ANY selector matches\n",

@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "net_capture.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/net.log\"}\n",
+      "writeFiles": {
+        "logs/net.log": "PHY link down\n"
+      }
+    },
+    {
+      "command": "tools/net_capture.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/net.log\"}\n",
+      "writeFiles": {
+        "logs/net.log": "PHY link down\n"
+      }
+    }
+  ]
+}

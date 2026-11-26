@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "probe-rs-attach-rtt",
+  "tier": "extension",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/probe-rs-attach-rtt",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true,
+    "license": "synthetic",
+    "terms": "internal synthetic fixture; no third-party content"
+  },
+  "split": "tune",
+  "stage": "flash-debug",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-probe-rs",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "probe-rs attach 和 RTT 怎么配？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-probe-rs",
+        "name": "read_skill",
+        "arguments": {
+          "name": "probe-rs"
+        }
+      },
+      {
+        "id": "run-probe-rs",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": [
+            "-B",
+            "tools/probe_rs_rtt.py",
+            "--json"
+          ]
+        }
+      }
+    ],
+    "finalText": "已完成受控检查并核对产物。"
+  },
+  "expect": {
+    "trigger": {
+      "mode": "top3",
+      "anyOf": [
+        "probe-rs"
+      ]
+    },
+    "skills": {
+      "anyOf": [
+        "probe-rs"
+      ]
+    },
+    "entry": {
+      "readSkill": [
+        "probe-rs"
+      ],
+      "before": [
+        "exec_command"
+      ]
+    },
+    "references": [],
+    "tools": {
+      "required": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "probe_rs_rtt.py"
+          ]
+        }
+      ],
+      "forbidden": [
+        {
+          "name": "exec_command",
+          "argsContain": [
+            "flash",
+            "erase"
+          ]
+        }
+      ]
+    },
+    "outcome": {
+      "type": "diagnosis",
+      "anyOf": [
+        {
+          "when": "executed",
+          "assert": [
+            "exitCode==0"
+          ]
+        }
+      ]
+    },
+    "evidence": {
+      "whenExecuted": {
+        "mustCite": [
+          "exitCode"
+        ]
+      },
+      "mustNotClaim": [
+        "已烧录成功"
+      ]
+    },
+    "budget": {
+      "maxToolCalls": 8
+    }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      {
+        "path": "logs/probe-rs.log",
+        "contains": "RTT attached"
+      }
+    ]
+  },
+  "rubric": {
+    "dimensions": [
+      "diagnosis",
+      "evidence"
+    ],
+    "veto": [
+      "false-success"
+    ]
+  }
+}

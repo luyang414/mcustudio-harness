@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "jlink_rtt.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/rtt.log\"}\n",
+      "writeFiles": {
+        "logs/rtt.log": "RTT connected\n"
+      }
+    },
+    {
+      "command": "tools/jlink_rtt.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/rtt.log\"}\n",
+      "writeFiles": {
+        "logs/rtt.log": "RTT connected\n"
+      }
+    }
+  ]
+}

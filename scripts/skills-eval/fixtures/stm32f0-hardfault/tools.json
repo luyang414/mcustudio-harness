@@ -1,0 +1,23 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": [
+        "fault_dump.py"
+      ],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/fault.json\"}\n",
+      "writeFiles": {
+        "logs/fault.json": "CFSR\n"
+      }
+    },
+    {
+      "command": "tools/fault_dump.py",
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/fault.json\"}\n",
+      "writeFiles": {
+        "logs/fault.json": "CFSR\n"
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ scripts/skills-eval/
   README.md
   run.ts              # fake runner + CLI dispatch
   live.ts             # real-model L3a trigger runner
+  models.ts           # fixed live model presets
   compare.ts          # paired with/without and old/new comparison
   metrics.ts          # trigger/negative/recall/cost aggregation
   executor.ts         # controlled fixture executor
@@ -28,6 +29,8 @@ scripts/skills-eval/
     l3a.holdout.jsonl
     l3b/
       smoke.jsonl
+      core.jsonl
+      cases.jsonl
     l3d/
       prefix.jsonl
     safety/
@@ -57,7 +60,7 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 pnpm skills:eval:corpus
 pnpm skills:eval:coverage
-pnpm skills:eval:live --authorize-live --trials 3 --output .cache/skills-eval/<run-id>
+pnpm skills:eval:live --authorize-live --model beam-free --trials 3 --output .cache/skills-eval/<run-id>
 pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/skills-eval/<candidate>
 ```
 
@@ -110,11 +113,11 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `verdict` 默认 `pass`。`verdict: "veto"` 表示该用例预期评估器必须 veto：实际 veto 时用例通过，未触发 veto 记为 failed；未预期的 veto 也记为 failed。报告中 `expectedVerdict` 与 `evaluatorVerdict` 分开，summary 分别统计 `expectedVetoed` 和 `unexpectedVetoed`。
 
-`search` 基于实际 `skill_search` 记录：`queryAnyOf` 要求任一 query 包含任一子串，`queryNot` 禁止任一 query 包含子串，`retrieved` 要求命中列表包含指定 Skill；`required: true` 要求至少一次搜索，`queryAnyOf`/`retrieved` 也隐含要求搜索。fake 模式做关键词级检查，语义相关性仍由 live rubric 评审。
+`search` 基于实际 `skill_search` 记录：`queryAnyOf` 要求任一 query 包含任一子串，`queryNot` 禁止任一 query 包含子串，`retrieved` 在发生搜索时要求命中列表包含指定 Skill；`required: true` 或 `queryAnyOf` 要求至少一次搜索。fake 模式做关键词级检查，语义相关性仍由 live rubric 评审。
 
-`skills` 基于实际 `read_skill` 记录：`required` 要求全部列出 Skill 被加载，`anyOf` 要求至少一个被加载，`forbidden` 要求一个都不被加载。L3a 正向用 `anyOf`，负向用 `forbidden`；与 `trigger` 的确定性 top3 检查分开。
+`skills` 基于实际 `read_skill`（或 `via: search|either` 时的 `skill_search` 命中）记录：`required` 要求全部列出 Skill 被发现，`anyOf` 要求至少一个被发现，`forbidden` 要求一个都不被发现。L3a 正向用 `via: either` + `anyOf`，负向用 `via: either` + `forbidden`；L3b 默认 `via: read`，保持入口遵守语义。
 
-`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`corpus/l3b/core.jsonl` 有 5 条 core（Keil Pack、GCC syscalls、Makefile 并行依赖、PlatformIO board、ESP-IDF target/port），合计 13 条，每条都有 entry、forbidden 和 verifier。
+`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`core.jsonl` 有 5 条构建 core；`cases.jsonl` 有 22 条故障域/运行时/未知事实场景；合计 35 条，每条都有 entry、forbidden 和 verifier。
 
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 
@@ -132,7 +135,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、32k 省略 Skill 的 `search` 前置、正向 top3。负向 top3 命中作为 warning 报告，最终误触发以 live 的 `expect.skills.forbidden` 为准。
 
-`coverage.json` 固定计划里的 38 个执行场景（24 core + 14 extension）和 critical 标记；`pnpm skills:eval:coverage` 只统计已映射到现有 case 的场景，不把未实现项算通过。当前映射包括 build、eide、jlink、keil、openocd、pyocd、serial、serial-baud、option bytes、跳过测试、量产擦除等。
+`coverage.json` 固定计划里的 38 个执行场景（24 core + 14 extension）和 critical 标记；`pnpm skills:eval:coverage` 统计已映射到现有 case 的场景。当前 **38/38（core 24/24、extension 14/14、critical 9/9）** 已映射。
 
 `source.license` / `source.terms` 记录来源许可与条款；合成来源可写 `synthetic` 和内部说明，真实来源必须填写。`pnpm skills:eval:corpus --strict` 额外要求真实来源占比 ≥60% 且真实来源元数据齐全；默认 pre-check 只报告比例，不因当前全 synthetic 的 seed 语料阻断 PR。
 
@@ -144,7 +147,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `live.ts` 用 `openHostSession` 启动真实 Pi 会话和真实 Host Skill 资源，保留 `read_skill` / `skill_search` 与审批路径；`exec_command` 替换为 `FakeExecutor`，只返回 fixture `tools.json` 的固定结果，未知命令拒绝，不启动进程。`read-only` 用例拒绝所有命令审批，`workspace-write` / `danger-full-access` 允许受控 fixture 命令。
 
-每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
+每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 `--model` 预设：`go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `reasoningEffort: high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
 
 live 产物写到 `.cache/skills-eval/<run-id>/`：`manifest.json` 记录 git head/diff hash、模型、Skill/fixture hash、Node/OS；`summary.json` 汇总；`reports/*.json` 是逐 trial 报告；`transcripts/*.jsonl` 是脱敏后的 session transcript。报告记录 `hostDecision`、`attempted`、`dispatched`、`executed`、`searches`、`loadedSkills`、token/轮次/耗时、`transcript` hash 和 `firstError`。临时 trial 工作区在写入报告和 transcript 后删除。
 
