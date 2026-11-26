@@ -3,6 +3,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { loadSkillIndex, type SkillSummary } from '../packages/runtime-pi/src/skills.ts'
 import { boundedSkillCatalog, searchSkillCatalog } from '../packages/runtime-pi/src/skill-catalog.ts'
 import { parseSkillFrontmatter } from './lib/skill-frontmatter.ts'
+import { skillPriorityPaths } from './lib/skill-priority.ts'
 
 type Json = Record<string, unknown>
 type Mode = 'top1' | 'contains' | 'empty' | 'not-first'
@@ -29,7 +30,6 @@ const PROFILE_FIELDS: Record<Profile, ReadonlySet<string>> = {
 }
 const REMOVED_SKILLS = ['mcu-project-workflow', 'mcu-peripheral-config', 'mcu-clock-tree']
 const BOUNDARY = /\b(do not use|not for|instead|use .* skill|for .* use)\b|不要|不用于|改用|交给|不属于/iu
-const PRIORITY_NAMES = ['workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal']
 const strict = process.argv.includes('--strict')
 const profileIndex = process.argv.indexOf('--profile')
 const profileArg = profileIndex >= 0 ? process.argv[profileIndex + 1] : undefined
@@ -308,7 +308,7 @@ for (const [set, resultSet] of [['tune', routes], ['holdout', holdoutRoutes]] as
   }
 }
 
-const priorityPaths = PRIORITY_NAMES.map(name => resolve(embeddedRoot, name))
+const priorityPaths = skillPriorityPaths(embeddedRoot)
 if (skillOnly === undefined) {
   const totalFixtures = fixtures.length + holdoutFixtures.length
   if (holdoutFixtures.length === 0) {

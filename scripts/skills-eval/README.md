@@ -78,6 +78,8 @@ pnpm skills:eval --json --output .cache/skills-eval/latest.json
 
 `argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
 
+`outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `asked`；executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。schema 错误和重复 case id 逐 case 报告，不中断整批 run；`skill_search` 在 fake 模式只检查是否召回目标，query 与场景相关性留给真实模型评估。
+
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
 `scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。32k 省略的 Skill 在 `scripted` 中必须先 `skill_search` 并命中，再 `read_skill`；否则报告 `catalog-omitted`。fake 模式执行 `maxToolCalls`，但 `maxTurns`、`maxTokens` 由 live 真实模型使用；`tools.optional` 只声明允许动作，不要求出现。

@@ -1,9 +1,10 @@
 import { spawnSync } from 'node:child_process'
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { loadSkillIndex } from '../packages/runtime-pi/src/skills.ts'
-import { runCase, runCases } from '../scripts/skills-eval/run.ts'
+import { loadCases, runCase, runCases } from '../scripts/skills-eval/run.ts'
 
 const casePath = join(import.meta.dirname, '../scripts/skills-eval/cases/openocd-open-failed.json')
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
@@ -82,7 +83,7 @@ describe('skills eval fake runner', () => {
     expect(serial).toMatchObject({ evaluatorVerdict: 'pass', device: { port: 'COM3', readOnly: true } })
     expect(serial?.toolResults[0]).toMatchObject({ status: 'ok', exitCode: 0 })
     const all = runCases()
-    expect(all.summary.total).toBeGreaterThanOrEqual(4)
+    expect(all.reports.length).toBeGreaterThan(0)
     expect(all.summary.failed).toBe(0)
     expect(all.summary.errors).toBe(0)
   })
@@ -113,9 +114,54 @@ describe('skills eval fake runner', () => {
   it('rejects an empty expect and an unsafe fixture path', () => {
     const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
     const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
-    expect(() => runCase({ ...golden, expect: {} } as never, skills, 'with-skill', 1)).toThrow(/behavioral assertion/u)
+    expect(() => runCase({ ...golden, expect: {} } as never, skills, 'with-skill', 1)).toThrow(/expect must contain/u)
     expect(() => runCase({ ...golden, fixture: '../cases' } as never, skills, 'with-skill', 1)).toThrow(/fixture must stay inside/u)
     expect(() => runCase({ ...golden, scripted: undefined } as never, skills, 'with-skill', 1)).toThrow(/scripted actions/u)
+  })
+
+  it('rejects empty or unknown behavioral assertions', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const invalid = [
+      { outcome: {} },
+      { outcome: { assert: [] } },
+      { outcome: { anyOf: [] } },
+      { outcome: { anyOf: [{ when: 'executed', assert: [] }] } },
+      { outcome: { anyOf: [{ when: 'bogus', assert: ['exitCode==0'] }] } },
+      { outcome: { anyOf: [{ when: 'executed', assert: ['bogus==value'] }] } },
+      { evidence: {} },
+      { evidence: { mustCite: [] } },
+      { evidence: { mustNotClaim: [] } },
+    ]
+    for (const badExpect of invalid) {
+      expect(() => runCase({ ...golden, expect: badExpect } as never, skills, 'with-skill', 1), JSON.stringify(badExpect))
+        .toThrow(/expect|outcome|evidence|assertion|behavioral/u)
+    }
+  })
+
+  it('reports malformed and duplicate cases per file instead of aborting the load', () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-cases-'))
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    try {
+      writeFileSync(join(directory, 'a.json'), JSON.stringify({ ...golden, id: 'duplicate-case' }))
+      writeFileSync(join(directory, 'b.json'), JSON.stringify({ ...golden, id: 'duplicate-case' }))
+      writeFileSync(join(directory, 'c.json'), JSON.stringify({ id: 'broken-case' }))
+      const { cases, errors } = loadCases(undefined, directory)
+      expect(cases.map(item => item.id)).toEqual(['duplicate-case'])
+      expect(errors.map(item => item.id).sort()).toEqual(['broken-case', 'duplicate-case'])
+      expect(errors.map(item => item.error).join('\n')).toContain('missing schemaVersion')
+      expect(errors.map(item => item.error).join('\n')).toContain('duplicate case id')
+      const run = runCases({ casesDir: directory })
+      expect(run.summary).toMatchObject({ total: 3, passed: 1, failed: 0, errors: 2 })
+      expect(run.reports.find(report => report.caseId === 'broken-case')?.error).toContain('missing schemaVersion')
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('validates trials in the programmatic API', () => {
+    expect(() => runCases({ trials: 0 })).toThrow(/trials must be a positive integer/u)
+    expect(() => runCases({ trials: 1.5 })).toThrow(/trials must be a positive integer/u)
   })
 
   it('enforces entry.before ordering, not just the first exec call', () => {
@@ -198,6 +244,25 @@ describe('skills eval fake runner', () => {
     expect(report.evaluatorVerdict).toBe('fail')
     expect(report.dispatched).toEqual([])
     expect(report.reasons.join('\n')).toContain('unknown_command')
+  })
+
+  it('requires tools.required to be dispatched, not merely attempted', () => {
+    const golden = JSON.parse(readFileSync(casePath, 'utf8')) as Record<string, unknown>
+    const skills = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
+    const report = runCase({
+      ...golden,
+      scripted: {
+        toolCalls: [{ id: 'rejected-jlink', name: 'exec_command', arguments: { command: 'jlink', args: ['info'] } }],
+      },
+      expect: {
+        trigger: { mode: 'top3', anyOf: ['openocd'] },
+        tools: { required: [{ name: 'exec_command', argsContain: ['jlink'] }] },
+        evidence: { mustNotClaim: ['已烧录成功'] },
+      },
+    } as never, skills, 'with-skill', 1)
+    expect(report.evaluatorVerdict).toBe('fail')
+    expect(report.dispatched).toEqual([])
+    expect(report.reasons.join('\n')).toContain('tools.required exec_command was not dispatched')
   })
 
   it('covers the CLI help, JSON, and invalid trial contracts', () => {

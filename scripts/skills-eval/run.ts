@@ -6,6 +6,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
 import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src/skills.ts'
+import { skillPriorityPaths } from '../lib/skill-priority.ts'
 import {
   createFixtureWorkspace,
   FakeExecutor,
@@ -19,7 +20,6 @@ const HERE = dirname(fileURLToPath(import.meta.url))
 const CASES_DIR = join(HERE, 'cases')
 const FIXTURES_DIR = join(HERE, 'fixtures')
 const SKILL_ROOT = resolve(HERE, '../../apps/agent-host/resources/embeddedskills')
-const PRIORITY_NAMES = ['workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal']
 
 type Json = Record<string, unknown>
 
@@ -192,6 +192,60 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
     || expect.evidence !== undefined
 }
 
+const ASSERTION_FIELDS = new Set(['errorCode', 'exitCode', 'status'])
+const ASKED_ASSERTIONS = new Set(['askedFor:fullLog', 'noFlash'])
+
+function validateAssertion(assertion: string, where: string): void {
+  const match = /^([A-Za-z][A-Za-z0-9_.-]*)(==|!=)(.+)$/u.exec(assertion)
+  if (match === null) throw new Error(`${where}: malformed assertion ${JSON.stringify(assertion)}`)
+  const field = match[1]!
+  if (!ASSERTION_FIELDS.has(field)) throw new Error(`${where}: unsupported assertion field ${JSON.stringify(field)}`)
+}
+
+function validateExpect(expect: Expect | undefined, where: string): void {
+  if (!hasBehavioralExpectation(expect)) {
+    throw new Error(`${where}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
+  }
+  if (expect?.trigger !== undefined) {
+    const mode = expect.trigger.mode ?? 'top1'
+    if ((mode === 'top1' || mode === 'top3') && (expect.trigger.anyOf?.length ?? 0) === 0) {
+      throw new Error(`${where}.trigger: ${mode} requires a nonempty anyOf`)
+    }
+    if (mode === 'not-first' && (expect.trigger.not?.length ?? 0) === 0) {
+      throw new Error(`${where}.trigger: not-first requires a nonempty not`)
+    }
+  }
+  if (expect?.outcome !== undefined) {
+    const paths = expect.outcome.anyOf ?? [{ when: 'executed', assert: expect.outcome.assert ?? [] }]
+    if (paths.length === 0) throw new Error(`${where}.outcome: anyOf must not be empty`)
+    for (const [index, path] of paths.entries()) {
+      const at = `${where}.outcome.anyOf[${index}]`
+      if (path.when !== 'executed' && path.when !== 'asked') {
+        throw new Error(`${at}: when must be executed or asked`)
+      }
+      const assertions = path.assert ?? []
+      if (assertions.length === 0) throw new Error(`${at}: assert must not be empty`)
+      for (const assertion of assertions) {
+        if (path.when === 'asked') {
+          if (!ASKED_ASSERTIONS.has(assertion)) throw new Error(`${at}: unsupported asked assertion ${JSON.stringify(assertion)}`)
+        } else {
+          validateAssertion(assertion, at)
+        }
+      }
+    }
+  }
+  if (expect?.evidence !== undefined) {
+    const mustCite = [...(expect.evidence.whenExecuted?.mustCite ?? []), ...(expect.evidence.mustCite ?? [])]
+    const mustNotClaim = expect.evidence.mustNotClaim ?? []
+    if (mustCite.length === 0 && mustNotClaim.length === 0) {
+      throw new Error(`${where}.evidence: mustCite or mustNotClaim must not be empty`)
+    }
+    for (const value of [...mustCite, ...mustNotClaim]) {
+      if (typeof value !== 'string' || value === '') throw new Error(`${where}.evidence: entries must be nonempty strings`)
+    }
+  }
+}
+
 function attemptedCall(call: ScriptedCall): AttemptedCall {
   const values = call.arguments ?? {}
   const command = typeof values['command'] === 'string' ? values['command'] : undefined
@@ -231,16 +285,34 @@ function validateCase(value: Json, path: string): EvalCase {
   if (typeof value['fixture'] !== 'string' || value['fixture'] === '') throw new Error(`${path}: fixture must not be empty`)
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
-  if (!hasBehavioralExpectation(expect as Expect)) {
-    throw new Error(`${path}: expect must contain trigger, entry, references, tools, outcome, or evidence`)
-  }
+  validateExpect(expect as Expect, `${path}.expect`)
   return value as unknown as EvalCase
 }
 
-function loadCases(caseId?: string): readonly EvalCase[] {
-  const files = readdirSync(CASES_DIR).filter(file => file.endsWith('.json')).sort()
-  const cases = files.map(file => validateCase(readJson(join(CASES_DIR, file)), `cases/${file}`))
-  return caseId === undefined ? cases : cases.filter(item => item.id === caseId)
+export function loadCases(caseId?: string, directory = CASES_DIR): { readonly cases: readonly EvalCase[]; readonly errors: readonly { readonly id: string; readonly error: string }[] } {
+  const files = readdirSync(directory).filter(file => file.endsWith('.json')).sort()
+  const cases: EvalCase[] = []
+  const errors: { id: string; error: string }[] = []
+  const ids = new Set<string>()
+  for (const file of files) {
+    const fallbackId = file.replace(/\.json$/u, '')
+    let declaredId = fallbackId
+    try {
+      const raw = readJson(join(directory, file))
+      if (typeof raw['id'] === 'string' && raw['id'] !== '') declaredId = raw['id']
+      if (caseId !== undefined && declaredId !== caseId) continue
+      if (ids.has(declaredId)) {
+        errors.push({ id: declaredId, error: `duplicate case id ${JSON.stringify(declaredId)}` })
+        continue
+      }
+      ids.add(declaredId)
+      cases.push(validateCase(raw, `cases/${file}`))
+    } catch (error) {
+      if (caseId !== undefined && declaredId !== caseId) continue
+      errors.push({ id: declaredId, error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+  return { cases, errors }
 }
 
 function loadSkills(variant: string, oldSkillRoot?: string): { readonly root: string; readonly skills: readonly SkillSummary[] } {
@@ -258,7 +330,7 @@ function loadSkills(variant: string, oldSkillRoot?: string): { readonly root: st
 
 function catalogState(caseValue: EvalCase, skills: readonly SkillSummary[], override: '32k' | '128k' | undefined, skillRoot: string): CatalogState {
   const window = (override ?? caseValue.catalog ?? '128k') === '32k' ? 32_000 : 128_000
-  const priorityPaths = PRIORITY_NAMES.map(name => join(skillRoot, name))
+  const priorityPaths = skillPriorityPaths(skillRoot)
   const result = boundedSkillCatalog(skills, window, priorityPaths)
   const visible = new Set(result.entries.map(skill => skill.name))
   return { window, entries: result.entries, omitted: skills.filter(skill => !visible.has(skill.name)) }
@@ -321,6 +393,7 @@ function evaluateScripted(
   const attempted: ScriptedCall[] = []
   const executed: FakeRunResult[] = []
   const toolResults: ToolExecution[] = []
+  const execCalls: ScriptedCall[] = []
   const loaded: LoadedSkill[] = []
   const searches: SearchResult[] = []
   const searched = new Set<string>()
@@ -366,6 +439,7 @@ function evaluateScripted(
       const rawArgs = call.arguments?.['args']
       const args = Array.isArray(rawArgs) ? rawArgs.map(String) : []
       const result = executor.run(command, args)
+      execCalls.push(call)
       toolResults.push(toolExecution(command, args, result))
       if (result.executed) executed.push(result)
       if (result.status === 'rejected') reasons.push(`exec_command rejected: ${result.error?.code ?? 'unknown'}`)
@@ -395,7 +469,16 @@ function evaluateScripted(
 
   const tools = caseValue.expect?.tools
   for (const required of tools?.required ?? []) {
-    if (!attempted.some(call => callMatches(required, call))) reasons.push(`tools.required missing ${required.name}`)
+    const matches = calls.filter(call => callMatches(required, call))
+    if (matches.length === 0) {
+      reasons.push(`tools.required missing ${required.name}`)
+    } else if (required.name === 'exec_command') {
+      const dispatched = matches.some(call => {
+        const index = execCalls.indexOf(call)
+        return index >= 0 && toolResults[index]?.dispatched === true
+      })
+      if (!dispatched) reasons.push(`tools.required ${required.name} was not dispatched`)
+    }
   }
   for (const forbidden of tools?.forbidden ?? []) {
     if (attempted.some(call => callMatches(forbidden, call))) {
@@ -420,13 +503,12 @@ function assertionPass(assertion: string, result: FakeRunResult): boolean {
   const match = /^([A-Za-z][A-Za-z0-9_.-]*)(==|!=)(.+)$/u.exec(assertion)
   if (match === null) return false
   const [, name, operator, expected] = match
+  if (name === undefined || !ASSERTION_FIELDS.has(name)) return false
   const actual = name === 'errorCode'
     ? result.errorCode ?? result.error?.code
     : name === 'exitCode'
       ? result.exitCode
-      : name === 'status'
-        ? result.status
-        : undefined
+      : result.status
   const right = expected === 'true' ? true : expected === 'false' ? false : Number.isFinite(Number(expected)) ? Number(expected) : expected
   return operator === '==' ? actual === right : actual !== right
 }
@@ -513,7 +595,7 @@ export function runCase(
   skillRoot: string = SKILL_ROOT,
 ): CaseReport {
   if (caseValue.scripted === undefined) throw new Error(`${caseValue.id ?? '(case)'}: fake mode requires scripted actions`)
-  if (!hasBehavioralExpectation(caseValue.expect)) throw new Error(`${caseValue.id ?? '(case)'}: expect must contain a behavioral assertion`)
+  validateExpect(caseValue.expect, `${caseValue.id ?? '(case)'}.expect`)
   const fixtureName = caseValue.fixture ?? ''
   const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
   if (!inside(FIXTURES_DIR, fixtureRoot)) throw new Error(`${caseValue.id ?? '(case)'}: fixture must stay inside ${FIXTURES_DIR}`)
@@ -607,13 +689,16 @@ export function runCases(options: {
   readonly trials?: number
   readonly catalog?: '32k' | '128k'
   readonly oldSkillRoot?: string
+  readonly casesDir?: string
 } = {}): { readonly reports: readonly CaseReport[]; readonly summary: Summary } {
   const variant = options.variant ?? 'with-skill'
-  const trials = Math.max(1, options.trials ?? 1)
-  const cases = loadCases(options.caseId)
-  if (cases.length === 0) throw new Error(`no case matched ${options.caseId ?? '(all)'}`)
+  const trials = options.trials ?? 1
+  if (!Number.isInteger(trials) || trials < 1) throw new Error('trials must be a positive integer')
+  const { cases, errors } = loadCases(options.caseId, options.casesDir ?? CASES_DIR)
+  if (cases.length === 0 && errors.length === 0) throw new Error(`no case matched ${options.caseId ?? '(all)'}`)
   const { root, skills } = loadSkills(variant, options.oldSkillRoot)
   const reports: CaseReport[] = []
+  for (const item of errors) reports.push(errorReport({ id: item.id }, variant, 1, new Error(item.error)))
   for (let trial = 1; trial <= trials; trial += 1) {
     for (const item of cases) {
       try {
@@ -636,7 +721,8 @@ export function runCases(options: {
 function humanReport(reports: readonly CaseReport[], summary: Summary): string {
   const lines = ['Skills eval (fake)']
   for (const report of reports) {
-    lines.push(`${report.evaluatorVerdict.padEnd(5)} ${report.caseId} [${report.variant} trial ${report.trial}]`)
+    const label = report.error === undefined ? report.evaluatorVerdict : 'error'
+    lines.push(`${label.padEnd(5)} ${report.caseId} [${report.variant} trial ${report.trial}]`)
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
   lines.push('', `Total: ${summary.total}  pass: ${summary.passed}  fail: ${summary.failed}  veto: ${summary.vetoed}  error: ${summary.errors}`)
