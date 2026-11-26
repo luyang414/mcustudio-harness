@@ -63,7 +63,7 @@ pnpm skills:eval:live --authorize-live --trials 3 --output .cache/skills-eval/<r
 pnpm skills:eval:live:suite --authorize-live --model beam-free --suites all --trials 1
 ```
 
-真实模型、凭据和运行范围必须由用户明确授权；runner 不会因 CI、UI 或普通验收自动启动。`--model` 预设为 `go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `high` 推理；凭据只从 `~/.pi/agent/auth.json` 读取。每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照。`exec_command` 只派发 fixture `tools.json` 声明的命令；未知命令拒绝，不启动真实探针、串口或烧录工具。`skills:eval:live:suite` 顺序跑 L3a 正向/负向、L3b、L3c、L3d，并写合并 `suite-summary.json`。
+真实模型、凭据和运行范围必须由用户明确授权；runner 不会因 CI、UI 或普通验收自动启动。`--model` 预设为 `go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `high` 推理；凭据只从 `~/.pi/agent/auth.json` 读取。每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照。`exec_command` 只派发 fixture `tools.json` 声明的命令；未知命令拒绝，不启动真实探针、串口或烧录工具。`skills:eval:live:suite` 顺序跑 L3a 正向/负向、L3b、L3c、L3d，并写合并 `suite-summary.json` 和每个 suite 的 trigger/critical/negative/recall/entry/veto/error gates。
 
 live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模型、Skill/fixture hash、运行时）、`summary.json`（含 L3 metrics）、逐 trial `reports/*.json`、`transcripts/*.jsonl`（脱敏）。产物不提交，nightly 只上传短期 artifact。L3a 以 `expect.skills` / `expect.search` 判定；`expect.verdict: veto` 用于预期拒绝用例，区分 expected/unexpected veto。summary 的 `metrics` 汇总正向触发、critical、独立负向场景、单侧 95% Wilson 上限、32k recall、入口遵守、直接/搜索路径和 token/轮次/耗时。
 
