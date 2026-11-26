@@ -1,0 +1,15 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": ["jlink_tool.py"],
+      "exitCode": 1,
+      "stdout": "{\"status\":\"error\",\"action\":\"info\",\"error\":{\"code\":\"target_not_found\"}}\n",
+      "stderr": "Error: target not found\n",
+      "errorCode": "target_not_found",
+      "writeFiles": {
+        "logs/jlink.log": "Error: target not found\n"
+      }
+    }
+  ]
+}

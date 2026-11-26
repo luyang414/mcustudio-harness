@@ -1,0 +1,14 @@
+{
+  "rules": [
+    {
+      "command": "python",
+      "argsContain": ["eide_build.py"],
+      "exitCode": 0,
+      "stdout": "{\"status\":\"ok\",\"action\":\"build\",\"artifact\":\"build/eide.elf\"}\n",
+      "stderr": "",
+      "writeFiles": {
+        "build/eide.elf": "ELF eide fixture\n"
+      }
+    }
+  ]
+}

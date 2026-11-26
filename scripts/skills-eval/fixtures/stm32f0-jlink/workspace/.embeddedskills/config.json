@@ -1,0 +1,7 @@
+{
+  "jlink": {
+    "interface": "SWD",
+    "target": "STM32F4",
+    "probe": "J-Link"
+  }
+}

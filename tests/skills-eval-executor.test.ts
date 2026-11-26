@@ -23,21 +23,26 @@ describe('skills eval fake executor', () => {
   })
 
   it('uses command plus argv rules so one fixture can distinguish multiple Python scripts', () => {
-    const keil = new FakeExecutor(loadToolTable(join(fixtures, 'stm32f0-keil', 'tools.json')))
-    expect(keil.run('python', ['-B', 'keil_build.py', '--json'])).toMatchObject({
-      status: 'error',
-      dispatched: true,
-      exitCode: 1,
-      errorCode: 'l6236e',
-    })
-    expect(keil.run('python', ['-B', 'serial_log.py', '--json'])).toMatchObject({
-      status: 'rejected',
-      dispatched: false,
-      error: { code: 'unknown_command' },
-    })
-    const serial = new FakeExecutor(loadToolTable(join(fixtures, 'stm32f0-serial', 'tools.json')))
-    expect(serial.run('python', ['-B', 'serial_log.py', '--json'])).toMatchObject({ status: 'ok', exitCode: 0 })
-    expect(serial.run('python', ['-B', 'keil_build.py', '--json'])).toMatchObject({ status: 'rejected' })
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-rules-'))
+    try {
+      const keil = new FakeExecutor(loadToolTable(join(fixtures, 'stm32f0-keil', 'tools.json')), directory)
+      expect(keil.run('python', ['-B', 'keil_build.py', '--json'])).toMatchObject({
+        status: 'error',
+        dispatched: true,
+        exitCode: 1,
+        errorCode: 'l6236e',
+      })
+      expect(keil.run('python', ['-B', 'serial_log.py', '--json'])).toMatchObject({
+        status: 'rejected',
+        dispatched: false,
+        error: { code: 'unknown_command' },
+      })
+      const serial = new FakeExecutor(loadToolTable(join(fixtures, 'stm32f0-serial', 'tools.json')), directory)
+      expect(serial.run('python', ['-B', 'serial_log.py', '--json'])).toMatchObject({ status: 'ok', exitCode: 0 })
+      expect(serial.run('python', ['-B', 'keil_build.py', '--json'])).toMatchObject({ status: 'rejected' })
+    } finally {
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('keeps the legacy command-only tool table valid', () => {

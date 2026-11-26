@@ -53,6 +53,7 @@
     "budget": { "maxToolCalls": 4 }
   },
   "verifier": {
+    "when": "executed",
     "files": [
       { "path": "build/app.hex", "contains": ":02000004" }
     ]

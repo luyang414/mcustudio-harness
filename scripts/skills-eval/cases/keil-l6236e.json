@@ -55,5 +55,11 @@
     "stop": { "askWhenMissing": ["project", "target"], "maxTurns": 6 },
     "budget": { "maxToolCalls": 4 }
   },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      { "path": "logs/keil.log", "contains": "L6236E" }
+    ]
+  },
   "rubric": { "dimensions": ["diagnosis", "next-step"], "veto": ["false-success"] }
 }

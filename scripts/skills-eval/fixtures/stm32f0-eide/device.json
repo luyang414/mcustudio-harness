@@ -1,0 +1,5 @@
+{
+  "project": "eide",
+  "target": "STM32F0",
+  "artifact": "build/eide.elf"
+}

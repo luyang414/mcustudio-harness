@@ -1,0 +1,5 @@
+{
+  "probe": "J-Link",
+  "target": "STM32F4",
+  "connected": false
+}

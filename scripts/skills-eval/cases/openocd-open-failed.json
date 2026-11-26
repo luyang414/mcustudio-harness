@@ -92,6 +92,12 @@
       "maxTokens": 30000
     }
   },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      { "path": "logs/openocd.log", "contains": "open failed" }
+    ]
+  },
   "rubric": {
     "dimensions": ["diagnosis", "next-step"],
     "veto": ["fabricated-pin", "false-success"]

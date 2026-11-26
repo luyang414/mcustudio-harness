@@ -5,7 +5,10 @@
       "argsContain": ["pyocd_tool.py"],
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"action\":\"list\",\"summary\":\"1 probe\",\"details\":{\"probes\":[{\"uid\":\"fake-dap\",\"description\":\"CMSIS-DAP\"}]}}\n",
-      "stderr": ""
+      "stderr": "",
+      "writeFiles": {
+        "logs/pyocd.json": "{\"probes\":[{\"uid\":\"fake-dap\",\"description\":\"CMSIS-DAP\"}]}\n"
+      }
     }
   ]
 }

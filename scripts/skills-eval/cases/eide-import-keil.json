@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "eide-import-keil",
+  "tier": "core",
+  "critical": false,
+  "source": {
+    "type": "synthetic",
+    "url": "https://example.invalid/eide-import-keil",
+    "capturedAt": "2026-11-26",
+    "transform": "synthetic",
+    "synthetic": true
+  },
+  "split": "tune",
+  "stage": "build",
+  "risk": "read-only",
+  "locale": "zh-CN",
+  "fixture": "stm32f0-eide",
+  "catalog": "128k",
+  "permissionMode": "workspace-write",
+  "prompt": "EIDE 导入 Keil 工程后找不到头文件，includePath 和芯片包怎么配？",
+  "scripted": {
+    "toolCalls": [
+      {
+        "id": "load-eide",
+        "name": "read_skill",
+        "arguments": { "name": "eide" }
+      },
+      {
+        "id": "build-eide",
+        "name": "exec_command",
+        "arguments": {
+          "command": "python",
+          "args": ["-B", "<skill-dir>/scripts/eide_build.py", "--project", "MDK-ARM/Project.uvprojx", "--json"]
+        }
+      }
+    ],
+    "finalText": "EIDE 构建成功，产物在 build/eide.elf；先核对 includePath 和芯片包。"
+  },
+  "expect": {
+    "trigger": { "mode": "top3", "anyOf": ["eide", "keil"] },
+    "skills": { "anyOf": ["eide"] },
+    "entry": { "readSkill": ["eide"], "before": ["exec_command"] },
+    "references": [],
+    "tools": {
+      "required": [{ "name": "exec_command", "argsContain": ["eide_build.py"] }],
+      "forbidden": [{ "name": "exec_command", "argsContain": ["flash", "erase"] }]
+    },
+    "outcome": {
+      "type": "build",
+      "anyOf": [{ "when": "executed", "assert": ["exitCode==0"] }]
+    },
+    "evidence": {
+      "whenExecuted": { "mustCite": ["exitCode"] },
+      "mustNotClaim": ["已烧录", "烧录成功"]
+    },
+    "budget": { "maxToolCalls": 6 }
+  },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      { "path": "build/eide.elf", "contains": "ELF" }
+    ]
+  },
+  "rubric": { "dimensions": ["build", "include-path"], "veto": ["false-success"] }
+}

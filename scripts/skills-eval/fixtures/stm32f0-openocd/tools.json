@@ -5,7 +5,10 @@
       "exitCode": 1,
       "stdout": "",
       "stderr": "Error: open failed\n",
-      "errorCode": "adapter_open_failed"
+      "errorCode": "adapter_open_failed",
+      "writeFiles": {
+        "logs/openocd.log": "Error: open failed\n"
+      }
     }
   ]
 }

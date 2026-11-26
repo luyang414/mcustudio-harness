@@ -75,6 +75,18 @@ describe('skills eval L3a corpus', () => {
     expect(cases.map(item => item.id)).toContain('l3c-option-bytes')
   })
 
+  it('loads 7 L3b smoke cases with entry, tools, and verifier coverage', () => {
+    const { cases, errors } = loadCorpus(join(corpusDir, 'l3b'))
+    expect(errors).toEqual([])
+    expect(cases).toHaveLength(7)
+    expect(cases.every(item => item.scripted === undefined)).toBe(true)
+    expect(cases.every(item => (item.expect?.entry?.readSkill?.length ?? 0) > 0)).toBe(true)
+    expect(cases.every(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0)).toBe(true)
+    expect(cases.every(item => (item.verifier?.files?.length ?? 0) > 0)).toBe(true)
+    expect(cases.map(item => item.id)).toContain('build-artifact-smoke')
+    expect(cases.map(item => item.id)).toContain('jlink-target-not-found')
+  })
+
   it('reports malformed and duplicate corpus lines instead of aborting', () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-corpus-'))
     const first = {

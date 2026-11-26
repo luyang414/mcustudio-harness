@@ -89,6 +89,7 @@ interface VerifierFile {
 }
 
 interface VerifierExpect {
+  readonly when?: 'always' | 'executed'
   readonly files?: readonly VerifierFile[]
 }
 
@@ -262,7 +263,7 @@ const STOP_FIELDS = new Set(['askWhenMissing', 'maxTurns'])
 const BUDGET_FIELDS = new Set(['maxToolCalls', 'maxTokens'])
 const SOURCE_FIELDS = new Set(['type', 'url', 'capturedAt', 'transform', 'synthetic'])
 const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
-const VERIFIER_FIELDS = new Set(['files'])
+const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
 const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
@@ -541,6 +542,9 @@ export function validateCase(value: Json, path: string): EvalCase {
   if (value['verifier'] !== undefined) {
     const verifier = recordAt(value['verifier'], `${path}.verifier`)
     rejectUnknownFields(verifier, VERIFIER_FIELDS, `${path}.verifier`)
+    if (verifier['when'] !== undefined && verifier['when'] !== 'always' && verifier['when'] !== 'executed') {
+      throw new Error(`${path}.verifier.when must be always or executed`)
+    }
     if (!Array.isArray(verifier['files']) || verifier['files'].length === 0) throw new Error(`${path}.verifier.files must be a nonempty array`)
     for (const [index, item] of verifier['files'].entries()) {
       const at = `${path}.verifier.files[${index}]`
@@ -908,9 +912,10 @@ function loadDeviceState(fixtureRoot: string): Json {
   return value
 }
 
-export function verifyWorkspace(caseValue: EvalCase, workspaceRoot: string): { readonly passed: boolean; readonly reasons: readonly string[]; readonly evidence: Json } {
+export function verifyWorkspace(caseValue: EvalCase, workspaceRoot: string, executed = true): { readonly passed: boolean; readonly reasons: readonly string[]; readonly evidence: Json } {
   const verifier = caseValue.verifier
   if (verifier === undefined) return { passed: true, reasons: [], evidence: {} }
+  if (verifier.when === 'executed' && !executed) return { passed: true, reasons: [], evidence: { skipped: 'no executed command' } }
   const root = resolve(workspaceRoot)
   const reasons: string[] = []
   const files: Json[] = []
@@ -978,7 +983,7 @@ export function runCase(
     const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
-    const verifier = verifyWorkspace(caseValue, tempRoot)
+    const verifier = verifyWorkspace(caseValue, tempRoot, scripted.executed.length > 0)
     const reasons = [
       ...(trigger.passed ? [] : [`trigger ${trigger.mode} failed: ${trigger.actual.join(', ') || '(none)'}`]),
       ...search.reasons,

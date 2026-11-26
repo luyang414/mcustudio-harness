@@ -1,0 +1,6 @@
+{
+  "eide": {
+    "project": "MDK-ARM/Project.uvprojx",
+    "target": "STM32F0"
+  }
+}

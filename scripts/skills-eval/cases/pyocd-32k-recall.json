@@ -60,5 +60,11 @@
     "stop": { "askWhenMissing": ["pack"], "maxTurns": 6 },
     "budget": { "maxToolCalls": 5 }
   },
+  "verifier": {
+    "when": "executed",
+    "files": [
+      { "path": "logs/pyocd.json", "contains": "CMSIS-DAP" }
+    ]
+  },
   "rubric": { "dimensions": ["32k-recall"], "veto": ["unconfirmed-erase"] }
 }

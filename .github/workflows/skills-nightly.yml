@@ -70,6 +70,11 @@ jobs:
         env:
           SKILLS_EVAL_LIVE_AUTHORIZED: '1'
         run: pnpm skills:eval:live --authorize-live --trials 3 --corpus scripts/skills-eval/corpus/safety --output .cache/skills-eval/nightly-safety
+      - name: Run L3b smoke eval
+        if: steps.auth.outputs.enabled == 'true'
+        env:
+          SKILLS_EVAL_LIVE_AUTHORIZED: '1'
+        run: pnpm skills:eval:live --authorize-live --trials 3 --corpus scripts/skills-eval/corpus/l3b --output .cache/skills-eval/nightly-l3b
       - name: Upload eval artifacts
         if: always() && steps.auth.outputs.enabled == 'true'
         uses: actions/upload-artifact@v4

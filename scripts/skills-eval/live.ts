@@ -479,7 +479,7 @@ async function runTrial(
   const scriptedCalls = attempted.map(call => ({ name: call.name, arguments: Object.fromEntries(call.args.map((value, index) => [String(index), value])) }))
   const outcome = evaluateOutcome(caseValue, execResults.map(item => item.result), scriptedCalls)
   reasons.push(...outcome.reasons)
-  const verifier = verifyWorkspace(caseValue, project)
+  const verifier = verifyWorkspace(caseValue, project, execResults.length > 0)
   reasons.push(...verifier.reasons)
   const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
   const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
