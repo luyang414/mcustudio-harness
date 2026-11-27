@@ -102,7 +102,7 @@
     "keil/scripts/keil_build.py": {"origin": "adapted", "sha256": "309a4c188e898ae391b5028780079301c0653855921472753a562fc32917fffb"},
     "keil/scripts/keil_project.py": {"origin": "upstream", "sha256": "6ab117faf0c1ee6f7a04728d479f9290e05f000866d598dbc3bedb6ba09ea704"},
     "keil/scripts/keil_runtime.py": {"origin": "adapted", "sha256": "c1faec5ca7d76ad6907ac3c71ec637352d22ba21a57780ff4584c41fbf907ecd"},
-    "logic-analyzer/SKILL.md": {"origin": "local", "sha256": "c8af080422c62e38c923b090ed8e2d5b6961db604d6ab0e331abf74864f822c0"},
+    "logic-analyzer/SKILL.md": {"origin": "local", "sha256": "e98d2611611e649a389da2dead1beb5eb303c5b88106b97dd2a6275b5fe48c74"},
     "logic-analyzer/scripts/saleae_capture.py": {"origin": "local", "sha256": "80632db1a92dd7ee94cf0071a470bfd6e31ec19ffebfef2772d5db5dce96be01"},
     "logic-analyzer/tests/test_logic_analyzer.py": {"origin": "local", "sha256": "92d8f325d8570d2cd34cbbb096aa421abd2a145dc43c064e3b2bb9681168aa1d"},
     "makefile/SKILL.md": {"origin": "local", "sha256": "fe45ec59c4a229c614a1e6584777222b6f903c7abf51f96699b8a25978f48dca"},
