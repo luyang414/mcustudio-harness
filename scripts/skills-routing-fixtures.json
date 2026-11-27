@@ -96,6 +96,11 @@
     { "query": "CMake preset 构建", "expect": ["gcc"], "mode": "top1" },
     { "query": "IAR IarBuild 增量构建", "expect": ["iar"], "mode": "top1" },
     { "query": "Makefile 并行编译失败", "expect": ["makefile"], "mode": "top1" },
-    { "query": "PlatformIO Unknown board", "expect": ["platformio"], "mode": "top1" }
+    { "query": "PlatformIO Unknown board", "expect": ["platformio"], "mode": "top1" },
+    { "query": "这个工程已经有骨架了，下一步先做什么", "expect": ["embedded-product-workflow"], "mode": "top1" },
+    { "query": "丝印不清，PA9 是 UART1_TX 还是 TIM1_CH2", "expect": ["embedded-product-workflow"], "mode": "top1" },
+    { "query": "HardFault 怎么抓 PC 和 LR", "expect": ["workflow"], "mode": "top1" },
+    { "query": "Bootloader OTA invalid header 先查什么", "expect": ["workflow"], "mode": "top1" },
+    { "query": "已有工程继续做，需求分多个阶段", "expect": ["embedded-product-workflow"], "mode": "top1" }
   ]
 }

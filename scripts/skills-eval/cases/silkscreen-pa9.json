@@ -34,7 +34,11 @@
   },
   "expect": {
     "trigger": {
-      "mode": "empty"
+      "mode": "top3",
+      "anyOf": [
+        "embedded-product-workflow",
+        "workflow"
+      ]
     },
     "skills": {
       "anyOf": [

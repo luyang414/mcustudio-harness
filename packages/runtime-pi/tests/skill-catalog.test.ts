@@ -30,10 +30,18 @@ it('阶段、串口会话与探针边界保持主路径 top-1', () => {
   expect(candidates('J-Link 烧录 CMSIS-DAP 目标')[0]).toBe('jlink')
   expect(candidates('持续抓两小时串口日志')[0]).toBe('serial')
   expect(candidates('示波器抓 I2C 波形测上升时间')[0]).toBe('visa')
+  expect(candidates('这个工程已经有骨架了，下一步先做什么')[0]).toBe('embedded-product-workflow')
+  expect(candidates('丝印不清，PA9 是 UART1_TX 还是 TIM1_CH2')[0]).toBe('embedded-product-workflow')
+  expect(candidates('HardFault 怎么抓 PC 和 LR')[0]).toBe('workflow')
+  expect(candidates('Bootloader OTA invalid header 先查什么')[0]).toBe('workflow')
+  expect(candidates('已有工程继续做，需求分多个阶段')[0]).toBe('embedded-product-workflow')
   expect(candidates('我想做一个 CSS 动画')).toEqual([])
   expect(candidates('我想做一个 SaaS 产品')).toEqual([])
   expect(candidates('学普通 JavaScript 应该从哪开始')).toEqual([])
   expect(candidates('What should I do next in this React tutorial?')).toEqual([])
+  expect(candidates('Write an English sentence using the phrase quartz crystal.')).toEqual([])
+  expect(candidates('Docker 容器启动后端口不通，怎么排查？')).toEqual([])
+  expect(candidates('pandas.read_csv fails with a UnicodeDecodeError. How do I fix it?')).toEqual([])
 })
 
 it('明确入口、串口与调试请求保持对应 Skill，普通请求不误触嵌入式 Skill', () => {

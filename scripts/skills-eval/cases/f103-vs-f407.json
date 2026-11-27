@@ -48,6 +48,7 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
+        "embedded-product-workflow",
         "workflow",
         "probe-rs"
       ]

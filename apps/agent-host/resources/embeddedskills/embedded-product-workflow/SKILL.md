@@ -3,11 +3,12 @@ name: embedded-product-workflow
 description: >-
   Product-stage navigation for ambiguous or multi-stage embedded work: requirements,
   hardware selection, decomposition, wiring/power-up, module development, and integration.
-  Use when the user asks what to do next or the request spans multiple stages; for a known
-  build, flash, debug, or serial task use the matching capability Skill. Do not use for
-  single-point tasks.
+  Use when the user asks what to do next, where to start, how to sequence an existing multi-stage
+  project, or how to handle unclear hardware/pin/silkscreen facts that affect multiple modules.
+  For a known single build, flash, debug, or serial task use the matching capability Skill; for a
+  project-specific build/flash/debug failure use workflow. Do not use for single-point tasks.
 metadata:
-  keywords: "嵌入式产品,样机,研发导航,下一步,从哪开始,产品定义,需求,选型,拆解,接线,上电,单模块,联调,验收,多模块"
+  keywords: "嵌入式产品,样机,研发导航,下一步,下一步做什么,从哪开始,已有工程下一步,产品定义,需求,需求评审,选型,选型确认,拆解,接线,上电,上电顺序,单模块,联调,联调顺序,验收,多模块,多阶段,项目推进,丝印不清,引脚不确定"
 ---
 
 # Embedded Product Workflow

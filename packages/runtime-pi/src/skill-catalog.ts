@@ -18,10 +18,10 @@ interface TopicSkill {
 // ASCII 别名用词边界，避免 uart 命中 quartz/quarter；中文只收明确指串口的语境，避免「串行执行」误触。
 // 权重让「持续串口会话」压过裸「串口」，但不会改变「串口」「UART」落到 serial 的默认归属。
 // 普通软件/网页请求没有嵌入式上下文时，不应落入内置 MCU Skill 目录。
-const embeddedContext = /嵌入式|单片机|MCU|firmware|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|示波器|逻辑分析仪|stm32|gd32|esp32|py32|nrf\d*|atmega|stm8|sensor|motor|display|microcontroller|embedded/iu
+const embeddedContext = /嵌入式|单片机|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|示波器|逻辑分析仪|\b(?:MCU|firmware|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|sensor|motor|display|microcontroller|embedded)\b|\b(?:stm32|gd32|esp32|py32|nrf\d*|atmega|stm8)[a-z0-9-]*\b/iu
 // 非嵌入式语境与 near-miss：普通软件、串口号/视频下载、Linux 内核驱动、串行执行等
 // 不应把裸词匹配成 MCU Skill；与 embeddedContext 同时出现时仍按嵌入式请求处理。
-const nonEmbeddedContext = /\b(?:react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python|java)\b|串行执行|serial\s+number|flash\s+video|quartz\s+crystal|linux\s*(?:kernel\s*)?(?:driver|module|驱动|模块)|内核模块/iu
+const nonEmbeddedContext = /\b(?:react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python|java|docker|pandas|numpy|sql|database|kubernetes|npm)\b|串行执行|serial\s+number|flash\s+video|quartz\s+crystal|linux\s*(?:kernel\s*)?(?:driver|module|驱动|模块)|内核模块/iu
 
 const topicSkills: readonly TopicSkill[] = [
   { pattern: /串口|串行口|串行通信/u, target: 'serial' },

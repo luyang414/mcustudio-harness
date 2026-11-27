@@ -1,8 +1,15 @@
 ---
 name: workflow
-description: Entry point for embedded project build, compile, and firmware debugging. Identifies the project and firmware, checks local tools and probes, recommends the best build/flash/debug combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture; plan/diagnose project discovery and build advice covers only Keil, CMake/GCC, and EIDE. Use the matching specific Skill for a single build, flash/debug, or serial task; do not trigger for pure questions.
+description: >-
+  Entry point for project-specific embedded build, compile, flash, and firmware debugging.
+  Identifies the project and firmware, checks local tools and probes, recommends the build/flash/debug
+  combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture.
+  Use for project-specific diagnosis such as HardFault, bootloader/OTA invalid header, crash-scene
+  capture, or multi-step build/flash/debug work, even when the user asks a question. Use the matching
+  specific Skill for a single build, flash/debug, or serial task. For product-stage planning, next-step
+  choices, or multi-stage requirements use embedded-product-workflow.
 metadata:
-  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,工程,探针,多阶段,编译这个工程,烧进去"
+  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,HardFault,bootloader,OTA,invalid header,crash scene,工程,探针,多阶段,编译这个工程,烧进去,启动失败,固件调试"
 argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 
