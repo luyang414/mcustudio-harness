@@ -375,7 +375,7 @@ async function runTrial(
 ): Promise<CaseReport> {
   // Keep the working directory outside the repository and neutral: the case id
   // in a path or an ancestor AGENTS.md would leak the expected verdict to the model.
-  const trialRoot = mkdtempSync(join(tmpdir(), 'skills-eval-live-trial-'))
+  const trialRoot = mkdtempSync(join(tmpdir(), 'project-'))
   const fixtureName = caseValue.fixture ?? ''
   const fixtureRoot = resolve(FIXTURES_DIR, fixtureName)
   if (!inside(FIXTURES_DIR, fixtureRoot) || !existsSync(fixtureRoot)) throw new Error(`invalid fixture: ${fixtureName}`)
