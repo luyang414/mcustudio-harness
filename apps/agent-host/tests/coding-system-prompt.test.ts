@@ -43,6 +43,18 @@ it('routes session builds through workflow and the executable/args contract', ()
   expect(prompt).not.toContain('embed-ai-tool')
 })
 
+it('routes next-step and crash diagnosis to Skills and blocks unverified success claims', () => {
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toContain('load embedded-product-workflow')
+  expect(prompt).toContain('load workflow')
+  expect(prompt).toContain('do not execute first and read later')
+  expect(prompt).toContain('functional verification')
+  expect(prompt).toContain('ready-to-release')
+  const readOnly = buildCodingSystemPrompt('read-only', false)
+  expect(readOnly).toContain('load embedded-product-workflow')
+  expect(readOnly).toContain('load workflow')
+})
+
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {
   const root = mkdtempSync(join(tmpdir(), 'coding-prompt-'))
   const rule = 'Project rule: preserve the calibration fixtures.\n'

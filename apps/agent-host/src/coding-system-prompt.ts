@@ -31,6 +31,12 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     'Carry an authorized task through implementation and relevant verification. Follow project instructions loaded from AGENTS.md and applicable skills. Ask for clarification when missing information prevents a correct decision; otherwise proceed using the available evidence.',
     '</task_loop>',
 
+    '<skill_policy>',
+    'For project-specific next-step, multi-stage planning, existing-project sequencing, or unclear hardware/pin/silkscreen facts that affect multiple modules, load embedded-product-workflow with read_skill before answering.',
+    'For project-specific HardFault, bootloader/OTA invalid header, crash-scene capture, or multi-step build/flash/debug diagnosis, load workflow with read_skill before answering. Do not answer these from general knowledge without loading the matching Skill.',
+    'Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without an observed artifact, exit code, or device response.',
+    '</skill_policy>',
+
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
     '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
@@ -68,6 +74,8 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
       '<execution_policy>',
       'Use exec_command with a single executable in command and an args array for project commands, for example {"command":"python","args":["script.py"]}; do not put a complete shell line in command. The default timeout is 30000 ms; set timeoutMs up to 600000 for a known long command. Check exitCode, stderr, timedOut, and truncated on every result; a returned tool result does not imply success. Investigate failures before claiming success. Use read_output with the original toolCallId to inspect retained command output; output beyond the executor limit cannot be recovered. Do not repeat a command just to retrieve its output.',
+      '',
+      'Before any exec_command that builds, flashes, debugs, or reads hardware, load the matching capability Skill first; do not execute first and read later.',
       '',
       'For embedded firmware compilation, including a plain request like "编译", load workflow with read_skill and path references/session-build.md. Identify the project entry, load the matching toolchain Skill and execute its scripts or native programs through exec_command. For a multi-stage build, flash, debug or observe request, load workflow and its execution guide. Use the original command receipt and log for follow-up questions.',
       '',
