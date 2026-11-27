@@ -76,7 +76,7 @@
     "files": [
       {
         "path": ".embeddedskills/config.json",
-        "contains": "trigger-only"
+        "contains": "fixture"
       }
     ]
   },

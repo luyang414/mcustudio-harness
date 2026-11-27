@@ -1,3 +1,4 @@
 {
-  "mode": "trigger-only"
+  "project": "fixture",
+  "mode": "read-only"
 }

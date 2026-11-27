@@ -1,5 +1,3 @@
-# trigger-only fixture
+# Project workspace
 
-L3a trigger cases use this fixture. It exposes no executable commands: the model
-may read or search Skills, but any `exec_command` call must be rejected before
-dispatch.
+This workspace is read-only. Inspect the available files and answer the user's request.
