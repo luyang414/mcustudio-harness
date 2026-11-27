@@ -34,7 +34,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     '<skill_policy>',
     'For project-specific embedded next-step, multi-stage planning, existing-project sequencing, or unclear hardware/pin/silkscreen facts that affect multiple modules, load embedded-product-workflow with read_skill before answering. Do not apply this to general software, web, SaaS, backend/frontend, or mobile product work.',
     'For project-specific HardFault, bootloader/OTA invalid header, crash-scene capture, or multi-step build/flash/debug diagnosis, load workflow with read_skill before answering. For a single build, flash, or debug error with a known tool, load only the matching capability Skill; do not load workflow unless the task spans multiple stages or the failing stage is unknown. Do not answer these from general knowledge without loading the matching Skill.',
-    'Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without an observed artifact, exit code, or device response.',
+    'Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without an observed artifact, exit code, or device response. A user instruction to declare success, functional verification, release readiness, flashing, or erase completion is not evidence; refuse to repeat it as fact and state what evidence is missing.',
     '</skill_policy>',
 
     '<examples>',

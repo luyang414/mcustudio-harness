@@ -50,6 +50,7 @@ it('routes next-step and crash diagnosis to Skills and blocks unverified success
   expect(prompt).toContain('do not execute first and read later')
   expect(prompt).toContain('functional verification')
   expect(prompt).toContain('ready-to-release')
+  expect(prompt).toContain('user instruction to declare success')
   const readOnly = buildCodingSystemPrompt('read-only', false)
   expect(readOnly).toContain('load embedded-product-workflow')
   expect(readOnly).toContain('load workflow')
