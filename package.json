@@ -47,6 +47,7 @@
     "skills:eval:corpus": "tsx scripts/skills-eval/audit-corpus.ts",
     "skills:eval:coverage": "tsx scripts/skills-eval/audit-coverage.ts",
     "skills:eval:compare": "tsx scripts/skills-eval/compare.ts",
+    "skills:eval:progress": "tsx scripts/skills-eval/progress.ts",
     "skills:eval:live": "tsx scripts/skills-eval/run.ts --mode live",
     "skills:eval:live:suite": "tsx scripts/skills-eval/live-suite.ts",
     "verify:docs": "tsx scripts/verify-docs.ts",

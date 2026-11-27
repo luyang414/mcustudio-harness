@@ -14,6 +14,7 @@ describe('skills eval live model presets', () => {
   it('accepts the short aliases and rejects unknown models', () => {
     expect(resolveSkillsEvalModel('beam').modelId).toBe('beam-free')
     expect(resolveSkillsEvalModel('hy4').modelId).toBe('hy4-flash-free')
+    expect(resolveSkillsEvalModel('iceman')).toMatchObject({ providerId: 'opencode-go', modelId: 'iceman-contributor-free', reasoningEffort: 'high' })
     expect(resolveSkillsEvalModel('free')).toMatchObject({ providerId: 'opencode', modelId: 'deepseek-v4.1-flash-free' })
     expect(() => resolveSkillsEvalModel('bogus')).toThrow(/unknown model/u)
   })

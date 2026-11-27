@@ -105,6 +105,40 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('extends a completed run with additional trials', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-extend-'))
+    const firstModel = await createFakeModel([
+      { toolCalls: [{ id: 'search-openocd', name: 'skill_search', arguments: { query: 'OpenOCD ST-Link open failed' } }] },
+      { toolCalls: [{ id: 'read-openocd', name: 'read_skill', arguments: { name: 'openocd' } }] },
+      { text: 'Check the probe, target config, and USB connection.' },
+    ], { contextWindow: 128_000 })
+    const secondModel = await createFakeModel([
+      { toolCalls: [{ id: 'search-openocd', name: 'skill_search', arguments: { query: 'OpenOCD ST-Link open failed' } }] },
+      { toolCalls: [{ id: 'read-openocd', name: 'read_skill', arguments: { name: 'openocd' } }] },
+      { text: 'Check the probe, target config, and USB connection.' },
+    ], { contextWindow: 128_000 })
+    try {
+      await runLiveCases({
+        cases: [positive!], allowLive: true, outputDir: directory, variant: 'with-skill', trials: 1,
+        checkCredential: false,
+        createModel: async config => ({ runtime: firstModel.runtime, model: firstModel.model, config,
+          costKnown: false, thinkingLevels: [], defaultEffort: 'off', dispose: () => undefined }),
+      })
+      const extended = await runLiveCases({
+        cases: [positive!], allowLive: true, outputDir: directory, variant: 'with-skill', trials: 2,
+        resume: true, checkCredential: false,
+        createModel: async config => ({ runtime: secondModel.runtime, model: secondModel.model, config,
+          costKnown: false, thinkingLevels: [], defaultEffort: 'off', dispose: () => undefined }),
+      })
+      expect(extended.reports.map(report => report.trial)).toEqual([1, 2])
+      expect(extended.summary).toMatchObject({ total: 2, passed: 2, invalid: 0 })
+    } finally {
+      firstModel.dispose()
+      secondModel.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('fails a negative case when the forbidden Skill is loaded', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-negative-'))
     const fake = await createFakeModel([

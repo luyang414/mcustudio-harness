@@ -177,10 +177,11 @@ function runnerSourceHash(): string {
 }
 
 function resumeMismatch(previous: RunManifest, current: RunManifest): string | undefined {
+  // Extending a completed run from 1 to 3 trials is a resume, not a new run.
+  if (current.trials < previous.trials) return 'trials'
   const fields: ReadonlyArray<readonly [string, unknown, unknown]> = [
     ['runId', previous.runId, current.runId],
     ['variant', previous.variant, current.variant],
-    ['trials', previous.trials, current.trials],
     ['corpusSize', previous.corpusSize, current.corpusSize],
     ['corpusHash', previous.corpusHash, current.corpusHash],
     ['model', previous.model, current.model],
@@ -945,7 +946,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--model go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model go|beam-free|hy4-flash-free|iceman-contributor-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
