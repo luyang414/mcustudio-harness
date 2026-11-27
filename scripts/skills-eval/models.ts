@@ -58,7 +58,9 @@ export const SKILLS_EVAL_MODELS = {
 
 const aliases: Record<string, keyof typeof SKILLS_EVAL_MODELS> = {
   go: 'go',
+  'go-high': 'go',
   'deepseek-v4.1-flash': 'go',
+  'deepseek-v4.1-flash-high': 'go',
   beam: 'beam',
   'beam-free': 'beam',
   hy4: 'hy4',
@@ -71,6 +73,6 @@ const aliases: Record<string, keyof typeof SKILLS_EVAL_MODELS> = {
 
 export function resolveSkillsEvalModel(name: string): ModelProviderConfig {
   const key = aliases[name]
-  if (key === undefined) throw new Error(`unknown model ${JSON.stringify(name)}; use go, beam-free, hy4-flash-free, iceman-contributor-free, or free`)
+  if (key === undefined) throw new Error(`unknown model ${JSON.stringify(name)}; use go/deepseek-v4.1-flash-high, beam-free, hy4-flash-free, iceman-contributor-free, or free`)
   return { ...SKILLS_EVAL_MODELS[key] }
 }
