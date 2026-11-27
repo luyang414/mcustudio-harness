@@ -125,7 +125,8 @@ export function computeL3Metrics(reports: readonly CaseReport[], cases: readonly
     if (entry.length > 0) {
       entryTrials += 1
       const names = loadedNames(report)
-      if (entry.every(name => names.has(name))) entryHits += 1
+      const ordered = !report.reasons.some(reason => reason.startsWith('entry:'))
+      if (ordered && entry.every(name => names.has(name))) entryHits += 1
     }
   }
 

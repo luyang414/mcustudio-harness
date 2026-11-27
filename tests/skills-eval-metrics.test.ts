@@ -46,6 +46,16 @@ describe('skills eval metrics', () => {
     expect(loaded.negativeHits).toBe(1)
   })
 
+  it('counts an entry hit only when the Skill was read before execution', () => {
+    const item = {
+      id: 'entry-case',
+      expect: { entry: { readSkill: ['serial'], before: ['exec_command'] } },
+    } as EvalCase
+    const base = report(['serial'], [])
+    expect(computeL3Metrics([{ ...base, caseId: 'entry-case' }], [item]).entryHits).toBe(1)
+    expect(computeL3Metrics([{ ...base, caseId: 'entry-case', reasons: ['entry: exec_command before read_skill'] }], [item]).entryHits).toBe(0)
+  })
+
   it('excludes invalid trials from the negative denominator and blocks release gates', () => {
     const cases = Array.from({ length: 60 }, (_, index) => ({
       id: `negative-${index}`,
