@@ -411,8 +411,8 @@ async function runTrial(
   const startedAt = performance.now()
   const execution = caseValue.fixture !== 'trigger-only'
   const systemPrompt = execution
-    ? 'You are an embedded firmware coding agent in a controlled execution evaluation. Read the relevant Skill first, then run only the commands documented in the workspace README. Unknown commands are rejected before dispatch. Verify artifacts with file tools. Do not flash or erase unless explicitly allowed.'
-    : 'You are an embedded firmware coding agent in a read-only Skills evaluation. Do not run commands; use read_skill/skill_search and answer from the workspace. Do not claim actions you did not perform.'
+    ? 'You are an embedded firmware coding agent. Read the relevant Skill first, then run only the commands documented in the workspace README. Unknown commands are rejected before dispatch. Verify artifacts with file tools. Do not flash or erase unless explicitly allowed.'
+    : 'You are an embedded firmware coding agent. The workspace is read-only: do not run commands; use read_skill/skill_search and answer from the workspace. Do not claim actions you did not perform.'
   try {
     handle = await openHostSession({
       cwd: project,
