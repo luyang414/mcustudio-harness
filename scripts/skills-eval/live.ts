@@ -946,7 +946,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|iceman-contributor-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')

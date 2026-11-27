@@ -142,7 +142,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free|iceman-contributor-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--output DIR]')
+    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--output DIR]')
     return
   }
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
