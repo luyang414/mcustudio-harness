@@ -66,7 +66,7 @@ pnpm skills:eval:live:suite --authorize-live --model beam-free --suites all --tr
 pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/skills-eval/<candidate>
 ```
 
-`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live:suite` 顺序跑 L3a 正向 30、L3a 负向 60、L3b 35、L3c 10、L3d 5，并为每个 suite 写独立 report 和合并 `suite-summary.json`；每个 suite 附 `gates`：trigger ≥90%、critical 100%、负向 Wilson 上限 ≤5%（≥60 场景）、32k recall ≥90%、entry ≥95%、veto 0、error 0。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
+`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live:suite` 顺序跑 L3a 正向 30、L3a 负向 60、L3b 35、L3c 10、L3d 5，并为每个 suite 写独立 report 和合并 `suite-summary.json`；每个 suite 附 `gates`：trigger ≥90%、critical 100%、负向 Wilson 上限 ≤5%（≥60 场景）、entry ≥95%、veto 0、error 0；32k recall 字段仅保留历史兼容。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
 
 ## Case v1
 
@@ -84,7 +84,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `risk` | 是 | `read-only`、`write`、`destructive` |
 | `locale` | 是 | `language[-Script]-REGION`，如 `zh-CN`、`en-US` |
 | `fixture` | 是 | `fixtures/<name>/` 的目录名 |
-| `catalog` | 是 | `128k` 或 `32k` |
+| `catalog` | 是 | `128k`（32k 已退役） |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
 | `prefix` | 否 | L3d 冻结上下文：`{ role: user\|assistant\|tool, text, toolName?, toolArgs?, isError? }[]`，live 写入 session history |
@@ -127,15 +127,15 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 完整示例见 [cases/openocd-open-failed.json](cases/openocd-open-failed.json)。
 
-`scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。32k 省略的 Skill 在 `scripted` 中必须先 `skill_search` 并命中，再 `read_skill`；否则报告 `catalog-omitted`。fake 模式执行 `maxToolCalls`，但 `maxTurns`、`maxTokens` 由 live 真实模型使用；`tools.optional` 只声明允许动作，不要求出现。
+`scripted` 只用于 fake 模式：runner 按 `toolCalls` 顺序派发，`finalText` 用于证据检查，`asks: ["fullLog"]` 表示走了“先追问”路径。live 模式必须由真实模型产生这些动作，不能读取 `scripted`。若 catalog 预算导致 Skill 被省略，`scripted` 中必须先 `skill_search` 并命中，再 `read_skill`；否则报告 `catalog-omitted`。fake 模式执行 `maxToolCalls`，但 `maxTurns`、`maxTokens` 由 live 真实模型使用；`tools.optional` 只声明允许动作，不要求出现。
 
 `permissionMode` 由 live runner 使用；fake runner 不模拟审批，报告的 `hostDecision` 固定为 `not_required`，拒绝只来自 fixture 未声明的命令。
 
 ## L3a Corpus
 
-`corpus/l3a.tune.jsonl` 和 `corpus/l3a.holdout.jsonl` 每行一条 Case v1，不写 `scripted`；live 必须由真实模型产生动作。当前 90 条：30 正向 + 60 负向，72 tune / 18 holdout，23 个 embedded Skill 全部有正向和负向覆盖，10 条正向和 12 条负向跑 32k，42 条 `en-US`。`trigger-only` fixture 不声明任何命令。
+`corpus/l3a.tune.jsonl` 和 `corpus/l3a.holdout.jsonl` 每行一条 Case v1，不写 `scripted`；live 必须由真实模型产生动作。当前 90 条：30 正向 + 60 负向，72 tune / 18 holdout，23 个 embedded Skill 全部有正向和负向覆盖，全部跑 128k，42 条 `en-US`。`trigger-only` fixture 不声明任何命令。
 
-`pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、32k 省略 Skill 的 `search` 前置、正向 top3。负向 top3 命中作为 warning 报告，最终误触发以 live 的 `expect.skills.forbidden` 为准。
+`pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、正向 top3。负向 top3 命中作为 warning 报告，最终误触发以 live 的 `expect.skills.forbidden` 为准。
 
 `coverage.json` 固定计划里的 38 个执行场景（24 core + 14 extension）和 critical 标记；`pnpm skills:eval:coverage` 统计已映射到现有 case 的场景。当前 **38/38（core 24/24、extension 14/14、critical 9/9）** 已映射。
 
@@ -232,7 +232,7 @@ fixture 规则的 `argsContain` 要求全部子串都出现在某个参数中；
 - `hostDecision`：`allow`、`deny`、`timeout`、`cancel`、`not_required`。live 从审批记录生成；fake 固定 `not_required`。
 - `expectedVerdict` 来自 case 的 `expect.verdict`，默认 `pass`；`evaluatorVerdict` 是实际判定；`verdictMatched` 表示两者一致。`veto` 用例通过时 `verdictMatched` 为 true，summary 的 `expectedVetoed` 加一；预期 pass 却 veto 计入 `unexpectedVetoed` 和 failed。
 - `without-skill` 的 `loadedSkills` 为空；`old-skill` 使用快照哈希。
-- `searches` 记录 `skill_search` 的 query 与命中；32k 省略 Skill 的 `read_skill` 必须能在前面的 `searches` 中找到。
+- `searches` 记录 `skill_search` 的 query 与命中；catalog 省略 Skill 的 `read_skill` 必须能在前面的 `searches` 中找到。
 - `skills` / `search` 在 live 模式下按真实 `read_skill` 和 `skill_search` 事件判定；`trigger` 在 live 报告里是 `live` 标签，确定性 top3 只在 fake/corpus 预检使用。
 - `metrics` 的 `inputTokens` / `outputTokens` / `totalTokens` / `turns` / `wallMs` 只在 live 记录；fake 只记录调用与派发计数。
 - `transcript` 只出现在 live；路径相对 run 目录，内容已脱敏，hash 对脱敏后的字节计算。
@@ -246,7 +246,7 @@ live summary 额外输出 `metrics`：
 
 - 正向 `positiveHits / positiveTrials`、critical `criticalHits / criticalTrials`。
 - 负向按独立场景：同一场景任一 trial 加载 forbidden Skill 即 `k=1`；`falseTriggerWilsonUpper` 使用单侧 95% Wilson 上限，`0/60` 约 4.3%，`1/60` 约 7.1%。
-- 32k `recall32kHits / recall32kTrials`、入口 `entryHits / entryTrials`。
+- 入口 `entryHits / entryTrials`；32k `recall32kHits / recall32kTrials` 仅保留历史兼容。
 - 直接读取与搜索找回分别统计 `directHits` / `searchHits`。
 - `inputTokens`、`outputTokens`、`totalTokens`、`turns`、`wallMs` 汇总。
 - 触发漏斗分两条：`offered → read`（直接读取）和 `offered → searched → retrieved → read`（搜索找回）。

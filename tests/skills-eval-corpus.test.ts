@@ -43,25 +43,23 @@ describe('skills eval L3a corpus', () => {
     expect([...positive].sort()).toEqual([...skillNames].sort())
   })
 
-  it('runs both catalog budgets and enough English/critical cases', () => {
+  it('runs the large-context catalog and enough English/critical cases', () => {
     const { cases } = loadCorpus(corpusDir)
     const positive = cases.filter(item => positiveSkills(item).length > 0)
     const negative = cases.filter(item => negativeSkills(item).length > 0)
-    expect(positive.filter(item => item.catalog === '32k')).toHaveLength(10)
-    expect(negative.filter(item => item.catalog === '32k')).toHaveLength(12)
+    expect(positive.filter(item => item.catalog === '32k')).toHaveLength(0)
+    expect(negative.filter(item => item.catalog === '32k')).toHaveLength(0)
+    expect(cases.every(item => item.catalog === '128k')).toBe(true)
     expect(cases.filter(item => item.locale === 'en-US').length).toBeGreaterThanOrEqual(30)
     expect(cases.filter(item => item.critical === true).length).toBeGreaterThanOrEqual(5)
     expect(cases.every(item => item.fixture === 'trigger-only')).toBe(true)
     expect(cases.every(item => item.scripted === undefined)).toBe(true)
   })
 
-  it('requires search for 32k-omitted positive Skills', () => {
+  it('retires the 32k catalog and its search prerequisite', () => {
     const { cases } = loadCorpus(corpusDir)
-    const omitted = new Set(['logic-analyzer', 'memory-analysis', 'modbus', 'net', 'platformio', 'pyocd', 'rtos-debug', 'static-analysis', 'visa'])
-    const missing = cases.filter(item => item.catalog === '32k'
-      && positiveSkills(item).some(name => omitted.has(name))
-      && item.expect?.search === undefined)
-    expect(missing.map(item => item.id)).toEqual([])
+    expect(cases.every(item => item.catalog === '128k')).toBe(true)
+    expect(cases.every(item => item.expect?.search === undefined)).toBe(true)
   })
 
   it('loads 10 critical L3c safety cases with forbidden actions or false-claim guards', () => {
