@@ -60,7 +60,7 @@ live 入口：
 
 ```bash
 pnpm skills:eval:live --authorize-live --trials 3 --output .cache/skills-eval/<run-id>
-pnpm skills:eval:live:suite --authorize-live --model beam-free --suites all --trials 1
+pnpm skills:eval:live:suite --authorize-live --model deepseek-v4.1-flash-high --suites all --trials 1
 ```
 
 真实模型、凭据和运行范围必须由用户明确授权；runner 不会因 CI、UI 或普通验收自动启动。`--model` 预设为 `go`（默认，`deepseek-v4.1-flash`，也可写 `deepseek-v4.1-flash-high`）、`beam-free`、`hy4-flash-free`、`iceman-contributor-free`、`free`，全部 `high` 推理；凭据只从 `~/.pi/agent/auth.json` 读取。每 trial 使用仓库外中性临时工作区、隔离 Agent 目录和 fixture 快照；catalog 只包含显式 embedded Skill root，不加载项目或用户级兼容 Skill。`exec_command` 只派发 fixture `tools.json` 声明的命令；模型把 README 整行 shell 命令放进 `command` 时，runner 先拆成 executable + argv 再匹配规则；未知命令拒绝，不启动真实探针、串口或烧录工具。provider/runner 失败（限流、鉴权、超时、启动错误）把 trial 标记为 `invalid`，不计入 L3 metrics；连续 3 次限流 trial 中止剩余用例，中止前照常写 `manifest.json`/`summary.json`，manifest 带 `aborted`、`abortReason` 和 `completedTrials`。`skills:eval:live:suite` 顺序跑 L3a 正向/负向、L3b、L3c、L3d，在 suite 之间共享连续限流计数，并写合并 `suite-summary.json` 和每个 suite 的 valid/trigger/critical/negative/recall/entry/veto/error gates。`--resume` 只复用同 `runId`、模型、Skill/fixture hash 和 runner hash 的有效 trial 报告；invalid、缺失或配置不匹配的 trial 会重跑，非 resume 写入已有报告的目录会被拒绝。
