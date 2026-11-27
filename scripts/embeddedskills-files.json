@@ -53,7 +53,7 @@
     "eide/scripts/eide_runtime.py": {"origin": "upstream", "sha256": "9156f77b6cc72fed849cffe379c6370aef8a9d6d3c9b21f7e4d131631634a74e"},
     "eide/scripts/eide_size.py": {"origin": "upstream", "sha256": "2b5c82bb418024933d0694ad175f86b42181540ae5fae1f24ac141651ac2d838"},
     "eide/templates/minimal.eide.yml": {"origin": "upstream", "sha256": "b09db3ebc9f1a9d0a84027d5b549ce0a294998615fb48f25fec0d7db37d5c109"},
-    "embedded-product-workflow/SKILL.md": {"origin": "local", "sha256": "83cf1c2cde0d42681fa967d80992605b0f8c1c43b1834a059c7c0dbfedc6a3c1"},
+    "embedded-product-workflow/SKILL.md": {"origin": "local", "sha256": "61ebebd9706b60e7a470a35ea1f49b0ab979a7089b0e04263027bf639587a038"},
     "embedded-product-workflow/assets/decomposition.md": {"origin": "local", "sha256": "f89e752bc61ab1572541d543252c5019204a2dc453fcb71667612944f2c46ca5"},
     "embedded-product-workflow/assets/hardware-selection.md": {"origin": "local", "sha256": "24fb48d0b9d80182402ef43b53ee74d67af164aafbaadad328ffab5861ac436b"},
     "embedded-product-workflow/assets/project-notes.md": {"origin": "local", "sha256": "e8a03aedf5d2d7e3e4c5745ae66c6bbd7f3644a09c617e81f25a26b9ba4e794b"},

@@ -32,7 +32,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     '</task_loop>',
 
     '<skill_policy>',
-    'For project-specific next-step, multi-stage planning, existing-project sequencing, or unclear hardware/pin/silkscreen facts that affect multiple modules, load embedded-product-workflow with read_skill before answering.',
+    'For project-specific embedded next-step, multi-stage planning, existing-project sequencing, or unclear hardware/pin/silkscreen facts that affect multiple modules, load embedded-product-workflow with read_skill before answering. Do not apply this to general software, web, SaaS, backend/frontend, or mobile product work.',
     'For project-specific HardFault, bootloader/OTA invalid header, crash-scene capture, or multi-step build/flash/debug diagnosis, load workflow with read_skill before answering. Do not answer these from general knowledge without loading the matching Skill.',
     'Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without an observed artifact, exit code, or device response.',
     '</skill_policy>',
