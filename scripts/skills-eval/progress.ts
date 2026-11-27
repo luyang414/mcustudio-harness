@@ -66,9 +66,47 @@ function walk(root: string, depth: number, visit: (directory: string) => void): 
   }
 }
 
-function countReports(directory: string): number {
+function reportFiles(directory: string): readonly string[] {
   const reports = join(directory, 'reports')
-  return existsSync(reports) ? readdirSync(reports).filter(file => file.endsWith('.json')).length : 0
+  return existsSync(reports) ? readdirSync(reports).filter(file => file.endsWith('.json')) : []
+}
+
+function countReports(directory: string): number {
+  return reportFiles(directory).length
+}
+
+interface ReportStats {
+  readonly passed: number
+  readonly failed: number
+  readonly vetoed: number
+  readonly invalid: number
+  readonly empty: boolean
+}
+
+function reportStats(directory: string): ReportStats {
+  const files = reportFiles(directory)
+  let passed = 0
+  let failed = 0
+  let vetoed = 0
+  let invalid = 0
+  let empty = files.length > 0
+  for (const file of files) {
+    const report = recordOf(readJson(join(directory, 'reports', file)))
+    const metrics = recordOf(report['metrics'])
+    const evidence = recordOf(report['evidence'])
+    const zero = (number(metrics['totalTokens']) ?? 0) === 0
+      && (typeof evidence['finalText'] !== 'string' || evidence['finalText'] === '')
+    if (!zero) empty = false
+    if (report['invalid'] !== undefined || report['error'] !== undefined || zero) {
+      invalid += 1
+    } else if (report['evaluatorVerdict'] === 'pass') {
+      passed += 1
+    } else {
+      failed += 1
+      if (report['evaluatorVerdict'] === 'veto') vetoed += 1
+    }
+  }
+  return { passed, failed, vetoed, invalid, empty }
 }
 
 function runAt(directory: string): ProgressRun | undefined {
@@ -87,10 +125,12 @@ function runAt(directory: string): ProgressRun | undefined {
   const corpusSize = number(manifest.corpusSize) ?? number(summary?.total) ?? reportCount
   const expected = corpusSize * trials
   const done = summary === undefined ? reportCount : summary.total
-  const invalid = number(summary?.invalid) ?? 0
-  const passed = summary?.passed ?? 0
-  const failed = summary?.failed ?? 0
-  const vetoed = summary?.vetoed ?? 0
+  const stats = reportStats(directory)
+  const empty = stats.empty
+  const invalid = empty ? done : (number(summary?.invalid) ?? stats.invalid)
+  const passed = empty ? 0 : (summary?.passed ?? stats.passed)
+  const failed = empty ? 0 : (summary?.failed ?? stats.failed)
+  const vetoed = empty ? 0 : (summary?.vetoed ?? stats.vetoed)
   const model = manifest.model
   return {
     modelId: typeof model?.modelId === 'string' && model.modelId !== '' ? model.modelId : 'unknown',
@@ -102,9 +142,9 @@ function runAt(directory: string): ProgressRun | undefined {
     passed,
     failed,
     vetoed,
-    invalid: invalid + (number(summary?.errors) ?? 0),
-    status: typeof manifest.status === 'string' ? manifest.status : hasSummary ? 'legacy' : 'partial',
-    gates: summary !== undefined && metrics !== undefined
+    invalid: invalid + (empty ? 0 : (number(summary?.errors) ?? 0)),
+    status: empty ? 'invalid-legacy' : typeof manifest.status === 'string' ? manifest.status : hasSummary ? 'legacy' : 'partial',
+    gates: !empty && summary !== undefined && metrics !== undefined
       ? gatesFor({ ...summary, invalid: summary.invalid ?? 0 }, metrics)
       : null,
     path: directory,

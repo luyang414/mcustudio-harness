@@ -37,11 +37,23 @@ describe('skills eval progress', () => {
     ])
   })
 
+  it('marks zero-token empty provider responses as invalid legacy', () => {
+    const root = mkdtempSync(join(tmpdir(), 'skills-eval-progress-empty-')); roots.push(root)
+    const directory = run(root, 'beam-free', 'l3a-negative', 1, 1)
+    mkdirSync(join(directory, 'reports'), { recursive: true })
+    writeFileSync(join(directory, 'reports', 'case-1.json'), JSON.stringify({
+      caseId: 'case-1', trial: 1, evaluatorVerdict: 'pass',
+      metrics: { totalTokens: 0 }, evidence: { finalText: '' },
+    }))
+    const result = collectProgress(root)
+    expect(result.runs[0]).toMatchObject({ passed: 0, failed: 0, invalid: 1, status: 'invalid-legacy', gates: null })
+  })
+
   it('treats a reports directory without summary or manifest as partial', () => {
     const root = mkdtempSync(join(tmpdir(), 'skills-eval-progress-partial-')); roots.push(root)
     const directory = join(root, 'legacy', 'l3b', 'reports')
     mkdirSync(directory, { recursive: true })
-    writeFileSync(join(directory, 'case-1.json'), '{}')
+    writeFileSync(join(directory, 'case-1.json'), JSON.stringify({ metrics: { totalTokens: 10 }, evidence: { finalText: 'answer' } }))
     const result = collectProgress(root)
     expect(result.runs).toHaveLength(1)
     expect(result.runs[0]).toMatchObject({ modelId: 'unknown', suite: 'l3b', trials: 1, done: 1, expected: 1, status: 'partial' })
