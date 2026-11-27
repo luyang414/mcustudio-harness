@@ -222,7 +222,7 @@ export function progressCli(argv: readonly string[] = process.argv.slice(2)): vo
   }
   const result = collectProgress(values.root)
   const selected = values.all ? result.runs : latestRuns(result.runs)
-  const core = selected.filter(run => CORE_SUITES.has(run.suite))
+  const core = selected.filter(run => CORE_SUITES.has(run.suite) && (values.all || run.modelId !== 'unknown'))
   const runs = values.model === undefined ? core : core.filter(run => run.modelId === values.model)
   if (values.json) {
     console.log(JSON.stringify({ schemaVersion: 1, root: result.root, runs }, null, 2))
