@@ -48,6 +48,7 @@ export async function runSuite(options: {
   readonly variant?: 'with-skill' | 'without-skill' | 'old-skill'
   readonly oldSkillRoot?: string
   readonly timeoutMs?: number
+  readonly resume?: boolean
 }): Promise<{ readonly reports: readonly CaseReport[]; readonly failed: number }> {
   const model = resolveSkillsEvalModel(options.model)
   const output = resolve(options.output)
@@ -90,6 +91,7 @@ export async function runSuite(options: {
           providerErrorState,
           ...(options.oldSkillRoot === undefined ? {} : { oldSkillRoot: options.oldSkillRoot }),
           ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+          resume: options.resume ?? false,
         })
       } catch (error) {
         if (error instanceof LiveRunAbortError) {
@@ -131,6 +133,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
       variant: { type: 'string', default: 'with-skill' },
       'old-skill-root': { type: 'string' },
       'timeout-ms': { type: 'string' },
+      resume: { type: 'boolean', default: false },
       output: { type: 'string' },
       'run-id': { type: 'string' },
       'authorize-live': { type: 'boolean', default: false },
@@ -139,7 +142,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model beam-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--output DIR]')
+    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model beam-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--output DIR]')
     return
   }
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
@@ -166,6 +169,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     variant: values.variant as 'with-skill' | 'without-skill' | 'old-skill',
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    resume: values.resume,
   })
   if (result.failed > 0) process.exitCode = 1
 }

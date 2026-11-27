@@ -59,6 +59,51 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('resumes completed trials without creating a new model', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-resume-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'search-openocd', name: 'skill_search', arguments: { query: 'OpenOCD ST-Link open failed' } }] },
+      { toolCalls: [{ id: 'read-openocd', name: 'read_skill', arguments: { name: 'openocd' } }] },
+      { text: 'Check the probe, target config, and USB connection.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const first = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(first.reports).toHaveLength(1)
+      const resumed = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        resume: true,
+        checkCredential: false,
+        createModel: async () => { throw new Error('model must not be created for a resumed trial') },
+      })
+      expect(resumed.reports).toHaveLength(1)
+      expect(resumed.summary).toMatchObject({ total: 1, passed: 1, invalid: 0 })
+      expect(resumed.manifest.status).toBe('completed')
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('fails a negative case when the forbidden Skill is loaded', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-negative-'))
     const fake = await createFakeModel([

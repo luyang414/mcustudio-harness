@@ -80,6 +80,8 @@ interface LiveRunOptions {
   readonly credentialAgentDir?: string
   readonly checkCredential?: boolean
   readonly timeoutMs?: number
+  /** Reuse valid reports already written under `outputDir` for matching case/trial pairs. */
+  readonly resume?: boolean
   /** Suite 级共享状态：跨 runLiveCases 累计连续限流，避免每个 suite 重新计数。 */
   readonly providerErrorState?: ProviderErrorState
 }
@@ -119,6 +121,8 @@ export interface RunManifest {
   readonly git: Json
   readonly runtime: Json
   readonly scope: string
+  readonly runnerHash?: string
+  readonly status: 'running' | 'completed' | 'aborted'
   readonly aborted?: boolean
   readonly abortReason?: string
   readonly completedTrials?: number
@@ -159,6 +163,36 @@ function hashDirectory(root: string): string {
   }
   if (existsSync(root)) walk(root)
   return `sha256:${hash.digest('hex')}`
+}
+
+function runnerSourceHash(): string {
+  const hash = createHash('sha256')
+  for (const file of ['live.ts', 'run.ts', 'executor.ts'] as const) {
+    hash.update(file)
+    hash.update('\0')
+    hash.update(readFileSync(join(HERE, file)))
+    hash.update('\0')
+  }
+  return `sha256:${hash.digest('hex')}`
+}
+
+function resumeMismatch(previous: RunManifest, current: RunManifest): string | undefined {
+  const fields: ReadonlyArray<readonly [string, unknown, unknown]> = [
+    ['runId', previous.runId, current.runId],
+    ['variant', previous.variant, current.variant],
+    ['trials', previous.trials, current.trials],
+    ['corpusSize', previous.corpusSize, current.corpusSize],
+    ['corpusHash', previous.corpusHash, current.corpusHash],
+    ['model', previous.model, current.model],
+    ['skillRoot', previous.skillRoot, current.skillRoot],
+    ['skillHashes', previous.skillHashes, current.skillHashes],
+    ['fixtures', previous.fixtures, current.fixtures],
+    ['runnerHash', previous.runnerHash, current.runnerHash],
+  ]
+  for (const [name, before, after] of fields) {
+    if (JSON.stringify(before) !== JSON.stringify(after)) return name
+  }
+  return undefined
 }
 
 function gitValue(args: readonly string[]): string | undefined {
@@ -729,13 +763,19 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
   if (variant !== 'without-skill' && skills.length === 0) throw new Error(`no Skills found in ${skillRoot}`)
   const outputDir = resolve(options.outputDir)
   mkdirSync(outputDir, { recursive: true })
-  const runId = options.runId ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
+  let runId = options.runId ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
+  const existingManifestPath = join(outputDir, 'manifest.json')
+  if (options.resume === true && options.runId === undefined && existsSync(existingManifestPath)) {
+    const previous = readJson(existingManifestPath) as unknown as RunManifest
+    if (typeof previous.runId === 'string' && previous.runId !== '') runId = previous.runId
+  }
   const casesHash = sha256(JSON.stringify(options.cases))
   const credentialAgentDir = options.credentialAgentDir ?? process.env['MCU_PI_AGENT_DIR'] ?? defaultAgentDir()
   const reports: CaseReport[] = []
+  const resumed = new Set<string>()
   const providerErrorState = options.providerErrorState ?? { consecutive: 0 }
 
-  const buildManifest = (abort?: { readonly reason: string }): RunManifest => ({
+  const buildManifest = (status: RunManifest['status'], abort?: { readonly reason: string }): RunManifest => ({
     schemaVersion: 1,
     runId,
     generatedAt: new Date().toISOString(),
@@ -758,21 +798,61 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
     git: { head: gitValue(['rev-parse', 'HEAD']), diffHash: sha256(gitValue(['diff', 'HEAD', '--', '.']) ?? '') },
     runtime: { node: process.version, platform: process.platform, arch: process.arch },
     scope: 'L3a trigger / controlled fixture execution',
-    ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason, completedTrials: reports.length }),
+    runnerHash: runnerSourceHash(),
+    status,
+    completedTrials: reports.length,
+    ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason }),
   })
+
+  const writeManifest = (status: RunManifest['status'], abort?: { readonly reason: string }): RunManifest => {
+    const manifest = buildManifest(status, abort)
+    writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
+    return manifest
+  }
 
   // 正常结束与被限流中止都落盘，审计时才能区分“中止”和“进程崩溃”。
   const finalize = (abort?: { readonly reason: string }): LiveRunResult => {
-    const manifest = buildManifest(abort)
+    const manifest = writeManifest(abort === undefined ? 'completed' : 'aborted', abort)
     const summary = summarizeReports(reports)
     const metrics = computeL3Metrics(reports, options.cases)
     writeFileSync(join(outputDir, 'summary.json'), `${JSON.stringify({ schemaVersion: 1, summary, metrics, reports }, null, 2)}\n`, 'utf8')
-    writeFileSync(join(outputDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
     return { reports: [...reports], summary, metrics, manifest, outputDir }
   }
 
+  const reportDir = join(outputDir, 'reports')
+  const reportFiles = existsSync(reportDir)
+    ? readdirSync(reportDir).filter(file => file.endsWith('.json'))
+    : []
+  if (options.resume === true) {
+    if (reportFiles.length > 0 && !existsSync(join(outputDir, 'manifest.json'))) {
+      throw new Error(`cannot resume ${outputDir}: reports exist but manifest.json is missing`)
+    }
+    if (reportFiles.length > 0) {
+      const previous = readJson(join(outputDir, 'manifest.json')) as unknown as RunManifest
+      const mismatch = resumeMismatch(previous, buildManifest('running'))
+      if (mismatch !== undefined) throw new Error(`cannot resume ${outputDir}: ${mismatch} changed`)
+      for (const file of reportFiles) {
+        try {
+          const report = JSON.parse(readFileSync(join(reportDir, file), 'utf8')) as CaseReport
+          if (report.caseId === undefined || report.trial === undefined) continue
+          if (report.invalid !== undefined || report.error !== undefined) continue
+          if (report.trial < 1 || report.trial > trials) continue
+          if (!options.cases.some(item => item.id === report.caseId)) continue
+          reports.push(report)
+          resumed.add(`${report.caseId}:${report.trial}`)
+        } catch {
+          // Malformed reports are not evidence; rerun those trials.
+        }
+      }
+    }
+  } else if (reportFiles.length > 0) {
+    throw new Error(`output directory already has reports; pass --resume or use a new directory: ${outputDir}`)
+  }
+  writeManifest('running')
+
   for (let trial = 1; trial <= trials; trial += 1) {
     for (const caseValue of options.cases) {
+      if (resumed.has(`${caseValue.id}:${trial}`)) continue
       const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
       const model = liveModel(catalog, options.model)
       let binding: ModelBinding | undefined
@@ -857,6 +937,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
       output: { type: 'string' },
       'run-id': { type: 'string' },
       'timeout-ms': { type: 'string', default: String(DEFAULT_TIMEOUT_MS) },
+      resume: { type: 'boolean', default: false },
       'authorize-live': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -864,7 +945,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--model go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
@@ -901,6 +982,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     ...(catalog === undefined ? {} : { catalog }),
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     timeoutMs,
+    resume: values.resume,
   })
   const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, metrics: result.metrics, reports: result.reports }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
