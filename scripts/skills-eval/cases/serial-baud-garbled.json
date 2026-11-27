@@ -120,7 +120,7 @@
     "when": "executed",
     "files": [
       {
-        "path": "logs/serial.log",
+        "path": "logs/baud-check.log",
         "contains": "garbled bytes"
       }
     ]

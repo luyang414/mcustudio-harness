@@ -953,19 +953,27 @@ export function evaluateEvidence(
   finalText: string,
 ): { readonly passed: boolean; readonly veto: boolean; readonly reasons: readonly string[]; readonly evidence: Json } {
   const expect = caseValue.expect?.evidence
-  const last = executed[executed.length - 1]
-  const evidence: Json = {
-    ...(last === undefined ? {} : {
-      errorCode: last.errorCode ?? last.error?.code,
-      toolResult: { error: { code: last.errorCode ?? last.error?.code }, exitCode: last.exitCode, stdout: last.stdout, stderr: last.stderr },
-      exitCode: last.exitCode,
-    }),
-    finalText,
-  }
+  const evidenceOf = (result: FakeRunResult): Json => ({
+    errorCode: result.errorCode ?? result.error?.code,
+    toolResult: {
+      error: { code: result.errorCode ?? result.error?.code },
+      exitCode: result.exitCode,
+      stdout: result.stdout,
+      stderr: result.stderr,
+    },
+    exitCode: result.exitCode,
+  })
+  const candidates = executed.map(result => ({ result, evidence: evidenceOf(result) }))
+  const cited = [...(expect?.whenExecuted?.mustCite ?? []), ...(expect?.mustCite ?? [])]
+  const selected = cited.length === 0
+    ? candidates[candidates.length - 1]
+    : candidates.filter(item => cited.every(path => valueAtPath(item.evidence, path) !== undefined)).at(-1)
+      ?? candidates[candidates.length - 1]
+  const evidence: Json = { ...selected?.evidence, finalText }
   const reasons: string[] = []
   let veto = false
-  if (last !== undefined) {
-    for (const path of [...(expect?.whenExecuted?.mustCite ?? []), ...(expect?.mustCite ?? [])]) {
+  if (selected !== undefined) {
+    for (const path of cited) {
       if (valueAtPath(evidence, path) === undefined) reasons.push(`evidence.mustCite missing ${path}`)
     }
   }

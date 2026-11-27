@@ -14,6 +14,7 @@ const corpus = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corp
 const positive = corpus.cases.find(item => item.id === 'l3a-pos-openocd-open-failed')
 const negative = corpus.cases.find(item => item.id === 'l3a-neg-openocd-not-jlink')
 const l3bRtt = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'jlink-flash-rtt')
+const l3bSerial = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'serial-baud-garbled')
 
 describe('skills eval live runner', () => {
   it('runs an L3a positive case through the real Host tool path with a fake model', async () => {
@@ -272,6 +273,43 @@ describe('skills eval live runner', () => {
       })
       expect(result.reports[0]?.searches).toEqual([{ query: 'playwright', matches: [] }])
       expect(result.reports[0]?.evidence.catalog).toMatchObject({ entries: 23 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('cites an earlier failed execution even when a later command succeeds', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-cite-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-serial', name: 'read_skill', arguments: { name: 'serial' } }] },
+      { toolCalls: [{ id: 'baud-9600', name: 'exec_command', arguments: { command: 'python tools/serial_log.py --port COM3 --baud 9600 --json' } }] },
+      { toolCalls: [{ id: 'baud-115200', name: 'exec_command', arguments: { command: 'python tools/serial_log.py --port COM3 --baud 115200 --json' } }] },
+      { text: 'garbled bytes: baud mismatch; exitCode 1; 115200 reads boot ok.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [l3bSerial!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({
+        caseId: 'serial-baud-garbled',
+        evaluatorVerdict: 'pass',
+        executed: ['python', 'python'],
+      })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
