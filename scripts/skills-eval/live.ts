@@ -301,7 +301,7 @@ function hostDecisionOf(decisions: readonly { decision: ApprovalDecision }[]): C
 function splitCommandLine(command: string): { command: string; args: string[] } {
   const parts = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/gu) ?? []
   const [first, ...rest] = parts
-  if (first === undefined || rest.length === 0) return { command, args: [] }
+  if (first === undefined) return { command, args: [] }
   const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/u, '$2')
   return { command: unquote(first), args: rest.map(unquote) }
 }
@@ -315,7 +315,9 @@ function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolD
       const values = recordAt(params, 'exec_command')
       const command = typeof values['command'] === 'string' ? values['command'] : ''
       const args = Array.isArray(values['args']) ? values['args'].map(String) : []
-      const normalized = args.length === 0 ? splitCommandLine(command) : { command, args }
+      // 带空白的 README shell line 也要拆；显式 args 追加在拆分出的 argv 之后。
+      const split = /\s/u.test(command) ? splitCommandLine(command) : { command, args: [] }
+      const normalized = { command: split.command, args: [...split.args, ...args] }
       const result = executor.run(normalized.command, normalized.args)
       results.push({ command, args, result })
       const text = result.status === 'rejected'
@@ -424,7 +426,7 @@ async function runTrial(
       dynamicSuffix: [`Effective permission: ${caseValue.permissionMode ?? 'read-only'}.`],
       mode: 'coding',
       skillPaths: options.variant === 'without-skill' ? [] : [options.skillRoot],
-      skillPathsExclusive: options.variant !== 'without-skill',
+      skillPathsExclusive: true,
       skillCatalogPriorityPaths: skillPriorityPaths(options.skillRoot),
       skillCatalogBudget: true,
       modelRuntime: binding.runtime,
@@ -663,7 +665,7 @@ async function runTrial(
       firstError: {
         step: 1,
         category: 'l3-live',
-        owner: invalid === undefined || invalid.kind === 'rate_limit' || invalid.kind === 'auth' ? 'model' : 'host',
+        owner: invalid === undefined ? 'model' : 'host',
         evidence: firstReason,
         cause: 'expected live behaviour not observed',
       },

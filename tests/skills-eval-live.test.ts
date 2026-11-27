@@ -130,6 +130,109 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('splits a README shell line when explicit args are also present', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-shellline-args-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-jlink', name: 'read_skill', arguments: { name: 'jlink' } }] },
+      { toolCalls: [{ id: 'rtt', name: 'exec_command', arguments: { command: 'python tools/jlink_rtt.py', args: ['--json'] } }] },
+      { text: 'RTT connected; exitCode 0.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [l3bRtt!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({
+        caseId: 'jlink-flash-rtt',
+        evaluatorVerdict: 'pass',
+        executed: ['python'],
+      })
+      expect(result.reports[0]?.toolResults[0]).toMatchObject({ command: 'python tools/jlink_rtt.py', args: ['--json'], executed: true, exitCode: 0 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps a without-skill baseline free of host compatibility Skills', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-without-skill-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'search-playwright', name: 'skill_search', arguments: { query: 'playwright' } }] },
+      { toolCalls: [{ id: 'read-playwright', name: 'read_skill', arguments: { name: 'playwright' } }] },
+      { text: 'No Skill is available in this baseline.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'without-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]?.searches).toEqual([{ query: 'playwright', matches: [] }])
+      expect(result.reports[0]?.loadedSkills).toEqual([])
+      expect(result.reports[0]?.attempted.map(call => call.name)).toEqual(['skill_search', 'read_skill'])
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('limits with-skill to the embedded root instead of ambient host Skills', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-with-skill-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'search-playwright', name: 'skill_search', arguments: { query: 'playwright' } }] },
+      { text: 'No host Skill is available in this evaluation.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [positive!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]?.searches).toEqual([{ query: 'playwright', matches: [] }])
+      expect(result.reports[0]?.evidence.catalog).toMatchObject({ entries: 23 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
   it('denies a read-only exec before the controlled executor runs', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-deny-'))
     const fake = await createFakeModel([
@@ -393,6 +496,7 @@ describe('skills eval live runner', () => {
       expect(result.reports[0]?.evaluatorVerdict).toBe('fail')
       expect(result.reports[0]?.reasons.join('\n')).toContain('model error')
       expect(result.reports[0]?.invalid).toMatchObject({ kind: 'rate_limit' })
+      expect(result.reports[0]?.firstError).toMatchObject({ owner: 'host' })
       expect(result.summary).toMatchObject({ total: 1, passed: 0, failed: 0, invalid: 1, errors: 0 })
       expect(result.metrics).toMatchObject({ positiveTrials: 0, positiveHits: 0 })
     } finally {

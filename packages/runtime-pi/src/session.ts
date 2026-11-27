@@ -396,8 +396,9 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path)) }
       },
       skillsOverride: base => {
-        if (spec.skillPathsExclusive === true && spec.skillPaths !== undefined && spec.skillPaths.length > 0) {
-          const roots = spec.skillPaths
+        if (spec.skillPathsExclusive === true) {
+          // 空 roots 是显式“没有 Skill”；不能回落到 ambient compatibility roots。
+          const roots = spec.skillPaths ?? []
           return { ...base, skills: base.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
         }
         if (project === undefined) return compatibilitySkills(spec.cwd, spec.agentDir, base, true)

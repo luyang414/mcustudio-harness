@@ -94,6 +94,17 @@ it('admits only explicit Skill roots when skillPathsExclusive is set', async () 
   expect(handle.skillCatalog().skills.map(row => row.name)).toEqual(['evaluation-only'])
 })
 
+it('admits no ambient Skill when exclusive roots are empty', async () => {
+  const paths = setup()
+  skill(join(paths.cwd, '.claude/skills/ambient/SKILL.md'), 'ambient', 'Ambient compatibility Skill')
+  skill(join(paths.agentDir, 'skills/agent-only/SKILL.md'), 'agent-only', 'Agent compatibility Skill')
+  const { handle } = await open(paths, [{ text: 'done' }], [noop], undefined, undefined, {
+    skillPaths: [], skillPathsExclusive: true,
+  })
+  await handle.session.prompt('Explain the project')
+  expect(handle.skillCatalog().skills).toEqual([])
+})
+
 it.each(['read_skill', 'slash'] as const)('压缩后续接 %s 已加载但不在保留段的正文', async method => {
   const paths = setup()
   skill(join(paths.agentDir, 'skills/review/SKILL.md'), 'review', 'Review implementation', 'SKILL_CARRYOVER_BODY')
