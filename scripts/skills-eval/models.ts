@@ -44,6 +44,17 @@ export const SKILLS_EVAL_MODELS = {
     thinkingLevels,
     reasoningEffort: 'high',
   },
+  magpie: {
+    providerId: 'magpie',
+    modelId: 'workbuddy/deepseek-v4.1-flash',
+    api: 'openai-completions',
+    baseUrl: 'http://127.0.0.1:3425/v1',
+    apiKey: 'magpie',
+    displayName: 'Magpie local gateway',
+    reasoning: true,
+    thinkingLevels,
+    reasoningEffort: 'high',
+  },
 } as const satisfies Record<string, ModelProviderConfig>
 
 const aliases: Record<string, keyof typeof SKILLS_EVAL_MODELS> = {
@@ -57,10 +68,26 @@ const aliases: Record<string, keyof typeof SKILLS_EVAL_MODELS> = {
   'hy4-flash-free': 'hy4',
   free: 'free',
   'deepseek-v4.1-flash-free': 'free',
+  magpie: 'magpie',
 }
 
-export function resolveSkillsEvalModel(name: string): ModelProviderConfig {
-  const key = aliases[name]
-  if (key === undefined) throw new Error(`unknown model ${JSON.stringify(name)}; use go/deepseek-v4.1-flash-high, beam-free, hy4-flash-free, or free`)
-  return { ...SKILLS_EVAL_MODELS[key] }
+export interface SkillsEvalModelOverrides {
+  readonly modelId?: string
+  readonly baseUrl?: string
+  readonly apiKey?: string
+}
+
+export function resolveSkillsEvalModel(name: string, overrides: SkillsEvalModelOverrides = {}): ModelProviderConfig {
+  const magpieModel = name.startsWith('magpie:') ? name.slice('magpie:'.length) : undefined
+  if (magpieModel === '') throw new Error('magpie model id must not be empty')
+  const key = aliases[magpieModel === undefined ? name : 'magpie']
+  if (key === undefined) {
+    throw new Error(`unknown model ${JSON.stringify(name)}; use go/deepseek-v4.1-flash-high, beam-free, hy4-flash-free, free, or magpie[:<provider/model>]`)
+  }
+  const model: ModelProviderConfig = { ...SKILLS_EVAL_MODELS[key] }
+  if (magpieModel !== undefined) model.modelId = magpieModel
+  if (overrides.modelId !== undefined) model.modelId = overrides.modelId
+  if (overrides.baseUrl !== undefined) model.baseUrl = overrides.baseUrl
+  if (overrides.apiKey !== undefined) model.apiKey = overrides.apiKey
+  return model
 }

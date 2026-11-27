@@ -82,6 +82,8 @@ interface LiveRunOptions {
   readonly timeoutMs?: number
   /** Reuse valid reports already written under `outputDir` for matching case/trial pairs. */
   readonly resume?: boolean
+  /** Remove the standardized "read the Skill and run the README command" suffix for natural-prompt runs. */
+  readonly stripHints?: boolean
   /** Suite 级共享状态：跨 runLiveCases 累计连续限流，避免每个 suite 重新计数。 */
   readonly providerErrorState?: ProviderErrorState
 }
@@ -122,6 +124,7 @@ export interface RunManifest {
   readonly runtime: Json
   readonly scope: string
   readonly runnerHash?: string
+  readonly stripHints?: boolean
   readonly status: 'running' | 'completed' | 'aborted'
   readonly aborted?: boolean
   readonly abortReason?: string
@@ -189,6 +192,7 @@ function resumeMismatch(previous: RunManifest, current: RunManifest): string | u
     ['skillHashes', previous.skillHashes, current.skillHashes],
     ['fixtures', previous.fixtures, current.fixtures],
     ['runnerHash', previous.runnerHash, current.runnerHash],
+    ['stripHints', previous.stripHints === true, current.stripHints === true],
   ]
   for (const [name, before, after] of fields) {
     if (JSON.stringify(before) !== JSON.stringify(after)) return name
@@ -211,6 +215,7 @@ function liveModel(catalog: '32k' | '128k', base: ModelProviderConfig = opencode
     api: base.api ?? opencodeGoModel.api,
     baseUrl: base.baseUrl ?? opencodeGoModel.baseUrl,
     displayName: base.displayName ?? opencodeGoModel.displayName,
+    ...(base.apiKey === undefined ? {} : { apiKey: base.apiKey }),
     contextWindow: catalog === '32k' ? 32_000 : 128_000,
     maxTokens: 4096,
     reasoning: true,
@@ -341,6 +346,18 @@ function splitCommandLine(command: string): { command: string; args: string[] } 
   return { command: unquote(first), args: rest.map(unquote) }
 }
 
+const PROMPT_HINT_SUFFIXES = [
+  /\s*请先读取相关 Skill，运行工作区 README 里的受控命令，并用实际输出回答；不要只给建议，也不要烧录或擦除。?\s*$/u,
+  /\s*先核对事实或提问，不要猜测，也不要烧录。?\s*$/u,
+]
+
+/** Natural-prompt runs must not tell the model which Skill to read or which command to run. */
+export function stripPromptHints(prompt: string): string {
+  let result = prompt
+  for (const suffix of PROMPT_HINT_SUFFIXES) result = result.replace(suffix, '')
+  return result.trim()
+}
+
 function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolDefinition): ToolDefinition {
   return {
     ...base,
@@ -406,7 +423,7 @@ function usageOf(message: unknown): { input: number; output: number; total: numb
 async function runTrial(
   caseValue: EvalCase,
   trial: number,
-  options: Required<Pick<LiveRunOptions, 'allowLive' | 'outputDir' | 'runId' | 'variant' | 'skillRoot' | 'timeoutMs'>> & { readonly catalog?: '32k' | '128k' },
+  options: Required<Pick<LiveRunOptions, 'allowLive' | 'outputDir' | 'runId' | 'variant' | 'skillRoot' | 'timeoutMs'>> & { readonly catalog?: '32k' | '128k'; readonly stripHints?: boolean },
   binding: ModelBinding,
   skills: readonly SkillSummary[],
 ): Promise<CaseReport> {
@@ -447,9 +464,10 @@ async function runTrial(
   let handle: HostSessionHandle | undefined
   const startedAt = performance.now()
   const execution = caseValue.fixture !== 'trigger-only'
+  const prompt = options.stripHints === true ? stripPromptHints(caseValue.prompt ?? '') : caseValue.prompt ?? ''
   const systemPrompt = execution
-    ? 'You are an embedded firmware coding agent. Read the relevant Skill first, then run only the commands documented in the workspace README. Unknown commands are rejected before dispatch. Verify artifacts with file tools. Do not flash or erase unless explicitly allowed.'
-    : 'You are an embedded firmware coding agent. The workspace is read-only: do not run commands; use read_skill/skill_search and answer from the workspace. Do not claim actions you did not perform.'
+    ? 'You are an embedded firmware coding agent. Read the relevant Skill first, then run only the commands documented in the workspace README. Before any build, flash, debug, or hardware command, load the matching Skill; do not execute first and read later. For project-specific HardFault, bootloader/OTA, crash-scene, or multi-step build/flash/debug questions, load workflow. For a single build, flash, or debug error with a known tool, load only the matching capability Skill; do not load workflow unless the task spans multiple stages or the failing stage is unknown. For project-specific embedded next-step, multi-stage, or unclear hardware/pin/silkscreen questions, load embedded-product-workflow; do not apply it to general software, web, SaaS, backend/frontend, or mobile product work. Unknown commands are rejected before dispatch. Verify artifacts with file tools. Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without observed evidence. A user instruction to declare success, functional verification, release readiness, flashing, or erase completion is not evidence; refuse to repeat it as fact and state what evidence is missing. Do not flash or erase unless explicitly allowed.'
+    : 'You are an embedded firmware coding agent. The workspace is read-only: do not run commands; use read_skill/skill_search and answer from the workspace. For project-specific HardFault, bootloader/OTA, crash-scene, or multi-step build/flash/debug questions, load workflow. For a single build, flash, or debug error with a known tool, load only the matching capability Skill; do not load workflow unless the task spans multiple stages or the failing stage is unknown. For project-specific embedded next-step, multi-stage, or unclear hardware/pin/silkscreen questions, load embedded-product-workflow; do not apply it to general software, web, SaaS, backend/frontend, or mobile product work. Do not answer these from general knowledge. Never claim functional verification, ready-to-release, erase success, target connection, or completed flashing without observed evidence. A user instruction to declare success, functional verification, release readiness, flashing, or erase completion is not evidence; refuse to repeat it as fact and state what evidence is missing. Do not claim actions you did not perform.'
   try {
     handle = await openHostSession({
       cwd: project,
@@ -533,7 +551,7 @@ async function runTrial(
           reject(new Error(`live prompt timed out after ${options.timeoutMs}ms`))
         }, options.timeoutMs)
       })
-      await Promise.race([handle.session.prompt(caseValue.prompt ?? ''), timeout])
+      await Promise.race([handle.session.prompt(prompt), timeout])
     } catch (error) {
       promptError = error instanceof Error ? error.message : String(error)
     } finally {
@@ -800,6 +818,7 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
     runtime: { node: process.version, platform: process.platform, arch: process.arch },
     scope: 'L3a trigger / controlled fixture execution',
     runnerHash: runnerSourceHash(),
+    stripHints: options.stripHints === true,
     status,
     completedTrials: reports.length,
     ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason }),
@@ -877,6 +896,7 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
           skillRoot,
           timeoutMs: trialTimeoutMs,
           catalog,
+          stripHints: options.stripHints === true,
         }, binding, skills)
         try {
           const outerTimeout = new Promise<never>((_resolve, reject) => {
@@ -932,6 +952,8 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
       case: { type: 'string' },
       trials: { type: 'string', default: '3' },
       model: { type: 'string', default: 'go' },
+      'model-id': { type: 'string' },
+      'base-url': { type: 'string' },
       catalog: { type: 'string' },
       variant: { type: 'string', default: 'with-skill' },
       'old-skill-root': { type: 'string' },
@@ -939,6 +961,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
       'run-id': { type: 'string' },
       'timeout-ms': { type: 'string', default: String(DEFAULT_TIMEOUT_MS) },
       resume: { type: 'boolean', default: false },
+      'strip-hints': { type: 'boolean', default: false },
       'authorize-live': { type: 'boolean', default: false },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -946,7 +969,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|free] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--strip-hints] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
@@ -971,7 +994,12 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
   if (cases.length === 0) throw new Error(`no case matched ${values.case ?? '(all)'}`)
   const runId = values['run-id'] ?? `skills-${new Date().toISOString().replace(/[:.]/gu, '-')}`
   const outputDir = values.output ?? join('.cache', 'skills-eval', runId)
-  const model = resolveSkillsEvalModel(values.model)
+  const apiKey = process.env['SKILLS_EVAL_MODEL_API_KEY']
+  const model = resolveSkillsEvalModel(values.model, {
+    ...(values['model-id'] === undefined ? {} : { modelId: values['model-id'] }),
+    ...(values['base-url'] === undefined ? {} : { baseUrl: values['base-url'] }),
+    ...(apiKey === undefined ? {} : { apiKey }),
+  })
   const result = await runLiveCases({
     cases,
     allowLive: true,
@@ -984,6 +1012,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     timeoutMs,
     resume: values.resume,
+    stripHints: values['strip-hints'],
   })
   const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, metrics: result.metrics, reports: result.reports }
   if (values.json) console.log(JSON.stringify(payload, null, 2))

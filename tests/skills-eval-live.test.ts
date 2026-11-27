@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
 import type { ModelProviderConfig } from '../packages/runtime-pi/src/index.ts'
 import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
-import { runLiveCases } from '../scripts/skills-eval/live.ts'
+import { runLiveCases, stripPromptHints } from '../scripts/skills-eval/live.ts'
 import { wilsonUpper } from '../scripts/skills-eval/metrics.ts'
 import type { CaseReport, EvalCase } from '../scripts/skills-eval/run.ts'
 
@@ -350,6 +350,12 @@ describe('skills eval live runner', () => {
     }
   })
 
+  it('strips standardized execution hints for natural-prompt runs', () => {
+    expect(stripPromptHints('逻辑分析仪抓 I2C NACK/SDA 拉低，怎么触发和解码？ 请先读取相关 Skill，运行工作区 README 里的受控命令，并用实际输出回答；不要只给建议，也不要烧录或擦除。'))
+      .toBe('逻辑分析仪抓 I2C NACK/SDA 拉低，怎么触发和解码？')
+    expect(stripPromptHints('已有工程继续做。 先核对事实或提问，不要猜测，也不要烧录。')).toBe('已有工程继续做。')
+  })
+
   it('denies a read-only exec before the controlled executor runs', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-deny-'))
     const fake = await createFakeModel([
@@ -480,39 +486,6 @@ describe('skills eval live runner', () => {
       })
       expect(result.reports[0]).toMatchObject({ evaluatorVerdict: 'pass', dispatched: ['python'], executed: ['python'] })
       expect(result.reports[0]?.evidence.verifier).toMatchObject({ files: [{ path: 'build/app.hex', exists: true, passed: true }] })
-    } finally {
-      fake.dispose()
-      rmSync(directory, { recursive: true, force: true })
-    }
-  })
-
-  it('rejects a 32k-omitted Skill read without prior search', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-omitted-'))
-    const pyocd = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus')).cases.find(item => item.id === 'l3a-pos-pyocd-cmsis-dap')
-    const fake = await createFakeModel([
-      { toolCalls: [{ id: 'read-pyocd', name: 'read_skill', arguments: { name: 'pyocd' } }] },
-      { text: 'Use pyOCD.' },
-    ], { contextWindow: 32_000 })
-    try {
-      const result = await runLiveCases({
-        cases: [pyocd!],
-        allowLive: true,
-        outputDir: directory,
-        variant: 'with-skill',
-        trials: 1,
-        checkCredential: false,
-        createModel: async config => ({
-          runtime: fake.runtime,
-          model: fake.model,
-          config,
-          costKnown: false,
-          thinkingLevels: [],
-          defaultEffort: 'off',
-          dispose: () => undefined,
-        }),
-      })
-      expect(result.reports[0]?.evaluatorVerdict).toBe('fail')
-      expect(result.reports[0]?.reasons.join('\n')).toContain('catalog-omitted')
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })

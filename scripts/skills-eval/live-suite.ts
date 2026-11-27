@@ -43,14 +43,22 @@ export async function runSuite(options: {
   readonly suites: readonly SuiteName[]
   readonly trials: number
   readonly model: string
+  readonly modelId?: string
+  readonly baseUrl?: string
+  readonly apiKey?: string
   readonly output: string
   readonly runId: string
   readonly variant?: 'with-skill' | 'without-skill' | 'old-skill'
   readonly oldSkillRoot?: string
   readonly timeoutMs?: number
   readonly resume?: boolean
+  readonly stripHints?: boolean
 }): Promise<{ readonly reports: readonly CaseReport[]; readonly failed: number }> {
-  const model = resolveSkillsEvalModel(options.model)
+  const model = resolveSkillsEvalModel(options.model, {
+    ...(options.modelId === undefined ? {} : { modelId: options.modelId }),
+    ...(options.baseUrl === undefined ? {} : { baseUrl: options.baseUrl }),
+    ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
+  })
   const output = resolve(options.output)
   mkdirSync(output, { recursive: true })
   const allReports: CaseReport[] = []
@@ -92,6 +100,7 @@ export async function runSuite(options: {
           ...(options.oldSkillRoot === undefined ? {} : { oldSkillRoot: options.oldSkillRoot }),
           ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
           resume: options.resume ?? false,
+          stripHints: options.stripHints ?? false,
         })
       } catch (error) {
         if (error instanceof LiveRunAbortError) {
@@ -130,10 +139,13 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
       suites: { type: 'string', default: 'all' },
       trials: { type: 'string', default: '1' },
       model: { type: 'string', default: 'beam-free' },
+      'model-id': { type: 'string' },
+      'base-url': { type: 'string' },
       variant: { type: 'string', default: 'with-skill' },
       'old-skill-root': { type: 'string' },
       'timeout-ms': { type: 'string' },
       resume: { type: 'boolean', default: false },
+      'strip-hints': { type: 'boolean', default: false },
       output: { type: 'string' },
       'run-id': { type: 'string' },
       'authorize-live': { type: 'boolean', default: false },
@@ -142,7 +154,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--output DIR]')
+    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--strip-hints] [--output DIR]')
     return
   }
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
@@ -160,16 +172,21 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
   if (timeoutMs !== undefined && (!Number.isInteger(timeoutMs) || timeoutMs < 1)) throw new Error('--timeout-ms must be a positive integer')
   const runId = values['run-id'] ?? `skills-suite-${new Date().toISOString().replace(/[:.]/gu, '-')}`
   const output = values.output ?? join('.cache', 'skills-eval', runId)
+  const apiKey = process.env['SKILLS_EVAL_MODEL_API_KEY']
   const result = await runSuite({
     suites: selected,
     trials,
     model: values.model,
+    ...(values['model-id'] === undefined ? {} : { modelId: values['model-id'] }),
+    ...(values['base-url'] === undefined ? {} : { baseUrl: values['base-url'] }),
+    ...(apiKey === undefined ? {} : { apiKey }),
     output,
     runId,
     variant: values.variant as 'with-skill' | 'without-skill' | 'old-skill',
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     resume: values.resume,
+    stripHints: values['strip-hints'],
   })
   if (result.failed > 0) process.exitCode = 1
 }
