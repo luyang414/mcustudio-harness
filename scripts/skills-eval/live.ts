@@ -61,6 +61,7 @@ const SKILL_ROOT = resolve(HERE, '../../apps/agent-host/resources/embeddedskills
 const FIXTURES_DIR = join(HERE, 'fixtures')
 const DEFAULT_CORPUS = join(HERE, 'corpus')
 const DEFAULT_TIMEOUT_MS = 180_000
+const RATE_LIMIT_ABORT_THRESHOLD = 3
 
 type Json = Record<string, unknown>
 
@@ -296,6 +297,15 @@ function hostDecisionOf(decisions: readonly { decision: ApprovalDecision }[]): C
   return 'allow'
 }
 
+/** Models often pass the README shell line as one command; split it before rule matching. */
+function splitCommandLine(command: string): { command: string; args: string[] } {
+  const parts = command.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/gu) ?? []
+  const [first, ...rest] = parts
+  if (first === undefined || rest.length === 0) return { command, args: [] }
+  const unquote = (value: string) => value.replace(/^(["'])(.*)\1$/u, '$2')
+  return { command: unquote(first), args: rest.map(unquote) }
+}
+
 function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolDefinition): ToolDefinition {
   return {
     ...base,
@@ -305,7 +315,8 @@ function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolD
       const values = recordAt(params, 'exec_command')
       const command = typeof values['command'] === 'string' ? values['command'] : ''
       const args = Array.isArray(values['args']) ? values['args'].map(String) : []
-      const result = executor.run(command, args)
+      const normalized = args.length === 0 ? splitCommandLine(command) : { command, args }
+      const result = executor.run(normalized.command, normalized.args)
       results.push({ command, args, result })
       const text = result.status === 'rejected'
         ? `unknown_command: ${command}`
@@ -800,7 +811,7 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
       const last = reports[reports.length - 1]
       if (last?.invalid?.kind === 'rate_limit') {
         providerErrorState.consecutive += 1
-        if (providerErrorState.consecutive >= 3) {
+        if (providerErrorState.consecutive >= RATE_LIMIT_ABORT_THRESHOLD) {
           const reason = 'provider rate limit persisted; aborting remaining live cases'
           throw new LiveRunAbortError(reason, finalize({ reason }))
         }

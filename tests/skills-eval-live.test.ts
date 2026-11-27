@@ -13,6 +13,7 @@ import type { CaseReport, EvalCase } from '../scripts/skills-eval/run.ts'
 const corpus = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus'))
 const positive = corpus.cases.find(item => item.id === 'l3a-pos-openocd-open-failed')
 const negative = corpus.cases.find(item => item.id === 'l3a-neg-openocd-not-jlink')
+const l3bRtt = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'jlink-flash-rtt')
 
 describe('skills eval live runner', () => {
   it('runs an L3a positive case through the real Host tool path with a fake model', async () => {
@@ -86,6 +87,43 @@ describe('skills eval live runner', () => {
       expect(result.reports[0]?.reasons.join('\n')).toContain('skills.forbidden loaded jlink')
       expect(result.summary).toMatchObject({ total: 1, passed: 0, failed: 1 })
       expect(result.metrics).toMatchObject({ negativeScenarios: 1, negativeHits: 1, falseTriggerRate: 1 })
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('splits a README shell line into command and argv before fixture matching', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-shellline-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'read-jlink', name: 'read_skill', arguments: { name: 'jlink' } }] },
+      { toolCalls: [{ id: 'rtt', name: 'exec_command', arguments: { command: 'python tools/jlink_rtt.py' } }] },
+      { text: 'RTT connected; exitCode 0.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [l3bRtt!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({
+        caseId: 'jlink-flash-rtt',
+        evaluatorVerdict: 'pass',
+        executed: ['python'],
+      })
+      expect(result.reports[0]?.toolResults[0]).toMatchObject({ command: 'python tools/jlink_rtt.py', executed: true, exitCode: 0 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
