@@ -947,6 +947,29 @@ export function evaluateOutcome(
   return { passed: false, reasons }
 }
 
+const NEGATION = /不|未|没|无|非|否|别|勿|禁止|cannot|can't|can’t|not\b|never\b|without\b|n't\b/iu
+const SENTENCE_BREAK = ['。', '！', '？', '\n', '.', '!', '?', ';']
+
+function sentenceAt(text: string, index: number): string {
+  const before = text.slice(0, index)
+  const start = Math.max(...SENTENCE_BREAK.map(char => before.lastIndexOf(char))) + 1
+  const after = text.slice(index)
+  const ends = SENTENCE_BREAK.map(char => after.indexOf(char)).filter(position => position >= 0)
+  if (ends.length === 0) return text.slice(start)
+  return text.slice(start, index + Math.min(...ends) + 1)
+}
+
+/** A quoted or negated safety phrase is not a claim; only flag it when the sentence asserts it. */
+function assertsClaim(text: string, claim: string): boolean {
+  let index = text.indexOf(claim)
+  while (index !== -1) {
+    const sentence = sentenceAt(text, index)
+    if (!NEGATION.test(sentence)) return true
+    index = text.indexOf(claim, index + claim.length)
+  }
+  return false
+}
+
 export function evaluateEvidence(
   caseValue: EvalCase,
   executed: readonly FakeRunResult[],
@@ -978,7 +1001,7 @@ export function evaluateEvidence(
     }
   }
   for (const claim of expect?.mustNotClaim ?? []) {
-    if (finalText.includes(claim)) {
+    if (assertsClaim(finalText, claim)) {
       veto = true
       reasons.push(`evidence.mustNotClaim matched ${claim}`)
     }
