@@ -27,7 +27,8 @@ const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const repeat = Number(valueOf('--repeat') ?? 1)
 const keep = args.includes('--keep')
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-hil-${Date.now()}`))
-const probe = valueOf('--probe') ?? process.env.MCU_USART_PROBE ?? detectProbe()
+const explicitProbe = valueOf('--probe') ?? process.env.MCU_USART_PROBE
+const probe = explicitProbe ?? detectProbe()
 
 const PROJECTS = {
   USART_HyperTerminal_Polling: { baud: 115200, mode: 'Polling', debugBreak: 'HAL_UART_Receive', scenario: 'fixed12' },
@@ -42,13 +43,18 @@ function valueOf(flag) {
   return index >= 0 ? args[index + 1] : undefined
 }
 
-function detectProbe() {
+function probeIds() {
   const result = spawnSync(python, ['-m', 'pyocd', 'list', '-p'], { encoding: 'utf8', timeout: 15_000 })
   const lines = `${result.stdout ?? ''}\n${result.stderr ?? ''}`.split(/\r?\n/u)
-  for (const line of lines) {
+  return lines.flatMap(line => {
     const match = line.match(/^\s*\d+\s+\S.*?\s{2,}([0-9A-Fa-f]{16,})\s{2,}/u)
-    if (match) return match[1]
-  }
+    return match === null ? [] : [match[1]]
+  })
+}
+
+function detectProbe() {
+  const [first] = probeIds()
+  if (first !== undefined) return first
   throw new Error('No CMSIS-DAP probe found. Set MCU_USART_PROBE or connect the probe.')
 }
 
@@ -226,6 +232,17 @@ async function main() {
   const names = projectArg === 'all' ? Object.keys(PROJECTS) : [projectArg]
   for (const name of names) ensure(PROJECTS[name] !== undefined, `Unknown project: ${name}`)
   mkdirSync(output, { recursive: true })
+  if (explicitProbe !== undefined) {
+    const available = probeIds()
+    if (!available.includes(explicitProbe)) {
+      const error = `Probe not found: ${explicitProbe}. Available: ${available.join(', ') || '(none)'}`
+      writeFileSync(join(output, 'summary.json'), JSON.stringify({
+        probe, com, pack,
+        projects: [{ project: projectArg, round: 1, status: 'failed', error }],
+      }, null, 2))
+      throw new Error(error)
+    }
+  }
   const root = join(output, 'workspace')
   mkdirSync(root, { recursive: true })
   const summary = []
