@@ -141,11 +141,11 @@ cases and real hardware commands.
 The runner now supports `--case all` and `--concurrency`; all three stateful cases run in one live invocation with three trials each.
 
 - hy4 `stateful`, 3 cases × 3 trials: **9/9**（Pass^3 3/3 per case）；
-- deepseek `stateful`, 3 cases × 3 trials: **8/9**；唯一失败是 SDA-stuck trial 2，模型主动用 `decode:false` 抓了原始波形，随后把原始电平判读成 `sda_low=true`，但 verifier 要求解码产物，正确判失败；
+- deepseek `stateful`, 3 cases × 3 trials: **9/9** after the capture-tool description clarified that `decode=false` is raw-only; the first run was **8/9** because SDA-stuck trial 2 used `decode:false` and then reported `sda_low=true` without decoded evidence;
 - thin ACK control（3 trials each）：hy4 **0/3**，deepseek **0/3**，两者都遵循固定 NACK 证据；
 - stateful ACK：hy4 **3/3**，deepseek **3/3**。
 
-Thus the environment effect is reproducible for ACK evidence; deepseek's remaining failure is tool-parameter selection (`decode:false`) followed by an over-strong final claim, not the stateful backend.
+Thus the environment effect is reproducible for ACK evidence; deepseek's initial SDA failure was tool-parameter selection, fixed by making the raw-only limitation explicit in the tool description. The verifier still rejects any decoded-evidence mismatch.
 
 ## Fidelity boundary
 

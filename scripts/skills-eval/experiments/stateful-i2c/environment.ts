@@ -99,7 +99,7 @@ function captureBase(): Omit<ToolDefinition, 'execute'> {
   return {
     name: 'capture_i2c',
     label: 'Capture I2C',
-    description: 'Capture the simulated I2C/SDA/SCL bus and write a CSV capture plus a summary. Use this to inspect an actual failing bus.',
+    description: 'Capture the simulated I2C/SDA/SCL bus and write a CSV capture plus a summary. Use this to inspect an actual failing bus. Keep decode=true (the default) for bus-state diagnosis; decode=false returns raw samples only and cannot support address/ACK/NACK/SDA_LOW conclusions.',
     promptSnippet: 'capture_i2c(duration_ms?, decode?) - capture the simulated I2C bus into captures/i2c.csv',
     parameters: {
       type: 'object',
