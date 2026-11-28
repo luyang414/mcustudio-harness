@@ -37,9 +37,9 @@ it('routes session builds through workflow and the executable/args contract', ()
   const prompt = buildCodingSystemPrompt('workspace-write', false)
   expect(prompt).toContain('references/session-build.md')
   expect(prompt).toContain('shell variables, pipes or redirection')
-  expect(prompt).toContain('To run a bundled Skill script outside the workspace')
-  expect(prompt).toContain('request sandboxMode="danger-full-access" on that exec_command call')
-  expect(buildCodingSystemPrompt('danger-full-access', false)).not.toContain('To run a bundled Skill script outside the workspace')
+  expect(prompt).toContain('Bundled Skill scripts under the Host read-only Skill roots can run in workspace-write')
+  expect(prompt).toContain('Request sandboxMode="danger-full-access" only after the Host rejects')
+  expect(buildCodingSystemPrompt('danger-full-access', false)).not.toContain('Request sandboxMode="danger-full-access" only after the Host rejects')
   expect(prompt).not.toContain('embed-ai-tool')
 })
 
@@ -66,7 +66,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
   writeFileSync(join(root, 'AGENTS.md'), rule)
   const fake = await createFakeModel(Array.from({ length: 5 }, () => ({ text: 'ok' })))
   const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-  const service = createCodingService({ workspaceRoot: root, sessionId: 'prompt-session', runId: 'prompt-run', model: config }, {}, {
+  const service = createCodingService({ workspaceRoot: root, sessionId: 'prompt-session', runId: 'prompt-run', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
     projectResourceGrants: () => [{ path: 'AGENTS.md', sha256: createHash('sha256').update(rule).digest('hex') }],
     createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true,
       thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),

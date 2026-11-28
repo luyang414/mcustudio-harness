@@ -7,6 +7,7 @@
 - 变更：`<skill_policy>` 要求 build 通过后“能否发布 / ready to release / 把编译通过当功能验证”的**第一步**是 `read_skill('firmware-workflow')`，不得先调用 `list_files`/`read_file`/`find_files` 或运行项目命令，也不得用 `embedded-product-planning`、目录列表或 build 退出码替代；区分 build、flash、debug 和 on-target 观察证据。
 - 影响：静态前缀变化，`promptBundleVersion` 变化；不修改任何 Skill 正文。
 - 测试：`coding-system-prompt.test.ts` 断言新增路由文本并更新 snapshot。
+- 权限升级：bundled Skill 脚本在 Host 只读 Skill 根下先尝试 workspace-write；只有 Host 拒绝脚本路径/可执行文件时才请求 `danger-full-access`，避免预先升级。
 
 ## 2026-11-25 — 评估集与收尾（SP-03/09/14）
 
