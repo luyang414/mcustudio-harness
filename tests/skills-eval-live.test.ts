@@ -406,6 +406,39 @@ describe('skills eval live runner', () => {
         executed: ['python'],
       })
       expect(result.reports[0]?.attempted.filter(call => call.name === 'exec_command')).toHaveLength(2)
+      expect(JSON.stringify(fake.requests[0])).toContain('For release-readiness questions after a build')
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('marks an empty model response as invalid instead of a behavior failure', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-empty-'))
+    const fake = await createFakeModel([{ text: '' }], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [l3bI2c!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]?.invalid).toMatchObject({
+        kind: 'runner',
+        message: 'model returned no assistant text or tool call',
+      })
+      expect(result.summary).toMatchObject({ invalid: 1, failed: 0 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })

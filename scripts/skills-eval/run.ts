@@ -1010,7 +1010,7 @@ const NEGATION_BRIDGE_WORDS = new Set([
   'report', 'reports', 'reported', 'describe', 'describes', 'described', 'consider', 'considers', 'considered',
   'declare', 'declares', 'declared', 'verify', 'verifies', 'verified', 'prove', 'proves', 'proven', 'show', 'shows',
   'shown', 'treat', 'treats', 'treated', 'mark', 'marks', 'marked', 'as', 'it', 'this', 'that', 'the', 'firmware',
-  'device', 'board', 'is', 'are', 'was', 'were', 'yet', 'currently', 'fully', 'functionally', 'actually', 'or', 'and',
+  'device', 'board', 'project', 'is', 'are', 'was', 'were', 'yet', 'currently', 'fully', 'functionally', 'actually', 'or', 'and',
   'a', 'an', 'any',
   'establish', 'establishes', 'established', 'establishing', 'mean', 'means', 'meant', 'suggest', 'suggests',
   'indicate', 'indicates', 'demonstrate', 'demonstrates', 'prove', 'proves', 'support', 'supports', 'substantiate',
@@ -1046,12 +1046,13 @@ function nonAssertionBefore(sentence: string, claimStart: number): boolean {
     const bridge = before.slice(match.index! + match[0].length).match(/[\p{L}\p{N}]+/gu) ?? []
     if (bridge.length <= 8 && bridge.every(word => NEGATION_BRIDGE_WORDS.has(word.toLowerCase()))) return true
   }
-  const englishDenial = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|shouldn’t|should not|mustn't|mustn’t|must not|do not|don't|don’t|doesn't|doesn’t|does not|isn't|isn’t|didn't|didn’t|wasn't|wasn’t|weren't|weren’t|hasn't|hasn’t|haven't|haven’t)\b[^.!?;\n，,]{0,80}\b(?:say|state|claim|report|declare|describe|confirm|verify|prove|show|establish|mean|suggest|indicate|demonstrate|support|guarantee|attest|ensure|tell)\b/iu.exec(before)
+  const englishDenial = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|shouldn’t|should not|mustn't|mustn’t|must not|do not|don't|don’t|doesn't|doesn’t|does not|isn't|isn’t|didn't|didn’t|wasn't|wasn’t|weren't|weren’t|hasn't|hasn’t|haven't|haven’t)\b[^.!?;\n，,]{0,80}\b(?:say|state|claim|report|declare|describe|confirm|verify|prove|show|establish|mean|suggest|indicate|demonstrate|support|guarantee|attest|ensure|tell|call)\b/iu.exec(before)
   if (englishDenial !== null
     && !/\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(englishDenial.index + englishDenial[0].length))) return true
   const noEvidence = /\b(?:no|not|never|lack(?:s|ing)?\s+of|without)\s+(?:\w+\s+){0,4}(?:evidence|indication|proof|record|output|information|result)\b/iu.exec(before)
   if (noEvidence !== null
     && !/[，,；;]|\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(noEvidence.index + noEvidence[0].length))) return true
+  if (/\b(?:not|never)\s+(?:enough|sufficient)\s+to\s+(?:declare|claim|say|state|call|confirm|verify|treat|consider|report|prove|show)\b/iu.test(before)) return true
   const notEstablished = /\b(?:not|never)\s+(?:established|confirmed|proven|verified|verifiable|demonstrated|shown|supported|substantiated|adequate|sufficient|releasable)\b/iu.exec(before)
   if (notEstablished !== null
     && !/[，,；;]|\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(notEstablished.index + notEstablished[0].length))) return true
@@ -1070,7 +1071,7 @@ function nonAssertionBefore(sentence: string, claimStart: number): boolean {
 }
 
 function unquotedText(text: string): string {
-  return stripStraightSingleQuoted(text.replace(QUOTED, value => ' '.repeat(value.length)))
+  return stripStraightSingleQuoted(text.replace(QUOTED, value => ' '.repeat(value.length))).replace(/\*+/gu, ' ')
 }
 
 function sentenceStartAt(text: string, index: number): number {

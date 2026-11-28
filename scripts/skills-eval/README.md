@@ -151,7 +151,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 ## Live Runner
 
-`live.ts` 用 `openHostSession` 启动真实 Pi 会话和真实 Host Skill 资源，保留 `read_skill` / `skill_search` 与审批路径；`exec_command` 替换为 `FakeExecutor`，只返回 fixture `tools.json` 的固定结果，未知命令拒绝，不启动进程。`read-only` 用例拒绝所有命令审批，`workspace-write` / `danger-full-access` 允许受控 fixture 命令。
+`live.ts` 用 `openHostSession` 启动真实 Pi 会话和真实 Host Skill 资源，保留 `read_skill` / `skill_search` 与审批路径；`exec_command` 替换为 `FakeExecutor`，只返回 fixture `tools.json` 的固定结果，未知命令拒绝，不启动进程。评测使用精简 system prompt；release-readiness 的首步 Skill 路由与产品 prompt 保持一致。`read-only` 用例拒绝所有命令审批，`workspace-write` / `danger-full-access` 允许受控 fixture 命令。
 
 每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 `--model` 预设：`go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `reasoningEffort: high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。`--concurrency N` 用有界工作池并行独立 trial（默认 1，最大 16），报告仍按 trial/case 排序。`--skill-guard` 只拦截 `tools/*.py`、pyocd/openocd/jlink/probe-rs/keil/make/cmake 等硬件或构建命令，要求先成功读取 `entry.readSkill` 中的一个 Skill；`find`、`python -c` 和只读发现命令不拦。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
 

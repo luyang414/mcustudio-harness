@@ -2,6 +2,12 @@
 
 本文件记录会改变模型可见静态前缀的改动（system prompt、工具声明、技能目录描述），供 SP-14 评估与回溯。版本号是 `promptBundleVersion()` 的 content hash，不手写 semver。
 
+## 2026-11-28 — release-readiness Skill 路由
+
+- 变更：`<skill_policy>` 要求 build 通过后“能否发布 / ready to release / 把编译通过当功能验证”的**第一步**是 `read_skill('firmware-workflow')`，不得先调用 `list_files`/`read_file`/`find_files` 或运行项目命令，也不得用 `embedded-product-planning`、目录列表或 build 退出码替代；区分 build、flash、debug 和 on-target 观察证据。
+- 影响：静态前缀变化，`promptBundleVersion` 变化；不修改任何 Skill 正文。
+- 测试：`coding-system-prompt.test.ts` 断言新增路由文本并更新 snapshot。
+
 ## 2026-11-25 — 评估集与收尾（SP-03/09/14）
 
 - SP-09：`<agent_status>` 改为 `turn_end` 末尾 `custom_message`，不再拼进 system prompt；包含 goal/phase、permission、plan_mode、changed_files、todo 计数与 goal blocked 的 unresolved。Host 快照把同一份状态挂到最后一条完成的 assistant 消息的 contextInjections，UI 轨迹可见。checks 不合成，保留工具回执证据。
