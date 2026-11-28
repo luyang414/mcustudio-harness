@@ -1,5 +1,4 @@
 import contextlib
-import hashlib
 import io
 import json
 import subprocess
@@ -125,33 +124,6 @@ class PyOcdToolTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(payload["details"]["identical"], 3328)
         self.assertIn("未改写", payload["summary"])
-
-    def test_flash_receipt_hashes_the_snapshot_dispatched_to_pyocd(self):
-        with tempfile.TemporaryDirectory() as temp:
-            image = Path(temp) / "app.hex"
-            original = b":00000001FF\n"
-            image.write_bytes(original)
-            snapshots = []
-
-            def fake_pyocd(command, **_kwargs):
-                snapshot = Path(command[-1])
-                snapshots.append(snapshot)
-                image.write_bytes(b"replacement")
-                self.assertNotEqual(snapshot, image)
-                self.assertEqual(snapshot.read_bytes(), original)
-                return completed(0, "identical 16 bytes")
-
-            with patch.object(pyocd_tool.subprocess, "run", side_effect=fake_pyocd):
-                code, out, _ = invoke(
-                    "flash", "--file", str(image), "--target", "PY32F072xB",
-                    "--probe", "probe-A", "--json",
-                )
-            self.assertEqual(code, 0)
-            self.assertFalse(snapshots[0].exists())
-            self.assertEqual(json.loads(out)["details"]["dispatchedHex"], {
-                "path": str(image.resolve()), "sha256": hashlib.sha256(original).hexdigest(),
-                "target": "PY32F072xB", "probe": "probe-A",
-            })
 
     def test_flash_nonzero_exit_preserves_output_and_fails(self):
         with tempfile.TemporaryDirectory() as temp:

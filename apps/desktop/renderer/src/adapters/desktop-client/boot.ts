@@ -6,7 +6,6 @@ import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
 import { createRecordContentController, mountRecordContentReader, presentMcuEvidence, recordContentOmitted, recordContentRef,
   subagentTaskContent, type McuEvidenceTranslate } from './record-content'
-import { mountMcuEvidencePreview } from './mcu-evidence-preview'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -19,8 +18,8 @@ const page = window as unknown as {
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
   __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent;
-    mcuEvidence(value: unknown, translate: McuEvidenceTranslate): ReturnType<typeof presentMcuEvidence>; openMcuEvidence(sessionId: string, value: unknown): Promise<void>;
-    previewMcuEvidence(sessionId: string, messageId: string, translate: McuEvidenceTranslate): void }
+    mcuEvidence(value: unknown, translate: McuEvidenceTranslate): ReturnType<typeof presentMcuEvidence>
+    openMcuEvidence(sessionId: string, value: unknown): Promise<void> }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
 const commandOutput = createLiveCommandOutputSource()
@@ -30,7 +29,6 @@ page.__DSH_CONTEXT_PRESSURE__ = contextPressure
 const subagentStatus = createLiveSubagentStatusSource()
 page.__DSH_SUBAGENT_STATUS__ = subagentStatus
 let latestContext: import('@agent-desktop/desktop-protocol').CodingActionContext | undefined
-let closeEvidencePreview: (() => void) | undefined
 let permissionNoticeKey: string | undefined
 let dismissedPermissionNoticeKey: string | undefined
 let permissionNoticeElement: HTMLElement | undefined
@@ -102,11 +100,9 @@ const unmountRecordContent = mountRecordContentReader(recordContent, async text 
 })
 
 const transport = createDshTransport(page.localDshHost, (view) => {
-  const previous = JSON.stringify(latestContext)
   const coding = view.snapshot?.coding
   latestContext = view.connection === 'connected' && view.hostInstanceId !== undefined && coding !== undefined
     ? { hostInstanceId: view.hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId } : undefined
-  if (previous !== JSON.stringify(latestContext)) { closeEvidencePreview?.(); closeEvidencePreview = undefined }
   recordContent.setContext(latestContext === undefined ? undefined : JSON.stringify(latestContext))
   commandOutput.accept(view)
   contextPressure.accept(view)
@@ -127,14 +123,6 @@ page.__DSH_RECORD_CONTENT__ = {
   },
   async openMcuEvidence(sessionId, value) {
     if (latestContext?.sessionId === sessionId) await page.__DSH_RECORD_CONTENT__?.open(value)
-  },
-  previewMcuEvidence(sessionId, messageId, translate) {
-    const context = latestContext
-    const request = page.localDshHost?.mcuEvidence
-    if (context?.sessionId !== sessionId || request === undefined) return
-    closeEvidencePreview?.()
-    const key = JSON.stringify(context)
-    closeEvidencePreview = mountMcuEvidencePreview(request, context, messageId, () => key === JSON.stringify(latestContext), translate)
   },
   visible(value) {
     return recordContentOmitted(value)

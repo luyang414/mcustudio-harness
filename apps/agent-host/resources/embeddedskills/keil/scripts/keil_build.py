@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import shutil
@@ -241,55 +240,6 @@ def _target_common_option(project_path: Path, target: str) -> tuple[Path | None,
     return output_dir if output_dir.exists() else None, output_name
 
 
-def _configured_hex(project: Path, target: str) -> Path | None:
-    try:
-        targets = list(ET.parse(project).iter("Target"))
-    except (ET.ParseError, OSError):
-        return None
-    matches = [item for item in targets if item.findtext("TargetName", "").strip() == target] if target else targets[:1]
-    if len(matches) != 1:
-        return None
-    common = matches[0].find("TargetOption/TargetCommonOption")
-    if common is None or common.findtext("CreateHexFile", "").strip() != "1":
-        return None
-    output = _resolve_path(project.parent, common.findtext("OutputDirectory", ""))
-    name = common.findtext("OutputName", "").strip() or project.stem
-    return output / f"{name}.hex"
-
-
-def _file_stamp(path: Path) -> tuple[int, int, int, int] | None:
-    try:
-        stat = path.stat()
-        return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
-    except OSError:
-        return None
-
-
-def _same_path(left: str, right: str) -> bool:
-    try:
-        left_path = os.path.normcase(str(Path(left).resolve()))
-        right_path = os.path.normcase(str(Path(right).resolve()))
-        return left_path == right_path
-    except (OSError, RuntimeError, ValueError):
-        return False
-
-
-def _produced_hex(path: Path, before: tuple[int, int, int, int] | None) -> dict | None:
-    try:
-        after = _file_stamp(path)
-        if after is None or after == before or not path.is_file() or not 0 < after[2] <= 64 * 1024 * 1024:
-            return None
-        digest = hashlib.sha256()
-        with path.open("rb") as source:
-            for block in iter(lambda: source.read(64 * 1024), b""):
-                digest.update(block)
-        if _file_stamp(path) == after:
-            return {"path": str(path.resolve()), "sha256": digest.hexdigest()}
-    except OSError:
-        pass
-    return None
-
-
 def _cleanup_generated_outputs(project_path: Path, target: str) -> dict:
     output_dir, output_name = _target_common_option(project_path, target)
     if output_dir is None:
@@ -397,8 +347,6 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
     cmd = [uv4_exe, flag, str(project_path), "-j0", "-o", str(log_file)]
     if target:
         cmd.extend(["-t", target])
-    hex_path = _configured_hex(project_path, target) if action in ("build", "rebuild") else None
-    hex_before = _file_stamp(hex_path) if hex_path is not None else None
 
     try:
         proc = subprocess.run(
@@ -442,11 +390,6 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
         **_collect_target_artifacts(project_path, target),
         **cleanup_details,
     }
-    if status == "ok" and hex_path is not None and _configured_hex(project_path, target) == hex_path:
-        identity = _produced_hex(hex_path, hex_before)
-        flash_file = details.get("flash_file")
-        if identity is not None and isinstance(flash_file, str) and _same_path(flash_file, identity["path"]):
-            details["producedHex"] = identity
 
     result = {
         "status": status,

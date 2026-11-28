@@ -77,11 +77,14 @@ it('recovers tool results beyond the ordinary 16K projection limit without execu
     .toMatchObject({ kind: 'error', code: 'cursor-invalid' })
 })
 
-it('restores distinct MCU receipts and drafts only allowlisted facts from the selected assistant message', async () => {
+it('restores the failed ODR read and links it to the original command receipt', async () => {
   const workspace = fixture('one', 1)
   const owner = { ...context, sessionId: 'same' }
   const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), owner.sessionId)
   const script = fileURLToPath(new URL('../resources/embeddedskills/pyocd/scripts/pyocd_gdb.py', import.meta.url))
+  const gdbRead = JSON.parse(readFileSync(new URL('./fixtures/mcu-gdb-multi-errors.json', import.meta.url), 'utf8')).receipt.details as {
+    commands: string[]; output: string
+  }
   const receipt = (id: string, parentId: string, commands: string[], output: string) => [
     { type: 'message', id, parentId, message: { role: 'assistant', timestamp: 1, stopReason: 'toolUse', content: [{
       type: 'toolCall', id: id + '-call', name: 'exec_command', arguments: {
@@ -96,7 +99,7 @@ it('restores distinct MCU receipts and drafts only allowlisted facts from the se
   ]
   appendFileSync(file, [
     ...receipt('breakpoint', 'm0', ['continue'], 'Breakpoint 1, HAL_UART_Receive_IT ()\nCOM11'),
-    ...receipt('read', 'breakpoint-receipt', ['p/x LED_PORT->ODR'], 'x'.repeat(50_000) + '\nCannot access memory at address 0x50000414'),
+    ...receipt('read', 'breakpoint-receipt', gdbRead.commands, 'x'.repeat(50_000) + '\n' + gdbRead.output),
     { type: 'message', id: 'answer', parentId: 'read-receipt', message: { role: 'assistant', timestamp: 3, stopReason: 'stop', content: [
       { type: 'thinking', thinking: 'private thinking' }, { type: 'text', text: 'private answer'.repeat(4_000) },
     ] } },
@@ -104,40 +107,22 @@ it('restores distinct MCU receipts and drafts only allowlisted facts from the se
   const history = await queryCodingSessions([workspace], { kind: 'history', context: owner, limit: 3 })
   if (history.kind !== 'history') throw new Error('expected saved history')
   const row = history.records.find(item => item.event.type === 'assistant/message')!
-  const rows = row.event.data['localMcuEvidence'] as Array<{ observation: { subject: string; status: string }; details: Array<{ seq: number; recordId: string }> }>
-  expect(rows.map(item => item.observation.subject)).toEqual(['debug.breakpoint', 'debug.led_reg_read', 'debug.led_function', 'led.physical'])
-  expect(rows[1]!.observation.status).toBe('failed')
-  const [breakRef] = rows[0]!.details
-  const [readRef] = rows[1]!.details
-  if (breakRef === undefined || readRef === undefined) throw new Error('missing per-call detail locator')
-  expect(breakRef.seq).not.toBe(readRef.seq)
-  expect(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...breakRef }))
-    .toMatchObject({ kind: 'recordContent', text: expect.stringContaining('Breakpoint 1, HAL_UART_Receive_IT') })
+  const rows = row.event.data['localMcuEvidence'] as Array<{
+    observation: { stage: string; status: string }; details?: { seq: number; recordId: string }
+  }>
+  expect(rows.map(item => item.observation)).toMatchObject([{ stage: 'debug', status: 'failed' }])
+  const readRef = rows[0]?.details
+  if (readRef === undefined) throw new Error('missing failed GDB receipt')
   const start = await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...readRef })
   if (start.kind !== 'recordContent') throw new Error('expected saved receipt')
-  expect(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...readRef, offset: 50_000, revision: start.revision }))
-    .toMatchObject({ kind: 'recordContent', text: expect.stringContaining('Cannot access memory at address 0x50000414') })
-  const request = { kind: 'mcuEvidenceDraft' as const, messageId: 'assistant:after:read-receipt', includeContext: true }
-  const draft = codingQueryResultAt(await queryCodingSessions([workspace], { ...request, context: owner }))
-  if (draft.kind !== 'mcuEvidenceDraft') throw new Error(JSON.stringify(draft))
-  expect(JSON.parse(draft.text)).toMatchObject({ format: 'mcu-evidence-index', schemaVersion: 2,
-    source: { kind: 'local-session-index', requiresOriginalSession: true,
-      messageHash: expect.stringMatching(/^[a-f0-9]{64}$/u), turnHash: expect.stringMatching(/^[a-f0-9]{64}$/u),
-      sessionHash: expect.stringMatching(/^[a-f0-9]{64}$/u), workspaceHash: expect.stringMatching(/^[a-f0-9]{64}$/u) },
-    context: { stages: ['debug', 'function'], receiptCount: 2, observationCount: 4 }, receipts: [
-    { id: 'receipt-1', sha256: expect.stringMatching(/^[a-f0-9]{64}$/u) }, { id: 'receipt-2', sha256: expect.stringMatching(/^[a-f0-9]{64}$/u) },
-  ], receiptMappings: [{ receiptId: 'receipt-1', prefixId: 'prefix-1' }, { receiptId: 'receipt-2', prefixId: 'prefix-2' }],
-    prefix: [{ id: 'prefix-1', isError: false }, { id: 'prefix-2', isError: false }],
-    observations: expect.arrayContaining([expect.objectContaining({ subject: 'debug.led_reg_read', reason: 'gdb-memory-read-failed' })]),
-    redactions: { summary: expect.arrayContaining([expect.objectContaining({ category: 'answer-content', count: expect.any(Number) }),
-      expect.objectContaining({ category: 'raw-receipt-content', count: 2 }),
-      expect.objectContaining({ category: 'workspace-path', count: 1 })]) },
+  const end = await queryCodingSessions([workspace], {
+    kind: 'recordContent', context: owner, ...readRef, offset: 50_000, revision: start.revision,
   })
-  expect(draft.text).not.toMatch(/PRIVATE-PROBE|COM11|sensitive tool body|private thinking|private answer|\.mcu-desktop|exec_error/u)
-  const minimal = await queryCodingSessions([workspace], { ...request, context: owner, includeContext: false })
-  expect(minimal.kind === 'mcuEvidenceDraft' && JSON.parse(minimal.text).context).toBeUndefined()
-  expect(await queryCodingSessions([workspace], { ...request, context })).toMatchObject({ kind: 'error', code: 'not-found' })
-  expect(await queryCodingSessions([workspace], { ...request, context: owner, messageId: 'm0' })).toMatchObject({ kind: 'error', code: 'not-found' })
+  expect(end).toMatchObject({
+    kind: 'recordContent', text: expect.stringMatching(/Cannot access memory at address 0x50000414[\s\S]+\[exit code: 0\]/u),
+  })
+  if (end.kind !== 'recordContent') throw new Error('expected end of saved receipt')
+  expect(end.text.match(/Cannot access memory at address/g)).toHaveLength(3)
 })
 
 it('reads the history of a registered blank session before Pi creates a log file', async () => {

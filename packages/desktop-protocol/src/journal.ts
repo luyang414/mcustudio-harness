@@ -259,13 +259,11 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       const content = message.blocks.map(blockContent)
       const time = message.completedAt ?? message.timestamp
       const stream = content.flatMap((block, blockIndex) => [{ type: 'chunk', time: message.timestamp, chunk: { type: 'block-start', index: blockIndex, blockType: block.type } }, { type: 'chunk', time: message.timestamp, chunk: { type: 'block-end', index: blockIndex, block } }])
-      const localMcuEvidence = message.observations?.map(observation => ({
-        observation,
-        details: observation.evidence.flatMap(ref => {
-          const link = ref.kind === 'receipt' && ref.turnId === turnId ? receiptLinks.get(ref.messageId) : undefined
-          return link !== undefined && ref.kind === 'receipt' && link.callId === ref.toolCallId ? [link.content] : []
-        }),
-      }))
+      const localMcuEvidence = message.observations?.map(observation => {
+        const ref = observation.evidence
+        const link = ref !== undefined && ref.turnId === turnId ? receiptLinks.get(ref.messageId) : undefined
+        return { observation, ...(link !== undefined && link.callId === ref?.toolCallId ? { details: link.content } : {}) }
+      })
       append('assistant/message', time, { ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
         ...(localMcuEvidence === undefined ? {} : { localMcuEvidence }),
         ...(message.usage === undefined ? {} : { usage: message.usage }), ...(message.state === 'interrupted' ? { interrupted: true } : {}) }, true)

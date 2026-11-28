@@ -1,35 +1,31 @@
 import { expect, it } from 'vitest'
 import { presentMcuEvidence } from '../src/adapters/desktop-client/record-content'
 
-it('renders a failed read as a separate observation and rejects links from another session', () => {
-  const evidence = [{
-    observation: { id: 'odr', subject: 'debug.led_reg_read', stage: 'debug', status: 'failed', value: 'failed',
-      evidence: [{ kind: 'receipt', field: 'stdout', sessionId: 'session-a', branchId: 'session-a', turnId: 'turn-a',
-        messageId: 'result-a', toolCallId: 'call-a' }],
-      reason: 'gdb-memory-read-failed', parserVersion: 1 },
-    details: [{ seq: 8, recordId: 'command-a' }],
-  }]
-  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `: ${JSON.stringify(values)}`}`
-  expect(presentMcuEvidence(evidence, 'session-a', translate)).toMatchObject([{
-    stage: 'mcuEvidence.stage.debug', title: 'mcuEvidence.subject.gpioRegister', status: 'mcuEvidence.status.failed',
-    value: 'mcuEvidence.value.registerReadFailed', reason: 'mcuEvidence.reason.gdbReadFailed', details: [{ seq: 8 }],
-  }])
-  expect(presentMcuEvidence(evidence, 'session-b', translate)).toEqual([])
-  expect(presentMcuEvidence([{ ...evidence[0], observation: { ...evidence[0]!.observation, status: 'invented' } }], 'session-a', translate)).toEqual([])
+const evidence = { sessionId: 'session-a', turnId: 'turn-a', messageId: 'result-a', toolCallId: 'call-a' }
+const details = { seq: 4, recordId: 'receipt:4' }
+const translate = (key: string) => key
+
+it('presents four ordered rows and uses only the owning session’s receipt link', () => {
+  const input = [{ observation: { stage: 'debug', status: 'failed', evidence }, details }]
+  const rows = presentMcuEvidence(input, 'session-a', translate)
+  expect(rows.map(row => row.stage)).toEqual(['build', 'flash', 'debug', 'function'])
+  expect(rows.filter(row => row.details !== undefined)).toMatchObject([
+    { stage: 'debug', result: 'mcuEvidence.value.gdbReadFailed', basis: 'mcuEvidence.basis.gdbReceipt', details },
+  ])
+  expect(rows[3]?.basis).toContain('mcuEvidence.basis.physicalUnverified')
+  expect(presentMcuEvidence(input, 'session-b', translate)).toEqual([])
 })
 
-it('presents actual register and physical values with localized reasons', () => {
-  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `: ${JSON.stringify(values)}`}`
-  const rows = [
-    { observation: { id: 'odr-value', subject: 'debug.led_reg_read', stage: 'debug', status: 'verified', value: 32,
-      evidence: [{ kind: 'receipt', field: 'stdout', sessionId: 'session-a', branchId: 'session-a', turnId: 'turn-a', messageId: 'result-a', toolCallId: 'call-a' }],
-      reason: 'gdb-memory-read', parserVersion: 1 }, details: [] },
-    { observation: { id: 'led-on', subject: 'led.physical', stage: 'function', status: 'verified', value: 'on',
-      evidence: [{ kind: 'receipt', field: 'stdout', sessionId: 'session-a', branchId: 'session-a', turnId: 'turn-a', messageId: 'result-a', toolCallId: 'call-a' }],
-      reason: 'physical-observation', parserVersion: 1 }, details: [] },
-  ]
-  expect(presentMcuEvidence(rows, 'session-a', translate)).toMatchObject([
-    { value: 'mcuEvidence.value.registerValue: {"value":"0x20"}', reason: 'mcuEvidence.reason.gdbReadObserved' },
-    { value: 'mcuEvidence.value.ledOn', reason: 'mcuEvidence.reason.physicalObserved' },
-  ])
+it('presents a tool call with a missing receipt as insufficient evidence', () => {
+  const rows = presentMcuEvidence([{ observation: { stage: 'debug', status: 'insufficient-evidence' } }], 'session-a', translate)
+  expect(rows[2]).toMatchObject({
+    result: 'mcuEvidence.status.insufficient', basis: 'mcuEvidence.basis.receiptUnavailable', details: undefined,
+  })
+})
+
+it('shows that no debug command ran when the turn only built the firmware', () => {
+  const rows = presentMcuEvidence([{ observation: { stage: 'build', status: 'passed', evidence }, details }], 'session-a', translate)
+  expect(rows[2]).toMatchObject({
+    stage: 'debug', result: 'mcuEvidence.status.notRun', basis: 'mcuEvidence.basis.noDebugCommand', details: undefined,
+  })
 })

@@ -944,9 +944,6 @@ function liveErrorReport(caseValue: EvalCase, variant: string, trial: number, er
 
 export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResult> {
   if (!options.allowLive) throw new Error('live eval requires explicit authorization; pass --authorize-live')
-  if (options.cases.some(item => item.observations !== undefined || item.expect?.claims !== undefined || item.scripted?.claims !== undefined)) {
-    throw new Error('offline outcome cases cannot be passed to live eval')
-  }
   const variant = options.variant ?? 'with-skill'
   if (!['with-skill', 'without-skill', 'old-skill'].includes(variant)) throw new Error(`unknown variant: ${variant}`)
   const trials = options.trials ?? 1

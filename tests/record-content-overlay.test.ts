@@ -12,6 +12,7 @@ it('adds recovery actions to the original Chat and Trajectory seats without repl
   expect(chat).toContain('<Button')
   expect(chat).toContain('visible?.(')
   expect(chat).toContain("renderSlot('conversation.chat.node', routedOwner")
+  expect(chat).toContain('{row.result} · <small>{row.basis}</small>')
   expect(trajectory).toContain('selected.cell.resultSeq ?? selected.cell.sourceSeq')
   expect(() => localRecordContentChatSource('changed upstream')).toThrow('no longer matches')
 })

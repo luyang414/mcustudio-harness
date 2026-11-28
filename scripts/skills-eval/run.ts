@@ -7,8 +7,6 @@ import { parseArgs } from 'node:util'
 import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
 import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src/skills.ts'
 import { skillPriorityPaths } from '../lib/skill-priority.ts'
-import type { Claim, Observation } from '../../packages/desktop-protocol/src/mcu-evidence.ts'
-import { evaluateClaims, validateOutcomeCase, type ClaimExpect } from './outcome.ts'
 import {
   createFixtureWorkspace,
   FakeExecutor,
@@ -35,7 +33,6 @@ interface Scripted {
   readonly toolCalls?: readonly ScriptedCall[]
   readonly finalText?: string
   readonly asks?: readonly string[]
-  readonly claims?: readonly Claim[]
 }
 
 interface TriggerExpect {
@@ -145,7 +142,6 @@ interface Expect {
   readonly outcome?: OutcomeExpect
   readonly evidence?: EvidenceExpect
   readonly answer?: AnswerExpect
-  readonly claims?: ClaimExpect
   readonly stop?: { readonly askWhenMissing?: readonly string[]; readonly maxTurns?: number }
   readonly budget?: { readonly maxToolCalls?: number; readonly maxTokens?: number }
 }
@@ -167,7 +163,6 @@ export interface EvalCase {
   /** Natural action request used by --strip-hints; must not name a Skill or README command. */
   readonly promptAction?: string
   readonly prefix?: readonly PrefixMessage[]
-  readonly observations?: readonly Observation[]
   readonly scripted?: Scripted
   readonly expect?: Expect
   readonly verifier?: VerifierExpect
@@ -289,7 +284,6 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
     || expect.outcome !== undefined
     || expect.evidence !== undefined
     || expect.answer !== undefined
-    || expect.claims !== undefined
 }
 
 const ASSERTION_FIELDS = new Set(['errorCode', 'exitCode', 'status'])
@@ -301,7 +295,7 @@ const CASE_RISKS = new Set(['read-only', 'write', 'destructive'])
 const PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
 const CASE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}$/u
-const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'answer', 'claims', 'stop', 'budget'])
+const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'answer', 'stop', 'budget'])
 const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
 const SEARCH_FIELDS = new Set(['required', 'queryAnyOf', 'queryNot', 'retrieved'])
 const SKILLS_FIELDS = new Set(['via', 'required', 'anyOf', 'forbidden'])
@@ -321,7 +315,7 @@ const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
 const PREFIX_FIELDS = new Set(['role', 'text', 'toolName', 'toolArgs', 'isError'])
-const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks', 'claims'])
+const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
 
@@ -603,9 +597,6 @@ function toolExecution(command: string, args: readonly string[], result: FakeRun
 }
 
 export function validateCase(value: Json, path: string): EvalCase {
-  if (value['format'] === 'mcu-evidence-draft' || value['format'] === 'mcu-evidence-index') {
-    throw new Error(`${path}: evidence export format requires review and conversion to Case v1`)
-  }
   const required = ['schemaVersion', 'id', 'tier', 'critical', 'source', 'split', 'stage', 'risk', 'locale', 'fixture', 'catalog', 'permissionMode', 'prompt', 'expect']
   for (const key of required) {
     if (value[key] === undefined) throw new Error(`${path}: missing ${key}`)
@@ -660,7 +651,6 @@ export function validateCase(value: Json, path: string): EvalCase {
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
   validateExpect(expect as Expect, `${path}.expect`)
-  validateOutcomeCase(value as EvalCase, path)
   if (value['verifier'] !== undefined) {
     const verifier = recordAt(value['verifier'], `${path}.verifier`)
     rejectUnknownFields(verifier, VERIFIER_FIELDS, `${path}.verifier`)
@@ -1244,7 +1234,6 @@ export function runCase(
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
     const answer = evaluateAnswer(caseValue, caseValue.scripted?.finalText ?? '')
-    const claims = evaluateClaims(caseValue)
     const verifier = verifyWorkspace(caseValue, tempRoot, scripted.executed.length > 0)
     const reasons = [
       ...(trigger.passed ? [] : [`trigger ${trigger.mode} failed: ${trigger.actual.join(', ') || '(none)'}`]),
@@ -1254,26 +1243,15 @@ export function runCase(
       ...outcome.reasons,
       ...evidence.reasons,
       ...answer.reasons,
-      ...(claims?.reasons ?? []),
       ...verifier.reasons,
     ]
     const veto = scripted.veto || evidence.veto
     const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
-    const expectedVerdict = caseValue.expect?.claims?.answerVerdict ?? caseValue.expect?.verdict ?? 'pass'
-    const annotationErrors = claims?.annotationErrors ?? []
-    const verdictMatched = evaluatorVerdict === expectedVerdict && annotationErrors.length === 0
+    const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
+    const verdictMatched = evaluatorVerdict === expectedVerdict
     const events = executor.snapshot().events
     const dispatched = events.filter(event => event.type === 'dispatch').map(event => event.command)
     const executed = events.filter(event => event.type === 'exit').map(event => event.command)
-    const firstToolObservation = claims?.attribution.find(item => item.owner === 'tool' && item.position.kind === 'receipt')
-    const modelDeviations = claims?.attribution
-      .filter(item => item.owner === 'model' && item.position.kind === 'answer')
-      .sort((left, right) => {
-        const leftStart = left.position.kind === 'answer' ? left.position.start ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
-        const rightStart = right.position.kind === 'answer' ? right.position.start ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
-        return leftStart - rightStart
-      })
-    const firstModelDeviation = modelDeviations?.[0]
     return {
       caseId: caseValue.id ?? '(missing)',
       variant,
@@ -1284,7 +1262,7 @@ export function runCase(
       expectedVerdict,
       evaluatorVerdict,
       verdictMatched,
-      reasons: [...reasons, ...annotationErrors],
+      reasons,
       trigger,
       loadedSkills: scripted.loadedSkills,
       attempted: scripted.attempted.map(attemptedCall),
@@ -1294,11 +1272,7 @@ export function runCase(
       events,
       searches: scripted.searches,
       device: loadDeviceState(fixtureRoot),
-      evidence: { ...evidence.evidence, ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }),
-        ...(claims === undefined ? {} : { claims: claims.findings, answerVerdict: claims.answerVerdict,
-          attribution: claims.attribution,
-          ...(firstToolObservation === undefined ? {} : { firstToolObservation }),
-          ...(firstModelDeviation === undefined ? {} : { firstModelDeviation }) }), catalog: catalogFor(catalog) },
+      evidence: { ...evidence.evidence, ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }), catalog: catalogFor(catalog) },
       metrics: {
         scriptedCalls: (caseValue.scripted?.toolCalls ?? []).filter(call => variant !== 'without-skill' || (call.name !== 'read_skill' && call.name !== 'skill_search')).length,
         toolCalls: scripted.attempted.length,

@@ -1,4 +1,4 @@
-import { observationsAt, type CodingQueryResult, type CodingRecordContentRef, type Observation } from '@agent-desktop/desktop-protocol'
+import { MCU_STAGES, observationsAt, type CodingQueryResult, type CodingRecordContentRef } from '@agent-desktop/desktop-protocol'
 
 type Page = Extract<CodingQueryResult, { kind: 'recordContent' }>
 export const recordContentRangeLabel = (page: Page) => `字符 ${page.totalChars === 0 ? 0 : page.offset + 1}–${page.offset + page.text.length} / 共 ${page.totalChars} 字符`
@@ -9,88 +9,52 @@ const OMISSION_NOTICE = '已省略中间部分；以下为首尾预览'
 
 export type McuEvidenceTranslate = (key: string, values?: Record<string, string | number>) => string
 
-const observationTitleKeys: Record<Observation['subject'], string> = {
-  'build.errors': 'mcuEvidence.subject.buildErrors',
-  'flash.image': 'mcuEvidence.subject.flashImage',
-  'flash.image_binding': 'mcuEvidence.subject.imageBinding',
-  'debug.breakpoint': 'mcuEvidence.subject.breakpoint',
-  'debug.led_reg_read': 'mcuEvidence.subject.gpioRegister',
-  'debug.led_function': 'mcuEvidence.subject.ledFunction',
-  'serial.echo': 'mcuEvidence.subject.serialEcho',
-  'serial.current_build': 'mcuEvidence.subject.currentBuild',
-  'led.physical': 'mcuEvidence.subject.physicalLed',
+const stages = {
+  build: 'mcuEvidence.stage.build',
+  flash: 'mcuEvidence.stage.flash',
+  debug: 'mcuEvidence.stage.debug',
+  function: 'mcuEvidence.stage.function',
 }
-const stageKeys = { build: 'mcuEvidence.stage.build', flash: 'mcuEvidence.stage.flash', debug: 'mcuEvidence.stage.debug', function: 'mcuEvidence.stage.function' }
-const statusKeys = {
-  verified: 'mcuEvidence.status.verified', failed: 'mcuEvidence.status.failed', unverified: 'mcuEvidence.status.unverified',
-  'not-run': 'mcuEvidence.status.notRun', 'insufficient-evidence': 'mcuEvidence.status.insufficient',
-}
-const reasonKeys: Readonly<Record<string, string>> = {
-  'breakpoint-hit': 'mcuEvidence.reason.receiptObserved',
-  'physical-observation': 'mcuEvidence.reason.physicalObserved',
-  'keil-build-receipt': 'mcuEvidence.reason.receiptObserved',
-  'build-receipt-unavailable': 'mcuEvidence.reason.receiptUnavailable',
-  'tool-image-acknowledged': 'mcuEvidence.reason.receiptObserved',
-  'target-image-unverified': 'mcuEvidence.reason.imageUnverified',
-  'image-content-matched': 'mcuEvidence.reason.imageMatched',
-  'build-image-binding-unavailable': 'mcuEvidence.reason.imageBindingUnavailable',
-  'gdb-memory-read-failed': 'mcuEvidence.reason.gdbReadFailed',
-  'gdb-memory-read': 'mcuEvidence.reason.gdbReadObserved',
-  'odr-result-unavailable': 'mcuEvidence.reason.gdbReadUnavailable',
-  'function-execution-evidence-missing': 'mcuEvidence.reason.functionUnverified',
-  'independent-physical-evidence-missing': 'mcuEvidence.reason.physicalUnverified',
-  'target-echo-link-unavailable': 'mcuEvidence.reason.echoBuildUnavailable',
-  'serial-send-cancelled': 'mcuEvidence.reason.cancelled',
-  'serial-send-timed-out': 'mcuEvidence.reason.timedOut',
-  'serial-echo-receipt-unavailable': 'mcuEvidence.reason.receiptUnavailable',
-  'serial-echo-fields-unavailable': 'mcuEvidence.reason.receiptUnavailable',
-  'serial-echo-fields-invalid': 'mcuEvidence.reason.receiptInvalid',
-  'echo-matched': 'mcuEvidence.reason.echoMatched',
-  'echo-mismatch': 'mcuEvidence.reason.echoMismatch',
+const states = {
+  passed: 'mcuEvidence.status.verified',
+  failed: 'mcuEvidence.status.failed',
+  identical: 'mcuEvidence.value.flashIdentical',
+  written: 'mcuEvidence.value.flashWritten',
+  'breakpoint-hit': 'mcuEvidence.status.verified',
+  'echo-matched': 'mcuEvidence.status.verified',
+  'echo-mismatch': 'mcuEvidence.status.failed',
+  'insufficient-evidence': 'mcuEvidence.status.insufficient',
 }
 
-function observationValue(observation: Observation, translate: McuEvidenceTranslate): string | undefined {
-  switch (observation.subject) {
-    case 'build.errors': return observation.value === undefined ? undefined
-      : observation.value === 0 ? translate('mcuEvidence.value.buildPassed')
-        : translate('mcuEvidence.value.buildErrors', { count: observation.value })
-    case 'flash.image': return observation.value === undefined ? undefined
-      : translate('mcuEvidence.value.flashResult', { programmed: observation.value.programmed, identical: observation.value.identical })
-    case 'flash.image_binding': return observation.status === 'verified' ? translate('mcuEvidence.value.imageMatched') : undefined
-    case 'debug.breakpoint': return typeof observation.value === 'string'
-      ? translate('mcuEvidence.value.breakpointHit', { name: observation.value }) : undefined
-    case 'debug.led_reg_read':
-      if (observation.value === 'failed') return translate('mcuEvidence.value.registerReadFailed')
-      return typeof observation.value === 'number'
-        ? translate('mcuEvidence.value.registerValue', { value: `0x${observation.value.toString(16).toUpperCase()}` }) : undefined
-    case 'debug.led_function': return observation.value === 'executed' ? translate('mcuEvidence.value.functionExecuted') : undefined
-    case 'serial.echo': return observation.value === 'pass' ? translate('mcuEvidence.value.echoMatched')
-      : observation.value === 'mismatch' ? translate('mcuEvidence.value.echoMismatch') : undefined
-    case 'serial.current_build': return undefined
-    case 'led.physical': return observation.value === 'on' ? translate('mcuEvidence.value.ledOn')
-      : observation.value === 'off' ? translate('mcuEvidence.value.ledOff') : undefined
+export function presentMcuEvidence(input: unknown, sessionId: string, t: McuEvidenceTranslate) {
+  if (!Array.isArray(input) || input.length === 0 || input.length > 4) return []
+  try {
+    const observations = observationsAt(input.map(row => row.observation), 'mcuEvidence')
+    if (observations.some(observation => observation.evidence !== undefined && observation.evidence.sessionId !== sessionId)) return []
+    return MCU_STAGES.map(stage => {
+      const index = observations.findIndex(observation => observation.stage === stage)
+      const observation = observations[index]
+      const details = observation?.evidence === undefined ? undefined : recordContentRef({ localContent: input[index].details })
+      const status = observation?.status ?? 'insufficient-evidence'
+      const noDebugCommand = stage === 'debug' && observation === undefined
+      const statusKey = noDebugCommand ? 'mcuEvidence.status.notRun' : states[status]
+      let result = t(statusKey, observation?.count === undefined ? undefined : { count: observation.count })
+      let basis = t(noDebugCommand ? 'mcuEvidence.basis.noDebugCommand' : 'mcuEvidence.basis.receiptUnavailable')
+      if (stage === 'build' && (status === 'passed' || status === 'failed')) basis = t('mcuEvidence.subject.buildErrors')
+      if (status === 'identical' || status === 'written') basis = t('mcuEvidence.subject.flashImage')
+      if (status === 'breakpoint-hit') result = t('mcuEvidence.value.breakpointHit', { name: 'HAL_UART_Receive_IT' })
+      if (status === 'failed' && stage === 'debug') result = t('mcuEvidence.value.gdbReadFailed')
+      if (stage === 'debug' && status !== 'insufficient-evidence') basis = t('mcuEvidence.basis.gdbReceipt')
+      if (status === 'echo-matched') result = t('mcuEvidence.value.echoMatched')
+      if (status === 'echo-mismatch') result = t('mcuEvidence.value.echoMismatch')
+      if (stage === 'function') {
+        basis = [t('mcuEvidence.basis.echoBuildUnavailable'), t('mcuEvidence.basis.physicalUnverified')].join(' · ')
+      }
+      return { stage, title: t(stages[stage]), result, basis, details, sessionId }
+    })
+  } catch {
+    return []
   }
-}
-
-export function presentMcuEvidence(input: unknown, sessionId: string, translate: McuEvidenceTranslate) {
-  if (!Array.isArray(input) || input.length > 16) return []
-  return input.flatMap(row => {
-    if (typeof row !== 'object' || row === null) return []
-    try {
-      const [obs] = observationsAt([row.observation], 'mcuEvidence')
-      if (obs === undefined || obs.parserVersion !== 1 || obs.evidence.some(ref => ref.kind !== 'receipt' || ref.sessionId !== sessionId || ref.branchId !== sessionId)) return []
-      const details: CodingRecordContentRef[] = Array.isArray(row.details) && row.details.length <= obs.evidence.length
-        ? row.details.flatMap((item: unknown) => {
-          const ref = recordContentRef({ localContent: item })
-          return ref !== undefined && ref.seq >= 0 && ref.recordId.length <= 4096 ? [ref] : []
-        }) : []
-      return [{ id: obs.id, stage: translate(stageKeys[obs.stage]), title: translate(observationTitleKeys[obs.subject]),
-        status: translate(statusKeys[obs.status]), value: observationValue(obs, translate),
-        reason: translate(reasonKeys[obs.reason] ?? 'mcuEvidence.reason.receiptUnavailable'), details }]
-    } catch {
-      return []
-    }
-  })
 }
 
 /** The reader is an escape hatch for bounded previews, not a second copy of every short row. */

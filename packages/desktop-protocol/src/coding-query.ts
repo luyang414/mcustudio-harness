@@ -8,7 +8,6 @@ export interface CodingRecordContentRef { readonly seq: number; readonly recordI
 export const RECORD_CONTENT_PAGE_CHARS = 16_384
 export type CodingQuery = { readonly context: CodingActionContext } & (
   | ({ readonly kind: 'recordContent'; readonly offset?: number; readonly limit?: number; readonly revision?: string } & CodingRecordContentRef)
-  | { readonly kind: 'mcuEvidenceDraft'; readonly messageId: string; readonly includeContext: boolean }
   | { readonly kind: 'history'; readonly workspaceId?: string; readonly sessionId?: string; readonly cursor?: string; readonly generation?: string; readonly beforeSeq?: number; readonly throughSeq?: number; readonly limit?: number }
   | { readonly kind: 'search'; readonly query: string; readonly limit?: number }
   | { readonly kind: 'skills'; readonly refresh?: boolean }
@@ -29,7 +28,6 @@ export interface CodingSkillCatalog {
 export type CodingQueryResult =
   | CodingQueryFailure
   | ({ readonly kind: 'recordContent'; readonly revision: string; readonly text: string; readonly offset: number; readonly totalChars: number; readonly hasMore: boolean; readonly nextOffset?: number } & CodingRecordContentRef)
-  | { readonly kind: 'mcuEvidenceDraft'; readonly text: string }
   | { readonly kind: 'history'; readonly generation: string; readonly cursor: string; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly throughSeq: number; readonly nextBeforeSeq?: number }
   | { readonly kind: 'search'; readonly items: readonly (CodingQuerySource & { readonly snippet: string })[]; readonly hasMore: boolean; readonly scanLimited?: boolean; readonly readErrors?: boolean; readonly errors: readonly (CodingSessionReference & { readonly code: CodingQueryErrorCode })[] }
   | ({ readonly kind: 'skills' } & CodingSkillCatalog)
@@ -45,12 +43,10 @@ const referenceAt = (value: unknown, path: string): CodingSessionReference => {
 }
 export function codingQueryAt(value: unknown, path = 'query'): CodingQuery {
   const row = recordAt(value, path)
-  const kind = enumAt(row['kind'], child(path, 'kind'), ['recordContent', 'mcuEvidenceDraft', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
+  const kind = enumAt(row['kind'], child(path, 'kind'), ['recordContent', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
   const context = codingContextAt(row['context'], child(path, 'context'))
-  const fields = { recordContent: ['seq', 'recordId', 'offset', 'limit', 'revision'], mcuEvidenceDraft: ['messageId', 'includeContext'], history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
+  const fields = { recordContent: ['seq', 'recordId', 'offset', 'limit', 'revision'], history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
   for (const key of Object.keys(row)) if (!['kind', 'context', ...fields].includes(key)) fail(child(path, key), 'unsupported query field')
-  if (kind === 'mcuEvidenceDraft') return { kind, context, messageId: idAt(row['messageId'], child(path, 'messageId')),
-    includeContext: boolAt(row['includeContext'], child(path, 'includeContext')) }
   if (kind === 'recordContent') {
     const seq = intAt(row['seq'], child(path, 'seq'), { min: 0 })
     const recordId = stringAt(row['recordId'], child(path, 'recordId'), { max: 4096 })
@@ -83,8 +79,7 @@ const sourceAt = (value: unknown, path: string): CodingQuerySource => {
 }
 export function codingQueryResultAt(value: unknown, path = 'result'): CodingQueryResult {
   const row = recordAt(value, path)
-  const kind = enumAt(row['kind'], child(path, 'kind'), ['error', 'recordContent', 'mcuEvidenceDraft', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
-  if (kind === 'mcuEvidenceDraft') return { kind, text: stringAt(row['text'], child(path, 'text'), { min: 1, max: 32_768 }) }
+  const kind = enumAt(row['kind'], child(path, 'kind'), ['error', 'recordContent', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
   if (kind === 'error') return { kind, code: enumAt(row['code'], child(path, 'code'), errorCodes), message: stringAt(row['message'], child(path, 'message'), { max: 2048 }) }
   if (kind === 'recordContent') {
     const seq = intAt(row['seq'], child(path, 'seq'), { min: 0 })

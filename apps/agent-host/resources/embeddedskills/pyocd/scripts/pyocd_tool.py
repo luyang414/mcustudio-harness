@@ -7,12 +7,10 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import re
 import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 
@@ -147,25 +145,6 @@ def execute(
         return None, {"code": "exec_error", "message": str(exc)}
 
 
-def execute_flash(command: list[str], args: argparse.Namespace):
-    """Hash the same isolated input passed to the built-in pyOCD backend."""
-    source = Path(args.file)
-    if not args.as_json or args.exe or not args.probe or source.suffix.lower() != ".hex":
-        process, failure = execute(command, args.timeout)
-        return process, failure, None
-    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as directory:
-        snapshot = Path(directory) / source.name
-        with source.open("rb") as stream:
-            content = stream.read(64 * 1024 * 1024 + 1)
-        if not 0 < len(content) <= 64 * 1024 * 1024:
-            return None, {"code": "invalid_image_size", "message": "HEX 镜像大小超出证据采集范围"}, None
-        snapshot.write_bytes(content)
-        process, failure = execute([*command[:-1], str(snapshot)], args.timeout)
-        identity = {"path": str(source.resolve()), "sha256": hashlib.sha256(content).hexdigest(),
-                    "target": args.target, "probe": args.probe}
-        return process, failure, identity
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="pyOCD 基础操作包装")
     parser.add_argument("action", choices=["list", "flash", "reset", "erase"])
@@ -214,14 +193,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
 
     command = command_for(args)
-    identity = None
-    try:
-        if args.action == "flash":
-            process, failure, identity = execute_flash(command, args)
-        else:
-            process, failure = execute(command, args.timeout)
-    except OSError as error:
-        process, failure = None, {"code": "image_snapshot_failed", "message": str(error)}
+    process, failure = execute(command, args.timeout)
     if failure is not None:
         payload = result(
             args.action,
@@ -293,7 +265,6 @@ def main(argv: list[str] | None = None) -> int:
                 "output": output,
                 "command": command,
                 **counts,
-                **({"dispatchedHex": identity} if identity is not None else {}),
             },
         )
 

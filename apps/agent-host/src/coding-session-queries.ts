@@ -10,7 +10,6 @@ import { ATTACHMENT_METADATA, restoreAttachmentMetadata, restoreLegacyImageMetad
 import { neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
 import { MAX_PROMPT_CHARS } from '@agent-desktop/desktop-protocol'
 import { ValidatedHistoryCache } from './history-cache.js'
-import { mcuEvidenceDraft } from './mcu-evidence-draft.js'
 
 export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string }
 export interface CodingQueryOptions { readonly signal?: AbortSignal; readonly maxScanBytes?: number; readonly maxScanMs?: number; readonly now?: () => number }
@@ -109,7 +108,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
   if (query.kind === 'skills') return { kind: 'error', code: 'unavailable', message: 'Skills are available only from the active Pi resource loader' }
   const now = options.now ?? Date.now
   const deadline = now() + Math.min(options.maxScanMs ?? MAX_SCAN_MS, MAX_SCAN_MS)
-  const scanByteLimit = query.kind === 'history' || query.kind === 'recordContent' || query.kind === 'mcuEvidenceDraft' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
+  const scanByteLimit = query.kind === 'history' || query.kind === 'recordContent' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
   const maxScanBytes = Math.max(0, Math.trunc(Math.min(options.maxScanBytes ?? scanByteLimit, scanByteLimit)))
   let scanned = 0
   const checkBudget = () => {
@@ -123,7 +122,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
     checkBudget()
     return history
   }
-  if (query.kind === 'history' || query.kind === 'recordContent' || query.kind === 'mcuEvidenceDraft') {
+  if (query.kind === 'history' || query.kind === 'recordContent') {
     const workspace = workspaces.find(item => item.workspaceId === (query.kind === 'history' ? query.workspaceId ?? activeWorkspaceId : activeWorkspaceId))
     if (!workspace) return failure('not-found')
     let summaries: CodingSessionSummary[]
@@ -170,11 +169,6 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
         historyIndexes.store(cacheKey, signature, index, weight)
       }
       const records = index.records
-      if (query.kind === 'mcuEvidenceDraft') {
-        const text = mcuEvidenceDraft(records, query.context.sessionId, workspace.workspaceRoot, query.messageId, query.includeContext)
-        checkBudget()
-        return text === undefined ? failure('not-found') : { kind: 'mcuEvidenceDraft', text }
-      }
       if (query.kind === 'recordContent') {
         const record = records[query.seq]
         if (record === undefined) return failure('not-found')

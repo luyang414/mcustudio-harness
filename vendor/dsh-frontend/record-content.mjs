@@ -27,23 +27,14 @@ export function localRecordContentChatSource(text) {
         const raw = (routedNode.data.finalNode as any)?.localMcuEvidence
         const rows = bridge?.mcuEvidence(raw, t) ?? []
         if (rows.length === 0) return null
-        const sessionId = raw.find((item: any) => item.observation?.evidence?.length)?.observation.evidence[0].sessionId
-        return <details open data-local-mcu-evidence="" style={{ border: '1px solid currentColor', borderRadius: 8, margin: '8px 0', padding: '8px 12px' }}>
-          <summary>{t('mcuEvidence.title')} · {t('mcuEvidence.source')}</summary>
-          <ul style={{ margin: '8px 0 0', paddingInlineStart: 20 }}>
-            {[...new Set(rows.map((row: any) => row.stage))].map(stage => <li key={stage}>
-              <strong>{stage}</strong>
-              <ul style={{ margin: '4px 0 8px', paddingInlineStart: 20 }}>
-                {rows.filter((row: any) => row.stage === stage).map((row: any) => <li key={row.id}>
-                  <strong>{row.title}</strong>　{row.value ?? row.status}
-                  <div><small>{t('mcuEvidence.reasonLabel')} · {row.reason}</small></div>
-                  {row.details.map((ref: any) => <Button key={ref.recordId} variant="ghost" size="sm" onClick={() => { void bridge.openMcuEvidence(sessionId, { localContent: ref }) }}>{t('mcuEvidence.viewReceipt')}</Button>)}
-                </li>)}
-              </ul>
+        return <section aria-label={t('mcuEvidence.title')} data-local-mcu-evidence="" style={{ border: '1px solid currentColor', borderRadius: 8, margin: '8px 0', padding: '8px 12px' }}>
+          <ul style={{ margin: 0, paddingInlineStart: 20 }}>
+            {rows.map((row: any) => <li key={row.stage}>
+              <strong>{row.title}</strong> · {row.result} · <small>{row.basis}</small>
+              {row.details && <Button variant="ghost" size="sm" onClick={() => { void bridge.openMcuEvidence(row.sessionId, { localContent: row.details }) }}>{t('mcuEvidence.viewReceipt')}</Button>}
             </li>)}
           </ul>
-          {sessionId && <Button variant="ghost" size="sm" onClick={() => bridge.previewMcuEvidence(sessionId, routedNode.data.finalNode?.messageId, t)}>{t('mcuEvidence.save')}</Button>}
-        </details>
+        </section>
       })()}
     </div>`)
 }

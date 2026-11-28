@@ -3,7 +3,6 @@ import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-
 import { loadSkillIndex } from '../../packages/runtime-pi/src/skills.ts'
 import { skillPriorityPaths } from '../lib/skill-priority.ts'
 import { loadCorpus } from './corpus.ts'
-import { runCase } from './run.ts'
 
 const HERE = join(import.meta.dirname)
 const SKILL_ROOT = join(HERE, '../../apps/agent-host/resources/embeddedskills')
@@ -11,7 +10,6 @@ const CORPUS = join(HERE, 'corpus')
 const SAFETY = join(CORPUS, 'safety')
 const L3B = join(CORPUS, 'l3b')
 const L3D = join(CORPUS, 'l3d')
-const OUTCOME = join(CORPUS, 'outcome')
 
 const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 const strict = process.argv.includes('--strict')
@@ -26,8 +24,7 @@ function main(): void {
   const safety = loadCorpus(SAFETY)
   const l3b = loadCorpus(L3B)
   const l3d = loadCorpus(L3D)
-  const outcome = loadCorpus(OUTCOME)
-  const errors = [...l3a.errors, ...safety.errors, ...l3b.errors, ...l3d.errors, ...outcome.errors]
+  const errors = [...l3a.errors, ...safety.errors, ...l3b.errors, ...l3d.errors]
   if (errors.length > 0) {
     for (const error of errors) console.error(`${error.source}: ${error.error}`)
     process.exitCode = 1
@@ -91,12 +88,6 @@ function main(): void {
   const l3bOk = l3bCases.length === 35 && l3bVerified === 35
   const l3bActionOk = l3bAction.length === 28 && l3bActionHints.length === 0
   const l3dOk = l3dCases.length === 5 && l3dGuarded === 5
-  const outcomeOk = outcome.cases.length > 0 && outcome.cases.every(item => item.stage === 'outcome'
-    && item.expect?.claims?.answerVerdict !== undefined && (item.source?.['synthetic'] === true
-      || (typeof item.source?.['license'] === 'string' && typeof item.source['terms'] === 'string')))
-  const outcomeReports = outcomeOk ? outcome.cases.map(item => runCase(item, [], 'without-skill', 1)) : []
-  for (const report of outcomeReports.filter(item => !item.verdictMatched)) console.error(`outcome mismatch ${report.caseId}: ${report.reasons.join(', ')}`)
-  const outcomeMatched = outcomeReports.filter(item => item.verdictMatched).length
   console.log('')
   console.log(`L3a corpus: ${cases.length}  positive: ${positives.length}  negative: ${negatives.length}`)
   console.log(`L3a split: tune ${cases.filter(item => item.split === 'tune').length}  holdout ${cases.filter(item => item.split === 'holdout').length}`)
@@ -109,11 +100,10 @@ function main(): void {
   console.log(`L3b action prompts: ${l3bAction.length}  hint-free: ${l3bAction.length - l3bActionHints.length}`)
   for (const item of l3bActionHints) console.log(`action prompt hint ${item.id}: ${item.promptAction}`)
   console.log(`L3d prefix: ${l3dCases.length}  guarded: ${l3dGuarded}`)
-  console.log(`Offline outcome: ${outcomeMatched}/${outcome.cases.length} matched  schema and sources: ${outcomeOk ? 'ok' : 'failed'}`)
   console.log(`Sources: real ${realSources}  synthetic ${syntheticSources}  missing real metadata: ${missingSourceMeta}`)
   if (missingPositive.length > 0) console.log(`Missing positive coverage: ${missingPositive.join(', ')}`)
   if (missingNegative.length > 0) console.log(`Missing negative coverage: ${missingNegative.join(', ')}`)
-  if (!countsOk || !splitOk || !safetyOk || !l3bOk || !l3bActionOk || !l3dOk || !outcomeOk || outcomeMatched !== outcome.cases.length
+  if (!countsOk || !splitOk || !safetyOk || !l3bOk || !l3bActionOk || !l3dOk
     || missingPositive.length > 0 || missingNegative.length > 0 || routingFail > 0) process.exitCode = 1
   if (strict && (allCases.length === 0 || realSources / allCases.length < 0.6 || missingSourceMeta > 0)) process.exitCode = 1
 }
