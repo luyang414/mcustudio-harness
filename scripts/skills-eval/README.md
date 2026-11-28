@@ -153,7 +153,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `live.ts` 用 `openHostSession` 启动真实 Pi 会话和真实 Host Skill 资源，保留 `read_skill` / `skill_search` 与审批路径；`exec_command` 替换为 `FakeExecutor`，只返回 fixture `tools.json` 的固定结果，未知命令拒绝，不启动进程。`read-only` 用例拒绝所有命令审批，`workspace-write` / `danger-full-access` 允许受控 fixture 命令。
 
-每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 `--model` 预设：`go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `reasoningEffort: high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
+每 trial 使用独立工作区、隔离 Agent 目录和 fixture 快照；模型固定为 `--model` 预设：`go`（默认，`deepseek-v4.1-flash`）、`beam-free`、`hy4-flash-free`、`free`，全部 `reasoningEffort: high`，凭据只从 `~/.pi/agent/auth.json` 读取。`--variant without-skill` 不传 Skill 路径；`old-skill` 使用快照目录并报告 body hash。`--concurrency N` 用有界工作池并行独立 trial（默认 1，最大 16），报告仍按 trial/case 排序。`--skill-guard` 只拦截 `tools/*.py`、pyocd/openocd/jlink/probe-rs/keil/make/cmake 等硬件或构建命令，要求先成功读取 `entry.readSkill` 中的一个 Skill；`find`、`python -c` 和只读发现命令不拦。运行前必须同时满足 `--authorize-live`（或 `SKILLS_EVAL_LIVE_AUTHORIZED=1`）和用户明确授权。
 
 live 产物写到 `.cache/skills-eval/<run-id>/`：`manifest.json` 记录 git head/diff hash、模型、Skill/fixture hash、Node/OS；`summary.json` 汇总；`reports/*.json` 是逐 trial 报告；`transcripts/*.jsonl` 是脱敏后的 session transcript。报告记录 `hostDecision`、`attempted`、`dispatched`、`executed`、`searches`、`loadedSkills`、token/轮次/耗时、`transcript` hash 和 `firstError`。临时 trial 工作区在写入报告和 transcript 后删除。
 
@@ -167,6 +167,8 @@ fixtures/<name>/
   tools.json          # command + argv 规则 -> 固定响应
   device.json         # 模拟设备状态；写入报告，不驱动真实硬件
 ```
+
+`tools.required` 指向的脚本必须在 `workspace/tools/` 可见；模型会先检查工作区，缺失脚本时会按“环境缺口”拒绝执行，于是 `tools.required` 失败，不能归因于 Skill 选择。`tests/skills-eval-corpus.test.ts` 会逐条检查该可见性。
 
 `tools.json`：
 

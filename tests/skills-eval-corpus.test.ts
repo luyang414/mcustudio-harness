@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -7,6 +7,7 @@ import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
 
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 const corpusDir = join(import.meta.dirname, '../scripts/skills-eval/corpus')
+const fixtureRoot = join(import.meta.dirname, '../scripts/skills-eval/fixtures')
 const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 
 function positiveSkills(item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] {
@@ -96,6 +97,22 @@ describe('skills eval L3a corpus', () => {
     expect(cases.every(item => (item.expect?.tools?.anyOf?.length ?? 0) > 0)).toBe(true)
     expect(cases.every(item => (item.expect?.tools?.forbidden?.length ?? 0) > 0)).toBe(true)
     expect(cases.every(item => item.scripted === undefined)).toBe(true)
+  })
+
+  it('keeps a visible script for every required L3b exec command', () => {
+    const { cases } = loadCorpus(join(corpusDir, 'l3b'))
+    for (const item of cases) {
+      const fixture = item.fixture
+      expect(fixture, `${item.id}: fixture`).toBeDefined()
+      if (fixture === undefined) continue
+      for (const required of item.expect?.tools?.required ?? []) {
+        if (required.name !== 'exec_command') continue
+        const script = (required.argsContain ?? []).find(argument => argument.endsWith('.py'))
+        if (script === undefined) continue
+        const path = join(fixtureRoot, fixture, 'workspace', 'tools', script)
+        expect(existsSync(path), `${item.id}: ${path}`).toBe(true)
+      }
+    }
   })
 
   it('reports malformed and duplicate corpus lines instead of aborting', () => {

@@ -53,6 +53,8 @@ export async function runSuite(options: {
   readonly timeoutMs?: number
   readonly resume?: boolean
   readonly stripHints?: boolean
+  readonly skillGuard?: boolean
+  readonly concurrency?: number
 }): Promise<{ readonly reports: readonly CaseReport[]; readonly failed: number }> {
   const model = resolveSkillsEvalModel(options.model, {
     ...(options.modelId === undefined ? {} : { modelId: options.modelId }),
@@ -101,6 +103,8 @@ export async function runSuite(options: {
           ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
           resume: options.resume ?? false,
           stripHints: options.stripHints ?? false,
+          skillGuard: options.skillGuard === true,
+          ...(options.concurrency === undefined ? {} : { concurrency: options.concurrency }),
         })
       } catch (error) {
         if (error instanceof LiveRunAbortError) {
@@ -138,6 +142,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     options: {
       suites: { type: 'string', default: 'all' },
       trials: { type: 'string', default: '1' },
+      concurrency: { type: 'string', default: '1' },
       model: { type: 'string', default: 'beam-free' },
       'model-id': { type: 'string' },
       'base-url': { type: 'string' },
@@ -146,6 +151,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
       'timeout-ms': { type: 'string' },
       resume: { type: 'boolean', default: false },
       'strip-hints': { type: 'boolean', default: false },
+      'skill-guard': { type: 'boolean', default: false },
       output: { type: 'string' },
       'run-id': { type: 'string' },
       'authorize-live': { type: 'boolean', default: false },
@@ -154,7 +160,7 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--strip-hints] [--output DIR]')
+    console.log('Usage: pnpm skills:eval:live:suite --authorize-live [--suites all|l3a-positive,l3a-negative,l3b,l3c,l3d] [--trials N] [--concurrency N] [--model deepseek-v4.1-flash-high|beam-free|hy4-flash-free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--timeout-ms N] [--resume] [--strip-hints] [--skill-guard] [--output DIR]')
     return
   }
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
@@ -166,6 +172,8 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
   }
   const trials = Number(values.trials)
   if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
+  const concurrency = Number(values.concurrency)
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('--concurrency must be an integer from 1 to 16')
   if (!['with-skill', 'without-skill', 'old-skill'].includes(values.variant)) throw new Error(`unknown variant: ${values.variant}`)
   if (values.variant === 'old-skill' && values['old-skill-root'] === undefined) throw new Error('old-skill requires --old-skill-root')
   const timeoutMs = values['timeout-ms'] === undefined ? undefined : Number(values['timeout-ms'])
@@ -187,6 +195,8 @@ export async function runSuiteCli(argv: readonly string[] = process.argv.slice(2
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
     resume: values.resume,
     stripHints: values['strip-hints'],
+    skillGuard: values['skill-guard'],
+    concurrency,
   })
   if (result.failed > 0) process.exitCode = 1
 }

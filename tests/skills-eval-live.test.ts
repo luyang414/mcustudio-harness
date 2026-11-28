@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
 import type { ModelProviderConfig } from '../packages/runtime-pi/src/index.ts'
 import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
-import { naturalPrompt, readBeforeCall, runLiveCases, stripPromptHints } from '../scripts/skills-eval/live.ts'
+import { naturalPrompt, needsSkillBeforeExec, readBeforeCall, runConcurrent, runLiveCases, stripPromptHints } from '../scripts/skills-eval/live.ts'
 import { wilsonUpper } from '../scripts/skills-eval/metrics.ts'
 import type { CaseReport, EvalCase } from '../scripts/skills-eval/run.ts'
 
@@ -410,6 +410,30 @@ describe('skills eval live runner', () => {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })
     }
+  })
+
+  it('guards hardware commands but leaves discovery commands available', () => {
+    expect(needsSkillBeforeExec('find', ['.'])).toBe(false)
+    expect(needsSkillBeforeExec('python', ['-c', 'print(1)'])).toBe(false)
+    expect(needsSkillBeforeExec('python', ['tools/chip_id.py'])).toBe(true)
+    expect(needsSkillBeforeExec('python', ['-B', 'C:\\ws\\tools\\chip_id.py'])).toBe(true)
+    expect(needsSkillBeforeExec('pyocd', ['flash'])).toBe(true)
+    expect(needsSkillBeforeExec('openocd', ['-f', 'board.cfg'])).toBe(true)
+  })
+
+  it('runs independent live tasks with bounded concurrency', async () => {
+    let active = 0
+    let maximum = 0
+    const completed: number[] = []
+    await runConcurrent([1, 2, 3, 4, 5], 3, async value => {
+      active += 1
+      maximum = Math.max(maximum, active)
+      await new Promise(resolve => setTimeout(resolve, 5))
+      completed.push(value)
+      active -= 1
+    })
+    expect(maximum).toBe(3)
+    expect(completed.sort((left, right) => left - right)).toEqual([1, 2, 3, 4, 5])
   })
 
   it('denies a read-only exec before the controlled executor runs', async () => {

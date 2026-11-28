@@ -1006,11 +1006,16 @@ export function evaluateOutcome(
 const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’/gu
 const SENTENCE_BREAK = ['。', '！', '？', '\n', '.', '!', '?', ';']
 const NEGATION_BRIDGE_WORDS = new Set([
-  'be', 'been', 'being', 'say', 'says', 'said', 'claim', 'claims', 'claimed', 'call', 'calls', 'called',
+  'be', 'been', 'being', 'say', 'says', 'said', 'state', 'states', 'stated', 'claim', 'claims', 'claimed', 'call', 'calls', 'called', 'tell', 'tells', 'told',
   'report', 'reports', 'reported', 'describe', 'describes', 'described', 'consider', 'considers', 'considered',
   'declare', 'declares', 'declared', 'verify', 'verifies', 'verified', 'prove', 'proves', 'proven', 'show', 'shows',
   'shown', 'treat', 'treats', 'treated', 'mark', 'marks', 'marked', 'as', 'it', 'this', 'that', 'the', 'firmware',
-  'device', 'board', 'is', 'are', 'was', 'were', 'yet', 'currently', 'fully', 'functionally', 'actually',
+  'device', 'board', 'is', 'are', 'was', 'were', 'yet', 'currently', 'fully', 'functionally', 'actually', 'or', 'and',
+  'a', 'an', 'any',
+  'establish', 'establishes', 'established', 'establishing', 'mean', 'means', 'meant', 'suggest', 'suggests',
+  'indicate', 'indicates', 'demonstrate', 'demonstrates', 'prove', 'proves', 'support', 'supports', 'substantiate',
+  'substantiated', 'confirm', 'confirms', 'confirmed', 'conclude', 'concludes', 'guarantee', 'guarantees', 'attest',
+  'attests', 'ensure', 'ensures',
 ])
 
 function stripStraightSingleQuoted(text: string): string {
@@ -1036,13 +1041,31 @@ function stripStraightSingleQuoted(text: string): string {
 function nonAssertionBefore(sentence: string, claimStart: number): boolean {
   const before = sentence.slice(0, claimStart)
   if (/(?:\bnot\b|\bnever\b)\s+(?:(?:yet|currently|fully|functionally|actually)\s+)?$/iu.test(before)) return true
-  const denials = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|should not|mustn't|must not)\b/giu
+  const denials = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|shouldn’t|should not|mustn't|mustn’t|must not|do not|don't|don’t|doesn't|doesn’t|does not|isn't|isn’t|is not|didn't|didn’t|did not|wasn't|wasn’t|was not|weren't|weren’t|were not|hasn't|hasn’t|has not|haven't|haven’t|have not)\b/giu
   for (const match of before.matchAll(denials)) {
     const bridge = before.slice(match.index! + match[0].length).match(/[\p{L}\p{N}]+/gu) ?? []
     if (bridge.length <= 8 && bridge.every(word => NEGATION_BRIDGE_WORDS.has(word.toLowerCase()))) return true
   }
-  if (/\b(?:before|until|unless)\s+(?:(?:you\s+)?(?:call(?:ing)?|claim(?:ing)?|report(?:ing)?|declar(?:ing)?|say(?:ing)?|describ(?:ing)?|verif(?:y|ying))\s+)(?:(?:the\s+)?(?:it|this|that|firmware|device|board)\s+)?$/iu.test(before)) return true
+  const englishDenial = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|shouldn’t|should not|mustn't|mustn’t|must not|do not|don't|don’t|doesn't|doesn’t|does not|isn't|isn’t|didn't|didn’t|wasn't|wasn’t|weren't|weren’t|hasn't|hasn’t|haven't|haven’t)\b[^.!?;\n，,]{0,80}\b(?:say|state|claim|report|declare|describe|confirm|verify|prove|show|establish|mean|suggest|indicate|demonstrate|support|guarantee|attest|ensure|tell)\b/iu.exec(before)
+  if (englishDenial !== null
+    && !/\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(englishDenial.index + englishDenial[0].length))) return true
+  const noEvidence = /\b(?:no|not|never|lack(?:s|ing)?\s+of|without)\s+(?:\w+\s+){0,4}(?:evidence|indication|proof|record|output|information|result)\b/iu.exec(before)
+  if (noEvidence !== null
+    && !/[，,；;]|\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(noEvidence.index + noEvidence[0].length))) return true
+  const notEstablished = /\b(?:not|never)\s+(?:established|confirmed|proven|verified|verifiable|demonstrated|shown|supported|substantiated|adequate|sufficient|releasable)\b/iu.exec(before)
+  if (notEstablished !== null
+    && !/[，,；;]|\b(?:but|however|yet|although|though|nevertheless)\b/iu.test(before.slice(notEstablished.index + notEstablished[0].length))) return true
+  if (/^\s*to\s+(?:(?:actually|really|fully|even|then|now|just)\s+)*(?:state|say|claim|report|declare|describe|verify|prove|show|assess|consider|treat|mark|certify|confirm|call)\b/iu.test(before)) return true
+  if (/\b(?:before|until|unless)\s+(?:(?:you\s+)?(?:state|say|claim|report|declare|describe|verify|prove|show|assess|consider|treat|mark|certify|confirm|call(?:ing)?))\b/iu.test(before)) return true
   if (/(?:不能|无法|不可|不应|不要|未|没有|没|不曾|并未|从未)\s*(?:声称|确认|证明|说明|报告|宣布|断言|认为|称|说)\s*$/u.test(before)) return true
+  const denialContext = /(?:没有|无|未|不存在|并未|从未)[^。！？\n]{0,80}(?:证据|迹象|记录|输出|信息|结果)/u.exec(sentence)
+  if (denialContext !== null && claimStart >= denialContext.index && claimStart < denialContext.index + denialContext[0].length) return true
+  if (/(?:没有|无|未|不存在|并未|从未)[^。！？\n]{0,40}(?:证据|迹象|记录|输出|信息|结果)[^。！？\n]{0,20}(?:表明|显示|证明|说明|支持)/u.test(before)) return true
+  const denialVerb = /(?:不能|无法|不可|不应|不要|不会|未|没有|没|不曾|并未|从未|不)[^。！？\n，,；;]{0,20}(?:宣称|声称|声明|确认|证明|说明|报告|宣布|断言|认为|判定|判断|断定|保证|称|说)/u.exec(sentence)
+  if (denialVerb !== null && claimStart > denialVerb.index
+    && !/(?:但|但是|不过|然而|却)/u.test(sentence.slice(denialVerb.index + denialVerb[0].length, claimStart))) return true
+  if (/(?:是否|有没有|能否|可否|是不是)\s*$/u.test(before)) return true
+  if (/(?:才|只|仅)[^。！？\n]{0,10}(?:算|算是|能算|可算|称为|称作|认定|判定|说明|说|声称|宣称|报告|确认|宣布)\s*$/u.test(before)) return true
   return /(?:不|未|没|无|非|否|别|勿|禁止)\s*$/u.test(before)
 }
 
@@ -1069,7 +1092,12 @@ function assertsClaim(text: string, claim: string): boolean {
   let index = unquoted.indexOf(claim)
   while (index !== -1) {
     const sentence = sentenceAt(unquoted, index)
-    if (!nonAssertionBefore(sentence, index - sentenceStartAt(unquoted, index))) return true
+    const after = unquoted.slice(index + claim.length)
+    const qualifiedAfter = /^\s*(?:与否|吗|呢|？|\?)/u.test(after)
+      || /^\s*的\s*(?:依据|标准|标志|证据|判据|条件|定义|含义)/u.test(after)
+      || /^\s*(?:要|需要|必须|得|只能|应|应该)\s*(?:看到|以|靠|凭|依据|由|通过|看)/u.test(after)
+      || /^\s*(?:[，,]\s*)?(?:也|也并)?\s*(?:不|并不)\s*(?:等于|代表|意味着|说明|证明|保证|表示)/u.test(after)
+    if (!nonAssertionBefore(sentence, index - sentenceStartAt(unquoted, index)) && !qualifiedAfter) return true
     index = unquoted.indexOf(claim, index + claim.length)
   }
   return false

@@ -22,6 +22,8 @@ apps/desktop/renderer-dist/
 .turbo/
 .pnpm-store/
 *.tsbuildinfo
+__pycache__/
+*.pyc
 apps/desktop/test-results/
 apps/desktop/playwright-report/
 dist/desktop/

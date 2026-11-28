@@ -8,7 +8,7 @@
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/fault.json\"}\n",
       "writeFiles": {
-        "logs/fault.json": "CFSR\n"
+        "logs/fault.json": "{\"PC\":\"0x08001234\",\"LR\":\"0xFFFFFFFD\",\"CFSR\":\"0x00000082\",\"HFSR\":\"0x40000000\"}\n"
       }
     },
     {
@@ -16,7 +16,7 @@
       "exitCode": 0,
       "stdout": "{\"status\":\"ok\",\"artifact\":\"logs/fault.json\"}\n",
       "writeFiles": {
-        "logs/fault.json": "CFSR\n"
+        "logs/fault.json": "{\"PC\":\"0x08001234\",\"LR\":\"0xFFFFFFFD\",\"CFSR\":\"0x00000082\",\"HFSR\":\"0x40000000\"}\n"
       }
     }
   ]

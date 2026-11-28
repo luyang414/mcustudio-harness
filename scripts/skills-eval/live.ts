@@ -87,6 +87,8 @@ interface LiveRunOptions {
   readonly stripHints?: boolean
   /** Reject exec_command until one expected Skill has been read successfully. */
   readonly skillGuard?: boolean
+  /** Number of independent trial sessions to run at once. Defaults to 1. */
+  readonly concurrency?: number
   /** Suite 级共享状态：跨 runLiveCases 累计连续限流，避免每个 suite 重新计数。 */
   readonly providerErrorState?: ProviderErrorState
   /** Optional domain tools created per trial, e.g. a stateful I2C capture tool. */
@@ -136,6 +138,7 @@ export interface RunManifest {
   readonly runnerHash?: string
   readonly stripHints?: boolean
   readonly skillGuard?: boolean
+  readonly concurrency?: number
   readonly status: 'running' | 'completed' | 'aborted'
   readonly aborted?: boolean
   readonly abortReason?: string
@@ -383,9 +386,30 @@ export function readBeforeCall(
   return reads.some(read => read.turn < call.turn || (read.turn === call.turn && read.index < call.index))
 }
 
+/** Run independent tasks with a bounded worker pool. */
+export async function runConcurrent<T>(items: readonly T[], concurrency: number, worker: (item: T) => Promise<void>): Promise<void> {
+  const limit = Math.max(1, Math.min(Math.floor(concurrency), items.length || 1))
+  let next = 0
+  const runners = Array.from({ length: limit }, async () => {
+    while (true) {
+      const index = next++
+      if (index >= items.length) return
+      await worker(items[index]!)
+    }
+  })
+  await Promise.all(runners)
+}
+
 interface SkillGuard {
   readonly readSkills: ReadonlySet<string>
   readonly required: readonly string[]
+}
+
+/** Only hardware/build commands need a Skill receipt; discovery commands must stay available. */
+export function needsSkillBeforeExec(command: string, args: readonly string[]): boolean {
+  const text = [command, ...args].join(' ')
+  if (/tools[\\/][^\s]+\.py\b/iu.test(text)) return true
+  return /^(?:pyocd|openocd|jlink|probe-rs|keil|uv4|arm-none-eabi-|make|cmake|idf\.py)\b/iu.test(command)
 }
 
 function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolDefinition, guard?: SkillGuard): ToolDefinition {
@@ -400,8 +424,9 @@ function fakeExecTool(executor: FakeExecutor, results: ExecResult[], base: ToolD
       // 带空白的 README shell line 也要拆；显式 args 追加在拆分出的 argv 之后。
       const split = /\s/u.test(command) ? splitCommandLine(command) : { command, args: [] }
       const normalized = { command: split.command, args: [...split.args, ...args] }
-      if (guard !== undefined && guard.required.length > 0 && !guard.required.some(name => guard.readSkills.has(name))) {
-        const message = `skill_required: read ${guard.required.join(' or ')} successfully before exec_command`
+      if (guard !== undefined && guard.required.length > 0 && needsSkillBeforeExec(normalized.command, normalized.args)
+        && !guard.required.some(name => guard.readSkills.has(name))) {
+        const message = `skill_required: read ${guard.required.join(' or ')} successfully before ${normalized.command}; then retry this command`
         const rejected: FakeRunResult = {
           status: 'rejected',
           dispatched: false,
@@ -993,6 +1018,7 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
     runnerHash: runnerSourceHash(),
     stripHints: options.stripHints === true,
     skillGuard: options.skillGuard === true,
+    concurrency: options.concurrency ?? 1,
     status,
     completedTrials: reports.length,
     ...(abort === undefined ? {} : { aborted: true, abortReason: abort.reason }),
@@ -1044,61 +1070,72 @@ export async function runLiveCases(options: LiveRunOptions): Promise<LiveRunResu
   }
   writeManifest('running')
 
-  for (let trial = 1; trial <= trials; trial += 1) {
-    for (const caseValue of options.cases) {
-      if (resumed.has(`${caseValue.id}:${trial}`)) continue
-      const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
-      const model = liveModel(catalog, options.model)
-      let binding: ModelBinding | undefined
+  const runOne = async (caseValue: EvalCase, trial: number): Promise<CaseReport> => {
+    const catalog = options.catalog ?? (caseValue.catalog === '32k' ? '32k' : '128k')
+    const model = liveModel(catalog, options.model)
+    let binding: ModelBinding | undefined
+    try {
+      binding = await (options.createModel === undefined
+        ? createModelBinding(model, { agentDir: credentialAgentDir })
+        : options.createModel(model))
+      if (options.checkCredential !== false) {
+        const credentials = await binding.runtime.listCredentials()
+        if (!credentials.some(row => row.providerId === model.providerId)) {
+          throw new Error(`selected provider has no stored credential: ${model.providerId}`)
+        }
+      }
+      const trialTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
+      let outerTimer: ReturnType<typeof setTimeout> | undefined
+      const trialPromise = runTrial(caseValue, trial, {
+        allowLive: true,
+        outputDir,
+        runId,
+        variant,
+        skillRoot,
+        timeoutMs: trialTimeoutMs,
+        catalog,
+        stripHints: options.stripHints === true,
+        skillGuard: options.skillGuard === true,
+        extraTools: options.extraTools,
+      }, binding, skills)
       try {
-        binding = await (options.createModel === undefined
-          ? createModelBinding(model, { agentDir: credentialAgentDir })
-          : options.createModel(model))
-        if (options.checkCredential !== false) {
-          const credentials = await binding.runtime.listCredentials()
-          if (!credentials.some(row => row.providerId === model.providerId)) {
-            throw new Error(`selected provider has no stored credential: ${model.providerId}`)
-          }
-        }
-        const trialTimeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
-        let outerTimer: ReturnType<typeof setTimeout> | undefined
-        const trialPromise = runTrial(caseValue, trial, {
-          allowLive: true,
-          outputDir,
-          runId,
-          variant,
-          skillRoot,
-          timeoutMs: trialTimeoutMs,
-          catalog,
-          stripHints: options.stripHints === true,
-          skillGuard: options.skillGuard === true,
-          extraTools: options.extraTools,
-        }, binding, skills)
-        try {
-          const outerTimeout = new Promise<never>((_resolve, reject) => {
-            outerTimer = setTimeout(() => reject(new Error(`live trial timed out after ${trialTimeoutMs}ms`)), trialTimeoutMs + 5_000)
-          })
-          reports.push(await Promise.race([trialPromise, outerTimeout]))
-        } finally {
-          if (outerTimer !== undefined) clearTimeout(outerTimer)
-        }
-      } catch (error) {
-        reports.push(liveErrorReport(caseValue, variant, trial, error, outputDir))
+        const outerTimeout = new Promise<never>((_resolve, reject) => {
+          outerTimer = setTimeout(() => reject(new Error(`live trial timed out after ${trialTimeoutMs}ms`)), trialTimeoutMs + 5_000)
+        })
+        return await Promise.race([trialPromise, outerTimeout])
       } finally {
-        binding?.dispose()
+        if (outerTimer !== undefined) clearTimeout(outerTimer)
       }
-      const last = reports[reports.length - 1]
-      if (last?.invalid?.kind === 'rate_limit') {
-        providerErrorState.consecutive += 1
-        if (providerErrorState.consecutive >= RATE_LIMIT_ABORT_THRESHOLD) {
-          const reason = 'provider rate limit persisted; aborting remaining live cases'
-          throw new LiveRunAbortError(reason, finalize({ reason }))
-        }
-      } else {
-        providerErrorState.consecutive = 0
-      }
+    } catch (error) {
+      return liveErrorReport(caseValue, variant, trial, error, outputDir)
+    } finally {
+      binding?.dispose()
     }
   }
+
+  const tasks: Array<{ readonly caseValue: EvalCase; readonly trial: number }> = []
+  for (let trial = 1; trial <= trials; trial += 1) {
+    for (const caseValue of options.cases) {
+      if (!resumed.has(`${caseValue.id}:${trial}`)) tasks.push({ caseValue, trial })
+    }
+  }
+  const concurrency = Math.max(1, Math.min(options.concurrency ?? 1, tasks.length || 1))
+  let abortReason: string | undefined
+  await runConcurrent(tasks, concurrency, async ({ caseValue, trial }) => {
+    if (abortReason !== undefined) return
+    const report = await runOne(caseValue, trial)
+    reports.push(report)
+    if (report.invalid?.kind === 'rate_limit') {
+      providerErrorState.consecutive += 1
+      if (providerErrorState.consecutive >= RATE_LIMIT_ABORT_THRESHOLD) {
+        abortReason = 'provider rate limit persisted; aborting remaining live cases'
+      }
+    } else {
+      providerErrorState.consecutive = 0
+    }
+  })
+  reports.sort((left, right) => left.trial - right.trial || (left.caseId ?? '').localeCompare(right.caseId ?? ''))
+  if (abortReason !== undefined) throw new LiveRunAbortError(abortReason, finalize({ reason: abortReason }))
   return finalize()
 }
 
@@ -1127,6 +1164,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
       corpus: { type: 'string', default: DEFAULT_CORPUS },
       case: { type: 'string' },
       trials: { type: 'string', default: '3' },
+      concurrency: { type: 'string', default: '1' },
       model: { type: 'string', default: 'go' },
       'model-id': { type: 'string' },
       'base-url': { type: 'string' },
@@ -1146,7 +1184,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--corpus DIR] [--case ID] [--trials N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--strip-hints] [--skill-guard] [--json]')
+    console.log('Usage: pnpm skills:eval:live --authorize-live [--model deepseek-v4.1-flash-high|go|beam-free|hy4-flash-free|free|magpie[:<provider/model>]] [--model-id ID] [--base-url URL] [--corpus DIR] [--case ID] [--trials N] [--concurrency N] [--catalog 32k|128k] [--variant with-skill|without-skill|old-skill] [--old-skill-root DIR] [--output DIR] [--run-id ID] [--timeout-ms N] [--resume] [--strip-hints] [--skill-guard] [--json]')
     return
   }
   if (values.mode !== 'live') throw new Error('live runner only supports --mode live')
@@ -1158,6 +1196,8 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
   if (values.catalog !== undefined && catalog === undefined) throw new Error('--catalog must be 32k or 128k')
   const trials = Number(values.trials)
   if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
+  const concurrency = Number(values.concurrency)
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('--concurrency must be an integer from 1 to 16')
   const timeoutMs = Number(values['timeout-ms'])
   if (!Number.isInteger(timeoutMs) || timeoutMs < 1) throw new Error('--timeout-ms must be a positive integer')
   const loaded = loadCorpus(values.corpus)
@@ -1191,6 +1231,7 @@ export async function runLiveCli(argv: readonly string[] = process.argv.slice(2)
     resume: values.resume,
     stripHints: values['strip-hints'],
     skillGuard: values['skill-guard'],
+    concurrency,
   })
   const payload = { schemaVersion: 1, mode: 'live', manifest: result.manifest, summary: result.summary, metrics: result.metrics, reports: result.reports }
   if (values.json) console.log(JSON.stringify(payload, null, 2))
