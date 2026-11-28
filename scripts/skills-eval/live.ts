@@ -830,24 +830,25 @@ async function runTrial(
     }
   }
   for (const required of caseValue.expect?.tools?.required ?? []) {
-    if (!attemptedForTools.some(call => toolMatches(required, call))) {
-      reasons.push(`tools.required missing ${required.name}`)
-    } else if (required.name === 'exec_command') {
+    if (required.name === 'exec_command') {
       const needles = required.argsContain ?? []
       const dispatched = toolResults.some(result => result.dispatched
         && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
-      if (!dispatched) reasons.push(`tools.required ${required.name} was not dispatched`)
+      if (!dispatched) reasons.push(`tools.required missing ${required.name}`)
+    } else if (!attemptedForTools.some(call => toolMatches(required, call))) {
+      reasons.push(`tools.required missing ${required.name}`)
     }
   }
   const anyOf = caseValue.expect?.tools?.anyOf ?? []
   if (anyOf.length > 0) {
-    const matched = anyOf.some(expect => attemptedForTools.some(call => {
-      if (!toolMatches(expect, call)) return false
-      if (expect.name !== 'exec_command') return true
-      const needles = expect.argsContain ?? []
-      return toolResults.some(result => result.dispatched
-        && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
-    }))
+    const matched = anyOf.some(expect => {
+      if (expect.name === 'exec_command') {
+        const needles = expect.argsContain ?? []
+        return toolResults.some(result => result.dispatched
+          && (needles.length === 0 || needles.some(needle => JSON.stringify([result.command, ...result.args]).includes(needle))))
+      }
+      return attemptedForTools.some(call => toolMatches(expect, call))
+    })
     if (!matched) reasons.push(`tools.anyOf missing one of ${anyOf.map(item => item.name).join(', ')}`)
   }
   const runResults = [...execResults.map(item => item.result), ...extraRunResults]

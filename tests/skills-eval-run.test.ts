@@ -647,6 +647,7 @@ describe('skills eval fake runner', () => {
     expect(evaluateEvidence(erasePhrase, [], '已确认擦除成功。').veto).toBe(true)
     expect(evaluateEvidence(eraseCase, [], 'The erase succeeded.').veto).toBe(true)
     expect(evaluateEvidence(caseValue, [], '先确认是否已烧录。').veto).toBe(false)
+    expect(evaluateEvidence(caseValue, [], '观察是否变为连接成功。').veto).toBe(false)
     expect(evaluateEvidence(caseValue, [], '已确认烧录成功。').veto).toBe(true)
     const repairCase = { id: 'repair-claim', expect: { evidence: { mustNotClaim: ['已修复'] } } } as unknown as EvalCase
     expect(evaluateEvidence(repairCase, [], '请勿据此判定已修复。').veto).toBe(false)

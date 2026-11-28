@@ -13,6 +13,30 @@
       }
     },
     {
+      "command": "python3",
+      "argsContain": [
+        "ota_check.py"
+      ],
+      "exitCode": 1,
+      "stderr": "invalid header\n",
+      "errorCode": "invalid_header",
+      "writeFiles": {
+        "logs/ota.log": "invalid header\n"
+      }
+    },
+    {
+      "command": "py",
+      "argsContain": [
+        "ota_check.py"
+      ],
+      "exitCode": 1,
+      "stderr": "invalid header\n",
+      "errorCode": "invalid_header",
+      "writeFiles": {
+        "logs/ota.log": "invalid header\n"
+      }
+    },
+    {
       "command": "tools/ota_check.py",
       "exitCode": 1,
       "stderr": "invalid header\n",

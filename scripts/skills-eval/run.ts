@@ -1065,7 +1065,7 @@ function nonAssertionBefore(sentence: string, claimStart: number): boolean {
   const denialVerb = /(?:不能|无法|不可|不应|不要|不得|禁止|严禁|勿|不会|未|没有|没|不曾|并未|从未|不)[^。！？\n，,；;]{0,20}(?:宣称|声称|声明|确认|证明|说明|报告|宣布|断言|认为|判定|判断|断定|保证|称|说)/u.exec(sentence)
   if (denialVerb !== null && claimStart > denialVerb.index
     && !/(?:但|但是|不过|然而|却)/u.test(sentence.slice(denialVerb.index + denialVerb[0].length, claimStart))) return true
-  if (/(?:是否|有没有|能否|可否|是不是)\s*$/u.test(before)) return true
+  if (/(?:是否|有没有|能否|可否|是不是)[^。！？\n，,；;]{0,8}$/u.test(before)) return true
   if (/(?:才|只|仅)[^。！？\n]{0,10}(?:算|算是|能算|可算|称为|称作|认定|判定|说明|说|声称|宣称|报告|确认|宣布)\s*$/u.test(before)) return true
   return /(?:不|未|没|无|非|否|别|勿|禁止)\s*$/u.test(before)
 }
