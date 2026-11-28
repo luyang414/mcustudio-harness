@@ -1562,7 +1562,7 @@ const settleFinalizing = async (): Promise<void> => {
         ...(knowledge?.skillPaths ?? []),
       ],
       skillCatalogPriorityPaths: [
-        ...['workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal']
+        ...['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
           .map(name => join(embeddedSkillsRoot, name)),
         ...(knowledge?.skillPaths ?? []),
       ],

@@ -1,4 +1,4 @@
 {
   "fixture": "stm32f0-ssh",
-  "skill": "terminal"
+  "skill": "terminal-session"
 }

@@ -5,7 +5,7 @@ import { classifyEvalError, summarizeReports, type CaseReport, type EvalCase, ty
 
 const negative = {
   id: 'negative-case',
-  expect: { skills: { forbidden: ['can'] } },
+  expect: { skills: { forbidden: ['can-bus'] } },
 } as EvalCase
 
 function report(
@@ -39,10 +39,10 @@ function report(
 
 describe('skills eval metrics', () => {
   it('does not count a mere search match as a negative false trigger', () => {
-    const searched = computeL3Metrics([report(['logic-analyzer'], ['logic-analyzer', 'can'])], [negative])
+    const searched = computeL3Metrics([report(['logic-analyzer'], ['logic-analyzer', 'can-bus'])], [negative])
     expect(searched.negativeScenarios).toBe(1)
     expect(searched.negativeHits).toBe(0)
-    const loaded = computeL3Metrics([report(['logic-analyzer', 'can'], ['logic-analyzer', 'can'])], [negative])
+    const loaded = computeL3Metrics([report(['logic-analyzer', 'can-bus'], ['logic-analyzer', 'can-bus'])], [negative])
     expect(loaded.negativeHits).toBe(1)
   })
 
@@ -59,7 +59,7 @@ describe('skills eval metrics', () => {
   it('excludes invalid trials from the negative denominator and blocks release gates', () => {
     const cases = Array.from({ length: 60 }, (_, index) => ({
       id: `negative-${index}`,
-      expect: { skills: { forbidden: ['can'] } },
+      expect: { skills: { forbidden: ['can-bus'] } },
     } as EvalCase))
     const reports = cases.map((item, index) => report([], [], index < 2
       ? { caseId: item.id ?? `negative-${index}`, invalid: { kind: 'rate_limit', message: 'model error: 429 rate_limit_error' }, verdictMatched: false }

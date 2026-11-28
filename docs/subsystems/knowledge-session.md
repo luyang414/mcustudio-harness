@@ -59,7 +59,7 @@
 
 会话中的 `mcu_peripheral_edit` 复用页内确认卡。Host 展示整组源码替换和涉及的文件，用户批准后才重验并写入，随后返回实际 Diff。确认覆盖一次写入。
 
-Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅当缺失信息影响当前任务且无法从已有证据确认时提问，例如板卡版本、实物接线或目标选择。编译与结果回查走[会话构建指引](../../apps/agent-host/resources/embeddedskills/workflow/references/session-build.md)。
+Agent 先从当前工程、源码与绑定知识核对可取得的事实。仅当缺失信息影响当前任务且无法从已有证据确认时提问，例如板卡版本、实物接线或目标选择。编译与结果回查走[会话构建指引](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md)。
 
 ## 上下文生命周期
 

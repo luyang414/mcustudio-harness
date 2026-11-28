@@ -28,7 +28,7 @@
 
 ## 编译走嵌入式技能
 
-Agent 会话的编译、烧录、调试与串口经 [embeddedskills](../../agent-host/resources/embeddedskills/workflow/references/session-build.md) 受控命令执行，结果以命令回执与日志为准；不再有独立构建页、构建记录或构建切片用例。
+Agent 会话的编译、烧录、调试与串口经 [embeddedskills](../../agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md) 受控命令执行，结果以命令回执与日志为准；不再有独立构建页、构建记录或构建切片用例。
 
 ## PY32F072E 知识包
 

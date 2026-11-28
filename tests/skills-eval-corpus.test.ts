@@ -7,7 +7,7 @@ import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
 
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 const corpusDir = join(import.meta.dirname, '../scripts/skills-eval/corpus')
-const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
+const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 
 function positiveSkills(item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] {
   return [...(item.expect?.skills?.anyOf ?? []), ...(item.expect?.skills?.required ?? [])]
@@ -114,7 +114,7 @@ describe('skills eval L3a corpus', () => {
       catalog: '128k',
       permissionMode: 'read-only',
       prompt: '重复用例',
-      expect: { skills: { forbidden: ['workflow'] } },
+      expect: { skills: { forbidden: ['firmware-workflow'] } },
     }
     try {
       writeFileSync(join(directory, 'cases.jsonl'), `${JSON.stringify(first)}\n${JSON.stringify(first)}\n{"id":"broken"}\n`)

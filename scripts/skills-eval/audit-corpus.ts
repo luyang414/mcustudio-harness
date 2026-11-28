@@ -13,7 +13,7 @@ const L3B = join(CORPUS, 'l3b')
 const L3D = join(CORPUS, 'l3d')
 const OUTCOME = join(CORPUS, 'outcome')
 
-const embeddedSkills = ['can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal', 'visa', 'workflow']
+const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 const strict = process.argv.includes('--strict')
 
 const positiveSkills = (item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] => [

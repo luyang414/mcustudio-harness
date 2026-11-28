@@ -1,6 +1,6 @@
 ---
 name: logic-analyzer
-description: Capture digital channels with Saleae Logic 2, export raw CSV, or generate I2C, SPI, UART, and CAN decode tables with the built-in analyzers. Use can for transceiving CAN frames through a CAN adapter. Do not use for oscilloscope, analog voltage, or VISA instrument control; use visa. Do not use for serial console interaction; use serial.
+description: Capture digital channels with Saleae Logic 2, export raw CSV, or generate I2C, SPI, UART, and CAN decode tables with the built-in analyzers. Use can for transceiving CAN frames through a CAN adapter. Do not use for oscilloscope, analog voltage, or VISA instrument control; use instrument-control. Do not use for serial console interaction; use serial.
 metadata:
   keywords: "Saleae,Logic 2,逻辑分析仪,数字通道,I2C,SPI,UART,CAN 解码,CSV,信号采集,协议解码,I2C 解码"
 ---
@@ -21,7 +21,7 @@ python scripts/saleae_capture.py capture --device '<id from devices>' --channels
 | `i2c` | 指定 `scl` 和 `sda`。 |
 | `spi` | 指定 `clk`，并在 `mosi` 与 `miso` 中至少选一个。连接了片选时指定 `cs`。可选的 `mode` 通过模式 0–3 设置 CPOL 与 CPHA。 |
 | `uart` | 指定 `rx`。`baud` 默认 115200，帧格式和极性使用分析器默认值。 |
-| `can` | 指定 `rx`。`baud` 默认 500000，使用兼容的逻辑电平信号，例如收发器的 RXD。 |
+| `can-bus` | 指定 `rx`。`baud` 默认 500000，使用兼容的逻辑电平信号，例如收发器的 RXD。 |
 
 每次采集在现有父目录下指定一个新输出目录。Logic 2 写入 `digital.csv`、每个解码器对应的一个 CSV，以及可选的 `capture.sal`。导出成功时也可能只有表头。JSON 列出已核对的文件和实际分析器配置。如果当前 Logic 2 不支持某个解码器或配置，脚本保留原始采集数据，报告失败的解码器并以非零值退出。运行 `python -B -m unittest discover -s tests` 可执行离线模拟测试。
 

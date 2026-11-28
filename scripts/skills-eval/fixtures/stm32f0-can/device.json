@@ -1,4 +1,4 @@
 {
   "fixture": "stm32f0-can",
-  "skill": "can"
+  "skill": "can-bus"
 }

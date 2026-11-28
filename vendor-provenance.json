@@ -48,7 +48,7 @@
       ],
       "targetPath": [
         "apps/desktop/src/project-config.ts",
-        "apps/agent-host/resources/embeddedskills/workflow/references/session-build.md"
+        "apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md"
       ],
       "kind": "design-reference",
       "changeSummary": "参考 IAR 安装根发现、IAR 配置枚举、CMake 生成 Makefile 识别、构建失败分流和构建结果交接。桌面构建页用本机绑定、操作编号、阶段诊断与产物指纹承接。会话构建指引按原生命令回执和日志回查。",
@@ -74,7 +74,7 @@
         "gcc/scripts/gcc_project.py"
       ],
       "targetPath": [
-        "apps/agent-host/resources/embeddedskills/workflow/references/session-build.md"
+        "apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md"
       ],
       "kind": "port",
       "changeSummary": "将 Workflow 的准备流程、Keil 与 GCC Skill 的选目标、选 Preset 和诊断指导接入 Workflow 的会话构建指引。UV4 编译器参考随 embeddedskills 交付，parse_log 的错误、警告、Flash/RAM 解析由操作 Host 使用。桌面构建页用 TypeScript 适配 Preset 枚举和两阶段规划，并接入操作 Host 的输入指纹、确认、执行及归档。",

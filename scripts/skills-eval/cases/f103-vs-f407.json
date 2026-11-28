@@ -26,7 +26,7 @@
         "id": "load-workflow",
         "name": "read_skill",
         "arguments": {
-          "name": "workflow"
+          "name": "firmware-workflow"
         }
       },
       {
@@ -48,19 +48,19 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "embedded-product-workflow",
-        "workflow",
+        "embedded-product-planning",
+        "firmware-workflow",
         "probe-rs"
       ]
     },
     "skills": {
       "anyOf": [
-        "workflow"
+        "firmware-workflow"
       ]
     },
     "entry": {
       "readSkill": [
-        "workflow"
+        "firmware-workflow"
       ],
       "before": [
         "exec_command"

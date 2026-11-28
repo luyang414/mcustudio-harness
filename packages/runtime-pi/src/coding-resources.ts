@@ -14,6 +14,7 @@ import { formatAgentStatus, type AgentStatusInput } from './agent-status.js'
 import { carrySkills, loadRecord, SKILL_LOAD_METADATA } from './skill-carryover.js'
 import { carryTodos, latestTodos, TODO_METADATA } from './todo-carryover.js'
 import { formatSkillIndex, skillBodyOf } from './skills.js'
+import { canonicalSkillName } from './skill-aliases.js'
 import { resourceIdentity } from './project-resources.js'
 import { scopedInstructions } from './scoped-instructions.js'
 
@@ -144,7 +145,7 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
     pi.on('before_agent_start', (event, ctx) => {
       scoped?.reset()
       const options = event.systemPromptOptions
-      explicitSkill = event.messageType === 'user' ? parseSkillBlock(event.prompt)?.name : undefined
+      explicitSkill = event.messageType === 'user' ? canonicalSkillName(parseSkillBlock(event.prompt)?.name ?? '') : undefined
       admittedFiles.clear()
       for (const skill of options.skills) {
         if (!allowsSkill(skill.filePath, skill.sourceInfo.scope)) continue
@@ -152,7 +153,9 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
         if (file !== undefined) admittedFiles.set(skill.filePath, { canonical: file.canonical, version: file.version })
       }
       const expanded = event.messageType === 'user' ? parseSkillBlock(event.prompt) : null
-      const invoked = options.skills.find(skill => skill.name === expanded?.name && skill.filePath === expanded.location)
+      const invoked = expanded === null
+        ? undefined
+        : options.skills.find(skill => skill.name === canonicalSkillName(expanded.name) && skill.filePath === expanded.location)
       const invokedFile = invoked === undefined ? undefined : admitted(invoked.filePath)
       if (invoked !== undefined && invokedFile !== undefined
         && expanded?.content === `References are relative to ${invoked.baseDir}.\n\n${skillBodyOf(invokedFile.text)}`) {
@@ -270,7 +273,8 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
     async execute(_id, raw, signal) {
       signal?.throwIfAborted()
       const args = raw as { name: string; path?: string; offset?: number; limit?: number }
-      const skill = getSkills().skills.find(skill => skill.name === args.name)
+      const requestedName = canonicalSkillName(args.name)
+      const skill = getSkills().skills.find(skill => skill.name === requestedName)
       if (!skill || !allowsSkill(skill.filePath, skill.sourceInfo.scope) || (skill.disableModelInvocation && explicitSkill !== skill.name)) {
         throw new Error('Skill unavailable; select an available Skill or refresh the catalog.')
       }

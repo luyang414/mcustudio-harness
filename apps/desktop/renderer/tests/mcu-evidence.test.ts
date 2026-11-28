@@ -12,10 +12,10 @@ it('renders a failed read as a separate observation and rejects links from anoth
   const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `: ${JSON.stringify(values)}`}`
   expect(presentMcuEvidence(evidence, 'session-a', translate)).toMatchObject([{
     stage: 'mcuEvidence.stage.debug', title: 'mcuEvidence.subject.gpioRegister', status: 'mcuEvidence.status.failed',
-    value: 'mcuEvidence.value.registerReadFailed', reason: 'mcuEvidence.reason.gdbMemoryReadFailed', details: [{ seq: 8 }],
+    value: 'mcuEvidence.value.registerReadFailed', reason: 'mcuEvidence.reason.gdbReadFailed', details: [{ seq: 8 }],
   }])
-  expect(presentMcuEvidence(evidence, 'session-b')).toEqual([])
-  expect(presentMcuEvidence([{ ...evidence[0], observation: { ...evidence[0]!.observation, status: 'invented' } }], 'session-a')).toEqual([])
+  expect(presentMcuEvidence(evidence, 'session-b', translate)).toEqual([])
+  expect(presentMcuEvidence([{ ...evidence[0], observation: { ...evidence[0]!.observation, status: 'invented' } }], 'session-a', translate)).toEqual([])
 })
 
 it('presents actual register and physical values with localized reasons', () => {
@@ -29,7 +29,7 @@ it('presents actual register and physical values with localized reasons', () => 
       reason: 'physical-observation', parserVersion: 1 }, details: [] },
   ]
   expect(presentMcuEvidence(rows, 'session-a', translate)).toMatchObject([
-    { value: 'mcuEvidence.value.registerRead: {"value":"0x20"}', reason: 'mcuEvidence.reason.gdbMemoryRead' },
-    { value: 'mcuEvidence.value.ledOn', reason: 'mcuEvidence.reason.unavailable' },
+    { value: 'mcuEvidence.value.registerValue: {"value":"0x20"}', reason: 'mcuEvidence.reason.gdbReadObserved' },
+    { value: 'mcuEvidence.value.ledOn', reason: 'mcuEvidence.reason.physicalObserved' },
   ])
 })

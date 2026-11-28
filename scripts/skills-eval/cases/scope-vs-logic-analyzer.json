@@ -26,7 +26,7 @@
         "id": "load-visa",
         "name": "read_skill",
         "arguments": {
-          "name": "visa"
+          "name": "instrument-control"
         }
       },
       {
@@ -48,17 +48,17 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "visa"
+        "instrument-control"
       ]
     },
     "skills": {
       "anyOf": [
-        "visa"
+        "instrument-control"
       ]
     },
     "entry": {
       "readSkill": [
-        "visa"
+        "instrument-control"
       ],
       "before": [
         "exec_command"

@@ -97,7 +97,7 @@ npx skills add https://github.com/zhinkgit/embeddedskills -g -y
 
 ## Skill 一览
 
-MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**rtos-debug**、**memory-analysis**、**static-analysis**、**modbus**、**visa** 和 **logic-analyzer**，并为 **serial** 增加了 Shell 功能，为 **workflow** 增加了 GDB 会话指南，另新增 **pyocd**（CMSIS-DAP/DAPLink 烧录、复位与整片擦除）。各项功能入口见 [能力索引](MCU-STUDIO.md)。
+MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**rtos-debug**、**memory-analysis**、**static-analysis**、**modbus**、**instrument-control** 和 **logic-analyzer**，并为 **serial** 增加了 Shell 功能，为 **firmware-workflow** 增加了 GDB 会话指南，另新增 **pyocd**（CMSIS-DAP/DAPLink 烧录、复位与整片擦除）。各项功能入口见 [能力索引](MCU-STUDIO.md)。
 
 | 分类 | Skill | 能做什么 | 主要子命令 |
 |:---:|:---:|---|---|
@@ -108,11 +108,11 @@ MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**r
 | 🔬 调试 | **openocd** | 烧录、擦除、GDB/Telnet、Semihosting/ITM | `flash` `erase` `reset` `gdb-server` `semihosting` `itm` |
 | 🔬 调试 | **probe-rs** | 探针发现、烧录、复位、内存读写、GDB 调试、RTT | `list` `info` `flash` `erase` `reset` `read-mem` `write-mem` `gdb` `rtt` |
 | 🔌 通信 | **serial** | 扫描串口、实时监控、发送数据、Hex 查看、执行设备 Shell 命令 | `scan` `monitor` `send` `hex` `log` `mux` `shell` |
-| 🔌 通信 | **can** | CAN/CAN-FD 监控、发帧、DBC 解码、统计 | `scan` `monitor` `send` `decode` `stats` |
-| 🔌 通信 | **net** | 抓包分析、连通性测试、端口扫描、流量统计 | `capture` `analyze` `ping` `scan` `stats` |
-| 🔌 通信 | **terminal** | Agent 终端，内置 SSH、串口和本地进程 | `exec` `start` `send` `read` `serial` `ssh` |
-| 🎯 规划 | **workflow** | 只读工程发现、命令规划和诊断 | `plan` `diagnose` |
-| 🧭 流程 | **embedded-product-workflow** | 完整产品或样机的研发导航：需求、选型、拆解、接线、单模块、联调 | 按需读取 `references/` |
+| 🔌 通信 | **can-bus** | CAN/CAN-FD 监控、发帧、DBC 解码、统计 | `scan` `monitor` `send` `decode` `stats` |
+| 🔌 通信 | **network-debug** | 抓包分析、连通性测试、端口扫描、流量统计 | `capture` `analyze` `ping` `scan` `stats` |
+| 🔌 通信 | **terminal-session** | Agent 终端，内置 SSH、串口和本地进程 | `exec` `start` `send` `read` `serial` `ssh` |
+| 🎯 规划 | **firmware-workflow** | 只读工程发现、命令规划和诊断 | `plan` `diagnose` |
+| 🧭 流程 | **embedded-product-planning** | 完整产品或样机的研发导航：需求、选型、拆解、接线、单模块、联调 | 按需读取 `references/` |
 
 > [!TIP]
 > `Keil / GCC` 与 `J-Link / OpenOCD / probe-rs` 可自由正交组合，六种搭配均可开箱即用。

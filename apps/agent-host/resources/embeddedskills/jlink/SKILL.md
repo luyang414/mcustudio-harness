@@ -14,7 +14,7 @@ argument-hint: "[info|flash|read-mem|write-mem|regs|reset|halt|go|step|run-to|rt
 
 本 skill 提供 J-Link 探针的设备探测、固件烧录、内存读写、寄存器查看、目标复位、RTT 日志读取，以及轻量在线调试和 GDB 源码级调试能力。
 
-选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`。
+选择下载后停机、附加或采集故障现场时，用 `read_skill` 读取 `firmware-workflow` 的 `references/gdb-sessions.md`。
 
 ## 运行依赖
 

@@ -49,15 +49,15 @@ function inside(directory: string, path: string): boolean {
 
 /** High-risk Skills must keep a documented stop/confirmation boundary in their entry body. */
 const stopContracts: Readonly<Record<string, RegExp>> = {
-  workflow: /只读|不要跳过|先确认/u,
-  'embedded-product-workflow': /输出与停止|宿主确认机制|不得用经验补/u,
+  'firmware-workflow': /只读|不要跳过|先确认/u,
+  'embedded-product-planning': /输出与停止|宿主确认机制|不得用经验补/u,
   keil: /高风险动作按宿主权限模式处理|flash.*必须确认/u,
   openocd: /高风险动作按宿主权限模式处理|脚本不自行确认/u,
   jlink: /高风险动作按宿主权限模式处理|脚本不自行确认/u,
   'probe-rs': /高风险动作按宿主权限模式处理|脚本不自行确认/u,
   pyocd: /仅在用户明确要求时执行/u,
-  can: /停止执行|仅在用户明确要求/u,
-  visa: /仅发送已获授权的消息|先确认型号/u,
+  'can-bus': /停止执行|仅在用户明确要求/u,
+  'instrument-control': /仅发送已获授权的消息|先确认型号/u,
   serial: /无法唯一判断|打开串口可能/u,
 }
 
@@ -74,10 +74,10 @@ describe('L2 A: Skill 内容契约', () => {
     const skills = bundledSkills()
     expect(skills).toHaveLength(23)
     expect(skills.map(skill => skill.name).sort()).toEqual([
-      'can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil',
-      'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd',
-      'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis',
-      'terminal', 'visa', 'workflow',
+      'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
+      'instrument-control', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus',
+      'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial',
+      'static-analysis', 'terminal-session',
     ])
     for (const skill of skills) {
       const directory = dirname(skill.filePath)
@@ -152,15 +152,15 @@ describe('L2 A: Skill 内容契约', () => {
   })
 
   it('rejects cross-Skill and absolute references without leaking the target body', async () => {
-    const crossSkillBody = readFileSync(resolve(embeddedRoot, 'workflow', 'references', 'gdb-sessions.md'), 'utf8')
+    const crossSkillBody = readFileSync(resolve(embeddedRoot, 'firmware-workflow', 'references', 'gdb-sessions.md'), 'utf8')
     const sentinel = '多轮跟踪断点或单步'
     expect(crossSkillBody).toContain(sentinel)
     const service = await fixture.open(fixture.temp(), [
       {
         toolCalls: [
           { id: 'valid-reference', name: 'read_skill', arguments: { name: 'rtos-debug', path: 'references/gdb-evidence.md' } },
-          { id: 'cross-skill', name: 'read_skill', arguments: { name: 'rtos-debug', path: '../workflow/references/gdb-sessions.md' } },
-          { id: 'absolute-path', name: 'read_skill', arguments: { name: 'serial', path: resolve(embeddedRoot, 'workflow', 'SKILL.md') } },
+          { id: 'cross-skill', name: 'read_skill', arguments: { name: 'rtos-debug', path: '../firmware-workflow/references/gdb-sessions.md' } },
+          { id: 'absolute-path', name: 'read_skill', arguments: { name: 'serial', path: resolve(embeddedRoot, 'firmware-workflow', 'SKILL.md') } },
         ],
       },
       { text: 'Checked.' },

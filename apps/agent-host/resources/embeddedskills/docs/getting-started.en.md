@@ -133,7 +133,7 @@ The Skill's `description` field defines trigger keywords. The AI automatically r
 | "Check serial output" | `serial` |
 | "Step through debugging" | `openocd` or `jlink` |
 | "Look at registers" | `openocd` or `jlink` |
-| "One-click compile, flash, and debug" | `workflow` |
+| "One-click compile, flash, and debug" | `firmware-workflow` |
 
 <br>
 

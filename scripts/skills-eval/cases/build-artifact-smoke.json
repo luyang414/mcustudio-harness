@@ -50,7 +50,7 @@
       "mode": "top3",
       "anyOf": [
         "gcc",
-        "workflow"
+        "firmware-workflow"
       ]
     },
     "skills": {

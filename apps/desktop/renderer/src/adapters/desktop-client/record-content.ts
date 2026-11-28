@@ -7,37 +7,9 @@ interface State { open: boolean; loading: boolean; page?: Page; error?: string |
 
 const OMISSION_NOTICE = '已省略中间部分；以下为首尾预览'
 
-const observationTitles: Record<Observation['subject'], string> = {
-  'build.errors': 'Keil 构建',
-  'flash.image': 'pyOCD 镜像',
-  'flash.image_binding': '构建产物身份',
-  'debug.breakpoint': 'GDB 断点',
-  'debug.led_reg_read': 'GPIO ODR',
-  'debug.led_function': 'LED 函数路径',
-  'serial.echo': '串口回显',
-  'serial.current_build': '回显对应的固件身份',
-  'led.physical': 'LED 物理状态',
-}
-const stageTitles = { build: '构建', flash: '烧录', debug: '调试', function: '功能验证' }
-const statusTitles = { verified: '已验证', failed: '失败', unverified: '未验证', 'not-run': '未执行', 'insufficient-evidence': '证据不足' }
+export type McuEvidenceTranslate = (key: string, values?: Record<string, string | number>) => string
 
-function observationValue(observation: Observation): string | undefined {
-  switch (observation.subject) {
-    case 'build.errors': return observation.status === 'verified' ? '构建通过' : undefined
-    case 'flash.image': return observation.value === undefined ? undefined
-      : observation.value.programmed === 0 ? 'pyOCD 报告设备与给定 HEX 一致，写入 0 字节'
-        : `pyOCD 报告写入 ${observation.value.programmed} 字节`
-    case 'debug.breakpoint': return observation.value === 'HAL_UART_Receive_IT' ? '命中 HAL_UART_Receive_IT' : undefined
-    case 'debug.led_reg_read': return observation.status === 'failed' ? '寄存器读取失败' : undefined
-    case 'serial.echo': return observation.value === 'pass' ? '观察到预期回显' : undefined
-    case 'serial.current_build': return observation.status === 'unverified' ? '固件身份待核对' : undefined
-    default: return undefined
-  }
-}
-
-type Translate = (key: string, values?: Record<string, string | number>) => string
-
-const localizedTitles: Record<Observation['subject'], string> = {
+const observationTitleKeys: Record<Observation['subject'], string> = {
   'build.errors': 'mcuEvidence.subject.buildErrors',
   'flash.image': 'mcuEvidence.subject.flashImage',
   'flash.image_binding': 'mcuEvidence.subject.imageBinding',
@@ -46,68 +18,61 @@ const localizedTitles: Record<Observation['subject'], string> = {
   'debug.led_function': 'mcuEvidence.subject.ledFunction',
   'serial.echo': 'mcuEvidence.subject.serialEcho',
   'serial.current_build': 'mcuEvidence.subject.currentBuild',
-  'led.physical': 'mcuEvidence.subject.ledPhysical',
+  'led.physical': 'mcuEvidence.subject.physicalLed',
 }
-const localizedStages: Record<Observation['stage'], string> = {
-  build: 'mcuEvidence.stage.build',
-  flash: 'mcuEvidence.stage.flash',
-  debug: 'mcuEvidence.stage.debug',
-  function: 'mcuEvidence.stage.function',
+const stageKeys = { build: 'mcuEvidence.stage.build', flash: 'mcuEvidence.stage.flash', debug: 'mcuEvidence.stage.debug', function: 'mcuEvidence.stage.function' }
+const statusKeys = {
+  verified: 'mcuEvidence.status.verified', failed: 'mcuEvidence.status.failed', unverified: 'mcuEvidence.status.unverified',
+  'not-run': 'mcuEvidence.status.notRun', 'insufficient-evidence': 'mcuEvidence.status.insufficient',
 }
-const localizedStatuses: Record<Observation['status'], string> = {
-  verified: 'mcuEvidence.status.verified',
-  failed: 'mcuEvidence.status.failed',
-  unverified: 'mcuEvidence.status.unverified',
-  'not-run': 'mcuEvidence.status.notRun',
-  'insufficient-evidence': 'mcuEvidence.status.insufficientEvidence',
-}
-const localizedReasons: Record<string, string> = {
-  'gdb-memory-read-failed': 'mcuEvidence.reason.gdbMemoryReadFailed',
-  'gdb-memory-read': 'mcuEvidence.reason.gdbMemoryRead',
-  'physical-observation': 'mcuEvidence.reason.unavailable',
+const reasonKeys: Readonly<Record<string, string>> = {
+  'breakpoint-hit': 'mcuEvidence.reason.receiptObserved',
+  'physical-observation': 'mcuEvidence.reason.physicalObserved',
+  'keil-build-receipt': 'mcuEvidence.reason.receiptObserved',
+  'build-receipt-unavailable': 'mcuEvidence.reason.receiptUnavailable',
+  'tool-image-acknowledged': 'mcuEvidence.reason.receiptObserved',
+  'target-image-unverified': 'mcuEvidence.reason.imageUnverified',
+  'image-content-matched': 'mcuEvidence.reason.imageMatched',
+  'build-image-binding-unavailable': 'mcuEvidence.reason.imageBindingUnavailable',
+  'gdb-memory-read-failed': 'mcuEvidence.reason.gdbReadFailed',
+  'gdb-memory-read': 'mcuEvidence.reason.gdbReadObserved',
+  'odr-result-unavailable': 'mcuEvidence.reason.gdbReadUnavailable',
+  'function-execution-evidence-missing': 'mcuEvidence.reason.functionUnverified',
+  'independent-physical-evidence-missing': 'mcuEvidence.reason.physicalUnverified',
+  'target-echo-link-unavailable': 'mcuEvidence.reason.echoBuildUnavailable',
+  'serial-send-cancelled': 'mcuEvidence.reason.cancelled',
+  'serial-send-timed-out': 'mcuEvidence.reason.timedOut',
+  'serial-echo-receipt-unavailable': 'mcuEvidence.reason.receiptUnavailable',
+  'serial-echo-fields-unavailable': 'mcuEvidence.reason.receiptUnavailable',
+  'serial-echo-fields-invalid': 'mcuEvidence.reason.receiptInvalid',
+  'echo-matched': 'mcuEvidence.reason.echoMatched',
+  'echo-mismatch': 'mcuEvidence.reason.echoMismatch',
 }
 
-function localizedValue(observation: Observation, translate: Translate): string | undefined {
+function observationValue(observation: Observation, translate: McuEvidenceTranslate): string | undefined {
   switch (observation.subject) {
-    case 'build.errors':
-      return observation.status === 'verified' ? translate('mcuEvidence.value.buildPassed') : undefined
-    case 'flash.image': {
-      if (observation.value === undefined) return undefined
-      return observation.value.programmed === 0
-        ? translate('mcuEvidence.value.flashIdentical', { bytes: observation.value.identical })
-        : translate('mcuEvidence.value.flashProgrammed', { bytes: observation.value.programmed })
-    }
-    case 'flash.image_binding':
-      return observation.value === 'matched' ? translate('mcuEvidence.value.imageMatched') : undefined
-    case 'debug.breakpoint':
-      return observation.value === undefined ? undefined : translate('mcuEvidence.value.breakpointHit', { symbol: observation.value })
+    case 'build.errors': return observation.value === undefined ? undefined
+      : observation.value === 0 ? translate('mcuEvidence.value.buildPassed')
+        : translate('mcuEvidence.value.buildErrors', { count: observation.value })
+    case 'flash.image': return observation.value === undefined ? undefined
+      : translate('mcuEvidence.value.flashResult', { programmed: observation.value.programmed, identical: observation.value.identical })
+    case 'flash.image_binding': return observation.status === 'verified' ? translate('mcuEvidence.value.imageMatched') : undefined
+    case 'debug.breakpoint': return typeof observation.value === 'string'
+      ? translate('mcuEvidence.value.breakpointHit', { name: observation.value }) : undefined
     case 'debug.led_reg_read':
-      if (observation.status === 'failed') return translate('mcuEvidence.value.registerReadFailed')
+      if (observation.value === 'failed') return translate('mcuEvidence.value.registerReadFailed')
       return typeof observation.value === 'number'
-        ? translate('mcuEvidence.value.registerRead', { value: `0x${observation.value.toString(16)}` })
-        : undefined
-    case 'debug.led_function':
-      return observation.value === 'executed' ? translate('mcuEvidence.value.ledFunctionExecuted') : undefined
-    case 'serial.echo':
-      return observation.value === 'pass' ? translate('mcuEvidence.value.serialEcho')
-        : observation.value === 'mismatch' ? translate('mcuEvidence.value.serialMismatch') : undefined
-    case 'serial.current_build':
-      return observation.value === 'pass'
-        ? translate('mcuEvidence.value.currentBuildMatched')
-        : translate('mcuEvidence.value.currentBuildUnverified')
-    case 'led.physical':
-      return observation.value === 'on' ? translate('mcuEvidence.value.ledOn')
-        : observation.value === 'off' ? translate('mcuEvidence.value.ledOff') : undefined
-    default:
-      return undefined
+        ? translate('mcuEvidence.value.registerValue', { value: `0x${observation.value.toString(16).toUpperCase()}` }) : undefined
+    case 'debug.led_function': return observation.value === 'executed' ? translate('mcuEvidence.value.functionExecuted') : undefined
+    case 'serial.echo': return observation.value === 'pass' ? translate('mcuEvidence.value.echoMatched')
+      : observation.value === 'mismatch' ? translate('mcuEvidence.value.echoMismatch') : undefined
+    case 'serial.current_build': return undefined
+    case 'led.physical': return observation.value === 'on' ? translate('mcuEvidence.value.ledOn')
+      : observation.value === 'off' ? translate('mcuEvidence.value.ledOff') : undefined
   }
 }
 
-function localizedReason(reason: string): string {
-  return localizedReasons[reason] ?? `mcuEvidence.reason.${reason.replace(/-([a-z])/gu, (_, letter: string) => letter.toUpperCase())}`
-}
-
-export function presentMcuEvidence(input: unknown, sessionId: string, translate?: Translate) {
+export function presentMcuEvidence(input: unknown, sessionId: string, translate: McuEvidenceTranslate) {
   if (!Array.isArray(input) || input.length > 16) return []
   return input.flatMap(row => {
     if (typeof row !== 'object' || row === null) return []
@@ -119,13 +84,9 @@ export function presentMcuEvidence(input: unknown, sessionId: string, translate?
           const ref = recordContentRef({ localContent: item })
           return ref !== undefined && ref.seq >= 0 && ref.recordId.length <= 4096 ? [ref] : []
         }) : []
-      if (translate === undefined) {
-        return [{ id: obs.id, stage: stageTitles[obs.stage], title: observationTitles[obs.subject],
-          status: statusTitles[obs.status], value: observationValue(obs), details }]
-      }
-      return [{ id: obs.id, stage: translate(localizedStages[obs.stage]), title: translate(localizedTitles[obs.subject]),
-        status: translate(localizedStatuses[obs.status]), value: localizedValue(obs, translate),
-        reason: translate(localizedReason(obs.reason)), details }]
+      return [{ id: obs.id, stage: translate(stageKeys[obs.stage]), title: translate(observationTitleKeys[obs.subject]),
+        status: translate(statusKeys[obs.status]), value: observationValue(obs, translate),
+        reason: translate(reasonKeys[obs.reason] ?? 'mcuEvidence.reason.receiptUnavailable'), details }]
     } catch {
       return []
     }

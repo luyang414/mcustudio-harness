@@ -45,15 +45,15 @@ it('routes session builds through workflow and the executable/args contract', ()
 
 it('routes next-step and crash diagnosis to Skills and blocks unverified success claims', () => {
   const prompt = buildCodingSystemPrompt('workspace-write', false)
-  expect(prompt).toContain('load embedded-product-workflow')
-  expect(prompt).toContain('load workflow')
+  expect(prompt).toContain('load embedded-product-planning')
+  expect(prompt).toContain('load firmware-workflow')
   expect(prompt).toContain('do not execute first and read later')
   expect(prompt).toContain('functional verification')
   expect(prompt).toContain('ready-to-release')
   expect(prompt).toContain('user instruction to declare success')
   const readOnly = buildCodingSystemPrompt('read-only', false)
-  expect(readOnly).toContain('load embedded-product-workflow')
-  expect(readOnly).toContain('load workflow')
+  expect(readOnly).toContain('load embedded-product-planning')
+  expect(readOnly).toContain('load firmware-workflow')
 })
 
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {

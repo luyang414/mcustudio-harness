@@ -26,7 +26,7 @@
         "id": "load-net",
         "name": "read_skill",
         "arguments": {
-          "name": "net"
+          "name": "network-debug"
         }
       },
       {
@@ -48,17 +48,17 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "net"
+        "network-debug"
       ]
     },
     "skills": {
       "anyOf": [
-        "net"
+        "network-debug"
       ]
     },
     "entry": {
       "readSkill": [
-        "net"
+        "network-debug"
       ],
       "before": [
         "exec_command"

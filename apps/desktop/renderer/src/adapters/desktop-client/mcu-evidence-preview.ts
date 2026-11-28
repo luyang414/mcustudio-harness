@@ -1,26 +1,27 @@
 import type { CodingActionContext } from '@agent-desktop/desktop-protocol'
 import type { LocalDshBridge } from './transport'
+import type { McuEvidenceTranslate } from './record-content'
 
 export function mountMcuEvidencePreview(request: NonNullable<LocalDshBridge['mcuEvidence']>, context: CodingActionContext,
-  messageId: string, active: () => boolean): () => void {
+  messageId: string, active: () => boolean, translate: McuEvidenceTranslate): () => void {
   const dialog = document.createElement('dialog')
-  dialog.setAttribute('aria-label', '证据包预览')
+  dialog.setAttribute('aria-label', translate('mcuEvidence.previewTitle'))
   dialog.style.cssText = 'max-width:min(760px,90vw);color:inherit;background:Canvas;border:1px solid GrayText;border-radius:8px;padding:16px'
   const title = document.createElement('h2')
-  title.textContent = '证据包预览'
+  title.textContent = translate('mcuEvidence.previewTitle')
   const include = document.createElement('input')
   include.type = 'checkbox'
   include.checked = true
   const label = document.createElement('label')
-  label.append(include, ' 包含上下文摘要')
+  label.append(include, ` ${translate('mcuEvidence.includeContext')}`)
   const status = document.createElement('p')
   status.setAttribute('role', 'status')
   const text = document.createElement('pre')
   text.style.cssText = 'overflow:auto;max-height:48vh;font:13px monospace;white-space:pre-wrap;overflow-wrap:anywhere'
   const save = document.createElement('button')
-  save.textContent = '保存到本地'
+  save.textContent = translate('mcuEvidence.save')
   const cancel = document.createElement('button')
-  cancel.textContent = '关闭'
+  cancel.textContent = translate('mcuEvidence.close')
   cancel.onclick = () => dialog.close()
   let id: string | undefined
   let generation = 0
@@ -38,7 +39,7 @@ export function mountMcuEvidencePreview(request: NonNullable<LocalDshBridge['mcu
     id = undefined
     save.disabled = true
     text.textContent = ''
-    status.textContent = '正在读取脱敏证据…'
+    status.textContent = translate('mcuEvidence.loading')
     try {
       const result = await request({ kind: 'preview', context, messageId, includeContext: include.checked })
       if (!active() || current !== generation) { discard(result.id); return }
@@ -48,7 +49,7 @@ export function mountMcuEvidencePreview(request: NonNullable<LocalDshBridge['mcu
       status.textContent = ''
       save.disabled = false
     } catch {
-      if (current === generation) status.textContent = '本条消息的证据无法读取。'
+      if (current === generation) status.textContent = translate('mcuEvidence.loadFailed')
     }
   }
   include.onchange = () => { void preview() }
@@ -60,7 +61,7 @@ export function mountMcuEvidencePreview(request: NonNullable<LocalDshBridge['mcu
       if (result.cancelled === false) { id = undefined; dialog.close(); return }
       save.disabled = false
     } catch {
-      status.textContent = '保存失败。切换上下文选项可重新生成预览。'
+      status.textContent = translate('mcuEvidence.saveFailed')
     } finally {
       include.disabled = false
     }

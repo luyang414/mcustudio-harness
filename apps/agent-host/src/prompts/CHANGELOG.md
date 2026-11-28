@@ -38,7 +38,7 @@
 
 ## 2026-11-25 — 技能描述补路由边界（SP-08）
 
-- 变更：`workflow`、`eide`、`keil`、`gcc`、`iar`、`makefile`、`serial`、`pyocd`、`openocd`、`jlink`、`probe-rs` 的 description 补「何时不用、改用哪个」，形成“构建 / 烧录调试 / 串口”三类互斥路由。
+- 变更：`firmware-workflow`、`eide`、`keil`、`gcc`、`iar`、`makefile`、`serial`、`pyocd`、`openocd`、`jlink`、`probe-rs` 的 description 补「何时不用、改用哪个」，形成“构建 / 烧录调试 / 串口”三类互斥路由。
 - 影响：技能目录摘要变化，会进入技能索引与 bundle hash（当评估 runner 纳入 skill catalog 时）。
 - 说明：改用词避免在 description 里点名其它技能造成 `skill_search` 关键词互相抢占；其余技能暂不改，待评估证据后按同一模式处理。
 

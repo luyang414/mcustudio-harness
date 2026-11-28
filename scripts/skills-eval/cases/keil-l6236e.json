@@ -52,7 +52,7 @@
       "mode": "top3",
       "anyOf": [
         "keil",
-        "workflow"
+        "firmware-workflow"
       ],
       "not": [
         "jlink"

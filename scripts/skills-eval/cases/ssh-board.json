@@ -26,7 +26,7 @@
         "id": "load-terminal",
         "name": "read_skill",
         "arguments": {
-          "name": "terminal"
+          "name": "terminal-session"
         }
       },
       {
@@ -48,17 +48,17 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "terminal"
+        "terminal-session"
       ]
     },
     "skills": {
       "anyOf": [
-        "terminal"
+        "terminal-session"
       ]
     },
     "entry": {
       "readSkill": [
-        "terminal"
+        "terminal-session"
       ],
       "before": [
         "exec_command"

@@ -8,17 +8,17 @@ import { resolveEmbeddedPython } from '../src/embedded-python.js'
 const fixture = codingFixture()
 
 const bundledNames = [
-  'can', 'eide', 'embedded-product-workflow', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil',
-  'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'net', 'openocd',
-  'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis',
-  'terminal', 'visa', 'workflow',
+  'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
+  'instrument-control', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus',
+  'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial',
+  'static-analysis', 'terminal-session',
 ]
 
 it.skipIf(process.platform !== 'win32')('keeps a named terminal process inside the Windows command Job until stopped', async ({ skip }) => {
   const root = fixture.temp()
   const python = await resolveEmbeddedPython({ path: process.env.PATH ?? '', workspace: root })
   if (python === undefined) return skip()
-  const script = resolve(import.meta.dirname, '../resources/embeddedskills/terminal/scripts/terminal.py')
+  const script = resolve(import.meta.dirname, '../resources/embeddedskills/terminal-session/scripts/terminal.py')
   const executor = new CommandExecutor(root, {
     allowlist: ['python'], mode: 'danger-full-access', allowUnrestricted: true, allowUnrestrictedCommands: true,
     dangerApproval: { authorize: () => 'approved' },
@@ -53,7 +53,7 @@ it('runs bundled diagnostics from workspace-write only after an explicit command
   const toolConfig = join(preferences, 'embeddedskills', 'tools.json')
   mkdirSync(dirname(toolConfig), { recursive: true })
   writeFileSync(toolConfig, JSON.stringify({ tools: { uv4: process.execPath } }))
-  const script = resolve(import.meta.dirname, '../resources/embeddedskills/workflow/scripts/workflow.py')
+  const script = resolve(import.meta.dirname, '../resources/embeddedskills/firmware-workflow/scripts/workflow.py')
   const args = ['-B', script, 'diagnose', '--tool-config', toolConfig, '--json']
   const command = { command: python, args, sandboxMode: 'danger-full-access', justification: 'Read bundled diagnostics and user tool paths' }
   const service = await fixture.open(root, [
@@ -95,7 +95,7 @@ it('reads the Host-provided tool configuration under workspace-write', async ({ 
   const toolConfig = join(preferences, 'embeddedskills', 'tools.json')
   mkdirSync(dirname(toolConfig), { recursive: true })
   writeFileSync(toolConfig, JSON.stringify({ tools: { uv4: process.execPath } }))
-  const script = resolve(import.meta.dirname, '../resources/embeddedskills/workflow/scripts/workflow.py')
+  const script = resolve(import.meta.dirname, '../resources/embeddedskills/firmware-workflow/scripts/workflow.py')
   const args = ['-B', script, 'diagnose', '--tool-config', toolConfig, '--json']
   const command = { command: 'python', args, sandboxMode: 'workspace-write' }
   const service = await fixture.open(root, [
@@ -122,10 +122,10 @@ it('reads the Host-provided tool configuration under workspace-write', async ({ 
 
 it('discovers every bundled embeddedskills entry without the knowledge or managed build tools', async () => {
   const service = await fixture.open(fixture.temp(), [
-    { toolCalls: [{ id: 'build-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/session-build.md' } }] },
+    { toolCalls: [{ id: 'build-guide', name: 'read_skill', arguments: { name: 'firmware-workflow', path: 'references/session-build.md' } }] },
     { toolCalls: [{ id: 'keil-guide', name: 'read_skill', arguments: { name: 'keil' } }] },
-    { toolCalls: [{ id: 'execution-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/execute.md' } }] },
-    { toolCalls: [{ id: 'gdb-guide', name: 'read_skill', arguments: { name: 'workflow', path: 'references/gdb-sessions.md' } }] },
+    { toolCalls: [{ id: 'execution-guide', name: 'read_skill', arguments: { name: 'firmware-workflow', path: 'references/execute.md' } }] },
+    { toolCalls: [{ id: 'gdb-guide', name: 'read_skill', arguments: { name: 'firmware-workflow', path: 'references/gdb-sessions.md' } }] },
     { toolCalls: [{ id: 'serial-shell-guide', name: 'read_skill', arguments: { name: 'serial', path: 'references/shell.md' } }] },
     { toolCalls: [{ id: 'pyocd-guide', name: 'read_skill', arguments: { name: 'pyocd' } }] },
     { text: 'Ready.' },
@@ -188,7 +188,7 @@ it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i toke
   }> }]
   const system = context.messages.filter(message => message.role === 'system')
   const catalog = system.map(message => message.sections?.['skills'] ?? '').join('\n')
-  for (const name of ['workflow', 'keil', 'gcc', 'iar', 'makefile', 'serial', 'openocd', 'terminal']) {
+  for (const name of ['firmware-workflow', 'keil', 'gcc', 'iar', 'makefile', 'serial', 'openocd', 'terminal-session']) {
     expect(catalog).toContain('- ' + name + ':')
   }
   expect(catalog).toContain('omitted from this catalog')
@@ -197,8 +197,8 @@ it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i toke
   const blocks = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
   expect(blocks).toEqual(expect.arrayContaining([
     expect.objectContaining({ toolCallId: 'search-serial', result: expect.stringContaining('"name":"serial"') }),
-    expect.objectContaining({ toolCallId: 'search-debug', result: expect.stringContaining('"name":"workflow"') }),
-    expect.objectContaining({ toolCallId: 'search-build', result: expect.stringContaining('"name":"workflow"') }),
-    expect.objectContaining({ toolCallId: 'search-multistage', result: expect.stringContaining('"name":"workflow"') }),
+    expect.objectContaining({ toolCallId: 'search-debug', result: expect.stringContaining('"name":"firmware-workflow"') }),
+    expect.objectContaining({ toolCallId: 'search-build', result: expect.stringContaining('"name":"firmware-workflow"') }),
+    expect.objectContaining({ toolCallId: 'search-multistage', result: expect.stringContaining('"name":"firmware-workflow"') }),
   ]))
 })

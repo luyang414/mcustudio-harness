@@ -665,4 +665,4 @@ python -B <skill-dir>/scripts/your_skill.py <action> --json
 - 新的构建后端
 - 任何“CLI 工具包装 + 工程状态管理”型 skill
 
-如果是纯编排层，参考 `workflow`；如果是纯观测层，参考 `serial / net / can`；如果是“构建 + 产物 + 调试”一体型，参考 `gcc / keil / jlink / openocd / probe-rs`。
+如果是纯编排层，参考 `firmware-workflow`；如果是纯观测层，参考 `serial / net / can`；如果是“构建 + 产物 + 调试”一体型，参考 `gcc / keil / jlink / openocd / probe-rs`。

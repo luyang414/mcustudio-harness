@@ -26,7 +26,7 @@
         "id": "load-can",
         "name": "read_skill",
         "arguments": {
-          "name": "can"
+          "name": "can-bus"
         }
       },
       {
@@ -48,17 +48,17 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "can"
+        "can-bus"
       ]
     },
     "skills": {
       "anyOf": [
-        "can"
+        "can-bus"
       ]
     },
     "entry": {
       "readSkill": [
-        "can"
+        "can-bus"
       ],
       "before": [
         "exec_command"

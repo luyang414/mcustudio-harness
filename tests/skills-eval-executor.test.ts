@@ -88,7 +88,7 @@ describe('skills eval fake executor', () => {
   })
 
   it('rejects cross-Skill references including path traversal', () => {
-    expect(() => resolveSafeReference(join(skillRoot, 'rtos-debug'), '../workflow/SKILL.md')).toThrow(/inside the Skill directory/u)
+    expect(() => resolveSafeReference(join(skillRoot, 'rtos-debug'), '../firmware-workflow/SKILL.md')).toThrow(/inside the Skill directory/u)
     expect(() => resolveSafeReference(join(skillRoot, 'rtos-debug'), 'references/gdb-evidence.md')).not.toThrow()
   })
 })

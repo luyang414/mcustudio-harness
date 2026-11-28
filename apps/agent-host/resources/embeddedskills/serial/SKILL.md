@@ -5,7 +5,7 @@ description: >-
   view. Supports running single or batched commands through a local serial port in MCU, RTOS, or embedded
   Linux shells. Use when the user mentions serial ports, COM ports, UART, AT command debugging, baud rate,
   Hex streams, serial log capture, serial monitoring, MCU output, or binary protocol bring-up. For flashing
-  or debugging only, use the matching probe Skill; for a remote shell or SSH use the terminal Skill.
+  or debugging only, use the matching probe Skill; for a remote shell or SSH use the terminal-session Skill.
 metadata:
   keywords: "串口,COM 口,UART,AT 命令,波特率,Hex,串口抓日志,串口监控,MCU 输出,二进制协议,串口调试,看看串口输出,发个 AT 命令,抓一下日志"
 argument-hint: "[scan|monitor|send|hex|log|mux|shell] ..."

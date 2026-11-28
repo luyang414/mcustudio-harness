@@ -43,7 +43,7 @@ flowchart LR
 | 烧录 | 固件路径和 SHA-256、所选芯片和探针、工具的写入与校验结果。BIN 的加载地址取自可靠的工程或用户证据。 |
 | 调试 | 与板上固件匹配的符号文件、探针、端点、停机原因、PC，以及可取得的源码行或调用栈。观察到的停机行为和连接后的目标状态写入回执。 |
 
-一次性调试可以在一条 GDB 会话内执行多条命令。跨轮次保持断点和单步状态时，需验证持续 GDB 客户端的收发。`terminal` 提供本地进程的启动、发送、读取和停止能力，该能力与真实 GDB 的跨轮次联动待验。 [构建指南](../../apps/agent-host/resources/embeddedskills/workflow/references/session-build.md) · [多阶段执行](../../apps/agent-host/resources/embeddedskills/workflow/references/execute.md) · [GDB 会话](../../apps/agent-host/resources/embeddedskills/workflow/references/gdb-sessions.md) · [Terminal](../../apps/agent-host/resources/embeddedskills/terminal/SKILL.md)
+一次性调试可以在一条 GDB 会话内执行多条命令。跨轮次保持断点和单步状态时，需验证持续 GDB 客户端的收发。`terminal` 提供本地进程的启动、发送、读取和停止能力，该能力与真实 GDB 的跨轮次联动待验。 [构建指南](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md) · [多阶段执行](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/execute.md) · [GDB 会话](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/gdb-sessions.md) · [Terminal](../../apps/agent-host/resources/embeddedskills/terminal-session/SKILL.md)
 
 ## 截至本轮的证据
 
@@ -54,7 +54,7 @@ flowchart LR
 | 烧录 | 当前包有探针后端和固件交接指南。此前 F072E 实板记录包含页面构建成功、同一构建产物的 131072 字节 Flash 读回校验和串口回显。 | 既有实板证据可用于选择测试样本。新 Skill 发起烧录及校验回执待补。 |
 | 调试 | 2 项离线模拟测试通过，覆盖 OpenOCD 和 J-Link 的下载后停机命令编排，以及采集现场的命令序列。 | 命令编排有离线证据。真实附加、停机和跨轮次单步待验。 |
 
-本轮复核命令为 `pnpm exec vitest run apps/agent-host/tests/embedded-skills.test.ts apps/agent-host/tests/coding-system-prompt.test.ts apps/agent-host/tests/entry.test.ts` 和 `python -B -m unittest discover -s apps/agent-host/resources/embeddedskills/workflow/tests`。此前实板记录取自本地运行证据 `f072e-dma-board-20261121`，其中 `build-result.json` 和 `serial-result.json` 的构建操作编号一致。 [Host 测试](../../apps/agent-host/tests/embedded-skills.test.ts) · [GDB 模拟测试](../../apps/agent-host/resources/embeddedskills/workflow/tests/test_gdb_sessions.py)
+本轮复核命令为 `pnpm exec vitest run apps/agent-host/tests/embedded-skills.test.ts apps/agent-host/tests/coding-system-prompt.test.ts apps/agent-host/tests/entry.test.ts` 和 `python -B -m unittest discover -s apps/agent-host/resources/embeddedskills/firmware-workflow/tests`。此前实板记录取自本地运行证据 `f072e-dma-board-20261121`，其中 `build-result.json` 和 `serial-result.json` 的构建操作编号一致。 [Host 测试](../../apps/agent-host/tests/embedded-skills.test.ts) · [GDB 模拟测试](../../apps/agent-host/resources/embeddedskills/firmware-workflow/tests/test_gdb_sessions.py)
 
 ## 拟评审的通过条件
 

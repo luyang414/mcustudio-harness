@@ -4,7 +4,7 @@
 
 使用带完整符号的固件 ELF 和兼容的 GDB。使用 OpenOCD 时，确认已安装的服务端包含对应的 RTOS 感知驱动，且目标配置在初始化前选中了它。例如，可在目标的 `configure` 命令中使用 `-rtos FreeRTOS` 或 `-rtos Zephyr`。对于 RT-Thread，检查已安装版本是否包含对应驱动及其准确的类型名。对于 SEGGER，检查已安装的 GDB Server 附带哪些 RTOS 插件以及支持的内核版本。若服务端提供 `-rtos` 选项，通过其原生 CLI 传入匹配的插件路径。包内的 J-Link 脚本没有插件参数。按实际使用的移植层和构建核对插件初始化和所需符号。
 
-用 `read_skill` 加载 `workflow`，再读它的 `references/gdb-sessions.md`，附加到已核对的服务端。在目标停机时，通过同一 GDB 会话采集以下结果。
+用 `read_skill` 加载 `firmware-workflow`，再读它的 `references/gdb-sessions.md`，附加到已核对的服务端。在目标停机时，通过同一 GDB 会话采集以下结果。
 
 ```gdb
 info threads

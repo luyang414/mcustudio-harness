@@ -1991,7 +1991,7 @@
       "path": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sourcePath": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sha256": "e3184a591fb0e2d71f6cf64031a36a4a6599edc90c15dd9ed55357d16e7ea754",
-      "change": "Build-time overlay keeps record content actions separate and renders the Host-derived MCU result card."
+      "change": "Build-time overlay keeps record-content actions separate and renders localized Host-derived MCU observations grouped by stage."
     },
     {
       "path": "packages/client/ui-chat/src/client/chat/ChatView.module.css",
@@ -2446,7 +2446,9 @@
     {
       "path": "packages/client/ui-chat/src/client/locale.ts",
       "sourcePath": "packages/client/ui-chat/src/client/locale.ts",
-      "sha256": "2dd7220ced328d50b5a6ef8a320c09f3b82d7a80aed3b15500331d083cda8c31"
+      "sha256": "2dd7220ced328d50b5a6ef8a320c09f3b82d7a80aed3b15500331d083cda8c31",
+      "localSha256": "TO_FILL",
+      "change": "Adds localized labels and explanations for MCU observations and the local evidence index."
     },
     {
       "path": "packages/client/ui-chat/src/client/markdown-labels.ts",

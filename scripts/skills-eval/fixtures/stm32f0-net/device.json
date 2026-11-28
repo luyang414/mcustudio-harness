@@ -1,4 +1,4 @@
 {
   "fixture": "stm32f0-net",
-  "skill": "net"
+  "skill": "network-debug"
 }

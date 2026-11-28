@@ -3,7 +3,7 @@
  * Real-model + CDP session test for the USART embeddedskills loop.
  *
  * One fresh Electron/DSH session per project. The model must use the bundled
- * workflow/keil/pyocd/serial skills, then the driver independently re-runs the
+ * firmware-workflow/keil/pyocd/serial skills, then the driver independently re-runs the
  * build/flash/debug/serial baseline on the same workspace.
  */
 import { spawnSync } from 'node:child_process'
@@ -213,7 +213,7 @@ function promptFor(name) {
   return [
     `这是一个 PY32F072-STK 的 ${name} 工程。请完成一次可复现的编译→烧录→调试→串口闭环。`,
     '只能使用工作区工具；每一步都要保留真实命令回执、JSON、日志或原始字节作为证据。',
-    '先 read_skill 读取 workflow、keil、pyocd、terminal、serial 的说明，再按实际工具执行；不要修改工程源码，不要 mass erase。',
+    '先 read_skill 读取 firmware-workflow、keil、pyocd、terminal-session、serial 的说明，再按实际工具执行；不要修改工程源码，不要 mass erase。',
     'exec_command 一律使用 workspace-write；embeddedskills 目录在工作区外，但只读执行技能脚本是允许的，不要使用 danger-full-access。',
     '工作区 .embeddedskills/config.json 和用户级 embeddedskills/tools.json 已给出已验证的工程、Target、Pack、探针和串口配置；直接信任并复用，不要反复探测环境。',
     `已知工具：Python=${python}，UV4=${uv4}，arm-none-eabi-gdb=${gdb}；pyOCD 通过 “python -m pyocd” 使用，不要求 pyocd.exe。如果路径可用就直接使用，不要安装或修改系统工具。`,
@@ -384,7 +384,7 @@ async function runModel(name) {
           if (typeof parsed.name === 'string') loadedNames.add(parsed.name)
         } catch { /* Ignore malformed tool-call display. */ }
       }
-      for (const required of ['workflow', 'keil', 'pyocd', 'serial']) {
+      for (const required of ['firmware-workflow', 'keil', 'pyocd', 'serial']) {
         if (!loadedNames.has(required)) throw new Error(`Skill was not loaded: ${required}`)
       }
       const approved = approvalLog

@@ -15,7 +15,7 @@ argument-hint: "[list|info|flash|erase|reset|read-mem|write-mem|attach|run|gdb|r
 
 本 skill 提供 `probe-rs` CLI 的结构化包装，覆盖探针发现、目标信息、烧录、复位、内存读写、one-shot GDB 调试和 RTT 日志读取。
 
-附加或采集故障现场时，用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md` 查看通用流程。探针和连接参数按本 Skill 选择。
+附加或采集故障现场时，用 `read_skill` 读取 `firmware-workflow` 的 `references/gdb-sessions.md` 查看通用流程。探针和连接参数按本 Skill 选择。
 
 Windows 下优先使用 `py -3` 调用脚本；若 `arm-none-eabi-gdb` 已在 `PATH` 中，`gdb` 子命令可自动发现，不强依赖 skill `config.json`。
 

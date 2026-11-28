@@ -24,7 +24,7 @@ python -B <skill-dir>/scripts/pyocd_tool.py erase --target PY32F072xB --pack <sd
 - `--target` 取工程声明的芯片型号（Keil `.uvprojx` 的 `<Device>`），`--pack` 取 SDK 的 `Packs/MDK/*.pack` 或已安装的 DFP。`--pack` 可省略：脚本会从镜像/工程目录向上查找 `Packs/MDK/*.pack`；仍找不到时，仅当 pyOCD 已内置该 target 才能继续。
 - 烧录前确认镜像和 target 匹配；`flash` 返回 0 且出现 `programmed`/`identical` 统计才算完成。`identical` 表示板上内容与镜像一致，不表示本次重新写入。
 - 复位会改变目标运行状态；`erase --mass` 清除整片 Flash，仅在用户明确要求时执行。
-- 需要源码级调试时，用 `pyocd gdbserver --pack <pack> -t <target> -p 3333 --elf <elf>` 启动服务，再按 `workflow` 的 GDB 会话指南连接；长时间运行的服务用会话进程管理工具记录 PID 和端口。
+- 需要源码级调试时，用 `pyocd gdbserver --pack <pack> -t <target> -p 3333 --elf <elf>` 启动服务，再按 `firmware-workflow` 的 GDB 会话指南连接；长时间运行的服务用会话进程管理工具记录 PID 和端口。
 - 一次命令完成调试采集可用同目录的 `pyocd_gdb.py`：
 
 ```console

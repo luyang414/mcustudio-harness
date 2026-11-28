@@ -133,7 +133,7 @@ Skill 的 `description` 字段定义了触发关键词，AI 会自动识别意�
 | "看看串口输出" | `serial` |
 | "单步调试一下" | `openocd` 或 `jlink` |
 | "看看寄存器" | `openocd` 或 `jlink` |
-| "一键编译烧录调试" | `workflow` |
+| "一键编译烧录调试" | `firmware-workflow` |
 
 <br>
 

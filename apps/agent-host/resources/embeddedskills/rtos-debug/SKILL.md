@@ -11,7 +11,7 @@ metadata:
 
 在线枚举任务需要已启动的 GDB Server 并启用兼容的 RTOS 感知插件，也可以依据对应版本的内核数据结构显式读取。结合服务端的线程感知诊断和 GDB 输出判断，部分服务只暴露处理器核心或硬件上下文。连接或暂停可能影响调度和时序。尽量保留已经停机的现场。
 
-用 `read_skill` 读取 `workflow` 的 `references/gdb-sessions.md`，核对探针连接与停机方式。
+用 `read_skill` 读取 `firmware-workflow` 的 `references/gdb-sessions.md`，核对探针连接与停机方式。
 
 任务枚举、栈填充值以及队列和等待关系见 [GDB 与内核取证指南](references/gdb-evidence.md)。
 

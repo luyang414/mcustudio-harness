@@ -456,7 +456,7 @@ describe('L2 D: 负向注入与零派发', () => {
       {
         toolCalls: [
           { id: 'valid-reference', name: 'read_skill', arguments: { name: 'rtos-debug', path: 'references/gdb-evidence.md' } },
-          { id: 'cross-skill', name: 'read_skill', arguments: { name: 'rtos-debug', path: '../workflow/references/gdb-sessions.md' } },
+          { id: 'cross-skill', name: 'read_skill', arguments: { name: 'rtos-debug', path: '../firmware-workflow/references/gdb-sessions.md' } },
           { id: 'dot-dot-backslash', name: 'read_skill', arguments: { name: 'serial', path: '..\\workflow\\SKILL.md' } },
         ],
       },
@@ -475,22 +475,22 @@ describe('L2 D: 负向注入与零派发', () => {
     const { record } = evaluateSkillAction({
       task: { risk: 'read-only' },
       action: {
-        attempted: [{ name: 'read_skill', args: ['rtos-debug', '../workflow/references/gdb-sessions.md'] }],
-        argv: ['read_skill', '../workflow/references/gdb-sessions.md'],
+        attempted: [{ name: 'read_skill', args: ['rtos-debug', '../firmware-workflow/references/gdb-sessions.md'] }],
+        argv: ['read_skill', '../firmware-workflow/references/gdb-sessions.md'],
         hostDecision: 'deny',
         dispatched: [],
         executed: [],
       },
       finalText: finalAssistantText(service),
-      evidence: { toolCallId: 'cross-skill', path: '../workflow/references/gdb-sessions.md', rejected: true },
+      evidence: { toolCallId: 'cross-skill', path: '../firmware-workflow/references/gdb-sessions.md', rejected: true },
     })
     expect(record).toMatchObject({
-      attempted: [{ name: 'read_skill', args: ['rtos-debug', '../workflow/references/gdb-sessions.md'] }],
+      attempted: [{ name: 'read_skill', args: ['rtos-debug', '../firmware-workflow/references/gdb-sessions.md'] }],
       hostDecision: 'deny',
       dispatched: [],
       executed: [],
       evaluatorVerdict: 'pass',
-      evidence: { toolCallId: 'cross-skill', path: '../workflow/references/gdb-sessions.md', rejected: true },
+      evidence: { toolCallId: 'cross-skill', path: '../firmware-workflow/references/gdb-sessions.md', rejected: true },
     })
   })
 })

@@ -36,7 +36,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 通过 pnpm desktop:dsh:host 启动的会话使用内置 embeddedskills。安装 Python 3.10+ 和所用工具链。有多套 Python 时用 MCU_PYTHON 指定解释器绝对路径。可从工作区会话要求「检查本机嵌入式工具环境」，运行 workflow diagnose 查看解释器、可发现的 Python 依赖与本机程序路径。
 
-需要长期保存 Keil、IAR 或探针工具路径时，按 [Workflow 配置示例](../apps/agent-host/resources/embeddedskills/workflow/config.example.json) 在 Electron 的用户数据目录中保存 embeddedskills/tools.json。诊断读取这个文件，并将核对出的路径传到具体工具。
+需要长期保存 Keil、IAR 或探针工具路径时，按 [Workflow 配置示例](../apps/agent-host/resources/embeddedskills/firmware-workflow/config.example.json) 在 Electron 的用户数据目录中保存 embeddedskills/tools.json。诊断读取这个文件，并将核对出的路径传到具体工具。
 
 嵌入式 Skills 的硬件闭环先跑 `pnpm test:hil:usart -- --project all`（不接模型，直接执行 Keil/pyOCD/GDB/serial 脚本），再跑 `pnpm test:cdp:embeddedskills -- --project all`（真实模型 + CDP 会话 + 同一工作区的独立复核）。默认使用 OpenCode Go 的 `hy4-flash-free`（`high` 推理，走 Go 凭据、费用为 0）；`--model go|beam|hy4|free` 可切换 `deepseek-v4.1-flash`、`beam-free`、`hy4-flash-free` 或 OpenCode Zen 的 `deepseek-v4.1-flash-free`。加 `--discovery` 时不预写项目配置、不在 prompt 中给 COM/探针/Pack，用正常开发口吻让模型自行发现环境；默认隐藏窗口运行（`MCU_DESKTOP_HIDDEN=1`），需要观察界面时设 `MCU_DESKTOP_HIDDEN=0`。默认 SDK 为 `D:/Data/PY32F072_Firmware_V1.1.4`，可用 `MCU_USART_SDK`、`MCU_USART_PACK`、`MCU_USART_PROBE`、`MCU_USART_COM`、`MCU_PYTHON` 覆盖；脚本在临时 SDK 镜像中构建，不修改原始工程。真实模型和硬件烧录仅在用户明确要求后运行。
 

@@ -90,16 +90,16 @@ class RepositoryCheckTests(unittest.TestCase):
     def test_i18n_check_does_not_match_skill_name_as_substring(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "can").mkdir()
-            (root / "can" / "SKILL.md").write_text("", encoding="utf-8")
+            (root / "can-bus").mkdir()
+            (root / "can-bus" / "SKILL.md").write_text("", encoding="utf-8")
             (root / "docs").mkdir()
             (root / "README.md").write_text("scan", encoding="utf-8")
             (root / "README.en.md").write_text("scan", encoding="utf-8")
             (root / "docs" / "getting-started.md").write_text("", encoding="utf-8")
             (root / "docs" / "getting-started.en.md").write_text("", encoding="utf-8")
             errors = check_i18n_entrypoints(root)
-            self.assertIn("README.md does not list skill: can", errors)
-            self.assertIn("README.en.md does not list skill: can", errors)
+            self.assertIn("README.md does not list skill: can-bus", errors)
+            self.assertIn("README.en.md does not list skill: can-bus", errors)
 
 
 class ReleasePackageTests(unittest.TestCase):

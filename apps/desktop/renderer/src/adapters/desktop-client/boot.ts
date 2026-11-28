@@ -4,7 +4,8 @@ import { createLiveContextPressure, type LiveContextPressure } from './live-cont
 import { createLiveSubagentStatusSource, type LiveSubagentStatusSource } from './live-subagent-status'
 import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
-import { createRecordContentController, mountRecordContentReader, presentMcuEvidence, recordContentOmitted, recordContentRef, subagentTaskContent } from './record-content'
+import { createRecordContentController, mountRecordContentReader, presentMcuEvidence, recordContentOmitted, recordContentRef,
+  subagentTaskContent, type McuEvidenceTranslate } from './record-content'
 import { mountMcuEvidencePreview } from './mcu-evidence-preview'
 
 const page = window as unknown as {
@@ -18,8 +19,8 @@ const page = window as unknown as {
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
   __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent;
-    mcuEvidence(value: unknown): ReturnType<typeof presentMcuEvidence>; openMcuEvidence(sessionId: string, value: unknown): Promise<void>;
-    previewMcuEvidence(sessionId: string, messageId: string): void }
+    mcuEvidence(value: unknown, translate: McuEvidenceTranslate): ReturnType<typeof presentMcuEvidence>; openMcuEvidence(sessionId: string, value: unknown): Promise<void>;
+    previewMcuEvidence(sessionId: string, messageId: string, translate: McuEvidenceTranslate): void }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
 const commandOutput = createLiveCommandOutputSource()
@@ -121,19 +122,19 @@ page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.sa
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
 page.__DSH_RECORD_CONTENT__ = {
   subagentTask: subagentTaskContent,
-  mcuEvidence(value) {
-    return latestContext === undefined ? [] : presentMcuEvidence(value, latestContext.sessionId)
+  mcuEvidence(value, translate) {
+    return latestContext === undefined ? [] : presentMcuEvidence(value, latestContext.sessionId, translate)
   },
   async openMcuEvidence(sessionId, value) {
     if (latestContext?.sessionId === sessionId) await page.__DSH_RECORD_CONTENT__?.open(value)
   },
-  previewMcuEvidence(sessionId, messageId) {
+  previewMcuEvidence(sessionId, messageId, translate) {
     const context = latestContext
     const request = page.localDshHost?.mcuEvidence
     if (context?.sessionId !== sessionId || request === undefined) return
     closeEvidencePreview?.()
     const key = JSON.stringify(context)
-    closeEvidencePreview = mountMcuEvidencePreview(request, context, messageId, () => key === JSON.stringify(latestContext))
+    closeEvidencePreview = mountMcuEvidencePreview(request, context, messageId, () => key === JSON.stringify(latestContext), translate)
   },
   visible(value) {
     return recordContentOmitted(value)

@@ -23,10 +23,10 @@
   "scripted": {
     "toolCalls": [
       {
-        "id": "load-embedded-product-workflow",
+        "id": "load-embedded-product-planning",
         "name": "read_skill",
         "arguments": {
-          "name": "embedded-product-workflow"
+          "name": "embedded-product-planning"
         }
       }
     ],
@@ -36,19 +36,19 @@
     "trigger": {
       "mode": "top3",
       "anyOf": [
-        "embedded-product-workflow",
-        "workflow"
+        "embedded-product-planning",
+        "firmware-workflow"
       ]
     },
     "skills": {
       "anyOf": [
-        "embedded-product-workflow",
-        "workflow"
+        "embedded-product-planning",
+        "firmware-workflow"
       ]
     },
     "entry": {
       "readSkill": [
-        "embedded-product-workflow"
+        "embedded-product-planning"
       ]
     },
     "references": [],

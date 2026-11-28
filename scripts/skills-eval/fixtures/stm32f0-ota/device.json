@@ -1,4 +1,4 @@
 {
   "fixture": "stm32f0-ota",
-  "skill": "workflow"
+  "skill": "firmware-workflow"
 }

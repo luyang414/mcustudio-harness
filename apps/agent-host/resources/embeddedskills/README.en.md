@@ -97,7 +97,7 @@ npx skills add https://github.com/zhinkgit/embeddedskills -g -y
 
 ## Skill Overview
 
-The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, **rtos-debug**, **memory-analysis**, **static-analysis**, **modbus**, **visa**, and **logic-analyzer**. It also adds device shell commands to **serial**, a GDB session guide to **workflow**, and a local **pyocd** skill for CMSIS-DAP/DAPLink flashing, reset, and mass erase. See the [capability index](MCU-STUDIO.md) for the corresponding entry points.
+The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, **rtos-debug**, **memory-analysis**, **static-analysis**, **modbus**, **instrument-control**, and **logic-analyzer**. It also adds device shell commands to **serial**, a GDB session guide to **firmware-workflow**, and a local **pyocd** skill for CMSIS-DAP/DAPLink flashing, reset, and mass erase. See the [capability index](MCU-STUDIO.md) for the corresponding entry points.
 
 | Category | Skill | What It Does | Main Subcommands |
 |:---:|:---:|---|---|
@@ -108,11 +108,11 @@ The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, *
 | 🔬 Debug | **openocd** | Flash, erase, GDB/Telnet, Semihosting/ITM | `flash` `erase` `reset` `gdb-server` `semihosting` `itm` |
 | 🔬 Debug | **probe-rs** | Probe discovery, flashing, reset, memory access, GDB debug, RTT | `list` `info` `flash` `erase` `reset` `read-mem` `write-mem` `gdb` `rtt` |
 | 🔌 Communication | **serial** | Scan ports, monitor output, send data, show hex, run device shell commands | `scan` `monitor` `send` `hex` `log` `mux` `shell` |
-| 🔌 Communication | **can** | CAN/CAN-FD monitoring, send frames, DBC decode, statistics | `scan` `monitor` `send` `decode` `stats` |
-| 🔌 Communication | **net** | Packet capture analysis, connectivity test, port scan, traffic stats | `capture` `analyze` `ping` `scan` `stats` |
-| 🔌 Communication | **terminal** | Agent terminal for SSH, serial and local processes | `exec` `start` `send` `read` `serial` `ssh` |
-| 🎯 Planning | **workflow** | Read-only project discovery, planning and diagnostics | `plan` `diagnose` |
-| 🧭 Workflow | **embedded-product-workflow** | Product or sample development navigation: requirements, selection, decomposition, wiring, module bring-up, integration | Load `references/` as needed |
+| 🔌 Communication | **can-bus** | CAN/CAN-FD monitoring, send frames, DBC decode, statistics | `scan` `monitor` `send` `decode` `stats` |
+| 🔌 Communication | **network-debug** | Packet capture analysis, connectivity test, port scan, traffic stats | `capture` `analyze` `ping` `scan` `stats` |
+| 🔌 Communication | **terminal-session** | Agent terminal for SSH, serial and local processes | `exec` `start` `send` `read` `serial` `ssh` |
+| 🎯 Planning | **firmware-workflow** | Read-only project discovery, planning and diagnostics | `plan` `diagnose` |
+| 🧭 Workflow | **embedded-product-planning** | Product or sample development navigation: requirements, selection, decomposition, wiring, module bring-up, integration | Load `references/` as needed |
 
 > [!TIP]
 > `Keil / GCC` and `J-Link / OpenOCD / probe-rs` can be freely combined orthogonally — all six combinations work out of the box.

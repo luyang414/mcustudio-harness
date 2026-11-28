@@ -54,7 +54,7 @@
       "mode": "top3",
       "anyOf": [
         "openocd",
-        "workflow"
+        "firmware-workflow"
       ],
       "not": [
         "jlink"
