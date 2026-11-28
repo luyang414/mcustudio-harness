@@ -8,6 +8,8 @@
 - 影响：静态前缀变化，`promptBundleVersion` 变化；不修改任何 Skill 正文。
 - 测试：`coding-system-prompt.test.ts` 断言新增路由文本并更新 snapshot。
 - 权限升级：bundled Skill 脚本在 Host 只读 Skill 根下先尝试 workspace-write；只有 Host 拒绝脚本路径/可执行文件时才请求 `danger-full-access`，避免预先升级。
+- 仪器路由：示波器/逻辑分析仪选择、VISA/SCPI、SPI/I2C 探测设置先加载 `instrument-control`；实际 Saleae 抓包仍加载 `logic-analyzer`。
+- Makefile 路由：头文件依赖、并行构建竞态、生成依赖缺失先加载 `makefile`。
 
 ## 2026-11-25 — 评估集与收尾（SP-03/09/14）
 
