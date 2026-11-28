@@ -226,6 +226,7 @@ export interface BridgeContext {
   contextSuffix?: () => readonly string[]
   contextPrepared?: (messages: ContextWithSystemEvent['messages']) => void
   codingContinuation?: () => string | undefined
+  codingClaimGuard?: (finalText: string) => string | undefined
   codingSettled?: (result: CodingSettlement) => void
   codingToolAllowed?: (name: string) => boolean
   /** 调用方静态追加段（`HostSessionSpec.dynamicSuffix`）；与 context 同时存在时不得丢失。 */
@@ -914,6 +915,28 @@ async function decide(
   }
 }
 
+interface MessageView {
+  readonly role: string
+  readonly content?: unknown
+}
+
+function assistantText(message: MessageView): string {
+  if (message.role !== 'assistant' || !Array.isArray(message.content)) return ''
+  return message.content.flatMap(block => {
+    if (typeof block !== 'object' || block === null) return []
+    const value = block as { type?: unknown; text?: unknown }
+    return value.type === 'text' && typeof value.text === 'string' ? [value.text] : []
+  }).join('\n').trim()
+}
+
+function lastAssistantText(messages: readonly MessageView[]): string {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const text = assistantText(messages[index]!)
+    if (text !== '') return text
+  }
+  return ''
+}
+
 /** tool_call 挂审批（带真实内容 + 超时 + 状态收敛）；agent_before_settle 挂 Verifier。 */
 export function createHostExtension(ctx: BridgeContext): InlineExtension {
   const maxAttempts = ctx.maxAttempts ?? 3
@@ -1046,6 +1069,11 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
 
     pi.on('agent_before_settle', async (event: AgentBeforeSettleEvent) => {
       if (ctx.mode === 'coding') {
+        const finalText = event.outcome === 'completed' ? lastAssistantText(event.context.contextMessages) : ''
+        const claimCorrection = finalText === '' ? undefined : ctx.codingClaimGuard?.(finalText)
+        if (claimCorrection !== undefined) return { entries: [...event.entries, {
+          type: 'custom_message' as const, customType: 'coding-claim-guard', content: claimCorrection, display: false,
+        }], continue: true }
         const continuation = event.outcome === 'completed' ? ctx.codingContinuation?.() : undefined
         return continuation === undefined ? undefined : { entries: [...event.entries, {
           type: 'custom_message' as const, customType: 'coding-goal-continuation', content: continuation, display: false,

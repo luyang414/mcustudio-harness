@@ -94,6 +94,7 @@ import {
 } from './knowledge/index.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
+import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
@@ -845,6 +846,9 @@ export function createCodingService(
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
   const liveToolCalls = new Map<string, typeof toolCalls[number]>()
+  const toolArgs = new Map<string, unknown>()
+  let toolEvidence: ToolRunEvidence[] = []
+  let claimGuardAttempts = 0
   let transcript: TranscriptMessage[] = []
   const changedFiles = new Set<string>()
   const fileBackups = new Map<string, Buffer | null | 'directory'>()
@@ -1372,6 +1376,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (index === -1) toolCalls.push(call)
       else toolCalls[index] = call
       liveToolCalls.set(id, call)
+      toolArgs.set(id, args)
       notify()
       return
     }
@@ -1386,9 +1391,16 @@ const settleFinalizing = async (): Promise<void> => {
     }
     if (event.type === 'tool_execution_end') {
       const call = liveToolCalls.get(event.toolCallId)
-      if (call !== undefined) {
-        Object.assign(call, toolResultFields(event.result, event.isError, false, event.toolCallId))
-      }
+      const fields = toolResultFields(event.result, event.isError, false, event.toolCallId)
+      if (call !== undefined) Object.assign(call, fields)
+      toolEvidence.push({
+        tool: event.toolName,
+        args: toolArgs.get(event.toolCallId) ?? {},
+        status: fields.status,
+        ...(fields.exitCode === undefined ? {} : { exitCode: fields.exitCode }),
+        ...(fields.result === undefined ? {} : { output: fields.result }),
+      })
+      toolArgs.delete(event.toolCallId)
       notify()
       return
     }
@@ -1527,6 +1539,17 @@ const settleFinalizing = async (): Promise<void> => {
         persistCapabilities()
         notify()
         return `Continue working towards the user's goal: ${goal.objective}. Check the actual work and verification results. Use update_goal to mark it complete or explain a blocker; do not stop at a progress summary.`
+      },
+      codingClaimGuard: finalText => {
+        if (claimGuardAttempts >= 2) return undefined
+        const verdict = checkCodingClaims(finalText, toolEvidence)
+        if (!verdict.blocked) return undefined
+        claimGuardAttempts += 1
+        if (claimGuardAttempts >= 2) {
+          status = { ...status, error: '最终回答包含缺少工具证据的成功声明；已要求模型重写。' }
+          notify()
+        }
+        return verdict.correction
       },
       codingSettled: result => {
         if (run?.turnId === undefined || run.settlement !== undefined) return
@@ -2146,6 +2169,9 @@ const settleFinalizing = async (): Promise<void> => {
     turnFailure = undefined
     streamingAssistant = ''
     liveToolCalls.clear()
+    toolArgs.clear()
+    toolEvidence = []
+    claimGuardAttempts = 0
     notify()
     const composed = prepared ?? collectAttachments(text, attachments)
     const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
