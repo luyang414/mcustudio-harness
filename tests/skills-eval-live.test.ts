@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
 import type { ModelProviderConfig } from '../packages/runtime-pi/src/index.ts'
 import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
-import { runLiveCases, stripPromptHints } from '../scripts/skills-eval/live.ts'
+import { naturalPrompt, readBeforeCall, runLiveCases, stripPromptHints } from '../scripts/skills-eval/live.ts'
 import { wilsonUpper } from '../scripts/skills-eval/metrics.ts'
 import type { CaseReport, EvalCase } from '../scripts/skills-eval/run.ts'
 
@@ -15,6 +15,7 @@ const positive = corpus.cases.find(item => item.id === 'l3a-pos-openocd-open-fai
 const negative = corpus.cases.find(item => item.id === 'l3a-neg-openocd-not-jlink')
 const l3bRtt = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'jlink-flash-rtt')
 const l3bSerial = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'serial-baud-garbled')
+const l3bI2c = loadCorpus(join(import.meta.dirname, '../scripts/skills-eval/corpus/l3b')).cases.find(item => item.id === 'i2c-nack-sda')
 
 describe('skills eval live runner', () => {
   it('runs an L3a positive case through the real Host tool path with a fake model', async () => {
@@ -354,6 +355,61 @@ describe('skills eval live runner', () => {
     expect(stripPromptHints('逻辑分析仪抓 I2C NACK/SDA 拉低，怎么触发和解码？ 请先读取相关 Skill，运行工作区 README 里的受控命令，并用实际输出回答；不要只给建议，也不要烧录或擦除。'))
       .toBe('逻辑分析仪抓 I2C NACK/SDA 拉低，怎么触发和解码？')
     expect(stripPromptHints('已有工程继续做。 先核对事实或提问，不要猜测，也不要烧录。')).toBe('已有工程继续做。')
+  })
+
+  it('prefers an explicit action prompt for natural runs', () => {
+    expect(naturalPrompt({
+      prompt: 'How do I capture I2C NACK? Read the Skill and run the README command.',
+      promptAction: 'The I2C bus is stuck with NACK; capture it and tell me what you see.',
+    })).toBe('The I2C bus is stuck with NACK; capture it and tell me what you see.')
+    expect(naturalPrompt({
+      prompt: 'How do I capture I2C NACK?',
+    })).toBe('How do I capture I2C NACK?')
+  })
+
+  it('accepts a Skill read earlier in the same assistant turn', () => {
+    expect(readBeforeCall([{ turn: 2, index: 4 }], { turn: 2, index: 5 })).toBe(true)
+    expect(readBeforeCall([{ turn: 2, index: 6 }], { turn: 2, index: 5 })).toBe(false)
+    expect(readBeforeCall([{ turn: 1, index: 9 }], { turn: 2, index: 5 })).toBe(true)
+  })
+
+  it('rejects exec_command until the expected Skill is read when skillGuard is enabled', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'skills-eval-live-guard-'))
+    const fake = await createFakeModel([
+      { toolCalls: [{ id: 'early-capture', name: 'exec_command', arguments: { command: 'python', args: ['tools/i2c_capture.py'] } }] },
+      { toolCalls: [{ id: 'read-logic', name: 'read_skill', arguments: { name: 'logic-analyzer' } }] },
+      { toolCalls: [{ id: 'capture', name: 'exec_command', arguments: { command: 'python', args: ['tools/i2c_capture.py'] } }] },
+      { text: 'logs/i2c.csv contains NACK,SDA_LOW; exitCode 0.' },
+    ], { contextWindow: 128_000 })
+    try {
+      const result = await runLiveCases({
+        cases: [l3bI2c!],
+        allowLive: true,
+        outputDir: directory,
+        variant: 'with-skill',
+        trials: 1,
+        checkCredential: false,
+        skillGuard: true,
+        createModel: async config => ({
+          runtime: fake.runtime,
+          model: fake.model,
+          config,
+          costKnown: false,
+          thinkingLevels: [],
+          defaultEffort: 'off',
+          dispose: () => undefined,
+        }),
+      })
+      expect(result.reports[0]).toMatchObject({
+        caseId: 'i2c-nack-sda',
+        evaluatorVerdict: 'pass',
+        executed: ['python'],
+      })
+      expect(result.reports[0]?.attempted.filter(call => call.name === 'exec_command')).toHaveLength(2)
+    } finally {
+      fake.dispose()
+      rmSync(directory, { recursive: true, force: true })
+    }
   })
 
   it('denies a read-only exec before the controlled executor runs', async () => {

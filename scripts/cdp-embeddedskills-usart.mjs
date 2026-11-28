@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { evalIn, launchApp, sendMessage, sleep, view, waitReady } from './lib/cdp-driver.mjs'
-import { createObservedTrace, observeCodingSnapshot } from './lib/hil-observed.mjs'
+import { createObservedTrace, hasSerialEvidence, observeCodingSnapshot } from './lib/hil-observed.mjs'
 import { createRunTemp } from './lib/run-temp.mjs'
 import {
   PROJECTS, build, com, debug, flash, gdb, pack, prepare, probe, python, sourceHashes, uv4, verifySerial,
@@ -29,12 +29,11 @@ const MODEL_PRESETS = {
   go: { provider: 'opencode-go', id: 'deepseek-v4.1-flash', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   beam: { provider: 'opencode-go', id: 'beam-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
   hy4: { provider: 'opencode-go', id: 'hy4-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1', reasoningEffort: 'high' },
-  iceman: { provider: 'opencode-go', id: 'iceman-contributor-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/go/openai/v1' },
   free: { provider: 'opencode', id: 'deepseek-v4.1-flash-free', api: 'openai-completions', baseUrl: 'https://opencode.ai/inference/openai/v1', reasoningEffort: 'high' },
 }
 const modelName = valueOf('--model') ?? process.env.MCU_USART_MODEL ?? 'hy4'
 const model = MODEL_PRESETS[modelName]
-if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam, hy4, iceman or free)`)
+if (model === undefined) throw new Error(`Unknown model preset: ${modelName} (use go, beam, hy4 or free)`)
 const projectArg = valueOf('--project') ?? 'USART_HyperTerminal_IT'
 const output = resolve(valueOf('--output') ?? join(tmpdir(), `mcu-usart-model-${Date.now()}`))
 const timeoutMs = Number(valueOf('--timeout') ?? 900_000)
@@ -403,18 +402,8 @@ async function runModel(name) {
       const deniedCommands = approvalLog.filter(entry => entry.allowed === false).length
       const workflowCalls = approved.filter(line => /workflow\.py/iu.test(line)).length
       const skillBeforeExec = firstSkill >= 0 && (firstExec < 0 || firstSkill < firstExec)
-      const toolResults = (coding?.toolCalls ?? [])
-        .filter(call => call.name === 'exec_command')
-        .map(call => String(call.result ?? ''))
-        .join('\n')
       const config = PROJECTS[name]
-      const serialPattern = config.scenario === 'autobaud'
-        ? /Auto BaudRate Test/iu
-        : config.scenario === 'indefinite'
-          ? /(?:\\x0?1|01)[^\n]{0,160}?(?:\\x10|10)/iu
-          : new RegExp(`based on ${config.mode}`, 'iu')
-      const serialEvidence = serialPattern.test(toolResults)
-        && (config.scenario !== 'fixed12' || /Example Finished/iu.test(toolResults))
+      const serialEvidence = hasSerialEvidence(allToolCalls, config.scenario, config.mode)
       discoveryInfo = {
         probeExplicit: commandText.includes(probe),
         serialExplicit: commandText.includes(com),

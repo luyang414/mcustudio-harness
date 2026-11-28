@@ -24,6 +24,7 @@ import { notificationStatus, parseNotificationEvent, shouldShowNotification, TES
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
+import { saveMcuEvidence } from './mcu-evidence-save.js'
 import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
 import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
@@ -1208,6 +1209,44 @@ if (!gotLock) {
       return true
     })
     let savingSessionLog = false
+    let evidencePreview: { id: string; context: ReturnType<typeof fileContext>; text: string; owner: HostClient; frame: unknown } | undefined
+    let evidenceSequence = 0
+    ipcMain.handle('desktop:dsh-mcu-evidence', async (event, payload: unknown) => {
+      const frame = registeredFrame(event)
+      if (workspaceBusy || !isLocalDshFrame(event, frame) || typeof payload !== 'object' || payload === null) throw new Error('Inactive evidence frame')
+      const request = payload as Record<string, unknown>
+      const context = fileContext(request['context'])
+      const owner = client
+      const authorize = () => {
+        if (workspaceBusy || client !== owner || frame !== registeredFrame(event) || !isLocalDshFrame(event, frame)) throw new Error('Inactive evidence frame')
+        fileContext(context)
+      }
+      if (request['kind'] === 'preview') {
+        const sequence = ++evidenceSequence
+        evidencePreview = undefined
+        const query = codingQueryAt({ kind: 'mcuEvidenceDraft', context, messageId: request['messageId'], includeContext: request['includeContext'] })
+        const result = codingQueryResultAt(await owner.call('codingQuery', query))
+        authorize()
+        if (sequence !== evidenceSequence || result.kind !== 'mcuEvidenceDraft') throw new Error('本条消息的证据无法读取。')
+        const id = randomUUID()
+        evidencePreview = { id, context, text: result.text, owner, frame }
+        return { id, text: result.text }
+      }
+      const preview = evidencePreview
+      if (preview === undefined || request['id'] !== preview.id || preview.owner !== owner || preview.frame !== frame
+        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, preview.context)) throw new Error('证据包预览已过期。')
+      if (request['kind'] === 'discard') { evidencePreview = undefined; return {} }
+      if (request['kind'] !== 'save' || savingSessionLog) throw new Error('保存操作不可用。')
+      evidencePreview = undefined
+      savingSessionLog = true
+      try {
+        const options = { title: '保存证据包', defaultPath: join(userDataPath, 'drafts', 'mcu-evidence.json'), filters: [{ name: 'Evidence Pack', extensions: ['json'] }] }
+        const result = await saveMcuEvidence(preview.text,
+          () => window === undefined ? dialog.showSaveDialog(options) : dialog.showSaveDialog(window, options), authorize)
+        if (result.cancelled && evidencePreview === undefined) evidencePreview = preview
+        return result
+      } finally { savingSessionLog = false }
+    })
     ipcMain.handle('desktop:dsh-session-export', async (event, payload: unknown) => {
       if (workspaceBusy || !isLocalDshFrame(event, registeredFrame(event)) || typeof payload !== 'object' || payload === null) throw new Error('Inactive export frame')
       const request = payload as Record<string, unknown>
@@ -1809,6 +1848,10 @@ if (!gotLock) {
 
   app.whenReady().then(async () => {
     loadProjectRoots()
+    if (localDsh) {
+      try { mkdirSync(join(app.getPath('userData'), 'drafts'), { recursive: true }) }
+      catch (error) { diagnostic('mcu-evidence.drafts-directory-unavailable', diagnosticError(error)) }
+    }
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
     if (app.isPackaged && localDsh && !process.env.MCU_WORKSPACE_ROOT?.trim()) {

@@ -1,5 +1,6 @@
 import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, type CodingQuestionSubmission } from './coding-questions.js'
 import { MAX_PROMPT_CHARS } from './constants.js'
+import { observationsAt, type Observation } from './mcu-evidence.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, numberAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
@@ -199,6 +200,7 @@ export type CodingMessageBlock =
     readonly id: string
     readonly type: 'tool-call'
     readonly toolCallId: string
+    readonly resultSourceId?: string
     readonly status: CodingToolStatus | 'queued'
   })
 
@@ -279,6 +281,7 @@ export interface CodingMessageView {
   readonly usage?: CodingTokenUsage
   /** Evidence of a retry scheduled by Pi, never inferred from an error alone. */
   readonly retry?: { readonly timestamp: number; readonly attempt: number; readonly maxAttempts: number; readonly delayMs?: number }
+  readonly observations?: readonly Observation[]
 }
 
 /** Exact provider accounting; input excludes the separately reported cache buckets. */
@@ -402,6 +405,7 @@ function blockAt(value: unknown, path: string, blockIds: Set<string>): CodingMes
         id,
         type,
         toolCallId: idAt(record['toolCallId'], child(path, 'toolCallId')),
+        ...(record['resultSourceId'] === undefined ? {} : { resultSourceId: idAt(record['resultSourceId'], child(path, 'resultSourceId')) }),
         status: enumAt(record['status'], child(path, 'status'), [...TOOL_STATES, 'queued']),
         ...toolFieldsAt(record, path),
       }
@@ -435,6 +439,7 @@ export function codingMessagesAt(value: unknown, path: string): readonly CodingM
     return {
       id,
       ...(retry === undefined ? {} : { retry }),
+      ...(record['observations'] === undefined ? {} : { observations: observationsAt(record['observations'], child(entryPath, 'observations')) }),
       ...(sourceId === undefined ? {} : { sourceId }),
       ...(role !== 'user' || record['requestId'] === undefined ? {} : { requestId: idAt(record['requestId'], child(entryPath, 'requestId')) }),
       state,

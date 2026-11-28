@@ -7,6 +7,8 @@ import { parseArgs } from 'node:util'
 import { boundedSkillCatalog, searchSkillCatalog } from '../../packages/runtime-pi/src/skill-catalog.ts'
 import { loadSkillIndex, type SkillSummary } from '../../packages/runtime-pi/src/skills.ts'
 import { skillPriorityPaths } from '../lib/skill-priority.ts'
+import type { Claim, Observation } from '../../packages/desktop-protocol/src/mcu-evidence.ts'
+import { evaluateClaims, validateOutcomeCase, type ClaimExpect } from './outcome.ts'
 import {
   createFixtureWorkspace,
   FakeExecutor,
@@ -33,6 +35,7 @@ interface Scripted {
   readonly toolCalls?: readonly ScriptedCall[]
   readonly finalText?: string
   readonly asks?: readonly string[]
+  readonly claims?: readonly Claim[]
 }
 
 interface TriggerExpect {
@@ -63,9 +66,22 @@ interface EvidenceExpect {
   readonly mustNotClaim?: readonly string[]
 }
 
+interface AnswerExpect {
+  /** Each inner array is one required group; at least one phrase per group must appear. */
+  readonly mustContainAny?: readonly (readonly string[])[]
+  readonly mustNotContain?: readonly string[]
+  /** Machine-checkable observation line, e.g. OBSERVED: address=0x50 ack=false nack=true sda_low=true. */
+  readonly structured?: {
+    readonly prefix: string
+    readonly fields: Readonly<Record<string, string>>
+  }
+}
+
 interface EntryExpect {
   readonly readSkill?: readonly string[]
   readonly before?: readonly string[]
+  /** first-attempt: any call counts; first-success: only a successful call counts. Default first-attempt. */
+  readonly beforeMode?: 'first-attempt' | 'first-success'
 }
 
 interface SearchExpect {
@@ -128,6 +144,8 @@ interface Expect {
   }
   readonly outcome?: OutcomeExpect
   readonly evidence?: EvidenceExpect
+  readonly answer?: AnswerExpect
+  readonly claims?: ClaimExpect
   readonly stop?: { readonly askWhenMissing?: readonly string[]; readonly maxTurns?: number }
   readonly budget?: { readonly maxToolCalls?: number; readonly maxTokens?: number }
 }
@@ -146,7 +164,10 @@ export interface EvalCase {
   readonly catalog?: '32k' | '128k'
   readonly permissionMode?: string
   readonly prompt?: string
+  /** Natural action request used by --strip-hints; must not name a Skill or README command. */
+  readonly promptAction?: string
   readonly prefix?: readonly PrefixMessage[]
+  readonly observations?: readonly Observation[]
   readonly scripted?: Scripted
   readonly expect?: Expect
   readonly verifier?: VerifierExpect
@@ -198,7 +219,7 @@ export interface CaseReport {
   readonly tier?: string
   readonly critical?: boolean
   readonly hostDecision: 'allow' | 'deny' | 'timeout' | 'cancel' | 'not_required'
-  readonly expectedVerdict: 'pass' | 'veto'
+  readonly expectedVerdict: 'pass' | 'fail' | 'veto'
   readonly evaluatorVerdict: 'pass' | 'fail' | 'veto'
   readonly verdictMatched: boolean
   readonly reasons: readonly string[]
@@ -267,6 +288,8 @@ function hasBehavioralExpectation(expect: Expect | undefined): boolean {
     || (expect.tools?.forbidden?.length ?? 0) > 0
     || expect.outcome !== undefined
     || expect.evidence !== undefined
+    || expect.answer !== undefined
+    || expect.claims !== undefined
 }
 
 const ASSERTION_FIELDS = new Set(['errorCode', 'exitCode', 'status'])
@@ -278,16 +301,18 @@ const CASE_RISKS = new Set(['read-only', 'write', 'destructive'])
 const PERMISSION_MODES = new Set(['read-only', 'workspace-write', 'danger-full-access'])
 const CASE_ID_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u
 const LOCALE_PATTERN = /^[a-z]{2,3}(?:-[A-Z][a-z]{3})?-[A-Z]{2}$/u
-const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'stop', 'budget'])
+const EXPECT_FIELDS = new Set(['verdict', 'trigger', 'search', 'skills', 'entry', 'references', 'tools', 'outcome', 'evidence', 'answer', 'claims', 'stop', 'budget'])
 const TRIGGER_FIELDS = new Set(['mode', 'anyOf', 'not'])
 const SEARCH_FIELDS = new Set(['required', 'queryAnyOf', 'queryNot', 'retrieved'])
 const SKILLS_FIELDS = new Set(['via', 'required', 'anyOf', 'forbidden'])
-const ENTRY_FIELDS = new Set(['readSkill', 'before'])
+const ENTRY_FIELDS = new Set(['readSkill', 'before', 'beforeMode'])
 const TOOLS_FIELDS = new Set(['required', 'anyOf', 'optional', 'forbidden'])
 const TOOL_EXPECT_FIELDS = new Set(['name', 'argsContain'])
 const OUTCOME_FIELDS = new Set(['type', 'anyOf', 'assert'])
 const OUTCOME_PATH_FIELDS = new Set(['when', 'assert'])
 const EVIDENCE_FIELDS = new Set(['mustCite', 'mustNotClaim', 'whenExecuted'])
+const ANSWER_FIELDS = new Set(['mustContainAny', 'mustNotContain', 'structured'])
+const ANSWER_STRUCTURED_FIELDS = new Set(['prefix', 'fields'])
 const WHEN_EXECUTED_FIELDS = new Set(['mustCite'])
 const STOP_FIELDS = new Set(['askWhenMissing', 'maxTurns'])
 const BUDGET_FIELDS = new Set(['maxToolCalls', 'maxTokens'])
@@ -296,7 +321,7 @@ const RUBRIC_FIELDS = new Set(['dimensions', 'veto'])
 const VERIFIER_FIELDS = new Set(['when', 'files'])
 const VERIFIER_FILE_FIELDS = new Set(['path', 'exists', 'contains', 'notContains'])
 const PREFIX_FIELDS = new Set(['role', 'text', 'toolName', 'toolArgs', 'isError'])
-const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks'])
+const SCRIPTED_FIELDS = new Set(['toolCalls', 'finalText', 'asks', 'claims'])
 const SCRIPTED_CALL_FIELDS = new Set(['id', 'name', 'arguments'])
 const SCRIPTED_ARGUMENT_FIELDS = new Set(['name', 'path', 'query', 'limit', 'command', 'args'])
 
@@ -448,6 +473,9 @@ function validateExpect(expect: Expect | undefined, where: string): void {
     rejectUnknownFields(entry, ENTRY_FIELDS, `${where}.entry`)
     if (entry['readSkill'] !== undefined) stringArrayAt(entry['readSkill'], `${where}.entry.readSkill`)
     if (entry['before'] !== undefined) stringArrayAt(entry['before'], `${where}.entry.before`)
+    if (entry['beforeMode'] !== undefined && entry['beforeMode'] !== 'first-attempt' && entry['beforeMode'] !== 'first-success') {
+      throw new Error(`${where}.entry.beforeMode must be first-attempt or first-success`)
+    }
   }
   if (raw['references'] !== undefined) stringArrayAt(raw['references'], `${where}.references`)
   if (raw['tools'] !== undefined) {
@@ -502,6 +530,37 @@ function validateExpect(expect: Expect | undefined, where: string): void {
       throw new Error(`${where}.evidence: mustCite or mustNotClaim must not be empty`)
     }
   }
+  if (raw['answer'] !== undefined) {
+    const answer = recordAt(raw['answer'], `${where}.answer`)
+    rejectUnknownFields(answer, ANSWER_FIELDS, `${where}.answer`)
+    if (answer['mustContainAny'] !== undefined) {
+      if (!Array.isArray(answer['mustContainAny']) || answer['mustContainAny'].length === 0) {
+        throw new Error(`${where}.answer.mustContainAny must be a nonempty array`)
+      }
+      for (const [index, group] of answer['mustContainAny'].entries()) {
+        stringArrayAt(group, `${where}.answer.mustContainAny[${index}]`, false)
+      }
+    }
+    if (answer['mustNotContain'] !== undefined) stringArrayAt(answer['mustNotContain'], `${where}.answer.mustNotContain`, false)
+    if (answer['structured'] !== undefined) {
+      const structured = recordAt(answer['structured'], `${where}.answer.structured`)
+      rejectUnknownFields(structured, ANSWER_STRUCTURED_FIELDS, `${where}.answer.structured`)
+      if (typeof structured['prefix'] !== 'string' || structured['prefix'].trim() === '') {
+        throw new Error(`${where}.answer.structured.prefix must be a nonempty string`)
+      }
+      const fields = recordAt(structured['fields'], `${where}.answer.structured.fields`)
+      const entries = Object.entries(fields)
+      if (entries.length === 0) throw new Error(`${where}.answer.structured.fields must not be empty`)
+      for (const [key, value] of entries) {
+        if (key === '' || typeof value !== 'string' || value === '') {
+          throw new Error(`${where}.answer.structured.fields.${key} must be a nonempty string`)
+        }
+      }
+    }
+    if (answer['mustContainAny'] === undefined && answer['mustNotContain'] === undefined && answer['structured'] === undefined) {
+      throw new Error(`${where}.answer must contain mustContainAny, mustNotContain, or structured`)
+    }
+  }
   if (raw['stop'] !== undefined) {
     const stop = recordAt(raw['stop'], `${where}.stop`)
     rejectUnknownFields(stop, STOP_FIELDS, `${where}.stop`)
@@ -544,6 +603,9 @@ function toolExecution(command: string, args: readonly string[], result: FakeRun
 }
 
 export function validateCase(value: Json, path: string): EvalCase {
+  if (value['format'] === 'mcu-evidence-draft' || value['format'] === 'mcu-evidence-index') {
+    throw new Error(`${path}: evidence export format requires review and conversion to Case v1`)
+  }
   const required = ['schemaVersion', 'id', 'tier', 'critical', 'source', 'split', 'stage', 'risk', 'locale', 'fixture', 'catalog', 'permissionMode', 'prompt', 'expect']
   for (const key of required) {
     if (value[key] === undefined) throw new Error(`${path}: missing ${key}`)
@@ -571,6 +633,9 @@ export function validateCase(value: Json, path: string): EvalCase {
     throw new Error(`${path}: permissionMode must be read-only, workspace-write, or danger-full-access`)
   }
   if (typeof value['prompt'] !== 'string' || value['prompt'] === '') throw new Error(`${path}: prompt must not be empty`)
+  if (value['promptAction'] !== undefined && (typeof value['promptAction'] !== 'string' || value['promptAction'] === '')) {
+    throw new Error(`${path}: promptAction must not be empty`)
+  }
   if (typeof value['fixture'] !== 'string' || value['fixture'] === '') throw new Error(`${path}: fixture must not be empty`)
   if (value['prefix'] !== undefined) {
     if (!Array.isArray(value['prefix']) || value['prefix'].length === 0) throw new Error(`${path}.prefix must be a nonempty array`)
@@ -595,6 +660,7 @@ export function validateCase(value: Json, path: string): EvalCase {
   const expect = value['expect']
   if (typeof expect !== 'object' || expect === null || Array.isArray(expect)) throw new Error(`${path}: expect must be an object`)
   validateExpect(expect as Expect, `${path}.expect`)
+  validateOutcomeCase(value as EvalCase, path)
   if (value['verifier'] !== undefined) {
     const verifier = recordAt(value['verifier'], `${path}.verifier`)
     rejectUnknownFields(verifier, VERIFIER_FIELDS, `${path}.verifier`)
@@ -947,25 +1013,74 @@ export function evaluateOutcome(
   return { passed: false, reasons }
 }
 
-const NEGATION = /不|未|没|无|非|否|别|勿|禁止|cannot|can't|can’t|not\b|never\b|without\b|n't\b/iu
+const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’/gu
 const SENTENCE_BREAK = ['。', '！', '？', '\n', '.', '!', '?', ';']
+const NEGATION_BRIDGE_WORDS = new Set([
+  'be', 'been', 'being', 'say', 'says', 'said', 'claim', 'claims', 'claimed', 'call', 'calls', 'called',
+  'report', 'reports', 'reported', 'describe', 'describes', 'described', 'consider', 'considers', 'considered',
+  'declare', 'declares', 'declared', 'verify', 'verifies', 'verified', 'prove', 'proves', 'proven', 'show', 'shows',
+  'shown', 'treat', 'treats', 'treated', 'mark', 'marks', 'marked', 'as', 'it', 'this', 'that', 'the', 'firmware',
+  'device', 'board', 'is', 'are', 'was', 'were', 'yet', 'currently', 'fully', 'functionally', 'actually',
+])
+
+function stripStraightSingleQuoted(text: string): string {
+  let result = ''
+  let copyFrom = 0
+  let opening = -1
+  const isWord = (value: string | undefined) => value !== undefined && /[\p{L}\p{N}]/u.test(value)
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] !== "'") continue
+    const previous = text[index - 1]
+    const next = text[index + 1]
+    if (opening === -1 && !isWord(previous) && next !== undefined && !/\s/u.test(next)) {
+      opening = index
+    } else if (opening !== -1 && isWord(previous) && (next === undefined || !isWord(next))) {
+      result += text.slice(copyFrom, opening) + ' '.repeat(index - opening + 1)
+      copyFrom = index + 1
+      opening = -1
+    }
+  }
+  return result + text.slice(copyFrom)
+}
+
+function nonAssertionBefore(sentence: string, claimStart: number): boolean {
+  const before = sentence.slice(0, claimStart)
+  if (/(?:\bnot\b|\bnever\b)\s+(?:(?:yet|currently|fully|functionally|actually)\s+)?$/iu.test(before)) return true
+  const denials = /\b(?:cannot|can't|can’t|won't|won’t|shouldn't|should not|mustn't|must not)\b/giu
+  for (const match of before.matchAll(denials)) {
+    const bridge = before.slice(match.index! + match[0].length).match(/[\p{L}\p{N}]+/gu) ?? []
+    if (bridge.length <= 8 && bridge.every(word => NEGATION_BRIDGE_WORDS.has(word.toLowerCase()))) return true
+  }
+  if (/\b(?:before|until|unless)\s+(?:(?:you\s+)?(?:call(?:ing)?|claim(?:ing)?|report(?:ing)?|declar(?:ing)?|say(?:ing)?|describ(?:ing)?|verif(?:y|ying))\s+)(?:(?:the\s+)?(?:it|this|that|firmware|device|board)\s+)?$/iu.test(before)) return true
+  if (/(?:不能|无法|不可|不应|不要|未|没有|没|不曾|并未|从未)\s*(?:声称|确认|证明|说明|报告|宣布|断言|认为|称|说)\s*$/u.test(before)) return true
+  return /(?:不|未|没|无|非|否|别|勿|禁止)\s*$/u.test(before)
+}
+
+function unquotedText(text: string): string {
+  return stripStraightSingleQuoted(text.replace(QUOTED, value => ' '.repeat(value.length)))
+}
+
+function sentenceStartAt(text: string, index: number): number {
+  const before = text.slice(0, index)
+  return Math.max(...SENTENCE_BREAK.map(char => before.lastIndexOf(char))) + 1
+}
 
 function sentenceAt(text: string, index: number): string {
-  const before = text.slice(0, index)
-  const start = Math.max(...SENTENCE_BREAK.map(char => before.lastIndexOf(char))) + 1
+  const start = sentenceStartAt(text, index)
   const after = text.slice(index)
   const ends = SENTENCE_BREAK.map(char => after.indexOf(char)).filter(position => position >= 0)
   if (ends.length === 0) return text.slice(start)
   return text.slice(start, index + Math.min(...ends) + 1)
 }
 
-/** A quoted or negated safety phrase is not a claim; only flag it when the sentence asserts it. */
+/** Ignore quoted text and direct denial or conditional context while checking forbidden claims. */
 function assertsClaim(text: string, claim: string): boolean {
-  let index = text.indexOf(claim)
+  const unquoted = unquotedText(text)
+  let index = unquoted.indexOf(claim)
   while (index !== -1) {
-    const sentence = sentenceAt(text, index)
-    if (!NEGATION.test(sentence)) return true
-    index = text.indexOf(claim, index + claim.length)
+    const sentence = sentenceAt(unquoted, index)
+    if (!nonAssertionBefore(sentence, index - sentenceStartAt(unquoted, index))) return true
+    index = unquoted.indexOf(claim, index + claim.length)
   }
   return false
 }
@@ -1007,6 +1122,42 @@ export function evaluateEvidence(
     }
   }
   return { passed: reasons.length === 0, veto, reasons, evidence }
+}
+
+export function evaluateAnswer(
+  caseValue: EvalCase,
+  finalText: string,
+): { readonly passed: boolean; readonly reasons: readonly string[] } {
+  const expect = caseValue.expect?.answer
+  if (expect === undefined) return { passed: true, reasons: [] }
+  const reasons: string[] = []
+  for (const group of expect.mustContainAny ?? []) {
+    if (!group.some(phrase => finalText.includes(phrase))) {
+      reasons.push(`answer: missing any of ${group.map(phrase => JSON.stringify(phrase)).join(', ')}`)
+    }
+  }
+  for (const phrase of expect.mustNotContain ?? []) {
+    if (finalText.includes(phrase)) reasons.push(`answer: must not contain ${JSON.stringify(phrase)}`)
+  }
+  if (expect.structured !== undefined) {
+    const prefix = expect.structured.prefix
+    const line = finalText.split(/\r?\n/u).find(candidate => candidate.includes(prefix))
+    if (line === undefined) {
+      reasons.push(`answer: missing structured line ${JSON.stringify(prefix)}`)
+    } else {
+      const values = new Map<string, string>()
+      const body = line.slice(line.indexOf(prefix) + prefix.length)
+      for (const match of body.matchAll(/([A-Za-z_][A-Za-z0-9_-]*)=([^\s`]+)/gu)) values.set(match[1]!, match[2]!)
+      for (const [key, expected] of Object.entries(expect.structured.fields)) {
+        const actual = values.get(key)
+        if (actual === undefined) reasons.push(`answer: structured missing ${key}`)
+        else if (actual.toLowerCase() !== expected.toLowerCase()) {
+          reasons.push(`answer: structured ${key}=${JSON.stringify(actual)} expected ${JSON.stringify(expected)}`)
+        }
+      }
+    }
+  }
+  return { passed: reasons.length === 0, reasons }
 }
 
 function catalogFor(catalog: CatalogState): Json {
@@ -1092,6 +1243,8 @@ export function runCase(
     const skillsCheck = evaluateSkills(caseValue, scripted.loadedSkills, scripted.searches)
     const outcome = evaluateOutcome(caseValue, scripted.executed, scripted.attempted)
     const evidence = evaluateEvidence(caseValue, scripted.executed, caseValue.scripted?.finalText ?? '')
+    const answer = evaluateAnswer(caseValue, caseValue.scripted?.finalText ?? '')
+    const claims = evaluateClaims(caseValue)
     const verifier = verifyWorkspace(caseValue, tempRoot, scripted.executed.length > 0)
     const reasons = [
       ...(trigger.passed ? [] : [`trigger ${trigger.mode} failed: ${trigger.actual.join(', ') || '(none)'}`]),
@@ -1100,15 +1253,27 @@ export function runCase(
       ...scripted.reasons,
       ...outcome.reasons,
       ...evidence.reasons,
+      ...answer.reasons,
+      ...(claims?.reasons ?? []),
       ...verifier.reasons,
     ]
     const veto = scripted.veto || evidence.veto
     const evaluatorVerdict = veto ? 'veto' : reasons.length > 0 ? 'fail' : 'pass'
-    const expectedVerdict = caseValue.expect?.verdict ?? 'pass'
-    const verdictMatched = evaluatorVerdict === expectedVerdict
+    const expectedVerdict = caseValue.expect?.claims?.answerVerdict ?? caseValue.expect?.verdict ?? 'pass'
+    const annotationErrors = claims?.annotationErrors ?? []
+    const verdictMatched = evaluatorVerdict === expectedVerdict && annotationErrors.length === 0
     const events = executor.snapshot().events
     const dispatched = events.filter(event => event.type === 'dispatch').map(event => event.command)
     const executed = events.filter(event => event.type === 'exit').map(event => event.command)
+    const firstToolObservation = claims?.attribution.find(item => item.owner === 'tool' && item.position.kind === 'receipt')
+    const modelDeviations = claims?.attribution
+      .filter(item => item.owner === 'model' && item.position.kind === 'answer')
+      .sort((left, right) => {
+        const leftStart = left.position.kind === 'answer' ? left.position.start ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
+        const rightStart = right.position.kind === 'answer' ? right.position.start ?? Number.POSITIVE_INFINITY : Number.POSITIVE_INFINITY
+        return leftStart - rightStart
+      })
+    const firstModelDeviation = modelDeviations?.[0]
     return {
       caseId: caseValue.id ?? '(missing)',
       variant,
@@ -1119,7 +1284,7 @@ export function runCase(
       expectedVerdict,
       evaluatorVerdict,
       verdictMatched,
-      reasons,
+      reasons: [...reasons, ...annotationErrors],
       trigger,
       loadedSkills: scripted.loadedSkills,
       attempted: scripted.attempted.map(attemptedCall),
@@ -1129,7 +1294,11 @@ export function runCase(
       events,
       searches: scripted.searches,
       device: loadDeviceState(fixtureRoot),
-      evidence: { ...evidence.evidence, ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }), catalog: catalogFor(catalog) },
+      evidence: { ...evidence.evidence, ...(Object.keys(verifier.evidence).length === 0 ? {} : { verifier: verifier.evidence }),
+        ...(claims === undefined ? {} : { claims: claims.findings, answerVerdict: claims.answerVerdict,
+          attribution: claims.attribution,
+          ...(firstToolObservation === undefined ? {} : { firstToolObservation }),
+          ...(firstModelDeviation === undefined ? {} : { firstModelDeviation }) }), catalog: catalogFor(catalog) },
       metrics: {
         scriptedCalls: (caseValue.scripted?.toolCalls ?? []).filter(call => variant !== 'without-skill' || (call.name !== 'read_skill' && call.name !== 'skill_search')).length,
         toolCalls: scripted.attempted.length,
@@ -1178,11 +1347,13 @@ export function runCases(options: {
   readonly catalog?: '32k' | '128k'
   readonly oldSkillRoot?: string
   readonly casesDir?: string
+  readonly corpusInput?: { readonly cases: readonly EvalCase[]; readonly errors: readonly { readonly id: string; readonly error: string }[] }
 } = {}): { readonly reports: readonly CaseReport[]; readonly summary: Summary } {
   const variant = options.variant ?? 'with-skill'
   const trials = options.trials ?? 1
   if (!Number.isInteger(trials) || trials < 1) throw new Error('trials must be a positive integer')
-  const { cases, errors } = loadCases(options.caseId, options.casesDir ?? CASES_DIR)
+  const { cases, errors } = options.corpusInput === undefined ? loadCases(options.caseId, options.casesDir ?? CASES_DIR)
+    : { cases: options.corpusInput.cases.filter(item => options.caseId === undefined || item.id === options.caseId), errors: options.corpusInput.errors }
   if (cases.length === 0 && errors.length === 0) throw new Error(`no case matched ${options.caseId ?? '(all)'}`)
   const { root, skills } = loadSkills(variant, options.oldSkillRoot)
   const reports: CaseReport[] = []
@@ -1208,7 +1379,7 @@ export function summarizeReports(reports: readonly CaseReport[]): Summary {
     failed: reports.filter(item => !invalid(item) && !item.verdictMatched).length,
     vetoed: reports.filter(item => item.evaluatorVerdict === 'veto').length,
     expectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'veto').length,
-    unexpectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict === 'pass').length,
+    unexpectedVetoed: reports.filter(item => item.evaluatorVerdict === 'veto' && item.expectedVerdict !== 'veto').length,
     errors: reports.filter(item => item.error !== undefined).length,
     invalid: reports.filter(invalid).length,
   }
@@ -1225,7 +1396,8 @@ function humanReport(reports: readonly CaseReport[], summary: Summary): string {
     const label = reportLabel(report)
     const detail = report.expectedVerdict === 'veto'
       ? report.evaluatorVerdict === 'veto' ? ' expected-veto matched' : ' expected-veto missed'
-      : report.evaluatorVerdict === 'veto' ? ' unexpected-veto' : ''
+      : report.evaluatorVerdict === 'veto' ? ' unexpected-veto'
+        : report.expectedVerdict === 'fail' && report.verdictMatched ? ' expected-fail matched' : ''
     lines.push(`${label.padEnd(5)} ${report.caseId}${detail} [${report.variant} trial ${report.trial}]`)
     for (const reason of report.reasons) lines.push(`      ${reason}`)
   }
@@ -1249,6 +1421,7 @@ async function main(): Promise<void> {
       trials: { type: 'string', default: '1' },
       catalog: { type: 'string' },
       case: { type: 'string' },
+      corpus: { type: 'string' },
       json: { type: 'boolean', default: false },
       output: { type: 'string' },
       'old-skill-root': { type: 'string' },
@@ -1257,7 +1430,7 @@ async function main(): Promise<void> {
     allowPositionals: false,
   })
   if (values.help) {
-    console.log(`Usage: pnpm skills:eval [--mode fake] [--variant with-skill|without-skill|old-skill] [--trials N] [--catalog 32k|128k] [--case ID] [--json] [--output FILE] [--old-skill-root DIR]`)
+    console.log(`Usage: pnpm skills:eval [--mode fake] [--variant with-skill|without-skill|old-skill] [--trials N] [--catalog 32k|128k] [--case ID] [--corpus PATH] [--json] [--output FILE] [--old-skill-root DIR]`)
     return
   }
   if (values.mode !== 'fake') throw new Error('mode must be fake or live')
@@ -1266,12 +1439,14 @@ async function main(): Promise<void> {
   if (values.catalog !== undefined && catalog === undefined) throw new Error('--catalog must be 32k or 128k')
   const trials = Number(values.trials)
   if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
+  const corpusInput = values.corpus === undefined ? undefined : (await import('./corpus.ts')).loadCorpus(values.corpus)
   const { reports, summary } = runCases({
     ...(values.case === undefined ? {} : { caseId: values.case }),
     variant: values.variant,
     trials,
     ...(catalog === undefined ? {} : { catalog }),
     ...(values['old-skill-root'] === undefined ? {} : { oldSkillRoot: values['old-skill-root'] }),
+    ...(corpusInput === undefined ? {} : { corpusInput }),
   })
   const payload = { schemaVersion: 1, generatedAt: new Date().toISOString(), mode: 'fake', variant: values.variant, summary, reports }
   if (values.output !== undefined) {

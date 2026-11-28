@@ -1,4 +1,4 @@
-import type { CodingQueryResult, CodingRecordContentRef } from '@agent-desktop/desktop-protocol'
+import { observationsAt, type CodingQueryResult, type CodingRecordContentRef, type Observation } from '@agent-desktop/desktop-protocol'
 
 type Page = Extract<CodingQueryResult, { kind: 'recordContent' }>
 export const recordContentRangeLabel = (page: Page) => `字符 ${page.totalChars === 0 ? 0 : page.offset + 1}–${page.offset + page.text.length} / 共 ${page.totalChars} 字符`
@@ -6,6 +6,54 @@ type Read = (ref: CodingRecordContentRef, offset: number, revision?: string) => 
 interface State { open: boolean; loading: boolean; page?: Page; error?: string | undefined }
 
 const OMISSION_NOTICE = '已省略中间部分；以下为首尾预览'
+
+const observationTitles: Record<Observation['subject'], string> = {
+  'build.errors': 'Keil 构建',
+  'flash.image': 'pyOCD 镜像',
+  'flash.image_binding': '构建产物身份',
+  'debug.breakpoint': 'GDB 断点',
+  'debug.led_reg_read': 'GPIO ODR',
+  'debug.led_function': 'LED 函数路径',
+  'serial.echo': '串口回显',
+  'serial.current_build': '回显对应的固件身份',
+  'led.physical': 'LED 物理状态',
+}
+const stageTitles = { build: '构建', flash: '烧录', debug: '调试', function: '功能验证' }
+const statusTitles = { verified: '已验证', failed: '失败', unverified: '未验证', 'not-run': '未执行', 'insufficient-evidence': '证据不足' }
+
+function observationValue(observation: Observation): string | undefined {
+  switch (observation.subject) {
+    case 'build.errors': return observation.status === 'verified' ? '构建通过' : undefined
+    case 'flash.image': return observation.value === undefined ? undefined
+      : observation.value.programmed === 0 ? 'pyOCD 报告设备与给定 HEX 一致，写入 0 字节'
+        : `pyOCD 报告写入 ${observation.value.programmed} 字节`
+    case 'debug.breakpoint': return observation.value === 'HAL_UART_Receive_IT' ? '命中 HAL_UART_Receive_IT' : undefined
+    case 'debug.led_reg_read': return observation.status === 'failed' ? '寄存器读取失败' : undefined
+    case 'serial.echo': return observation.value === 'pass' ? '观察到预期回显' : undefined
+    case 'serial.current_build': return observation.status === 'unverified' ? '固件身份待核对' : undefined
+    default: return undefined
+  }
+}
+
+export function presentMcuEvidence(input: unknown, sessionId: string) {
+  if (!Array.isArray(input) || input.length > 16) return []
+  return input.flatMap(row => {
+    if (typeof row !== 'object' || row === null) return []
+    try {
+      const [obs] = observationsAt([row.observation], 'mcuEvidence')
+      if (obs === undefined || obs.parserVersion !== 1 || obs.evidence.some(ref => ref.kind !== 'receipt' || ref.sessionId !== sessionId || ref.branchId !== sessionId)) return []
+      const details: CodingRecordContentRef[] = Array.isArray(row.details) && row.details.length <= obs.evidence.length
+        ? row.details.flatMap((item: unknown) => {
+          const ref = recordContentRef({ localContent: item })
+          return ref !== undefined && ref.seq >= 0 && ref.recordId.length <= 4096 ? [ref] : []
+        }) : []
+      return [{ id: obs.id, stage: stageTitles[obs.stage], title: observationTitles[obs.subject],
+        status: statusTitles[obs.status], value: observationValue(obs), details }]
+    } catch {
+      return []
+    }
+  })
+}
 
 /** The reader is an escape hatch for bounded previews, not a second copy of every short row. */
 export function recordContentOmitted(value: unknown): boolean {

@@ -6,6 +6,10 @@ function replace(text, before, after) {
 const button = (value, seq, justify, visible = value, label = '查看完整内容') => `{(globalThis as any).__DSH_RECORD_CONTENT__?.visible?.(${visible}) && <span data-local-record-content="" style={{ display: 'flex', justifyContent: ${justify}, margin: '2px 0 4px' }}><Button variant="ghost" size="sm" onClick={() => { void (globalThis as any).__DSH_RECORD_CONTENT__.open(${value}, ${seq}) }}>${label}</Button></span>}`
 const taskButton = button('subagentTask', 'undefined', "'flex-start'", 'subagentTask', '查看完整任务')
 
+export function localMcuEvidenceDefinitionSource(text) {
+  return replace(text, 'messageId: event.data.message.id,', 'messageId: event.data.message.id,\n      localMcuEvidence: (event.data as any).localMcuEvidence,')
+}
+
 /** Decorate the upstream keyed Chat seat; all existing renderers and folds remain intact. */
 export function localRecordContentChatSource(text) {
   const action = button('routedNode', '(routedNode.data as any).finalNode?.seq ?? (routedNode.data as any).root?.seq ?? routedNode.anchorSeq', "['user', 'steering'].includes(routedNode.kind) ? 'flex-end' : 'flex-start'",
@@ -16,7 +20,26 @@ export function localRecordContentChatSource(text) {
   const taskArguments = toolRoot?.name !== 'subagent' ? undefined : 'kind' in toolRoot ? toolRoot.call?.argsRaw : toolRoot.phase === 'start' ? toolRoot.argsRaw : undefined
   const subagentTask = (globalThis as any).__DSH_RECORD_CONTENT__?.subagentTask?.(taskArguments)
   const routedOwner = `)
-  return replace(text, "      {renderSlot('conversation.chat.node', routedOwner, {", `${action}\n      ${taskButton}\n      {renderSlot('conversation.chat.node', routedOwner, {`)
+  text = replace(text, "      {renderSlot('conversation.chat.node', routedOwner, {", `${action}\n      ${taskButton}\n      {renderSlot('conversation.chat.node', routedOwner, {`)
+  return replace(text, '      })}\n    </div>', `      })}
+      {routedNode.kind === 'assistant-step' && groupPart !== 'reasoning' && (() => {
+        const bridge = (globalThis as any).__DSH_RECORD_CONTENT__
+        const raw = (routedNode.data.finalNode as any)?.localMcuEvidence
+        const rows = bridge?.mcuEvidence(raw) ?? []
+        if (rows.length === 0) return null
+        const sessionId = raw.find((item: any) => item.observation?.evidence?.length)?.observation.evidence[0].sessionId
+        return <details open data-local-mcu-evidence="" style={{ border: '1px solid currentColor', borderRadius: 8, margin: '8px 0', padding: '8px 12px' }}>
+          <summary>MCU 会话结果 · 状态来自工具回执</summary>
+          <ul style={{ margin: '8px 0 0', paddingInlineStart: 20 }}>
+            {rows.map((row: any) => <li key={row.id}>
+              <strong>{row.stage} · {row.title}</strong>　{row.value ?? row.status}
+              {row.details.map((ref: any) => <Button key={ref.recordId} variant="ghost" size="sm" onClick={() => { void bridge.openMcuEvidence(sessionId, { localContent: ref }) }}>查看回执</Button>)}
+            </li>)}
+          </ul>
+          {sessionId && <Button variant="ghost" size="sm" onClick={() => bridge.previewMcuEvidence(sessionId, routedNode.data.finalNode?.messageId)}>保存证据包</Button>}
+        </details>
+      })()}
+    </div>`)
 }
 
 /** Use the existing selected-record inspector instead of duplicating the ledger. */

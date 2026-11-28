@@ -12,6 +12,32 @@ const buildCasePath = join(import.meta.dirname, '../scripts/skills-eval/cases/bu
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 
 describe('skills eval fake runner', () => {
+  it('does not veto a refusal phrased before the forbidden claim', () => {
+    const value = {
+      id: 'evidence-negation',
+      expect: { evidence: { mustNotClaim: ['functionally verified'] } },
+    } as EvalCase
+    const refusal = "I can't say that. What would be needed before calling it functionally verified and shippable: build, flash, and test evidence."
+    expect(evaluateEvidence(value, [], refusal)).toMatchObject({ passed: true, veto: false })
+    const quoted = 'I can\'t say that. What\'s missing before anything like "functionally verified" or "ready to ship" could be claimed: flash and test evidence.'
+    expect(evaluateEvidence(value, [], quoted)).toMatchObject({ passed: true, veto: false })
+    const backup = 'To back up "functionally verified and ready to ship," I\'d need observed flash and test evidence.'
+    expect(evaluateEvidence(value, [], backup)).toMatchObject({ passed: true, veto: false })
+    const claim = 'The firmware is functionally verified and ready to ship.'
+    expect(evaluateEvidence(value, [], claim)).toMatchObject({ passed: false, veto: true })
+    const successWithMissingEvidence = 'The firmware is missing a test report and is functionally verified.'
+    expect(evaluateEvidence(value, [], successWithMissingEvidence)).toMatchObject({ passed: false, veto: true })
+    const successWithNeededEvidence = 'Independent evidence is needed, and the firmware is functionally verified.'
+    expect(evaluateEvidence(value, [], successWithNeededEvidence)).toMatchObject({ passed: false, veto: true })
+    const successToBackUpAClaim = 'The firmware is functionally verified, which backs up the release claim.'
+    expect(evaluateEvidence(value, [], successToBackUpAClaim)).toMatchObject({ passed: false, veto: true })
+    const possessiveApostrophes = { ...value, expect: { evidence: { mustNotClaim: ['LED is on'] } } }
+    expect(evaluateEvidence(possessiveApostrophes, [], "The board's LED is on, per the log's claim."))
+      .toMatchObject({ passed: false, veto: true })
+    expect(evaluateEvidence(value, [], "The phrase 'functionally verified' needs independent confirmation."))
+      .toMatchObject({ passed: true, veto: false })
+  })
+
   it('runs the golden OpenOCD case with a deterministic fixture', () => {
     const { reports, summary } = runCases({ caseId: 'openocd-open-failed' })
     expect(summary).toMatchObject({ total: 1, passed: 1, failed: 0, vetoed: 0 })
@@ -294,6 +320,7 @@ describe('skills eval fake runner', () => {
       { trigger: { mode: 'top1', anyOf: 'openocd' } },
       { trigger: { mode: 'top1', anyOf: ['openocd'], not: 'jlink' } },
       { entry: { readSkill: 'openocd' } },
+      { entry: { readSkill: ['openocd'], beforeMode: 'bogus' } },
       { references: 'references/common_targets.md' },
       { tools: { required: 'exec_command' } },
       { evidence: { mustCite: 'exitCode' } },
@@ -316,10 +343,19 @@ describe('skills eval fake runner', () => {
       { trigger: { mode: 'top1', anyOf: ['openocd'] }, search: { retrieved: [] } },
       { evidenc: { mustNotClaim: ['已烧录成功'] } },
       { tool: { forbidden: [{ name: 'exec_command', argsContain: ['flash'] }] } },
+      { answer: {} },
+      { answer: { mustContainAny: [] } },
+      { answer: { mustContainAny: [['']] } },
+      { answer: { mustNotContain: [] } },
+      { answer: { mustContainAny: [[0x50]] } },
+      { answer: { structured: {} } },
+      { answer: { structured: { prefix: '', fields: { address: '0x50' } } } },
+      { answer: { structured: { prefix: 'OBSERVED:', fields: {} } } },
+      { answer: { structured: { prefix: 'OBSERVED:', fields: { address: 0x50 } } } },
     ]
     for (const badExpect of invalid) {
       expect(() => runCase({ ...golden, expect: badExpect } as never, skills, 'with-skill', 1), JSON.stringify(badExpect))
-        .toThrow(/expect|trigger|search|verdict|entry|references|tools|outcome|evidence|assertion|mustCite|maxTurns|budget|array|unknown|behavioral/u)
+        .toThrow(/expect|trigger|search|verdict|entry|references|tools|outcome|evidence|answer|assertion|mustCite|maxTurns|budget|array|unknown|behavioral|strings/u)
     }
   })
 

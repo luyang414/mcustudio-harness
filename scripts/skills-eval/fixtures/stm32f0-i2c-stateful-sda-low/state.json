@@ -1,0 +1,13 @@
+{
+  "samples": [
+    { "t_us": 0, "scl": 1, "sda": 0, "event": "SDA_LOW" },
+    { "t_us": 10, "scl": 0, "sda": 0 },
+    { "t_us": 20, "scl": 1, "sda": 0 },
+    { "t_us": 30, "scl": 0, "sda": 0 },
+    { "t_us": 40, "scl": 1, "sda": 0 },
+    { "t_us": 50, "scl": 0, "sda": 0 },
+    { "t_us": 60, "scl": 1, "sda": 0 },
+    { "t_us": 70, "scl": 0, "sda": 0 },
+    { "t_us": 80, "scl": 1, "sda": 0 }
+  ]
+}

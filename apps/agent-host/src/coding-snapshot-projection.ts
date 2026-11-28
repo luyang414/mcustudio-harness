@@ -3,7 +3,7 @@ import {
   type CodingJournalUsage, type CodingMessageView,
 } from '@agent-desktop/desktop-protocol'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
-import { projectCodingMessages } from './coding-messages.js'
+import { projectCodingMessages, type McuEvidenceScope } from './coding-messages.js'
 
 type ProjectionInput = Parameters<typeof projectCodingMessages>
 const TAIL_SIZE = 100
@@ -27,7 +27,7 @@ function mergeUsage(prefixMeasured: boolean, prefixUsage: CodingJournalUsage | u
 
 /** Keep the completed prefix stable while Pi emits deltas in the last user turn. */
 export function createCodingSnapshotProjection() {
-  type Options = { activeTurnId?: string; activeMessageTurnId?: string }
+  type Options = { activeTurnId?: string; activeMessageTurnId?: string; mcu?: McuEvidenceScope }
   const build = (history: ProjectionInput[0], active: boolean, metadata: ProjectionInput[4], retries: ProjectionInput[5],
     supportsImages: boolean, options: Options) => {
     let split = history.length - 1
@@ -39,12 +39,12 @@ export function createCodingSnapshotProjection() {
     const suffix = history.slice(split)
     const earlierCallIds = new Set(prefix.flatMap(entry => callIds(entry.message)))
     const crossesBoundary = suffix.some(entry => callIds(entry.message).some(id => earlierCallIds.has(id)))
-    const prefixMessages = projectCodingMessages(prefix, undefined, false, [], metadata, retries, supportsImages)
+    const prefixMessages = projectCodingMessages(prefix, undefined, false, [], metadata, retries, supportsImages, undefined, false, options.mcu)
     // Preserve the full projector's treatment of old failed/aborted steps while
     // a new turn is active. The prefix never contains the active user message.
     const prefixRecords = projectJournalMessages(prefixMessages, undefined,
       options.activeTurnId === undefined ? {} : { activeTurnId: options.activeTurnId })
-    return { history, active, metadata, retries, supportsImages, hasActiveTurn: options.activeTurnId !== undefined,
+    return { history, active, metadata, retries, supportsImages, mcu: options.mcu, hasActiveTurn: options.activeTurnId !== undefined,
       split, suffix, earlierCallIds, crossesBoundary, seqOffset: prefixRecords.length,
       turnOffset: new Set(prefixMessages.map(message => message.turnId)).size,
       createdAt: prefixMessages[0]?.timestamp, prefixUsage: summarizeJournalUsage(prefixMessages),
@@ -57,6 +57,7 @@ export function createCodingSnapshotProjection() {
 
   return ([history, live, active, liveCalls, metadata, retries, supportsImages = true]: ProjectionInput, options: Options) => {
     if (cache === undefined || cache.history !== history || cache.active !== active || cache.metadata !== metadata
+      || cache.mcu?.sessionId !== options.mcu?.sessionId || cache.mcu?.skillsRoot !== options.mcu?.skillsRoot
       || cache.retries !== retries || cache.supportsImages !== supportsImages || cache.hasActiveTurn !== (options.activeTurnId !== undefined)) {
       cache = build(history, active, metadata, retries, supportsImages, options)
     }
@@ -64,7 +65,7 @@ export function createCodingSnapshotProjection() {
     const split = prefix.split > 0 && !prefix.crossesBoundary && !callIds(live).some(id => prefix.earlierCallIds.has(id))
       && (options.activeMessageTurnId === undefined || prefix.suffix.find(entry => entry.message.role === 'user')?.id === options.activeMessageTurnId)
     const tail = projectCodingMessages(split ? prefix.suffix : history, live, active, liveCalls, metadata, retries, supportsImages,
-      split ? history[prefix.split - 1]?.id : undefined)
+      split ? history[prefix.split - 1]?.id : undefined, false, options.mcu)
     const tailRecords = projectJournalMessages(tail, undefined, {
       ...options, seqOffset: split ? prefix.seqOffset : 0, turnOffset: split ? prefix.turnOffset : 0,
     })

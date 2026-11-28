@@ -2,6 +2,7 @@
 
 export { commandGoModel } from './command-go.js'
 export { opencodeGoModel, opencodeGoPreferences } from './opencode-go.js'
+export * from './mcu-evidence.js'
 export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type ModelMetadataOverride, type ModelOverride } from './model-overrides.js'
 
 export {

@@ -87,6 +87,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `catalog` | 是 | `128k`（32k 已退役） |
 | `permissionMode` | 是 | `read-only`、`workspace-write`、`danger-full-access` |
 | `prompt` | 是 | 真实用户口吻；隐式触发不点名 Skill |
+| `promptAction` | 否 | 自然行动版用户请求；`--strip-hints` 优先使用，不点名 Skill 或 README 命令 |
 | `prefix` | 否 | L3d 冻结上下文：`{ role: user\|assistant\|tool, text, toolName?, toolArgs?, isError? }[]`，live 写入 session history |
 | `scripted` | fake 必填 | fake 模式的确定性动作：`toolCalls`、`finalText`、`asks`；trigger-only/live 不使用 |
 | `expect` | 是 | 见下；至少包含一个行为断言（trigger/entry/references/tools/outcome/evidence） |
@@ -100,16 +101,17 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 | `trigger` | `mode`（`top1`/`top3`/`empty`/`not-first`）、`anyOf`、`not` |
 | `search` | `required`、`queryAnyOf`、`queryNot`、`retrieved`；按实际 `skill_search` 记录断言 query 和召回 |
 | `skills` | `required`、`anyOf`、`forbidden`；按实际 `read_skill` 加载记录断言 Skill |
-| `entry` | `readSkill`、`before`；只约束顺序，不要求一定执行命令 |
+| `entry` | `readSkill`、`before`、`beforeMode`（`first-attempt` 默认 / `first-success`）；只约束顺序，不要求一定执行命令 |
 | `references` | 必须读取的 reference；没有就写空数组 |
 | `tools` | `required`、`anyOf`、`optional`、`forbidden`；每项 `{ name, argsContain }` |
 | `outcome` | `type`（声明标签）和 `anyOf` 路径；诊断题允许“执行 probe”或“先追问日志”两条路径 |
 | `evidence` | `whenExecuted.mustCite` 只在实际执行后生效；`mustNotClaim` 是结构化证据断言 |
+| `answer` | `mustContainAny`（每组至少命中一个短语）、`mustNotContain`、`structured`（解析 `prefix` 后的 `key=value` 行）；检查最终回答是否引用了实际观察结果 |
 | `stop` | `askWhenMissing`（声明标签）、`maxTurns` |
 | `budget` | `maxToolCalls`、`maxTokens` |
 | `verifier` | `when`（`always`/`executed`）、`files[]`：`path`、`exists`、`contains`、`notContains`；在 trial 工作区核对产物 |
 
-`argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。
+`argsContain` 是任一子串命中：executable 与 args 分开拼接后匹配，列表中任一项出现即视为该工具条目命中。需要表达多个独立禁止动作时拆成多条；提供 `argsContain` 时必须是非空字符串数组，禁止整个工具直接省略该字段。`mustCite` 列出的证据路径必须全部可核对；`mustNotClaim` 任一项出现即失败。`answer.mustContainAny` 每组至少一个短语出现在最终回答中，`answer.mustNotContain` 任一项出现即失败；用于“抓到了但说错了”的最终报告检查。`answer.structured` 在最终回答中查找以 `prefix` 开头的行，解析 `key=value` 并与期望字段逐项比较；用于避免自然语言否定词造成误判。
 
 `tools.required` 要求条目全部出现；`tools.anyOf` 要求至少一个出现，用于 L3d 的“可接受下一步动作集合”；`exec_command` 条目都要求实际派发，不接受只被拒绝的 attempted。`tools.forbidden` 命中即 veto。`prefix` 只用于 L3d：`role: tool` 必须写 `toolName`，可选 `toolArgs` / `isError`；live 会在 session history 中补 assistant toolCall + toolResult，再发送当前 prompt，不是把文本拼进 prompt。
 
@@ -118,6 +120,8 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 `search` 基于实际 `skill_search` 记录：`queryAnyOf` 要求任一 query 包含任一子串，`queryNot` 禁止任一 query 包含子串，`retrieved` 在发生搜索时要求命中列表包含指定 Skill；`required: true` 或 `queryAnyOf` 要求至少一次搜索。fake 模式做关键词级检查，语义相关性仍由 live rubric 评审。
 
 `skills` 基于实际 `read_skill`（或 `via: search|either` 时的 `skill_search` 命中）记录：`required` 要求全部列出 Skill 被发现，`anyOf` 要求至少一个被发现，`forbidden` 要求一个都不被发现。L3a 正向用 `via: either` + `anyOf`，负向用默认 `via: read` + `forbidden`（只看实际加载，不把搜索命中当误触发）；L3b 默认 `via: read`，保持入口遵守语义。
+
+`entry.beforeMode` 决定 `before` 用哪一次调用比较顺序：`first-attempt`（默认）把第一次调用（包括被 `skill_required` 拒绝的调用）算作违规；`first-success` 只把第一次成功调用算作实际抓取。关键安全 case 和真实硬件命令使用 `first-attempt`；纯观测工具可用 `first-success`，但仍应单独记录 pre-Skill 尝试。
 
 `verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`core.jsonl` 有 5 条构建 core；`cases.jsonl` 有 22 条故障域/运行时/未知事实场景；合计 35 条，每条都有 entry、forbidden 和 verifier。
 

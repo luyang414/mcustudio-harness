@@ -316,6 +316,7 @@ if (process.argv.includes('--local-dsh-host')) {
       userTerminal: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-terminal', input),
       nativeOpen: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-native-open', input),
       sessionExport: (input: unknown): Promise<{ cancelled?: boolean; markdown?: string }> => ipcRenderer.invoke('desktop:dsh-session-export', input),
+      mcuEvidence: (input: unknown): Promise<{ id?: string; text?: string; cancelled?: boolean }> => ipcRenderer.invoke('desktop:dsh-mcu-evidence', input),
       getPreferences: (): Promise<DesktopPreferences> =>
         ipcRenderer.invoke('desktop:dsh-preferences') as Promise<DesktopPreferences>,
       settingsDocument: (request: SettingsDocumentRequest): Promise<SettingsDocumentResult> =>

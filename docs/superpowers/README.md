@@ -16,6 +16,8 @@
 | 5 | [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md) | embeddedskills 审计、路由与单 hub 重构计划 |
 | 6 | [2026-11-26-embeddedskills-asset-quality-plan.md](plans/2026-11-26-embeddedskills-asset-quality-plan.md) | SKILL 主体、脚本与参考文档的渐进披露和脚本契约优化计划 |
 | 7 | [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md) | Skill 合规、触发、执行与真实问题覆盖验证计划 |
+| 8 | [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md) | 状态化 MCU 环境与 thin 环境的配对实验 |
+| 9 | [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md) | USART 会话结果与真实失败回归实施计划（评审稿） |
 
 ## 阅读顺序
 
@@ -25,10 +27,12 @@
 4. Skill 审计与重构独立阅读 [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md)，不并入系统提示词实施顺序。
 5. 资产质量阅读 [2026-11-26-embeddedskills-asset-quality-plan.md](plans/2026-11-26-embeddedskills-asset-quality-plan.md)，先定正文、脚本和 reference 契约，再进入行为评估。
 6. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界、真实语料覆盖、配对基线和阈值。
+7. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对，不直接改现有 L3b。
+8. 会话证据和失败回归阅读 [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md)，从 USART 的 LED 误报评审首期范围。
 
 ## 范围
 
-- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）。
+- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）；状态化环境与 thin 环境配对实验（第 8 篇）。
 - 范围外：模型路由、权限引擎实现、工具执行实现、产品文案、用户界面措辞。
 
 ## 依据

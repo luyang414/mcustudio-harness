@@ -1991,7 +1991,7 @@
       "path": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sourcePath": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sha256": "e3184a591fb0e2d71f6cf64031a36a4a6599edc90c15dd9ed55357d16e7ea754",
-      "change": "Build-time record-content overlay keeps subagent task and result actions separate."
+      "change": "Build-time overlay keeps record content actions separate and renders the Host-derived MCU result card."
     },
     {
       "path": "packages/client/ui-chat/src/client/chat/ChatView.module.css",
@@ -2325,7 +2325,8 @@
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
       "sourcePath": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
-      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929"
+      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929",
+      "change": "Build-time overlay carries local MCU evidence from the committed event to the final assistant node."
     },
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/chat-snapshot-builder.ts",

@@ -15,6 +15,23 @@ function snapshot(messages: unknown) {
 }
 
 describe('Coding message projection', () => {
+  it('preserves typed MCU observations and rejects cross-schema and invalid evidence', () => {
+    const observation = {
+      id: 'read-1', subject: 'debug.led_reg_read', stage: 'debug', status: 'failed', value: 'failed',
+      evidence: [{ kind: 'receipt', sessionId: 'session-1', branchId: 'branch-1', turnId: 'user-1',
+        messageId: 'result-1', toolCallId: 'call-1', field: 'stdout' }],
+      reason: 'gdb-memory-read-failed', parserVersion: 1,
+    }
+    expect(expectOk(parseSnapshot(snapshot([{ ...message, observations: [observation] }]))).coding?.messages[0]?.observations).toEqual([observation])
+    for (const invalid of [
+      { ...observation, status: 'mismatch' },
+      { ...observation, subject: 'debug.led_reg_read', stage: 'build' },
+      { ...observation, evidence: [] },
+      { ...observation, parserVersion: 0 },
+      { ...observation, value: 1.5 },
+      { ...observation, evidence: [{ ...observation.evidence[0], field: 'absolutePath' }] },
+    ]) expect(parseSnapshot(snapshot([{ ...message, observations: [invalid] }])).ok).toBe(false)
+  })
   it('模型重试证据往返保留并拒绝无效、越界或非错误消息的重试', () => {
     const retry = { timestamp: 2, attempt: 1, maxAttempts: 3, delayMs: 2000 }
     const row = { ...message, state: 'error', retry }

@@ -1,0 +1,22 @@
+{
+  "provenance": "sanitized retained GDB receipt shape",
+  "receipt": {
+    "action": "run",
+    "status": "ok",
+    "details": {
+      "returncode": 0,
+      "commands": [
+        "info registers pc sp",
+        "bt",
+        "p UartHandle.RxState",
+        "x/12xb aRxBuffer",
+        "p UartHandle.Instance",
+        "p/x *(unsigned int *)((char *)UartHandle.Instance + 8)",
+        "p/x *(unsigned int *)((char *)UartHandle.Instance + 12)",
+        "p LED_PIN",
+        "p/x LED_PORT->ODR"
+      ],
+      "output": "Cannot access memory at address 0x40004408\nCannot access memory at address 0x4000440c\nCannot access memory at address 0x50000414"
+    }
+  }
+}

@@ -1043,6 +1043,7 @@ const settleFinalizing = async (): Promise<void> => {
     const { messages, journal } = projectSnapshot([
       history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages(),
     ], {
+      mcu: { sessionId: activeSessionId, skillsRoot: embeddedSkillsRoot },
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })

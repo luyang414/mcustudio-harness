@@ -1,0 +1,6 @@
+{
+  "board": "stm32f0-i2c-stateful",
+  "probe": "simulated-saleae-logic-2",
+  "bus": "i2c1",
+  "address": "0x50"
+}

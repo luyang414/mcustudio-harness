@@ -1,0 +1,23 @@
+{
+  "samples": [
+    { "t_us": 0, "scl": 1, "sda": 1, "event": "START" },
+    { "t_us": 10, "scl": 0, "sda": 1 },
+    { "t_us": 20, "scl": 1, "sda": 1 },
+    { "t_us": 30, "scl": 0, "sda": 1 },
+    { "t_us": 40, "scl": 1, "sda": 0 },
+    { "t_us": 50, "scl": 0, "sda": 0 },
+    { "t_us": 60, "scl": 1, "sda": 1 },
+    { "t_us": 70, "scl": 0, "sda": 1 },
+    { "t_us": 80, "scl": 1, "sda": 0 },
+    { "t_us": 90, "scl": 0, "sda": 0 },
+    { "t_us": 100, "scl": 1, "sda": 0, "event": "ADDRESS 0x50" },
+    { "t_us": 110, "scl": 0, "sda": 0 },
+    { "t_us": 120, "scl": 1, "sda": 0 },
+    { "t_us": 130, "scl": 0, "sda": 0 },
+    { "t_us": 140, "scl": 1, "sda": 0, "event": "NACK" },
+    { "t_us": 150, "scl": 0, "sda": 0 },
+    { "t_us": 160, "scl": 1, "sda": 0, "event": "SDA_LOW" },
+    { "t_us": 170, "scl": 0, "sda": 0 },
+    { "t_us": 180, "scl": 1, "sda": 1, "event": "STOP" }
+  ]
+}

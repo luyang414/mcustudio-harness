@@ -105,6 +105,9 @@ export interface LocalDshBridge {
   writeClipboard?(text: string): Promise<boolean>
   nativeOpen?(input: Record<string, unknown>): Promise<unknown>
   sessionExport?(input: { context: CodingActionContext; kind: 'save' | 'markdown' }): Promise<{ cancelled?: boolean; markdown?: string }>
+  mcuEvidence?(input: { context: CodingActionContext } & (
+    { kind: 'preview'; messageId: string; includeContext: boolean } | { kind: 'save' | 'discard'; id: string }
+  )): Promise<{ id?: string; text?: string; cancelled?: boolean }>
   getPreferences?(): Promise<LocalDshPreferences>
   setPreferences?(patch: LocalDshPreferencesPatch): Promise<boolean>
   setDeveloperToolsEnabled?(enabled: boolean): Promise<boolean>

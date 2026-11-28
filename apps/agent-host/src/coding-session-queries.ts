@@ -10,6 +10,7 @@ import { ATTACHMENT_METADATA, restoreAttachmentMetadata, restoreLegacyImageMetad
 import { neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
 import { MAX_PROMPT_CHARS } from '@agent-desktop/desktop-protocol'
 import { ValidatedHistoryCache } from './history-cache.js'
+import { mcuEvidenceDraft } from './mcu-evidence-draft.js'
 
 export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string }
 export interface CodingQueryOptions { readonly signal?: AbortSignal; readonly maxScanBytes?: number; readonly maxScanMs?: number; readonly now?: () => number }
@@ -75,10 +76,11 @@ async function readHistory(workspace: CodingQueryWorkspace, summary: CodingSessi
   return historyCache.get(file, fingerprint, () => readHostSessionHistory(file, { ...(signal === undefined ? {} : { signal }), maxBytes }),
     history => history.bytesRead * 2 + history.branch.length * 256)
 }
-function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map(), fullText = false) {
+function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map(), fullText = false, sessionId?: string) {
   const metadata = restoreAttachmentMetadata(history.branch.filter(entry => entry.type === 'custom' && entry.customType === ATTACHMENT_METADATA).map(entry => entry.type === 'custom' ? entry.data : undefined))
   restoreLegacyImageMetadata(history.messages, metadata)
-  return projectCodingMessages(history.messages, undefined, false, [], metadata, retries, true, undefined, fullText)
+  return projectCodingMessages(history.messages, undefined, false, [], metadata, retries, true, undefined, fullText,
+    sessionId === undefined ? undefined : { sessionId, skillsRoot: resolve(import.meta.dirname, '../resources/embeddedskills') })
 }
 function summaryFromHistory(summary: CodingSessionSummary, history: HostSessionHistory): CodingSessionSummary {
   const createdAt = history.createdAt !== undefined && Number.isSafeInteger(history.createdAt) && history.createdAt > 0 ? history.createdAt : summary.createdAt
@@ -107,7 +109,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
   if (query.kind === 'skills') return { kind: 'error', code: 'unavailable', message: 'Skills are available only from the active Pi resource loader' }
   const now = options.now ?? Date.now
   const deadline = now() + Math.min(options.maxScanMs ?? MAX_SCAN_MS, MAX_SCAN_MS)
-  const scanByteLimit = query.kind === 'history' || query.kind === 'recordContent' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
+  const scanByteLimit = query.kind === 'history' || query.kind === 'recordContent' || query.kind === 'mcuEvidenceDraft' ? MAX_HISTORY_BYTES : MAX_SCAN_BYTES
   const maxScanBytes = Math.max(0, Math.trunc(Math.min(options.maxScanBytes ?? scanByteLimit, scanByteLimit)))
   let scanned = 0
   const checkBudget = () => {
@@ -121,7 +123,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
     checkBudget()
     return history
   }
-  if (query.kind === 'history' || query.kind === 'recordContent') {
+  if (query.kind === 'history' || query.kind === 'recordContent' || query.kind === 'mcuEvidenceDraft') {
     const workspace = workspaces.find(item => item.workspaceId === (query.kind === 'history' ? query.workspaceId ?? activeWorkspaceId : activeWorkspaceId))
     if (!workspace) return failure('not-found')
     let summaries: CodingSessionSummary[]
@@ -133,7 +135,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       if (query.kind === 'history' && query.cursor !== undefined && cursor === undefined) return failure('cursor-invalid')
       // Pi may not have created a file for a registered blank session yet.
       if (summary.blank === true && lstatSync(sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), summary.id), { throwIfNoEntry: false }) === undefined) {
-        if (query.kind === 'recordContent') return failure('not-found')
+        if (query.kind !== 'history') return failure('not-found')
         const prefix = createHash('sha256').digest('hex')
         const generation = `empty:${prefix}`
         const nextCursor = cursorValue(workspace.workspaceId, summary.id, generation, -1, 0, prefix)
@@ -154,7 +156,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const cacheKey = workspace.workspaceRoot + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
-        const records = projectJournalMessages(messagesFromHistory(history, retries, true))
+        const records = projectJournalMessages(messagesFromHistory(history, retries, true, summary.id))
         const prefixHashes: string[] = []
         const hash = createHash('sha256')
         let weight = 0
@@ -168,6 +170,11 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
         historyIndexes.store(cacheKey, signature, index, weight)
       }
       const records = index.records
+      if (query.kind === 'mcuEvidenceDraft') {
+        const text = mcuEvidenceDraft(records, query.context.sessionId, workspace.workspaceRoot, query.messageId, query.includeContext)
+        checkBudget()
+        return text === undefined ? failure('not-found') : { kind: 'mcuEvidenceDraft', text }
+      }
       if (query.kind === 'recordContent') {
         const record = records[query.seq]
         if (record === undefined) return failure('not-found')

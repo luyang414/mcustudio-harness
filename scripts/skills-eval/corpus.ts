@@ -10,9 +10,7 @@ export interface CorpusLoad {
 }
 
 /**
- * Load trigger-only L3 cases. Each `.jsonl` file contains one Case v1 object per
- * line; `scripted` is intentionally absent because live mode must produce the
- * actions from the real model.
+ * Load Case v1 records from one JSONL file or the immediate files of a directory.
  */
 export function loadCorpus(path = DEFAULT_CORPUS_DIR): CorpusLoad {
   if (!existsSync(path)) throw new Error(`corpus path does not exist: ${path}`)
