@@ -11,7 +11,7 @@ import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id
 
 const here = dirname(fileURLToPath(import.meta.url))
 const output = resolve(here, '../../../dist/desktop')
-const installer = join(output, 'Agent-Desktop-Setup-0.0.0-x64.exe')
+const installer = join(output, 'McuStudio-Harness-Setup-0.0.0-x64.exe')
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(
   (entry): entry is [string, string] => entry[1] !== undefined
     && !/^(?:MCU_|COMMAND_GO_|DSH_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/iu.test(entry[0]),

@@ -47,3 +47,17 @@ export function mcpServerTrusted(file: string, workspaceId: string, server: McpS
   const hash = mcpServerConfigHash(server)
   return readMcpTrust(file).some(row => row.workspaceId === workspaceId && row.serverId === server.id && row.configHash === hash)
 }
+
+/** 把旧 workspaceId 的信任记录迁移到 canonical ID；保留无法映射的记录。 */
+export function migrateMcpTrustWorkspaceIds(file: string, mappings: ReadonlyMap<string, string>): void {
+  if (mappings.size === 0) return
+  const grants = readMcpTrust(file)
+  let changed = false
+  const next = grants.map(grant => {
+    const mapped = mappings.get(grant.workspaceId)
+    if (mapped === undefined || mapped === grant.workspaceId) return grant
+    changed = true
+    return { ...grant, workspaceId: mapped }
+  })
+  if (changed) writeMcpTrust(file, next)
+}

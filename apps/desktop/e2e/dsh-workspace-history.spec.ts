@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
+import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id'
 
@@ -17,9 +18,8 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
   const b = join(root, 'chip-knowledge-research')
   const profile = join(root, 'profile')
   const time = Date.now() - 5 * 60_000
-  const id = (path: string) => `workspace-${createHash('sha256').update(process.platform === 'win32' ? path.toLowerCase() : path).digest('hex')}`
-  const aId = id(a)
-  const bId = id(b)
+  const aId = workspaceIdForRoot(a)
+  const bId = workspaceIdForRoot(b)
   function seed(path: string, sessions: { id: string; name: string; text: string }[]) {
     const state = join(path, '.mcu-desktop')
     mkdirSync(join(state, 'agent', 'sessions'), { recursive: true })

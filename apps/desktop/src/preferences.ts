@@ -1,7 +1,8 @@
 /** 通用设置偏好：Electron 主进程是唯一写入者，Host 只读（见工程手册）。 */
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join } from 'node:path'
+import { dirname, join } from 'node:path'
+import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { parseModelOverride, readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
 
 /** DSH `ui-theme` 命名空间对应的主题偏好。 */
@@ -277,14 +278,24 @@ function sanitizeTerminal(raw: unknown): TerminalPreferences | undefined {
   }
 }
 
+/** 解析可选的 Pi 环境目录；undefined 表示未设置，null 表示非法。 */
+function parseAgentDir(value: unknown): string | null | undefined {
+  if (value === undefined || value === null || value === '') return undefined
+  if (typeof value !== 'string' || value.length > 1024) return null
+  try {
+    return optionalAbsolutePath('agentDir', value)
+  } catch {
+    return null
+  }
+}
+
 /** Pi 环境：agentDir 只接受绝对路径；空串/缺省表示跟随 Pi 默认目录。 */
 function sanitizeEnvironment(raw: unknown): EnvironmentPreferences | undefined {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return undefined
   const record = raw as Record<string, unknown>
-  const agentDir = record['agentDir']
-  if (agentDir === undefined || agentDir === null || agentDir === '') return {}
-  if (typeof agentDir !== 'string' || agentDir.length > 1024 || !isAbsolute(agentDir.trim())) return undefined
-  return { agentDir: agentDir.trim() }
+  const agentDir = parseAgentDir(record['agentDir'])
+  if (agentDir === null) return undefined
+  return agentDir === undefined ? {} : { agentDir }
 }
 
 /** 会话外观：目前只有输入框增长高度一个枚举。 */
@@ -575,10 +586,9 @@ export function validatePreferencesPatch(current: DesktopPreferences, patch: unk
           if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
           const record = section as Record<string, unknown>
           if (!Object.keys(record).every(key => key === 'agentDir')) return undefined
-          const agentDir = record['agentDir']
-          if (agentDir !== undefined && agentDir !== null && (typeof agentDir !== 'string' || agentDir.length > 1024
-            || (agentDir.trim() !== '' && !isAbsolute(agentDir.trim())))) return undefined
-          next.uiEnvironment = typeof agentDir === 'string' && agentDir.trim() !== '' ? { agentDir: agentDir.trim() } : {}
+          const agentDir = parseAgentDir(record['agentDir'])
+          if (agentDir === null) return undefined
+          next.uiEnvironment = agentDir === undefined ? {} : { agentDir }
         }
         if ('uiNotifications' in input) {
           const section = input['uiNotifications']

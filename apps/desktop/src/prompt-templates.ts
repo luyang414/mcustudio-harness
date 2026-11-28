@@ -26,9 +26,12 @@ const MAX_TEMPLATE_BYTES = 128 * 1024
 
 /** 全局目录跟随 Pi 的 agent 目录；项目目录固定在工作区 `.pi/prompts`。 */
 export function promptTemplateDirs(workspaceRoot: string, agentDir?: string): { globalDir: string; projectDir: string } {
-  const root = agentDir !== undefined && agentDir.trim() !== ''
-    ? agentDir.trim()
-    : (process.env.MCU_PI_AGENT_DIR?.trim() || process.env.PI_AGENT_DIR?.trim() || join(homedir(), '.pi', 'agent'))
+  const configured = process.env.MCU_PI_AGENT_DIR
+  const piConfigured = process.env.PI_AGENT_DIR
+  const root = agentDir !== undefined && agentDir.trim() !== '' ? agentDir
+    : configured !== undefined && configured.trim() !== '' ? configured
+      : piConfigured !== undefined && piConfigured.trim() !== '' ? piConfigured
+        : join(homedir(), '.pi', 'agent')
   return { globalDir: join(root, 'prompts'), projectDir: join(workspaceRoot, '.pi', 'prompts') }
 }
 

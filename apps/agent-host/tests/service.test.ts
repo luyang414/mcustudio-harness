@@ -223,6 +223,13 @@ describe('HostService', () => {
       MCU_WORKSPACE_ROOT: options.root,
       MCU_CONTRACT_PATH: options.contractPath,
     })
+    const blankMcp = createHostServiceFromEnv({
+      MCU_WORKSPACE_ROOT: options.root,
+      MCU_SESSION_MODE: 'chat',
+      MCU_MCP_CONFIG: '   ',
+    })
+    bridges.push(blankMcp)
+    expect(blankMcp.mode).toBe('workspace')
     bridges.push(none, forced, real)
     expect(none.mode).toBe('demo')
     expect(forced.mode).toBe('demo')

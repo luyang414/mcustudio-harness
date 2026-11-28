@@ -10,7 +10,8 @@
  * 启动和普通 Coding 保持原路径，知识调用按配置原因失败。
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
+import { isPathInside } from '@agent-desktop/agent-host/path-safety'
 
 /** 与 `scripts/knowledge-resources.ts` 的清单格式一致；Host/Main 只认这个版本。 */
 const RESOURCE_FORMAT = 'mcu-desktop-knowledge-resources/0.1'
@@ -38,9 +39,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function insideRoot(root: string, candidate: string): boolean {
-  const tail = relative(resolve(root), resolve(candidate))
-  return tail === '' || (!isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`))
+function insideProblem(root: string, candidate: string, label: string): string | undefined {
+  try {
+    return isPathInside(root, candidate) ? undefined : `packaged knowledge ${label} escapes the install directory: ${candidate}`
+  } catch {
+    return `packaged knowledge ${label} cannot be verified against the install directory: ${candidate}`
+  }
 }
 
 function isFile(path: string): boolean {
@@ -94,10 +98,12 @@ export function packagedKnowledgeEnvironment(resourcesPath: string, env: NodeJS.
   const pythonPath = resolve(root, python)
   const skillsRoot = resolve(root, skills)
   for (const [label, path] of [['entry', entryPath], ['python', pythonPath]] as const) {
-    if (!insideRoot(root, path)) return { env: {}, problem: `packaged knowledge ${label} escapes the install directory: ${path}` }
+    const problem = insideProblem(root, path, label)
+    if (problem !== undefined) return { env: {}, problem }
     if (!isFile(path)) return { env: {}, problem: `packaged knowledge ${label} is missing: ${path}` }
   }
-  if (!insideRoot(root, skillsRoot)) return { env: {}, problem: `packaged knowledge skills root escapes the install directory: ${skillsRoot}` }
+  const skillsProblem = insideProblem(root, skillsRoot, 'skills root')
+  if (skillsProblem !== undefined) return { env: {}, problem: skillsProblem }
   if (!isDirectory(skillsRoot)) return { env: {}, problem: `packaged knowledge skills root is missing: ${skillsRoot}` }
 
   const defaults: Record<string, string> = {

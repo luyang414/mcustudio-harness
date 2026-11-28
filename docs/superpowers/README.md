@@ -1,6 +1,6 @@
 # Agent 提示词与 Skill 工作流设计与优化
 
-本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地；同时收录 MCU 工程知识初始化核对的设计讨论稿和 embeddedskills 审计、路由、资产质量与重构计划。
+本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地；同时收录 MCU 工程知识初始化核对的设计讨论稿、embeddedskills 审计、路由、资产质量与重构计划，以及路径身份与数据根迁移计划。
 
 主文档使用**中文**写作。
 
@@ -18,6 +18,7 @@
 | 7 | [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md) | Skill 合规、触发、执行与真实问题覆盖验证计划 |
 | 8 | [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md) | 状态化 MCU 环境与 thin 环境的配对实验 |
 | 9 | [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md) | USART 会话结果与真实失败回归实施计划（评审稿） |
+| 10 | [2026-11-28-path-identity-and-data-root-plan.md](plans/2026-11-28-path-identity-and-data-root-plan.md) | 路径身份、数据根与迁移分阶段计划（评审稿） |
 
 ## 阅读顺序
 
@@ -32,7 +33,7 @@
 
 ## 范围
 
-- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）；状态化环境与 thin 环境配对实验（第 8 篇）。
+- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）；状态化环境与 thin 环境配对实验（第 8 篇）；路径身份与数据根迁移（第 10 篇）。
 - 范围外：模型路由、权限引擎实现、工具执行实现、产品文案、用户界面措辞。
 
 ## 依据

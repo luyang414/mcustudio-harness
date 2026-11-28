@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { lstat, open } from 'node:fs/promises'
-import { delimiter, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { delimiter, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   createCodingTools,
   PeripheralEditRecoveryError,
@@ -31,6 +31,8 @@ import {
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
+import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
+import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
@@ -659,7 +661,10 @@ function trustedPathOf(env: NodeJS.ProcessEnv): string | undefined {
 function readOnlyRootsOf(env: NodeJS.ProcessEnv): string[] {
   const raw = env.MCU_READ_ONLY_ROOTS
   if (raw === undefined || raw.trim() === '') return []
-  return raw.split(delimiter).map(value => value.trim()).filter(value => value !== '')
+  return raw.split(delimiter).filter(value => value.trim() !== '').map(value => {
+    if (!isAbsolute(value)) throw new Error('MCU_READ_ONLY_ROOTS entries must be absolute paths')
+    return value
+  })
 }
 
 const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files'] as const
@@ -684,10 +689,17 @@ interface CodingRunState {
 
 }
 
-/** 请求证据密钥目录必须在工作区外；工作区内会把密钥暴露给文件工具。 */
-function insideWorkspace(root: string, candidate: string): boolean {
-  const rel = relative(root, resolve(candidate))
-  return rel === '' || (!isAbsolute(rel) && rel !== '..' && !rel.startsWith(`..${sep}`))
+function absoluteEnvPath(env: NodeJS.ProcessEnv, name: string): string | undefined {
+  return optionalAbsolutePath(name, env[name])
+}
+
+/** 边界无法确认时按“在工作区内”处理，关闭可选能力而不是放行。 */
+function pathInsideOrUnknown(root: string, candidate: string): boolean {
+  try {
+    return isPathInside(root, candidate)
+  } catch {
+    return true
+  }
 }
 
 export function createCodingService(
@@ -695,11 +707,17 @@ export function createCodingService(
   env: NodeJS.ProcessEnv = process.env,
   deps: CodingServiceDeps = {},
 ): CodingService {
+  if (!isAbsolute(config.workspaceRoot)) throw new Error('workspaceRoot must be an absolute path')
   const workspaceRoot = resolve(config.workspaceRoot)
-  const workspaceId = `workspace-${createHash('sha256').update(process.platform === 'win32' ? workspaceRoot.toLowerCase() : workspaceRoot).digest('hex')}`
+  const configuredWorkspaceId = env.MCU_WORKSPACE_ID?.trim()
+  const workspaceId = configuredWorkspaceId !== undefined && /^workspace-[\da-f]{64}$/u.test(configuredWorkspaceId)
+    ? configuredWorkspaceId : workspaceIdForRoot(workspaceRoot)
   const stateRoot = join(workspaceRoot, '.mcu-desktop')
   const agentDir = join(stateRoot, 'agent')
-  const globalPromptDir = join(env.MCU_PI_AGENT_DIR?.trim() || defaultAgentDir(), 'prompts')
+  const piAgentDir = absoluteEnvPath(env, 'MCU_PI_AGENT_DIR')
+  const preferenceDir = absoluteEnvPath(env, 'MCU_PREFERENCE_DIR')
+  const evidenceKeyDir = absoluteEnvPath(env, 'MCU_EVIDENCE_KEY_DIR') ?? preferenceDir
+  const globalPromptDir = join(piAgentDir ?? defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
   const externalReadOnlyRoots = readOnlyRootsOf(env)
@@ -816,7 +834,7 @@ export function createCodingService(
     if (isPermissionMode(granted)) { applyPermission(granted, 'session'); return }
     const recorded = readSessionPermissionGrant(workspaceRoot, workspaceId, sessionId, env)
     if (isPermissionMode(recorded)) { applyPermission(recorded, 'session'); return }
-    const fallback = readHostPreferences(env).defaultPermissionMode
+    const fallback = readHostPreferences(workspaceRoot, env).defaultPermissionMode
     if (isPermissionMode(fallback)) { applyPermission(fallback, 'default'); return }
     applyPermission('workspace-write', 'fallback')
   }
@@ -958,7 +976,7 @@ const settleFinalizing = async (): Promise<void> => {
     return result
   }
   // 提供方设置：一个按需创建、与会话 binding 分离的 ModelRuntime，读 Pi 原生 auth/models 文件。
-  const providerPaths: ProviderPaths = defaultProviderPaths(env.MCU_PI_AGENT_DIR?.trim() || undefined)
+  const providerPaths: ProviderPaths = defaultProviderPaths(piAgentDir)
   let providerRuntime: Promise<ModelRuntime> | undefined
   const getProviderRuntime = () => (providerRuntime ??= (deps.createProviderRuntime ?? createProviderRuntime)(providerPaths))
 
@@ -1016,7 +1034,7 @@ const settleFinalizing = async (): Promise<void> => {
     if (sessionEffort !== undefined && levels.includes(sessionEffort)) return sessionEffort
     // 会话已有记录但没有 effort（v1 `{}` 或 v2 的 Default）：这是显式选择模型默认，不再看全局 effort。
     if (selection !== undefined) return undefined
-    const global = readHostPreferences(env).defaultModelSelection
+    const global = readHostPreferences(workspaceRoot, env).defaultModelSelection
     if (global !== undefined && modelConfig !== undefined
       && global.providerId === modelConfig.providerId && global.modelId === modelConfig.modelId
       && global.reasoningEffort !== undefined && levels.includes(global.reasoningEffort)) return global.reasoningEffort
@@ -1206,7 +1224,7 @@ const settleFinalizing = async (): Promise<void> => {
     const envConfig = readModelConfig(env)
     if (envConfig !== undefined) return envConfig
     if (config.model !== undefined) return config.model
-    const global = readHostPreferences(env).defaultModelSelection
+    const global = readHostPreferences(workspaceRoot, env).defaultModelSelection
     if (global !== undefined) return configOfSelection(global)
     const persisted = readPersistedModel(stateRoot)
     if (persisted !== undefined) return persisted
@@ -1214,7 +1232,7 @@ const settleFinalizing = async (): Promise<void> => {
     return picked === undefined ? undefined : { ...picked, api: picked.api ?? 'openai-completions' }
   }
   const currentModelOverrides = () => {
-    const preferences = readHostPreferences(env).uiModels
+    const preferences = readHostPreferences(workspaceRoot, env).uiModels
     const byRoute = new Map<string, ModelMetadataOverride>()
     for (const row of [...(preferences?.contextOverrides ?? []), ...(preferences?.overrides ?? [])]) {
       const { providerId, modelId, ...metadata } = row
@@ -1245,7 +1263,7 @@ const settleFinalizing = async (): Promise<void> => {
     const override = currentModelOverrides()(next.providerId, next.modelId)
     const effective = override === undefined ? next : { ...next, metadataOverride: override }
     const created = await (deps.createModel ?? (model => createModelBinding(model,
-      env.MCU_PI_AGENT_DIR?.trim() ? { agentDir: env.MCU_PI_AGENT_DIR.trim() } : {})))(effective)
+      piAgentDir === undefined ? {} : { agentDir: piAgentDir })))(effective)
     // OpenCode/OpenRouter 的免费模型按模型名以 -free / :free 结尾，通常不要求本地凭据。
     const freeModel = /(?:^|[-:])free$/iu.test(next.modelId)
     const hasCredential = freeModel || next.apiKey !== undefined
@@ -1449,9 +1467,8 @@ const settleFinalizing = async (): Promise<void> => {
       workspace: workspaceRoot,
     })
     const python = canMutate ? await embeddedPython : undefined
-    const preferences = env.MCU_PREFERENCE_DIR?.trim()
-    const toolConfig = preferences && isAbsolute(preferences) && !insideWorkspace(workspaceRoot, preferences)
-      ? join(preferences, 'embeddedskills', 'tools.json') : undefined
+    const toolConfig = preferenceDir !== undefined && !pathInsideOrUnknown(workspaceRoot, preferenceDir)
+      ? join(preferenceDir, 'embeddedskills', 'tools.json') : undefined
     const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', 'mcu_peripheral_edit'])
     const allowsTool = (name: string): boolean => {
       if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
@@ -1521,8 +1538,8 @@ const settleFinalizing = async (): Promise<void> => {
       skillCarryover: env.MCU_CODING_SKILL_CARRYOVER !== '0',
       requestEvidenceV2: env.MCU_CODING_REQUEST_EVIDENCE_V2 !== '0',
       // 密钥放工作区外的用户级私有目录；工作区内或未注入时退回进程内随机密钥，不落工作区。
-      ...(env.MCU_PREFERENCE_DIR === undefined || insideWorkspace(workspaceRoot, env.MCU_PREFERENCE_DIR)
-        ? {} : { evidenceKeyDir: env.MCU_PREFERENCE_DIR }),
+      ...(evidenceKeyDir === undefined || pathInsideOrUnknown(workspaceRoot, evidenceKeyDir)
+        ? {} : { evidenceKeyDir }),
       projectResourceGrants: deps.projectResourceGrants ?? (() => readProjectResourceGrants(workspaceRoot, env)),
       codingToolAllowed: allowsTool,
       ...(env.MCU_CODING_SUBAGENTS === '1' ? {
@@ -1987,7 +2004,7 @@ const settleFinalizing = async (): Promise<void> => {
         binding = undefined
         return
       }
-      const mcpConfigPath = env.MCU_MCP_CONFIG?.trim()
+      const mcpConfigPath = absoluteEnvPath(env, 'MCU_MCP_CONFIG')
       if (mcpConfigPath !== undefined && mcpConfigPath !== '' && existsSync(mcpConfigPath)) {
         const mcpConfig = loadMcpConfig(mcpConfigPath)
         const grants = readMcpTrustGrants(workspaceRoot, workspaceId, env)

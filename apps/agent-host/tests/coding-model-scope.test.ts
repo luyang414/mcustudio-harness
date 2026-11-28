@@ -1,14 +1,23 @@
-import { appendFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
+const preferenceRoots: string[] = []
+const preferenceDirs = new Map<string, string>()
 
-/** 在当前工作区里搭一个全局偏好目录，模拟 Main 写的 `preferences.json`。 */
+afterEach(() => {
+  for (const directory of preferenceRoots.splice(0)) rmSync(directory, { recursive: true, force: true })
+  preferenceDirs.clear()
+})
+
+/** 在工作区外搭一个全局偏好目录，模拟 Main 写的 `preferences.json`。 */
 function preferencesDir(root: string, preferences: Record<string, unknown>): NodeJS.ProcessEnv {
-  const directory = join(root, 'global-prefs')
-  mkdirSync(directory, { recursive: true })
+  const directory = mkdtempSync(join(tmpdir(), 'agent-prefs-'))
+  preferenceRoots.push(directory)
+  preferenceDirs.set(root, directory)
   writeFileSync(join(directory, 'preferences.json'), JSON.stringify(preferences), 'utf8')
   return { MCU_PREFERENCE_DIR: directory }
 }
@@ -163,7 +172,7 @@ describe('Coding 模型作用域', () => {
     })
     await service.dispose()
     // 全局默认被别的会话改走：本会话仍必须按自己的 v2 记录恢复。
-    writeFileSync(join(root, 'global-prefs', 'preferences.json'), JSON.stringify({
+    writeFileSync(join(preferenceDirs.get(root)!, 'preferences.json'), JSON.stringify({
       defaultModelSelection: { providerId: 'other-provider', modelId: 'other-model', api: 'anthropic-messages' },
     }), 'utf8')
 

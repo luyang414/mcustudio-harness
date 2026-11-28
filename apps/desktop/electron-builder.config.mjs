@@ -56,7 +56,7 @@ export default {
     ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),
   ],
   electronDist: resolve(root, 'node_modules', 'electron', 'dist'),
-  win: { target: 'nsis', artifactName: 'Agent-Desktop-Setup-${version}-${arch}.${ext}', signAndEditExecutable: false },
+  win: { target: 'nsis', artifactName: 'McuStudio-Harness-Setup-${version}-${arch}.${ext}', signAndEditExecutable: false },
   nsis: { oneClick: true, perMachine: false, runAfterFinish: false },
   publish: null,
 }

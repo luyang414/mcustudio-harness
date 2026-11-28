@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import {
   applySessionState,
+  migrateSessionStateIds,
   mutateSessionState,
   readSessionState,
   sessionStateFileFor,
@@ -26,6 +27,19 @@ afterEach(() => {
 
 it('状态文件固定在 userData 根目录下的 session-state.json', () => {
   expect(sessionStateFileFor(join('root', 'user-data'))).toBe(join('root', 'user-data', 'session-state.json'))
+})
+
+it('迁移旧 workspaceId 前缀，保留未知前缀和会话后缀', () => {
+  const root = temporaryRoot('mcu-session-state-migrate-')
+  writeSessionState(root, {
+    pinnedSessionIds: ['workspace-old:s1', 'workspace-unknown:s2'],
+    archivedSessionIds: ['workspace-old:s3'],
+  })
+  migrateSessionStateIds(root, new Map([['workspace-old', 'workspace-new']]))
+  expect(readSessionState(root)).toEqual({
+    pinnedSessionIds: ['workspace-new:s1', 'workspace-unknown:s2'],
+    archivedSessionIds: ['workspace-new:s3'],
+  })
 })
 
 it('文件或目录缺失时回退空状态', () => {

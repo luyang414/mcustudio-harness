@@ -97,6 +97,19 @@ describe('打包知识资源默认环境', () => {
     expect(escaping.problem).toMatch(/escapes the install directory/u)
   })
 
+  it('清单路径无法核验时不注入并返回诊断', () => {
+    const fixture = packaged({
+      format: 'mcu-desktop-knowledge-resources/0.1',
+      entry: { path: 'blocker/entry.py' },
+      python: { path: 'runtime/python.exe' },
+      skills: { root: 'skills' },
+    })
+    write(fixture.root, 'blocker', 'file, not a directory')
+    const result = packagedKnowledgeEnvironment(fixture.resourcesPath, {})
+    expect(result.env).toEqual({})
+    expect(result.problem).toMatch(/cannot be verified/u)
+  })
+
   it('清单指向不存在的入口或 Skill 根时不注入', () => {
     const missingPythonFixture = packaged()
     rmSync(join(missingPythonFixture.root, 'runtime', 'python.exe'))

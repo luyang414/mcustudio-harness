@@ -16,7 +16,7 @@ interface WireRequest {
 it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默认后立即拒绝图片', async () => {
   const root = mkdtempSync(join(tmpdir(), 'coding-model-settings-wire-'))
   const agentDir = join(root, 'agent')
-  const preferencesDir = join(root, 'preferences')
+  const preferencesDir = mkdtempSync(join(tmpdir(), 'coding-model-settings-prefs-'))
   const providerId = 'commandcode'
   const modelId = 'deepseek/deepseek-v4.1-flash'
   const key = randomUUID()
@@ -39,7 +39,6 @@ it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默�
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('Missing loopback port')
   mkdirSync(agentDir)
-  mkdirSync(preferencesDir)
   const modelsDocument = JSON.stringify({ providers: { [providerId]: {
     baseUrl: `http://127.0.0.1:${address.port}/v1`, api: 'openai-completions', apiKey: key,
     compat: { supportsReasoningEffort: true, maxTokensField: 'max_tokens' },
@@ -93,6 +92,7 @@ it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默�
     server.closeAllConnections()
     await closed
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    rmSync(preferencesDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
 

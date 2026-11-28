@@ -219,6 +219,13 @@ it('Pi 环境目录只接受绝对路径，空值表示跟随默认目录', () =
     const agentDir = join(root, 'pi-agent')
     writePreferences(root, { developerToolsEnabled: true, uiEnvironment: { agentDir } })
     expect(readPreferences(root).uiEnvironment).toEqual({ agentDir })
+    if (process.platform !== 'win32') {
+      const spaced = join(root, 'pi-agent ')
+      writePreferences(root, { developerToolsEnabled: true, uiEnvironment: { agentDir: spaced } })
+      expect(readPreferences(root).uiEnvironment).toEqual({ agentDir: spaced })
+      expect(validatePreferencesPatch(readPreferences(root), { uiEnvironment: { agentDir: spaced } })?.uiEnvironment)
+        .toEqual({ agentDir: spaced })
+    }
     writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, uiEnvironment: { agentDir: 'relative/path' } }), 'utf8')
     expect(readPreferences(root).uiEnvironment).toBeUndefined()
   } finally { rmSync(root, { recursive: true, force: true }) }

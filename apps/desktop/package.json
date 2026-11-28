@@ -1,5 +1,6 @@
 {
   "name": "@agent-desktop/desktop",
+  "productName": "McuStudio Harness",
   "version": "0.0.0",
   "private": true,
   "type": "module",

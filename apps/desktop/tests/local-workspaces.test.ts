@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
@@ -87,6 +87,41 @@ it('persists display names while preserving stable path identity', () => {
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('keeps all alias registration paths for legacy ID migration after canonical dedupe', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-alias-identity-'))
+  try {
+    const real = join(root, 'project')
+    const alias = join(root, 'alias')
+    mkdirSync(real)
+    symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const file = join(root, 'workspaces.json')
+    writeFileSync(file, JSON.stringify([{ path: real, title: 'Real' }, { path: alias, title: 'Alias' }]), 'utf8')
+    const registry = new LocalWorkspaces(file, real)
+    expect(registry.list()).toHaveLength(1)
+    expect(registry.workspaceIdentityRows().map(row => row.path).sort()).toEqual([alias, real].sort())
+    registry.persistIndex()
+    const persisted = JSON.parse(readFileSync(file, 'utf8')) as Array<{ path: string }>
+    expect(persisted.map(row => row.path).sort()).toEqual([alias, real].sort())
+    expect(new LocalWorkspaces(file, real).workspaceIdentityRows().map(row => row.path).sort()).toEqual([alias, real].sort())
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('prefers a saved canonical workspaceId over recomputing it from the path', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-saved-id-'))
+  try {
+    const initial = join(root, 'a')
+    mkdirSync(initial)
+    const file = join(root, 'workspaces.json')
+    const savedId = `workspace-${'e'.repeat(64)}`
+    writeFileSync(file, JSON.stringify([{ path: initial, title: 'Saved', workspaceId: savedId }]), 'utf8')
+    const registry = new LocalWorkspaces(file, initial)
+    expect(registry.list()[0]).toMatchObject({ workspaceId: savedId, title: 'Saved' })
+    registry.persistIndex()
+    const reopened = new LocalWorkspaces(file, initial)
+    expect(reopened.list()[0]?.workspaceId).toBe(savedId)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('loads persisted workspace titles and keeps them when the path is adopted again', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-title-load-'))
   try {
@@ -138,7 +173,7 @@ it('keeps a removed workspace as a detached ungrouped root until it is adopted a
     registry.remove(entry.workspaceId)
     expect(registry.listDetached()).toMatchObject([{ workspaceId: entry.workspaceId, path: other, title: 'b' }])
     expect(registry.resolveAny(entry.workspaceId).path).toBe(other)
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toContainEqual({ path: other, title: 'b', detached: true })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toContainEqual(expect.objectContaining({ path: other, title: 'b', detached: true }))
 
     const reopened = new LocalWorkspaces(file, initial)
     expect(reopened.list().map(item => item.path)).toEqual([initial])
@@ -148,6 +183,6 @@ it('keeps a removed workspace as a detached ungrouped root until it is adopted a
     expect(adopted.path).toBe(other)
     expect(reopened.listDetached()).toEqual([])
     expect(reopened.list().map(item => item.path)).toEqual([initial, other])
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toContainEqual({ path: other, title: 'b' })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toContainEqual(expect.objectContaining({ path: other, title: 'b' }))
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

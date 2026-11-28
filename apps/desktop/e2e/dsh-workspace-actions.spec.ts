@@ -76,7 +76,7 @@ test('DSH exposes workspace rename and delete for active and inactive workspaces
     await renameDialog.getByRole('button', { name: /重命名|Rename/iu }).click()
     await expect(workspace(inactive.workspaceId)).toContainText('Renamed MCU workspace')
     expect(JSON.parse(readFileSync(join(profile, 'workspaces.json'), 'utf8')))
-      .toContainEqual({ path: inactive.path, title: 'Renamed MCU workspace' })
+      .toContainEqual(expect.objectContaining({ path: inactive.path, title: 'Renamed MCU workspace' }))
 
     await openMenu(inactive.workspaceId)
     await page.getByRole('menuitem', { name: /删除工作区|Delete workspace/iu }).click()

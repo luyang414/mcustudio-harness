@@ -4,7 +4,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFil
 import { writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { createRequire } from 'node:module'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
@@ -13,8 +13,8 @@ import { startReplacementHost } from './workspace-host.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
 import { UserTerminals } from './user-terminals.js'
-import { mcpSettingsFileFor, parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
-import { grantMcpTrust, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
+import { parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
+import { grantMcpTrust, migrateMcpTrustWorkspaceIds, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
 import type { McpServerConfig } from '@agent-desktop/mcp-client'
 import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
@@ -24,7 +24,7 @@ import { notificationStatus, parseNotificationEvent, shouldShowNotification, TES
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
-import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
+import { migrateSessionStateIds, mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
 import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
@@ -32,7 +32,9 @@ import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnos
 import { SettingsDocument } from './settings-document.js'
 import { revertCodingChanges } from './change-revert.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
-import { ProjectWindowRegistry, canonicalProjectKey } from './project-window-registry.js'
+import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
+import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { ProjectWindowRegistry } from './project-window-registry.js'
 import { readProjectDetails, saveProjectDetails } from './project-config.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
@@ -42,6 +44,8 @@ import { detectProjectMcuPart } from './project-mcu.js'
 import { syncProjectSkills } from '@agent-desktop/desktop-host/knowledge'
 import { importKnowledgePackage, listKnowledgePackages, openKnowledgeBrowserStore, readKnowledgeDocument, readKnowledgeEvidence } from './knowledge-browser.js'
 import { KnowledgeReferences } from '@agent-desktop/knowledge-assets'
+import { assertWorkspaceRootOutsideData, migrateLegacyUserData, prepareAppPaths, resolveAppPaths } from './app-paths.js'
+import { migrateKnowledgeWorkspaceIds, migratePermissionGrantWorkspaceIds, workspaceIdMappings } from './workspace-id-migration.js'
 
 const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
@@ -50,7 +54,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 
 /** 工程根 → 稳定的工程标识；用于按工程核对会话、关窗与退出清单。 */
 function projectIdForRoot(root: string): string {
-  return `proj-${createHash('sha256').update(canonicalProjectKey(root), 'utf8').digest('hex').slice(0, 32)}`
+  return `proj-${createHash('sha256').update(canonicalWorkspaceRoot(root), 'utf8').digest('hex').slice(0, 32)}`
 }
 const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 /** Playwright _electron 门禁：同样不 show 窗口，但不自动跑冒烟脚本、不接管 IPC。 */
@@ -59,6 +63,38 @@ const e2e = process.env.MCU_DESKTOP_E2E === '1'
 const hiddenWindow = process.env.MCU_DESKTOP_HIDDEN === '1'
 // Windows 通知中心依赖稳定的 AppUserModelID；开发/打包使用同一 ID，避免通知来源显示为 electron.app。
 app.setAppUserModelId('cn.mcustudio.harness')
+// Electron profile 与应用数据根分开：profile 固定 %APPDATA%\McuStudio Harness，长期数据在 MCUSTUDIO_HOME。
+app.setName('McuStudio Harness')
+const configuredWorkspaceRoot = process.env.MCU_WORKSPACE_ROOT
+
+function initialWorkspaceRoot(): string {
+  if (configuredWorkspaceRoot !== undefined && configuredWorkspaceRoot.trim() !== '') {
+    if (!isAbsolute(configuredWorkspaceRoot)) throw new Error('MCU_WORKSPACE_ROOT must be an absolute path')
+    const root = resolve(configuredWorkspaceRoot)
+    if (!existsSync(root) || !statSync(root).isDirectory()) throw new Error('MCU_WORKSPACE_ROOT must be an existing directory')
+    return root
+  }
+  if (app.isPackaged) {
+    const root = join(app.getPath('documents'), 'McuStudio Harness')
+    mkdirSync(root, { recursive: true })
+    return root
+  }
+  return resolve(process.cwd())
+}
+
+let workspaceRoot = initialWorkspaceRoot()
+const appPaths = resolveAppPaths({ appData: app.getPath('appData'), argv: process.argv })
+
+function assertWorkspaceRootAllowed(root: string): void {
+  // E2E 夹具仍把临时 profile 放在工程内；这是测试隔离目录，不是真实用户数据。
+  // 生产与 CDP 路径不豁免。
+  if (e2e) return
+  assertWorkspaceRootOutsideData(root, appPaths)
+}
+
+assertWorkspaceRootAllowed(workspaceRoot)
+prepareAppPaths(appPaths)
+app.setPath('userData', appPaths.electronProfile)
 
 /** Windows caption fallback before the DSH renderer reports its measured palette. */
 function windowsCaptionFill(): string {
@@ -71,9 +107,12 @@ function windowsCaptionSymbol(): string {
 const lifecycleDirectory = process.env.MCU_TEST_LIFECYCLE_DIR?.trim()
 const diagnosticDirectory = e2e && lifecycleDirectory !== undefined && lifecycleDirectory !== ''
   ? lifecycleDirectory
-  : join(app.getPath('userData'), 'logs')
+  : appPaths.logsDir
 const diagnostic = createLifecycleDiagnostics(diagnosticDirectory)
 diagnostic('main.start')
+if (configuredWorkspaceRoot === undefined || configuredWorkspaceRoot.trim() === '') {
+  diagnostic('workspace.default-root', { reason: app.isPackaged ? 'documents' : 'cwd' })
+}
 
 /**
  * 料号或知识绑定变化后同步项目知识库 Skill。
@@ -87,7 +126,7 @@ function syncKnowledgeSkills(projectRoot: string): void {
   try {
     syncProjectSkills({
       workspaceRoot: projectRoot,
-      preferenceDirectory: app.getPath('userData'),
+      preferenceDirectory: appPaths.home,
       catalogFile,
     })
   } catch (error) {
@@ -124,7 +163,6 @@ const sessionMode: SessionMode = localDsh ? 'coding' : process.env.MCU_SESSION_M
     ? 'task'
     : 'coding'
 const demo = !localDsh && process.env.MCU_DESKTOP_DEMO === '1'
-let workspaceRoot = resolve(process.env.MCU_WORKSPACE_ROOT?.trim() || process.cwd())
 const hostEntry = e2e && process.env.MCU_HOST_ENTRY !== undefined
   ? process.env.MCU_HOST_ENTRY
   : require.resolve('@agent-desktop/desktop-host/process')
@@ -138,7 +176,7 @@ let cachedApiKey = process.env.MCU_MODEL_API_KEY ?? ''
 
 function credentialFile(root: string): string {
   const digest = createHash('sha256').update(root, 'utf8').digest('hex').slice(0, 32)
-  return join(app.getPath('userData'), 'credentials', `${digest}.bin`)
+  return join(appPaths.credentialsDir, `${digest}.bin`)
 }
 
 function encryptionAvailable(): boolean {
@@ -170,11 +208,17 @@ function saveCredential(root: string, apiKey: string): boolean {
     return false
   }
 }
-const userTerminals = new UserTerminals(() => readPreferences(app.getPath('userData')))
+const userTerminals = new UserTerminals(() => readPreferences(appPaths.home))
 /** DSH 工作区与会话使用同一个本机登记表。 */
 let localWorkspaces: LocalWorkspaces | undefined
 function workspaceRegistry(): LocalWorkspaces {
-  return localWorkspaces ??= new LocalWorkspaces(join(app.getPath('userData'), 'workspaces.json'), workspaceRoot)
+  return localWorkspaces ??= new LocalWorkspaces(appPaths.workspacesIndex, workspaceRoot)
+}
+
+function persistedWorkspaceId(root: string): string {
+  const registry = workspaceRegistry()
+  const entry = [...registry.list(), ...registry.listDetached()].find(row => sameWorkspace(row.path, root))
+  return entry?.workspaceId ?? workspaceIdForPath(root)
 }
 let quitConfirmed = false
 let quitting: Promise<void> | undefined
@@ -283,15 +327,23 @@ function installWindowsApplicationMenu(): void {
 
 /** MCP 配置优先环境变量；Coding 模式默认使用工作区 `.mcu-desktop/mcp.json`（文件缺失时 Host 视为未配置）。 */
 function mcpConfigPathFor(root: string, mode: SessionMode): string | undefined {
-  const configured = process.env.MCU_MCP_CONFIG?.trim()
-  if (configured !== undefined && configured !== '') return configured
+  const configured = optionalAbsolutePath('MCU_MCP_CONFIG', process.env.MCU_MCP_CONFIG)
+  if (configured !== undefined) return configured
   return mode === 'coding' ? join(root, '.mcu-desktop', 'mcp.json') : undefined
+}
+
+function configuredPiAgentDir(): string | undefined {
+  const configured = readPreferences(appPaths.home).uiEnvironment?.agentDir
+  const fromEnv = process.env.MCU_PI_AGENT_DIR
+  const value = configured !== undefined && configured.trim() !== '' ? configured
+    : fromEnv !== undefined && fromEnv.trim() !== '' ? fromEnv : undefined
+  if (value !== undefined && !isAbsolute(value)) throw new Error('MCU_PI_AGENT_DIR must be an absolute path')
+  return value
 }
 
 function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
   const mcpConfigPath = mcpConfigPathFor(root, mode)
-  const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
-  const piAgentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim()
+  const piAgentDir = configuredPiAgentDir()
   const packagedRg = app.isPackaged ? join(process.resourcesPath, 'rg.exe') : undefined
   // 打包后知识资源从安装目录读取；缺清单时不注入，知识调用按配置原因失败，普通 Coding 不受影响。
   const packagedKnowledge = app.isPackaged ? packagedKnowledgeEnvironment(process.resourcesPath, process.env) : { env: {} }
@@ -309,9 +361,12 @@ function createClient(mode: SessionMode, root = workspaceRoot): HostClient {
         ...(knowledgeEnabled ? { MCU_KNOWLEDGE: '1' } : {}),
         ...(packagedRg === undefined || !existsSync(packagedRg) ? {} : { MCU_RG_PATH: packagedRg }),
         MCU_SESSION_MODE: mode,
+        // Host 使用 Main 持久化的 workspace ID，不在 Host 内重新推断。
+        MCU_WORKSPACE_ID: persistedWorkspaceId(root),
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
-        MCU_PREFERENCE_DIR: app.getPath('userData'),
-        ...(piAgentDir === undefined || piAgentDir === '' ? {} : { MCU_PI_AGENT_DIR: piAgentDir }),
+        MCU_PREFERENCE_DIR: appPaths.home,
+        ...(piAgentDir === undefined ? {} : { MCU_PI_AGENT_DIR: piAgentDir }),
+        MCU_EVIDENCE_KEY_DIR: appPaths.evidenceKeyDir,
         ...(mcpConfigPath === undefined ? {} : { MCU_MCP_CONFIG: mcpConfigPath }),
         ...(cachedApiKey === '' ? {} : { MCU_MODEL_API_KEY: cachedApiKey }),
         ...(demo ? { MCU_DESKTOP_DEMO: '1' } : {}),
@@ -452,11 +507,11 @@ async function collectPending(scope: PendingScope): Promise<PendingSnapshot> {
 
 /** 记住工程根，重启后仍能把操作记录归回原工程。 */
 function rememberProjectRoot(projectRoot: string): void {
-  const resolvedRoot = resolve(projectRoot)
-  if ([...projectRoots].some(candidate => candidate.toLowerCase() === resolvedRoot.toLowerCase())) return
+  const resolvedRoot = canonicalWorkspaceRoot(projectRoot)
+  if ([...projectRoots].some(candidate => sameWorkspace(candidate, resolvedRoot))) return
   projectRoots.add(resolvedRoot)
   try {
-    writeFileSync(join(app.getPath('userData'), 'mcu-project-roots.json'), JSON.stringify([...projectRoots], null, 2))
+    writeFileSync(appPaths.projectRootsIndex, JSON.stringify([...projectRoots], null, 2))
   } catch (error) {
     diagnostic('project.roots-write-failed', diagnosticError(error))
   }
@@ -464,11 +519,14 @@ function rememberProjectRoot(projectRoot: string): void {
 
 function loadProjectRoots(): void {
   try {
-    const file = join(app.getPath('userData'), 'mcu-project-roots.json')
+    const file = appPaths.projectRootsIndex
     if (!existsSync(file)) return
     const parsed: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (!Array.isArray(parsed)) return
-    for (const entry of parsed) if (typeof entry === 'string' && entry.trim() !== '') projectRoots.add(resolve(entry))
+    for (const entry of parsed) {
+      if (typeof entry !== 'string' || entry.trim() === '') continue
+      projectRoots.add(canonicalWorkspaceRoot(entry))
+    }
   } catch (error) {
     diagnostic('project.roots-read-failed', diagnosticError(error))
   }
@@ -911,6 +969,13 @@ if (!gotLock) {
     window.focus()
   })
 
+  // 迁移放在单实例锁之后，避免两个实例同时写 staging/目标。
+  try {
+    const migration = migrateLegacyUserData({ paths: appPaths, appData: app.getPath('appData') })
+    if (migration.migrated) diagnostic('app-data.migrated', { reason: migration.copied.length === 0 ? 'empty' : 'copied' })
+  } catch (error) {
+    diagnostic('app-data.migration-failed', diagnosticError(error))
+  }
   client = createClient(sessionMode)
 
   ipcMain.handle('desktop:get-view', (event) => {
@@ -934,12 +999,18 @@ if (!gotLock) {
     ipcMain.on('desktop:dsh-initial-selection', (event) => {
       if (!isLocalDshFrame(event, registeredFrame(event))) { event.returnValue = undefined; return }
       try {
-        const workspaceId = workspaceIdForPath(workspaceRoot)
+        const workspaceId = persistedWorkspaceId(workspaceRoot)
         const sessionId = bestHistoricalSessionId([{ workspaceId, path: workspaceRoot }])
         event.returnValue = { workspaceId, sessionId }
       } catch {
         event.returnValue = undefined
       }
+    })
+    // Renderer 的 localStorage 里存着按完整 workspaceId:sessionId 命名的草稿/选择；
+    // 在页面脚本读取前把旧 ID 替换成 canonical ID。
+    ipcMain.on('desktop:workspace-id-aliases', (event) => {
+      if (!isLocalDshFrame(event, registeredFrame(event))) { event.returnValue = []; return }
+      event.returnValue = [...workspaceIdMappings(workspaceRegistry().workspaceIdentityRows())]
     })
     const fileContext = (payload: unknown) => {
       const input = parseHostParams('codingAction', { kind: 'createSession', context: payload })
@@ -954,7 +1025,7 @@ if (!gotLock) {
       return { context: input.value.context, root: entry.path }
     }
     const nativeOpen = new NativeOpen(app, electron.shell)
-    const userDataPath = app.getPath('userData')
+    const dataRoot = appPaths.home
     const confirmFullAccess = async (): Promise<boolean> => {
       if (window === undefined) return false
       const result = await dialog.showMessageBox(window, {
@@ -976,7 +1047,7 @@ if (!gotLock) {
       })
       return result.response === 1
     }
-    const settingsDocument = new SettingsDocument(userDataPath, file => electron.shell.openPath(file), confirmFullAccess, process.env.MCU_SANDBOX_MODE === 'read-only')
+    const settingsDocument = new SettingsDocument(dataRoot, file => electron.shell.openPath(file), confirmFullAccess, process.env.MCU_SANDBOX_MODE === 'read-only')
     ipcMain.handle('desktop:dsh-settings-document', (event, request: unknown) =>
       settingsDocument.handle(request, () => isLocalDshFrame(event, registeredFrame(event))))
     ipcMain.handle('desktop:dsh-coding-query', async (event, payload: unknown) => {
@@ -1031,11 +1102,11 @@ if (!gotLock) {
       }, () => !workspaceBusy))
     ipcMain.handle('desktop:dsh-preferences', event => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
-      return readPreferences(userDataPath)
+      return readPreferences(dataRoot)
     })
     ipcMain.handle('desktop:dsh-set-developer-tools', (event, enabled: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || typeof enabled !== 'boolean') return false
-      writePreferences(userDataPath, { ...readPreferences(userDataPath), developerToolsEnabled: enabled })
+      writePreferences(dataRoot, { ...readPreferences(dataRoot), developerToolsEnabled: enabled })
       return true
     })
     ipcMain.handle('desktop:dsh-set-default-permission', async (event, mode: unknown) => {
@@ -1044,7 +1115,7 @@ if (!gotLock) {
       if (process.env.MCU_SANDBOX_MODE === 'read-only' && mode !== 'read-only') return false
       try {
         // 原版设置行已持有完全权限风险确认；这里只重读并覆盖本字段，避免二次弹窗。
-        writePreferences(userDataPath, { ...readPreferences(userDataPath), defaultPermissionMode: mode })
+        writePreferences(dataRoot, { ...readPreferences(dataRoot), defaultPermissionMode: mode })
         return true
       } catch {
         return false
@@ -1054,9 +1125,9 @@ if (!gotLock) {
     ipcMain.handle('desktop:dsh-set-preferences', (event, patch: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event))) return false
       try {
-        const next = validatePreferencesPatch(readPreferences(userDataPath), patch)
+        const next = validatePreferencesPatch(readPreferences(dataRoot), patch)
         if (next === undefined) return false
-        writePreferences(userDataPath, next)
+        writePreferences(dataRoot, next)
         return true
       } catch { return false }
     })
@@ -1070,8 +1141,7 @@ if (!gotLock) {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid prompt template request')
       const input = request as Record<string, unknown>
       const activeRoot = client.snapshot()?.coding?.workspaceRoot ?? workspaceRoot
-      const configuredAgentDir = readPreferences(app.getPath('userData')).uiEnvironment?.agentDir
-      const agentDir = configuredAgentDir?.trim() || process.env.MCU_PI_AGENT_DIR?.trim() || undefined
+      const agentDir = configuredPiAgentDir()
       const scope = input['scope'] === 'project' ? 'project' : input['scope'] === 'global' ? 'global' : undefined
       switch (input['op']) {
         case 'list':
@@ -1095,7 +1165,7 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
       if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid notification request')
       const input = request as Record<string, unknown>
-      const preferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...readPreferences(userDataPath).uiNotifications }
+      const preferences = { ...DEFAULT_NOTIFICATION_PREFERENCES, ...readPreferences(dataRoot).uiNotifications }
       const supported = Notification.isSupported()
       if (input['op'] === 'status') return notificationStatus(supported, preferences)
       if (input['op'] === 'test') {
@@ -1170,12 +1240,15 @@ if (!gotLock) {
       if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid MCP request')
       const input = request as Record<string, unknown>
       const activeRoot = client.snapshot()?.coding?.workspaceRoot ?? workspaceRoot
-      const file = process.env.MCU_MCP_CONFIG?.trim() || mcpSettingsFileFor(activeRoot)
-      const trustFile = join(userDataPath, 'mcp-trust.json')
-      const workspaceId = workspaceIdForPath(activeRoot)
+      const file = mcpConfigPathFor(activeRoot, 'coding')
+      if (file === undefined) throw new Error('MCP config is unavailable')
+      const trustFile = appPaths.mcpTrustFile
+      const workspaceId = client.snapshot()?.coding?.workspaceId ?? persistedWorkspaceId(activeRoot)
+      const legacyWorkspaceId = workspaceLegacyId(activeRoot)
       const effective = (status: ReturnType<typeof readMcpSettings>) => ({
         ...status,
-        servers: status.servers.map(server => ({ ...server, trusted: mcpServerTrusted(trustFile, workspaceId, server) })),
+        servers: status.servers.map(server => ({ ...server,
+          trusted: mcpServerTrusted(trustFile, workspaceId, server) || mcpServerTrusted(trustFile, legacyWorkspaceId, server) })),
       })
       switch (input['op']) {
         case 'status': {
@@ -1191,12 +1264,17 @@ if (!gotLock) {
           }
           const status = saveMcpServer(file, server)
           if (trusted) grantMcpTrust(trustFile, workspaceId, server)
-          else revokeMcpTrust(trustFile, workspaceId, server.id)
+          else {
+            revokeMcpTrust(trustFile, workspaceId, server.id)
+            if (legacyWorkspaceId !== workspaceId) revokeMcpTrust(trustFile, legacyWorkspaceId, server.id)
+          }
           return { ...effective(status), health: client.view().snapshot?.mcp ?? [] }
         }
         case 'remove': {
-          const status = removeMcpServer(file, String(input['id'] ?? ''))
-          revokeMcpTrust(trustFile, workspaceId, String(input['id'] ?? ''))
+          const serverId = String(input['id'] ?? '')
+          const status = removeMcpServer(file, serverId)
+          revokeMcpTrust(trustFile, workspaceId, serverId)
+          if (legacyWorkspaceId !== workspaceId) revokeMcpTrust(trustFile, legacyWorkspaceId, serverId)
           return { ...effective(status), health: client.view().snapshot?.mcp ?? [] }
         }
         default: throw new Error('unknown MCP request')
@@ -1264,7 +1342,7 @@ if (!gotLock) {
     const sessionStateActions = new Set<SessionStateAction>(['pin', 'unpin', 'archive', 'unarchive'])
     ipcMain.handle('desktop:dsh-session-state', event => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
-      return readSessionState(userDataPath)
+      return readSessionState(dataRoot)
     })
     ipcMain.handle('desktop:dsh-session-state-set', async (event, payload: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy) throw new Error('Session state is unavailable')
@@ -1285,7 +1363,7 @@ if (!gotLock) {
         if (!sessions.some(row => row.id === localSessionId)) throw new Error('Session is unavailable')
       }
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive DSH frame')
-      return mutateSessionState(userDataPath, action as SessionStateAction, sessionId)
+      return mutateSessionState(dataRoot, action as SessionStateAction, sessionId)
     })
     ipcMain.handle('desktop:dsh-rename-workspace', (event, workspaceId: unknown, title: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy) throw new Error('Workspace is unavailable')
@@ -1339,14 +1417,14 @@ if (!gotLock) {
 
     const knowledgeStoreFor = (event: Electron.IpcMainInvokeEvent) => {
       if (!isStudioFrame(event)) throw new Error('工程窗口不可用')
-      return openKnowledgeBrowserStore(userDataPath, process.env)
+      return openKnowledgeBrowserStore(dataRoot, process.env)
     }
     ipcMain.handle('desktop:knowledge-list', event => listKnowledgePackages(knowledgeStoreFor(event)))
     ipcMain.handle('desktop:knowledge-read', (event, ref: unknown, document: unknown) =>
       readKnowledgeDocument(knowledgeStoreFor(event), ref, document))
     ipcMain.handle('desktop:knowledge-evidence', (event, ref: unknown, id: unknown) =>
       readKnowledgeEvidence(knowledgeStoreFor(event), ref, id))
-    const references = new KnowledgeReferences(userDataPath, () => openKnowledgeBrowserStore(userDataPath, process.env))
+    const references = new KnowledgeReferences(dataRoot, () => openKnowledgeBrowserStore(dataRoot, process.env))
     function requireReferenceFrame(event: Electron.IpcMainInvokeEvent): void {
       if (!isStudioFrame(event)) throw new Error('工程窗口不可用')
     }
@@ -1388,7 +1466,7 @@ if (!gotLock) {
       const coding = owner.snapshot()?.coding
       const hostInstanceId = owner.instanceId
       if (coding === undefined || hostInstanceId === undefined
-        || coding.workspaceRoot.toLowerCase() !== projectRoot.toLowerCase()) {
+        || !sameWorkspace(coding.workspaceRoot, projectRoot)) {
         throw new Error('当前工程的开发会话尚未就绪')
       }
       const context = { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }
@@ -1480,10 +1558,16 @@ if (!gotLock) {
         const { tasks, known } = await activeTasks()
         fileContext(input['context'])
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
-        const entry = input['path'] !== undefined && typeof input['path'] === 'string'
-          ? registry().adopt(input['path'], workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
+        const requestedPath = input['path']
+        if (typeof requestedPath === 'string') assertWorkspaceRootAllowed(requestedPath)
+        const entry = typeof requestedPath === 'string'
+          ? registry().adopt(requestedPath, workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
         if (entry === undefined) throw new Error('Unknown workspace')
-        if (entry.path.toLowerCase() === workspaceRoot.toLowerCase()) return entry
+        assertWorkspaceRootAllowed(entry.path)
+        // 持久化 ID 来自 workspaces.json；别名与真实路径共享 canonical ID。
+        // 必须按 ID 决定是否切 Host，否则 Renderer 会一直等目标 ID。窗口复用仍用 canonical key。
+        const activeWorkspaceId = client.snapshot()?.coding?.workspaceId ?? persistedWorkspaceId(workspaceRoot)
+        if (entry.workspaceId === activeWorkspaceId) return entry
         await assertNoPendingBuildSwitch(workspaceRoot)
         // 目标工程已经开着窗口时只聚焦，不再替换全局 client 换掉当前窗口归属。
         const openWindow = projectWindows.windowForProject(entry.path)
@@ -1529,8 +1613,8 @@ if (!gotLock) {
         if (input.value.kind === 'selectModel') {
           try {
             const model = owner.snapshot()?.coding?.model
-            writePreferences(userDataPath, {
-              ...readPreferences(userDataPath),
+            writePreferences(dataRoot, {
+              ...readPreferences(dataRoot),
               defaultModelSelection: {
                 providerId: input.value.providerId,
                 modelId: input.value.modelId,
@@ -1579,6 +1663,7 @@ if (!gotLock) {
         : await dialog.showOpenDialog(window, options)
       if (selected.canceled || selected.filePaths[0] === undefined) return false
       const next = selected.filePaths[0]
+      assertWorkspaceRootAllowed(next)
       // 目标工程已经开着窗口时只聚焦，不替换全局 client、不改本窗口归属。
       const openWindow = projectWindows.windowForProject(next)
       const senderWindow = windowIdForSender(event.sender)
@@ -1808,14 +1893,32 @@ if (!gotLock) {
   }
 
   app.whenReady().then(async () => {
+    if (localDsh) {
+      try { mkdirSync(appPaths.draftsDir, { recursive: true }) }
+      catch (error) { diagnostic('mcu-evidence.drafts-directory-unavailable', diagnosticError(error)) }
+    }
+    const registry = workspaceRegistry()
+    // 旧索引没有 workspaceId；先写回 canonical ID 和全部别名路径，后续启动仍可迁移旧 ID。
+    try { registry.persistIndex() }
+    catch (error) { diagnostic('workspace.index-migration-failed', diagnosticError(error)) }
+    let mappings = new Map<string, string>()
+    try { mappings = workspaceIdMappings(registry.workspaceIdentityRows()) }
+    catch (error) { diagnostic('workspace.id-migration-failed', diagnosticError(error)) }
+    // 单类旧数据迁移失败只记录诊断，不能阻止 Host 启动或其余数据迁移。
+    try { migrateSessionStateIds(appPaths.home, mappings) }
+    catch (error) { diagnostic('session-state.workspace-id-migration-failed', diagnosticError(error)) }
+    try { migratePermissionGrantWorkspaceIds(appPaths.permissionGrantsFile, mappings) }
+    catch (error) { diagnostic('permission-grants.workspace-id-migration-failed', diagnosticError(error)) }
+    try { migrateMcpTrustWorkspaceIds(appPaths.mcpTrustFile, mappings) }
+    catch (error) { diagnostic('mcp-trust.workspace-id-migration-failed', diagnosticError(error)) }
+    try {
+      for (const problem of migrateKnowledgeWorkspaceIds(appPaths.knowledgeDir, mappings)) {
+        diagnostic('knowledge.workspace-id-migration-failed', { reason: problem })
+      }
+    } catch (error) { diagnostic('knowledge.workspace-id-migration-failed', diagnosticError(error)) }
     loadProjectRoots()
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
-    if (app.isPackaged && localDsh && !process.env.MCU_WORKSPACE_ROOT?.trim()) {
-      workspaceRoot = join(app.getPath('documents'), 'McuStudio Harness')
-      mkdirSync(workspaceRoot, { recursive: true })
-      client = createClient(sessionMode)
-    }
     // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。
     const stored = localDsh ? undefined : loadCredential(workspaceRoot)
     if (stored !== undefined) {

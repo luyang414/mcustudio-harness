@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,10 +12,12 @@ const repo = resolve(here, '../../..')
 test('八语言实际设置页使用本地品牌，且不提供会话日志上传', async ({ browserName: _browserName }, testInfo) => {
   test.setTimeout(120_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-branding-'))
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
     entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
-    env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_E2E_USE_LAUNCH_CONTEXT: '1', MCU_MODEL_CONTEXT_WINDOW: '1000000', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs') } })
+    env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_E2E_USE_LAUNCH_CONTEXT: '1', MCU_MODEL_CONTEXT_WINDOW: '1000000', MCU_WORKSPACE_ROOT: workspace, MCU_HOST_ENTRY: join(here, 'host-entry.mjs') } })
   const page = await app.firstWindow()
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

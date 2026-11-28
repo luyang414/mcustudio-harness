@@ -51,8 +51,8 @@ function sanitizeSessionState(raw: unknown): SessionState {
 }
 
 /** 会话状态文件路径。 */
-export function sessionStateFileFor(userDataPath: string): string {
-  return join(userDataPath, 'session-state.json')
+export function sessionStateFileFor(dataRoot: string): string {
+  return join(dataRoot, 'session-state.json')
 }
 
 /** 读取会话状态；文件缺失/损坏时回退空状态，不抛错。 */
@@ -92,9 +92,26 @@ export function writeSessionState(userDataPath: string, state: SessionState): vo
 }
 
 /** 读-改-写一次会话状态变更，并返回落盘后的新状态。 */
-export function mutateSessionState(userDataPath: string, action: SessionStateAction, sessionId: string): SessionState {
-  const next = applySessionState(readSessionState(userDataPath), action, sessionId)
-  writeSessionState(userDataPath, next)
+export function mutateSessionState(dataRoot: string, action: SessionStateAction, sessionId: string): SessionState {
+  const next = applySessionState(readSessionState(dataRoot), action, sessionId)
+  writeSessionState(dataRoot, next)
   // 与 writeSessionState 的清洗结果保持一致，避免返回未落盘内容。
   return sanitizeSessionState(next)
+}
+
+/** 把旧 workspaceId 前缀迁移到当前 canonical ID；只改内存并原子写回一次。 */
+export function migrateSessionStateIds(dataRoot: string, mappings: ReadonlyMap<string, string>): void {
+  if (mappings.size === 0) return
+  const current = readSessionState(dataRoot)
+  const rewrite = (id: string): string => {
+    const separator = id.indexOf(':')
+    if (separator <= 0) return id
+    const mapped = mappings.get(id.slice(0, separator))
+    return mapped === undefined ? id : `${mapped}:${id.slice(separator + 1)}`
+  }
+  const pinnedSessionIds = current.pinnedSessionIds.map(rewrite)
+  const archivedSessionIds = current.archivedSessionIds.map(rewrite)
+  if (pinnedSessionIds.every((id, index) => id === current.pinnedSessionIds[index])
+    && archivedSessionIds.every((id, index) => id === current.archivedSessionIds[index])) return
+  writeSessionState(dataRoot, { pinnedSessionIds, archivedSessionIds })
 }

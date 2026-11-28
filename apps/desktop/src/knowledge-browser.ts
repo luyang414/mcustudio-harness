@@ -1,13 +1,20 @@
-import { isAbsolute, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { KnowledgeAssetStore, assertAssetRef, decodePackageText, parseStrictJsonBytes } from '@agent-desktop/knowledge-assets'
+import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import type { AssetRecord, ImportPlan } from '@agent-desktop/knowledge-assets'
 import type { KnowledgeDocument, KnowledgeEvidence, KnowledgeImport, KnowledgePackage } from './knowledge-browser-contract.js'
 
 const MAX_DOCUMENT_BYTES = 8 * 1024 * 1024
 
 export function openKnowledgeBrowserStore(userData: string, env: NodeJS.ProcessEnv): KnowledgeAssetStore {
-  const override = env['MCU_KNOWLEDGE_ROOT']?.trim() ?? ''
-  const root = isAbsolute(override) ? resolve(override) : join(userData, 'knowledge', 'assets')
+  let override: string | undefined
+  try {
+    override = optionalAbsolutePath('MCU_KNOWLEDGE_ROOT', env['MCU_KNOWLEDGE_ROOT'])
+  } catch {
+    // Match Host knowledge settings: an invalid relative override falls back to user data.
+    override = undefined
+  }
+  const root = override === undefined ? join(userData, 'knowledge', 'assets') : resolve(override)
   return KnowledgeAssetStore.open({ root })
 }
 

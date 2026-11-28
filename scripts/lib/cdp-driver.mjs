@@ -53,6 +53,9 @@ export async function launchApp({ port = 9400, extraArgs = [], extraEnv = {}, mo
   delete env.MCU_PI_AGENT_DIR // 用默认 ~/.pi/agent 的真实凭据
   delete env.MCU_MODEL_API_KEY // 凭据只由 Pi 从 auth.json 读取
   delete env.COMMAND_GO_API_KEY // 不把旧路由密钥带进子进程
+  // CDP 临时 profile 同时也是应用数据根，避免测试写入真实 ~/.mcustudio-harness。
+  env.MCUSTUDIO_HOME ??= userData
+  env.MCU_SKIP_LEGACY_IMPORT ??= '1'
   env.ELECTRON_ENABLE_LOGGING ??= '1'
   if (model) {
     env.MCU_MODEL_PROVIDER = model.provider

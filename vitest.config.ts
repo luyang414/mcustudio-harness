@@ -29,6 +29,8 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') },
+      { find: '@agent-desktop/agent-host/workspace-identity', replacement: join(here, 'packages/agent-host/src/workspace-identity.ts') },
+      { find: '@agent-desktop/agent-host/path-safety', replacement: join(here, 'packages/agent-host/src/path-safety.ts') },
       // 知识资产夹具走独立子路径，必须先于包根别名匹配。
       { find: '@agent-desktop/knowledge-assets/testing', replacement: join(here, 'packages/knowledge-assets/src/testing/index.ts') },
       ...workspaceAliases,

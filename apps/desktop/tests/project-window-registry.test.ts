@@ -69,8 +69,8 @@ describe('工程窗口登记', () => {
 
   it('规范键解析真实路径；不存在的路径退回绝对路径', () => {
     const key = canonicalProjectKey('D:/Work/A')
-    expect(key).toBe(key.toLowerCase())
-    expect(key.endsWith('/a') || key.endsWith('\\a')).toBe(true)
+    expect(key).toBe(process.platform === 'win32' ? key.toLowerCase() : key)
+    expect(key.toLowerCase().endsWith('/a') || key.toLowerCase().endsWith('\\a')).toBe(true)
     expect(canonicalProjectKey('D:/Work/A/')).toBe(key)
   })
 })

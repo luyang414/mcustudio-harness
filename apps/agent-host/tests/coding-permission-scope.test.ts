@@ -71,6 +71,17 @@ describe('Coding 权限作用域', () => {
     expect(JSON.parse(readFileSync(join(env.MCU_PREFERENCE_DIR!, 'preferences.json'), 'utf8')).defaultPermissionMode).toBe('read-only')
   })
 
+  it('工作区内 preferences.json 不能决定新会话默认权限', async () => {
+    const root = fixture.temp()
+    const preferences = join(root, 'inside-preferences')
+    mkdirSync(preferences)
+    writeFileSync(join(preferences, 'preferences.json'), JSON.stringify({ defaultPermissionMode: 'danger-full-access' }), 'utf8')
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preferences } })
+    await service.start()
+    expect(service.snapshot().coding!.permissionMode).toBe('workspace-write')
+    expect(service.snapshot().coding!.permissionSource).not.toBe('default')
+  })
+
   it('工作区 coding-capabilities.json 伪造 danger-full-access 不会成为授权', async () => {
     const root = fixture.temp()
     mkdirSync(join(root, '.mcu-desktop', 'config'), { recursive: true })

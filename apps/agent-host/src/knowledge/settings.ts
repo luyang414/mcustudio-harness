@@ -10,7 +10,8 @@
  * 缺用户级目录时不会静默写进工程。
  */
 import { existsSync, readFileSync, statSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { join, resolve } from 'node:path'
+import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { DEFAULT_KNOWLEDGE_TIMEOUT_MS, MAX_KNOWLEDGE_TIMEOUT_MS, MIN_KNOWLEDGE_TIMEOUT_MS } from './protocol.js'
 
 export interface KnowledgeSettings {
@@ -57,16 +58,22 @@ export interface KnowledgeDistribution {
 const RESOURCE_FORMAT = 'mcu-desktop-knowledge-resources/0.1'
 const SHA256_FIELD = /^sha256:[a-f0-9]{64}$/u
 
-/** 判定 `candidate` 是否在 `root` 内（含 root 自身）。 */
+/** 判定 `candidate` 是否在 `root` 内（含 root 自身），并核对真实路径与链接边界。 */
 export function insideRoot(root: string, candidate: string): boolean {
-  const tail = relative(resolve(root), resolve(candidate))
-  return tail === '' || (!isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`))
+  try {
+    return isPathInside(root, candidate)
+  } catch {
+    return true
+  }
 }
 
-function absoluteFromEnv(value: string | undefined): string | undefined {
-  const trimmed = value?.trim()
-  if (trimmed === undefined || trimmed === '') return undefined
-  return isAbsolute(trimmed) ? resolve(trimmed) : undefined
+function absoluteFromEnv(name: string, env: NodeJS.ProcessEnv): string | undefined {
+  try {
+    return optionalAbsolutePath(name, env[name])
+  } catch {
+    // Knowledge configuration reports invalid paths as a configuration problem later.
+    return undefined
+  }
 }
 
 function isFile(path: string | undefined): path is string {
@@ -100,7 +107,7 @@ function defaultProjectSkillsRoot(workspaceRoot: string): string | undefined {
  * `<workspace>/.mcu-desktop`：那个位置模型可写，不能承载授权/历史事实。
  */
 function hostRootOf(workspaceRoot: string, env: NodeJS.ProcessEnv): { root?: string; problem?: string } {
-  const preference = absoluteFromEnv(env['MCU_PREFERENCE_DIR'])
+  const preference = absoluteFromEnv('MCU_PREFERENCE_DIR', env)
   if (preference === undefined) {
     return { problem: 'MCU_PREFERENCE_DIR (user-level data directory outside the workspace) is required for knowledge bindings and history' }
   }
@@ -132,7 +139,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * 配置了但不可用时失败关闭，避免历史重放漏校验运行时与依赖。
  */
 function distributionOf(env: NodeJS.ProcessEnv): { distribution?: KnowledgeDistribution; problem?: string } {
-  const path = absoluteFromEnv(env['MCU_KNOWLEDGE_MANIFEST'])
+  const path = absoluteFromEnv('MCU_KNOWLEDGE_MANIFEST', env)
   if (path === undefined) {
     const configured = env['MCU_KNOWLEDGE_MANIFEST']?.trim()
     if (configured !== undefined && configured !== '') {
@@ -172,14 +179,14 @@ function distributionOf(env: NodeJS.ProcessEnv): { distribution?: KnowledgeDistr
  */
 export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.ProcessEnv): KnowledgeSettings | undefined {
   if (env['MCU_KNOWLEDGE']?.trim() !== '1') return undefined
-  const rawEntry = absoluteFromEnv(env['MCU_KNOWLEDGE_ENTRY'])
+  const rawEntry = absoluteFromEnv('MCU_KNOWLEDGE_ENTRY', env)
   const entryProblem = rawEntry === undefined
     ? 'MCU_KNOWLEDGE_ENTRY must be an absolute path to kb_local_query.py'
     : isFile(rawEntry) ? undefined : `MCU_KNOWLEDGE_ENTRY is not a readable file: ${rawEntry}`
-  const skills = absoluteFromEnv(env['MCU_KNOWLEDGE_SKILLS'])
-  const projectSkills = absoluteFromEnv(env['MCU_KNOWLEDGE_PROJECT_SKILLS'])
+  const skills = absoluteFromEnv('MCU_KNOWLEDGE_SKILLS', env)
+  const projectSkills = absoluteFromEnv('MCU_KNOWLEDGE_PROJECT_SKILLS', env)
   const host = hostRootOf(workspaceRoot, env)
-  const assets = absoluteFromEnv(env['MCU_KNOWLEDGE_ROOT'])
+  const assets = absoluteFromEnv('MCU_KNOWLEDGE_ROOT', env)
   const distribution = distributionOf(env)
   return {
     entry: rawEntry,
@@ -195,7 +202,7 @@ export function readKnowledgeSettings(workspaceRoot: string, env: NodeJS.Process
     projectSkillsRoot: projectSkills !== undefined && isDirectory(projectSkills)
       ? projectSkills
       : (projectSkills === undefined ? defaultProjectSkillsRoot(workspaceRoot) : undefined),
-    catalogFile: absoluteFromEnv(env['MCU_KNOWLEDGE_CATALOG']),
+    catalogFile: absoluteFromEnv('MCU_KNOWLEDGE_CATALOG', env),
     distribution: distribution.distribution,
     distributionProblem: distribution.problem,
     timeoutMs: timeoutOf(env),

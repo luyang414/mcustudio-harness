@@ -1,5 +1,5 @@
-import { realpathSync } from 'node:fs'
-import { resolve, sep } from 'node:path'
+import { resolve } from 'node:path'
+import { canonicalWorkspaceRoot } from '@agent-desktop/agent-host/workspace-identity'
 
 export type ShellWindowKind = 'project' | 'home'
 
@@ -24,20 +24,11 @@ export interface OpenProjectResult {
 }
 
 /**
- * 工程根的规范键：解析为绝对真实路径后按 Windows 大小写不敏感折叠。
- * 目录联接与短路径会在 realpath 这一步归一到同一键，避免同一工程开两个窗口。
+ * 工程根的规范键：解析为绝对真实路径，目录联接与短路径归一到同一键。
+ * 仅 Windows 折叠大小写；macOS/Linux 保留真实大小写。
  */
 export function canonicalProjectKey(root: string): string {
-  const absolute = resolve(root)
-  let real = absolute
-  try {
-    const value = realpathSync.native(absolute)
-    real = value.startsWith('\\\\?\\') ? value.slice(4) : value
-  } catch {
-    // 路径尚不存在时退回绝对路径；登记按字符串比较，不做进一步推断。
-  }
-  const trimmed = real.endsWith(sep) ? real.slice(0, -1) : real
-  return trimmed.toLowerCase()
+  return canonicalWorkspaceRoot(root)
 }
 
 /**

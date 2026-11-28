@@ -6,9 +6,11 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
 import type { ProjectResourceGrant } from '@agent-desktop/runtime-pi'
+import { assertAbsolutePath, isPathInside } from '@agent-desktop/agent-host/path-safety'
+import { sameWorkspace, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */
 export const PREFERENCES_FILE = 'preferences.json'
@@ -24,22 +26,20 @@ interface PermissionGrantRow {
 
 /** 用户偏好目录必须在工作区外；工作区内的 `MCU_PREFERENCE_DIR` 一律不读取授权。 */
 function preferenceDirectory(workspaceRoot: string | undefined, env: NodeJS.ProcessEnv): string | undefined {
-  const directory = env.MCU_PREFERENCE_DIR?.trim()
-  if (!directory) return undefined
+  let directory: string
   try {
-    const lexical = resolve(directory)
-    if (workspaceRoot !== undefined) {
-      const root = realpathSync(workspaceRoot)
-      const real = existsSync(lexical) ? realpathSync(lexical) : lexical
-      const tail = relative(root, real)
-      if (tail === '' || (!isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`))) return undefined
-    }
+    directory = assertAbsolutePath('MCU_PREFERENCE_DIR', env.MCU_PREFERENCE_DIR)
+  } catch {
+    return undefined
+  }
+  try {
+    if (workspaceRoot !== undefined && isPathInside(workspaceRoot, directory)) return undefined
     return directory
   } catch { return undefined }
 }
 
 function readPermissionGrants(env: NodeJS.ProcessEnv): PermissionGrantRow[] {
-  const directory = env.MCU_PREFERENCE_DIR?.trim()
+  const directory = preferenceDirectory(undefined, env)
   if (!directory) return []
   const file = join(directory, PERMISSION_GRANTS_FILE)
   if (!existsSync(file)) return []
@@ -61,7 +61,10 @@ function readPermissionGrants(env: NodeJS.ProcessEnv): PermissionGrantRow[] {
 /** 读取某会话在用户级目录中的权限授权；工作区文件无法伪造。 */
 export function readSessionPermissionGrant(workspaceRoot: string, workspaceId: string, sessionId: string, env: NodeJS.ProcessEnv): CodingPermissionMode | undefined {
   if (preferenceDirectory(workspaceRoot, env) === undefined) return undefined
-  return readPermissionGrants(env).find(row => row.workspaceId === workspaceId && row.sessionId === sessionId)?.mode
+  const legacyId = workspaceLegacyId(workspaceRoot)
+  const matches = readPermissionGrants(env).filter(row => (row.workspaceId === workspaceId || row.workspaceId === legacyId)
+    && row.sessionId === sessionId)
+  return matches.sort((left, right) => right.confirmedAt - left.confirmedAt)[0]?.mode
 }
 
 /** Host 在用户确认路径上落入会话授权；同会话覆盖旧记录。 */
@@ -79,21 +82,20 @@ export function writeSessionPermissionGrant(workspaceRoot: string, workspaceId: 
 
 /** Workspace files cannot grant themselves model-context authority. */
 export function readProjectResourceGrants(workspace: string, env: NodeJS.ProcessEnv): readonly ProjectResourceGrant[] {
-  const directory = env.MCU_PREFERENCE_DIR?.trim()
+  const directory = preferenceDirectory(workspace, env)
   if (!directory) return []
   try {
     const root = realpathSync(workspace)
     const file = realpathSync(join(directory, 'project-resource-grants.json'))
-    const inside = (parent: string, child: string) => {
-      const tail = relative(parent, child)
-      return !isAbsolute(tail) && tail !== '..' && !tail.startsWith(`..${sep}`)
-    }
-    if (!inside(realpathSync(resolve(directory)), file) || inside(root, file) || statSync(file).size > 1024 * 1024) return []
+    if (!isPathInside(directory, file) || isPathInside(root, file) || statSync(file).size > 1024 * 1024) return []
     const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
     if (typeof data !== 'object' || data === null || !('workspaces' in data) || !Array.isArray(data.workspaces)) return []
     for (const row of data.workspaces) {
-      if (typeof row !== 'object' || row === null || typeof row.root !== 'string' || relative(root, row.root) !== ''
+      if (typeof row !== 'object' || row === null || typeof row.root !== 'string'
         || !isAbsolute(row.root) || !Array.isArray(row.files)) continue
+      let matches: boolean
+      try { matches = sameWorkspace(root, row.root) } catch { continue }
+      if (!matches) continue
       return row.files.slice(0, 1000).flatMap((value: unknown) => {
         if (typeof value !== 'object' || value === null || !('path' in value) || !('sha256' in value)
           || typeof value.path !== 'string' || typeof value.sha256 !== 'string') return []
@@ -161,13 +163,14 @@ export function isPermissionMode(value: unknown): value is CodingPermissionMode 
 }
 
 /**
- * 读取当前用户偏好；目录缺失、文件缺失或损坏都返回空偏好，不抛错。
+ * 读取当前用户偏好；目录缺失、文件缺失、目录落在工作区内或损坏都返回空偏好，不抛错。
+ * @param workspaceRoot - 当前工作区根；用于拒绝工作区内的伪造偏好。
  * @param env - Host 进程环境，读取 `MCU_PREFERENCE_DIR`。
  * @returns 已校验的偏好子集。
  */
-export function readHostPreferences(env: NodeJS.ProcessEnv = process.env): HostPreferences {
-  const directory = env.MCU_PREFERENCE_DIR?.trim()
-  if (directory === undefined || directory === '') return {}
+export function readHostPreferences(workspaceRoot: string | undefined, env: NodeJS.ProcessEnv = process.env): HostPreferences {
+  const directory = preferenceDirectory(workspaceRoot, env)
+  if (directory === undefined) return {}
   const file = join(directory, PREFERENCES_FILE)
   if (!existsSync(file)) return {}
   try {
