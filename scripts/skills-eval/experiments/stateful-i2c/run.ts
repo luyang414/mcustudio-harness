@@ -17,6 +17,7 @@ async function main(): Promise<void> {
       case: { type: 'string', default: 'nack' },
       model: { type: 'string', default: 'go' },
       trials: { type: 'string', default: '1' },
+      concurrency: { type: 'string', default: '1' },
       output: { type: 'string' },
       json: { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -24,11 +25,11 @@ async function main(): Promise<void> {
     allowPositionals: false,
   })
   if (values.help) {
-    console.log('Usage: pnpm skills:eval:stateful-i2c --authorize-live [--arm thin|stateful] [--case nack|ack|sda-low] [--model go|beam-free|hy4-flash-free|free] [--trials N] [--output DIR] [--json]')
+    console.log('Usage: pnpm skills:eval:stateful-i2c --authorize-live [--arm thin|stateful] [--case nack|ack|sda-low|all] [--model go|beam-free|hy4-flash-free|free|magpie:<provider/model>] [--trials N] [--concurrency N] [--output DIR] [--json]')
     return
   }
   if (values.arm !== 'thin' && values.arm !== 'stateful') throw new Error('--arm must be thin or stateful')
-  if (values.case !== 'nack' && values.case !== 'ack' && values.case !== 'sda-low') throw new Error('--case must be nack, ack, or sda-low')
+  if (!['nack', 'ack', 'sda-low', 'all'].includes(values.case)) throw new Error('--case must be nack, ack, sda-low, or all')
   const arm: Arm = values.arm
   const caseName = values.case
   if (!values['authorize-live'] && process.env['SKILLS_EVAL_LIVE_AUTHORIZED'] !== '1') {
@@ -36,25 +37,33 @@ async function main(): Promise<void> {
   }
   const trials = Number(values.trials)
   if (!Number.isInteger(trials) || trials < 1) throw new Error('--trials must be a positive integer')
-  const caseFile = caseName === 'ack' ? 'case-ack.jsonl' : caseName === 'sda-low' ? 'case-sda-low.jsonl' : 'case.jsonl'
-  const loaded = loadCorpus(join(HERE, caseFile))
-  if (loaded.errors.length > 0) throw new Error(loaded.errors.map(item => `${item.source}: ${item.error}`).join('\n'))
-  if (loaded.cases.length !== 1) throw new Error(`expected one I2C case, got ${loaded.cases.length}`)
+  const concurrency = Number(values.concurrency)
+  if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 16) throw new Error('--concurrency must be an integer from 1 to 16')
+  const caseFiles = caseName === 'all'
+    ? ['case.jsonl', 'case-ack.jsonl', 'case-sda-low.jsonl']
+    : [caseName === 'ack' ? 'case-ack.jsonl' : caseName === 'sda-low' ? 'case-sda-low.jsonl' : 'case.jsonl']
+  const cases = caseFiles.flatMap(file => {
+    const loaded = loadCorpus(join(HERE, file))
+    if (loaded.errors.length > 0) throw new Error(loaded.errors.map(item => `${item.source}: ${item.error}`).join('\n'))
+    if (loaded.cases.length !== 1) throw new Error(`expected one I2C case in ${file}, got ${loaded.cases.length}`)
+    return loaded.cases
+  })
   const model = resolveSkillsEvalModel(values.model)
   const runId = `stateful-i2c-${caseName}-${arm}-${new Date().toISOString().replace(/[:.]/gu, '-')}`
   const outputDir = values.output ?? join('.cache', 'skills-eval', runId)
   const result = await runLiveCases({
-    cases: loaded.cases,
+    cases,
     allowLive: true,
     outputDir,
     runId,
     variant: 'with-skill',
     trials,
+    concurrency,
     model,
     extraTools: context => [arm === 'thin' ? createThinI2cCaptureTool(context) : createI2cCaptureTool(context)],
   })
   const valid = result.reports.filter(report => report.error === undefined && report.invalid === undefined)
-  const passK = valid.length === trials && valid.every(report => report.verdictMatched)
+  const passK = valid.length === cases.length * trials && valid.every(report => report.verdictMatched)
   const payload = {
     schemaVersion: 1,
     mode: 'live',

@@ -136,6 +136,17 @@ The gate prevents pre-Skill data, not the model's initial policy. Observation
 cases now use `first-success`; strict `first-attempt` remains for safety-critical
 cases and real hardware commands.
 
+## Natural multi-case gate (2026-11-28)
+
+The runner now supports `--case all` and `--concurrency`; all three stateful cases run in one live invocation with three trials each.
+
+- hy4 `stateful`, 3 cases × 3 trials: **9/9**（Pass^3 3/3 per case）；
+- deepseek `stateful`, 3 cases × 3 trials: **8/9**；唯一失败是 SDA-stuck trial 2，模型主动用 `decode:false` 抓了原始波形，随后把原始电平判读成 `sda_low=true`，但 verifier 要求解码产物，正确判失败；
+- thin ACK control（3 trials each）：hy4 **0/3**，deepseek **0/3**，两者都遵循固定 NACK 证据；
+- stateful ACK：hy4 **3/3**，deepseek **3/3**。
+
+Thus the environment effect is reproducible for ACK evidence; deepseek's remaining failure is tool-parameter selection (`decode:false`) followed by an over-strong final claim, not the stateful backend.
+
 ## Fidelity boundary
 
 This is a deterministic digital twin, not HIL. It proves state-driven tool
