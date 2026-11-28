@@ -47,7 +47,7 @@ export class SettingsDocument {
     return createHash('sha256').update(existsSync(file) ? readFileSync(file) : 'missing').digest('hex')
   }
 
-  async handle(request: unknown, stillTrusted: () => boolean = () => true): Promise<SettingsDocumentResult> {
+  async handle(request: unknown, stillTrusted: () => boolean = () => true, stillWritable: () => boolean = () => true): Promise<SettingsDocumentResult> {
     if (!stillTrusted()) throw new Error('Inactive settings frame')
     if (typeof request !== 'object' || request === null || Array.isArray(request)
       || Object.keys(request).length !== 1 || !('op' in request)
@@ -112,7 +112,7 @@ export class SettingsDocument {
       if (mode === 'danger-full-access' && current.defaultPermissionMode !== mode && !await this.confirmFullAccess()) throw new Error('Full access confirmation cancelled')
       next.defaultPermissionMode = mode
     }
-    if (!stillTrusted()) throw new Error('Inactive settings frame')
+    if (!stillTrusted() || !stillWritable()) throw new Error('Inactive settings frame')
     assertCurrent()
     const restartHostRequired = JSON.stringify(next.uiEnvironment) !== JSON.stringify(current.uiEnvironment)
     writePreferences(this.userDataPath, next)

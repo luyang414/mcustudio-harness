@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
+import { stateRootFor } from './state-root'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -17,10 +18,11 @@ const repo = resolve(here, '../../..')
 test('todo_write 驱动原版任务面板显示真实清单', async ({ browserName: _browserName }, testInfo) => {
   test.setTimeout(120_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-todos-'))
-  mkdirSync(join(root, '.mcu-desktop', 'config'), { recursive: true })
-  writeFileSync(join(root, '.mcu-desktop', 'config', 'permissions.json'), JSON.stringify({ mode: 'danger-full-access' }))
+  const stateRoot = stateRootFor(join(root, 'profile'), root)
+  mkdirSync(join(stateRoot, 'config'), { recursive: true })
+  writeFileSync(join(stateRoot, 'config', 'permissions.json'), JSON.stringify({ mode: 'danger-full-access' }))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const script = [
     { toolCalls: [{ id: 'todo-1', name: 'todo_write', arguments: {
       todos: [

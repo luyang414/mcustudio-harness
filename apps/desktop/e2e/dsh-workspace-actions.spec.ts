@@ -7,6 +7,7 @@ import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id'
+import { stateRootFor } from './state-root'
 
 const here = join(fileURLToPath(new URL('.', import.meta.url)))
 const repo = join(here, '../../..')
@@ -21,7 +22,7 @@ test('DSH exposes workspace rename and delete for active and inactive workspaces
   mkdirSync(profile)
   const sessionAt = Date.now() - 60_000
   const seed = (path: string, id: string, name: string, text: string) => {
-    const state = join(path, '.mcu-desktop')
+    const state = stateRootFor(profile, path)
     mkdirSync(join(state, 'agent', 'sessions'), { recursive: true })
     mkdirSync(join(state, 'config'), { recursive: true })
     writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([{ id, name }]), 'utf8')
@@ -40,7 +41,7 @@ test('DSH exposes workspace rename and delete for active and inactive workspaces
     { path: second, title: 'Other workspace' },
   ]), 'utf8')
   const inherited = Object.fromEntries(Object.entries(process.env)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    .filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: first, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: '[]' } })
   try {

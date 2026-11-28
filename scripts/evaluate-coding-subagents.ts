@@ -66,9 +66,11 @@ export async function runEvaluationCase(options: {
   mkdirSync(preferenceDir)
   writeFileSync(join(preferenceDir, 'preferences.json'), `${JSON.stringify(options.modelPreferences ?? opencodeGoPreferences(), null, 2)}\n`, 'utf8')
   const sessionId = 'evaluation'
+  const stateRoot = join(directory, 'state')
   const env: NodeJS.ProcessEnv = {
     ...process.env, MCU_CODING_SUBAGENTS: options.variant === 'candidate' ? '1' : '0',
     MCU_CODING_SUBAGENTS_MAX_CONCURRENT: '2', MCU_SANDBOX_MODE: 'read-only',
+    MCU_STATE_ROOT: stateRoot,
     MCU_PI_AGENT_DIR: isolatedAgentDir, MCU_PREFERENCE_DIR: preferenceDir,
   }
   delete env.COMMAND_GO_API_KEY
@@ -110,7 +112,7 @@ export async function runEvaluationCase(options: {
     await service.dispose()
   }
   let messages: Record<string, unknown>[] = []
-  try { messages = messagesAt(sessionFileFor(join(workspaceRoot, '.mcu-desktop', 'agent'), sessionId)) } catch { failed = true }
+  try { messages = messagesAt(sessionFileFor(join(stateRoot, 'agent'), sessionId)) } catch { failed = true }
   const assistant = messages.filter(message => message['role'] === 'assistant')
   const final = assistant.at(-1) ?? {}
   const report = textOf(final)
@@ -119,8 +121,8 @@ export async function runEvaluationCase(options: {
   }))
   const parentCalls = assistant.flatMap(message => Array.isArray(message['content']) ? message['content'].map(object).filter(block => block['type'] === 'toolCall') : [])
   const accounting = summarizeDelegation(messages, options.model.price !== undefined)
-  const trajectory = analyzeTrajectory({ format: 'pi', input: sessionFileFor(join(workspaceRoot, '.mcu-desktop', 'agent'), sessionId),
-    events: join(workspaceRoot, '.mcu-desktop', 'events', sessionId, 'events.jsonl') })
+  const trajectory = analyzeTrajectory({ format: 'pi', input: sessionFileFor(join(stateRoot, 'agent'), sessionId),
+    events: join(stateRoot, 'events', sessionId, 'events.jsonl') })
   if (trajectory.counts.attemptEvidence === 'event') {
     accounting.parent.modelAttempts = trajectory.counts.modelAttempts
     accounting.combined.modelAttempts = accounting.parent.modelAttempts + accounting.children.modelAttempts

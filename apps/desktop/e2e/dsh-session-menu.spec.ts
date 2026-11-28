@@ -12,7 +12,7 @@ const repo = resolve(here, '../../..')
 test('会话下拉包含置顶、重命名、分叉、复制 ID、在文件夹显示与归档，并持久化状态', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-session-menu-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const launch = () => electron.launch({ args: [join(repo, 'apps/desktop'), '--dsh-local-host', `--user-data-dir=${join(root, 'profile')}`], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify([{ text: '第一次回复' }]) } })

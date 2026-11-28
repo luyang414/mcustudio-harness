@@ -74,6 +74,49 @@ export function optionalAbsolutePath(name: string, value: string | undefined): s
   return resolve(value)
 }
 
+/** 状态根自身不能是 junction/符号链接；绑定、查询和导出共用这一检查。 */
+export function assertStateRootPath(stateRoot: string): string {
+  if (lstatSync(stateRoot, { throwIfNoEntry: false })?.isSymbolicLink() === true) {
+    throw new Error(`State root must not be a link: ${stateRoot}`)
+  }
+  return stateRoot
+}
+
+/**
+ * 校验派生状态根 `<home>/workspaces/<workspaceId>` 的归属：以解析后的 home
+ * 为锚，逐级核对 workspaces 和 workspaceId，拒绝任一级的 junction/symlink
+ * 或重定向。末级目录尚未创建时仍核对已存在的父级。
+ */
+export function assertOwnedStateRoot(home: string, workspaceId: string): string {
+  if (typeof home !== 'string' || home.trim() === '' || home.includes('\0')) {
+    throw new Error('State root home must be a non-empty path')
+  }
+  if (workspaceId === '' || workspaceId === '.' || workspaceId === '..' || isAbsolute(workspaceId)
+    || workspaceId.includes('/') || workspaceId.includes('\\')) {
+    throw new Error(`Invalid workspace ID for state root: ${workspaceId}`)
+  }
+  const lexicalHome = resolve(home)
+  const workspaces = join(lexicalHome, 'workspaces')
+  const expectedWorkspaces = join(canonicalAbsolutePath(lexicalHome), 'workspaces')
+  const workspacesInfo = lstatSync(workspaces, { throwIfNoEntry: false })
+  if (workspacesInfo !== undefined) {
+    if (workspacesInfo.isSymbolicLink()) throw new Error(`Workspaces directory is a link: ${workspaces}`)
+    if (!workspacesInfo.isDirectory()) throw new Error(`Workspaces path is not a directory: ${workspaces}`)
+    if (canonicalAbsolutePath(workspaces) !== canonicalAbsolutePath(expectedWorkspaces)) {
+      throw new Error(`Workspaces directory has an unexpected owner: ${workspaces}`)
+    }
+  }
+  const root = join(workspaces, workspaceId)
+  const info = lstatSync(root, { throwIfNoEntry: false })
+  if (info === undefined) return root
+  if (info.isSymbolicLink()) throw new Error(`Workspace state root is a link: ${root}`)
+  if (!info.isDirectory()) throw new Error(`Workspace state root is not a directory: ${root}`)
+  if (canonicalAbsolutePath(root) !== canonicalAbsolutePath(join(expectedWorkspaces, workspaceId))) {
+    throw new Error(`Workspace state root has an unexpected owner: ${root}`)
+  }
+  return root
+}
+
 /** 环境变量和设置中的路径只接受绝对路径；不做 `~` 展开，也不裁剪合法首尾空格。 */
 export function assertAbsolutePath(name: string, value: string | undefined): string {
   const absolute = optionalAbsolutePath(name, value)

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { ModelRuntime } from '@earendil-works/pi-coding-agent'
@@ -125,6 +125,26 @@ describe('真实 Pi 会话：工具白名单与静态前缀（阻断 1/6）', ()
       compaction: { enabled: boolean; reserveTokens: number; keepRecentTokens: number }
     }
     expect(settings.compaction).toEqual({ enabled: true, reserveTokens: 4000, keepRecentTokens: 600 })
+  })
+
+  it('resourceAgentDir 只读加载资源，压缩设置仍写入 state agentDir', async () => {
+    const runtime = await offlineModel()
+    const root = temp('mcu-pi-resource-')
+    const resourceDir = temp('mcu-pi-resource-home-')
+    const agentDir = join(root, 'state', 'agent')
+    writeFileSync(join(resourceDir, 'settings.json'), '{"resource":true}\n', 'utf8')
+    writeFileSync(join(resourceDir, 'AGENTS.md'), 'global instructions\n', 'utf8')
+    const before = statSync(join(resourceDir, 'settings.json')).mtimeMs
+    const handle = await openHostSession({
+      ...sessionSpec(root, runtime), agentDir, resourceAgentDir: resourceDir,
+      compaction: { enabled: true, reserveTokens: 4000, keepRecentTokens: 600 },
+    })
+    handles.push(handle)
+    expect(statSync(join(resourceDir, 'settings.json')).mtimeMs).toBe(before)
+    expect(readFileSync(join(resourceDir, 'settings.json'), 'utf8')).toBe('{"resource":true}\n')
+    expect(JSON.parse(readFileSync(join(agentDir, 'settings.json'), 'utf8'))).toMatchObject({
+      compaction: { enabled: true, reserveTokens: 4000, keepRecentTokens: 600 },
+    })
   })
 
   it('revisionRef 绑定会话句柄并进入 run.started', async () => {

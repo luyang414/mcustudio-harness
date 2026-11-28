@@ -98,20 +98,3 @@ export function mutateSessionState(dataRoot: string, action: SessionStateAction,
   // 与 writeSessionState 的清洗结果保持一致，避免返回未落盘内容。
   return sanitizeSessionState(next)
 }
-
-/** 把旧 workspaceId 前缀迁移到当前 canonical ID；只改内存并原子写回一次。 */
-export function migrateSessionStateIds(dataRoot: string, mappings: ReadonlyMap<string, string>): void {
-  if (mappings.size === 0) return
-  const current = readSessionState(dataRoot)
-  const rewrite = (id: string): string => {
-    const separator = id.indexOf(':')
-    if (separator <= 0) return id
-    const mapped = mappings.get(id.slice(0, separator))
-    return mapped === undefined ? id : `${mapped}:${id.slice(separator + 1)}`
-  }
-  const pinnedSessionIds = current.pinnedSessionIds.map(rewrite)
-  const archivedSessionIds = current.archivedSessionIds.map(rewrite)
-  if (pinnedSessionIds.every((id, index) => id === current.pinnedSessionIds[index])
-    && archivedSessionIds.every((id, index) => id === current.archivedSessionIds[index])) return
-  writeSessionState(dataRoot, { pinnedSessionIds, archivedSessionIds })
-}

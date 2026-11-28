@@ -9,6 +9,7 @@ import {
   workspaceCanonicalId,
   workspaceIdForRoot,
   workspaceLegacyId,
+  workspaceRealPath,
 } from '../src/workspace-identity.ts'
 
 const roots: string[] = []
@@ -40,6 +41,7 @@ describe('workspace identity', () => {
 
     expect(canonicalWorkspaceRoot(alias)).toBe(canonicalWorkspaceRoot(root))
     expect(sameWorkspace(alias, root)).toBe(true)
+    expect(workspaceRealPath(alias)).toBe(workspaceRealPath(root))
     expect(workspaceCanonicalId(alias)).toBe(workspaceCanonicalId(root))
     expect(workspaceLegacyId(alias)).not.toBe(workspaceLegacyId(root))
   })

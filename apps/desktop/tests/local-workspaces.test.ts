@@ -1,8 +1,9 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { LocalWorkspaces } from '../src/local-workspaces.js'
+import { canonicalWorkspaceRoot, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { LocalWorkspaces, workspaceIdForPath } from '../src/local-workspaces.js'
 
 it('最近工作区超过上限时保留初始工作区、当前活动项和新选择项', () => {
   const root = mkdtempSync(join(tmpdir(), 'many-workspaces-'))
@@ -106,6 +107,97 @@ it('keeps all alias registration paths for legacy ID migration after canonical d
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('drops an alias registration whose junction target changed instead of migrating the new target', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-retarget-'))
+  try {
+    const a = join(root, 'project-a')
+    const b = join(root, 'project-b')
+    const alias = join(root, 'alias')
+    mkdirSync(a)
+    mkdirSync(b)
+    symlinkSync(a, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const file = join(root, 'workspaces.json')
+    const records = [a, b].map((path, index) => ({
+      path, title: `Project ${index + 1}`,
+      workspaceId: workspaceIdForPath(path), canonicalRoot: canonicalWorkspaceRoot(path),
+    }))
+    // 旧版本只保存 workspaceId、没有 canonicalRoot；也必须在目标改指后停止沿用。
+    writeFileSync(file, JSON.stringify([
+      ...records,
+      { path: alias, title: 'Alias', workspaceId: workspaceIdForPath(alias) },
+    ]), 'utf8')
+    // 先把 junction 改指另一个工程，再启动客户端。
+    if (process.platform === 'win32') rmdirSync(alias)
+    else unlinkSync(alias)
+    symlinkSync(b, alias, process.platform === 'win32' ? 'junction' : 'dir')
+
+    const registry = new LocalWorkspaces(file, a)
+    expect(registry.list().map(row => row.path)).toEqual(expect.arrayContaining([a, b]))
+    expect(registry.workspaceIdentityRows().map(row => row.path)).not.toContain(alias)
+    registry.persistIndex()
+    expect(new LocalWorkspaces(file, a).workspaceIdentityRows().map(row => row.path)).not.toContain(alias)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('revalidates a runtime junction change before resolving or registering a workspace', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-runtime-retarget-'))
+  try {
+    const a = join(root, 'project-a')
+    const b = join(root, 'project-b')
+    const alias = join(root, 'alias')
+    mkdirSync(a)
+    mkdirSync(b)
+    symlinkSync(a, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const file = join(root, 'workspaces.json')
+    const bEntry = { path: b, title: 'B', workspaceId: workspaceIdForPath(b), canonicalRoot: canonicalWorkspaceRoot(b) }
+    const aliasEntry = { path: alias, title: 'Alias', workspaceId: workspaceIdForPath(alias), canonicalRoot: canonicalWorkspaceRoot(alias) }
+    // 只登记别名和 B；别名当前指向 A，ID 属于 A。
+    writeFileSync(file, JSON.stringify([bEntry, aliasEntry]), 'utf8')
+    const registry = new LocalWorkspaces(file, b)
+    expect(registry.resolveAny(aliasEntry.workspaceId).path).toBe(alias)
+
+    if (process.platform === 'win32') rmdirSync(alias)
+    else unlinkSync(alias)
+    symlinkSync(b, alias, process.platform === 'win32' ? 'junction' : 'dir')
+
+    expect(() => registry.resolveAny(aliasEntry.workspaceId)).toThrow(/target changed/u)
+    expect(registry.currentIdForPath(alias)).toBe(bEntry.workspaceId)
+    expect(registry.registerActive(alias).workspaceId).toBe(bEntry.workspaceId)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('keeps a valid real-path registration when a displayed alias becomes stale', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-stale-display-'))
+  try {
+    const real = join(root, 'project')
+    const alias = join(root, 'alias')
+    mkdirSync(real)
+    symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const file = join(root, 'workspaces.json')
+    const workspaceId = `workspace-${'e'.repeat(64)}`
+    const canonicalRoot = canonicalWorkspaceRoot(real)
+    // 别名在前，成为当前显示项；真实路径共享同一 ID。
+    writeFileSync(file, JSON.stringify([
+      { path: alias, title: 'Alias display', workspaceId, canonicalRoot },
+      { path: real, title: 'Real', workspaceId, canonicalRoot },
+    ]), 'utf8')
+    const registry = new LocalWorkspaces(file, alias)
+    expect(registry.list()[0]).toMatchObject({ path: alias, workspaceId })
+
+    const other = join(root, 'other')
+    mkdirSync(other)
+    if (process.platform === 'win32') rmdirSync(alias)
+    else unlinkSync(alias)
+    symlinkSync(other, alias, process.platform === 'win32' ? 'junction' : 'dir')
+
+    // A direct path lookup can be the first operation after the junction changes.
+    expect(registry.currentIdForPath(real)).toBe(workspaceId)
+    expect(registry.list()).toMatchObject([{ path: real, workspaceId, title: 'Alias display' }])
+    registry.persistIndex()
+    expect(new LocalWorkspaces(file, real).list()).toMatchObject([{ path: real, workspaceId }])
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('prefers a saved canonical workspaceId over recomputing it from the path', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-saved-id-'))
   try {
@@ -113,12 +205,39 @@ it('prefers a saved canonical workspaceId over recomputing it from the path', ()
     mkdirSync(initial)
     const file = join(root, 'workspaces.json')
     const savedId = `workspace-${'e'.repeat(64)}`
-    writeFileSync(file, JSON.stringify([{ path: initial, title: 'Saved', workspaceId: savedId }]), 'utf8')
+    writeFileSync(file, JSON.stringify([{
+      path: initial, title: 'Saved', workspaceId: savedId, canonicalRoot: canonicalWorkspaceRoot(initial),
+    }]), 'utf8')
     const registry = new LocalWorkspaces(file, initial)
     expect(registry.list()[0]).toMatchObject({ workspaceId: savedId, title: 'Saved' })
     registry.persistIndex()
     const reopened = new LocalWorkspaces(file, initial)
     expect(reopened.list()[0]?.workspaceId).toBe(savedId)
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('uses the saved ID for both an older alias row and its real path', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-workspace-shared-saved-id-'))
+  try {
+    const real = join(root, 'project')
+    const alias = join(root, 'alias')
+    mkdirSync(real)
+    symlinkSync(real, alias, process.platform === 'win32' ? 'junction' : 'dir')
+    const file = join(root, 'workspaces.json')
+    const workspaceId = `workspace-${'e'.repeat(64)}`
+    writeFileSync(file, JSON.stringify([
+      { path: alias, workspaceId: workspaceLegacyId(alias) },
+      { path: real, workspaceId, canonicalRoot: canonicalWorkspaceRoot(real) },
+    ]), 'utf8')
+
+    const registry = new LocalWorkspaces(file, alias)
+    expect(registry.currentIdForPath(alias)).toBe(workspaceId)
+    expect(registry.currentIdForPath(real)).toBe(workspaceId)
+    expect(registry.list()).toHaveLength(1)
+    registry.persistIndex()
+    const reopened = new LocalWorkspaces(file, real)
+    expect(reopened.list()).toHaveLength(1)
+    expect(reopened.currentIdForPath(real)).toBe(workspaceId)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
@@ -184,5 +303,10 @@ it('keeps a removed workspace as a detached ungrouped root until it is adopted a
     expect(reopened.listDetached()).toEqual([])
     expect(reopened.list().map(item => item.path)).toEqual([initial, other])
     expect(JSON.parse(readFileSync(file, 'utf8'))).toContainEqual(expect.objectContaining({ path: other, title: 'b' }))
+
+    reopened.remove(adopted.workspaceId)
+    rmSync(other, { recursive: true })
+    expect(() => reopened.resolveAny(adopted.workspaceId)).toThrow(/unavailable/u)
+    expect(reopened.resolveAny(adopted.workspaceId, { requireDirectory: false })).toEqual(adopted)
   } finally { rmSync(root, { recursive: true, force: true }) }
 })

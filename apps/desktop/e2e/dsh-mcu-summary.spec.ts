@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
+import { stateRootFor } from './state-root'
 
 const repo = resolve(import.meta.dirname, '../../..')
 const { unzipSync, strFromU8 } = createRequire(join(repo, 'apps/desktop/package.json'))('fflate') as typeof import('fflate')
@@ -13,7 +14,8 @@ test('MCU 四行摘要可以打开原回执，重开可见，反馈和日志导�
   const root = mkdtempSync(join(tmpdir(), 'mcu-summary-'))
   const workspace = join(root, 'workspace')
   const profile = join(root, 'profile')
-  const state = join(workspace, '.mcu-desktop')
+  mkdirSync(workspace, { recursive: true })
+  const state = stateRootFor(profile, workspace)
   const sessionId = 'desktop-session'
   const sessionFile = join(state, 'agent', 'sessions', createHash('sha256').update(sessionId).digest('hex').slice(0, 16) + '.jsonl')
   const skills = join(repo, 'apps', 'agent-host', 'resources', 'embeddedskills')
@@ -50,12 +52,11 @@ test('MCU 四行摘要可以打开原回执，重开可见，反馈和日志导�
   try {
     mkdirSync(join(state, 'agent', 'sessions'), { recursive: true })
     mkdirSync(join(state, 'config'), { recursive: true })
-    mkdirSync(profile)
     writeFileSync(join(profile, 'workspaces.json'), JSON.stringify([workspace]))
     writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([{ id: sessionId, name: 'USART 验证' }]))
     writeFileSync(sessionFile, history.map(row => JSON.stringify(row)).join('\n') + '\n')
     const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-      entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+      entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
     const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
       env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: workspace,
         MCU_HOST_ENTRY: join(import.meta.dirname, 'host-entry.mjs'), MCU_E2E_SCRIPT: '[]' } })

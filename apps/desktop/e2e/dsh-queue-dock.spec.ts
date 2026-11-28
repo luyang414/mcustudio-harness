@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
+import { stateRootFor } from './state-root'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -18,10 +19,11 @@ const repo = resolve(here, '../../..')
 test('运行中排队条可见，且删除 / 插话按钮真实生效', async ({ browserName: _browserName }, testInfo) => {
   test.setTimeout(120_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-queue-'))
-  mkdirSync(join(root, '.mcu-desktop', 'config'), { recursive: true })
-  writeFileSync(join(root, '.mcu-desktop', 'config', 'permissions.json'), JSON.stringify({ mode: 'danger-full-access' }))
+  const stateRoot = stateRootFor(join(root, 'profile'), root)
+  mkdirSync(join(stateRoot, 'config'), { recursive: true })
+  writeFileSync(join(stateRoot, 'config', 'permissions.json'), JSON.stringify({ mode: 'danger-full-access' }))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   // 第一轮由文件闸门挂住，避免测试依赖机器速度；删除的那条不应到达模型。
   const script = [
     { waitForFile: join(root, 'continue-first-turn'), text: '第一轮挂起中' },

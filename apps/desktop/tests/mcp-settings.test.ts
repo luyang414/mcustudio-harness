@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import { expect, it } from 'vitest'
 import { mcpSettingsFileFor, readMcpSettings, removeMcpServer, saveMcpServer } from '../src/mcp-settings.js'
 
-it('缺失文件返回空配置且路径固定在工作区 .mcu-desktop', () => {
+it('缺失文件返回空配置且路径固定在 stateRoot', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-settings-empty-'))
   try {
-    const file = mcpSettingsFileFor(root)
-    expect(file).toBe(join(root, '.mcu-desktop', 'mcp.json'))
+    const stateRoot = join(root, 'state')
+    const file = mcpSettingsFileFor(stateRoot)
+    expect(file).toBe(join(stateRoot, 'mcp.json'))
     expect(readMcpSettings(file)).toEqual({ path: file, exists: false, servers: [] })
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
@@ -16,7 +17,7 @@ it('缺失文件返回空配置且路径固定在工作区 .mcu-desktop', () => 
 it('保存、更新、删除 stdio 服务器并保持 JSON 结构', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-settings-save-'))
   try {
-    const file = mcpSettingsFileFor(root)
+    const file = mcpSettingsFileFor(join(root, 'state'))
     saveMcpServer(file, { id: 'fixture', command: 'node', args: ['server.mjs'], trusted: true, enabled: true })
     saveMcpServer(file, { id: 'other', command: 'npx', args: ['-y', 'pkg'], trusted: false })
     expect(readMcpSettings(file).servers.map(server => server.id)).toEqual(['fixture', 'other'])
@@ -39,7 +40,7 @@ it('保存、更新、删除 stdio 服务器并保持 JSON 结构', () => {
 it('拒绝未知字段与非法服务器条目', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-settings-invalid-'))
   try {
-    const file = mcpSettingsFileFor(root)
+    const file = mcpSettingsFileFor(join(root, 'state'))
     expect(() => saveMcpServer(file, { id: 'bad name', command: 'node' })).toThrow()
     expect(() => saveMcpServer(file, { id: 'ok', command: 'node', unexpected: true })).toThrow()
     expect(() => saveMcpServer(file, { id: 'ok', command: '' })).toThrow()
@@ -50,8 +51,9 @@ it('拒绝未知字段与非法服务器条目', () => {
 it('配置损坏时只报告错误，不覆盖手写内容', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcp-settings-broken-'))
   try {
-    const file = mcpSettingsFileFor(root)
-    mkdirSync(join(root, '.mcu-desktop'), { recursive: true })
+    const stateRoot = join(root, 'state')
+    const file = mcpSettingsFileFor(stateRoot)
+    mkdirSync(stateRoot, { recursive: true })
     writeFileSync(file, '{ not json', 'utf8')
     const status = readMcpSettings(file)
     expect(status.exists).toBe(true)

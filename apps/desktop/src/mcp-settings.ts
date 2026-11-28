@@ -12,9 +12,9 @@ export interface McpSettingsStatus {
   error?: string
 }
 
-/** 工作区 MCP 设置文件：`.mcu-desktop/mcp.json`。 */
-export function mcpSettingsFileFor(workspaceRoot: string): string {
-  return join(workspaceRoot, '.mcu-desktop', 'mcp.json')
+/** 工作区 MCP 设置文件：`<stateRoot>/mcp.json`。 */
+export function mcpSettingsFileFor(stateRoot: string): string {
+  return join(stateRoot, 'mcp.json')
 }
 
 function readServers(file: string): { servers: McpServerConfig[]; error?: string } {

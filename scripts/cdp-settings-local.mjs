@@ -2,10 +2,17 @@
  * CDP 本地设置自测：通知、模型可见性、会话输入、终端、Prompt 模板、MCP 服务器。
  * 用法：node scripts/cdp-settings-local.mjs [--port 9500] [--keep-open]
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TEST_MODEL, evalIn, launchApp, repo, sleep, waitFor, waitReady } from './lib/cdp-driver.mjs'
+
+const workspaceIdFor = (root) => {
+  const path = realpathSync.native(root)
+  const normalized = process.platform === 'win32' ? path.toLowerCase() : path
+  return `workspace-${createHash('sha256').update(normalized).digest('hex')}`
+}
 
 const argPort = (() => { const i = process.argv.indexOf('--port'); return i >= 0 ? Number(process.argv[i + 1]) : 9500 })()
 const keepOpen = process.argv.includes('--keep-open')
@@ -34,12 +41,17 @@ async function setNativeValue(cdp, selector, value) {
 
 async function main() {
   const workspace = mkdtempSync(join(tmpdir(), 'mcu-settings-ws-'))
-  mkdirSync(join(workspace, '.mcu-desktop'), { recursive: true })
-  writeFileSync(join(workspace, '.mcu-desktop', 'mcp.json'), `${JSON.stringify({ servers: [{
-    id: 'fixture', command: 'node', args: [join(repo, 'packages', 'mcp-client', 'tests', 'fixtures', 'stdio-server.mjs')],
-    trusted: true, enabled: true,
-  }] }, null, 2)}\n`, 'utf8')
-  const { cdp, close, userData } = await launchApp({ port: argPort, model: TEST_MODEL, extraEnv: { MCU_WORKSPACE_ROOT: workspace } })
+  const { cdp, close, userData } = await launchApp({
+    port: argPort, model: TEST_MODEL, extraEnv: { MCU_WORKSPACE_ROOT: workspace },
+    prepareUserData: (profile) => {
+      const stateRoot = join(profile, 'workspaces', workspaceIdFor(workspace))
+      mkdirSync(stateRoot, { recursive: true })
+      writeFileSync(join(stateRoot, 'mcp.json'), `${JSON.stringify({ servers: [{
+        id: 'fixture', command: 'node', args: [join(repo, 'packages', 'mcp-client', 'tests', 'fixtures', 'stdio-server.mjs')],
+        trusted: true, enabled: true,
+      }] }, null, 2)}\n`, 'utf8')
+    },
+  })
   try {
     const status = await waitReady(cdp)
     record('会话就绪', status === 'ready', `status=${status}`)
@@ -113,10 +125,11 @@ async function main() {
     await setNativeValue(cdp, '[aria-label="MCP 服务器参数"]', 'server.mjs')
     await clickText(cdp, '添加', 800)
     const workspaceMcp = await evalIn(cdp, `(async()=>{const v=await window.localDshHost.getView();return v.snapshot?.coding?.workspaceRoot??''})()`)
-    const mcpPath = workspaceMcp.value ? join(workspaceMcp.value, '.mcu-desktop', 'mcp.json') : ''
+    const stateRoot = workspaceMcp.value ? join(userData, 'workspaces', workspaceIdFor(workspaceMcp.value)) : ''
+    const mcpPath = stateRoot ? join(stateRoot, 'mcp.json') : ''
     let mcpServers = []
     try { mcpServers = JSON.parse(readFileSync(mcpPath, 'utf8')).servers ?? [] } catch { /* 文件尚未出现 */ }
-    record('MCP 服务器写入工作区文件', mcpServers.length === 1 && mcpServers[0].id === 'fixture', mcpPath)
+    record('MCP 服务器写入 stateRoot', mcpServers.length === 1 && mcpServers[0].id === 'fixture', mcpPath)
 
     // 7) 通知：关闭轮次完成子开关
     record('进入通知页', (await clickText(cdp, '通知', 800)).value === true)

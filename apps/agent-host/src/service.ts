@@ -3,7 +3,9 @@
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
+import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import { sessionFileFor } from './coding-session-catalog.js'
+import { resolveStateRoot } from './state-root.js'
 import {
   attachHostSession,
   buildSessionContext,
@@ -398,7 +400,10 @@ export function createHostService(
   const workspaceRoot = resolve(config.workspaceRoot)
   if (config.contractPath !== undefined && !isAbsolute(config.contractPath)) throw new Error('MCU_CONTRACT_PATH must be an absolute path')
   if (config.mcpConfigPath !== undefined && !isAbsolute(config.mcpConfigPath)) throw new Error('MCU_MCP_CONFIG must be an absolute path')
-  const stateRoot = join(workspaceRoot, '.mcu-desktop')
+  const configuredId = env.MCU_WORKSPACE_ID?.trim()
+  const workspaceId = configuredId !== undefined && /^workspace-[\da-f]{64}$/u.test(configuredId)
+    ? configuredId : workspaceIdForRoot(workspaceRoot)
+  const stateRoot = resolveStateRoot(workspaceRoot, workspaceId, env)
   const agentDir = join(stateRoot, 'agent')
   if (config.mode === 'coding') throw new Error('coding sessions must use createCodingService')
   const mode: 'chat' | 'task' = config.mode ?? 'task'

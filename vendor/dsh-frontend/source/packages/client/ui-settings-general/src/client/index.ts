@@ -48,6 +48,7 @@ import { SettingsDocumentStore } from './settings-document-store.ts'
 import { HostReleasePrompt, type HostReleasePromptInjected } from './HostReleasePrompt.tsx'
 import {
   McuChatSettings,
+  McuDataSettings,
   McuEnvironmentSettings,
   McuMcpSettings,
   McuModelsSettings,
@@ -289,6 +290,7 @@ export function apply(ctx: ClientContext): void {
     { id: 'mcu-templates', order: 70, label: 'Prompt 模板', component: McuPromptTemplatesSettings },
     { id: 'mcu-mcp', order: 80, label: 'MCP 服务器', component: McuMcpSettings },
     { id: 'mcu-notifications', order: 90, label: '通知', component: McuNotificationsSettings },
+    { id: 'mcu-data', order: 100, label: '数据与存储', component: McuDataSettings },
   ] as const
   for (const entry of localSections) {
     ctx.slots.inject('settings.section', () => ctx.slots.register({

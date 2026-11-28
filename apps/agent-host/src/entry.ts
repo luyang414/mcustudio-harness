@@ -16,6 +16,7 @@ import {
 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
 import { createCodingService } from './coding-service.js'
+import { resolveStateRoot } from './state-root.js'
 import { workspaceFiles } from './workspace-files.js'
 
 /** 与 Electron `MessagePortMain` 同形的最小接口，便于用假端口测帧循环。 */
@@ -165,7 +166,11 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         const snapshot = current.snapshot()
         if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context)) throw new RpcError('not-found', 'Inactive Coding query context')
         if (snapshot.session.status !== 'ready' || current.codingQuery === undefined || hello === undefined) throw new RpcError('not-ready', 'Coding queries require a ready Pi session')
-        const result = await current.codingQuery(input, [{ workspaceId: input.context.workspaceId, workspaceName: input.context.workspaceId, workspaceRoot: hello.workspaceRoot }])
+        const result = await current.codingQuery(input, [{
+          workspaceId: input.context.workspaceId, workspaceName: input.context.workspaceId,
+          workspaceRoot: hello.workspaceRoot,
+          stateRoot: resolveStateRoot(hello.workspaceRoot, input.context.workspaceId, env),
+        }])
         if (!matchesCodingContext(hello.hostInstanceId, current.snapshot().coding, input.context)) throw new RpcError('not-found', 'Coding query context changed')
         return result
       }

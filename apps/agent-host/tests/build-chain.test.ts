@@ -63,7 +63,7 @@ async function harness(options: {
       runId: 'run-1',
       model: FAKE_MODEL,
     },
-    { MCU_COMMAND_ALLOWLIST: 'node', ...options.env },
+    { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop'), ...options.env },
     {
       createModel: async () => ({
         runtime: fake.runtime,

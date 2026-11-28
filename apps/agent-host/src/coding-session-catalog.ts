@@ -55,13 +55,13 @@ export function persistCodingSessions(stateRoot: string, sessions: readonly Codi
 }
 
 /** Names come from the Host index; log dates and blankness come from Pi's read-only list. */
-export async function readCodingSessionCatalog(workspaceRoot: string, fallbackId?: string): Promise<CodingSessionSummary[]> {
-  const stateRoot = join(workspaceRoot, '.mcu-desktop')
+export async function readCodingSessionCatalog(stateRoot: string, fallbackId?: string): Promise<CodingSessionSummary[]> {
   const entries = readCodingSessionEntries(stateRoot, fallbackId)
   if (entries.length === 0) return []
   const agentDir = join(stateRoot, 'agent')
   const info = new Map((await listHostSessionSummaries(join(agentDir, 'sessions'))).map(row => [resolve(row.file), row]))
-  const stats = statSync(existsSync(indexFile(stateRoot)) ? indexFile(stateRoot) : workspaceRoot)
+  const stats = statSync(existsSync(indexFile(stateRoot)) ? indexFile(stateRoot)
+    : existsSync(stateRoot) ? stateRoot : dirname(stateRoot))
   const fallback = timestamp(stats.birthtimeMs > 0 ? Math.trunc(stats.birthtimeMs) : Math.trunc(stats.mtimeMs))!
   return entries.map(entry => {
     const log = info.get(sessionFileFor(agentDir, entry.id))

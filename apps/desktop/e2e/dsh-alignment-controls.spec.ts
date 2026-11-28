@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
+import { stateRootFor } from './state-root'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -13,7 +14,7 @@ test('DSH 原版权限、模型、反馈、用量、分支及顶部视图连接�
   test.setTimeout(120_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-alignment-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const launch = () => electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify([{ text: '第一轮已完成', usage: { input: 100, output: 20, cacheRead: 40, cacheWrite: 0, totalTokens: 160 } }, { text: '第二轮已完成' }, { text: '分支继续完成' }]) } })
@@ -76,7 +77,8 @@ test('DSH 原版权限、模型、反馈、用量、分支及顶部视图连接�
     await page.getByRole('dialog').getByRole('button', { name: '提交', exact: true }).click()
     await expect(page.getByRole('dialog')).toBeHidden()
     await expect(page.getByRole('button', { name: '取消标记', exact: true })).toHaveAttribute('aria-pressed', 'true')
-    const logs = () => readdirSync(join(root, '.mcu-desktop/agent/sessions')).filter(name => name.endsWith('.jsonl')).map(name => readFileSync(join(root, '.mcu-desktop/agent/sessions', name), 'utf8')).join('\n')
+    const sessionRoot = join(stateRootFor(join(root, 'profile'), root), 'agent', 'sessions')
+    const logs = () => readdirSync(sessionRoot).filter(name => name.endsWith('.jsonl')).map(name => readFileSync(join(sessionRoot, name), 'utf8')).join('\n')
     expect(logs()).toContain('本地反馈验收')
     await page.getByRole('tab', { name: '轨迹', exact: true }).click()
     await expect(page.getByText('第一轮已完成', { exact: true })).toBeVisible()

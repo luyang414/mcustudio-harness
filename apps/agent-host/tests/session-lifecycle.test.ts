@@ -107,7 +107,7 @@ async function harness(
     ...(options.mode === undefined ? {} : { mode: options.mode }),
     ...(mcpConfigPath === undefined ? {} : { mcpConfigPath }),
     ...(options.model === undefined ? { model: FAKE_MODEL } : { model: options.model }),
-  }, { MCU_COMMAND_ALLOWLIST: 'node', ...options.env }, {
+  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop'), ...options.env }, {
     createModel: async () => ({
       runtime: fake.runtime,
       model: fake.model,

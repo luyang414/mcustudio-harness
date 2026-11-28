@@ -6,18 +6,20 @@
 
 同时，路径身份在多个位置各算各的：`LocalWorkspaces`、`coding-service`、`project-window-registry` 分别计算 workspaceId 或工程键；有的用 `resolve`，有的用 `realpath`；Windows 之外的平台也被统一小写。开发版和打包版的 Electron userData 又分别是 `%APPDATA%\@agent-desktop\desktop` 和 `%APPDATA%\McuStudio Harness`。
 
-本计划先统一路径身份、边界检查和默认路径，再分阶段迁移数据。Phase 1 不改变任何数据位置；Phase 2 迁移用户级数据；Phase 3 迁移工作区状态；Phase 4 补设置、文档和收尾。
+本计划先统一路径身份、边界检查和默认路径，再分阶段迁移数据。Phase 1 不改变任何数据位置；Phase 2 用户级数据根；Phase 3 工作区状态根；Phase 4 补设置、文档和收尾。
+
+> 决策更新：项目未上线，取消旧 userData 与 `.mcu-desktop` 自动迁移；新安装从空数据根开始，旧目录保留但不自动读写。
 
 ## 2. 目标与非目标
 
 目标：
 
-- 最终目标是一个存在的工程只有一个规范路径和一个 workspaceId；Phase 1 只统一比较键和窗口身份，持久化 workspaceId 继续使用旧公式，Phase 2 再切换并迁移，避免提前孤立旧授权和会话状态。
+- 最终目标是一个存在的工程只有一个规范路径和一个 workspaceId；Phase 1 只统一比较键和窗口身份，持久化 workspaceId 继续使用旧公式，Phase 2 再切换并持久化，旧目录不自动导入。
 - 长期用户数据放 `~/.mcustudio-harness`；Electron/Chromium profile 继续放 `%APPDATA%\McuStudio Harness`；Pi 的凭据和全局资源继续放 `~/.pi/agent`。
 - 工程目录只保留团队共享配置：`mcustudio.json`、`.pi/prompts`、`.agents/skills`。
-- 旧 `.mcu-desktop` 只读兼容并迁移，不再新建。
+- 旧 `.mcu-desktop` 不再新建，也不自动导入；目录保留。
 - 所有用户级路径、状态路径和资源路径都经过同一套绝对路径、realpath 和工程外校验。
-- 迁移只复制不删除；失败不阻塞启动，且可以回退到旧目录。
+- 新安装使用空数据根，不执行自动迁移。
 
 非目标：
 
@@ -39,11 +41,11 @@
 | 项目共享配置 | `mcustudio.json`、`.pi/prompts`、`.agents/skills` |
 | MCP 配置 | `<stateRoot>/mcp.json`，`MCU_MCP_CONFIG` 是绝对路径单文件覆盖 |
 | Phase 1 workspaceId | 继续使用旧公式；realpath 只用于比较、窗口和边界，不参与持久化 ID |
-| Phase 2 workspaceId | 切换为规范 ID，持久化到 `workspaces.json`，旧 ID 别名读取并迁移 |
+| Phase 2 workspaceId | 切换为规范 ID，持久化到 `workspaces.json`，旧 ID 别名只读 |
 | DSH 草稿 | 留在 `%APPDATA%` profile 的 `Partitions`/`Local Storage`；home 的 `drafts/` 只放产品级证据草稿 |
-| 旧 `.mcu-desktop` | 兼容读取，首次打开复制到新状态根，保留原目录 |
+| 旧 `.mcu-desktop` | 不自动读取或导入，保留原目录 |
 | 旧 `~/.mcustudio` | 不处理 |
-| 回退语义 | 默认回到迁移时快照；迁移后新数据需先导出，不自动反向合并 |
+| 旧目录策略 | 保留但不自动读写；需要保留时人工复制 |
 | 实施顺序 | Phase 1 先合；Phase 2、3 分开评审 |
 
 ## 4. 目标布局
@@ -94,7 +96,7 @@
 | 问题 | 现状 | 处理 |
 | --- | --- | --- |
 | 应用身份不一致 | 开发版 userData 为 `%APPDATA%\@agent-desktop\desktop`，打包版为 `%APPDATA%\McuStudio Harness`；未调用 `app.setName` | Phase 2 统一 `app.setName`、`productName` 和显式 profile 路径 |
-| workspaceId 重复公式 | `local-workspaces.ts` 与 `coding-service.ts` 各写一遍；`project-window-registry.ts` 又有一套 | Phase 1 收口旧公式，realpath 只做比较；Phase 2 切换规范 ID 并迁移 |
+| workspaceId 重复公式 | `local-workspaces.ts` 与 `coding-service.ts` 各写一遍；`project-window-registry.ts` 又有一套 | Phase 1 收口旧公式，realpath 只做比较；Phase 2 切换规范 ID |
 | 全平台小写 | `canonicalProjectKey` 在 Linux/macOS 也 `toLowerCase()` | Phase 1 只在 Windows 折叠大小写 |
 | UNC/长路径前缀 | 只去掉 `\\?\`，未处理 `\\?\UNC\` | Phase 1 统一规范化 |
 | 状态目录硬编码 | `coding-service`、`service`、`coding-session-catalog`、`coding-session-queries`、`session-start`、`session-export`、`mcp-settings` | Phase 3 全部改为 stateRoot |
@@ -104,10 +106,10 @@
 | 词法边界检查 | `insideWorkspace`、`insideRoot` 只做 `path.relative`，junction 可绕过 | Phase 1 改成 realpath-aware helper |
 | 环境变量路径未统一 | `MCU_READ_ONLY_ROOTS`、`MCU_MCP_CONFIG`、`MCU_PI_AGENT_DIR` 等未要求绝对路径 | Phase 1 统一校验 |
 | 默认工作区可能为 cwd | 打包版从开始菜单启动时 `process.cwd()` 可能是安装目录 | Phase 1 改 Documents 默认；开发测试显式给路径 |
-| Electron 草稿被当缓存 | DSH 草稿/会话选择在 `persist:dsh-local` 的 localStorage/Partitions；`main.ts:71` 在模块初始化就调用 `getPath` | Phase 2 在任何 `getPath` 前设置应用名/profile，并只迁移这些用户数据目录 |
+| Electron 草稿被当缓存 | DSH 草稿/会话选择在 `persist:dsh-local` 的 localStorage/Partitions；`main.ts:71` 在模块初始化就调用 `getPath` | Phase 2 在任何 `getPath` 前设置应用名/profile，不自动导入旧 profile |
 | 脚本和测试硬编码 | CDP、skills-eval、subagent 评估、e2e 直接拼 `.mcu-desktop` | Phase 2/3 改为 `MCUSTUDIO_HOME`/`MCU_STATE_ROOT` |
 | 打包命名不一致 | `artifactName` 仍是 `Agent-Desktop-Setup-*` | Phase 2 改为产品名 |
-| 旧数据迁移未定义 | 旧 userData、旧 `.mcu-desktop`、旧 workspaceId 无统一规则 | Phase 2/3 增加迁移、标记和回退 |
+| 旧数据策略未定义 | 旧 userData、旧 `.mcu-desktop`、旧 workspaceId 无统一规则 | 旧目录保留但不自动读写 |
 
 ## 6. 共享契约
 
@@ -211,46 +213,40 @@ Phase 1 只统一路径计算、边界和默认值，不改数据位置、不改
 
 ## 8. Phase 2：应用数据根
 
-- `app.setName('McuStudio Harness')`、`productName`、显式 `userData` 路径；严格按 §6.3 顺序在 `main.ts:71` 之前完成。开发版旧 profile 只复制 `Partitions`、`Local Storage`、`Session Storage`、Chromium `Preferences`，不复制 Cache/Code Cache/GPUCache。
-- 引入 `MCUSTUDIO_HOME`，默认 `~/.mcustudio-harness`；`app-paths.ts` 成为 Main 唯一路径来源。home 的 `drafts/` 只放产品级 MCU evidence 草稿，不接管 DSH localStorage。
-- 迁移 `preferences.json`、`workspaces.json`、`session-state.json`、`permission-grants.json`、`mcp-trust.json`、`project-resource-grants.json`、`settings-document.json`、`knowledge/`、`drafts/`、`credentials/`、`logs/`、`embeddedskills/tools.json`、`.request-evidence-key`。
-- `MCU_PREFERENCE_DIR` 指向 home；知识资产根与引用存储使用同一个 home/knowledge。
-- `workspaces.json` 增加持久化 `workspaceId`：新行写 canonical ID；旧行先用旧公式定位旧记录，再迁移并写入 canonical ID。启动时优先使用已保存 ID，不再每次从路径重算；Host 启动参数携带该 ID，Host 校验后使用，不自行生成。
-- 切换规范 workspaceId，提供旧 ID 别名读取；迁移权限、信任、session-state、知识绑定和凭据文件名。迁移完成前，旧 ID 和 canonical ID 的读取都必须可用。
-- 旧 `%APPDATA%` 和旧 home 只复制不删除；按 §11 的 staging + 完成标记执行。
-- 增加迁移单元测试、重启兼容测试和回退快照测试。
+- `app.setName('McuStudio Harness')`、`productName`、显式 `userData` 路径在 `main.ts:71` 之前完成。
+- 引入 `MCUSTUDIO_HOME`，默认 `~/.mcustudio-harness`；`app-paths.ts` 是 Main 唯一路径来源。
+- 新安装直接使用空 home，不导入旧 `%APPDATA%`、旧 profile 或旧 home。
+- `workspaces.json` 新行写 canonical `workspaceId`；Host 启动参数携带并校验该 ID。
+- 旧目录保留但新应用不自动读取或写入；不创建迁移标记、staging 或回退副本。
 
 ## 9. Phase 3：工作区状态
 
-- `MCU_STATE_ROOT` 或 `<home>/workspaces/<workspaceId>`；Host 所有状态写入 stateRoot。
-- `coding-session-catalog`、`coding-session-queries`、`session-start`、`session-export`、`mcp-settings` 改用 stateRoot。
-- 子智能体目录以 stateRoot 为边界；查询、导出、删除用 state 边界校验。
-- 拆 `resourceAgentDir`（`~/.pi/agent`）和 `stateRoot`：资源加载、全局 Skill/AGENTS/prompts 只读 Pi home；会话、事件、提交、快照、子智能体 delegation 和 compaction 设置写 stateRoot。
-- Pi 全局目录是只读资源：Host 不得因会话启动、压缩或任务设置写 `~/.pi/agent/settings.json`、`skills/` 或 `AGENTS.md`；`SettingsManager` 使用 stateRoot 或 in-memory 配置，设置页的凭据/models 写入仍走显式用户操作。增加“会话启动后全局 Pi 目录内容和 mtime 不变”的测试。
-- MCP 默认路径为 `<stateRoot>/mcp.json`；`MCU_MCP_CONFIG` 是绝对路径单文件覆盖，对所有工作区生效，Main 和 Host 必须解析出同一路径。设置页在 override 生效时明确显示“由环境变量覆盖”，不再按工作区写文件；MCP 信任仍留在 `home/mcp-trust.json`。
-- 旧 `<workspace>/.mcu-desktop` 首次打开复制到 stateRoot，保留原目录；legacy `mcp.json` 随迁，若 `MCU_MCP_CONFIG` 已设置则不复制到 override 文件。
-- 更新 CDP、skills-eval、subagent 评估、e2e 辅助使用临时 `MCUSTUDIO_HOME`/`MCU_STATE_ROOT`。
+- Main 按绑定 ID 派生 `<home>/workspaces/<workspaceId>`，以 `MCU_STATE_ROOT` 传给 Host；独立 Host 未收到时从 `MCUSTUDIO_HOME` 派生新根。
+- `coding-session-catalog`、`coding-session-queries`、`session-start`、`session-export`、`mcp-settings` 使用 stateRoot。
+- 状态根必须是 `<workspacesDir>/<workspaceId>` 本身，不能是 junction/symlink；子智能体、查询和导出共用这一归属校验。
+- 拆 `resourceAgentDir`（`~/.pi/agent`）和 `stateRoot`：资源只读 Pi home；会话、事件、提交、快照、子智能体 delegation 和 compaction 设置写 stateRoot。
+- Pi 全局目录只读：Host 不写 `settings.json`、`skills/` 或 `AGENTS.md`。
+- MCP 默认 `<stateRoot>/mcp.json`；`MCU_MCP_CONFIG` 是绝对单文件覆盖，Main 和 Host 使用同一路径。
+- 更新 CDP、skills-eval、subagent 评估和 e2e 辅助使用临时 `MCUSTUDIO_HOME`/`MCU_STATE_ROOT`。
+
+### 9.1 验收
+
+1. 新工程首次启动、重启和别名打开都使用同一个空 stateRoot，不读取旧 `.mcu-desktop`。
+2. Main 和 Host 共用同一状态根；列表、查询、导出和子智能体使用同一归属校验。
+3. 旧 `.mcu-desktop` 保持原样，不被读写；验证新根隔离、MCP 覆盖、Pi 资源只读和子智能体边界。
 
 ## 10. Phase 4：设置与收尾
 
 - 设置页增加“数据与存储”：根目录、打开文件夹、分类占用、清理缓存、删除工作区数据、导出/导入、重置应用数据。
 - 清理缓存只动可重建目录，不动 `Partitions`、`Local Storage`、会话、知识库。
 - 更新 `docs/development.md`、`docs/security.md`、`docs/subsystems/*`、`docs/testing.md` 和 e2e README。
-- 保留 `.mcu-desktop` 保护路径和 git 排除至少一个版本，确认迁移完成后移除。
+- 保留 `.mcu-desktop` 保护路径和 git 排除至少一个版本。
 
-## 11. 迁移与回滚
+## 11. 旧目录策略
 
-- 迁移只复制，不删除源目录；新路径已存在时不覆盖。
-- 每个迁移单元先写入同目录的 staging 目录或临时文件，完整复制并校验（文件数、大小、关键 JSON 解析）后再 rename 到最终位置。
-- 目录型迁移先把 `migration.json` 写进 staging 目录，再整体 rename 到最终目录；标记和内容一次发布，不存在“目标已 rename、标记还没写”的窗口。
-- 多文件型迁移先写同目录 `migration.json` journal，状态为 `staging`，记录 schema 版本、来源、目标清单、时间和校验摘要；再逐文件暂存/rename，全部校验成功后原子更新为 `complete`。进程在任意步骤退出时，下次启动看到 `staging` 可校验并续跑，不按“无标记冲突”处理。
-- 没有 staging journal、目标却已存在时失败关闭并记录诊断，不把新旧内容静默混合；目标已有 `complete` 标记时跳过，已有 `staging` 标记时先校验/重试。
-- 标记包含 schema 版本、来源、时间、条目/文件数和校验摘要；部分失败保留 staging，重试不覆盖已完成目标。
-- 旧 workspaceId 通过已保存的工程路径和旧公式重算，迁移权限、信任、session-state、知识绑定和凭据文件名；无法映射的记录保留。
-- 旧 `.mcu-desktop` 整体复制到新 stateRoot，保留原目录；新目录缺失时才回退读取旧目录。
-- `safeStorage` 凭据复制后校验能否解密；失败只提示重新输入。
-- 回退语义：旧应用数据文件（userData 中的 `preferences.json`、`workspaces.json`、权限/信任等）和旧 `.mcu-desktop` 是“迁移时快照”，不是持续同步的副本；Electron profile 不迁移，继续在 `%APPDATA%` 使用。迁移后写入新目录的会话、事件、授权和知识绑定不会自动回到旧目录；直接删除新目录只恢复快照，会丢失迁移后变更。需要保留新数据时先导出；显式反向迁移工具可在 Phase 4 提供，自动反向迁移不在 Phase 2/3 范围。
-- `MCUSTUDIO_HOME` 可指向临时目录做隔离验证；回退不需要删除旧目录。
+- 取消自动迁移、标记、staging、重试和旧目录可写回退。
+- 旧 userData 与旧 `.mcu-desktop` 只保留原样；新应用不自动读取或写入。
+- 需要保留旧开发数据时由人工显式复制，不能进入启动主路径。
 
 ## 12. 测试矩阵
 
@@ -259,20 +255,20 @@ Phase 1 只统一路径计算、边界和默认值，不改数据位置、不改
 | 单元 | 路径身份、边界、默认路径、环境变量、别名比较与旧 ID 分离 | `pnpm test -- packages/agent-host/tests apps/desktop/tests` |
 | 重启兼容 | 保存的 `workspaces.json`、junction/符号链接、权限/信任/session-state/知识绑定 | 新增重启夹具测试 |
 | Host | stateRoot 会话、事件、提交、输出、子智能体、查询、导出；全局 Pi 目录不被写入 | `pnpm test -- apps/agent-host/tests` |
-| 迁移 | 旧 userData、旧 `.mcu-desktop`、旧 workspaceId、冲突不覆盖、staging 中断可重试、标记随 staging 发布、rename 与标记之间无窗口 | 新增迁移测试 |
+| 数据根 | 新 root 启动、重启隔离、旧 `.mcu-desktop` 保持原样、状态根链接拒绝 | 新增 stateRoot 测试 |
 | 文档 | 清单、链接、预算 | `pnpm verify:docs` |
-| E2E | 打包版、真实窗口、迁移与回退快照 | 仅在用户明确要求时运行 |
+| E2E | 打包版、真实窗口、新根启动、旧目录保持原样 | 仅在用户明确要求时运行 |
 
 ## 13. 风险与审核点
 
 风险：
 
 - Phase 1 若让 realpath 参与持久化 ID，已保存的 junction/符号链接工作区会在重启后换 ID，等于提前执行 Phase 2；必须用重启夹具锁定旧 ID。
-- workspaceId 切换会让旧权限、信任、知识绑定和置顶归档失联；必须做别名读取和迁移测试。
+- workspaceId 切换会让旧权限、信任、知识绑定和置顶归档失联；旧 ID 只做别名读取，不做自动改写。
 - Pi 资源目录与状态目录拆分会影响子智能体、全局 Skill、AGENTS 和测试；如果 Host 写入 `~/.pi/agent/settings.json`，会污染用户 Pi 全局配置。
-- Electron profile 迁移误删 localStorage/Partitions 会丢 DSH 草稿；只复制必需目录，home 的 `drafts/` 不接管 renderer localStorage。
-- 旧 `.mcu-desktop` 可能很大；迁移要可诊断，staging 中断可重试，不能阻塞启动。
-- 回退只能回到迁移时快照；迁移后新数据不会自动回到旧目录，必须导出或显式反向迁移。
+- Electron profile 留在 `%APPDATA%`；新应用不得导入或清理旧 profile，避免误删 localStorage/Partitions 丢 DSH 草稿。
+- 旧 `.mcu-desktop` 可能很大；新应用不扫描、不复制，保持原样。
+- 旧目录不自动回退；需要保留旧开发数据时人工复制，不能进入启动主路径。
 - Windows 长路径、UNC、junction、OneDrive Documents 和 ACL 需要真实验证。
 
 审核点：
@@ -281,5 +277,5 @@ Phase 1 只统一路径计算、边界和默认值，不改数据位置、不改
 2. Electron profile 是否继续留在 `%APPDATA%\McuStudio Harness`，且 `app.setName`/`setPath` 在 `main.ts:71` 之前执行。
 3. Pi profile 是否继续留在 `~/.pi/agent`，Phase 3 只读资源、不写全局 settings/skills/AGENTS。
 4. MCP 默认 stateRoot 是否合适，`MCU_MCP_CONFIG` 单文件覆盖时 Main/Host 是否同源。
-5. 迁移是否只复制、staging 校验后写完成标记、可安全重试，回退是否明确为迁移时快照。
+5. 状态根是否只使用新布局、拒绝 junction/symlink，旧目录是否保持原样且不被自动读写。
 6. Phase 2/3 是否保持分开评审，Phase 1 先合。

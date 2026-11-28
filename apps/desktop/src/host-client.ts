@@ -33,6 +33,37 @@ export interface HostTransport {
   spawn(): HostProcessLike
 }
 
+/** 已发起但退出未确认的 Host 进程；切换/重启候选失败后仍必须纳入停机检查。 */
+const pendingHostExits = new Set<HostProcessLike>()
+
+function trackPendingExit(process: HostProcessLike): void {
+  if (pendingHostExits.has(process)) return
+  pendingHostExits.add(process)
+  const off = process.onExit(() => {
+    pendingHostExits.delete(process)
+    off()
+  })
+}
+
+/** 等待所有退出未确认的候选进程；超时则失败关闭，不能把空 PID 当成已停机。 */
+export async function waitForPendingHostExits(timeoutMs = 30_000): Promise<void> {
+  if (pendingHostExits.size === 0) return
+  await Promise.all([...pendingHostExits].map(process => new Promise<void>((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let off: (() => void) | undefined
+    off = process.onExit(() => {
+      if (timer !== undefined) clearTimeout(timer)
+      off?.()
+      pendingHostExits.delete(process)
+      resolve()
+    })
+    timer = setTimeout(() => {
+      off?.()
+      reject(new HostRpcError('host-exit-timeout', 'candidate host process did not exit'))
+    }, timeoutMs)
+  })))
+}
+
 export interface HostClientOptions {
   transport: HostTransport
   workspaceRoot: string
@@ -66,6 +97,8 @@ export interface HostClient {
   view(): DesktopView
   call<M extends HostMethod>(method: M, params: MethodParams[M]): Promise<MethodResults[M]>
   activeTasks(): Promise<readonly ActiveTaskView[]>
+  /** 等待进行中的启动/握手结束，不主动启动新 Host。 */
+  waitForStart(): Promise<void>
   restart(): Promise<void>
   dispose(): Promise<void>
   shutdownForExit(): Promise<void>
@@ -100,6 +133,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
   const pending = new Map<string, PendingCall>()
   let nextCallId = 0
   let starting: Promise<void> | undefined
+  let startFailure: HostRpcError | undefined
   let rejectHandshake: ((error: Error) => void) | undefined
 
   const view = (): DesktopView => {
@@ -181,6 +215,11 @@ export function createHostClient(options: HostClientOptions): HostClient {
       pid = undefined
       rejectHandshake?.(new HostRpcError('host-exit', 'host process exited before ready'))
       failPending(new HostRpcError('host-exit', 'host process exited'))
+      if (startFailure !== undefined) {
+        // 握手退出确认超时后进程才退出：保留的 PID 和监听在这时清空，重试才安全。
+        startFailure = undefined
+        reset()
+      }
       if (wasConnected) {
         notify()
       }
@@ -228,18 +267,29 @@ export function createHostClient(options: HostClientOptions): HostClient {
       })
     })
 
-  const start = async (): Promise<void> => {
-    if (connected) return
-    if (starting !== undefined) return starting
-    starting = (async () => {
-      const nextInstanceId = randomUUID()
-      attach(options.transport.spawn())
-      await handshake(nextInstanceId)
-    })()
+  const startAttempt = async (): Promise<void> => {
+    const nextInstanceId = randomUUID()
+    attach(options.transport.spawn())
     try {
-      await starting
+      await handshake(nextInstanceId)
     } catch (error) {
       rejectHandshake?.(error instanceof Error ? error : new Error(String(error)))
+      const failed = process
+      if (failed !== undefined && !exited) {
+        const exitedCleanly = await new Promise<boolean>((resolve) => {
+          let timer: ReturnType<typeof setTimeout> | undefined
+          let off: (() => void) | undefined
+          off = failed.onExit(() => { if (timer !== undefined) clearTimeout(timer); off?.(); resolve(true) })
+          timer = setTimeout(() => { off?.(); resolve(false) }, shutdownTimeoutMs)
+          failed.kill()
+        })
+        if (!exitedCleanly) {
+          // 进程退出未确认：保留 PID 和监听，并把候选进程纳入全局停机检查。
+          startFailure = new HostRpcError('host-exit-timeout', 'host process did not exit after startup failure')
+          trackPendingExit(failed)
+          throw startFailure
+        }
+      }
       teardown()
       connected = false
       instanceId = undefined
@@ -247,8 +297,19 @@ export function createHostClient(options: HostClientOptions): HostClient {
       snapshot = undefined
       notify()
       throw error
+    }
+  }
+
+  const start = async (): Promise<void> => {
+    if (connected) return
+    if (startFailure !== undefined) throw startFailure
+    if (starting !== undefined) return starting
+    const attempt = startAttempt()
+    starting = attempt
+    try {
+      await attempt
     } finally {
-      starting = undefined
+      if (starting === attempt) starting = undefined
     }
   }
 
@@ -272,63 +333,110 @@ export function createHostClient(options: HostClientOptions): HostClient {
     })
   }
 
-  const teardown = (kill = true): void => {
+  const teardown = (): void => {
     offMessage?.()
     offExit?.()
     offMessage = undefined
     offExit = undefined
-    if (kill) process?.kill()
     process = undefined
   }
 
   const dispose = async (): Promise<void> => {
     rejectHandshake?.(new HostRpcError('host-exit', 'host client disposed'))
-    if (process !== undefined && connected) {
+    // 启动失败且退出未确认时不能清理句柄/监听，否则维护会误以为候选已经停机。
+    if (startFailure !== undefined && process !== undefined) {
+      trackPendingExit(process)
+      return
+    }
+    const owner = process
+    if (owner === undefined) {
+      reset()
+      return
+    }
+    if (connected && !shutdownAcknowledged) {
       try {
         await call('shutdown', undefined)
+        shutdownAcknowledged = true
       } catch {
         // 关闭失败不阻塞退出：下面还有 kill 兜底。
       }
     }
+    if (!exited) {
+      // 已请求终止但未确认退出：跟踪句柄，维护和退出流程必须继续等待。
+      trackPendingExit(owner)
+      owner.kill()
+    }
     reset()
   }
 
-  function reset(kill = true): void {
+  function reset(): void {
     failPending(new HostRpcError('host-exit', 'host client disposed'))
     connected = false
     instanceId = undefined
     pid = undefined
     snapshot = undefined
-    teardown(kill)
+    teardown()
+  }
+
+  const waitForStart = async (): Promise<void> => {
+    if (starting !== undefined) {
+      try {
+        await starting
+      } catch (error) {
+        // 握手失败只有在进程确认退出后才安全；退出确认超时必须取消维护。
+        if (error instanceof HostRpcError && error.code === 'host-exit-timeout') throw error
+      }
+    }
+    if (startFailure !== undefined) throw startFailure
+  }
+
+  const waitForExit = async (owner: HostProcessLike): Promise<void> => {
+    if (exited) return
+    await new Promise<void>((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      let off: (() => void) | undefined
+      off = owner.onExit(() => {
+        if (timer !== undefined) clearTimeout(timer)
+        off?.()
+        resolve()
+      })
+      timer = setTimeout(() => {
+        off?.()
+        reject(new HostRpcError('timeout', 'Coding Host did not exit after shutdown'))
+      }, shutdownTimeoutMs)
+    })
   }
 
   const shutdownForExit = async (): Promise<void> => {
-    if (starting !== undefined) await starting
+    if (starting !== undefined) {
+      try { await starting } catch { /* 失败原因由退出确认决定。 */ }
+    }
     const owner = process
-    if (owner === undefined) return
-    if (!shutdownAcknowledged) {
-      await call('shutdown', undefined)
-      shutdownAcknowledged = true
+    if (owner === undefined || exited) {
+      reset()
+      notify()
+      return
+    }
+    let cleanupFailure: { error: unknown } | undefined
+    if (connected && !shutdownAcknowledged) {
+      try {
+        await call('shutdown', undefined)
+        shutdownAcknowledged = true
+      } catch (error) {
+        cleanupFailure = { error }
+      }
     }
     if (process !== owner) throw new HostRpcError('host-exit', 'Coding Host changed during shutdown')
+    // shutdown 等待期间可能已收到退出事件。只为仍在运行的进程登记退出监听。
     if (!exited) {
-      await new Promise<void>((resolve, reject) => {
-        const off = owner.onExit(() => {
-          clearTimeout(timer)
-          off()
-          resolve()
-        })
-        const timer = setTimeout(() => {
-          off()
-          reject(new HostRpcError('timeout', 'Coding Host did not exit after shutdown'))
-        }, shutdownTimeoutMs)
-        // 清理已由 Host 回执确认。与 dispose 一样收掉进程，再等待实际退出事件。
-        owner.kill()
-      })
+      trackPendingExit(owner)
+      owner.kill()
+      await waitForExit(owner)
     }
-    if (process !== owner) throw new HostRpcError('host-exit', 'Coding Host changed during shutdown')
-    reset(false)
+    if (process !== undefined && process !== owner) throw new HostRpcError('host-exit', 'Coding Host changed during shutdown')
+    reset()
     notify()
+    if (cleanupFailure !== undefined) throw cleanupFailure.error
   }
 
   return {
@@ -346,8 +454,10 @@ export function createHostClient(options: HostClientOptions): HostClient {
     view,
     call,
     activeTasks: () => call('activeTasks', undefined),
+    waitForStart,
     async restart() {
       await dispose()
+      await waitForPendingHostExits()
       notify()
       await start()
     },

@@ -48,7 +48,7 @@ it('当前空闲会话采用已保存的图片能力和 API 档位，恢复默�
   const prefs = join(preferencesDir, 'preferences.json')
   const service = createCodingService({ workspaceRoot: root, sessionId: 'model-settings', runId: 'model-settings',
     model: { providerId, modelId, api: 'openai-completions' } },
-  { MCU_SANDBOX_MODE: 'read-only', MCU_PREFERENCE_DIR: preferencesDir, MCU_PI_AGENT_DIR: agentDir })
+  { MCU_SANDBOX_MODE: 'read-only', MCU_PREFERENCE_DIR: preferencesDir, MCU_PI_AGENT_DIR: agentDir, MCU_STATE_ROOT: join(root, '.mcu-desktop') })
   const data = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=='
   const upload = { name: 'pixel.png', mediaType: 'image/png', data } as const
   try {
@@ -131,7 +131,7 @@ it.each([
   const service = createCodingService({ workspaceRoot: root, sessionId: 'wire', runId: 'wire', model: {
     providerId: 'command-go', modelId: 'deepseek/deepseek-v4.1-flash', api: 'openai-completions',
     baseUrl: `http://127.0.0.1:${address.port}/v1`, apiKey: key, contextWindow: 1_000_000, maxTokens: 16384, reasoning: false,
-  } }, { MCU_SANDBOX_MODE: 'read-only', MCU_PREFERENCE_DIR: join(root, 'preferences'), MCU_PI_AGENT_DIR: join(root, 'agent') })
+  } }, { MCU_SANDBOX_MODE: 'read-only', MCU_PREFERENCE_DIR: join(root, 'preferences'), MCU_PI_AGENT_DIR: join(root, 'agent'), MCU_STATE_ROOT: join(root, '.mcu-desktop') })
   try {
     await service.start()
     await service.prompt('Inspect the file and directory, then finish.')

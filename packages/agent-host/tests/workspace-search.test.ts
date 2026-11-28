@@ -52,8 +52,8 @@ it('审核 P2-3：matchedPaths 固定上限 64，不随结果行数上限放大'
   const result = await execute('search_files', { pattern: 'needle', limit: 1000 })
   const details = result.details as { matchedPaths?: string[]; returnedCount?: number }
   expect(details.returnedCount).toBe(100)
-  expect(details.matchedPaths).toHaveLength(64)
-  expect(details.matchedPaths).not.toContain('f99.txt')
+  const firstMatchPaths = textOf(result).split('\n').slice(0, 64).map(line => line.split(':')[0])
+  expect(details.matchedPaths).toEqual(firstMatchPaths)
 })
 
 it('search_files 支持 glob、context 和大小写开关', async () => {

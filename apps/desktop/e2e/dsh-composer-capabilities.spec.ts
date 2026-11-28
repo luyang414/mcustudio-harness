@@ -15,7 +15,7 @@ test('目标可在回复运行时暂停、编辑并直接恢复，随后实际�
   test.setTimeout(60_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-goal-resume-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const objective = '梳理资料结构并生成资料地图'
   const continueModel = join(root, 'continue-model')
   const script = [
@@ -68,7 +68,7 @@ test('原版加号菜单的目标、计划、权限、模型与日志均可用�
   test.setTimeout(150_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-composer-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const plan = '# 登录修复计划\n\n1. 检查当前实现\n2. 修复并测试\n\n' + '逐项检查组件和真实行为。\n'.repeat(1500) + '\n最终检查：确认全部步骤可执行。'
   const script = [
     { toolCalls: [{ id: 'submitted-plan', name: 'exit_plan_mode', arguments: { plan } }] },

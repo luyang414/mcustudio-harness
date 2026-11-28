@@ -29,7 +29,7 @@ it('accepts a flash claim backed by a successful command', async () => {
     sessionId: 'claim-guard-ok',
     runId: 'claim-guard-run-ok',
     model: config,
-  }, { MCU_COMMAND_ALLOWLIST: 'node' }, {
+  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
     createModel: async () => ({
       runtime: fake.runtime,
       model: fake.model,
@@ -71,7 +71,7 @@ it('forces a corrected final answer after an unsupported flash claim', async () 
     sessionId: 'claim-guard',
     runId: 'claim-guard-run',
     model: config,
-  }, { MCU_COMMAND_ALLOWLIST: 'node' }, {
+  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
     createModel: async () => ({
       runtime: fake.runtime,
       model: fake.model,

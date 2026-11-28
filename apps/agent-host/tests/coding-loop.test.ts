@@ -60,7 +60,7 @@ describe('Coding 开发闭环', () => {
     ])
     models.push(fake)
     const model = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-    const open = () => createCodingService({ workspaceRoot: root, sessionId: 'order', runId: 'run-order', model }, {}, {
+    const open = () => createCodingService({ workspaceRoot: root, sessionId: 'order', runId: 'run-order', model }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     const service = open()
@@ -110,7 +110,7 @@ describe('Coding 开发闭环', () => {
     ])
     models.push(fake)
     const model = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-    const service = createCodingService({ workspaceRoot: root, sessionId: 'reuse', runId: 'run-reuse', model }, {}, {
+    const service = createCodingService({ workspaceRoot: root, sessionId: 'reuse', runId: 'run-reuse', model }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     const secondResults: (string | undefined)[] = []
@@ -159,7 +159,7 @@ describe('Coding 开发闭环', () => {
       sessionId: 'coding-s1',
       runId: 'run-coding-1',
       model: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-    }, { MCU_COMMAND_ALLOWLIST: 'node' }, {
+    }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({
         runtime: fake.runtime,
         model: fake.model,
@@ -211,7 +211,7 @@ describe('Coding 开发闭环', () => {
       sessionId: 'coding-readonly',
       runId: 'run-coding-readonly',
       model: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-    }, { MCU_SANDBOX_MODE: 'read-only' }, {
+    }, { MCU_SANDBOX_MODE: 'read-only', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({
         runtime: fake.runtime,
         model: fake.model,
@@ -241,7 +241,7 @@ describe('Coding 开发闭环', () => {
       sessionId: 'coding-escape',
       runId: 'run-coding-2',
       model: { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' },
-    }, { MCU_COMMAND_ALLOWLIST: 'node' }, {
+    }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({
         runtime: fake.runtime,
         model: fake.model,

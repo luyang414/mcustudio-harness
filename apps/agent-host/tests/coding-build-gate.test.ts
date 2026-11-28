@@ -24,7 +24,7 @@ it('blocks flash until a build succeeds, then allows the retry', async () => {
     sessionId: 'build-gate',
     runId: 'build-gate-run',
     model: config,
-  }, { MCU_COMMAND_ALLOWLIST: 'node' }, {
+  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
     createModel: async () => ({
       runtime: fake.runtime,
       model: fake.model,

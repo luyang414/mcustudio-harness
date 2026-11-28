@@ -4916,8 +4916,8 @@
       "path": "packages/client/ui-settings-general/src/client/index.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/index.ts",
       "sha256": "28ccc2a7a8227b5feb9bd8e67c3e573a6a85d9e4f3941cf07ccd851b3db1aaf5",
-      "localSha256": "617852764a21398c734309188d6672860d8e7e562919bdb3a848577aa2afe189",
-      "change": "Register McuStudio local settings sections: models, chat, terminal, environment, prompt templates, MCP and notifications."
+      "localSha256": "2f581917c7398410038c718de85730ba4e33ba7ed515aa5d43f836bc24aff9fc",
+      "change": "Register McuStudio local settings sections: models, chat, terminal, environment, prompt templates, MCP, notifications and data storage."
     },
     {
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
@@ -7798,8 +7798,8 @@
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
-      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback.",
-      "localSha256": "7e3d5ce42adc7a9946bfb0553c76927fa71b62094c24e88d93ccfc05cdfd7223"
+      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status.",
+      "localSha256": "ae558f03d2f15024f0cff3f24508ad620e73e1dc3fd466f06583c51e492fb088"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",

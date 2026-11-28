@@ -52,7 +52,7 @@ async function startWith(root: string, contractPath: string): Promise<HostServic
     contractPath,
     sessionId: 's-contract',
     runId: 'run-contract',
-  }, {})
+  }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') })
   services.push(service)
   await service.start()
   return service

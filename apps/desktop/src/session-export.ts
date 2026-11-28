@@ -1,16 +1,31 @@
+import { existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
 import type { CodingView } from '@agent-desktop/desktop-protocol'
 import { sessionFileFor } from '@agent-desktop/desktop-host/session-catalog'
+import { assertStateRootPath, isPathInside } from '@agent-desktop/agent-host/path-safety'
+
+function sessionLogWithin(stateRoot: string, sessionId: string): string {
+  assertStateRootPath(stateRoot)
+  const file = sessionFileFor(join(stateRoot, 'agent'), sessionId)
+  if (existsSync(stateRoot)) {
+    try {
+      if (!isPathInside(stateRoot, file)) throw new Error(`session log escapes state root: ${file}`)
+    } catch (error) {
+      throw new Error(`session log boundary cannot be verified: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  return file
+}
 
 const MAX_SESSION_LOG_BYTES = 32 * 1024 * 1024
 
 /** Export only the selected Session log and its public view, never config/auth files. */
-export async function readSessionExport(coding: CodingView): Promise<{ markdown: string; zip: Uint8Array }> {
+export async function readSessionExport(coding: CodingView, stateRoot: string): Promise<{ markdown: string; zip: Uint8Array }> {
   let log = new Uint8Array()
   try {
-    const file = await open(sessionFileFor(join(coding.workspaceRoot, '.mcu-desktop', 'agent'), coding.sessionId), 'r')
+    const file = await open(sessionLogWithin(stateRoot, coding.sessionId), 'r')
     try {
       const info = await file.stat()
       if (!info.isFile() || info.size > MAX_SESSION_LOG_BYTES) throw new Error('会话日志超过 32 MiB 导出上限。')

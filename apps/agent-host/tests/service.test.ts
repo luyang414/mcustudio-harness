@@ -70,7 +70,7 @@ function bridge(
     sessionId: 's1',
     runId: 'run-1',
     ...(model === undefined ? {} : { model }),
-  }, { MCU_COMMAND_ALLOWLIST: 'node' }, deps)
+  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(options.root, '.mcu-desktop') }, deps)
   bridges.push(created)
   return created
 }

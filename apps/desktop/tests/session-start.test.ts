@@ -14,7 +14,7 @@ it('选择最近更新的非空历史会话，跳过空会话', () => {
       { id: 'new-blank', name: '新空会话', updatedAt: 300, blank: true },
       { id: 'new-chat', name: '新对话', updatedAt: 200, blank: false },
     ]), 'utf8')
-    expect(lastSessionIdFor(root)).toBe('new-chat')
+    expect(lastSessionIdFor(join(root, '.mcu-desktop'))).toBe('new-chat')
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
@@ -33,8 +33,10 @@ it('跨工作区选择最近的非空历史会话并返回 DSH 复合 id', () =>
     writeFileSync(join(rootB, '.mcu-desktop', 'config', 'sessions.json'), JSON.stringify([
       { id: 'b-new', name: 'B 新', updatedAt: 300, blank: false },
     ]), 'utf8')
-    expect(bestHistoricalSessionId([{ workspaceId: 'workspace-a', path: rootA }, { workspaceId: 'workspace-b', path: rootB }]))
-      .toBe('workspace-b:b-new')
+    expect(bestHistoricalSessionId([
+      { workspaceId: 'workspace-a', path: rootA, stateRoot: join(rootA, '.mcu-desktop') },
+      { workspaceId: 'workspace-b', path: rootB, stateRoot: join(rootB, '.mcu-desktop') },
+    ])).toBe('workspace-b:b-new')
   } finally {
     rmSync(rootA, { recursive: true, force: true })
     rmSync(rootB, { recursive: true, force: true })
@@ -44,11 +46,11 @@ it('跨工作区选择最近的非空历史会话并返回 DSH 复合 id', () =>
 it('无会话索引或只有空会话时返回 undefined', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-empty-'))
   try {
-    expect(lastSessionIdFor(root)).toBeUndefined()
+    expect(lastSessionIdFor(join(root, '.mcu-desktop'))).toBeUndefined()
     const config = join(root, '.mcu-desktop', 'config')
     mkdirSync(config, { recursive: true })
     writeFileSync(join(config, 'sessions.json'), JSON.stringify([{ id: 'blank', name: '空', updatedAt: 1, blank: true }]), 'utf8')
-    expect(lastSessionIdFor(root)).toBeUndefined()
+    expect(lastSessionIdFor(join(root, '.mcu-desktop'))).toBeUndefined()
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

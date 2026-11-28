@@ -8,23 +8,8 @@ import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, Hidde
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeBrowserApi } from './knowledge-browser-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
-import { migrateWorkspaceStorage } from './workspace-storage-migration.js'
-
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
 type CaptionMenuName = 'application' | 'edit'
-
-/** 在页面脚本读取前迁移 DSH localStorage 中的旧 workspaceId 键/值。 */
-function migrateLegacyWorkspaceStorage(): void {
-  try {
-    const raw: unknown = ipcRenderer.sendSync('desktop:workspace-id-aliases')
-    if (!Array.isArray(raw) || raw.length === 0) return
-    const pairs = raw.flatMap(value => Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'string'
-      ? [[value[0], value[1]] as const] : [])
-    migrateWorkspaceStorage(localStorage, new Map(pairs))
-  } catch {
-    // Storage migration is best-effort; the app can still start with old keys.
-  }
-}
 
 function installWindowsMenu(): { update(): void; dispose(): void } {
   const host = document.createElement('div')
@@ -315,8 +300,6 @@ if (process.argv.includes('--local-dsh-host')) {
   if (process.isMainFrame && location.protocol === 'dsh-local:' && location.host === 'app') {
     const studioDesktop = process.argv.includes('--mcu-studio-shell')
     if (studioDesktop) contextBridge.exposeInMainWorld('mcuDesktop', Object.freeze({ mcu: api.mcu }))
-    // 先迁移草稿/选择中的旧 workspaceId，后续 DSH 脚本才能命中 canonical 键。
-    migrateLegacyWorkspaceStorage()
     try {
       const selectionKey = 'dsh.sessions.current'
       if (window.localStorage.getItem(selectionKey) === null) {
@@ -350,6 +333,7 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:dsh-set-default-permission', mode) as Promise<boolean>,
       providers: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:providers', request),
       mcp: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-mcp', request),
+      dataStorage: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-data-storage', request),
       promptTemplates: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-prompt-templates', request),
       notifications: (request: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-notifications', request),
       restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,

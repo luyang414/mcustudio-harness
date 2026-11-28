@@ -8,6 +8,7 @@ import { _electron as electron } from 'playwright'
 import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id'
+import { stateRootFor } from './state-root'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../../..')
@@ -17,11 +18,14 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
   const a = join(root, 'mcustudio-harness')
   const b = join(root, 'chip-knowledge-research')
   const profile = join(root, 'profile')
+  mkdirSync(a)
+  mkdirSync(b)
   const time = Date.now() - 5 * 60_000
   const aId = workspaceIdForRoot(a)
   const bId = workspaceIdForRoot(b)
   function seed(path: string, sessions: { id: string; name: string; text: string }[]) {
-    const state = join(path, '.mcu-desktop')
+    // 新布局直接写 stateRoot；E2E 的 profile 同时是 MCU 数据根。
+    const state = stateRootFor(profile, path)
     mkdirSync(join(state, 'agent', 'sessions'), { recursive: true })
     mkdirSync(join(state, 'config'), { recursive: true })
     writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify(sessions.map(({ id, name }) => ({ id, name }))))
@@ -38,12 +42,11 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
   seed(a, [{ id: 'desktop-session', name: 'A 当前会话', text: 'A private history' },
     { id: 'older', name: 'A 会话 2', text: 'A older history' }])
   seed(b, [{ id: 'desktop-session', name: 'B 当前会话', text: 'B private history' }])
-  mkdirSync(profile)
   writeFileSync(join(profile, 'workspaces.json'), JSON.stringify([a, b]))
-  const original = readFileSync(join(a, '.mcu-desktop', 'agent', 'sessions', createHash('sha256').update('older').digest('hex').slice(0, 16) + '.jsonl'))
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+  const original = readFileSync(join(stateRootFor(profile, a), 'agent', 'sessions', createHash('sha256').update('older').digest('hex').slice(0, 16) + '.jsonl'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
-    env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: a, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: '[]' } })
+    env: { ...inherited, MCU_DESKTOP_E2E: '1', MCUSTUDIO_HOME: profile, MCU_WORKSPACE_ROOT: a, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: '[]' } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
   const conversation = page.locator('[data-conversation-session]')
@@ -71,7 +74,7 @@ test('冷启动与跨工程新建会话保留两边历史、顺序和真实时�
     await expect(row(aId, 'older')).toContainText('A 会话 2')
     await expect(row(bId, 'desktop-session')).toContainText('B 当前会话')
     await checkCatalog()
-    const olderLog = join(a, '.mcu-desktop', 'agent', 'sessions', createHash('sha256').update('older').digest('hex').slice(0, 16) + '.jsonl')
+    const olderLog = join(stateRootFor(profile, a), 'agent', 'sessions', createHash('sha256').update('older').digest('hex').slice(0, 16) + '.jsonl')
     expect(readFileSync(olderLog)).toEqual(original)
     await group(bId).hover()
     await group(bId).getByRole('button', { name: /新建会话|New session in/iu }).click()

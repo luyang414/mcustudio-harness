@@ -4,7 +4,7 @@
 
 ## 所有权与恢复
 
-循环、并行工具调度、SessionManager、ResourceLoader 和 Compaction 继续归 Pi，只有 `packages/runtime-pi` 引入 Pi SDK。现有 Pi 默认并行执行同一助手消息中的多个工具，不新增循环或并行执行器；兼容 task 的 ApprovalService、Verifier 和完成语义不随本页改变。语义事件记录审计元数据并关联 Pi 正文，不再复制一套完整消息历史；旧记录缺少采样不回填伪造时间。
+循环、并行工具调度、SessionManager、ResourceLoader 和 Compaction 继续归 Pi，只有 `packages/runtime-pi` 引入 Pi SDK。`openHostSession` 的 `agentDir` 指向 stateRoot 的 `agent/`，保存会话、压缩设置和子智能体 delegation；`resourceAgentDir` 指向只读 Pi home（默认 `~/.pi/agent`，可由 `MCU_PI_AGENT_DIR` 覆盖），只加载全局 Skill、AGENTS 与 prompts，不写入 settings。现有 Pi 默认并行执行同一助手消息中的多个工具，不新增循环或并行执行器；兼容 task 的 ApprovalService、Verifier 和完成语义不随本页改变。语义事件记录审计元数据并关联 Pi 正文，不再复制一套完整消息历史；旧记录缺少采样不回填伪造时间。
 
 当前代码已有四类上下文、来源持久化、技能目录与正文加载的区分，以及命令结果保存、`read_output` 和聊天/轨迹完整内容分页。Coding 通过 Pi 公开 provider 回调记录 `model.attempt.*`、`turn.*`、`tool.call/result` 语义事件；旧 `model.requested` 仍来自 `message_start`，仅作兼容，不作为请求起点。`read_file` 使用有界窗口，模型可见正文含真实路径、行号和继续读取位置。旧会话搜索仍保留原有 16 MiB/4000 项/1 MiB 单文件边界。
 
@@ -30,7 +30,7 @@ Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skil
 
 ## 只读子智能体
 
-`packages/runtime-pi/src/subagents` 提供受控首版的子会话能力：`createSubagentService` 负责创建、运行、取消、并发排队和清理，`createReadOnlySubagentsExtension` 只向主 Agent 注册 `Agent` 工具。子会话是独立的 Pi `AgentSession`，使用父会话的 `cwd`、模型和思考等级，但不继承父对话、目标、计划、队列或项目上下文；子会话目录在父 `agentDir` 的 `delegation/<Host 会话 ID 的 SHA-256 前缀>/` 下，创建和删除共用同一安全目录名；两条路径都从已确认的工作区根逐级拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。
+`packages/runtime-pi/src/subagents` 提供受控首版的子会话能力：`createSubagentService` 负责创建、运行、取消、并发排队和清理，`createReadOnlySubagentsExtension` 只向主 Agent 注册 `Agent` 工具。子会话是独立的 Pi `AgentSession`，使用父会话的 `cwd`、模型和思考等级，但不继承父对话、目标、计划、队列或项目上下文；子会话目录在父 `agentDir` 的 `delegation/<Host 会话 ID 的 SHA-256 前缀>/` 下，创建和删除共用同一安全目录名；旧布局从已确认的工作区根、新布局从 stateRoot 的 `agent/` 逐级拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。
 
 子会话以 `noTools: 'builtin'` 启动，只注入 `read_file`、`list_files`、`find_files`、`search_files` 四个只读 `ToolDefinition`；不注入写、执行、MCP、提问、计划、目标或递归工具。子会话使用 `SettingsManager.inMemory({}, { projectTrusted: false })` 和空的项目附加提示，不解析或安装工程设置的包，也不加载项目 `APPEND_SYSTEM.md`。首版只做前台运行：每父轮次按 Host `turnId` 最多 2 个 `Agent` 调用，父会话并发 1–2，`maxConcurrent=1` 时第二个调用排队，第三个调用在运行时直接拒绝；父信号连接到子 Pi 会话的 abort，运行中与排队中两条路径都会收敛。子会话最多 8 个模型轮次，达到上限在发出下一次 provider 请求前停止并标记 `turn-limit`。`MCU_CODING_SUBAGENTS=0` 默认关闭，`MCU_CODING_SUBAGENTS_MAX_CONCURRENT` 只接受 1 或 2。
 

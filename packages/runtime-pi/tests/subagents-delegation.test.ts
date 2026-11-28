@@ -168,6 +168,25 @@ it('rejects a linked workspace state root before creating or deleting below it',
   expect(() => removeSubagentDirectory(root, agent, 'parent')).toThrow(/link|junction/iu)
 })
 
+it('rejects a linked external state root before creating or deleting below it', () => {
+  const root = mkdtempSync(join(tmpdir(), 'subagents-external-state-link-'))
+  roots.push(root)
+  const outside = mkdtempSync(join(tmpdir(), 'subagents-external-state-outside-'))
+  roots.push(outside)
+  const workspace = join(root, 'workspace')
+  mkdirSync(workspace)
+  const stateRoot = join(root, 'data', 'workspace-a')
+  mkdirSync(join(root, 'data'))
+  try {
+    symlinkSync(outside, stateRoot, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch {
+    return
+  }
+  const agent = join(stateRoot, 'agent')
+  expect(() => ensureSubagentDirectory(workspace, agent, 'parent')).toThrow(/link|junction/iu)
+  expect(() => removeSubagentDirectory(workspace, agent, 'parent')).toThrow(/link|junction/iu)
+})
+
 it('hard-stops at the turn limit before issuing the ninth model request', async () => {
   const turns = Array.from({ length: 9 }, (_, index) => ({
     toolCalls: [{ id: `turn-${index}`, name: 'read_file', arguments: { path: 'x' } }],

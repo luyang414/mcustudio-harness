@@ -23,7 +23,7 @@ function fixture(workspaceId = 'one', count = 250): CodingQueryWorkspace {
   for (let i = 0; i < count; i++) entries.push(message(i))
   writeFileSync(file, entries.map(entry => JSON.stringify(entry)).join('\n') + '\n')
   utimesSync(file, new Date('2026-11-12T00:00:00Z'), new Date('2026-11-12T00:00:00Z'))
-  return { workspaceId, workspaceName: workspaceId, workspaceRoot: root }
+  return { workspaceId, workspaceName: workspaceId, workspaceRoot: root, stateRoot: state }
 }
 function message(i: number) { return { type: 'message', id: `m${i}`, parentId: i === 0 ? null : `m${i - 1}`, timestamp: '2026-11-13T00:00:00Z', message: { role: 'user', content: `body ${i} literal [a-z]`, timestamp: i } } }
 
@@ -370,6 +370,18 @@ it('bounds references, excludes active and revalidates removed sources without i
   expect(result.kind === 'resolveReferences' && result.text).not.toContain('</session-reference-notes>')
   persistCodingSessions(join(one.workspaceRoot, '.mcu-desktop'), [{ id: 'active', name: 'Current' }])
   expect(await queryCodingSessions([one], { kind: 'resolveReferences', context, references: [{ workspaceId: 'one', sessionId: 'same' }] })).toMatchObject({ kind: 'error', code: 'not-found' })
+})
+
+it('does not follow a linked state root even when the target has history', async () => {
+  const workspace = fixture('one', 1)
+  const linked = join(workspace.workspaceRoot, 'linked-state')
+  try {
+    symlinkSync(workspace.stateRoot, linked, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch {
+    return
+  }
+  await expect(queryCodingSessions([{ ...workspace, stateRoot: linked }], { kind: 'history', context }))
+    .resolves.toMatchObject({ kind: 'error', code: 'not-found' })
 })
 
 it('keeps one to four encoded session references within the requested prompt budget', async () => {

@@ -25,7 +25,7 @@ it('publishes durable Pi context sections in both the live journal and paged his
   expect(coding.journal!.records.filter(row => row.event.type === 'turn/start')).toHaveLength(2)
   const durable = await service.codingQuery({ kind: 'history', limit: 200, context: {
     hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId,
-  } }, [{ workspaceId: coding.workspaceId, workspaceName: 'Test workspace', workspaceRoot: root }])
+  } }, [{ workspaceId: coding.workspaceId, workspaceName: 'Test workspace', workspaceRoot: root, stateRoot: join(root, '.mcu-desktop') }])
   expect(durable.kind).toBe('history')
   if (durable.kind !== 'history') throw new Error('missing durable journal')
   expect(coding.journal!.records).toEqual(durable.records)
@@ -57,7 +57,7 @@ it('reuses completed message and journal rows on successive Pi streaming updates
   expect(settled.journal!.records.filter(row => row.event.type === 'turn/end').map(row => row.event.data['turn'])).toEqual([0, 1])
   const durable = await service.codingQuery({ kind: 'history', context: {
     hostInstanceId: 'host', workspaceId: settled.workspaceId, sessionId: settled.sessionId,
-  } }, [{ workspaceId: settled.workspaceId, workspaceName: 'Test workspace', workspaceRoot: settled.workspaceRoot }])
+  } }, [{ workspaceId: settled.workspaceId, workspaceName: 'Test workspace', workspaceRoot: settled.workspaceRoot, stateRoot: join(settled.workspaceRoot, '.mcu-desktop') }])
   expect(durable.kind).toBe('history')
   if (durable.kind !== 'history') throw new Error('missing durable journal')
   expect(settled.journal!.cursor).toBe(durable.throughSeq)

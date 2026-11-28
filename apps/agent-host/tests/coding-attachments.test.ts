@@ -135,7 +135,7 @@ it('keeps persisted text and image attachment cards identical in snapshots and h
     expect.objectContaining({ type: 'file-attachment', attachment: text.attachment }),
     expect.objectContaining({ type: 'image-attachment', attachment: image.attachment }),
   ])
-  const result = await queryCodingSessions([{ workspaceId: 'one', workspaceName: 'One', workspaceRoot: root }], {
+  const result = await queryCodingSessions([{ workspaceId: 'one', workspaceName: 'One', workspaceRoot: root, stateRoot: join(root, '.mcu-desktop') }], {
     kind: 'history', context: { hostInstanceId: 'host', workspaceId: 'one', sessionId: snapshot.sessionId },
   })
   expect(result.kind === 'history' && result.records.find(row => row.event.type === 'user/message' && (row.event.data['source'] as { kind: string }).kind === 'user')?.event.data['content']).toEqual([

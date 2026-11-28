@@ -10,6 +10,7 @@
  * 由上一轮工具结果中的 propose_edit 返回值填充，避免把动态 ID 硬编码进测试。
  */
 
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { ModelRuntime } from '../../../packages/runtime-pi/lib/index.js'
@@ -131,7 +132,7 @@ function fakeStream(turn, signal) {
   }
 }
 
-const fixtureAgentDir = join(process.env.MCU_WORKSPACE_ROOT, '.mcu-desktop', 'e2e-pi-agent')
+const fixtureAgentDir = join(process.env.MCU_PREFERENCE_DIR ?? process.env.MCUSTUDIO_HOME ?? tmpdir(), 'e2e-pi-agent')
 mkdirSync(fixtureAgentDir, { recursive: true })
 const runtime = await ModelRuntime.create({ refreshOnCreate: false,
   authPath: join(fixtureAgentDir, 'auth.json'), modelsPath: join(fixtureAgentDir, 'models.json') })

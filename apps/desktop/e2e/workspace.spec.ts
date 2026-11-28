@@ -9,6 +9,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
+import { stateRootFor } from './state-root'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repoRoot = resolve(here, '../../..')
@@ -66,7 +67,7 @@ interface DesktopApi {
 function baseEnv(extra: Record<string, string>): Record<string, string> {
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE',
+      (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE',
     ),
   )
   return { ...inherited, MCU_DESKTOP_E2E: '1', MCU_COMMAND_ALLOWLIST: 'node', ...extra }
@@ -95,7 +96,7 @@ function workspace(prepare?: (root: string) => void): string {
 
 /** 事件 JSONL 的原始行：独立证据，不依赖 UI 自述。 */
 function events(root: string): Array<Record<string, unknown>> {
-  const dir = join(root, '.mcu-desktop', 'events')
+  const dir = join(stateRootFor(test.info().outputPath('profile'), root), 'events')
   const rows: Array<Record<string, unknown>> = []
   // events.jsonl 位于按 sessionId 派生的子目录，必须递归扫描。
   for (const entry of readdirSync(dir, { recursive: true })) {

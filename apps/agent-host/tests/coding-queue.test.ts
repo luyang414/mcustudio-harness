@@ -43,7 +43,7 @@ async function runningService(withPromptTemplate = false) {
   const fake = await createFakeModel([{ text: '工作中', waitForAbort: true }])
   models.push(fake)
   const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-  const service = createCodingService({ workspaceRoot: root, sessionId: 'queue-session', runId: 'run-queue', model: config }, {}, {
+  const service = createCodingService({ workspaceRoot: root, sessionId: 'queue-session', runId: 'run-queue', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
     projectResourceGrants: () => withPromptTemplate ? [{ path: '.pi/prompts/queued.md',
       sha256: createHash('sha256').update('Expanded $1').digest('hex') }] : [],
     createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
@@ -85,7 +85,7 @@ describe('运行中队列', () => {
     const fake = await createFakeModel([{ text: '目标尚未完成' }])
     models.push(fake)
     const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-    const service = createCodingService({ workspaceRoot: root, sessionId: 'queue-goal', runId: 'run-goal', model: config }, {}, {
+    const service = createCodingService({ workspaceRoot: root, sessionId: 'queue-goal', runId: 'run-goal', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     try {
@@ -120,7 +120,7 @@ describe('运行中队列', () => {
     const fake = await createFakeModel([{ text: 'running', waitForAbort: true }])
     models.push(fake)
     const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-    const create = () => createCodingService({ workspaceRoot: root, sessionId: 'queue-restart', runId: 'restart-run', model: config }, {}, {
+    const create = () => createCodingService({ workspaceRoot: root, sessionId: 'queue-restart', runId: 'restart-run', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     const first = create()
@@ -196,7 +196,7 @@ describe('运行中队列', () => {
     const fake = await createFakeModel([{ text: 'ok' }])
     models.push(fake)
     const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-    const reopened = createCodingService({ workspaceRoot: root, sessionId: 'queue-session', runId: 'reopen-queue', model: config }, {}, {
+    const reopened = createCodingService({ workspaceRoot: root, sessionId: 'queue-session', runId: 'reopen-queue', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
     try {

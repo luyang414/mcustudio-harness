@@ -14,7 +14,7 @@ const output = resolve(here, '../../../dist/desktop')
 const installer = join(output, 'McuStudio-Harness-Setup-0.0.0-x64.exe')
 const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(
   (entry): entry is [string, string] => entry[1] !== undefined
-    && !/^(?:MCU_|COMMAND_GO_|DSH_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/iu.test(entry[0]),
+    && !/^(?:MCU_|MCUSTUDIO_HOME$|COMMAND_GO_|DSH_|ELECTRON_RUN_AS_NODE$|NODE_OPTIONS$)/iu.test(entry[0]),
 ))
 
 test('Windows 安装后默认打开 DSH，保留凭据，运行终端和 Coding，新增工作区不串会话', async () => {

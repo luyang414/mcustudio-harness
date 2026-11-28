@@ -37,7 +37,7 @@ function baseEnv(extra: Record<string, string>): Record<string, string> {
   // 拒接 Playwright 传入的 --remote-debugging-port。
   const inherited = Object.fromEntries(
     Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE',
+      (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE',
     ),
   )
   return { ...inherited, MCU_DESKTOP_E2E: '1', ...extra }

@@ -12,7 +12,7 @@ const repo = resolve(here, '../../..')
 test('原版终端使用真实 PTY，重载保留进程与屏幕，关闭后停止进程', async () => {
   test.skip(process.platform !== 'win32', 'Windows ConPTY 验收')
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-terminal-'))
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       COMMAND_GO_API_KEY: 'terminal-isolation-test-value' } })

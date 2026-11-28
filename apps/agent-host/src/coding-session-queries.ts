@@ -10,8 +10,10 @@ import { ATTACHMENT_METADATA, restoreAttachmentMetadata, restoreLegacyImageMetad
 import { neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
 import { MAX_PROMPT_CHARS } from '@agent-desktop/desktop-protocol'
 import { ValidatedHistoryCache } from './history-cache.js'
+import { assertStateRootPath } from './state-root.js'
 
-export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string }
+export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string; readonly stateRoot: string }
+const stateRootOf = (workspace: CodingQueryWorkspace): string => assertStateRootPath(workspace.stateRoot)
 export interface CodingQueryOptions { readonly signal?: AbortSignal; readonly maxScanBytes?: number; readonly maxScanMs?: number; readonly now?: () => number }
 const MAX_SCAN_BYTES = 32 * 1024 * 1024
 const MAX_SCAN_MS = 5000
@@ -52,10 +54,10 @@ function safeSnippet(text: string, query: string): string {
 }
 async function visible(workspace: CodingQueryWorkspace): Promise<CodingSessionSummary[]> {
   if (!existsSync(workspace.workspaceRoot)) throw new Error('not-found')
-  const stateRoot = join(workspace.workspaceRoot, '.mcu-desktop')
+  const stateRoot = stateRootOf(workspace)
   for (const path of [stateRoot, join(stateRoot, 'config'), join(stateRoot, 'config', 'sessions.json'),
     join(stateRoot, 'agent'), join(stateRoot, 'agent', 'sessions'), join(stateRoot, 'events')]) {
-    if (existsSync(path)) ensureWorkspacePath(workspace.workspaceRoot, path)
+    if (existsSync(path)) ensureWorkspacePath(stateRoot, path)
   }
   const indexFile = join(stateRoot, 'config', 'sessions.json')
   if (existsSync(indexFile) && statSync(indexFile).size > MAX_INDEX_BYTES) throw new HistoryReadError('scan-limit')
@@ -67,8 +69,9 @@ async function visible(workspace: CodingQueryWorkspace): Promise<CodingSessionSu
 }
 async function readHistory(workspace: CodingQueryWorkspace, summary: CodingSessionSummary, signal: AbortSignal | undefined, maxBytes: number) {
   if (signal?.aborted === true) throw new HistoryReadError('cancelled')
-  const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), summary.id)
-  ensureWorkspacePath(workspace.workspaceRoot, file)
+  const stateRoot = stateRootOf(workspace)
+  const file = sessionFileFor(join(stateRoot, 'agent'), summary.id)
+  ensureWorkspacePath(stateRoot, file)
   const stat = statSync(file, { bigint: true })
   if (stat.size > BigInt(maxBytes)) throw new HistoryReadError('scan-limit')
   const fingerprint = [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':')
@@ -133,7 +136,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const cursor = query.kind !== 'history' || query.cursor === undefined ? undefined : untoken(query.cursor)
       if (query.kind === 'history' && query.cursor !== undefined && cursor === undefined) return failure('cursor-invalid')
       // Pi may not have created a file for a registered blank session yet.
-      if (summary.blank === true && lstatSync(sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), summary.id), { throwIfNoEntry: false }) === undefined) {
+      if (summary.blank === true && lstatSync(sessionFileFor(join(stateRootOf(workspace), 'agent'), summary.id), { throwIfNoEntry: false }) === undefined) {
         if (query.kind !== 'history') return failure('not-found')
         const prefix = createHash('sha256').digest('hex')
         const generation = `empty:${prefix}`
@@ -145,14 +148,14 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
         return { kind: 'history', generation, cursor: nextCursor, records: [], hasMore: false, throughSeq: -1 }
       }
       const history = await loadHistory(workspace, summary)
-      const eventRoot = join(workspace.workspaceRoot, '.mcu-desktop', 'events')
+      const eventRoot = join(stateRootOf(workspace), 'events')
       const eventDir = join(eventRoot, summary.id)
-      if (existsSync(eventDir)) ensureWorkspacePath(workspace.workspaceRoot, eventDir)
+      if (existsSync(eventDir)) ensureWorkspacePath(stateRootOf(workspace), eventDir)
       const retryEvents = existsSync(eventDir) ? SemanticEventStore.open(eventRoot).read(summary.id) : []
       const retries = restoreModelRetries(retryEvents)
       const retryHash = createHash('sha256').update(JSON.stringify([...retries])).digest('hex')
       const signature = history.contentHash + ':' + retryHash
-      const cacheKey = workspace.workspaceRoot + '\0' + summary.id
+      const cacheKey = stateRootOf(workspace) + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
         const records = projectJournalMessages(messagesFromHistory(history, retries, true, summary.id))

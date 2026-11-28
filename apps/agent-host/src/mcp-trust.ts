@@ -1,5 +1,5 @@
 /**
- * MCP 信任授权：只从用户级偏好目录读取，工作区的 `.mcu-desktop/mcp.json`
+ * MCP 信任授权：只从用户级偏好目录读取，工作区 `<stateRoot>/mcp.json`
  * 及其中 `trusted:true` 都不是授权来源。授权绑定服务器内容指纹，配置变化即失效。
  */
 import { existsSync, statSync, readFileSync } from 'node:fs'

@@ -59,6 +59,21 @@ export function workspaceCanonicalId(input: string): string {
   return `workspace-${createHash('sha256').update(canonicalWorkspaceRoot(input)).digest('hex')}`
 }
 
+/** Host 进程使用的真实工程路径：解析 junction/符号链接，保留大小写用于显示和终端。 */
+export function workspaceRealPath(input: string): string {
+  if (typeof input !== 'string' || input.trim() === '' || input.includes('\0')) {
+    throw new Error('workspace path must be a non-empty string without NUL')
+  }
+  const absolute = resolve(input)
+  let real = absolute
+  try {
+    real = realpathSync.native(absolute)
+  } catch {
+    // 目录暂不存在时保留绝对路径；Host 启动会在真正访问时失败。
+  }
+  return trimTrailingSeparators(stripExtendedPrefix(real))
+}
+
 /** 当前持久化语义：Phase 2 使用 canonical ID；旧 ID 仅作为读取别名。 */
 export function workspaceIdForRoot(input: string): string {
   return workspaceCanonicalId(input)

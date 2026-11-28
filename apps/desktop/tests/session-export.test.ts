@@ -1,4 +1,4 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -25,7 +25,7 @@ it('导出实际 Pi 会话和可读 Markdown，ZIP 不夹带工作区配置或�
     messages: [{ id: 'u1', role: 'user', turnId: 'u1', timestamp: 1, state: 'complete', blocks: [{ id: 't1', type: 'text', text: 'fix bug' }] },
       { id: 'a1', role: 'assistant', turnId: 'u1', timestamp: 2, state: 'complete', blocks: [{ id: 't2', type: 'text', text: 'fixed' }] }],
     sessions: [{ id: 's1', name: 'Bug fix' }, { id: 'unrelated-session', name: 'Unrelated private conversation' }] }
-  const result = await readSessionExport(coding)
+  const result = await readSessionExport(coding, join(root, '.mcu-desktop'))
   expect(result.markdown).toContain('# Bug fix')
   expect(result.markdown).toContain('fix bug')
   expect(result.markdown).toContain('fixed')
@@ -45,10 +45,25 @@ it('导出实际 Pi 会话和可读 Markdown，ZIP 不夹带工作区配置或�
   expect(Object.values(archive).map(value => strFromU8(value)).join('')).not.toContain('test-private-value')
 })
 
+it('rejects a linked state root instead of exporting through it', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'linked-session-export-'))
+  roots.push(root)
+  const real = join(root, 'state')
+  mkdirSync(join(real, 'agent', 'sessions'), { recursive: true })
+  const linked = join(root, 'linked-state')
+  try {
+    symlinkSync(real, linked, process.platform === 'win32' ? 'junction' : 'dir')
+  } catch {
+    return
+  }
+  await expect(readSessionExport({ workspaceId: 'w1', workspaceRoot: root, sessionId: 's1',
+    permissionMode: 'read-only', toolCalls: [], messages: [] }, linked)).rejects.toThrow(/link/u)
+})
+
 it('无持久消息的新会话仍能导出清晰的空日志', async () => {
   const root = mkdtempSync(join(tmpdir(), 'empty-session-export-'))
   roots.push(root)
-  const result = await readSessionExport({ workspaceId: 'w1', workspaceRoot: root, sessionId: 'blank', permissionMode: 'read-only', toolCalls: [], messages: [] })
+  const result = await readSessionExport({ workspaceId: 'w1', workspaceRoot: root, sessionId: 'blank', permissionMode: 'read-only', toolCalls: [], messages: [] }, join(root, '.mcu-desktop'))
   expect(result.markdown).toContain('暂无消息')
   expect(strFromU8(unzipSync(result.zip)['session.jsonl']!)).toBe('')
 })

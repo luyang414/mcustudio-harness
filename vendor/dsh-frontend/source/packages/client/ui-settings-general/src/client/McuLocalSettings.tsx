@@ -43,7 +43,7 @@ interface McpServer {
   maxTools?: number
 }
 interface McpHealth { id: string; status: string; toolCount: number; reason?: string }
-interface McpStatus { path: string; exists: boolean; servers: readonly McpServer[]; error?: string; health?: readonly McpHealth[] }
+interface McpStatus { path: string; exists: boolean; override?: boolean; servers: readonly McpServer[]; error?: string; health?: readonly McpHealth[] }
 interface PromptTemplateView {
   name: string
   description: string
@@ -53,12 +53,16 @@ interface PromptTemplateView {
   path: string
 }
 interface PromptTemplatesStatus { globalDir: string; projectDir: string; templates: readonly PromptTemplateView[]; error?: string }
+interface DataStorageCategory { id: string; label: string; bytes: number }
+interface DataStorageWorkspace { workspaceId: string; title: string; path: string; bytes: number; problem?: string; detached?: boolean }
+interface DataStorageStatus { root: string; categories: readonly DataStorageCategory[]; workspaces: readonly DataStorageWorkspace[] }
 
 interface LocalDshHostBridge {
   getPreferences?: () => Promise<LocalPreferences>
   setPreferences?: (patch: unknown) => Promise<boolean>
   providers?: (request: unknown) => Promise<unknown>
   mcp?: (request: unknown) => Promise<unknown>
+  dataStorage?: (request: unknown) => Promise<unknown>
   promptTemplates?: (request: unknown) => Promise<unknown>
   restartHost?: () => Promise<boolean>
   settingsDocument?: (request: { op: 'open' | 'apply' | 'refresh' }) => Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
@@ -136,7 +140,16 @@ function SegmentedRow<T extends string>({ id, labelText, hint, value, options, o
   )
 }
 
-export type McuLocalSection = 'models' | 'chat' | 'terminal' | 'environment' | 'templates' | 'mcp'
+export type McuLocalSection = 'models' | 'chat' | 'terminal' | 'environment' | 'templates' | 'mcp' | 'data'
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KiB', 'MiB', 'GiB', 'TiB']
+  let value = bytes / 1024
+  let index = 0
+  while (value >= 1024 && index < units.length - 1) { value /= 1024; index += 1 }
+  return `${value.toFixed(value >= 10 ? 0 : 1)} ${units[index]}`
+}
 
 const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']
 
@@ -219,6 +232,7 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
   const [currentModelKey, setCurrentModelKey] = useState<string | undefined>()
   const [query, setQuery] = useState('')
   const [mcp, setMcp] = useState<McpStatus | undefined>(undefined)
+  const [data, setData] = useState<DataStorageStatus | undefined>(undefined)
   const [templates, setTemplates] = useState<PromptTemplatesStatus | undefined>(undefined)
   const [environmentDir, setEnvironmentDir] = useState('')
   const [editingModel, setEditingModel] = useState<string | undefined>()
@@ -234,10 +248,11 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
     const host = window.localDshHost
     if (host === undefined) { setFailure('本地 Host 桥不可用。'); return }
     try {
-      const [nextPreferences, catalog, nextMcp, nextTemplates, view] = await Promise.all([
+      const [nextPreferences, catalog, nextMcp, nextData, nextTemplates, view] = await Promise.all([
         host.getPreferences?.() ?? Promise.resolve({}),
         section === 'models' ? host.providers?.({ op: 'modelCatalog' }) ?? Promise.resolve({ models: [] }) : undefined,
         section === 'mcp' ? host.mcp?.({ op: 'status' }) : undefined,
+        section === 'data' ? host.dataStorage?.({ op: 'status' }) : undefined,
         section === 'templates' ? host.promptTemplates?.({ op: 'list' }) : undefined,
         section === 'models' ? host.getView?.().catch(() => undefined) : undefined,
       ])
@@ -248,6 +263,7 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
       const current = view?.snapshot?.coding?.model
       setCurrentModelKey(current === undefined ? undefined : `${current.providerId}\u0000${current.modelId}`)
       if (nextMcp !== undefined) setMcp(nextMcp as McpStatus)
+      if (nextData !== undefined) setData(nextData as DataStorageStatus)
       if (nextTemplates !== undefined) setTemplates(nextTemplates as PromptTemplatesStatus)
       setFailure(undefined)
     } catch (error) {
@@ -470,6 +486,25 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
     }
   }
 
+  const runDataAction = async (request: Record<string, unknown>, describe: (result: Record<string, unknown>) => string): Promise<void> => {
+    const host = window.localDshHost
+    if (host?.dataStorage === undefined) { setFailure('数据存储桥不可用。'); return }
+    setBusy(true)
+    setFailure(undefined)
+    setMessage(undefined)
+    try {
+      const result = await host.dataStorage(request) as Record<string, unknown>
+      if (result['cancelled'] === true) return
+      setMessage(describe(result))
+      const next = await host.dataStorage({ op: 'status' })
+      if (next !== undefined) setData(next as DataStorageStatus)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const editSettingsDocument = async (op: 'open' | 'apply' | 'refresh'): Promise<void> => {
     if (op === 'refresh' && !window.confirm('请先保存文本编辑器里的更改。将备份磁盘上的编辑文件，再用当前有效设置替换它；请从同目录备份中合并所需更改。继续？')) return
     setBusy(true)
@@ -633,9 +668,66 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
         </section>
       ) : null}
 
+      {section === 'data' ? (
+        <section className={css.group} data-testid="mcu-data-storage">
+          <SectionHeading title="数据与存储" hint="应用数据根保存会话、知识库、偏好和授权；Electron profile 与 Pi 的 ~/.pi/agent 独立存放。" />
+          <SettingsRow title="应用数据根" hint={data?.root ?? '读取中…'}>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void runDataAction({ op: 'open' }, () => '已打开应用数据根。') }}>打开文件夹</Button>
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => { void load() }}>刷新</Button>
+          </SettingsRow>
+          <div className={css.list}>
+            {(data?.categories ?? []).map(row => (
+              <div key={row.id} className={css.listRow} data-testid={`mcu-data-category-${row.id}`}>
+                <span className={css.title}>{row.label}</span>
+                <span className={css.meta}>{formatBytes(row.bytes)}</span>
+              </div>
+            ))}
+          </div>
+          <SettingsRow title="清理缓存" hint="只删除可重建缓存，不动会话、知识库、凭据和 Electron profile。">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+              if (window.confirm('清理可重建缓存？')) void runDataAction({ op: 'clear-cache' }, () => '缓存已清理。')
+            }}>清理缓存</Button>
+          </SettingsRow>
+          <SectionHeading title="工作区数据" hint="删除会话、输入框草稿、事件和该工作区的权限、信任与知识绑定。工作区登记保留。删除当前工作区数据前请先切换。" />
+          <div className={css.list}>
+            {(data?.workspaces ?? []).length === 0 ? <p className={css.empty}>没有工作区数据条目。</p> : (data?.workspaces ?? []).map(workspace => (
+              <div key={workspace.workspaceId} className={css.listRow} data-testid={`mcu-data-workspace-${workspace.workspaceId}`}>
+                <span className={css.listText}>
+                  <span className={css.title}>{workspace.title}{workspace.detached === true ? '（未分组）' : ''}</span>
+                  <span className={css.path}>{workspace.path}</span>
+                </span>
+                <span className={css.meta}>{workspace.problem === undefined ? formatBytes(workspace.bytes) : '状态根不可用'}</span>
+                <Button variant="outline" size="sm" disabled={busy || workspace.problem !== undefined} onClick={() => {
+                  void runDataAction({ op: 'delete-workspace', workspaceId: workspace.workspaceId },
+                    () => `已删除“${workspace.title}”的数据。`)
+                }}>删除数据</Button>
+              </div>
+            ))}
+          </div>
+          <SectionHeading title="备份与恢复" hint="备份包含会话、知识库、偏好、授权和输入框草稿，排除凭据、密钥、缓存、日志与备份自身。导入和重置前自动把当前数据备份到 backups/；导入不恢复 MCP 执行信任，服务器需重新确认，完成后需重启应用。" />
+          <SettingsRow title="导出备份" hint="生成 ZIP，可用于同版本导入。">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+              void runDataAction({ op: 'export' }, result => `已导出 ${String(result['files'] ?? 0)} 个文件到 ${String(result['path'] ?? '')}。`)
+            }}>导出…</Button>
+          </SettingsRow>
+          <SettingsRow title="导入备份" hint="替换当前数据；导入前自动备份。">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+              void runDataAction({ op: 'import' }, result => `已导入 ${String(result['files'] ?? 0)} 个文件，自动备份在 ${String(result['backupFile'] ?? '')}。请重启应用。`)
+            }}>导入…</Button>
+          </SettingsRow>
+          <SettingsRow title="重置应用数据" hint="删除应用数据和失败操作留下的临时恢复目录。保留自动备份与 Pi 凭据。">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => {
+              void runDataAction({ op: 'reset' }, result => `已重置应用数据，自动备份在 ${String(result['backupFile'] ?? '')}。请重启应用。`)
+            }}>重置…</Button>
+          </SettingsRow>
+        </section>
+      ) : null}
+
       {section === 'mcp' ? (
         <section className={css.group} data-testid="mcu-mcp-settings">
-          <SectionHeading title="MCP 服务器" hint="工作区级 stdio 服务器；保存后需重启 Host 生效。项目级文件为 .mcu-desktop/mcp.json。" />
+          <SectionHeading title="MCP 服务器" hint={mcp?.override === true
+            ? 'MCP 配置由 MCU_MCP_CONFIG 环境变量覆盖；保存/删除会写入该文件，需重启 Host 生效。'
+            : '工作区级 stdio 服务器；文件位于应用数据根 stateRoot/mcp.json，保存后需重启 Host 生效。'} />
           <div className={css.actionsWrap}>
             <Button variant="primary" size="sm" disabled={busy} onClick={resetForm}>新建服务器</Button>
             <Button variant="outline" size="sm" disabled={busy} onClick={() => { void refreshMcp() }}>刷新</Button>
@@ -688,3 +780,4 @@ export function McuTerminalSettings() { return <McuLocalSettings section="termin
 export function McuEnvironmentSettings() { return <McuLocalSettings section="environment" /> }
 export function McuPromptTemplatesSettings() { return <McuLocalSettings section="templates" /> }
 export function McuMcpSettings() { return <McuLocalSettings section="mcp" /> }
+export function McuDataSettings() { return <McuLocalSettings section="data" /> }

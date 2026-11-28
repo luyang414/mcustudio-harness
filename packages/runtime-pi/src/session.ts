@@ -39,7 +39,10 @@ import { createReadOnlySubagentsExtension, createSubagentService } from './subag
 
 export interface HostSessionSpec {
   cwd: string
+  /** 会话/压缩状态目录；写入 settings、session 文件。 */
   agentDir: string
+  /** 只读资源目录（Pi home）；技能、AGENTS、prompts 从这里加载。默认与 agentDir 相同。 */
+  resourceAgentDir?: string
   /** Pi 会话文件；summaryRef 指向其中的压缩条目，不用 inMemory 伪造引用。 */
   sessionFile: string
   sessionId: string
@@ -233,6 +236,7 @@ export async function resumeHostSession(spec: HostSessionSpec): Promise<HostSess
 }
 
 export async function openHostSession(spec: HostSessionSpec): Promise<HostSessionHandle> {
+  const resourceAgentDir = spec.resourceAgentDir ?? spec.agentDir
   mkdirSync(spec.agentDir, { recursive: true })
   const hasSessionFile = existsSync(spec.sessionFile) && statSync(spec.sessionFile).size > 0
   if (spec.resume === true && !hasSessionFile) {
@@ -377,7 +381,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     mode !== 'coding' ? undefined : { projectTrusted: project === undefined })
   const loader: DefaultResourceLoader = new DefaultResourceLoader({
     cwd: spec.cwd,
-    agentDir: spec.agentDir,
+    agentDir: resourceAgentDir,
     settingsManager,
     noExtensions: true,
     // Coding 会话加载工程规则、本地 Skill 与提示词模板；旧 task/chat 仍保持最小资源面。
@@ -398,7 +402,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     ...(resources === undefined && dynamicSuffix.length > 0 ? { appendSystemPrompt: dynamicSuffix } : {}),
     ...(resources === undefined ? {} : {
       agentsFilesOverride: base => {
-        const result = mergeInstructionFiles(base, [spec.agentDir, spec.cwd])
+        const result = mergeInstructionFiles(base, [resourceAgentDir, spec.cwd])
         return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path)) }
       },
       skillsOverride: base => {
@@ -407,10 +411,10 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
           const roots = spec.skillPaths ?? []
           return { ...base, skills: base.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
         }
-        if (project === undefined) return compatibilitySkills(spec.cwd, spec.agentDir, base, true)
+        if (project === undefined) return compatibilitySkills(spec.cwd, resourceAgentDir, base, true)
         const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path))
-        const approved = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: grantPaths, includeDefaults: false })
-        const candidates = compatibilitySkills(spec.cwd, spec.agentDir, {
+        const approved = loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: grantPaths, includeDefaults: false })
+        const candidates = compatibilitySkills(spec.cwd, resourceAgentDir, {
           skills: [...approved.skills.map(skill => ({ ...skill, sourceInfo: { ...skill.sourceInfo, scope: 'project' as const } })), ...base.skills],
           diagnostics: [...base.diagnostics, ...approved.diagnostics],
         }, false)
@@ -520,7 +524,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         if (skill === undefined || !allowedSkill(skill.filePath, skill.sourceInfo.scope)) throw new Error(`Skill not found: ${name}`)
         // The loader catalog is cached. Reuse Pi's parser on the exact selected
         // file so deleted, unreadable or invalid resources never become literal prompts.
-        const current = loadSkills({ cwd: spec.cwd, agentDir: spec.agentDir, skillPaths: [skill.filePath], includeDefaults: false })
+        const current = loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: [skill.filePath], includeDefaults: false })
         if (!current.skills.some(candidate => candidate.name === name && candidate.filePath === skill.filePath)) {
           throw new Error(`Skill unavailable: ${name}; refresh the Skill catalog and try again`)
         }

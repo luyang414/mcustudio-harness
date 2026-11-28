@@ -15,7 +15,7 @@ test('八语言实际设置页使用本地品牌，且不提供会话日志上�
   const workspace = join(root, 'workspace')
   mkdirSync(workspace)
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_E2E_USE_LAUNCH_CONTEXT: '1', MCU_MODEL_CONTEXT_WINDOW: '1000000', MCU_WORKSPACE_ROOT: workspace, MCU_HOST_ENTRY: join(here, 'host-entry.mjs') } })
   const page = await app.firstWindow()

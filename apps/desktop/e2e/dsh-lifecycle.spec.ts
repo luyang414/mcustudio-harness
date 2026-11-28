@@ -13,7 +13,7 @@ test('重开历史后恢复暂停目标，并记录 Host 退出及渲染崩溃�
   test.setTimeout(90_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-dsh-lifecycle-'))
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
-    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|COMMAND_GO_)/u.test(entry[0])))
+    entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const launch = (script: unknown[]) => electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_E2E_ENABLE_GPU: '1', MCU_TEST_LIFECYCLE_DIR: join(root, 'lifecycle-logs'), MCU_WORKSPACE_ROOT: root,
       MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: JSON.stringify(script) } })

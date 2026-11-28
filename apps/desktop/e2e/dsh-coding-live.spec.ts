@@ -43,7 +43,7 @@ for (const stack of ['typescript', 'python'] as const) test(`OpenCode Go DeepSee
   git(['config', 'core.autocrlf', 'false'])
   git(['add', '.'])
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined
-    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT', 'MCU_TRUSTED_PATH', 'MCU_MODEL_API_KEY'].includes(entry[0])))
+    && !['ELECTRON_RUN_AS_NODE', 'MCUSTUDIO_HOME', 'MCU_ELECTRON_PROFILE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_E2E_SCRIPT', 'NODE_OPTIONS', 'MCU_TASK_PROMPT', 'MCU_PROMPT', 'MCU_TRUSTED_PATH', 'MCU_MODEL_API_KEY'].includes(entry[0])))
   const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps/desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_SESSION_MODE: 'coding', MCU_WORKSPACE_ROOT: root,
       MCU_MODEL_PROVIDER: opencodeGoModel.providerId, MCU_MODEL_ID: opencodeGoModel.modelId, MCU_MODEL_NAME: opencodeGoModel.displayName,

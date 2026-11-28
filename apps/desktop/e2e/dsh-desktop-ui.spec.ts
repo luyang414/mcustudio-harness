@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
 import { expect, test } from '@playwright/test'
 import { _electron as electron } from 'playwright'
 import type { LocalDshBridge } from '../renderer/src/adapters/desktop-client/transport'
+import { stateRootFor } from './state-root'
 import { dshSessionId } from '../renderer/src/adapters/desktop-client/session-id'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -16,7 +17,7 @@ test('原版附件把文本与图片交给 Pi，重载后仍显示真实文件�
   const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGPgEpH7DwABpAE8k4sOtwAAAABJRU5ErkJggg=='
   const source = '独立的文本附件内容 6148'
   const script = [{ text: '已收到两种附件', expectInput: [source, pixel] }]
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_VISION: '1', MCU_E2E_SCRIPT: JSON.stringify(script) } })
@@ -34,7 +35,7 @@ test('原版附件把文本与图片交给 Pi，重载后仍显示真实文件�
     await input.fill('读取附件')
     await composer.getByRole('button', { name: /^(发送消息|Send message)$/u }).click({ timeout: 12_000 })
     await expect(conversation.getByText('已收到两种附件', { exact: true })).toBeVisible()
-    const history = join(root, '.mcu-desktop', 'agent')
+    const history = join(stateRootFor(join(root, 'profile'), root), 'agent')
     const disk = readdirSync(history, { recursive: true, encoding: 'utf8' }).filter(path => path.endsWith('.jsonl'))
       .map(path => readFileSync(join(history, path), 'utf8')).join('\n')
     expect(disk).toContain(source)
@@ -53,7 +54,7 @@ test('原版附件把文本与图片交给 Pi，重载后仍显示真实文件�
 
 test('原版附件卡说明当前模型不接受图片且不会静默发送', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-text-only-'))
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_VISION: '0' } })
   const page = await app.firstWindow()
@@ -82,7 +83,7 @@ test('原版文件与选区引用进入 Pi，重载后可打开历史中的文�
   mkdirSync(join(root, 'src'))
   writeFileSync(join(root, 'src', 'build notes.txt'), 'real-reference-file\n' + 'q'.repeat(4001) + '\n')
   writeFileSync(join(root, '.env'), 'not-for-reference\n')
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'),
       MCU_E2E_SCRIPT: JSON.stringify([{ text: '已收到文件引用' }, { text: '已收到选中内容', expectInput: ['real-reference-file'] }, { text: '已收到边界引用' }]) } })
@@ -162,13 +163,14 @@ test('原版文件与选区引用进入 Pi，重载后可打开历史中的文�
 
 test('原版上下文仪表和 /compact 走真实 Pi 会话并继续对话', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-e2e-context-'))
-  const agent = join(root, '.mcu-desktop', 'agent')
+  const profile = join(root, 'profile')
+  const agent = join(stateRootFor(profile, root), 'agent')
   mkdirSync(agent, { recursive: true })
   writeFileSync(join(agent, 'settings.json'), JSON.stringify({ compaction: { enabled: false, keepRecentTokens: 100 } }))
   const usage = { input: 1500, output: 30, totalTokens: 1530 }
   const script = [{ text: '第一条回复', usage }, { text: '第二条回复', usage }, { text: '可在磁盘核对的压缩摘要' }, { text: '压缩后继续', usage }]
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
-  const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
+  const app = await electron.launch({ args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: JSON.stringify(script) } })
   const page = await app.firstWindow()
   const view = () => page.evaluate(() => (window as unknown as { localDshHost: LocalDshBridge }).localDshHost.getView())
@@ -191,8 +193,9 @@ test('原版上下文仪表和 /compact 走真实 Pi 会话并继续对话', asy
     await expect(page.getByText('已压缩上下文，原始会话历史保留。', { exact: true })).toBeVisible()
     expect((await view()).snapshot?.coding?.contextUsage?.tokens).toBeNull()
     await expect(meter).toHaveCount(0)
-    const compaction = readdirSync(agent, { recursive: true, encoding: 'utf8' }).filter(path => path.endsWith('.jsonl'))
-      .flatMap(path => readFileSync(join(agent, path), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>))
+    const stateAgent = join(stateRootFor(join(root, 'profile'), root), 'agent')
+    const compaction = readdirSync(stateAgent, { recursive: true, encoding: 'utf8' }).filter(path => path.endsWith('.jsonl'))
+      .flatMap(path => readFileSync(join(stateAgent, path), 'utf8').split('\n').filter(Boolean).map(line => JSON.parse(line) as Record<string, unknown>))
     expect(compaction).toContainEqual(expect.objectContaining({ type: 'compaction', summary: '可在磁盘核对的压缩摘要' }))
     await expect(page.getByText('第一条回复', { exact: true })).toHaveCount(1)
     await send('继续开发')
@@ -222,7 +225,7 @@ test('原版 DSH 确认真实命令、展示失败与 Diff，再运行通过并�
     { toolCalls: [{ id: 'long-running', name: 'exec_command', arguments: { command: 'node', args: ['long-running.mjs'] } }] },
     { text: 'stopped' },
   ]
-  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE'))
+  const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE'))
   const app = await electron.launch({ args: [`--user-data-dir=${join(root, 'profile')}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
     env: { ...inherited, MCU_DESKTOP_E2E: '1', MCU_DESKTOP_DEMO: '', MCU_WORKSPACE_ROOT: root, MCU_SANDBOX_MODE: 'danger-full-access',
       MCU_COMMAND_ALLOWLIST: 'node', MCU_HOST_ENTRY: join(here, 'host-entry.mjs'), MCU_E2E_SCRIPT: JSON.stringify(script) } })
@@ -319,7 +322,7 @@ test('原版 DSH 入口经隔离的 Host 收发、停止、切换并恢复会话
     { text: '这段正在生成。', waitForAbort: true },
   ]
   const inherited = Object.fromEntries(Object.entries(process.env).filter(
-    (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE',
+    (entry): entry is [string, string] => entry[1] !== undefined && entry[0] !== 'ELECTRON_RUN_AS_NODE' && entry[0] !== 'MCUSTUDIO_HOME' && entry[0] !== 'MCU_ELECTRON_PROFILE',
   ))
   writeFileSync(join(root, 'example.txt'), 'real-workspace-file\n')
   const app = await electron.launch({

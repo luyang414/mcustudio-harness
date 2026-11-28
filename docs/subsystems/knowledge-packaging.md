@@ -42,7 +42,7 @@
 | `MCU_KNOWLEDGE_SKILLS` | `<resources>/knowledge/<manifest.skills.root>` |
 | `MCU_KNOWLEDGE_MANIFEST` | `<resources>/knowledge/manifest.json` |
 
-清单缺失、格式不符或路径指向安装目录外时 Main 不注入任何变量（知识调用按配置原因失败），启动、工具集、Skill 目录和普通 Coding 保持原路径。知识包、索引、工程绑定与调用历史都写在用户级目录（`MCU_PREFERENCE_DIR` = Electron `userData`）的 `knowledge/` 下；安装目录只读。
+清单缺失、格式不符或路径指向安装目录外时 Main 不注入任何变量（知识调用按配置原因失败），启动、工具集、Skill 目录和普通 Coding 保持原路径。知识包、索引、工程绑定与调用历史都写在用户级目录（`MCU_PREFERENCE_DIR` = `<home>`）的 `knowledge/` 下；安装目录只读。
 
 ## 运行环境指纹
 

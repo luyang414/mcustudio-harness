@@ -25,7 +25,7 @@ it.each(['automatic', 'manual'] as const)('%s Pi 压缩后保留约束、修改�
   ], { contextWindow: 131_072 })
   const model = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
   const service = createCodingService({ workspaceRoot: root, sessionId: 'compaction', runId: 'run-compaction', model },
-    { MCU_COMMAND_ALLOWLIST: 'node' }, {
+    { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
       createModel: async () => ({ runtime: fake.runtime, model: fake.model, config: model, costKnown: true, thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
     })
   const agentDir = join(root, '.mcu-desktop', 'agent')

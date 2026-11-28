@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { opencodeGoModel } from '../../../packages/desktop-protocol/src/opencode-go.js'
 import { hasOpenCodeGoCredential, writeLiveModelPreferences } from './live-model.js'
+import { stateRootFor } from './state-root'
 
 const repo = fileURLToPath(new URL('../../../', import.meta.url))
 const packageDirectory = process.env['MCU_F072E_E2E_PACKAGE']
@@ -56,10 +57,10 @@ test('imports the PY32F072E series once and resolves manual and SDK evidence aft
     }))
   }
   const env = Object.fromEntries(Object.entries(process.env).filter(([key, value]) => value !== undefined
-    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_KNOWLEDGE_ROOT', 'MCU_DESKTOP_E2E', 'MCU_MODEL_API_KEY'].includes(key))) as Record<string, string>
+    && !['ELECTRON_RUN_AS_NODE', 'COMMAND_GO_API_KEY', 'MCU_PI_AGENT_DIR', 'MCU_HOST_ENTRY', 'MCU_KNOWLEDGE_ROOT', 'MCU_DESKTOP_E2E', 'MCUSTUDIO_HOME', 'MCU_ELECTRON_PROFILE', 'MCU_MODEL_API_KEY'].includes(key))) as Record<string, string>
   const launch = () => electron.launch({
     args: [`--user-data-dir=${profile}`, join(repo, 'apps', 'desktop'), '--dsh-local-host'], cwd: repo,
-    env: { ...env, MCU_WORKSPACE_ROOT: workspace, MCU_DESKTOP_DEMO: '',
+    env: { ...env, MCUSTUDIO_HOME: profile, MCU_WORKSPACE_ROOT: workspace, MCU_DESKTOP_DEMO: '',
       ...(entry === undefined ? {} : { MCU_KNOWLEDGE: '1', MCU_KNOWLEDGE_ENTRY: entry, MCU_KNOWLEDGE_CATALOG: catalog,
         MCU_KNOWLEDGE_TIMEOUT_MS: '45000', MCU_MODEL_PROVIDER: opencodeGoModel.providerId, MCU_MODEL_ID: opencodeGoModel.modelId,
         MCU_MODEL_API: opencodeGoModel.api, MCU_MODEL_BASE_URL: opencodeGoModel.baseUrl }) },
@@ -129,7 +130,7 @@ test('imports the PY32F072E series once and resolves manual and SDK evidence aft
       const conversation = reopened.locator('[data-conversation-content]')
       await expect(conversation.locator('[data-tool="mcu_knowledge"]').first()).toBeVisible({ timeout: 90_000 })
       await expect(conversation.locator('[data-tool="mcu_reference"]').first()).toBeVisible({ timeout: 100_000 })
-      const sessionsDir = join(workspace, '.mcu-desktop', 'agent', 'sessions')
+      const sessionsDir = join(stateRootFor(profile, workspace), 'agent', 'sessions')
       await expect.poll(() => {
         if (!existsSync(sessionsDir)) return ''
         for (const file of readdirSync(sessionsDir).filter(name => name.endsWith('.jsonl'))) {

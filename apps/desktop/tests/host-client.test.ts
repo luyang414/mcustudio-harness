@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
-import { createHostClient, type HostProcessLike, type HostTransport } from '../src/host-client.ts'
+import { createHostClient, waitForPendingHostExits, type HostProcessLike, type HostTransport } from '../src/host-client.ts'
+import { restartHostWithLock } from '../src/restart-host.js'
 
 const SNAPSHOT: SnapshotV1 = {
   connected: true,
@@ -23,7 +24,7 @@ interface FakeHost {
   readonly listeners: number
 }
 
-function fakeHost(postError?: Error): FakeHost {
+function fakeHost(postError?: Error, exitOnKill = true): FakeHost {
   const sent: Record<string, unknown>[] = []
   const messageListeners = new Set<(message: unknown) => void>()
   const exitListeners = new Set<(code: number) => void>()
@@ -44,6 +45,9 @@ function fakeHost(postError?: Error): FakeHost {
     },
     kill() {
       killed += 1
+      if (exitOnKill) {
+        for (const listener of Array.from(exitListeners)) listener(1)
+      }
     },
   }
   return {
@@ -260,7 +264,7 @@ describe('createHostClient', () => {
   })
 
   it('应用退出等待 Coding Host 确认清理和进程实际退出', async () => {
-    const host = fakeHost()
+    const host = fakeHost(undefined, false)
     const { created, instanceId } = await started(host)
     const closing = created.shutdownForExit()
     const shutdown = host.sent.at(-1)!
@@ -275,13 +279,80 @@ describe('createHostClient', () => {
     expect(closed).toHaveBeenCalledOnce()
   })
 
-  it('Coding Host 仅发 exit 而没有清理回执时，不确认释放', async () => {
+  it('Coding Host 已确认退出时，即使没有 shutdown 回执也允许退出流程继续', async () => {
+    const host = fakeHost()
+    const { created } = await started(host)
+    host.exit(1)
+    await expect(created.shutdownForExit()).resolves.toBeUndefined()
+    await created.dispose()
+  })
+
+  it('shutdown RPC 等待期间退出，不会遗留已退出进程的全局记录', async () => {
     const host = fakeHost()
     const { created } = await started(host)
     const closing = created.shutdownForExit()
-    host.exit(1)
-    await expect(closing).rejects.toThrow(/exited/)
-    await created.dispose()
+    host.exit()
+
+    try {
+      await expect(closing).rejects.toMatchObject({ code: 'host-exit' })
+      expect(host.killed).toBe(0)
+      expect(host.listeners).toBe(0)
+      await expect(waitForPendingHostExits(20)).resolves.toBeUndefined()
+      await expect(created.shutdownForExit()).resolves.toBeUndefined()
+    } finally { host.exit() }
+  })
+
+  it('Host 清理失败后等待进程退出，并把原始清理错误返回给调用方', async () => {
+    const host = fakeHost(undefined, false)
+    const { created, instanceId } = await started(host)
+    const closing = created.shutdownForExit()
+    const settled = vi.fn()
+    void closing.then(settled, settled)
+    const shutdown = host.sent.at(-1)!
+    host.toClient({ t: 'result', hostInstanceId: instanceId, id: shutdown['id'], ok: false,
+      error: { code: 'bad-params', message: 'cleanup failed' } })
+    await Promise.resolve()
+    expect(host.killed).toBe(1)
+    expect(settled).not.toHaveBeenCalled()
+
+    host.exit()
+    await expect(closing).rejects.toThrow('cleanup failed')
+    await expect(waitForPendingHostExits(20)).resolves.toBeUndefined()
+  })
+
+  it('重启持锁等待之前的 Host 退出，超时不创建候选并可在退出后重试', async () => {
+    vi.useFakeTimers()
+    const old = fakeHost(undefined, false)
+    const { created } = await started(old, { shutdownTimeoutMs: 10 })
+    try {
+      const disposing = created.dispose()
+      await vi.advanceTimersByTimeAsync(10)
+      await disposing
+
+      const owner = { connected: true, start: vi.fn(), dispose: vi.fn() }
+      const candidate = { connected: true, start: vi.fn(), dispose: vi.fn() }
+      const create = vi.fn(() => candidate)
+      const adopt = vi.fn()
+      let busy = false
+      const options = {
+        owner, create, adopt, current: () => owner, workspace: () => 'A',
+        isBusy: () => busy, setBusy: (value: boolean) => { busy = value },
+        activeTasks: async () => ({ tasks: [], known: true }), onView: () => {},
+      }
+
+      const restarting = restartHostWithLock(options)
+      await vi.advanceTimersByTimeAsync(1)
+      expect.soft(busy).toBe(true)
+      expect.soft(create).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect.soft(await restarting).toBe(false)
+      expect.soft(adopt).not.toHaveBeenCalled()
+      expect(busy).toBe(false)
+
+      old.exit()
+      await expect(restartHostWithLock(options)).resolves.toBe(true)
+      expect(adopt).toHaveBeenCalledWith(candidate)
+    } finally { old.exit(); vi.useRealTimers() }
   })
 
   it('restart 用新实例重新握手', async () => {

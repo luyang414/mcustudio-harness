@@ -77,11 +77,28 @@ function realWorkspaceRoot(workspaceRoot: string): string {
   return realpathSync.native(resolve(workspaceRoot))
 }
 
+/**
+ * 旧布局在工程内用工程根作边界；stateRoot 在工程外时以 stateRoot 为边界，
+ * 从 stateRoot 到 agent/ 逐级核对，不能直接把 agentDir 的 realpath 当作可信根。
+ */
+function boundaryOf(workspaceRoot: string, agentDir: string): { root: string; agentRelative: string } {
+  const lexicalRoot = resolve(workspaceRoot)
+  try {
+    const agentRelative = lexicalTarget(lexicalRoot, agentDir)
+    return { root: realWorkspaceRoot(lexicalRoot), agentRelative }
+  } catch {
+    const stateRoot = resolve(agentDir, '..')
+    if (kindOf(stateRoot) === 'link') throw new Error(`Subagent state root is a link: ${stateRoot}`)
+    return {
+      root: realWorkspaceRoot(stateRoot),
+      agentRelative: relative(stateRoot, resolve(agentDir)),
+    }
+  }
+}
+
 /** Create and verify the child storage directory below the delegation root. */
 export function ensureSubagentDirectory(workspaceRoot: string, agentDir: string, hostSessionId: string): string {
-  const lexicalRoot = resolve(workspaceRoot)
-  const root = realWorkspaceRoot(lexicalRoot)
-  const agentRelative = lexicalTarget(lexicalRoot, agentDir)
+  const { root, agentRelative } = boundaryOf(workspaceRoot, agentDir)
   verifyDirectoryChain(root, agentRelative, true)
   const delegationRelative = join(agentRelative, 'delegation')
   verifyDirectoryChain(root, delegationRelative, true)
@@ -91,10 +108,13 @@ export function ensureSubagentDirectory(workspaceRoot: string, agentDir: string,
 
 /** Remove a child storage directory only after verifying the complete path chain. */
 export function removeSubagentDirectory(workspaceRoot: string, agentDir: string, hostSessionId: string): void {
-  const lexicalRoot = resolve(workspaceRoot)
-  if (kindOf(lexicalRoot) === 'missing') return
-  const root = realWorkspaceRoot(lexicalRoot)
-  const agentRelative = lexicalTarget(lexicalRoot, agentDir)
+  let boundary: ReturnType<typeof boundaryOf>
+  try { boundary = boundaryOf(workspaceRoot, agentDir) } catch (error) {
+    if (error instanceof Error && /link|junction/iu.test(error.message)) throw error
+    return
+  }
+  const { root, agentRelative } = boundary
+  if (kindOf(root) === 'missing') return
   const agent = verifyDirectoryChain(root, agentRelative, false)
   if (agent === '') return
   const delegationRelative = join(agentRelative, 'delegation')

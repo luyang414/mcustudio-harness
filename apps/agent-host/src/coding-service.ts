@@ -33,6 +33,7 @@ import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/m
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
 import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
+import { resolveStateRoot } from './state-root.js'
 import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSessionSummary, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
 import {
@@ -714,7 +715,7 @@ export function createCodingService(
   const configuredWorkspaceId = env.MCU_WORKSPACE_ID?.trim()
   const workspaceId = configuredWorkspaceId !== undefined && /^workspace-[\da-f]{64}$/u.test(configuredWorkspaceId)
     ? configuredWorkspaceId : workspaceIdForRoot(workspaceRoot)
-  const stateRoot = join(workspaceRoot, '.mcu-desktop')
+  const stateRoot = resolveStateRoot(workspaceRoot, workspaceId, env)
   const agentDir = join(stateRoot, 'agent')
   const piAgentDir = absoluteEnvPath(env, 'MCU_PI_AGENT_DIR')
   const preferenceDir = absoluteEnvPath(env, 'MCU_PREFERENCE_DIR')
@@ -1502,6 +1503,8 @@ const settleFinalizing = async (): Promise<void> => {
     const handle = await openHostSession({
       cwd: workspaceRoot,
       agentDir,
+      resourceAgentDir: piAgentDir !== undefined ? piAgentDir
+        : existsSync(defaultAgentDir()) ? defaultAgentDir() : agentDir,
       sessionFile,
       sessionId: activeSessionId,
       runId: run?.runId ?? config.runId,
@@ -2019,7 +2022,7 @@ const settleFinalizing = async (): Promise<void> => {
         notify()
         return
       }
-      const summaries = await readCodingSessionCatalog(workspaceRoot, config.sessionId)
+      const summaries = await readCodingSessionCatalog(stateRoot, config.sessionId)
       for (const entry of summaries) sessions.set(entry.id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
       const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
@@ -2039,8 +2042,8 @@ const settleFinalizing = async (): Promise<void> => {
         binding = undefined
         return
       }
-      const mcpConfigPath = absoluteEnvPath(env, 'MCU_MCP_CONFIG')
-      if (mcpConfigPath !== undefined && mcpConfigPath !== '' && existsSync(mcpConfigPath)) {
+      const mcpConfigPath = absoluteEnvPath(env, 'MCU_MCP_CONFIG') ?? join(stateRoot, 'mcp.json')
+      if (mcpConfigPath !== '' && existsSync(mcpConfigPath)) {
         const mcpConfig = loadMcpConfig(mcpConfigPath)
         const grants = readMcpTrustGrants(workspaceRoot, workspaceId, env)
         // 配置里的 `trusted` 字段可能由工作区写出，不能作为授权；只认用户级 grant。

@@ -18,7 +18,7 @@ Coding 系统提示词由 [coding-system-prompt.ts](../apps/agent-host/src/codin
 
 受控只读子智能体不改变上述权限边界：子会话以 Pi `noTools: 'builtin'` 启动，只注册 `read_file`、`list_files`、`find_files`、`search_files` 四个只读工具，不能写文件、执行命令、调用 MCP、提问、递归或提权；路径校验复用父 Coding 工具的工作区边界和保护路径。子会话不继承父对话、目标、计划、队列或项目上下文，使用内存设置且 `projectTrusted: false`，不解析或安装工程声明的包，也不加载项目附加提示；`Agent` 工具的参数不接受权限模式、cwd 或模型；每父轮次按 Host `turnId` 最多 2 个调用，父轮次取消、排队取消和运行中停止都同步取消子会话。子会话目录名由 Host 会话 ID 的 SHA-256 前缀派生，创建和删除共用同一安全目录名；两条路径都从已确认的工作区根逐级检查现有父目录、拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。`MCU_CODING_SUBAGENTS=0` 为默认；关闭时模型不可见 `Agent` 工具。
 
-Pi 继续管理 `.pi` / `.agents` 技能发现、去重、诊断和 Prompt 模板。参考 ThinkRail 的 Pi 扩展，在现有目录后补充项目与用户的 `.claude/skills`、`.codex/skills`（用户 Codex 目录尊重 `CODEX_HOME`），保留 Pi 原生同名优先级。Coding Host 默认不允许项目规则、项目系统附加提示或项目 Skill 自动进入模型上下文。用户审阅文件后，可在工作区外的 `MCU_PREFERENCE_DIR/project-resource-grants.json` 配置 `{"workspaces":[{"root":"<解析后的工作区绝对路径>","files":[{"path":"AGENTS.md","sha256":"<小写 SHA-256>"}]}]}`；桌面启动时 `MCU_PREFERENCE_DIR` 由 Main 指向 Electron `userData`。`path` 使用工作区相对路径，散列可用 PowerShell `(Get-FileHash -Algorithm SHA256 -LiteralPath <文件>).Hash.ToLowerInvariant()` 获取。文件缺失、格式错误、内容变更或删去授权都会使对应准入失效，权限档位不会授予资源信任；全局目录里指回工作区的链接仍按项目资源检查。新增授权后空闲刷新或重开会话；撤权停止后续注入和读取，不追溯删除 Pi 已保存的历史。
+Pi 继续管理 `.pi` / `.agents` 技能发现、去重、诊断和 Prompt 模板。参考 ThinkRail 的 Pi 扩展，在现有目录后补充项目与用户的 `.claude/skills`、`.codex/skills`（用户 Codex 目录尊重 `CODEX_HOME`），保留 Pi 原生同名优先级。Coding Host 默认不允许项目规则、项目系统附加提示或项目 Skill 自动进入模型上下文。用户审阅文件后，可在工作区外的 `MCU_PREFERENCE_DIR/project-resource-grants.json` 配置 `{"workspaces":[{"root":"<解析后的工作区绝对路径>","files":[{"path":"AGENTS.md","sha256":"<小写 SHA-256>"}]}]}`；桌面启动时 `MCU_PREFERENCE_DIR` 由 Main 指向 `<home>`。`path` 使用工作区相对路径，散列可用 PowerShell `(Get-FileHash -Algorithm SHA256 -LiteralPath <文件>).Hash.ToLowerInvariant()` 获取。文件缺失、格式错误、内容变更或删去授权都会使对应准入失效，权限档位不会授予资源信任；全局目录里指回工作区的链接仍按项目资源检查。新增授权后空闲刷新或重开会话；撤权停止后续注入和读取，不追溯删除 Pi 已保存的历史。
 
 工程指令从根目录开始，只在当前轮受控工具结果提供可信路径后加入触及目录及祖先的已授权规则：`read_file` / `list_files` 取 `details.path`，`find_files` 取 `details.paths`，`search_files` 取工具侧从 `rg --json` 保留的有界去重 `details.matchedPaths`（不从显示正文解析，单次最多 64 条，累计目录上限 128）。`exec_command` 与 MCP 自由文本不是可信路径来源。钩子仍是 Pi `turn_end` 观察、下一次 `context_with_system` 生效，同轮下一次请求即可见新规则。每次请求重算版本与准入，按目录去重并保留 `AGENTS.override.md` 覆盖语义，规则和系统附加提示共用 64 KiB 字节预算。目录来源变更单独记录；历史工具结果不重新触发规则。
 
@@ -40,7 +40,7 @@ DSH 文件浏览单目录最多 1000 项，UTF-8 预览最多 512 KiB、每页�
 
 兼容 Coding 入口的路径附件仅接受工作区内可见文件，图片最多 4 张、单张 5 MiB；文本只附加前 128 Ki 字符，二进制和读取失败以文字说明。此旧入口不使用 DSH 字节收据与上传限额，不作为默认附件验收路径。
 
-DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-only` 时仅注册读取工具；三档权限可在原版菜单选择，完全权限需原版风险确认；启用后命令直接以当前用户权限运行，无 OS 文件隔离且无需逐次审批，文件编辑工具仍受工作区边界限制。Coding Host 根据本轮生效的权限自动签发绑定实际参数和绝对执行路径的一次性授权；执行端仍校验授权、取消与消费状态。工作区模式及临时申请当前用户权限仍需逐次确认，兼容 task 审批不变。启动环境不自动提升为完全权限；权限按会话保存在用户级 `permission-grants.json`，工作区可写的 `.mcu-desktop/config/coding-capabilities.json` 不能自行授予权限（其中 `permissionMode` 被忽略）；一个会话切档不影响同工作区其它会话，新会话默认取用户偏好 `defaultPermissionMode`（设置页「默认权限」行写入，完全权限设置为一次显式风险确认，`MCU_SANDBOX_MODE=read-only` 始终是不可提升上限）。旧工作区 `permissions.json` 只做一次安全方向迁移：`read-only` 落到当时已存在的会话，`danger-full-access` 不继承并提示用户重新启用。显示名映射只用于复用原工具卡，执行仍使用 Host 原工具名与结构化参数。Diff 来自写入时的完整前后快照（合计上限 256 Ki 字符，过大或二进制时明确省略）；命令输出和退出码来自执行器，未知退出码不推断为 0。stdout / stderr 经增量 UTF-8 解码、Pi 工具更新和最多约每 50ms 一次的 Host 更新，在原版 BashRow 中实时展示；运行时没有退出码。进度只存在当前 Host、工作区、会话和轮次的暂态数据中，最终结果单次入历史；停止后保存已收到内容与取消状态，重开不重放命令。原审批卡经 Remote waterfall 回传一次性决定，绑定 Host、工作区、会话、轮次、Run 与审批 ID；通道取消、切换和过期结果不能触发执行。
+DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-only` 时仅注册读取工具；三档权限可在原版菜单选择，完全权限需原版风险确认；启用后命令直接以当前用户权限运行，无 OS 文件隔离且无需逐次审批，文件编辑工具仍受工作区边界限制。Coding Host 根据本轮生效的权限自动签发绑定实际参数和绝对执行路径的一次性授权；执行端仍校验授权、取消与消费状态。工作区模式及临时申请当前用户权限仍需逐次确认，兼容 task 审批不变。启动环境不自动提升为完全权限；权限按会话保存在用户级 `permission-grants.json`，工作区可写的 `<stateRoot>/config/coding-capabilities.json` 不能自行授予权限（其中 `permissionMode` 被忽略）；一个会话切档不影响同工作区其它会话，新会话默认取用户偏好 `defaultPermissionMode`（设置页「默认权限」行写入，完全权限设置为一次显式风险确认，`MCU_SANDBOX_MODE=read-only` 始终是不可提升上限）。旧工作区 `permissions.json` 只做一次安全方向迁移：`read-only` 落到当时已存在的会话，`danger-full-access` 不继承并提示用户重新启用。显示名映射只用于复用原工具卡，执行仍使用 Host 原工具名与结构化参数。Diff 来自写入时的完整前后快照（合计上限 256 Ki 字符，过大或二进制时明确省略）；命令输出和退出码来自执行器，未知退出码不推断为 0。stdout / stderr 经增量 UTF-8 解码、Pi 工具更新和最多约每 50ms 一次的 Host 更新，在原版 BashRow 中实时展示；运行时没有退出码。进度只存在当前 Host、工作区、会话和轮次的暂态数据中，最终结果单次入历史；停止后保存已收到内容与取消状态，重开不重放命令。原审批卡经 Remote waterfall 回传一次性决定，绑定 Host、工作区、会话、轮次、Run 与审批 ID；通道取消、切换和过期结果不能触发执行。
 
 命令默认超时 30000 ms，`exec_command.timeoutMs` 可逐次设置为 1–600000 的整数；`run_in_background=true` 使用 24 小时后台执行时限，审批卡显示该实际后台时限和 `job_output`/`job_kill` 提示；Host 描述与执行端共同校验，审批展示实际执行时限并绑定完整参数，覆盖只影响该次调用，ACL、当前用户与兼容执行路径均保留取消和清理。`command` 只填可执行文件，参数放在 `args` 数组；把整条 shell 命令放入 `command` 时会给出格式提示。
 
@@ -58,11 +58,11 @@ Windows 下继承 stdio 的子进程可运行，但 Node/libuv 以默认安全�
 
 DSH 用户终端复用原版侧栏与 xterm 界面；Electron main 通过 node-pty 启动工作区内的 shell，使用系统用户权限与 CLI 环境白名单。用户输入走独立 IPC，不进入模型工具或历史。终端按工作区、会话和标签标识隔离，每个工作区的每个会话最多 12 个，其他会话不占用此名额；隐藏、重载或切换只断开显示，重连恢复屏幕，明确关标签或退出才清理进程。取消显示流会结束输入等待并释放显示租约。Windows 使用 ConPTY 和关闭即结束进程树的 Job；会话输出仅保留在内存中。ThinkRail 的终端生命周期和回放设计作参考，未复制其实现。旧兼容入口仍是管道模式。
 
-DSH Coding Host 与兼容 Host 使用显式可信的 stdio MCP 服务器（`MCU_MCP_CONFIG` 指向的 `{servers:[...]}` 文件，默认工作区 `.mcu-desktop/mcp.json`）；进程不处于 ACL 沙箱，命令必须为可信绝对路径，环境白名单，调用经过确认，协议违规断连；不对第三方进程宣称 OS 隔离，不把未信任扩展加载进 Host。工作区文件里的 `trusted:true` 不构成授权；设置页保存时由用户确认，Main 写入用户级 `mcp-trust.json`，Host 仅启动按工作区、服务器 id 与配置哈希匹配且已启用的服务器，保存后重启 Host 生效。
+DSH Coding Host 与兼容 Host 使用显式可信的 stdio MCP 服务器（`MCU_MCP_CONFIG` 指向的 `{servers:[...]}` 文件，默认工作区 `<stateRoot>/mcp.json`）；进程不处于 ACL 沙箱，命令必须为可信绝对路径，环境白名单，调用经过确认，协议违规断连；不对第三方进程宣称 OS 隔离，不把未信任扩展加载进 Host。工作区文件里的 `trusted:true` 不构成授权；设置页保存时由用户确认，Main 写入用户级 `mcp-trust.json`，Host 仅启动按工作区、服务器 id 与配置哈希匹配且已启用的服务器，保存后重启 Host 生效。
 
 ### 凭据与私有数据
 
-凭据仅在 Host 使用，不进入源码、renderer 快照、日志、导出或模型设置回填。启动密钥通过环境注入；窗口凭据不能以明文配置持久化。敏感材料使用加密外置引用。`.env*`、`.mcu-desktop/`、私有需求归档与本地工具目录不进入公开清单或提交。
+凭据仅在 Host 使用，不进入源码、renderer 快照、日志、导出或模型设置回填。启动密钥通过环境注入；窗口凭据不能以明文配置持久化。敏感材料使用加密外置引用。数据备份排除 `credentials/`、`secrets/`、`cache/`、`logs/` 和 `backups/`，但包含 Chromium localStorage 中的输入框草稿；导入只接受带兼容 manifest 且文件数/字节数一致的 ZIP，解压阶段限制大小与条目数，拒绝绝对路径、`..` 和不允许的顶层条目；导入与重置前先自动备份，导入不恢复 MCP 信任授权，服务器需重新逐项确认。`.env*`、`.mcu-desktop/`、私有需求归档与本地工具目录不进入公开清单或提交。
 
 漏洞报告方式见 [SECURITY.md](../SECURITY.md)。
 

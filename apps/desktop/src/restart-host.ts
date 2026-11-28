@@ -1,3 +1,4 @@
+import { waitForPendingHostExits } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
 
 /** 重启 Host 所需的最小候选接口；测试可用替身控制启动时序。 */
@@ -29,6 +30,8 @@ export async function restartHostWithLock<T extends RestartCandidate>(options: R
   const ownerWorkspace = options.workspace()
   options.setBusy(true)
   try {
+    await waitForPendingHostExits()
+    if (options.current() !== options.owner || options.workspace() !== ownerWorkspace) return false
     if (options.owner.connected) {
       const { tasks, known } = await options.activeTasks()
       if (!known || tasks.length > 0) return false

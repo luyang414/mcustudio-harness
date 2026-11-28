@@ -37,7 +37,7 @@ it('reads legacy session times and blankness through Pi without modifying logs o
   writeFileSync(log, records.map(row => JSON.stringify(row)).join('\n') + '\n')
   const bytes = readFileSync(log)
   const indexBytes = readFileSync(index)
-  const listed = await readCodingSessionCatalog(root)
+  const listed = await readCodingSessionCatalog(state)
   const prior = listed.find(row => row.id === 'desktop-session')!
   expect(prior.blank).toBe(false)
   expect(prior.updatedAt).toBeGreaterThanOrEqual(beforePrompt)
@@ -47,9 +47,20 @@ it('reads legacy session times and blankness through Pi without modifying logs o
   expect(readFileSync(index)).toEqual(indexBytes)
 })
 
+it('writes coding state under MCU_STATE_ROOT instead of the workspace', async () => {
+  const root = fixture.temp()
+  const stateRoot = join(root, 'stable-state')
+  const host = await fixture.open(root, [{ text: 'ok' }], { env: { MCU_STATE_ROOT: stateRoot } })
+  await host.start()
+  expect(await host.prompt('state root')).toBe(true)
+  expect(existsSync(join(stateRoot, 'config', 'sessions.json'))).toBe(true)
+  expect(existsSync(join(root, '.mcu-desktop'))).toBe(false)
+  await host.dispose()
+})
+
 it('lists an unopened directory as empty without creating a default conversation or state directory', async () => {
   const root = fixture.temp()
-  expect(await readCodingSessionCatalog(root)).toEqual([])
+  expect(await readCodingSessionCatalog(join(root, '.mcu-desktop'))).toEqual([])
   expect(existsSync(join(root, '.mcu-desktop'))).toBe(false)
 })
 

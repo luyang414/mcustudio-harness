@@ -52,7 +52,11 @@ export function codingFixture() {
         }
       }
       // 缺省模拟 Main 注入 userData；`noPreferenceDir` 用于验证无用户级目录时的失败关闭。
-      const env = options.noPreferenceDir === true ? { ...options.env } : { ...options.env, MCU_PREFERENCE_DIR: preferences }
+      // 单测显式把状态根放在临时工程内，避免派生真实用户 home。
+      const stateRootEnv = options.env?.MCU_STATE_ROOT === undefined ? { MCU_STATE_ROOT: join(root, '.mcu-desktop') } : {}
+      const env = options.noPreferenceDir === true
+        ? { ...options.env, ...stateRootEnv }
+        : { ...options.env, ...stateRootEnv, MCU_PREFERENCE_DIR: preferences }
       const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
         ...(options.knowledge === undefined ? {} : { knowledge: options.knowledge }),
