@@ -9,7 +9,7 @@ it('renders a failed read as a separate observation and rejects links from anoth
       reason: 'gdb-memory-read-failed', parserVersion: 1 },
     details: [{ seq: 8, recordId: 'command-a' }],
   }]
-  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `:${JSON.stringify(values)}`}`
+  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `: ${JSON.stringify(values)}`}`
   expect(presentMcuEvidence(evidence, 'session-a', translate)).toMatchObject([{
     stage: 'mcuEvidence.stage.debug', title: 'mcuEvidence.subject.gpioRegister', status: 'mcuEvidence.status.failed',
     value: 'mcuEvidence.value.registerReadFailed', reason: 'mcuEvidence.reason.gdbMemoryReadFailed', details: [{ seq: 8 }],
@@ -19,7 +19,7 @@ it('renders a failed read as a separate observation and rejects links from anoth
 })
 
 it('presents actual register and physical values with localized reasons', () => {
-  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `:${JSON.stringify(values)}`}`
+  const translate = (key: string, values?: Record<string, string | number>) => `${key}${values === undefined ? '' : `: ${JSON.stringify(values)}`}`
   const rows = [
     { observation: { id: 'odr-value', subject: 'debug.led_reg_read', stage: 'debug', status: 'verified', value: 32,
       evidence: [{ kind: 'receipt', field: 'stdout', sessionId: 'session-a', branchId: 'session-a', turnId: 'turn-a', messageId: 'result-a', toolCallId: 'call-a' }],
