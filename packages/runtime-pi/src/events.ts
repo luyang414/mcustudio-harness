@@ -227,6 +227,7 @@ export interface BridgeContext {
   contextPrepared?: (messages: ContextWithSystemEvent['messages']) => void
   codingContinuation?: () => string | undefined
   codingClaimGuard?: (finalText: string) => string | undefined
+  codingToolGuard?: (name: string, args: unknown) => string | undefined
   codingSettled?: (result: CodingSettlement) => void
   codingToolAllowed?: (name: string) => boolean
   /** 调用方静态追加段（`HostSessionSpec.dynamicSuffix`）；与 context 同时存在时不得丢失。 */
@@ -1037,6 +1038,8 @@ export function createHostExtension(ctx: BridgeContext): InlineExtension {
       if (ctx.codingToolAllowed?.(name) === false) return { block: true, reason: 'Tool is not available in the current permission mode' }
       const toolCallId = event.toolCallId
       const input = (event as unknown as { input?: unknown }).input ?? {}
+      const toolGuard = ctx.codingToolGuard?.(name, input)
+      if (toolGuard !== undefined) return { block: true, reason: toolGuard }
       const inputHash = ApprovalLedger.hash(input)
 
       // propose_* 零副作用，不审批；tool.proposed 由 ApprovalService.propose 唯一写入。

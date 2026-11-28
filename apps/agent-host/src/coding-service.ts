@@ -95,6 +95,7 @@ import {
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
+import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
@@ -849,6 +850,7 @@ export function createCodingService(
   const toolArgs = new Map<string, unknown>()
   let toolEvidence: ToolRunEvidence[] = []
   let claimGuardAttempts = 0
+  let sourceChangedAfterBuild = false
   let transcript: TranscriptMessage[] = []
   const changedFiles = new Set<string>()
   const fileBackups = new Map<string, Buffer | null | 'directory'>()
@@ -1393,13 +1395,19 @@ const settleFinalizing = async (): Promise<void> => {
       const call = liveToolCalls.get(event.toolCallId)
       const fields = toolResultFields(event.result, event.isError, false, event.toolCallId)
       if (call !== undefined) Object.assign(call, fields)
+      const args = toolArgs.get(event.toolCallId) ?? {}
       toolEvidence.push({
         tool: event.toolName,
-        args: toolArgs.get(event.toolCallId) ?? {},
+        args,
         status: fields.status,
         ...(fields.exitCode === undefined ? {} : { exitCode: fields.exitCode }),
         ...(fields.result === undefined ? {} : { output: fields.result }),
       })
+      if (isSourceEditTool(event.toolName)) sourceChangedAfterBuild = true
+      if (event.toolName === 'exec_command' && fields.status === 'completed'
+        && (fields.exitCode === undefined || fields.exitCode === 0) && isBuildCommand(args)) {
+        sourceChangedAfterBuild = false
+      }
       toolArgs.delete(event.toolCallId)
       notify()
       return
@@ -1539,6 +1547,10 @@ const settleFinalizing = async (): Promise<void> => {
         persistCapabilities()
         notify()
         return `Continue working towards the user's goal: ${goal.objective}. Check the actual work and verification results. Use update_goal to mark it complete or explain a blocker; do not stop at a progress summary.`
+      },
+      codingToolGuard: (name, args) => {
+        if (name !== 'exec_command' || !isFlashCommand(args) || !hasBuildEntry(workspaceRoot)) return undefined
+        return buildGateReason(toolEvidence, sourceChangedAfterBuild)
       },
       codingClaimGuard: finalText => {
         if (claimGuardAttempts >= 2) return undefined
@@ -2172,6 +2184,7 @@ const settleFinalizing = async (): Promise<void> => {
     toolArgs.clear()
     toolEvidence = []
     claimGuardAttempts = 0
+    sourceChangedAfterBuild = false
     notify()
     const composed = prepared ?? collectAttachments(text, attachments)
     const options = composed.images.length === 0 ? undefined : { images: composed.images as never }

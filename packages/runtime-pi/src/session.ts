@@ -61,6 +61,8 @@ export interface HostSessionSpec {
   codingContinuation?: () => string | undefined
   /** Final-answer evidence guard; returning text forces one corrective continuation. */
   codingClaimGuard?: (finalText: string) => string | undefined
+  /** Per-tool action guard; returning text blocks the tool call before execution. */
+  codingToolGuard?: (name: string, args: unknown) => string | undefined
   codingSettled?: (result: CodingSettlement) => void
   codingTurnId?: () => string | undefined
   skillCatalogBudget?: boolean
@@ -325,6 +327,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     ...(spec.contextSuffix === undefined ? {} : { contextSuffix: spec.contextSuffix }),
     ...(spec.codingContinuation === undefined ? {} : { codingContinuation: spec.codingContinuation }),
     ...(spec.codingClaimGuard === undefined ? {} : { codingClaimGuard: spec.codingClaimGuard }),
+    ...(spec.codingToolGuard === undefined ? {} : { codingToolGuard: spec.codingToolGuard }),
     ...(spec.codingSettled === undefined ? {} : { codingSettled: spec.codingSettled }),
     ...(spec.codingToolAllowed === undefined ? {} : { codingToolAllowed: spec.codingToolAllowed }),
     ...(spec.dynamicSuffix === undefined ? {} : { extraSuffix: spec.dynamicSuffix }),
