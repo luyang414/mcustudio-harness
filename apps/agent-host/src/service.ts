@@ -129,8 +129,9 @@ export interface HostService {
   forkSession?(sourceMessageId: string): Promise<string | undefined>
   feedback?(request: import('@agent-desktop/desktop-protocol').CodingFeedbackRequest): Promise<import('@agent-desktop/desktop-protocol').CodingFeedbackResult>
   /** Coding 模式的会话管理；旧 chat/task 不提供。 */
-  createSession?(name?: string): Promise<string | undefined>
-  switchSession?(sessionId: string): Promise<boolean>
+  createSession?(name?: string, agentPreset?: string): Promise<string | undefined>
+  switchSession?(sessionId: string, agentPreset?: string): Promise<boolean>
+  selectAgentPreset?(agentPreset: string): Promise<import('./coding-service.js').AgentPresetChangeResult>
   renameSession?(sessionId: string, name: string): Promise<boolean>
   removeSession?(sessionId: string): Promise<boolean>
   listFiles?(path?: string): Promise<readonly FileEntryView[]>

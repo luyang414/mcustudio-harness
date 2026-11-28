@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
+import type { CodingServiceDeps } from '../src/coding-service.ts'
 import type { KnowledgeRuntimeDeps } from '../src/knowledge/index.ts'
 import { createFakeModel, type FakeModelHandle, type FakeTurn } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
@@ -27,7 +28,7 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; knowledge?: KnowledgeRuntimeDeps; noPreferenceDir?: boolean } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; knowledge?: KnowledgeRuntimeDeps; noPreferenceDir?: boolean; failProvider?: string; baseline?: CodingServiceDeps['baseline']; beforeMarkAttempted?: CodingServiceDeps['beforeMarkAttempted'] } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
       const injected = options.model !== null
@@ -35,7 +36,8 @@ export function codingFixture() {
       const dependencies = options.realModelBinding
         ? { createModel: (modelConfig: Parameters<typeof createModelBinding>[0]) => createModelBinding(modelConfig,
           options.env?.MCU_PI_AGENT_DIR === undefined ? {} : { agentDir: options.env.MCU_PI_AGENT_DIR }) }
-        : { createModel: async () => {
+        : { createModel: async (modelConfig: Parameters<typeof createModelBinding>[0]) => {
+          if (modelConfig.providerId === options.failProvider) throw new Error('provider binding unavailable')
           const thinkingLevels = thinkingLevelsOf(fake.model)
           return { runtime: fake.runtime, model: fake.model, config, costKnown: true, thinkingLevels,
             ...(defaultEffortOf(thinkingLevels) === undefined ? {} : { defaultEffort: defaultEffortOf(thinkingLevels)! }), dispose: () => undefined }
@@ -60,6 +62,8 @@ export function codingFixture() {
       const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
         ...(options.knowledge === undefined ? {} : { knowledge: options.knowledge }),
+        ...(options.baseline === undefined ? {} : { baseline: options.baseline }),
+        ...(options.beforeMarkAttempted === undefined ? {} : { beforeMarkAttempted: options.beforeMarkAttempted }),
       })
       services.push(service)
       return service

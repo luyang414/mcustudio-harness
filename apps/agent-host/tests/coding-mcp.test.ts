@@ -20,6 +20,26 @@ function trustEnv(root: string, configPath: string, extra: NodeJS.ProcessEnv = {
 }
 
 describe('Coding MCP 接入', () => {
+  it('initializes MCP when a healthy member replaces an unavailable startup preset', async () => {
+    const root = fixture.temp()
+    const state = join(root, '.mcu-desktop')
+    mkdirSync(join(state, 'config'), { recursive: true })
+    const configPath = join(state, 'mcp.json')
+    writeFileSync(configPath, JSON.stringify({ servers: [{
+      id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
+    }] }))
+    writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([
+      { id: 'broken', name: 'Broken', agentPreset: 'knowledge', blank: true },
+      { id: 'healthy', name: 'Healthy', agentPreset: 'mcu', blank: true },
+    ]))
+    const service = await fixture.open(root, undefined, { sessionId: 'broken', env: trustEnv(root, configPath) })
+    await service.start()
+    expect(service.snapshot().session).toMatchObject({ status: 'failed', reason: 'agent-preset-unavailable' })
+    expect(service.snapshot().mcp).toEqual([])
+    expect(await service.switchSessionDetailed('healthy')).toMatchObject({ ok: true })
+    expect(service.snapshot().mcp).toMatchObject([{ id: 'fixture', status: 'connected' }])
+  })
+
   it('降权撤销在途 MCP 审批，迟到批准不执行', async () => {
     const root = fixture.temp()
     const callLog = join(root, 'mcp-calls.log')

@@ -1,9 +1,9 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { persistCodingSessions, readCodingSessionCatalog, sessionFileFor } from '../src/coding-session-catalog.ts'
+import { readCodingSessionEntries, persistCodingSessions, readCodingSessionCatalog, sessionFileFor, SessionIndexError } from '../src/coding-session-catalog.ts'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
@@ -73,4 +73,66 @@ it('retries a transient rename lock when persisting the session index', () => {
   expect(() => persistCodingSessions(state, [{ id: 'same', name: 'Needle' }])).not.toThrow()
   expect(JSON.parse(readFileSync(join(state, 'config', 'sessions.json'), 'utf8'))).toEqual([{ id: 'same', name: 'Needle' }])
   expect(spy).toHaveBeenCalledTimes(2)
+})
+
+it('keeps valid legacy rows and unknown presets without rewriting them', () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  const file = join(state, 'config', 'sessions.json')
+  mkdirSync(join(state, 'config'), { recursive: true })
+  writeFileSync(file, JSON.stringify([
+    { id: 'legacy', name: 'Legacy' },
+    { id: 'future', name: 'Future', agentPreset: 'knowledge' },
+  ]))
+  expect(readCodingSessionEntries(state)).toEqual([
+    { id: 'legacy', name: 'Legacy' },
+    { id: 'future', name: 'Future', agentPreset: 'knowledge' },
+  ])
+  expect(readFileSync(file, 'utf8')).toContain('"knowledge"')
+})
+
+it('rejects duplicate session ids instead of merging their presets', () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  const file = join(state, 'config', 'sessions.json')
+  mkdirSync(join(state, 'config'), { recursive: true })
+  writeFileSync(file, JSON.stringify([
+    { id: 'same', name: 'Standard', agentPreset: 'standard' },
+    { id: 'same', name: 'MCU', agentPreset: 'mcu' },
+  ]))
+  const before = readFileSync(file)
+  expect(() => readCodingSessionEntries(state)).toThrow(SessionIndexError)
+  expect(readFileSync(file)).toEqual(before)
+})
+
+it('preserves non-string preset values when rewriting the index', () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  const file = join(state, 'config', 'sessions.json')
+  mkdirSync(join(state, 'config'), { recursive: true })
+  writeFileSync(file, JSON.stringify([
+    { id: 'nullish', name: 'Nullish', agentPreset: null },
+    { id: 'numeric', name: 'Numeric', agentPreset: 7 },
+    { id: 'blank-id', name: 'Blank', agentPreset: '' },
+  ]))
+  const rows = readCodingSessionEntries(state)
+  expect(rows[0]).toMatchObject({ id: 'nullish', agentPresetRaw: null })
+  expect(rows[1]).toMatchObject({ id: 'numeric', agentPresetRaw: 7 })
+  expect(rows[2]).toMatchObject({ id: 'blank-id', agentPresetRaw: '' })
+  persistCodingSessions(state, [{ ...rows[0]!, name: 'Renamed' }, ...rows.slice(1)])
+  const rewritten = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[]
+  expect(rewritten[0]).toEqual({ id: 'nullish', name: 'Renamed', agentPreset: null })
+  expect(rewritten[1]?.['agentPreset']).toBe(7)
+  expect(rewritten[2]?.['agentPreset']).toBe('')
+})
+
+it('rejects a corrupt index instead of treating it as an empty legacy index', () => {
+  const root = fixture.temp()
+  const state = join(root, '.mcu-desktop')
+  const file = join(state, 'config', 'sessions.json')
+  mkdirSync(join(state, 'config'), { recursive: true })
+  writeFileSync(file, '{"broken":')
+  const before = readFileSync(file)
+  expect(() => readCodingSessionEntries(state, 'fallback')).toThrow(SessionIndexError)
+  expect(readFileSync(file)).toEqual(before)
 })

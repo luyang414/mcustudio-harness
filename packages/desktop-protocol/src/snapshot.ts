@@ -137,6 +137,15 @@ export interface CodingModelView {
   readonly reasoningEfforts?: readonly string[]
 }
 
+/** One selectable Agent composition. `broken` keeps an unusable saved preset visible without composing it. */
+export interface AgentPresetView {
+  readonly id: string
+  readonly name?: string
+  readonly description?: string
+  readonly isDefault: boolean
+  readonly broken?: string
+}
+
 export interface CodingSessionSummary {
   readonly id: string
   readonly name: string
@@ -144,6 +153,10 @@ export interface CodingSessionSummary {
   readonly updatedAt?: number
   readonly blank?: boolean
   readonly titleSource?: 'auto' | 'user'
+  /** Saved Agent preset; absent on legacy rows and resolved by the Host. */
+  readonly agentPreset?: string
+  /** Why a saved preset cannot be composed; absent when usable. */
+  readonly agentPresetBroken?: string
 }
 
 /** Metadata only; listing another registered workspace never opens its Agent. */
@@ -225,6 +238,16 @@ export interface CodingView {
   readonly toolCalls: readonly CodingToolCallView[]
   readonly messages: readonly CodingMessageView[]
   readonly sessions?: readonly CodingSessionSummary[]
+  /** Committed preset for the active session; absent on legacy Host projections. */
+  readonly agentPreset?: string
+  /** Selectable presets and the Host-effective default. */
+  readonly agentPresets?: readonly AgentPresetView[]
+  /** True once the first turn is committed or its delivery is unresolved; the preset must not change. */
+  readonly agentPresetLocked?: boolean
+  /** True only for the untouched Host-prepared startup blank under its committed preset. */
+  readonly agentPresetReusable?: boolean
+  /** Why the active session's saved preset cannot compose; absent when usable. */
+  readonly agentPresetBroken?: string
   readonly contextUsage?: ContextUsageView
   readonly compacting?: boolean
   readonly goal?: CodingGoalView | null
@@ -481,12 +504,28 @@ function buildAt(value: unknown, path: string): BuildView {
   }
 }
 
+function agentPresetViewAt(value: unknown, path: string): AgentPresetView {
+  const record = recordAt(value, path)
+  const name = optionalAt(record['name'], child(path, 'name'), (entry, field) => textAt(entry, field))
+  const description = optionalAt(record['description'], child(path, 'description'), (entry, field) => textAt(entry, field))
+  const broken = optionalAt(record['broken'], child(path, 'broken'), (entry, field) => textAt(entry, field))
+  return {
+    id: stringAt(presentAt(record, 'id', path), child(path, 'id'), { min: 1, max: 128 }),
+    ...(name === undefined ? {} : { name }),
+    ...(description === undefined ? {} : { description }),
+    isDefault: boolAt(presentAt(record, 'isDefault', path), child(path, 'isDefault')),
+    ...(broken === undefined ? {} : { broken }),
+  }
+}
+
 function codingSessionSummaryAt(value: unknown, path: string): CodingSessionSummary {
   const record = recordAt(value, path)
   const createdAt = optionalAt(record['createdAt'], child(path, 'createdAt'), (value, field) => intAt(value, field, { min: 1 }))
   const updatedAt = optionalAt(record['updatedAt'], child(path, 'updatedAt'), (value, field) => intAt(value, field, { min: 1 }))
   const blank = optionalAt(record['blank'], child(path, 'blank'), boolAt)
   const titleSource = optionalAt(record['titleSource'], child(path, 'titleSource'), (value, field) => enumAt(value, field, ['auto', 'user'] as const))
+  const agentPreset = optionalAt(record['agentPreset'], child(path, 'agentPreset'), (entry, field) => stringAt(entry, field, { min: 1, max: 128 }))
+  const agentPresetBroken = optionalAt(record['agentPresetBroken'], child(path, 'agentPresetBroken'), (entry, field) => textAt(entry, field))
   return {
     id: idAt(presentAt(record, 'id', path), child(path, 'id')),
     name: stringAt(presentAt(record, 'name', path), child(path, 'name'), { min: 1, max: 256 }),
@@ -494,6 +533,8 @@ function codingSessionSummaryAt(value: unknown, path: string): CodingSessionSumm
     ...(updatedAt === undefined ? {} : { updatedAt }),
     ...(blank === undefined ? {} : { blank }),
     ...(titleSource === undefined ? {} : { titleSource }),
+    ...(agentPreset === undefined ? {} : { agentPreset }),
+    ...(agentPresetBroken === undefined ? {} : { agentPresetBroken }),
   }
 }
 
@@ -518,6 +559,15 @@ function codingAt(value: unknown, path: string): CodingView {
   const sessions = optionalAt(record['sessions'], child(path, 'sessions'), (entry, entryPath) =>
     arrayAt(entry, entryPath, codingSessionSummaryAt),
   )
+  const agentPreset = optionalAt(record['agentPreset'], child(path, 'agentPreset'), (entry, entryPath) =>
+    stringAt(entry, entryPath, { min: 1, max: 128 }),
+  )
+  const agentPresets = optionalAt(record['agentPresets'], child(path, 'agentPresets'), (entry, entryPath) =>
+    arrayAt(entry, entryPath, agentPresetViewAt),
+  )
+  const agentPresetLocked = optionalAt(record['agentPresetLocked'], child(path, 'agentPresetLocked'), boolAt)
+  const agentPresetReusable = optionalAt(record['agentPresetReusable'], child(path, 'agentPresetReusable'), boolAt)
+  const agentPresetBroken = optionalAt(record['agentPresetBroken'], child(path, 'agentPresetBroken'), textAt)
   const streamingText = optionalAt(record['streamingText'], child(path, 'streamingText'), textAt)
   const queue = optionalAt(record['queue'], child(path, 'queue'), (entry, entryPath) => {
     const view = recordAt(entry, entryPath)
@@ -603,6 +653,11 @@ function codingAt(value: unknown, path: string): CodingView {
     toolCalls: arrayAt(presentAt(record, 'toolCalls', path), child(path, 'toolCalls'), codingToolCallAt),
     messages: codingMessagesAt(record['messages'], child(path, 'messages')),
     ...(sessions === undefined ? {} : { sessions }),
+    ...(agentPreset === undefined ? {} : { agentPreset }),
+    ...(agentPresets === undefined ? {} : { agentPresets }),
+    ...(agentPresetLocked === undefined ? {} : { agentPresetLocked }),
+    ...(agentPresetReusable === undefined ? {} : { agentPresetReusable }),
+    ...(agentPresetBroken === undefined ? {} : { agentPresetBroken }),
     ...(contextUsage === undefined ? {} : { contextUsage }),
     ...(record['compacting'] === undefined ? {} : { compacting: boolAt(record['compacting'], child(path, 'compacting')) }),
     ...(goal === undefined ? {} : { goal }),

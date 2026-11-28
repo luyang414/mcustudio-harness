@@ -4,7 +4,9 @@ import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type Codin
 import { createDshTransport, reasoningEffortLabel } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
 
-const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [] }
+const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [],
+  agentPreset: 'mcu', agentPresetLocked: false, agentPresetReusable: true,
+  agentPresets: [{ id: 'standard', isDefault: false }, { id: 'mcu', name: 'MCU 开发', isDefault: true }] }
 const session = 'ws-a:same-session'
 const approval = { id: 'approval-1', proposalId: 'approval-1', runId: 'run-1', toolCallId: 'exec-1', toolName: 'exec_command', diff: '', diffHash: 'hash', paths: [], command: 'node', args: ['--test'], executable: 'C:/node.exe', cwd: 'C:/a', external: null, expiresAt: '2099-01-01T00:00:00Z', requestedAt: '2026-01-01T00:00:00Z' }
 function view(c: CodingView, revision = 1): DesktopView {
@@ -503,16 +505,222 @@ describe('DSH transport actions', () => {
       expect(JSON.stringify(response)).not.toContain('已经开始发送')
     } finally { carrier.dispose() }
   })
-  it('重载空白会话可携带已记录的标准模式，不接受其他 Agent 配置', async () => {
-    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
-    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+  it('lists Agent presets and maps select failures to DSH error codes', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = view(coding)
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'selectAgentPreset') {
+        current = view({ ...coding, agentPreset: input.agentPreset }, 2)
+        push?.(current)
+      }
+      return { sessionId: coding.sessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      expect(await carrier.rpc.call('/api', 'agentPresets/list', {})).toMatchObject({ ok: true,
+        value: { presets: [{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }] } })
+      const selected = await carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
+      expect(selected).toMatchObject({ ok: true, value: 'standard' })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectAgentPreset', agentPreset: 'standard' }))
+    } finally { carrier.dispose() }
+
+    const locked = vi.fn(async () => ({ sessionId: coding.sessionId,
+      agentPresetError: { code: 'agent-preset/locked' as const, message: '首轮已开始。' } }))
+    const refusing = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: locked })
+    try {
+      expect(await refusing.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } }))
+        .toMatchObject({ ok: false, error: { code: 'agent-preset/locked' } })
+    } finally { refusing.dispose() }
+  })
+
+  it('空白会话可沿用当前预设；切换预设走新会话动作，未知预设在本地拒绝', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let revision = 1
+    let current = view(coding)
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'switchSession' && input.agentPreset !== undefined) {
+        revision += 1
+        current = view({ ...coding, agentPreset: input.agentPreset }, revision)
+        push?.(current)
+      }
+      return { sessionId: coding.sessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
     try {
       const create = (agentPreset: string) => carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, sessionId: session, agentPreset } })
-      expect(await create('local-coding')).toMatchObject({ ok: true, value: { sessionId: session } })
+      expect(await create('mcu')).toMatchObject({ ok: true, value: { sessionId: session } })
+      expect(await create('standard')).toMatchObject({ ok: true, value: { sessionId: session } })
       expect(await create('cordis')).toMatchObject({ ok: false })
+      expect(action).toHaveBeenCalledTimes(1)
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'switchSession', agentPreset: 'standard', targetSessionId: 'same-session' }))
+    } finally { carrier.dispose() }
+  })
+  it('waits for a pending preset selection before sending and keeps the draft when it fails', async () => {
+    let release!: () => void
+    const promptAction = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const action = vi.fn((input: CodingAction) => {
+      if (input.kind === 'selectAgentPreset') {
+        return new Promise<{ sessionId: string; agentPresetError: { code: 'agent-preset/unavailable'; message: string } }>((resolve) => {
+          release = () => resolve({ sessionId: coding.sessionId,
+            agentPresetError: { code: 'agent-preset/unavailable', message: '预设不可用。' } })
+        })
+      }
+      return promptAction(input)
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      const selecting = carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
+      await vi.waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectAgentPreset' })))
+      const prompting = carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'pending-preset',
+        mode: 'queue', content: [{ type: 'text', text: 'send after selection' }] } })
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(promptAction).not.toHaveBeenCalled()
+      release()
+      expect(await selecting).toMatchObject({ ok: false, error: { code: 'agent-preset/unavailable' } })
+      expect(await prompting).toMatchObject({ ok: false })
+      expect(promptAction).not.toHaveBeenCalled()
+      const retry = await carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'after-failed-preset',
+        mode: 'queue', content: [{ type: 'text', text: 'manual retry under committed preset' }] } })
+      expect(retry).toMatchObject({ ok: true })
+      expect(promptAction).toHaveBeenCalledOnce()
+    } finally { carrier.dispose() }
+  })
+
+  it('does not send until the selected preset is visible in a committed snapshot', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = view(coding)
+    const promptAction = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const action = vi.fn((input: CodingAction) => input.kind === 'selectAgentPreset'
+      ? Promise.resolve({ sessionId: coding.sessionId })
+      : promptAction(input))
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      const selecting = carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
+      await vi.waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectAgentPreset' })))
+      const prompting = carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'committed-preset',
+        mode: 'queue', content: [{ type: 'text', text: 'send after commit' }] } })
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect(promptAction).not.toHaveBeenCalled()
+      current = view({ ...coding, agentPreset: 'standard' }, 2)
+      push?.(current)
+      expect(await selecting).toMatchObject({ ok: true, value: 'standard' })
+      expect(await prompting).toMatchObject({ ok: true })
+      expect(promptAction).toHaveBeenCalledOnce()
+    } finally { carrier.dispose() }
+  })
+
+  it('asks the Host for the one-shot startup blank on every no-target create', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let revision = 1
+    let current = view(coding)
+    let creates = 0
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'createSession') return { sessionId: coding.sessionId }
+      creates += 1
+      if (creates === 1) return { sessionId: coding.sessionId }
+      revision += 1
+      current = view({ ...coding, sessionId: 'next-session', agentPresetReusable: false }, revision)
+      push?.(current)
+      return { sessionId: 'next-session' }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      const create = () => carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, agentPreset: 'mcu' } })
+      expect(await create()).toMatchObject({ ok: true, value: { sessionId: 'ws-a:same-session' } })
+      expect(await create()).toMatchObject({ ok: true, value: { sessionId: 'ws-a:next-session' } })
+      expect(action).toHaveBeenCalledTimes(2)
+      for (const call of action.mock.calls) expect(call[0]).toMatchObject({ kind: 'createSession', reuseInitial: true })
+    } finally { carrier.dispose() }
+  })
+
+  it('opens a healthy member when the active preset is unavailable', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let revision = 1
+    const broken = { ...coding, agentPreset: 'broken', agentPresetBroken: 'Saved Agent preset broken is unavailable.',
+      sessions: [
+        { id: 'same-session', name: 'Broken', agentPreset: 'broken', agentPresetBroken: 'Saved Agent preset broken is unavailable.' },
+        { id: 'healthy-session', name: 'Healthy', agentPreset: 'mcu', blank: true },
+      ] }
+    const failed = { ...view(broken), snapshot: { ...view(broken).snapshot!, session: { mode: 'coding' as const,
+      status: 'failed' as const, reason: 'agent-preset-unavailable' } } }
+    let current: DesktopView = failed
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind === 'switchSession') {
+        revision += 1
+        current = view({ ...broken, sessionId: 'healthy-session', agentPreset: 'mcu' }, revision)
+        push?.(current)
+      }
+      return { sessionId: input.kind === 'switchSession' ? input.targetSessionId : coding.sessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      expect(await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId,
+        sessionId: 'ws-a:healthy-session', agentPreset: 'mcu' } }))
+        .toMatchObject({ ok: true, value: { sessionId: 'ws-a:healthy-session' } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'switchSession', targetSessionId: 'healthy-session' }))
+    } finally { carrier.dispose() }
+  })
+
+  it('does not confirm a preset selection through a replacement Host', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let release!: () => void
+    let current = view(coding)
+    const action = vi.fn((input: CodingAction) => input.kind === 'selectAgentPreset'
+      ? new Promise<{ sessionId: string }>((resolve) => { release = () => resolve({ sessionId: coding.sessionId }) })
+      : Promise.resolve({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      const selecting = carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
+      await vi.waitFor(() => expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectAgentPreset' })))
+      current = { ...view({ ...coding, agentPreset: 'standard' }, 2), hostInstanceId: 'host-2' }
+      push?.(current)
+      release()
+      expect(await selecting).toMatchObject({ ok: false })
+    } finally { carrier.dispose() }
+  })
+
+  it('creates a new mcu session from a standard startup blank and never reuses a locked blank by preset', async () => {    let push: ((next: DesktopView) => void) | undefined
+    let revision = 1
+    let current = view({ ...coding, agentPreset: 'standard' })
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'createSession') return { sessionId: coding.sessionId }
+      revision += 1
+      current = view({ ...coding, sessionId: 'created-standard', agentPreset: input.agentPreset ?? 'mcu', agentPresetReusable: false }, revision)
+      push?.(current)
+      return { sessionId: 'created-standard' }
+    })
+    const first = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      expect(await first.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId } }))
+        .toMatchObject({ ok: true, value: { sessionId: 'ws-a:created-standard' } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'createSession', agentPreset: 'mcu' }))
+    } finally { first.dispose() }
+
+    action.mockClear()
+    revision = 1
+    current = view({ ...coding, agentPreset: 'mcu', agentPresetLocked: true, agentPresetReusable: false,
+      messages: [{ id: 'used', turnId: 'used', role: 'user', state: 'complete', timestamp: 1, blocks: [{ id: 'used:0', type: 'text', text: 'used' }] }] })
+    const second = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      expect(await second.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, agentPreset: 'mcu' } }))
+        .toMatchObject({ ok: true, value: { sessionId: 'ws-a:created-standard' } })
+      expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'createSession', agentPreset: 'mcu' }))
+    } finally { second.dispose() }
+  })
+
+  it('reports an unavailable saved preset on a target instead of retrying without it', async () => {
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view({ ...coding, agentPreset: 'broken',
+      agentPresetBroken: 'Saved Agent preset broken is unavailable.' }), onView: () => () => {}, codingAction: action })
+    try {
+      expect(await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, sessionId: session } }))
+        .toMatchObject({ ok: false, error: { code: 'agent-preset/unavailable' } })
+      expect(await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, sessionId: session, agentPreset: 'broken' } }))
+        .toMatchObject({ ok: false, error: { code: 'agent-preset/unavailable' } })
       expect(action).not.toHaveBeenCalled()
     } finally { carrier.dispose() }
   })
+
   it('反馈保留原版二层结果和 CAS 冲突，拒绝外部会话', async () => {
     const item = { messageId: 'assistant', rating: 'positive' as const, version: 'v1', createdAt: 1, updatedAt: 1 }
     const action = vi.fn(async (input: CodingAction) => ({ sessionId: coding.sessionId, feedback: input.kind === 'feedback' && input.request.kind === 'list' ? { items: [item] } : { item, conflict: true } }))
@@ -664,7 +872,8 @@ describe('DSH transport actions', () => {
     let push: ((next: DesktopView) => void) | undefined
     const carrier = createDshTransport({ getView: async () => current,
       onView: listener => { push = listener; return () => {} }, listWorkspaces: async () => workspaces,
-      codingAction: async () => { throw new Error('The project Host already has a blank session') },
+      codingAction: async (input: CodingAction) => input.kind === 'createSession'
+        ? { sessionId: 'desktop-session' } : { sessionId: coding.sessionId },
     })
     const stop = new AbortController()
     try {
@@ -1590,6 +1799,30 @@ describe('DSH transport actions', () => {
       expect(await unavailable.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'reference-2', mode: 'queue', content } })).toMatchObject({ ok: false })
       expect(rejectedAction).not.toHaveBeenCalled()
     } finally { unavailable.dispose() }
+  })
+
+  it('waits for a preset selection that starts during reference resolution', async () => {
+    let releaseReference!: () => void
+    const query = vi.fn((request: import('@agent-desktop/desktop-protocol').CodingQuery) => new Promise<{ kind: 'resolveReferences'; text: string; sources: never[] }>((resolve) => {
+      if (request.kind !== 'resolveReferences') throw new Error('unexpected query')
+      releaseReference = () => resolve({ kind: 'resolveReferences', text: 'resolved reference', sources: [] })
+    }))
+    const promptAction = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const action = vi.fn(async (input: CodingAction) => input.kind === 'selectAgentPreset'
+      ? { sessionId: coding.sessionId, agentPresetError: { code: 'agent-preset/unavailable' as const, message: '预设不可用。' } }
+      : promptAction(input))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, codingQuery: query })
+    try {
+      await carrier.ready
+      const prompting = carrier.rpc.call('/api', 'session/prompt', { args: { sessionId: session, requestId: 'reference-preset',
+        mode: 'queue', content: [{ type: 'text', text: 'Check @[Prior](dsh-session:ws-b:old).' }] } })
+      await vi.waitFor(() => expect(query).toHaveBeenCalled())
+      const selecting = carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
+      expect(await selecting).toMatchObject({ ok: false })
+      releaseReference()
+      expect(await prompting).toMatchObject({ ok: false })
+      expect(promptAction).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
   })
 
   it('budgets resolved references against the remaining prompt size', async () => {

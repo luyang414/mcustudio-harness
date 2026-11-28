@@ -66,7 +66,9 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
   }
   return { asOfSeq, values: {
     title: coding.sessions?.find((row) => row.id === coding.sessionId)?.name ?? '当前会话',
-    agentPreset: 'local-coding',
+    agentPreset: coding.agentPreset ?? 'mcu',
+    ...(coding.agentPresets === undefined ? {} : { agentPresets: coding.agentPresets }),
+    ...(coding.agentPresetLocked === undefined ? {} : { agentPresetLocked: coding.agentPresetLocked }),
     imageLimits: {
       mediaTypes: ATTACHMENT_LIMITS.mediaTypes,
       maxImageBytes: ATTACHMENT_LIMITS.maxImageBytes,

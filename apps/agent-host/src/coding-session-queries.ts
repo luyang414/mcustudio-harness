@@ -78,11 +78,12 @@ async function readHistory(workspace: CodingQueryWorkspace, summary: CodingSessi
   return historyCache.get(file, fingerprint, () => readHostSessionHistory(file, { ...(signal === undefined ? {} : { signal }), maxBytes }),
     history => history.bytesRead * 2 + history.branch.length * 256)
 }
-function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map(), fullText = false, sessionId?: string) {
+function messagesFromHistory(history: HostSessionHistory, retries: ReadonlyMap<string, NonNullable<CodingMessageView['retry']>> = new Map(), fullText = false, summary?: CodingSessionSummary) {
   const metadata = restoreAttachmentMetadata(history.branch.filter(entry => entry.type === 'custom' && entry.customType === ATTACHMENT_METADATA).map(entry => entry.type === 'custom' ? entry.data : undefined))
   restoreLegacyImageMetadata(history.messages, metadata)
+  const mcu = summary !== undefined && (summary.agentPreset ?? 'mcu') === 'mcu'
   return projectCodingMessages(history.messages, undefined, false, [], metadata, retries, true, undefined, fullText,
-    sessionId === undefined ? undefined : { sessionId, skillsRoot: resolve(import.meta.dirname, '../resources/embeddedskills') })
+    mcu ? { sessionId: summary.id, skillsRoot: resolve(import.meta.dirname, '../resources/embeddedskills') } : undefined)
 }
 function summaryFromHistory(summary: CodingSessionSummary, history: HostSessionHistory): CodingSessionSummary {
   const createdAt = history.createdAt !== undefined && Number.isSafeInteger(history.createdAt) && history.createdAt > 0 ? history.createdAt : summary.createdAt
@@ -158,7 +159,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const cacheKey = stateRootOf(workspace) + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
-        const records = projectJournalMessages(messagesFromHistory(history, retries, true, summary.id))
+        const records = projectJournalMessages(messagesFromHistory(history, retries, true, summary))
         const prefixHashes: string[] = []
         const hash = createHash('sha256')
         let weight = 0
@@ -245,7 +246,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       }
       try {
         const history = await loadHistory(workspace, summary)
-        const messages = messagesFromHistory(history)
+        const messages = messagesFromHistory(history, undefined, false, summary)
         const restoredSummary = summaryFromHistory(summary, history)
         if (query.kind === 'referenceCandidates') {
           if (restoredSummary.blank !== true && (queryText === '' || summary.name.toLocaleLowerCase().includes(queryText.toLocaleLowerCase())
@@ -287,7 +288,7 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
     try { checkBudget(); summary = (await visible(workspace)).find(item => item.id === reference.sessionId) } catch (error) { return failure(errorCode(error)) }
     if (!summary) return failure('not-found')
     try {
-      const messages = messagesFromHistory(await loadHistory(workspace, summary))
+      const messages = messagesFromHistory(await loadHistory(workspace, summary), undefined, false, summary)
       const chosen = messages.filter(message => message.role === 'user' || message.role === 'assistant').slice(-12)
       let text = chosen.map(message => `${message.role}: ${textOf(message)}`).join('\n\n')
       const truncated = text.length > MAX_REFERENCE_CHARS

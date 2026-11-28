@@ -77,6 +77,53 @@ it('recovers tool results beyond the ordinary 16K projection limit without execu
     .toMatchObject({ kind: 'error', code: 'cursor-invalid' })
 })
 
+it('applies MCU evidence only to the target preset across paged history', async () => {
+  const workspace = fixture('one', 1)
+  persistCodingSessions(workspace.stateRoot, [
+    { id: 'standard-target', name: 'Standard', agentPreset: 'standard', updatedAt: 10 },
+    { id: 'mcu-target', name: 'MCU', agentPreset: 'mcu', updatedAt: 10 },
+    { id: 'active', name: 'Current', agentPreset: 'standard', blank: true },
+  ])
+  const agentDir = join(workspace.workspaceRoot, '.mcu-desktop', 'agent')
+  const script = fileURLToPath(new URL('../resources/embeddedskills/pyocd/scripts/pyocd_gdb.py', import.meta.url))
+  const receipt = (id: string, parentId: string) => [
+    { type: 'message', id, parentId, message: { role: 'assistant', timestamp: 1, stopReason: 'toolUse', content: [{
+      type: 'toolCall', id: id + '-call', name: 'exec_command', arguments: {
+        command: 'python', args: [script, 'run', '--target', 'PY32F072xB', '--probe', 'PRIVATE-PROBE', '--commands', 'continue', '--json'],
+      },
+    }] } },
+    { type: 'message', id: id + '-receipt', parentId: id, message: { role: 'toolResult', timestamp: 2, toolCallId: id + '-call',
+      toolName: 'exec_command', isError: false, content: [{ type: 'text', text: 'receipt body' }], details: {
+        stdout: JSON.stringify({ action: 'run', status: 'ok', details: { returncode: 0, commands: ['continue'], output: 'Breakpoint 1, main ()\nCOM11' } }),
+        stderr: '', cwd: workspace.workspaceRoot, exitCode: 0, truncated: false,
+      } } },
+    { type: 'message', id: id + '-answer', parentId: id + '-receipt', message: { role: 'assistant', timestamp: 3, stopReason: 'stop',
+      content: [{ type: 'text', text: 'answer' }] } },
+  ]
+  for (const target of ['standard-target', 'mcu-target']) {
+    const file = sessionFileFor(agentDir, target)
+    writeFileSync(file, readFileSync(sessionFileFor(agentDir, 'same'), 'utf8'))
+    appendFileSync(file, receipt(target, 'm0').map(entry => JSON.stringify(entry)).join('\n') + '\n')
+  }
+  const history = async (target: string, cursor?: string) => queryCodingSessions([workspace], {
+    kind: 'history', context: { ...context, sessionId: target }, limit: 2, ...(cursor === undefined ? {} : { cursor }),
+  })
+  const allRecords = async (target: string) => {
+    const records: unknown[] = []
+    let cursor: string | undefined
+    for (let page = 0; page < 20; page += 1) {
+      const result = await history(target, cursor)
+      if (result.kind !== 'history') throw new Error('expected history page')
+      records.push(...result.records)
+      if (!result.hasMore) break
+      cursor = result.cursor
+    }
+    return records
+  }
+  expect(JSON.stringify(await allRecords('standard-target'))).not.toContain('localMcuEvidence')
+  expect(JSON.stringify(await allRecords('mcu-target'))).toContain('localMcuEvidence')
+})
+
 it('restores the failed ODR read and links it to the original command receipt', async () => {
   const workspace = fixture('one', 1)
   const owner = { ...context, sessionId: 'same' }

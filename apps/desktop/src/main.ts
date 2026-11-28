@@ -1635,7 +1635,8 @@ if (!gotLock) {
         if (detached && (!existsSync(entry.path) || !statSync(entry.path).isDirectory())) return undefined
         try {
           const stats = statSync(entry.path)
-          const sessions = await readCodingSessionCatalog(readableStateRoot(entry.workspaceId))
+          const sessions = (await readCodingSessionCatalog(readableStateRoot(entry.workspaceId)))
+            .map(({ agentPresetRaw: _raw, ...row }) => row)
           const createdAt = Math.trunc(stats.birthtimeMs > 0 ? stats.birthtimeMs : stats.mtimeMs)
           const updatedAt = Math.max(createdAt, ...sessions.map(row => row.updatedAt ?? createdAt))
           return { ...entry, sessions, createdAt, updatedAt, ...(detached ? { detached: true } : {}) }

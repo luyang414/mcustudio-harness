@@ -116,6 +116,10 @@ export class CodingSubmissions {
   get awaitingRecovery() {
     return this.journal.receipts.some(row => row.state === 'recovery_required' && row.acknowledgedAt === undefined)
   }
+  /** Accepted but not yet reconciled to a persisted Pi message; changes must wait. */
+  get pending() {
+    return this.journal.receipts.some(row => row.state !== 'consumed' && row.acknowledgedAt === undefined)
+  }
   accept(input: CodingSubmission, payload: SubmissionPayload, lane: Receipt['lane']): Receipt | undefined {
     this.pruneAssets()
     const now = Date.now()

@@ -7,6 +7,7 @@
 | [desktop-shell.md](desktop-shell.md) | Electron main、preload、Host 生命周期、工作区注册与切换、用户终端 |
 | [desktop-renderer.md](desktop-renderer.md) | DSH renderer 适配、消息与轨迹投影、会话元数据、统计显示 |
 | [desktop-protocol.md](desktop-protocol.md) | Coding RPC、查询、历史与工具结果分页、快照和 journal |
+| [agent-presets.md](agent-presets.md) | 会话级 Agent 预设、组合边界、选择锁定和失败语义 |
 | [coding-tools.md](coding-tools.md) | 文件、搜索、读取和命令工具的契约、预算与边界 |
 | [runtime-pi.md](runtime-pi.md) | Pi 适配、语义事件、资源加载、技能目录与压缩边界 |
 | [knowledge-assets.md](knowledge-assets.md) | 受管知识资产的预检、暂存、原子发布、可见索引、固定引用与受管原件读取 |

@@ -13,7 +13,7 @@ const MAX_STAGED_BYTES = 8 * 1024 * 1024
 export const ATTACHMENT_METADATA = 'agent-desktop.prompt-attachments'
 
 type ImageContent = { readonly type: 'image'; readonly mimeType: CodingImageMediaType; readonly data: string }
-type Staged = {
+export interface StagedAttachment {
   readonly createdAt: number
   readonly ref: CodingAttachmentRef
   readonly content: string | ImageContent
@@ -30,7 +30,7 @@ function fileName(name: string | undefined): string {
 }
 
 export class CodingAttachmentDrafts {
-  private readonly entries = new Map<string, Staged>()
+  private readonly entries = new Map<string, StagedAttachment>()
   private generation = 0
   private imagesInFlight = 0
 
@@ -47,7 +47,7 @@ export class CodingAttachmentDrafts {
     const name = fileName(upload.name)
     const attachmentId = randomUUID()
     let ref: CodingAttachmentRef
-    let content: Staged['content']
+    let content: StagedAttachment['content']
     if (mediaType === undefined) {
       try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes) }
       catch { return error('TEXT_ATTACHMENT_INVALID') }
@@ -119,6 +119,18 @@ export class CodingAttachmentDrafts {
   }
 
   release(receipts: readonly string[]): void { for (const receipt of receipts) this.entries.delete(receipt) }
+
+  /** Preserve staged drafts while the Host temporarily closes a different session. */
+  snapshot(): ReadonlyMap<string, StagedAttachment> {
+    this.prune()
+    return new Map(this.entries)
+  }
+
+  restore(entries: ReadonlyMap<string, StagedAttachment>): void {
+    this.generation += 1
+    this.entries.clear()
+    for (const [id, entry] of entries) this.entries.set(id, entry)
+  }
 
   clear(): void { this.generation += 1; this.entries.clear() }
 

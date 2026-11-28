@@ -17,6 +17,7 @@
 | 历史与工具结果 | 历史接受 `beforeSeq` / `throughSeq`，返回 `cursor`、`records`、真实 `hasMore`。计划预览用首个持久化页面的 `generation` 固定后续读取范围：允许追加，拒绝已读前缀被重写。实时前插只读取已落盘的旧段。`toolResults/watch({ sessionId, seq })` 返回原版 `{ available: false }` 或 `{ available: true, value }` 流，内容仍是受限显示投影；完整内容通过 `recordContent` 独立读取。查询只接收当前上下文、事件 seq 和记录身份，每页至多 16,384 UTF-16 单元且不拆代理对，后续页绑定 SHA-256 正文 revision，追加允许、改写拒绝。恢复使用 Pi 原记录的无预览裁剪投影，不接受文件路径；扫描最多 64 MiB。聊天和轨迹原版席位经构建覆盖提供「查看完整内容」，阅读器只留当前页，支持前后翻页、复制当前页和关闭。切换 Host、工作区、会话或关闭后丢弃迟到回执，读取不重新执行工具。 |
 | 工具结果图片 | `CodingToolCallView.images` 只携带 `attachmentId`、媒体类型、字节数和宽高，不携带 base64；`imagePath` 是 `read_image` 记录的绝对路径。journal 的 `tool/result` 带原版 image block 和 `meta.path`，bytes 由 `session/attachment` 按 `tool-image:<anchor>:<index>` 从真实 Pi toolResult 历史校验后读回，重开和分页不重新执行工具。 |
 | 问题与答案 | `codingAction` 增加结构化回答动作，绑定实例、工作区、会话、轮次、调用 ID 与问题修订；DSH 的 `userQuestions/answer` 只适配该状态。答案校验问题 ID、选项、单/多选基数、自由文本与长度，一次提交须覆盖该次调用的全部问题；不复用执行审批。 |
+| Agent 预设 | `CodingView` 带活动会话已提交预设、可选名册、锁定/可复用状态和不可用原因；`CodingSessionSummary` 带已保存预设与不可用原因。`codingAction` 的 `createSession` 接受可选 `agentPreset` 和一次性 `reuseInitial`，`switchSession` 接受可选 `agentPreset`，`selectAgentPreset` 只修改当前空白会话；`switchSession` 对不可用目标返回 `agentPresetError`。DSH 的 `agentPresets/list`/`select` 只适配这些字段，发送等待绑定发起时 Host/工程/会话的已提交预设。未知、不可用和首轮锁定分别返回可区分错误。组合和失败语义见 [Agent 预设](agent-presets.md)。 |
 | Git、撤回与设置 | Git 只读查询和已有撤回能力分别接入受校验的查询与动作；撤回仍由 Host 持有前后快照并重校验。设置文档由 Main 管理固定文件，使用仅含 `open` / `apply` / `refresh` 操作的白名单桥接，不接受 renderer 指定的任意路径；原版打开 Remote 成功时仍返回 `{ opened: true }`。 |
 
 ## 查询与限额

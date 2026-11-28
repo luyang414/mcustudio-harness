@@ -16,6 +16,7 @@ import {
 } from '@agent-desktop/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
 import { createCodingService } from './coding-service.js'
+import type { CodingService } from './coding-service.js'
 import { resolveStateRoot } from './state-root.js'
 import { workspaceFiles } from './workspace-files.js'
 
@@ -204,7 +205,9 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (!matchesCodingContext(hello?.hostInstanceId, coding, input.context)) {
           throw new RpcError('not-found', 'Coding action belongs to an inactive Host, workspace, or session')
         }
-        if (coding === undefined || snapshot.session.status !== 'ready') {
+        if (coding === undefined || (snapshot.session.status !== 'ready'
+          && !(snapshot.session.status === 'failed' && snapshot.session.reason === 'agent-preset-unavailable'
+            && (input.kind === 'switchSession' || input.kind === 'createSession')))) {
           throw new RpcError('not-ready', 'The local DSH session requires a ready Coding Host')
         }
         if (codingActionInFlight) throw new RpcError('busy', 'Another Coding action is in progress')
@@ -305,15 +308,31 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               if (await current.abort()) return { sessionId: coding.sessionId }
               break
             case 'createSession': {
-              const sessionId = await current.createSession?.()
+              const sessionId = await (current as Partial<CodingService>).createSession?.(undefined, input.agentPreset,
+                input.reuseInitial === true)
               if (sessionId !== undefined) return { sessionId }
               break
             }
-            case 'switchSession':
-              if (input.targetSessionId === coding.sessionId || await current.switchSession?.(input.targetSessionId)) {
+            case 'selectAgentPreset': {
+              const result = await current.selectAgentPreset?.(input.agentPreset)
+              if (result?.ok === true) return { sessionId: coding.sessionId }
+              return { sessionId: coding.sessionId, agentPresetError: {
+                code: result?.code ?? 'agent-preset/busy',
+                message: result?.message ?? 'The Agent preset could not be changed.',
+              } }
+            }
+            case 'switchSession': {
+              const detailed = (current as Partial<CodingService>).switchSessionDetailed
+              if (detailed !== undefined) {
+                const result = await detailed(input.targetSessionId, input.agentPreset)
+                if (result.ok === true) return { sessionId: input.targetSessionId }
+                return { sessionId: coding.sessionId, agentPresetError: { code: result.code, message: result.message } }
+              }
+              if (await current.switchSession?.(input.targetSessionId, input.agentPreset)) {
                 return { sessionId: input.targetSessionId }
               }
               break
+            }
           }
           throw new RpcError('busy', 'The Coding Host cannot accept this action now')
         } finally {

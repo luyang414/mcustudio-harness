@@ -55,3 +55,26 @@ it('无会话索引或只有空会话时返回 undefined', () => {
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+it('损坏的索引不阻断桌面启动选择，交由 Host 报告索引错误', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-corrupt-'))
+  const other = mkdtempSync(join(tmpdir(), 'mcu-session-start-healthy-'))
+  try {
+    const config = join(root, '.mcu-desktop', 'config')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'sessions.json'), '{"broken":', 'utf8')
+    expect(lastSessionIdFor(join(root, '.mcu-desktop'))).toBeUndefined()
+
+    mkdirSync(join(other, '.mcu-desktop', 'config'), { recursive: true })
+    writeFileSync(join(other, '.mcu-desktop', 'config', 'sessions.json'), JSON.stringify([
+      { id: 'healthy', name: 'Healthy', updatedAt: 100, blank: false },
+    ]), 'utf8')
+    expect(bestHistoricalSessionId([
+      { workspaceId: 'workspace-broken', path: root, stateRoot: join(root, '.mcu-desktop') },
+      { workspaceId: 'workspace-healthy', path: other, stateRoot: join(other, '.mcu-desktop') },
+    ])).toBe('workspace-healthy:healthy')
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(other, { recursive: true, force: true })
+  }
+})

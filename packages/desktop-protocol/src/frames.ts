@@ -1,7 +1,7 @@
 /** 帧格式与逐方法参数/结果校验；main 与 Host 共用，禁止两侧各写一套。 */
 
 import { MAX_LOG_BYTES, MAX_PROMPT_CHARS, PROTOCOL_VERSION } from './constants.js'
-import { CODING_SUBMISSION_ERRORS, codingActionAt, codingContextAt, type CodingAction, type CodingActionContext, type CodingSubmissionError } from './coding.js'
+import { AGENT_PRESET_ERROR_CODES, CODING_SUBMISSION_ERRORS, codingActionAt, codingContextAt, type CodingAction, type CodingActionContext, type CodingAgentPresetError, type CodingSubmissionError } from './coding.js'
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
@@ -94,7 +94,7 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' } }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' }; readonly agentPresetError?: CodingAgentPresetError }
 
 export interface MethodParams {
   readonly snapshot: undefined
@@ -470,6 +470,11 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
         return true as const
       })
       const feedback = optionalAt(record['feedback'], 'result.feedback', codingFeedbackResultAt)
+      const agentPresetError = optionalAt(record['agentPresetError'], 'result.agentPresetError', (entry, path) => {
+        const value = recordAt(entry, path)
+        return { code: enumAt(presentAt(value, 'code', path), `${path}.code`, AGENT_PRESET_ERROR_CODES),
+          message: stringAt(presentAt(value, 'message', path), `${path}.message`, { min: 1, max: 2048 }) }
+      })
       const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
         ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
       const revertChanges = optionalAt(record['revertChanges'], 'result.revertChanges', (entry, path) => {
@@ -482,6 +487,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
         ...(skillError === undefined ? {} : { skillError }),
         ...(submissionError === undefined ? {} : { submissionError }), ...(duplicate === undefined ? {} : { duplicate }),
         ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }),
+        ...(agentPresetError === undefined ? {} : { agentPresetError }),
         ...(revertChanges === undefined ? {} : { revertChanges }) }
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')

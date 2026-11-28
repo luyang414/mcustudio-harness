@@ -68,6 +68,33 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(text, "new Function('ctx', 'expr', `\n  with (ctx) {\n    return eval(expr)\n  }\n`) as ((ctx: object, expr: string) => any)",
           '(() => { throw new Error("Config expressions are disabled") }) as ((ctx: object, expr: string) => never)')
       }
+      if (file === 'packages/client/ui-workspace/src/client/navigation.ts') {
+        // Regular new-session requests must reach the Host entry; only an explicit
+        // restore request may name a saved blank.
+        return replaceOnce(readFileSync(id, 'utf8').replaceAll('\r\n', '\n'), `  /** Name the first reusable member blank; a requested preset also skips blanks listing another preset. */
+  private createInWorkspace(workspace: WorkspaceView, options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+    const archived = this.workspaces.list.getSnapshot().archivedSessionIds
+    const sessions = this.sessions.list.getSnapshot()
+    const blank = sessions.ids.find((id) => {
+      const summary = sessions.byId[id]
+      const listed = summary?.projectionValues?.agentPreset
+      return summary !== undefined && summary.blank && summary.cwd === workspace.path
+        && workspace.sessionIds.includes(id) && !archived.includes(id)
+        && (options.agentPreset === undefined || typeof listed !== 'string' || listed === options.agentPreset)
+    })
+    return this.createNamed({
+      workspaceId: workspace.workspaceId,
+      ...(blank === undefined ? {} : { sessionId: blank }),
+      ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
+    })
+  }`, `  /** Regular new sessions go through the Host entry; only restore requests name a saved blank. */
+  private createInWorkspace(workspace: WorkspaceView, options: Pick<StartSessionOptions, 'agentPreset'>): Promise<SessionId> {
+    return this.createNamed({
+      workspaceId: workspace.workspaceId,
+      ...(options.agentPreset === undefined ? {} : { agentPreset: options.agentPreset }),
+    })
+  }`)
+      }
       if (file === 'packages/client/ui-settings-shell/src/client/index.ts') return shellRegistration(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationHeader.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '{ hideChrome: blank }',
@@ -165,8 +192,15 @@ function browserInputs({ shell = false } = {}) {
       ].join('\\n')}</style>}`)
       }
       if (file === 'packages/client/ui-agent-preset/src/client/index.ts') {
-        return replaceOnce(readFileSync(id, 'utf8'), 'export function apply(ctx: ClientContext): void {', `export function apply(ctx: ClientContext): void {
-  if ('localDshHost' in globalThis) return`)
+        let text = readFileSync(id, 'utf8')
+        // The local product keeps only the new-session chip and session header
+        // label. The preset settings page and Creator/plugin authoring entry are
+        // outside the single-agent Coding scope.
+        text = replaceOnce(text, "ctx.slots.inject('settings.section', () => ctx.slots.register({",
+          "if (!('localDshHost' in globalThis)) ctx.slots.inject('settings.section', () => ctx.slots.register({")
+        text = replaceOnce(text, "scope.slots.inject('plugins.add.actions', () => scope.slots.register({",
+          "if (!('localDshHost' in globalThis)) scope.slots.inject('plugins.add.actions', () => scope.slots.register({")
+        return text
       }
       if (file === 'packages/client/ui-open-in-app/src/client/controller.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',
