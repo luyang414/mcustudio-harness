@@ -1026,6 +1026,29 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('waits through a Host replacement before opening the saved session stream', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const sessions = [
+      { id: 'current-session', name: 'Current' },
+      { id: 'saved-session', name: 'Saved' },
+    ]
+    let current = view({ ...coding, sessionId: 'current-session', sessions })
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'switchSession') throw new Error('unexpected action')
+      current = { ...view({ ...coding, sessionId: input.targetSessionId, sessions }, 2), hostInstanceId: 'host-2' }
+      push?.(current)
+      return { sessionId: input.targetSessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    const stop = new AbortController()
+    try {
+      const frame = (await carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-a:saved-session' }, activate: true },
+      }, stop.signal).next()).value
+      expect(frame).toMatchObject({ type: 'snapshot', header: { id: 'ws-a:saved-session' } })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('lists deleted workspace sessions under ungrouped and opens them without re-registering', async () => {
     let push: ((next: DesktopView) => void) | undefined
     let current = view({ ...coding, sessions: [{ id: coding.sessionId, name: 'A current' }] })
@@ -1460,9 +1483,16 @@ describe('DSH transport actions', () => {
       expect(await carrier.rpc.call('/api', 'agentPresets/read', { args: 'standard' })).toMatchObject({
         ok: true, value: { agentPreset: 'standard', content: expect.stringContaining('id: standard') },
       })
+      expect(await carrier.rpc.call('/api', 'settings/update', { args: ['agent-preset-registry',
+        { selectedDefault: 'mcu' }, 0] })).toMatchObject({ ok: true, value: { ns: 'agent-preset-registry',
+        value: { selectedDefault: 'mcu' } } })
+      expect(setPreferences).toHaveBeenLastCalledWith({ defaultAgentPreset: 'mcu' })
+      const afterUpdate = await carrier.rpc.call('/api', 'agentPresets/list', {}) as { value: { presets: { id: string; isDefault: boolean }[] } }
+      expect(afterUpdate.value.presets.map(row => ({ id: row.id, isDefault: row.isDefault })))
+        .toEqual([{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }])
       expect(await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'agent-preset-registry',
         ops: [{ op: 'set', path: ['selectedDefault'], value: 'knowledge' }] } })).toMatchObject({ ok: false })
-      expect(setPreferences).toHaveBeenCalledTimes(1)
+      expect(setPreferences).toHaveBeenCalledTimes(2)
     } finally { carrier.dispose() }
   })
 

@@ -194,12 +194,29 @@ function browserInputs({ shell = false } = {}) {
       ].join('\\n')}</style>}`)
       }
       if (file === 'packages/client/ui-agent-preset/src/client/index.ts') {
-        const text = readFileSync(id, 'utf8')
+        let text = readFileSync(id, 'utf8')
         // The local product keeps the built-in preset settings section, chip and
         // header label. Creator/plugin authoring stays outside the single-agent
-        // Coding scope.
+        // Coding scope, and the settings action only changes the global default.
+        text = replaceOnce(text, "makeDefault: (id: string) => section.makeDefault(id, captureBlankSessionSync()),",
+          "makeDefault: (id: string) => section.makeDefault(id),")
         return replaceOnce(text, "scope.slots.inject('plugins.add.actions', () => scope.slots.register({",
           "if (!('localDshHost' in globalThis)) scope.slots.inject('plugins.add.actions', () => scope.slots.register({")
+      }
+      if (file === 'packages/client/ui-agent-preset/src/client/locales.ts') {
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text,
+          "sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',",
+          "sectionIntro: 'Choose the new-session Agent preset and default. Standard is for general coding; MCU development is for firmware projects.',")
+        text = replaceOnce(text,
+          "sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',",
+          "sectionIntro: '选择新会话的 Agent 预设与默认项。标准模式用于通用 Coding，MCU 开发用于固件工程。',")
+        return text
+      }
+      if (file === 'packages/preset/agent-preset-registry/src/display.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'),
+          "return preset.name === undefined && BUILT_IN_PRESET_KEYS[preset.id] !== undefined",
+          "return preset.id === 'mcu' || (preset.name === undefined && BUILT_IN_PRESET_KEYS[preset.id] !== undefined)")
       }
       if (file === 'packages/client/ui-open-in-app/src/client/controller.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',

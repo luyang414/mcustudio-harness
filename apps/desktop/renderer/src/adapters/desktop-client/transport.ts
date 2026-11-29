@@ -1165,6 +1165,24 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           return success(modelSettings(coding, prefs,
             api.setDeveloperToolsEnabled !== undefined || api.setDefaultPermissionMode !== undefined || api.setPreferences !== undefined))
         }
+        case 'settings/update': {
+          const { coding } = await opening(signal)
+          const raw = record(payload)?.['args']
+          const list = Array.isArray(raw) ? raw : undefined
+          const named = record(raw)
+          const ns = typeof request['ns'] === 'string' ? request['ns']
+            : typeof named?.['ns'] === 'string' ? named['ns']
+              : typeof list?.[0] === 'string' ? list[0] : undefined
+          const patch = record(request['patch']) ?? record(named?.['patch']) ?? record(list?.[1])
+          if (ns !== AGENT_PRESET_SETTINGS_NAMESPACE) return unavailable()
+          if (api.setPreferences === undefined || patch === undefined) return unavailable()
+          const preset = patch['selectedDefault']
+          if (!AGENT_PRESET_IDS.some(id => id === preset)) return failure('默认预设写入无效。')
+          if (!coding.agentPresets?.some(row => row.id === preset)) return failure('预设未注册。')
+          const ok = await api.setPreferences({ defaultAgentPreset: preset as AgentPresetId })
+          if (ok) notifyPreferencesChanged()
+          return ok ? success(agentPresetNamespace(preset as AgentPresetId)) : failure('无法保存默认预设。')
+        }
         case 'settings/mutate': {
           const args = record(record(payload)?.['args'])
           const ns = typeof args?.['ns'] === 'string' ? args['ns'] : undefined
@@ -1848,6 +1866,47 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
   }
 
+  async function followTarget(target: string, activate: boolean, start: LiveView, signal: AbortSignal): Promise<LiveView> {
+    let live = start
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      if (live.sessionId === target) return live
+      let member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
+      if (member === undefined) {
+        const catalog = await workspaceCatalog(live.coding)
+        const owner = catalog.find(item => item.sessions?.some(row => dshSessionId(item.workspaceId, row.id) === target))
+        if (!activate || owner === undefined) throw streamDenied()
+        if (owner.workspaceId !== live.coding.workspaceId) {
+          live = await changeWorkspace({ workspaceId: owner.workspaceId }, signal)
+          continue
+        }
+        member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
+        if (member === undefined) {
+          // Startup can expose a ready Host before its index finishes moving.
+          await pollDelay(signal, 100)
+          live = await opening(signal)
+          continue
+        }
+      }
+      const changedHost = live.context.hostInstanceId
+      try {
+        await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
+        const switched = liveView(current)
+        if (switched?.sessionId === target) return switched
+      } catch {
+        const now = liveView(current)
+        if (now === undefined || now.context.hostInstanceId === changedHost) throw streamDenied()
+        live = now
+        continue
+      }
+      live = liveView(current) ?? live
+      if (attempt > 0 && live.sessionId !== target) {
+        await pollDelay(signal, 100)
+        live = await opening(signal)
+      }
+    }
+    throw streamDenied()
+  }
+
   async function* open(channel: string, endpoint: string, payload: unknown, caller: AbortSignal, uplink?: AsyncIterable<unknown>): AsyncGenerator<unknown> {
     const signal = AbortSignal.any([lifetime.signal, caller])
     if (channel !== '/api') throw streamDenied()
@@ -1898,21 +1957,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     if (endpoint === 'session/follow') {
       const target = address?.['sessionId']
       if (address?.['kind'] !== 'session' || typeof target !== 'string') throw streamDenied()
-      if (target !== start.sessionId) {
-        if (!sessionRowsFor(start.coding).some(row => row.sessionId === target)) {
-          const catalog = await workspaceCatalog(start.coding)
-          const owner = catalog.find(item => item.sessions?.some(row => dshSessionId(item.workspaceId, row.id) === target))
-          if (request['activate'] !== true || owner === undefined) throw streamDenied()
-          start = await changeWorkspace({ workspaceId: owner.workspaceId }, signal)
-        }
-        const member = start.coding.sessions?.find(({ id }) => dshSessionId(start.coding.workspaceId, id) === target)
-        if (request['activate'] !== true || member === undefined) throw streamDenied()
-        try { if (target !== start.sessionId) await action({ kind: 'switchSession', context: start.context, targetSessionId: member.id }, signal) }
-        catch { throw streamDenied() }
-        const switched = liveView(current)
-        if (switched?.sessionId !== target) throw streamLost()
-        start = switched
-      }
+      if (target !== start.sessionId) start = await followTarget(target, request['activate'] === true, start, signal)
     }
     const journal = new SessionJournal()
     const initialCatalog = await workspaceCatalog(start.coding)
