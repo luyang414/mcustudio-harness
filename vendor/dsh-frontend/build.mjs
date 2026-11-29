@@ -14,6 +14,7 @@ import { localStatsSource } from './stats.mjs'
 import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
 import { localMcuEvidenceDefinitionSource, localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 import { localHistoryScrollSource } from './history-scroll.mjs'
+import { alignStandardPresetGuide } from './agent-preset-guide.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -175,6 +176,9 @@ function browserInputs({ shell = false } = {}) {
         ]
         for (const [before, after] of intros) text = replaceOnce(text, before, after)
         return productLocale(file, text)
+      }
+      if (file === 'packages/client/ui-agent-preset/src/client/guide-locales.ts') {
+        return productLocale(file, alignStandardPresetGuide(readFileSync(id, 'utf8')))
       }
       if (isProductLocale(file)) return productLocale(file, readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/turn-error.ts') {
