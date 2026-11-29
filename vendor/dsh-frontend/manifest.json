@@ -1740,7 +1740,9 @@
     {
       "path": "packages/client/ui-agent-preset/src/client/AgentPresetSection.module.css",
       "sourcePath": "packages/client/ui-agent-preset/src/client/AgentPresetSection.module.css",
-      "sha256": "f6bc9a3590a5f7996e549a7346122df92ba9e2f3d3322f491ca6406cb858c956"
+      "sha256": "f6bc9a3590a5f7996e549a7346122df92ba9e2f3d3322f491ca6406cb858c956",
+      "change": "Align the Agent preset page title and intro with the shared settings typography.",
+      "localSha256": "23ad32cfc756171a3788db0e74d2cf498c45041fe92d64d7ac2947e3f4cc260a"
     },
     {
       "path": "packages/client/ui-agent-preset/src/client/AgentPresetSection.tsx",
@@ -4895,12 +4897,16 @@
     {
       "path": "packages/client/ui-settings-general/src/client/GeneralSection.module.css",
       "sourcePath": "packages/client/ui-settings-general/src/client/GeneralSection.module.css",
-      "sha256": "3d39210b1ea0f422827b3ba5b58fc906e21e8465b3ebbe6f3ed9c8a434dc1156"
+      "sha256": "3d39210b1ea0f422827b3ba5b58fc906e21e8465b3ebbe6f3ed9c8a434dc1156",
+      "change": "Add the shared settings page heading rhythm to the General section.",
+      "localSha256": "522a6ec40a33c6209104c489dcf8f7751c427371d43e990a15006cbbf85208c6"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/GeneralSection.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/GeneralSection.tsx",
-      "sha256": "043d6022dead282f19b163b4694dd0cb0c29ace8ee208062c99d5e8c84c9b829"
+      "sha256": "043d6022dead282f19b163b4694dd0cb0c29ace8ee208062c99d5e8c84c9b829",
+      "change": "Render the localized General section heading.",
+      "localSha256": "662e0f0a8dfc65b8ed558eede7de847d90b998a0da37555eb2004db0685580ba"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/HostReleasePrompt.module.css",
@@ -4923,8 +4929,8 @@
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/locales.ts",
       "sha256": "8c6e1dfaa94da0c1eca09380880b2af4802b8268e8f1bb7f8ceaf87ac41049d4",
-      "change": "Add settings navigation group labels for every shipped locale.",
-      "localSha256": "06753a01e381479080b082855a920cc8b83e86435122dab711b61b7912af112a"
+      "change": "Add settings navigation group labels for every shipped locale; use the Chinese 智能体 label for the Agent group.",
+      "localSha256": "372cdd775a00167c0a9368b2a46a7efcd50599c6b2494c15f3782a4dea57d714"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/settings-document-store.ts",
@@ -4945,8 +4951,8 @@
       "path": "packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
       "sourcePath": "packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
       "sha256": "c61ed2371dd6e86c0e850658f84edc9cc45c5662e61b5340d2235ba4a2ec1d9f",
-      "change": "Style the grouped settings navigation rail and its narrow-screen horizontal strip.",
-      "localSha256": "b7e919662bbe8563c35cbabc8cb8ec6f5c146ebd038bc87fde9327791ae74f81"
+      "change": "Style the grouped settings navigation rail and its narrow-screen horizontal strip; keep every section visible in the default window.",
+      "localSha256": "8fe4723b0bebe760a4944df2c9fb28f5c8300b2150b9950de99ebd0fda9b03d3"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/SettingsRoot.tsx",
@@ -4959,8 +4965,8 @@
       "path": "packages/client/ui-settings-general/src/client/settings-nav.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/settings-nav.ts",
       "sha256": "be8674b6d8597d1c0a61d2df1a63fbd7199ce22a450dee54a295546dd2d69368",
-      "change": "Local settings navigation group mapping (product-specific addition).",
-      "localSha256": "be8674b6d8597d1c0a61d2df1a63fbd7199ce22a450dee54a295546dd2d69368"
+      "change": "Local settings navigation group mapping and product reading order (product-specific addition).",
+      "localSha256": "a4d95af530db903bf26d324def3011e5a31b0ffc077bdc8468795ec14a153b40"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/shell-store.ts",
@@ -5176,7 +5182,9 @@
     {
       "path": "packages/client/ui-settings-shell/src/client/locales.ts",
       "sourcePath": "packages/client/ui-settings-shell/src/client/locales.ts",
-      "sha256": "d4b487cce6e2b8c6d4c2de8e0623d3411ca86908a8fbca23fd3f608b690e3de5"
+      "sha256": "d4b487cce6e2b8c6d4c2de8e0623d3411ca86908a8fbca23fd3f608b690e3de5",
+      "change": "Rename the Chinese Shell settings section to command execution so it does not collide with the terminal settings section.",
+      "localSha256": "65f9fad8900a0fb4a96ad2e42318f1c14b4d9ae0e71f74b6cb5047f2ba2ade1e"
     },
     {
       "path": "packages/client/ui-settings-shell/src/client/shell-card-controller.ts",
@@ -7799,8 +7807,15 @@
       "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
       "sourcePath": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
       "sha256": "cfa626e86ca6562415a88dc95ade0087a9393680ba5db2680dd6b674dd2a4ae1",
-      "change": "Accept the refreshModelCatalog provider request in the settings bridge type.",
-      "localSha256": "206d49f434ca644fa7c3a45f0f9547a5d757de66cd304e42376f8adac8fa6287"
+      "change": "Accept the refreshModelCatalog provider request and align provider settings with the shared McuStudio settings rhythm.",
+      "localSha256": "49addbf20a30953ab5b1f1d7cfaf89b64e4195912a74cd7be6d88023cfc67d29"
+    },
+    {
+      "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.module.css",
+      "sourcePath": "packages/client/ui-settings-providers/src/client/ProvidersSection.module.css",
+      "sha256": "cf2783d0667dd58e9e345d78523a9fadeb069dbaa526942f17931dbd44b800b0",
+      "change": "Local provider settings page styling (product-specific addition).",
+      "localSha256": "365dfab3b6678e8f4b6c26f1ed85a9180af11f43a29fc4c21e317c200297507a"
     },
     {
       "path": "packages/client/ui-settings-providers/src/client/locales.ts",
@@ -7814,21 +7829,21 @@
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
       "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status; add a model-catalog refresh action for provider-added models.",
-      "localSha256": "a984227fe266298bef66f6594f9c00866bee86f8eac65502a15546f9323d237d"
+      "localSha256": "2d855f6c48667be51792e91f4db894f22b1b0b20e3b9f81bb990ab6ae5ab5fde"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",
       "sha256": "5fa6ce3b2d7a0135b8171c3e2c8f06831131ff37bdab7bb0313d7476d21e145c",
-      "change": "McuStudio notification settings section (product-specific addition).",
-      "localSha256": "59ed5032b31dd30b02aa2068416db4653c1813e6521481b3cb713b799c2f83b8"
+      "change": "McuStudio notification settings section (product-specific addition); align its page title with the settings navigation label.",
+      "localSha256": "20e7c1bf8231238d0d984da146f077b166fcbb09c2c8c8ef338342bf153efe7f"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuSettings.module.css",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuSettings.module.css",
       "sha256": "b81d2ed14fdc69dedb3f401783d59ec6ba64472675fb4c6b6258d66fd8130cd5",
-      "change": "Separate local model list entries and inset the reused DSH model card.",
-      "localSha256": "d153bda507042a060b66930d2cc53210fa2e97d24a427550b5c97ae17011463e"
+      "change": "Separate local model list entries and inset the reused DSH model card; unify the local settings page typography.",
+      "localSha256": "5c3b01c67e2e5f9f95376735f1d235571446f544898d3f5711378a4cf7b86ffd"
     }
   ]
 }

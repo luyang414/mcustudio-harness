@@ -5,8 +5,10 @@
  * (`providers/call`), not a generated Remote: the Host is the Pi agent host.
  */
 import { useCallback, useEffect, useState } from 'react'
+import { Button } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ProvidersKey } from './locales.ts'
+import css from './ProvidersSection.module.css'
 
 export interface ProviderRowView {
   id: string
@@ -54,21 +56,6 @@ export interface ProvidersInjected {
 }
 
 type ProvidersProps = PropsRuntime<'settings.section'> & PropsLocale<'settings.providers'> & ProvidersInjected
-
-const styles = {
-  section: { display: 'flex', flexDirection: 'column', gap: '20px', fontSize: '13px', color: 'var(--dsh-text-default, #1f2328)' } as const,
-  groupTitle: { fontWeight: 600, marginBottom: '6px' } as const,
-  row: { display: 'flex', alignItems: 'center', gap: '8px', padding: '10px 0', borderBottom: '1px solid var(--dsh-border-muted, #eee)' } as const,
-  grow: { flex: 1, minWidth: 0 } as const,
-  muted: { color: 'var(--dsh-text-muted, #6b7280)', fontSize: '12px' } as const,
-  btn: { border: '1px solid #d0d7de', background: '#fff', borderRadius: '6px', padding: '4px 10px', cursor: 'pointer', fontSize: '13px' } as const,
-  danger: { borderColor: '#f0b4b4', color: '#b42318' } as const,
-  input: { border: '1px solid #d0d7de', borderRadius: '6px', padding: '6px 8px', fontSize: '13px', width: '100%', boxSizing: 'border-box' } as const,
-  field: { display: 'flex', flexDirection: 'column', gap: '4px', marginBottom: '10px' } as const,
-  card: { border: '1px solid #d0d7de', borderRadius: '8px', padding: '14px', marginTop: '8px' } as const,
-  err: { color: '#b42318', fontSize: '12px' } as const,
-  ok: { color: '#116329', fontSize: '12px' } as const,
-}
 
 function fmt(tpl: string, params?: Record<string, string | number>): string {
   if (params === undefined) return tpl
@@ -146,9 +133,9 @@ export function ProvidersSection(props: ProvidersProps) {
   })
 
   if (failed && status === undefined) {
-    return <div style={styles.section}>
-      <p style={styles.muted}>{t('loadFailed')}</p>
-      <button type="button" style={styles.btn} onClick={() => void load()}>{t('retry')}</button>
+    return <div className={css.page}>
+      <p className={css.muted}>{t('loadFailed')}</p>
+      <Button variant="outline" size="sm" onClick={() => void load()}>{t('retry')}</Button>
     </div>
   }
 
@@ -156,52 +143,55 @@ export function ProvidersSection(props: ProvidersProps) {
   const connected = providers.filter((p) => p.configured)
   const available = providers.filter((p) => !p.configured)
 
-  return <div style={styles.section}>
-    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-      <p style={{ ...styles.muted, flex: 1 }}>{t('intro')}</p>
-      <button type="button" style={styles.btn} disabled={busy} onClick={() => void load()}>{t('refresh')}</button>
+  return <div className={css.page}>
+    <div className={css.headingRow}>
+      <div className={css.heading}>
+        <h3 className={css.title}>{t('title')}</h3>
+        <p className={css.description}>{t('intro')}</p>
+      </div>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void load()}>{t('refresh')}</Button>
     </div>
-    {notice === undefined ? null : <p style={notice.tone === 'ok' ? styles.ok : styles.err}>{notice.text}</p>}
+    {notice === undefined ? null : <p className={notice.tone === 'ok' ? css.ok : css.error}>{notice.text}</p>}
 
-    <section>
-      <div style={styles.groupTitle}>{t('connected')}</div>
-      {connected.length === 0 ? <p style={styles.muted}>{t('loading')}</p> : null}
-      {connected.map((p) => <div key={p.id} style={styles.row}>
-        <span style={styles.grow}>{p.name} <span style={styles.muted}>{p.kind ?? ''}{p.modelCount === undefined ? '' : ` · ${p.modelCount}`}</span></span>
-        {p.canLogout === true ? <button type="button" style={styles.btn} disabled={busy} onClick={() => void signOut(p.id)}>{t('signOut')}</button> : null}
+    <section className={css.group}>
+      <div className={css.groupTitle}>{t('connected')}</div>
+      {connected.length === 0 ? <p className={css.muted}>{t('loading')}</p> : null}
+      {connected.map((p) => <div key={p.id} className={css.row}>
+        <span className={css.grow}>{p.name} <span className={css.muted}>{p.kind ?? ''}{p.modelCount === undefined ? '' : ` · ${p.modelCount}`}</span></span>
+        {p.canLogout === true ? <Button variant="outline" size="sm" disabled={busy} onClick={() => void signOut(p.id)}>{t('signOut')}</Button> : null}
       </div>)}
     </section>
 
-    <section>
-      <div style={styles.groupTitle}>{t('available')}</div>
-      {available.length === 0 ? <p style={styles.muted}>—</p> : null}
-      {available.map((p) => <div key={p.id} style={styles.row}>
-        <span style={styles.grow}>{p.name}</span>
+    <section className={css.group}>
+      <div className={css.groupTitle}>{t('available')}</div>
+      {available.length === 0 ? <p className={css.muted}>—</p> : null}
+      {available.map((p) => <div key={p.id} className={css.row}>
+        <span className={css.grow}>{p.name}</span>
         {p.canApiKey === true ? (keyFor === p.id
-          ? <span style={{ display: 'flex', gap: '6px' }}>
-            <input type="password" style={{ ...styles.input, width: '220px' }} value={keyValue} placeholder={t('apiKey')} onChange={(e) => setKeyValue(e.currentTarget.value)} />
-            <button type="button" style={styles.btn} disabled={busy || keyValue.trim() === ''} onClick={() => void saveKey(p.id)}>{t('save')}</button>
-            <button type="button" style={styles.btn} onClick={() => { setKeyFor(undefined); setKeyValue('') }}>{t('cancel')}</button>
+          ? <span className={css.actions}>
+            <input type="password" className={`${css.input} ${css.keyInput}`} value={keyValue} placeholder={t('apiKey')} onChange={(e) => setKeyValue(e.currentTarget.value)} />
+            <Button variant="outline" size="sm" disabled={busy || keyValue.trim() === ''} onClick={() => void saveKey(p.id)}>{t('save')}</Button>
+            <Button variant="outline" size="sm" onClick={() => { setKeyFor(undefined); setKeyValue('') }}>{t('cancel')}</Button>
           </span>
-          : <button type="button" style={styles.btn} onClick={() => { setKeyFor(p.id); setKeyValue('') }}>{t('setKey')}</button>)
+          : <Button variant="outline" size="sm" onClick={() => { setKeyFor(p.id); setKeyValue('') }}>{t('setKey')}</Button>)
           : null}
       </div>)}
     </section>
 
-    <section>
-      <div style={styles.groupTitle}>{t('customServers')}</div>
-      <p style={styles.muted}>{t('customServersHint')}</p>
-      {endpoints.map((e) => <div key={e.id} style={styles.row}>
-        <span style={styles.grow}>{e.name} <span style={styles.muted}>{e.baseUrl} · {e.models.length}</span></span>
-        <span style={styles.muted}>{e.hasKey ? t('hasKey') : t('noKey')}</span>
-        <button type="button" style={styles.btn} onClick={() => setEditing({ id: e.id, name: e.name, baseUrl: e.baseUrl, apiKey: '', models: e.models })}>{t('edit')}</button>
-        <button type="button" style={{ ...styles.btn, ...styles.danger }} disabled={busy} onClick={() => void removeEndpoint(e.id)}>{t('remove')}</button>
+    <section className={css.group}>
+      <div className={css.groupTitle}>{t('customServers')}</div>
+      <p className={css.groupHint}>{t('customServersHint')}</p>
+      {endpoints.map((e) => <div key={e.id} className={css.row}>
+        <span className={css.grow}>{e.name} <span className={css.muted}>{e.baseUrl} · {e.models.length}</span></span>
+        <span className={css.muted}>{e.hasKey ? t('hasKey') : t('noKey')}</span>
+        <Button variant="outline" size="sm" onClick={() => setEditing({ id: e.id, name: e.name, baseUrl: e.baseUrl, apiKey: '', models: e.models })}>{t('edit')}</Button>
+        <Button variant="outline" size="sm" disabled={busy} onClick={() => void removeEndpoint(e.id)}>{t('remove')}</Button>
       </div>)}
       {editing === undefined
-        ? <button type="button" style={{ ...styles.btn, marginTop: '8px' }} onClick={() => setEditing({ name: '', baseUrl: '', apiKey: '', models: [] })}>{t('addServer')}</button>
+        ? <div className={css.actions}><Button variant="outline" size="sm" onClick={() => setEditing({ name: '', baseUrl: '', apiKey: '', models: [] })}>{t('addServer')}</Button></div>
         : <EndpointEditor draft={editing} busy={busy} t={t} onChange={setEditing}
             onProbe={() => probe(editing, setEditing)} onSave={() => void saveEndpoint(editing)} onCancel={() => setEditing(undefined)} />}
-      {status === undefined ? null : <p style={{ ...styles.muted, marginTop: '10px' }}>{t('paths', { modelsPath: status.modelsPath })}</p>}
+      {status === undefined ? null : <p className={css.muted}>{t('paths', { modelsPath: status.modelsPath })}</p>}
     </section>
   </div>
 }
@@ -224,28 +214,28 @@ function EndpointEditor(props: {
   onCancel: () => void
 }) {
   const { draft, t } = props
-  return <div style={styles.card}>
-    <div style={styles.field}>
-      <label>{t('name')}</label>
-      <input style={styles.input} value={draft.name} onChange={(e) => props.onChange({ ...draft, name: e.currentTarget.value })} />
+  return <div className={css.card}>
+    <div className={css.field}>
+      <label className={css.label}>{t('name')}</label>
+      <input className={css.input} value={draft.name} onChange={(e) => props.onChange({ ...draft, name: e.currentTarget.value })} />
     </div>
-    <div style={styles.field}>
-      <label>{t('url')}</label>
-      <input style={styles.input} value={draft.baseUrl} placeholder="http://localhost:11434/v1" onChange={(e) => props.onChange({ ...draft, baseUrl: e.currentTarget.value })} />
+    <div className={css.field}>
+      <label className={css.label}>{t('url')}</label>
+      <input className={css.input} value={draft.baseUrl} placeholder="http://localhost:11434/v1" onChange={(e) => props.onChange({ ...draft, baseUrl: e.currentTarget.value })} />
     </div>
-    <div style={styles.field}>
-      <label>{t('apiKey')}</label>
-      <input type="password" style={styles.input} value={draft.apiKey} placeholder={t('apiKeySaved')} onChange={(e) => props.onChange({ ...draft, apiKey: e.currentTarget.value })} />
+    <div className={css.field}>
+      <label className={css.label}>{t('apiKey')}</label>
+      <input type="password" className={css.input} value={draft.apiKey} placeholder={t('apiKeySaved')} onChange={(e) => props.onChange({ ...draft, apiKey: e.currentTarget.value })} />
     </div>
-    <div style={styles.field}>
-      <label>{t('models')}</label>
-      {draft.models.length === 0 ? <p style={styles.muted}>{t('noModels')}</p>
-        : <ul style={{ margin: 0, paddingLeft: '18px' }}>{draft.models.map((m) => <li key={m.id}>{m.id}</li>)}</ul>}
+    <div className={css.field}>
+      <label className={css.label}>{t('models')}</label>
+      {draft.models.length === 0 ? <p className={css.muted}>{t('noModels')}</p>
+        : <ul className={css.modelList}>{draft.models.map((m) => <li key={m.id}>{m.id}</li>)}</ul>}
     </div>
-    <div style={{ display: 'flex', gap: '8px' }}>
-      <button type="button" style={styles.btn} disabled={props.busy || draft.baseUrl.trim() === ''} onClick={() => void props.onProbe()}>{t('detect')}</button>
-      <button type="button" style={styles.btn} disabled={props.busy || draft.name.trim() === '' || draft.baseUrl.trim() === ''} onClick={props.onSave}>{t('save')}</button>
-      <button type="button" style={styles.btn} onClick={props.onCancel}>{t('cancel')}</button>
+    <div className={css.actions}>
+      <Button variant="outline" size="sm" disabled={props.busy || draft.baseUrl.trim() === ''} onClick={() => void props.onProbe()}>{t('detect')}</Button>
+      <Button variant="primary" size="sm" disabled={props.busy || draft.name.trim() === '' || draft.baseUrl.trim() === ''} onClick={props.onSave}>{t('save')}</Button>
+      <Button variant="outline" size="sm" onClick={props.onCancel}>{t('cancel')}</Button>
     </div>
   </div>
 }

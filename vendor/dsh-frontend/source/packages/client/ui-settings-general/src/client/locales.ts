@@ -51,7 +51,7 @@ export const zh = {
   'openDocument': '打开配置文件',
   'openDocument.error': '无法打开配置文件',
   'general.nav': '通用设置',
-  'navGroup.agent': 'Agent',
+  'navGroup.agent': '智能体',
   'navGroup.interface': '界面',
   'navGroup.system': '系统',
   'navGroup.other': '其他',

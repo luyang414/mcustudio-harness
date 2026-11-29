@@ -1,69 +1,92 @@
+/* Account settings follow the shared McuStudio settings rhythm: 14/22 body,
+   12/18 hints, 36px inputs and 0.5px token borders. */
+
 .page {
-  --surface: var(--dsw-alias-bg-layer-1, Canvas);
-  --muted: var(--dsw-alias-label-secondary, GrayText);
-  --line: var(--dsw-alias-stroke-base, ButtonBorder);
-  --accent: var(--dsw-alias-brand-primary, #4d6bfe);
-  --red: var(--dsw-alias-state-error-primary, #c62828);
-  max-width: 520px;
-  padding: clamp(16px, 3vw, 28px);
-  color: var(--dsw-alias-label-primary, CanvasText);
-  font-size: 13px;
-  line-height: 1.5;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.header {
+  padding: 16px 0 8px;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
 }
 
 .hint {
   margin: 4px 0 0;
-  color: var(--muted);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .tabs {
   display: flex;
   gap: 2px;
-  margin: 18px 0 12px;
-  border-bottom: 1px solid var(--line);
+  margin: 8px 0 12px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
 }
 
 .tabs button {
-  padding: 7px 12px;
+  padding: 8px 12px;
   border: 0;
   border-bottom: 2px solid transparent;
   background: transparent;
-  color: var(--muted);
+  color: var(--dsw-alias-label-tertiary);
   font: inherit;
+  font-size: 14px;
+  line-height: 22px;
   cursor: pointer;
 }
 
 .tabs button[aria-selected='true'] {
-  border-bottom-color: var(--accent);
-  color: var(--dsw-alias-label-primary, CanvasText);
-  font-weight: 600;
+  border-bottom-color: var(--dsw-alias-state-business-primary);
+  color: var(--dsw-alias-label-primary);
+  font-weight: 500;
 }
 
 .form,
 .profile {
-  display: grid;
-  gap: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 520px;
+  padding: 8px 0 16px;
 }
 
 .form label {
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 4px;
-  color: var(--muted);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .form input {
-  padding: 7px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: inherit;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   font: inherit;
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.form input:focus {
+  border-color: var(--dsw-alias-state-business-primary);
+  outline: none;
 }
 
 .codeRow {
@@ -76,20 +99,22 @@
 .form button,
 .profile button {
   justify-self: start;
-  padding: 7px 13px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: inherit;
+  padding: 4px 12px;
+  border: 0.5px solid var(--dsw-alias-border-l4);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
   font: inherit;
+  font-size: 13px;
+  line-height: 20px;
   cursor: pointer;
 }
 
 .form button[type='submit'],
 .profile button {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
+  border-color: transparent;
+  background: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-bg-layer-3);
 }
 
 .form button:disabled,
@@ -101,23 +126,26 @@
 .error,
 .notice {
   margin: 0 0 10px;
-  padding: 7px 9px;
-  border-radius: 6px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-module-platform);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .error {
-  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line));
-  color: var(--red);
+  color: var(--dsw-alias-feedback-error, #c53030);
 }
 
 .notice {
-  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
-  color: var(--accent);
+  color: var(--dsw-alias-label-secondary);
 }
 
 .profile h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
 }
 
 .profile dl {
@@ -125,10 +153,12 @@
   grid-template-columns: 60px minmax(0, 1fr);
   gap: 5px 10px;
   margin: 0;
+  font-size: 14px;
+  line-height: 22px;
 }
 
 .profile dt {
-  color: var(--muted);
+  color: var(--dsw-alias-label-tertiary);
 }
 
 .profile dd {

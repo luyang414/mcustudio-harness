@@ -7,6 +7,17 @@
   width: 100%;
 }
 
+.heading {
+  padding: 16px 0 8px;
+}
+
+.title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 22px;
+}
+
 .section > :global([data-slot='settings.general.item']) > :last-child {
   border-bottom: none;
 }

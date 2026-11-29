@@ -118,7 +118,7 @@ export function McuNotificationsSettings() {
       {message === undefined ? null : <p className={css.notice}>{message}</p>}
       <section className={css.group}>
         <div className={css.heading}>
-          <h3 className={css.title}>系统通知</h3>
+          <h3 className={css.title}>通知</h3>
           <p className={css.description}>窗口不在前台时，在系统通知中心提醒任务结果；点击通知会恢复并聚焦 McuStudio Harness。</p>
         </div>
         <ToggleRow labelText="启用系统通知" hint={supported ? '当前系统支持原生通知。' : '当前系统不支持原生通知，通知不会显示。'}

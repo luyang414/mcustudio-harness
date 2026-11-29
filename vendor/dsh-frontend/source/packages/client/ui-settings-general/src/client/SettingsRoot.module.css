@@ -163,14 +163,14 @@
 }
 
 .navGroup + .navGroup {
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .navGroupLabel {
-  padding: 8px 12px 2px;
-  font-size: 11px;
+  padding: 7px 12px 2px;
+  font-size: 12px;
   font-weight: 500;
-  line-height: 16px;
+  line-height: 18px;
   letter-spacing: 0.04em;
   color: var(--dsw-alias-label-tertiary);
   text-transform: uppercase;
@@ -190,8 +190,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 40px;
-  padding: 9px 16px 9px 12px;
+  height: 38px;
+  padding: 8px 16px 8px 12px;
   box-sizing: border-box;
   border: none;
   border-radius: var(--dsw-radius-md);

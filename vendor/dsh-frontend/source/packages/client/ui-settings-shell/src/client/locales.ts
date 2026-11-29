@@ -29,7 +29,7 @@ export const en: Record<ShellSettingsLocaleKey, string> = {
 
 /** Simplified Chinese copy. */
 export const zh: Record<ShellSettingsLocaleKey, string> = {
-  title: '终端',
+  title: '命令执行',
   description: '限制每条命令最多能跑多久、最多输出多少内容。',
   timeoutMs: '命令超时（毫秒）',
   timeoutMsHint: '单条命令允许运行多久，超时即终止。',

@@ -6,12 +6,24 @@
  */
 import { type ReactNode, useEffect, useMemo, useState } from 'react'
 import { Button, SegmentedControl, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { ModelMetadataOverride, ModelOverride } from '@agent-desktop/desktop-protocol'
 import { formatCapacity, parseCapacity, type DeepSeekModelDraft } from '../../../ui-settings-models/src/client/DeepSeekModelsEditor.tsx'
 import { ModelRow } from '../../../ui-settings-models/src/client/ModelRow.tsx'
 import { validateReasoningEfforts } from '../../../ui-settings-models/src/client/ModelReasoningEfforts.tsx'
 import { zh as modelCopy } from '../../../ui-settings-models/src/client/locales.ts'
 import css from './McuSettings.module.css'
+
+interface ModelMetadataOverride {
+  readonly name?: string
+  readonly contextWindow?: number
+  readonly maxTokens?: number
+  readonly vision?: boolean
+  readonly reasoning?: false | Readonly<Record<string, string>>
+}
+
+interface ModelOverride extends ModelMetadataOverride {
+  readonly providerId: string
+  readonly modelId: string
+}
 
 type TerminalShell = 'auto' | 'pwsh' | 'powershell' | 'cmd'
 type ComposerSize = 'compact' | 'roomy' | 'half-chat'
@@ -564,11 +576,11 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
       {section === 'models' ? (
         <>
           <section className={css.group} data-testid="mcu-model-visibility">
-            <SectionHeading title="模型可见性和高级配置" hint="隐藏只影响模型选择器；高级配置只影响本应用，不改 Pi 的 models.json。容量留空时跟随目录，支持 K / M 写法。提供方新增模型后点击「刷新模型目录」从 Pi 目录重新拉取；自定义服务器请在「提供方」中重新检测。" />
+            <SectionHeading title="模型设置" hint="隐藏只影响模型选择器；高级配置只影响本应用，不改 Pi 的 models.json。容量留空时跟随目录，支持 K / M 写法。提供方新增模型后点击「刷新模型目录」从 Pi 目录重新拉取；自定义服务器请在「提供方」中重新检测。" />
             <div className={css.row}>
               <input className={`${css.input} ${css.searchInput}`} value={query} onChange={event => { setQuery(event.currentTarget.value) }} placeholder="搜索模型、provider 或 id…" aria-label="搜索模型" />
               <span className={css.meta}>已隐藏 {hidden.size} 个</span>
-              <Button variant="outline" size="sm" disabled={busy} onClick={() => { void refreshModels() }}>刷新模型目录</Button>
+              <Button variant="outline" size="sm" disabled={busy} data-testid="mcu-model-refresh" onClick={() => { void refreshModels() }}>刷新模型目录</Button>
             </div>
             <div className={css.list}>
               {filteredModels.length === 0 ? <p className={css.empty}>没有匹配的模型。</p> : filteredModels.map(entry => {

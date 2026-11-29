@@ -48,13 +48,34 @@ const GROUP_BY_SECTION: Readonly<Record<string, Exclude<SettingsNavGroupId, 'oth
   'archived-sessions': 'system',
 }
 
+/** Product reading order inside a group, independent of registration order. */
+const SECTION_RANK: Readonly<Record<string, number>> = {
+  models: 10,
+  'mcu-models': 10,
+  providers: 20,
+  'agent-presets': 30,
+  'mcu-templates': 40,
+  'mcu-mcp': 50,
+  general: 10,
+  'mcu-chat': 20,
+  shell: 30,
+  'mcu-terminal': 40,
+  'mcu-notifications': 50,
+  'mcu-environment': 10,
+  'mcu-data': 20,
+  'mcu-account': 30,
+  account: 30,
+  plugins: 40,
+  'archived-sessions': 50,
+}
+
 /**
  * Split section rows into display groups while preserving the row order the
  * settings ledger already decided. Empty groups are omitted.
  * @param rows - ordered section rows projected from the settings.section slot.
  * @returns groups in Agent / Interface / System / Other order.
  */
-export function settingsNavGroups<T extends { readonly id: string }>(
+export function settingsNavGroups<T extends { readonly id: string; readonly order?: number }>(
   rows: readonly T[],
 ): readonly SettingsNavGroup<T>[] {
   const buckets = new Map<SettingsNavGroupId, T[]>()
@@ -64,6 +85,8 @@ export function settingsNavGroups<T extends { readonly id: string }>(
     if (bucket === undefined) buckets.set(group, [row])
     else bucket.push(row)
   }
+  const rank = (row: T): number => SECTION_RANK[row.id] ?? 1000 + (row.order ?? 0)
+  for (const bucket of buckets.values()) bucket.sort((left, right) => rank(left) - rank(right))
   const groups: SettingsNavGroup<T>[] = GROUP_ORDER.map(({ id, labelKey }) => ({
     id,
     labelKey,
