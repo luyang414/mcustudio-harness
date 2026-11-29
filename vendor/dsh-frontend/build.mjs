@@ -153,6 +153,29 @@ function browserInputs({ shell = false } = {}) {
         if (index !== hints.length) throw new Error('Feedback locale overlay no longer matches')
         return text
       }
+      if (file === 'packages/client/ui-agent-preset/src/client/locales.ts') {
+        let text = readFileSync(id, 'utf8')
+        const intros = [
+          ["sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',",
+            "sectionIntro: 'Choose the new-session Agent preset and default. Standard is for general coding; MCU development is for firmware projects.',"],
+          ["sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',",
+            "sectionIntro: '选择新会话的 Agent 预设与默认项。标准模式用于通用 Coding，MCU 开发用于固件工程。',"],
+          ["'sectionIntro': 'エージェントのツールと動作を選択します。日々のタスクには標準モードを、DSH に機能を追加するにはクリエイターモードを使用してください。',",
+            "'sectionIntro': '新しいセッションの Agent プリセットと既定値を選びます。標準モードは一般コーディング、MCU 開発はファームウェア向けです。',"],
+          ["sectionIntro: 'Elija las herramientas del agente y cómo funciona. Utilice el modo Estándar para las tareas diarias o el modo Creador para agregar capacidades a DSH.',",
+            "sectionIntro: 'Elija el preset de Agent y el valor predeterminado para sesiones nuevas. Estándar es para coding general; MCU para proyectos de firmware.',"],
+          ["sectionIntro: 'Choisissez les outils de l’agent et son fonctionnement. Utilisez le mode Standard pour les tâches quotidiennes ou le mode Créateur pour ajouter des fonctionnalités à DSH.',",
+            "sectionIntro: 'Choisissez le preset Agent et le paramètre par défaut des nouvelles sessions. Standard sert au coding général ; MCU aux projets firmware.',"],
+          ["sectionIntro: 'Wählen Sie die Tools des Agenten und deren Funktionsweise aus. Verwenden Sie den Standardmodus für alltägliche Aufgaben oder den Creator-Modus, um DSH Funktionen hinzuzufügen.',",
+            "sectionIntro: 'Wählen Sie das Agent-Preset und den Standard für neue Sitzungen. Standard ist für allgemeines Coding, MCU für Firmware-Projekte.',"],
+          ["sectionIntro: 'Выбирайте инструменты агента и то, как они работают. Используйте стандартный режим для повседневных задач или режим Creator, чтобы расширить возможности DSH.',",
+            "sectionIntro: 'Выберите Agent-пресет и значение по умолчанию для новых сеансов. Standard — для общего кодинга, MCU — для прошивок.',"],
+          ["sectionIntro: 'Escolha as ferramentas do agente e como funciona. Use o modo Padrão para tarefas diárias ou o modo Criador para adicionar recursos ao DSH.',",
+            "sectionIntro: 'Escolha o preset de Agent e o padrão para novas sessões. Standard é para coding geral; MCU para projetos de firmware.',"],
+        ]
+        for (const [before, after] of intros) text = replaceOnce(text, before, after)
+        return productLocale(file, text)
+      }
       if (isProductLocale(file)) return productLocale(file, readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/turn-error.ts') {
         const text = replaceOnce(readFileSync(id, 'utf8'), 'Stopped because you signed out of DeepSeek.', 'Check the configured model provider and credentials.')
@@ -202,16 +225,6 @@ function browserInputs({ shell = false } = {}) {
           "makeDefault: (id: string) => section.makeDefault(id),")
         return replaceOnce(text, "scope.slots.inject('plugins.add.actions', () => scope.slots.register({",
           "if (!('localDshHost' in globalThis)) scope.slots.inject('plugins.add.actions', () => scope.slots.register({")
-      }
-      if (file === 'packages/client/ui-agent-preset/src/client/locales.ts') {
-        let text = readFileSync(id, 'utf8')
-        text = replaceOnce(text,
-          "sectionIntro: 'Choose the agent’s tools and how it works. Use Standard mode for everyday tasks, or Creator mode to add capabilities to DSH.',",
-          "sectionIntro: 'Choose the new-session Agent preset and default. Standard is for general coding; MCU development is for firmware projects.',")
-        text = replaceOnce(text,
-          "sectionIntro: '选择 Agent 的工具和工作方式。日常任务用「标准模式」，扩展 DSH 的能力用「创造模式」。',",
-          "sectionIntro: '选择新会话的 Agent 预设与默认项。标准模式用于通用 Coding，MCU 开发用于固件工程。',")
-        return text
       }
       if (file === 'packages/preset/agent-preset-registry/src/display.ts') {
         return replaceOnce(readFileSync(id, 'utf8'),

@@ -1870,6 +1870,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     let live = start
     for (let attempt = 0; attempt < 60; attempt += 1) {
       if (live.sessionId === target) return live
+      if (!activate) throw streamDenied()
       let member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
       if (member === undefined) {
         const catalog = await workspaceCatalog(live.coding)

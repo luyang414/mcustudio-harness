@@ -1026,6 +1026,22 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('does not switch the active session for a passive follow of a saved session', async () => {
+    const current = { ...coding, sessions: [
+      { id: coding.sessionId, name: 'Current' },
+      { id: 'saved-session', name: 'Saved' },
+    ] }
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: action })
+    const stop = new AbortController()
+    try {
+      await expect(carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-a:saved-session' }, activate: false },
+      }, stop.signal).next()).rejects.toThrow()
+      expect(action).not.toHaveBeenCalled()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
   it('waits through a Host replacement before opening the saved session stream', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const sessions = [
