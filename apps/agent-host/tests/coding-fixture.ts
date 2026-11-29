@@ -6,7 +6,6 @@ import { join } from 'node:path'
 import { afterEach } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
 import type { CodingServiceDeps } from '../src/coding-service.ts'
-import type { KnowledgeRuntimeDeps } from '../src/knowledge/index.ts'
 import { createFakeModel, type FakeModelHandle, type FakeTurn } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
 export function codingFixture() {
@@ -28,7 +27,7 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; knowledge?: KnowledgeRuntimeDeps; noPreferenceDir?: boolean; failProvider?: string; baseline?: CodingServiceDeps['baseline']; beforeMarkAttempted?: CodingServiceDeps['beforeMarkAttempted'] } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; noPreferenceDir?: boolean; failProvider?: string; baseline?: CodingServiceDeps['baseline']; beforeMarkAttempted?: CodingServiceDeps['beforeMarkAttempted'] } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
       const injected = options.model !== null
@@ -61,7 +60,6 @@ export function codingFixture() {
         : { ...options.env, ...stateRootEnv, MCU_PREFERENCE_DIR: preferences }
       const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
-        ...(options.knowledge === undefined ? {} : { knowledge: options.knowledge }),
         ...(options.baseline === undefined ? {} : { baseline: options.baseline }),
         ...(options.beforeMarkAttempted === undefined ? {} : { beforeMarkAttempted: options.beforeMarkAttempted }),
       })

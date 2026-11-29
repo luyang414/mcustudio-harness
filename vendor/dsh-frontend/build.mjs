@@ -30,14 +30,25 @@ const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
 const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
+const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.tsx')
+const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
+  hardwareView,
+  accountSettings,
+  resolve(root, '../../apps/desktop/renderer/src/account/AccountView.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/account/AccountView.module.css'),
+  resolve(root, '../../apps/desktop/src/account-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeCard.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeSkillsCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.module.css'),
   resolve(root, '../../apps/desktop/src/project-details.ts'),
+  resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
+  resolve(root, '../../apps/desktop/src/hardware-views-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
@@ -97,14 +108,46 @@ function browserInputs({ shell = false } = {}) {
     })
   }`)
       }
+      if (file === 'packages/client/ui-settings-general/src/client/index.ts') {
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text, "import { McuNotificationsSettings } from './McuNotificationsSettings.tsx'",
+          `import { McuNotificationsSettings } from './McuNotificationsSettings.tsx'\nimport { AccountSettings } from ${JSON.stringify(normalize(accountSettings))}`)
+        return replaceOnce(text, "    { id: 'mcu-data', order: 100, label: '数据与存储', component: McuDataSettings },",
+          `    { id: 'mcu-data', order: 100, label: '数据与存储', component: McuDataSettings },
+    { id: 'mcu-account', order: 110, label: '账号', component: AccountSettings },`)
+      }
       if (file === 'packages/client/ui-settings-shell/src/client/index.ts') return shellRegistration(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationHeader.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '{ hideChrome: blank }',
           '{ hideChrome: blank && !globalThis.localDshHost?.studioDesktop }')
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/DefaultConversationViews.tsx') {
-        return replaceOnce(readFileSync(id, 'utf8'), "  if (session.blank && conversationPhase(session, conversation) === 'blank') return null\n  const viewId = view ?? active?.id",
-          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && viewId === 'mcu-project'\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text, "import { useEffect } from 'react'", "import { useEffect, useState } from 'react'")
+        text = replaceOnce(text,
+          '  const tabs = useConversationViews(value => value)\n  const inspectCall = useInspectCall(value => value)\n  const selectedId = useStore(s => s.view)\n  const active = resolveActiveView(tabs, selectedId)',
+          `  const tabs = useConversationViews(value => value)
+  const [agentPreset, setAgentPreset] = useState<string>()
+  useEffect(() => {
+    const bridge = globalThis.localDshHost
+    if (bridge?.getView === undefined) return
+    let active = true
+    const accept = (view: { snapshot?: { coding?: { agentPreset?: string } } }): void => {
+      if (active) setAgentPreset(view.snapshot?.coding?.agentPreset)
+    }
+    void bridge.getView().then(accept).catch(() => undefined)
+    const off = bridge.onView?.(accept)
+    return () => { active = false; off?.() }
+  }, [])
+  const visibleTabs = agentPreset === 'standard' ? tabs.filter(tab => tab.id !== 'mcu-hardware') : tabs
+  const inspectCall = useInspectCall(value => value)
+  const selectedId = useStore(s => s.view)
+  const active = resolveActiveView(visibleTabs, selectedId)`)
+        text = replaceOnce(text,
+          "  if (session.blank && conversationPhase(session, conversation) === 'blank') return null\n  const viewId = view ?? active?.id",
+          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && (viewId === 'mcu-project' || viewId === 'mcu-hardware')\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
+        text = replaceOnce(text, "  const viewId = view ?? active?.id\n  const showOnBlank", "  const viewId = view === 'mcu-hardware' && agentPreset === 'standard' ? undefined : view ?? active?.id\n  const showOnBlank")
+        return text
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
@@ -118,9 +161,13 @@ function browserInputs({ shell = false } = {}) {
       name: 'conversation.view', id: 'mcu-project', order: 60, label: '工程',
       inject: sessionId => ({ sessionId }),
     }, ProjectWorkspaceView))
+    slots.inject('conversation.view', () => slots.register({
+      name: 'conversation.view', id: 'mcu-hardware', order: 61, label: '硬件',
+      inject: sessionId => ({ sessionId }),
+    }, HardwareView))
   }
   const viewTabs =`)
-        return `import { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\n${text}`
+        return `import { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\nimport { HardwareView } from ${JSON.stringify(normalize(hardwareView))}\n${text}`
       }
       if (file === 'packages/client/ui-layout/src/client/columns.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
@@ -191,7 +238,14 @@ function browserInputs({ shell = false } = {}) {
   if (local?.writeClipboard !== undefined) return await local.writeClipboard(text)`)
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ConversationSession.tsx') {
-        return replaceOnce(readFileSync(id, 'utf8'), 'entries={moreTabs.map(viewTab => ({', "entries={('localDshHost' in globalThis && moreTabs.length === 0 ? tabs : moreTabs).map(viewTab => ({")
+        let text = readFileSync(id, 'utf8')
+        text = replaceOnce(text,
+          '  const tabs = useConversationViews(value => value)\n  const selectedId = useStore(s => s.view)',
+          `  const allTabs = useConversationViews(value => value)
+  const agentPreset = useSessions(value => (value.byId[sessionId]?.projections?.values as { agentPreset?: string } | undefined)?.agentPreset)
+  const tabs = agentPreset === 'standard' ? allTabs.filter(tab => tab.id !== 'mcu-hardware') : allTabs
+  const selectedId = useStore(s => s.view)`)
+        return replaceOnce(text, 'entries={moreTabs.map(viewTab => ({', "entries={('localDshHost' in globalThis && moreTabs.length === 0 ? tabs : moreTabs).map(viewTab => ({")
       }
       if (file === 'packages/client/ui-permission-presets/src/client/PermissionSelect.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限直接运行，无需逐次审批；无 OS 文件隔离，可修改工作区外文件。文件编辑工具仍限制在当前工作区；回复期间切换将在下一轮应用。' : t('confirm.description')")

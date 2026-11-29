@@ -1,6 +1,6 @@
 # Agent 提示词与 Skill 工作流设计与优化
 
-本目录记录 McuStudio Harness coding agent 系统提示词的设计依据、Claude Code / Codex 的做法、《上下文工程》中可用的技巧，以及我们应如何拆分需求并落地；同时收录 MCU 工程知识初始化核对的设计讨论稿、embeddedskills 审计、路由、资产质量与重构计划、路径身份与数据根迁移计划，以及 Agent 预设与模式组合框架的实施计划。
+本目录记录 McuStudio Harness 系统提示词与 Skill 工作流的设计依据和落地计划；同时收录 MCU 工程知识初始化核对、embeddedskills 审计与资产质量、路径身份与数据根迁移、Agent 预设、知识库 Skill 用户级内容库与同版切换，以及首版只读硬件视图与测试环境落地计划。
 
 主文档使用**中文**写作。
 
@@ -20,6 +20,8 @@
 | 9 | [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md) | USART 会话结果与真实失败回归实施计划（评审稿） |
 | 10 | [2026-11-28-path-identity-and-data-root-plan.md](plans/2026-11-28-path-identity-and-data-root-plan.md) | 路径身份、数据根与迁移分阶段计划（评审稿） |
 | 11 | [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md) | 会话级 Agent 预设框架、标准模式与 MCU 开发模式实施计划（评审稿） |
+| 12 | [2026-11-29-knowledge-skill-cutover-plan.md](plans/2026-11-29-knowledge-skill-cutover-plan.md) | 用户级内容库、工程锁、会话快照、查询取证与同版切换实施计划（评审稿） |
+| 13 | [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md) | 首版 DSH React 只读硬件视图与测试环境接口验证计划（评审稿） |
 
 ## 阅读顺序
 
@@ -32,11 +34,13 @@
 7. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对，不直接改现有 L3b。
 8. 会话证据和失败回归阅读 [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md)，从 USART 的 LED 误报评审首期范围。
 9. Agent 预设与模式组合阅读 [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md)，先确认阶段 1 只交付标准模式与 MCU 开发模式。
+10. 知识库 Skill 切换阅读 [2026-11-29-knowledge-skill-cutover-plan.md](plans/2026-11-29-knowledge-skill-cutover-plan.md)，先确认用户级内容库、工程锁、会话快照和同版移除旧链。
+11. 首版只读硬件视图阅读 [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md)，先确认 DSH React、统一外设、精简时钟、知识包反向验证与用户数据。
 
 ## 范围
 
-- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）；状态化环境与 thin 环境配对实验（第 8 篇）；路径身份与数据根迁移（第 10 篇）；会话级 Agent 预设、标准模式与 MCU 开发模式（第 11 篇）。
-- 范围外：模型路由、权限引擎实现、工具执行实现、产品文案、用户界面措辞。
+- 范围内：system prompt 内容与结构、工具描述、动态上下文位置、prompt cache 不变量、Skill 路由描述、提示词评估；MCU 工程知识初始化核对（第 4 篇）；embeddedskills 审计、路由、单 hub 结构与兼容（第 5 篇）；SKILL 主体、脚本与 reference 的资产质量（第 6 篇）；Skill 合规、触发、执行与真实问题覆盖验证（第 7 篇）；状态化环境与 thin 环境配对实验（第 8 篇）；路径身份与数据根迁移（第 10 篇）；会话级 Agent 预设、标准模式与 MCU 开发模式（第 11 篇）；知识库 Skill 用户级内容库、工程锁、查询取证与同版切换（第 12 篇）；首版只读硬件视图与测试环境落地（第 13 篇）。
+- 范围外：模型路由、权限引擎实现、工具执行实现、具体视觉稿与像素级 UI 措辞。
 
 ## 依据
 

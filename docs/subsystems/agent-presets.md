@@ -10,8 +10,8 @@ Agent 预设是**会话级固定组合**，只决定系统提示词、随附工�
 
 | 预设 | 用途 | 组合 |
 |---|---|---|
-| `standard` | 通用 Coding | 通用提示词、通用文件/搜索/命令/计划/目标/后台任务工具；不追加随附嵌入式 Skill、知识工具、外设编辑或 MCU 证据 |
-| `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、可用时的知识工具、`mcu_peripheral_edit`、MCU 证据和烧录前构建门禁 |
+| `standard` | 通用 Coding | 通用提示词、通用文件/搜索/命令/计划/目标/后台任务工具；不追加随附嵌入式 Skill、项目知识库查询/取证、外设编辑或 MCU 证据 |
+| `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、项目知识库 `knowledge_query` / `knowledge_source_search` / `knowledge_source_read`、MCU 证据和烧录前构建门禁 |
 
 `knowledge`、`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。安装默认预设为 `mcu`；用户可在设置页将 `standard` 或 `mcu` 设为新会话默认，偏好存于用户级 `preferences.json`，Host 只读。名册中恰好一项标记为默认。
 
@@ -59,7 +59,7 @@ DSH 注册新会话的 `conversation.hero.agentPreset` chip、会话头的 `conv
 ## 资源与安全
 
 - `standard` 不追加应用随附的 embeddedskills、工具配置目录、知识 Skill 或 MCU 只读根；用户级和已授权项目级 Skill 仍按 Pi 与现有授权加载。
-- `mcu` 保留当前 embeddedskills、知识能力和外设编辑审批；知识资源缺失时沿用现有不可用提示。
+- `mcu` 保留当前 embeddedskills、项目知识库查询/取证和 MCU 证据；知识资源缺失时沿用现有不可用提示，受控外设写入已停止交付。
 - 烧录前构建门禁是 Host 共享执行策略，两个预设都使用同一判据；预设不能关闭它。
 - 自定义预设、YAML/插件执行和 DSH Creator 等价能力不在当前范围。
 

@@ -5,9 +5,9 @@ import { AGENT_PRESET_ERROR_CODES, CODING_SUBMISSION_ERRORS, codingActionAt, cod
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
-import { projectKnowledgeRequestAt, projectKnowledgeViewAt, type ProjectKnowledgeRequest, type ProjectKnowledgeView } from './project-knowledge.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
+import { codingKnowledgeRequestAt, codingKnowledgeResultAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from './coding-knowledge.js'
 import type { ProviderRequest, ProviderResponse } from './provider.js'
 import type { ModelMetadataOverride } from './model-overrides.js'
 import {
@@ -48,9 +48,9 @@ export const HOST_METHODS = [
   'codingAction',
   'codingQuery',
   'codingChanges',
-  'projectKnowledge',
   'codingAttachment',
   'workspaceFiles',
+  'codingKnowledge',
   'decide',
   'human',
   'abort',
@@ -102,9 +102,9 @@ export interface MethodParams {
   readonly codingAction: CodingAction
   readonly codingQuery: CodingQuery
   readonly codingChanges: CodingActionContext
-  readonly projectKnowledge: ProjectKnowledgeRequest
   readonly codingAttachment: CodingAttachmentRequest
   readonly workspaceFiles: WorkspaceFileRequest
+  readonly codingKnowledge: CodingKnowledgeRequest
   readonly decide: {
     readonly runId: string
     readonly approvalId: string
@@ -150,9 +150,9 @@ export interface MethodResults {
   readonly codingAction: CodingActionResult
   readonly codingQuery: CodingQueryResult
   readonly codingChanges: CodingChangesView
-  readonly projectKnowledge: ProjectKnowledgeView
   readonly codingAttachment: CodingAttachmentResult
   readonly workspaceFiles: WorkspaceFileResult
+  readonly codingKnowledge: CodingKnowledgeResult
   readonly decide: boolean
   readonly human: boolean
   readonly abort: boolean
@@ -297,7 +297,6 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
     case 'codingAction': return codingActionAt(params, 'params')
     case 'codingQuery': return codingQueryAt(params, 'params')
     case 'codingChanges': return codingContextAt(params, 'params')
-    case 'projectKnowledge': return projectKnowledgeRequestAt(params, 'params')
     case 'codingAttachment': {
       const input = recordAt(params, 'params')
       const kind = enumAt(input['kind'], 'params.kind', ['stage', 'readImage'])
@@ -306,6 +305,7 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
         : { kind, context, attachmentId: idAt(input['attachmentId'], 'params.attachmentId') }
     }
     case 'workspaceFiles': return workspaceFileRequestAt(params)
+    case 'codingKnowledge': return codingKnowledgeRequestAt(params)
     case 'decide': {
       const record = recordAt(params, 'params')
       return {
@@ -459,6 +459,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       return { accepted: true, runId: idAt(presentAt(record, 'runId', 'result'), 'result.runId') }
     }
     case 'workspaceFiles': return workspaceFileResultAt(value)
+    case 'codingKnowledge': return codingKnowledgeResultAt(value)
     case 'codingAttachment': return codingAttachmentResultAt(value)
     case 'codingAction': {
       const record = recordAt(value, 'result')
@@ -492,7 +493,6 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')
     case 'codingChanges': return codingChangesViewAt(value, 'result')
-    case 'projectKnowledge': return projectKnowledgeViewAt(value, 'result')
     case 'decide':
     case 'human':
     case 'abort':
@@ -697,7 +697,7 @@ export function isHostMethod(value: unknown): value is HostMethod {
   return typeof value === 'string' && (HOST_METHODS as readonly string[]).includes(value)
 }
 
-const PROVIDER_OPS = ['status', 'setApiKey', 'clearCredential', 'listEndpoints', 'saveEndpoint', 'removeEndpoint', 'probeEndpoint', 'modelCatalog'] as const
+const PROVIDER_OPS = ['status', 'setApiKey', 'clearCredential', 'listEndpoints', 'saveEndpoint', 'removeEndpoint', 'probeEndpoint', 'modelCatalog', 'refreshModelCatalog'] as const
 
 function endpointModelAt(entry: unknown, path: string): { id: string; name?: string; contextWindow?: number | null; reasoning?: boolean; vision?: boolean } {
   const view = recordAt(entry, path)
@@ -718,6 +718,11 @@ function providerRequestAt(params: unknown, path: string): ProviderRequest {
     case 'listEndpoints':
     case 'modelCatalog':
       return { op }
+    case 'refreshModelCatalog':
+      return {
+        op,
+        ...(record['providerId'] === undefined ? {} : { providerId: textAt(record['providerId'], child(path, 'providerId')) }),
+      }
     case 'setApiKey':
       return {
         op,
@@ -792,6 +797,23 @@ function modelDefaultsAt(value: unknown, path: string): ModelMetadataOverride {
     ...(maxTokens === undefined ? {} : { maxTokens }), ...(vision === undefined ? {} : { vision }), ...(reasoning === undefined ? {} : { reasoning }) }
 }
 
+function modelCatalogAt(value: unknown, path: string) {
+  return arrayAt(value, path, (entry, p) => {
+    const view = recordAt(entry, p)
+    return {
+      providerId: textAt(presentAt(view, 'providerId', p), child(p, 'providerId')),
+      providerName: textAt(presentAt(view, 'providerName', p), child(p, 'providerName')),
+      modelId: textAt(presentAt(view, 'modelId', p), child(p, 'modelId')),
+      modelName: textAt(presentAt(view, 'modelName', p), child(p, 'modelName')),
+      ...(view['api'] === undefined ? {} : { api: textAt(view['api'], child(p, 'api')) }),
+      ...(view['baseUrl'] === undefined ? {} : { baseUrl: textAt(view['baseUrl'], child(p, 'baseUrl')) }),
+      reasoningEfforts: stringArrayAt(presentAt(view, 'reasoningEfforts', p), child(p, 'reasoningEfforts')),
+      ...(view['defaultEffort'] === undefined ? {} : { defaultEffort: textAt(view['defaultEffort'], child(p, 'defaultEffort')) }),
+      ...(view['defaults'] === undefined ? {} : { defaults: modelDefaultsAt(view['defaults'], child(p, 'defaults')) }),
+    }
+  })
+}
+
 function providerResponseAt(value: unknown, path: string): ProviderResponse {
   const record = recordAt(value, path)
   const op = enumAt(presentAt(record, 'op', path), child(path, 'op'), PROVIDER_OPS)
@@ -831,22 +853,13 @@ function providerResponseAt(value: unknown, path: string): ProviderResponse {
       }
     }
     case 'modelCatalog':
+      return { op, models: modelCatalogAt(presentAt(record, 'models', path), child(path, 'models')) }
+    case 'refreshModelCatalog':
       return {
         op,
-        models: arrayAt(presentAt(record, 'models', path), child(path, 'models'), (entry, p) => {
-          const view = recordAt(entry, p)
-          return {
-            providerId: textAt(presentAt(view, 'providerId', p), child(p, 'providerId')),
-            providerName: textAt(presentAt(view, 'providerName', p), child(p, 'providerName')),
-            modelId: textAt(presentAt(view, 'modelId', p), child(p, 'modelId')),
-            modelName: textAt(presentAt(view, 'modelName', p), child(p, 'modelName')),
-            ...(view['api'] === undefined ? {} : { api: textAt(view['api'], child(p, 'api')) }),
-            ...(view['baseUrl'] === undefined ? {} : { baseUrl: textAt(view['baseUrl'], child(p, 'baseUrl')) }),
-            reasoningEfforts: stringArrayAt(presentAt(view, 'reasoningEfforts', p), child(p, 'reasoningEfforts')),
-            ...(view['defaultEffort'] === undefined ? {} : { defaultEffort: textAt(view['defaultEffort'], child(p, 'defaultEffort')) }),
-            ...(view['defaults'] === undefined ? {} : { defaults: modelDefaultsAt(view['defaults'], child(p, 'defaults')) }),
-          }
-        }),
+        models: modelCatalogAt(presentAt(record, 'models', path), child(path, 'models')),
+        aborted: boolAt(presentAt(record, 'aborted', path), child(path, 'aborted')),
+        failedProviders: arrayAt(presentAt(record, 'failedProviders', path), child(path, 'failedProviders'), (entry, p) => textAt(entry, p)),
       }
   }
 }

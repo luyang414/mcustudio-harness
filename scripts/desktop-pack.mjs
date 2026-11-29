@@ -1,8 +1,8 @@
 /**
  * Windows 未签名 NSIS 打包入口。
  *
- * 顺序固定：构建 Host 和 DSH 资产 → 仓库外 deploy 暂存生产应用
- * → 链接清点 → electron-builder --win nsis。判定生产依赖范围的标准是**链接清点**，
+ * 顺序固定：清理旧编译产物 → 构建 Host 和 DSH 资产 → 仓库外 deploy 暂存生产应用
+ * → 暂存清点 → electron-builder --win nsis。判定生产依赖范围的标准是**链接清点**，
  * 不是 deploy 命令的退出码；任何指回仓库或全局 store 的链接都视为失败。
  */
 
@@ -17,25 +17,18 @@ import {
   renameSync,
   rmSync,
 } from 'node:fs'
-import { createRequire } from 'node:module'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createRunTemp } from './lib/run-temp.mjs'
 import { missingEmbeddedSkillFiles } from './lib/embeddedskills-package.mjs'
 import { stalePreviousBuilds } from './lib/build-retention.mjs'
+import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles } from './lib/desktop-pack-files.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
 const builderConfig = 'apps/desktop/electron-builder.config.mjs'
 const desktopPreload = 'lib/preload.bundle.cjs'
 const shell = process.platform === 'win32'
-// 知识能力是受控可选项：默认普通 Windows 出包不暂存、不要求、不内置知识资源。
-// 显式设置 MCU_KNOWLEDGE_PACK=1 才走固定运行时锁与仓库内执行器副本的受控构建。
-const knowledgePack = process.env.MCU_KNOWLEDGE_PACK === '1'
-const require = createRequire(import.meta.url)
-const tsxCli = require.resolve('tsx/cli')
-/** 知识资源脚本：暂存与核验都必须走同一个入口（scripts/knowledge-resources.ts）。 */
-const knowledgeScript = join(root, 'scripts', 'knowledge-resources.ts')
 
 const fail = (message) => {
   console.error(`DESKTOP_PACK_FAILED: ${message}`)
@@ -45,11 +38,12 @@ const fail = (message) => {
 const run = (command, args, env) =>
   spawnSync(command, args, { cwd: root, env: env ?? process.env, stdio: 'inherit', shell })
 
-const runKnowledge = (args) => spawnSync(process.execPath, [tsxCli, knowledgeScript, ...args], {
-  cwd: root,
-  env: process.env,
-  stdio: 'inherit',
-})
+try { cleanDesktopBuild(root) }
+catch (error) { fail(`could not clean desktop build output: ${error.message}`) }
+for (const task of ['build', 'desktop:dsh:build']) {
+  const result = run('pnpm', [task])
+  if (result.status !== 0) fail(`pnpm ${task} failed (status ${result.status ?? 'unknown'})`)
+}
 
 for (const artifact of [
   'apps/desktop/lib/main.js',
@@ -57,7 +51,6 @@ for (const artifact of [
   '.dsh-reference/local-dist/desktop/routes.json',
   'apps/agent-host/lib/entry.js',
   'apps/agent-host/lib/process.js',
-  'scripts/knowledge-resources.ts',
   builderConfig,
 ]) {
   if (!existsSync(join(root, artifact))) {
@@ -96,6 +89,10 @@ const deploy = run('pnpm', [
 if (deploy.status !== 0) {
   fail(`pnpm deploy --prod failed (status ${deploy.status ?? 'unknown'}); verify pnpm store permissions`)
 }
+const obsolete = obsoleteKnowledgeFiles(stage)
+if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
+const missing = missingKnowledgeFiles(stage)
+if (missing.length > 0) fail(`missing knowledge files in stage: ${missing.join(', ')}`)
 
 // Only route-addressable production assets are staged; no preview or source maps.
 const localAssets = join(root, '.dsh-reference', 'local-dist')
@@ -129,23 +126,7 @@ if (rgSource !== undefined && existsSync(rgSource)) {
   console.warn('DESKTOP_PACK_RG_MISSING: search will report unavailable until MCU_RG_PATH is set for the packaged app')
 }
 
-// 3. 知识能力资源（可选）：固定受管 Python、依赖、仓库内执行器副本与三层 Skill。
-// 普通出包不进入这一段；受控构建才由 scripts/knowledge-resources.ts 暂存并核验，
-// 缺固定发行物时直接失败，而不是打一个没有知识运行时的安装包。
-if (knowledgePack) {
-  const knowledgeTarget = join(stage, 'knowledge')
-  const stageKnowledge = runKnowledge(['stage', '--target', knowledgeTarget])
-  if (stageKnowledge.status !== 0) {
-    fail(`knowledge resource staging failed (status ${stageKnowledge.status ?? 'unknown'}); run pnpm knowledge:resources:fetch first`)
-  }
-  const stageVerify = runKnowledge(['verify', '--resources', knowledgeTarget])
-  if (stageVerify.status !== 0) fail('staged knowledge resources did not pass verification')
-  console.log('DESKTOP_PACK_KNOWLEDGE_OK staged and verified from the pinned runtime lock')
-} else {
-  console.log('DESKTOP_PACK_KNOWLEDGE_SKIPPED MCU_KNOWLEDGE_PACK is not 1; this installer carries no knowledge resources')
-}
-
-// 4. 链接清点：暂存目录必须自包含。
+// 3. 链接清点：暂存目录必须自包含。
 function verifyStage() {
   const errors = []
   const modules = join(stage, 'node_modules')
@@ -296,14 +277,4 @@ for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
 const missingSkills = missingEmbeddedSkillFiles(join(output, 'resources', 'app'))
 if (missingSkills.length > 0) fail(`packaged output is missing embeddedskills files: ${missingSkills.join(', ')}`)
 
-// 6. 受控知识包的安装产物核验：入口、哈希、运行时隔离、离线执行器。
-// 本机有 local_only 样本时把 context/facts/assess 也跑一遍（MCU_KB_SAMPLE_ROOT）。
-if (knowledgePack) {
-  const installedKnowledge = join(output, 'resources', 'knowledge')
-  const sampleRoot = process.env.MCU_KB_SAMPLE_ROOT?.trim()
-  const verifyArgs = ['verify', '--resources', installedKnowledge, ...(sampleRoot === undefined || sampleRoot === '' ? [] : ['--sample', sampleRoot])]
-  const installedVerify = runKnowledge(verifyArgs)
-  if (installedVerify.status !== 0) fail('packaged knowledge resources did not pass verification')
-  console.log(`DESKTOP_PACK_KNOWLEDGE_VERIFIED ${installedKnowledge}`)
-}
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

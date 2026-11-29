@@ -617,16 +617,22 @@
         "apps/web/src/panels/TerminalSettings.tsx",
         "apps/web/src/panels/McpSettings.tsx",
         "apps/web/src/panels/EnvironmentSettings.tsx",
-        "apps/web/src/panels/SettingsDialog.tsx"
+        "apps/web/src/panels/SettingsDialog.tsx",
+        "apps/web/src/panels/settingsNav.ts",
+        "apps/web/src/chat/useModelCatalog.ts"
       ],
       "targetPath": [
         "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/SettingsRoot.tsx",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/settings-nav.ts",
+        "vendor/dsh-frontend/source/packages/client/ui-settings-general/src/client/locales.ts",
         "apps/desktop/src/preferences.ts",
         "apps/desktop/src/mcp-settings.ts",
         "apps/desktop/src/user-terminals.ts"
       ],
       "kind": "design-reference",
-      "changeSummary": "借 Apache-2.0 的设置信息架构与交互模式：左侧分区导航、标题+说明+控件行、Radio Cards、草稿输入（失焦/Enter 提交、Esc 只撤销输入）、危险操作确认与重启生效提示；据此把 McuStudio 设置拆分为模型可见性、会话、终端、环境与 MCP 服务器等独立分区。在 McuStudio 内用 DSH slots 与 React 重写 UI，模型目录过滤、偏好持久化、MCP 配置读写均基于本仓库协议与 packages/mcp-client，Pi 配置目录由 Main 经 MCU_PI_AGENT_DIR 注入 Host，不引入 @thinkrail/* 运行时依赖。",
+      "changeSummary": "借 Apache-2.0 的设置信息架构与交互模式：左侧分区导航按 Agent / 界面 / 系统 三组展示并为每个分区配独立图标、标题+说明+控件行、Radio Cards、草稿输入（失焦/Enter 提交、Esc 只撤销输入）、危险操作确认与重启生效提示；据此把 McuStudio 设置拆分为模型可见性、会话、终端、环境与 MCP 服务器等独立分区。模型目录刷新按钮参考其 ModelSelector 的 force refresh 交互，但实际目录更新由 Pi ModelRuntime.refresh 完成。在 McuStudio 内用 DSH slots 与 React 重写 UI，模型目录过滤、偏好持久化、MCP 配置读写均基于本仓库协议与 packages/mcp-client，Pi 配置目录由 Main 经 MCU_PI_AGENT_DIR 注入 Host，不引入 @thinkrail/* 运行时依赖。",
       "license": "Apache-2.0",
       "maintainer": "project-maintainer",
       "verification": "pnpm exec vitest run apps/desktop/tests/preferences.test.ts apps/desktop/tests/mcp-settings.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts；node scripts/cdp-settings-local.mjs；pnpm lint；pnpm build",

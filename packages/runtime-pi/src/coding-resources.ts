@@ -119,6 +119,7 @@ export interface CodingResourceFeatures {
   readonly carryover: boolean
   readonly priorityPaths: readonly string[]
   readonly additionalPaths: readonly string[]
+  readonly readManagedSkill?: (skillFile: string, path: string) => { text: string; version: string } | undefined
   /** Code-computed status provider; appended as a trailing custom message at turn end. */
   readonly agentStatus?: () => AgentStatusInput | undefined
 }
@@ -135,9 +136,15 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
   let lastStatus: string | undefined
   let previousInstructions = new Map<string, string>()
   const admittedFiles = new Map<string, { canonical: string; version: string }>()
+  const identity = (path: string) => {
+    try {
+      const managed = features.readManagedSkill?.(path, 'SKILL.md')
+      return managed === undefined ? resourceIdentity(path) : { canonical: realpathSync(path), ...managed }
+    } catch { return undefined }
+  }
   const admitted = (path: string) => {
     const previous = admittedFiles.get(path)
-    const current = resourceIdentity(path)
+    const current = identity(path)
     return current !== undefined && previous?.canonical === current.canonical && previous.version === current.version ? current : undefined
   }
   const extension: InlineExtension = pi => {
@@ -149,7 +156,7 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       admittedFiles.clear()
       for (const skill of options.skills) {
         if (!allowsSkill(skill.filePath, skill.sourceInfo.scope)) continue
-        const file = resourceIdentity(skill.filePath)
+        const file = identity(skill.filePath)
         if (file !== undefined) admittedFiles.set(skill.filePath, { canonical: file.canonical, version: file.version })
       }
       const expanded = event.messageType === 'user' ? parseSkillBlock(event.prompt) : null
@@ -290,7 +297,8 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       const target = realpathSync(resolve(root, path))
       if (!inside(root, target)) throw new Error('Skill reference must stay inside its directory.')
       if (!statSync(target).isFile() || statSync(target).size > MAX_SOURCE_BYTES) throw new Error('Skill reference is not a supported text file or is too large.')
-      const text = target === canonical ? admittedFile.text : readFileSync(target, 'utf8')
+      const managed = target === canonical ? undefined : features.readManagedSkill?.(skill.filePath, path.replaceAll('\\', '/'))
+      const text = target === canonical ? admittedFile.text : managed?.text ?? readFileSync(target, 'utf8')
       if (text.includes('\0')) throw new Error('Skill reference must be a text file.')
       const lines = text.split('\n')
       const start = args.offset ?? 0

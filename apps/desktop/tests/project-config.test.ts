@@ -2,7 +2,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { projectConfigPath, readProjectDetails, saveProjectDetails } from '../src/project-config.ts'
+import { projectConfigPath, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -93,6 +93,47 @@ describe('工程资料持久化', () => {
     expect(saveProjectDetails(root, { hardware })).toEqual({ hardware })
     expect(readProjectDetails(root)).toEqual({ hardware })
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, hardware })
+  })
+
+  it('保存工程知识锁并保留其他字段', () => {
+    writeFileSync(file, JSON.stringify(VALID))
+    const pin = {
+      skillId: 'kb-mcu-demo-demo',
+      version: '0.1.0',
+      contentFingerprint: 'sha256:' + 'a'.repeat(64),
+    }
+    expect(readProjectKnowledgePins(root)).toEqual([])
+    expect(saveProjectKnowledgePins(root, [pin])).toEqual([pin])
+    expect(readProjectKnowledgePins(root)).toEqual([pin])
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ ...VALID, knowledgeSkills: [pin] })
+    saveProjectDetails(root, { hardware })
+    expect(readProjectKnowledgePins(root)).toEqual([pin])
+  })
+
+  it('拒绝非法或重复的知识锁', () => {
+    writeFileSync(file, JSON.stringify(VALID))
+    const pin = {
+      skillId: 'kb-mcu-demo-demo',
+      version: '0.1.0',
+      contentFingerprint: 'sha256:' + 'a'.repeat(64),
+    }
+    const invalid = [
+      {},
+      [pin, pin],
+      [{ ...pin, skillId: 'bad' }],
+      [{ ...pin, version: '..' }],
+      [{ ...pin, contentFingerprint: 'sha256:abc' }],
+      [{ ...pin, extra: true }],
+    ]
+    for (const value of invalid) expect(() => saveProjectKnowledgePins(root, value as never)).toThrow()
+    expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(VALID))
+  })
+
+  it('rejects a stale knowledge mutation after the saved pins change', () => {
+    const pin = { skillId: 'kb-mcu-demo-test', version: '1.0.0', contentFingerprint: `sha256:${'a'.repeat(64)}` }
+    writeFileSync(file, JSON.stringify({ ...VALID, knowledgeSkills: [pin] }))
+    expect(() => saveProjectKnowledgePins(root, [], [])).toThrow(/变更/u)
+    expect(readProjectKnowledgePins(root)).toEqual([pin])
   })
 
   it('拒绝覆盖非法 JSON 与不支持的 schemaVersion', () => {

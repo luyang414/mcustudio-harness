@@ -1,0 +1,137 @@
+.page {
+  --surface: var(--dsw-alias-bg-layer-1, Canvas);
+  --muted: var(--dsw-alias-label-secondary, GrayText);
+  --line: var(--dsw-alias-stroke-base, ButtonBorder);
+  --accent: var(--dsw-alias-brand-primary, #4d6bfe);
+  --red: var(--dsw-alias-state-error-primary, #c62828);
+  max-width: 520px;
+  padding: clamp(16px, 3vw, 28px);
+  color: var(--dsw-alias-label-primary, CanvasText);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.header h1 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 650;
+}
+
+.hint {
+  margin: 4px 0 0;
+  color: var(--muted);
+}
+
+.tabs {
+  display: flex;
+  gap: 2px;
+  margin: 18px 0 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs button {
+  padding: 7px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+}
+
+.tabs button[aria-selected='true'] {
+  border-bottom-color: var(--accent);
+  color: var(--dsw-alias-label-primary, CanvasText);
+  font-weight: 600;
+}
+
+.form,
+.profile {
+  display: grid;
+  gap: 10px;
+}
+
+.form label {
+  display: grid;
+  gap: 4px;
+  color: var(--muted);
+}
+
+.form input {
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+}
+
+.codeRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.form button,
+.profile button {
+  justify-self: start;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.form button[type='submit'],
+.profile button {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.form button:disabled,
+.profile button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.error,
+.notice {
+  margin: 0 0 10px;
+  padding: 7px 9px;
+  border-radius: 6px;
+}
+
+.error {
+  border: 1px solid color-mix(in srgb, var(--red) 45%, var(--line));
+  color: var(--red);
+}
+
+.notice {
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line));
+  color: var(--accent);
+}
+
+.profile h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.profile dl {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+  gap: 5px 10px;
+  margin: 0;
+}
+
+.profile dt {
+  color: var(--muted);
+}
+
+.profile dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}

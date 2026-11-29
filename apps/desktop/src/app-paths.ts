@@ -16,7 +16,6 @@ export interface AppPaths {
   readonly projectResourceGrantsFile: string
   readonly settingsDocumentDir: string
   readonly knowledgeDir: string
-  readonly knowledgeAssetsDir: string
   readonly draftsDir: string
   readonly credentialsDir: string
   readonly logsDir: string
@@ -68,7 +67,6 @@ export function resolveAppPaths(input: {
     projectResourceGrantsFile: join(home, 'project-resource-grants.json'),
     settingsDocumentDir: home,
     knowledgeDir: join(home, 'knowledge'),
-    knowledgeAssetsDir: join(home, 'knowledge', 'assets'),
     draftsDir: join(home, 'drafts'),
     credentialsDir: join(home, 'credentials'),
     logsDir: join(home, 'logs'),

@@ -10,6 +10,7 @@ import {
   listModelCatalog,
   listProviderStatus,
   probeCustomEndpoint,
+  refreshProviderCatalogs,
   removeCustomEndpoint,
   saveCustomEndpoint,
   setProviderApiKey,
@@ -181,5 +182,27 @@ describe('提供方设置：自定义 OpenAI 兼容服务器', () => {
     const failing = (async () => ({ ok: false, status: 401, json: async () => ({}) })) as unknown as typeof fetch
     await expect(probeCustomEndpoint({ baseUrl: 'http://x' }, failing)).rejects.toThrow('HTTP 401')
     await expect(probeCustomEndpoint({ baseUrl: '' })).rejects.toThrow('baseUrl')
+  })
+})
+
+describe('刷新提供方模型目录', () => {
+  it('强制网络刷新并汇总失败 provider，不把单个失败抛给调用方', async () => {
+    const calls: unknown[] = []
+    const runtime = {
+      refresh: async (options: unknown) => {
+        calls.push(options)
+        return { aborted: false, errors: new Map([['broken', new Error('catalog failed')]]) }
+      },
+    } as unknown as Awaited<ReturnType<typeof createProviderRuntime>>
+
+    const result = await refreshProviderCatalogs(runtime, { providerId: 'opencode-go' })
+
+    expect(calls).toEqual([{
+      allowNetwork: true,
+      force: true,
+      providers: ['opencode-go'],
+      signal: expect.any(AbortSignal),
+    }])
+    expect(result).toEqual({ aborted: false, failedProviders: ['broken'] })
   })
 })

@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { spawn } from 'node:child_process'
 import { afterEach, expect, it } from 'vitest'
 import { readAndValidateSessionLog, readHostSessionHistory } from '../src/session-history.ts'
@@ -77,6 +77,13 @@ it('fork validates the parent graph before Pi traverses it', async () => {
   const file = fixture([header, msg('a', 'a', 'cycle')])
   const target = join(join(file, '..'), 'fork.jsonl')
   await expect(forkHostSession(file, target, 'a', '.')).rejects.toMatchObject({ code: 'invalid-log' })
+})
+
+it('discards the staged Pi branch when the final path cannot be written', async () => {
+  const file = fixture([header, msg('a', null, 'source')])
+  const root = dirname(file)
+  await expect(forkHostSession(file, join(root, `${'x'.repeat(300)}.jsonl`), 'a', root)).rejects.toThrow()
+  expect(readdirSync(root)).toEqual(['history.jsonl'])
 })
 
 it.each([

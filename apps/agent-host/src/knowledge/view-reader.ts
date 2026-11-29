@@ -1,0 +1,662 @@
+/**
+ * 只读硬件视图数据读取与知识包体检。
+ *
+ * 只读取已安装知识包中由 manifest 声明并校验过的 JSON；不执行 query.cjs，
+ * 不依赖 AI 会话，也不在读取层做任何写入。首版不设 DTO 缓存：每次读取都
+ * 重新校验实际解析的字节，避免 `pins.json` 被替换但 manifest 未变时返回旧图。
+ */
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import type { ProjectSkillFile, ProjectSkillManifest } from './project-skills.js'
+import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
+
+export type PinKind = 'gpio' | 'power' | 'ground' | 'nc' | 'reserved'
+export type ParameterType = 'enum' | 'integer' | 'boolean' | 'string' | 'table' | 'list'
+
+export interface PinFunctionView {
+  readonly signal: string
+  readonly value: string
+  readonly af?: number
+  readonly shareGroup?: string
+}
+
+export interface PinViewItem {
+  readonly number: number
+  readonly pad: string
+  readonly port?: string
+  readonly kind: PinKind
+  readonly side: 'left' | 'right' | 'top' | 'bottom'
+  readonly functions: readonly PinFunctionView[]
+}
+
+export interface PinViewData {
+  readonly pack: { readonly skillId: string; readonly version: string; readonly fingerprint: string; readonly distribution: string }
+  readonly device: { readonly part: string; readonly package: string }
+  readonly pins: readonly PinViewItem[]
+}
+
+export interface PeripheralParameterView {
+  readonly key: string
+  readonly label: string
+  readonly type: ParameterType
+  readonly defaultValue: unknown
+  readonly overrideValue?: unknown
+  readonly effectiveValue: unknown
+  readonly valueSource: 'template' | 'override' | 'project' | 'unknown'
+  readonly removed: boolean
+  readonly group?: string
+  readonly unit?: string
+  readonly options?: readonly { readonly value: string; readonly label: string }[]
+}
+
+export interface PeripheralModuleView {
+  readonly key: string
+  readonly label: string
+  readonly parameters: readonly PeripheralParameterView[]
+}
+
+export interface PeripheralInstanceView {
+  readonly name: string
+  readonly ipType: string
+  readonly profile: string
+  readonly rccSource: string
+  readonly modules: readonly PeripheralModuleView[]
+}
+
+export interface PeripheralViewData {
+  readonly pack: { readonly skillId: string; readonly version: string; readonly fingerprint: string }
+  readonly instances: readonly PeripheralInstanceView[]
+}
+
+export interface ClockNodeView {
+  readonly id: string
+  readonly kind: string
+  readonly parent?: string
+  readonly formula?: string
+}
+
+export interface ClockSelectionView {
+  readonly instance: string
+  readonly consumerPath: readonly string[]
+  readonly activePath: readonly string[] | null
+  readonly values: Readonly<Record<string, number | null>>
+}
+
+export interface ClockViewData {
+  readonly pack: { readonly skillId: string; readonly version: string; readonly fingerprint: string }
+  readonly nodes: readonly ClockNodeView[]
+  readonly formulas: Readonly<Record<string, string>>
+  readonly selected: ClockSelectionView
+}
+
+export interface KnowledgePackCheck {
+  readonly id: string
+  readonly status: 'pass' | 'warn' | 'fail'
+  readonly detail: string
+}
+
+export interface KnowledgePackHealth {
+  readonly status: 'ok' | 'warning' | 'error'
+  readonly checks: readonly KnowledgePackCheck[]
+  readonly counts: {
+    readonly pins: number
+    readonly gpioPins: number
+    readonly instances: number
+    readonly clockConsumers: number
+  }
+  readonly gaps: readonly string[]
+}
+
+export interface ClockInputs {
+  readonly pclkHz?: number
+  readonly ppre?: number
+  readonly adcDiv?: number
+}
+
+export interface KnowledgeViewOptions {
+  readonly part: string
+  readonly packageName: string
+  readonly instance?: string
+  readonly clockInputs?: ClockInputs
+}
+
+export interface KnowledgeViewSource {
+  readonly directory: string
+  readonly manifest: ProjectSkillManifest
+}
+
+export interface KnowledgeViews {
+  readonly pin: PinViewData
+  readonly peripheral: PeripheralViewData
+  readonly clock: ClockViewData
+  readonly health: KnowledgePackHealth
+}
+
+export class KnowledgeViewError extends Error {
+  constructor(readonly code: string, message: string) {
+    super(message)
+    this.name = 'KnowledgeViewError'
+  }
+}
+
+const DATA_ROOTS = ['references/knowledge', 'data'] as const
+const PARAMETER_TYPES = new Set<ParameterType>(['enum', 'integer', 'boolean', 'string', 'table', 'list'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function asString(value: unknown): string | undefined {
+  return typeof value === 'string' && value !== '' ? value : undefined
+}
+
+function asNumber(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) ? value : undefined
+}
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return isRecord(value) ? value : undefined
+}
+
+function asArray(value: unknown): unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined
+}
+
+function fileByPath(manifest: ProjectSkillManifest, path: string): ProjectSkillFile | undefined {
+  return manifest.files.find(file => file.path === path)
+}
+
+function findDataPath(manifest: ProjectSkillManifest, suffix: string): string | undefined {
+  for (const root of DATA_ROOTS) {
+    const path = `${root}/${suffix}`
+    if (fileByPath(manifest, path) !== undefined) return path
+  }
+  return undefined
+}
+
+function findDevicePath(manifest: ProjectSkillManifest, part: string, file: string): string | undefined {
+  return findDataPath(manifest, `devices/${part}/${file}`)
+}
+
+function findClockPath(manifest: ProjectSkillManifest): string | undefined {
+  return findDataPath(manifest, 'clock.json')
+}
+
+function findParametersPath(manifest: ProjectSkillManifest, ipType: string): string | undefined {
+  return findDataPath(manifest, `ips/${ipType}/parameters.json`)
+}
+
+function readVerifiedText(source: KnowledgeViewSource, path: string): string {
+  const file = fileByPath(source.manifest, path)
+  if (file === undefined) throw new KnowledgeViewError('view_file_missing', `manifest has no file: ${path}`)
+  let buffer: Buffer
+  try {
+    buffer = readFileSync(join(source.directory, ...path.split('/')))
+  } catch (error) {
+    throw new KnowledgeViewError('view_file_missing', `${path} is not readable: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  if (buffer.byteLength !== file.bytes) {
+    throw new KnowledgeViewError('view_file_invalid', `${path} size changed after verification`)
+  }
+  const digest = createHash('sha256').update(buffer).digest('hex')
+  if (digest !== file.sha256) {
+    throw new KnowledgeViewError('view_file_invalid', `${path} digest changed after verification`)
+  }
+  return buffer.toString('utf8')
+}
+
+function readVerifiedJson<T>(source: KnowledgeViewSource, path: string): T {
+  try {
+    return JSON.parse(readVerifiedText(source, path)) as T
+  } catch (error) {
+    if (error instanceof KnowledgeViewError) throw error
+    throw new KnowledgeViewError('view_json_invalid', `${path} is not valid JSON: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+function classifyPin(pad: string, port: string | undefined, functions: readonly PinFunctionView[]): PinKind {
+  const upper = pad.toUpperCase()
+  if (upper.startsWith('VSS')) return 'ground'
+  if (upper.startsWith('VCC') || upper.startsWith('VDD') || upper.startsWith('VBAT') || upper.startsWith('VREF')) return 'power'
+  if (upper.startsWith('NC')) return 'nc'
+  if (upper.startsWith('RES')) return 'reserved'
+  return port !== undefined || functions.length > 0 ? 'gpio' : 'nc'
+}
+
+function sideFor(number: number, total: number): PinViewItem['side'] {
+  if (total <= 0) return 'left'
+  const quarter = Math.ceil(total / 4)
+  if (number <= quarter) return 'left'
+  if (number <= quarter * 2) return 'bottom'
+  if (number <= quarter * 3) return 'right'
+  return 'top'
+}
+
+function normalizeFunction(value: unknown): PinFunctionView | undefined {
+  if (!isRecord(value)) return undefined
+  const signal = asString(value['signal'])
+  const rawValue = asString(value['value'])
+  if (signal === undefined || rawValue === undefined) return undefined
+  const af = asNumber(value['af'])
+  const shareGroup = asString(value['shareGroup'])
+  return {
+    signal,
+    value: rawValue,
+    ...(af === undefined ? {} : { af }),
+    ...(shareGroup === undefined ? {} : { shareGroup }),
+  }
+}
+
+function readPins(source: KnowledgeViewSource, options: KnowledgeViewOptions): { data: PinViewData; issues: string[]; gpioPins: number } {
+  const pinsPath = findDevicePath(source.manifest, options.part, 'pins.json')
+  if (pinsPath === undefined) throw new KnowledgeViewError('view_file_missing', `pins.json is not declared for ${options.part}`)
+  const raw = readVerifiedJson<Record<string, unknown>>(source, pinsPath)
+  const packageName = asString(raw['package'])
+  if (packageName === undefined) throw new KnowledgeViewError('view_json_invalid', 'pins.json.package is missing')
+  if (packageName !== options.packageName) {
+    throw new KnowledgeViewError('view_package_mismatch', `pins.json package is ${packageName}, expected ${options.packageName}`)
+  }
+  const rawPins = asArray(raw['pins'])
+  if (rawPins === undefined) throw new KnowledgeViewError('view_json_invalid', 'pins.json.pins is not an array')
+  const pins: PinViewItem[] = []
+  const issues: string[] = []
+  for (const [index, value] of rawPins.entries()) {
+    if (!isRecord(value)) {
+      issues.push(`pins[${index}] is not an object`)
+      continue
+    }
+    const number = asNumber(value['number'])
+    const pad = asString(value['pad'])
+    const port = asString(value['port'])
+    if (number === undefined || !Number.isSafeInteger(number) || number < 1 || pad === undefined) {
+      issues.push(`pins[${index}] has invalid number/pad`)
+      continue
+    }
+    const functions = (asArray(value['functions']) ?? [])
+      .map(normalizeFunction)
+      .filter((item): item is PinFunctionView => item !== undefined)
+    pins.push({
+      number,
+      pad,
+      ...(port === undefined ? {} : { port }),
+      kind: classifyPin(pad, port, functions),
+      side: sideFor(number, rawPins.length),
+      functions,
+    })
+  }
+  const gpioPins = pins.filter(pin => pin.kind === 'gpio').length
+  const pinData: PinViewData = {
+    pack: {
+      skillId: source.manifest.skill_id,
+      version: source.manifest.version,
+      fingerprint: source.manifest.content_fingerprint,
+      distribution: source.manifest.distribution ?? 'unknown',
+    },
+    device: { part: options.part, package: packageName },
+    pins,
+  }
+  return { data: pinData, issues, gpioPins }
+}
+
+function normalizeParameterType(value: unknown): ParameterType {
+  return typeof value === 'string' && PARAMETER_TYPES.has(value as ParameterType) ? value as ParameterType : 'string'
+}
+
+function normalizeOptions(value: unknown): { readonly value: string; readonly label: string }[] | undefined {
+  const rows = asArray(value)
+  if (rows === undefined) return undefined
+  const result: { value: string; label: string }[] = []
+  for (const row of rows) {
+    if (!isRecord(row)) continue
+    const optionValue = row['value']
+    if (typeof optionValue !== 'string' && typeof optionValue !== 'number') continue
+    result.push({ value: String(optionValue), label: asString(row['label']) ?? String(optionValue) })
+  }
+  return result.length > 0 ? result : undefined
+}
+
+function parameterKeyList(value: unknown): Set<string> {
+  const rows = asArray(value)
+  return new Set((rows ?? []).filter((item): item is string => typeof item === 'string'))
+}
+
+function parameterOverrides(value: unknown): Record<string, Record<string, unknown>> {
+  const record = asRecord(value)
+  if (record === undefined) return {}
+  const result: Record<string, Record<string, unknown>> = {}
+  for (const [key, item] of Object.entries(record)) {
+    const definition = asRecord(item)
+    if (definition !== undefined) result[key] = definition
+  }
+  return result
+}
+
+function buildModule(
+  moduleKey: string,
+  moduleValue: unknown,
+  removed: ReadonlySet<string>,
+  overrides: Readonly<Record<string, Record<string, unknown>>>,
+): PeripheralModuleView {
+  const module = asRecord(moduleValue)
+  const parameters: PeripheralParameterView[] = []
+  const entries: { key: string; definition: Record<string, unknown>; group?: string }[] = []
+  const direct = asRecord(module?.['parameters'])
+  if (direct !== undefined) {
+    for (const [key, value] of Object.entries(direct)) {
+      const definition = asRecord(value) ?? { type: typeof value === 'string' ? 'string' : 'unknown', templateInitial: value }
+      entries.push({ key, definition, ...(asString(module?.['label']) === undefined ? {} : { group: asString(module?.['label'])! }) })
+    }
+  }
+  const groups = asRecord(module?.['groups'])
+  if (groups !== undefined) {
+    for (const [groupKey, groupValue] of Object.entries(groups)) {
+      const group = asRecord(groupValue)
+      const groupParameters = asRecord(group?.['parameters'])
+      if (groupParameters === undefined) continue
+      const groupLabel = asString(group?.['label']) ?? groupKey
+      for (const [key, value] of Object.entries(groupParameters)) {
+        const definition = asRecord(value) ?? { type: typeof value === 'string' ? 'string' : 'unknown', templateInitial: value }
+        entries.push({ key, definition, group: groupLabel })
+      }
+    }
+  }
+  for (const entry of entries) {
+    const base = entry.definition
+    const override = overrides[entry.key]
+    const hasOverride = override !== undefined
+    const defaultValue = base['templateInitial']
+    const overrideValue = override?.['templateInitial']
+    const effectiveValue = override !== undefined && Object.hasOwn(override, 'templateInitial') ? override['templateInitial'] : defaultValue
+    const options = normalizeOptions(override?.['options']) ?? normalizeOptions(base['options'])
+    const unit = asString(override?.['unit']) ?? asString(base['unit'])
+    parameters.push({
+      key: entry.key,
+      label: asString(override?.['label']) ?? asString(base['label']) ?? entry.key,
+      type: normalizeParameterType(override?.['type'] ?? base['type']),
+      defaultValue,
+      ...(overrideValue === undefined ? {} : { overrideValue }),
+      effectiveValue,
+      valueSource: hasOverride ? 'override' : defaultValue === undefined ? 'unknown' : 'template',
+      removed: removed.has(entry.key),
+      ...(entry.group === undefined ? {} : { group: entry.group }),
+      ...(unit === undefined ? {} : { unit }),
+      ...(options === undefined ? {} : { options }),
+    })
+  }
+  return {
+    key: moduleKey,
+    label: asString(module?.['label']) ?? moduleKey,
+    parameters,
+  }
+}
+
+function readPeripheral(source: KnowledgeViewSource, options: KnowledgeViewOptions): { data: PeripheralViewData; issues: string[]; instanceCount: number } {
+  const ipsPath = findDevicePath(source.manifest, options.part, 'ips.json')
+  if (ipsPath === undefined) throw new KnowledgeViewError('view_file_missing', `ips.json is not declared for ${options.part}`)
+  const raw = readVerifiedJson<Record<string, unknown>>(source, ipsPath)
+  const rawInstances = asRecord(raw['instances'])
+  if (rawInstances === undefined) throw new KnowledgeViewError('view_json_invalid', 'ips.json.instances is missing')
+  const parameterCache = new Map<string, Record<string, unknown>>()
+  const profileCache = new Map<string, Record<string, unknown>>()
+  const instances: PeripheralInstanceView[] = []
+  const issues: string[] = []
+  for (const [name, rawInstance] of Object.entries(rawInstances)) {
+    if (!isRecord(rawInstance)) {
+      issues.push(`${name}: instance is not an object`)
+      continue
+    }
+    const ipType = asString(rawInstance['ipType'])
+    const profile = asString(rawInstance['profile'])
+    const rcc = asRecord(rawInstance['rcc'])
+    const rccSource = asString(rcc?.['source'])
+    if (ipType === undefined || profile === undefined || rccSource === undefined) {
+      issues.push(`${name}: missing ipType/profile/rcc.source`)
+      continue
+    }
+    const parametersPath = findParametersPath(source.manifest, ipType)
+    if (parametersPath === undefined) {
+      issues.push(`${name}: parameters.json is missing for ${ipType}`)
+      continue
+    }
+    let parameters = parameterCache.get(parametersPath)
+    if (parameters === undefined) {
+      parameters = readVerifiedJson<Record<string, unknown>>(source, parametersPath)
+      parameterCache.set(parametersPath, parameters)
+    }
+    const profiles = asRecord(parameters['profiles'])
+    const profileEntry = profiles?.[profile]
+    if (!isRecord(profileEntry)) {
+      issues.push(`${name}: profile ${profile} is missing in ${parametersPath}`)
+      continue
+    }
+    let profileDoc: Record<string, unknown> = profileEntry
+    if (typeof profileEntry['path'] === 'string') {
+      const profilePath = join(dirname(parametersPath), profileEntry['path']).replaceAll('\\', '/')
+      if (fileByPath(source.manifest, profilePath) === undefined) {
+        issues.push(`${name}: profile file ${profilePath} is not declared`)
+        continue
+      }
+      let cached = profileCache.get(profilePath)
+      if (cached === undefined) {
+        cached = readVerifiedJson<Record<string, unknown>>(source, profilePath)
+        profileCache.set(profilePath, cached)
+      }
+      profileDoc = cached
+    }
+    const modules = asRecord(profileDoc['modules'])
+    if (modules === undefined) {
+      issues.push(`${name}: profile ${profile} has no modules`)
+      continue
+    }
+    const order = asArray(profileDoc['moduleOrder'])?.filter((item): item is string => typeof item === 'string')
+      ?? Object.keys(modules)
+    const missingModules = order.filter(key => modules[key] === undefined)
+    if (missingModules.length > 0) issues.push(`${name}: profile modules missing: ${missingModules.join(', ')}`)
+    const removed = parameterKeyList(rawInstance['removedParameters'])
+    const overrides = parameterOverrides(rawInstance['parameterOverrides'])
+    const moduleViews = order
+      .filter(key => modules[key] !== undefined)
+      .map(key => buildModule(key, modules[key], removed, overrides))
+    instances.push({
+      name,
+      ipType,
+      profile,
+      rccSource,
+      modules: moduleViews,
+    })
+  }
+  return {
+    data: {
+      pack: { skillId: source.manifest.skill_id, version: source.manifest.version, fingerprint: source.manifest.content_fingerprint },
+      instances,
+    },
+    issues,
+    instanceCount: Object.keys(rawInstances).length,
+  }
+}
+
+function readClock(
+  source: KnowledgeViewSource,
+  options: KnowledgeViewOptions,
+  instanceNames: readonly string[],
+): { data: ClockViewData; issues: string[]; consumerCount: number } {
+  const clockPath = findClockPath(source.manifest)
+  if (clockPath === undefined) throw new KnowledgeViewError('view_file_missing', 'clock.json is not declared')
+  const raw = readVerifiedJson<Record<string, unknown>>(source, clockPath)
+  const nodesRecord = asRecord(raw['nodes'])
+  const consumerPaths = asRecord(raw['consumerPaths'])
+  const formulasRecord = asRecord(raw['formulas'])
+  if (nodesRecord === undefined || consumerPaths === undefined || formulasRecord === undefined) {
+    throw new KnowledgeViewError('view_json_invalid', 'clock.json must contain nodes, consumerPaths and formulas')
+  }
+  const nodes: ClockNodeView[] = []
+  const issues: string[] = []
+  for (const [id, value] of Object.entries(nodesRecord)) {
+    if (!isRecord(value)) {
+      issues.push(`clock node ${id} is not an object`)
+      continue
+    }
+    const parent = asString(value['parent'])
+    const formula = asString(value['formula'])
+    nodes.push({
+      id,
+      kind: asString(value['kind']) ?? 'unknown',
+      ...(parent === undefined ? {} : { parent }),
+      ...(formula === undefined ? {} : { formula }),
+    })
+  }
+  const paths: Record<string, string[]> = {}
+  for (const [key, value] of Object.entries(consumerPaths)) {
+    const rows = asArray(value)
+    if (rows === undefined || rows.some(item => typeof item !== 'string')) {
+      issues.push(`consumerPaths.${key} is not a string array`)
+      continue
+    }
+    paths[key] = rows as string[]
+  }
+  const formulas: Record<string, string> = {}
+  for (const [key, value] of Object.entries(formulasRecord)) {
+    if (typeof value === 'string') formulas[key] = value
+  }
+  const instance = options.instance ?? 'USART1'
+  const key = paths[instance] !== undefined ? instance : instance.replace(/\d+$/u, '')
+  const consumerPath = paths[key] ?? []
+  if (consumerPath.length === 0) issues.push(`${instance}: no consumerPath`)
+  for (const node of consumerPath) {
+    if (nodesRecord[node] === undefined) issues.push(`${instance}: consumerPath node ${node} is missing`)
+  }
+  for (const name of instanceNames) {
+    const pathKey = paths[name] !== undefined ? name : name.replace(/\d+$/u, '')
+    const path = paths[pathKey]
+    if (path === undefined || path.length === 0) issues.push(`${name}: no consumerPath`)
+  }
+  const values: Record<string, number | null> = {}
+  const pclkHz = options.clockInputs?.pclkHz
+  if (pclkHz !== undefined && Number.isFinite(pclkHz) && pclkHz > 0) {
+    values['PCLK'] = pclkHz
+    if (instance.startsWith('TIM') && options.clockInputs?.ppre !== undefined) {
+      const ppre = options.clockInputs.ppre
+      if (Number.isFinite(ppre) && ppre > 0) {
+        const tim = ppre === 1 ? pclkHz : pclkHz * 2
+        values['TIM_PCLK'] = tim
+        values[instance] = tim
+      }
+    }
+    if (instance.startsWith('ADC') && options.clockInputs?.adcDiv !== undefined) {
+      const adcDiv = options.clockInputs.adcDiv
+      if (Number.isFinite(adcDiv) && adcDiv > 0) {
+        const adc = pclkHz / adcDiv
+        values['ADC'] = adc
+        values[instance] = adc
+      }
+    }
+    if (/^(USART|SPI|I2C)/u.test(instance)) values[instance] = pclkHz
+  }
+  return {
+    data: {
+      pack: { skillId: source.manifest.skill_id, version: source.manifest.version, fingerprint: source.manifest.content_fingerprint },
+      nodes,
+      formulas,
+      selected: { instance, consumerPath, activePath: null, values },
+    },
+    issues,
+    consumerCount: Object.keys(paths).length,
+  }
+}
+
+function check(id: string, ok: boolean, detail: string): KnowledgePackCheck {
+  return { id, status: ok ? 'pass' : 'fail', detail }
+}
+
+function warn(id: string, detail: string): KnowledgePackCheck {
+  return { id, status: 'warn', detail }
+}
+
+function pinChecks(pin: PinViewData, expectedPackage: string, pins: readonly PinViewItem[], gpioPins: number): KnowledgePackCheck[] {
+  const checks: KnowledgePackCheck[] = []
+  const packageMatch = /(\d+)$/u.exec(expectedPackage)
+  const expectedCount = packageMatch === null ? undefined : Number(packageMatch[1])
+  checks.push(check('pins.package', pin.device.package === expectedPackage, `package ${pin.device.package}`))
+  checks.push(check('pins.count', expectedCount === undefined || pins.length === expectedCount,
+    expectedCount === undefined ? `pins ${pins.length}` : `pins ${pins.length}/${expectedCount}`))
+  const numbers = pins.map(item => item.number)
+  const unique = new Set(numbers).size === numbers.length
+  const contiguous = expectedCount === undefined
+    ? numbers.every((value, index) => value === index + 1)
+    : numbers.length === expectedCount && numbers.every((value, index) => value === index + 1)
+  checks.push(check('pins.number', unique && contiguous, unique ? 'pin numbers unique' : 'duplicate pin number'))
+  const badGpio = pins.filter(item => item.kind === 'gpio' && item.port === undefined)
+  checks.push(check('pins.gpio', badGpio.length === 0, badGpio.length === 0 ? `${gpioPins} GPIO pins` : `GPIO without port: ${badGpio.map(item => item.pad).join(', ')}`))
+  const badNonGpio = pins.filter(item => item.kind !== 'gpio' && (item.port !== undefined || item.functions.length > 0))
+  checks.push(badNonGpio.length === 0
+    ? check('pins.power', true, 'power/ground pins have no GPIO data')
+    : warn('pins.power', `unexpected GPIO data on ${badNonGpio.map(item => item.pad).join(', ')}`))
+  return checks
+}
+
+function peripheralChecks(instances: readonly PeripheralInstanceView[], issues: readonly string[]): KnowledgePackCheck[] {
+  return [check('instances', issues.length === 0, issues.length === 0 ? `${instances.length} instances resolved` : issues.join('; '))]
+}
+
+function clockChecks(clock: ClockViewData, issues: readonly string[]): KnowledgePackCheck[] {
+  const checks: KnowledgePackCheck[] = []
+  checks.push(check('clock.paths', issues.length === 0, issues.length === 0 ? `${clock.selected.consumerPath.length} path nodes` : issues.join('; ')))
+  checks.push(check('clock.consumers', Object.keys(clock.formulas).length > 0, `${Object.keys(clock.formulas).length} formulas`))
+  checks.push(check('clock.mux', clock.nodes.some(item => item.id === 'SYSCLK' && item.kind === 'mux'), 'SYSCLK mux present'))
+  return checks
+}
+
+/**
+ * 读取一个知识包并生成三视图 DTO + 体检结果。
+ * 这是纯读取路径：不执行 query.cjs，不启动子进程，不写任何文件。
+ */
+export function readKnowledgeViewsFromSource(source: KnowledgeViewSource, options: KnowledgeViewOptions): KnowledgeViews {
+  const targetParts = asArray(source.manifest.target['parts'])?.filter((item): item is string => typeof item === 'string')
+    ?? (typeof source.manifest.target['part'] === 'string' ? [source.manifest.target['part'] as string] : [])
+  if (!targetParts.includes(options.part)) {
+    throw new KnowledgeViewError('view_part_mismatch', `part ${options.part} is not in package target parts`)
+  }
+  const pinResult = readPins(source, options)
+  const peripheralResult = readPeripheral(source, options)
+  const clockResult = readClock(source, options, peripheralResult.data.instances.map(instance => instance.name))
+  const checks: KnowledgePackCheck[] = [
+    check('manifest', true, 'manifest and declared files verified'),
+    check('target', true, `${options.part} is a declared target`),
+    ...pinChecks(pinResult.data, options.packageName, pinResult.data.pins, pinResult.gpioPins),
+    ...peripheralChecks(peripheralResult.data.instances, peripheralResult.issues),
+    ...clockChecks(clockResult.data, clockResult.issues),
+  ]
+  if (pinResult.issues.length > 0) checks.push(warn('pins.issues', pinResult.issues.join('; ')))
+  const status = checks.some(item => item.status === 'fail')
+    ? 'error'
+    : checks.some(item => item.status === 'warn') ? 'warning' : 'ok'
+  const gaps = checks.filter(item => item.status !== 'pass').map(item => `${item.id}: ${item.detail}`)
+  const health: KnowledgePackHealth = {
+    status,
+    checks,
+    counts: {
+      pins: pinResult.data.pins.length,
+      gpioPins: pinResult.gpioPins,
+      instances: peripheralResult.data.instances.length,
+      clockConsumers: clockResult.consumerCount,
+    },
+    gaps,
+  }
+  return {
+    pin: pinResult.data,
+    peripheral: peripheralResult.data,
+    clock: clockResult.data,
+    health,
+  }
+}
+
+/** 已安装用户库路径：每次读取都先复用 KnowledgeSkillStore.verify，再读实际字节。 */
+export function readInstalledKnowledgeViews(
+  store: KnowledgeSkillStore,
+  entry: KnowledgeSkillEntry,
+  options: KnowledgeViewOptions,
+): KnowledgeViews {
+  const manifest = store.verify(entry)
+  return readKnowledgeViewsFromSource({ directory: store.directory(entry), manifest }, options)
+}

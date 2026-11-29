@@ -1,17 +1,19 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import type { CodingKnowledgeAction, CodingKnowledgeResult, CodingView } from '@agent-desktop/desktop-protocol'
 import {
   PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
   type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
 } from '../../../src/project-details'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import type { McuDesktopApi, ProjectInfo } from '../api'
-import { KnowledgeBrowser } from './KnowledgeBrowser'
-import { ProjectKnowledgeCard } from './ProjectKnowledgeCard'
+import { ProjectKnowledgeSkillsCard } from './ProjectKnowledgeSkillsCard'
+import { KnowledgeEvidenceView } from './KnowledgeEvidenceView'
 import styles from './ProjectWorkspaceView.module.css'
 
 interface ProjectHostView {
   hostInstanceId?: string
-  snapshot?: { coding?: { workspaceId: string; sessionId?: string; workspaceRoot: string } }
+  snapshot?: { coding?: Pick<CodingView, 'workspaceId' | 'workspaceRoot'> & Partial<Pick<CodingView,
+    'sessionId' | 'agentPreset' | 'permissionMode' | 'planMode' | 'messages'>> }
 }
 
 interface LocalProjectHost {
@@ -22,12 +24,15 @@ interface LocalProjectHost {
 interface ActiveProject {
   root: string
   hostInstanceId: string | undefined
+  workspaceId: string
+  sessionId: string
 }
 
 type WorkspaceState =
   | { phase: 'loading' | 'inactive' }
   | { phase: 'error'; message: string }
-  | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>; signal: AbortSignal }
+  | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>;
+    knowledge: (action: CodingKnowledgeAction) => Promise<CodingKnowledgeResult>; signal: AbortSignal }
 
 const emptyHardware: HardwareDraft = { part: '', packageName: '', board: '', note: '', wire: false, target: false }
 const emptyDeclaration: DeclarationDraft = { sdk: '', hal: '', pack: '', macros: '', note: '' }
@@ -40,7 +45,8 @@ function sameRoot(left: string, right: string): boolean {
 function activeProject(view: ProjectHostView | undefined, sessionId: string): ActiveProject | undefined {
   const coding = view?.snapshot?.coding
   if (coding?.sessionId === undefined || dshSessionId(coding.workspaceId, coding.sessionId) !== sessionId) return undefined
-  return { root: coding.workspaceRoot, hostInstanceId: view?.hostInstanceId }
+  return { root: coding.workspaceRoot, hostInstanceId: view?.hostInstanceId,
+    workspaceId: coding.workspaceId, sessionId: coding.sessionId }
 }
 
 function sameProject(current: ActiveProject | undefined, previous: ActiveProject): boolean {
@@ -78,6 +84,7 @@ export function ProjectWorkspaceView({ sessionId }: { sessionId: string }) {
 
 function ProjectSession({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<WorkspaceState>({ phase: 'loading' })
+  const [coding, setCoding] = useState<NonNullable<ProjectHostView['snapshot']>['coding']>()
   const [revision, setRevision] = useState(0)
   const refresh = (): void => setRevision(current => current + 1)
 
@@ -99,7 +106,11 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
       request = controller
       setState({ phase: 'loading' })
       try {
-        const result = await readProjectWorkspace(() => host.getView(), () => api.projectInfo(), sessionId, signal)
+        const result = await readProjectWorkspace(async () => {
+          const view = await host.getView()
+          if (!signal.aborted) setCoding(activeProject(view, sessionId) === undefined ? undefined : view?.snapshot?.coding)
+          return view
+        }, () => api.projectInfo(), sessionId, signal)
         if (signal.aborted) return
         if (result === undefined) {
           project = undefined
@@ -115,6 +126,17 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
             if (signal.aborted || !sameProject(latest, result.project)) throw new Error('当前会话已切换，请重新读取工程。')
             return api.saveProjectDetails({ projectRoot: overview.root, patch })
           },
+          async knowledge(action) {
+            const latest = activeProject(await host.getView(), sessionId)
+            if (signal.aborted || latest?.hostInstanceId === undefined || !sameProject(latest, result.project)) {
+              throw new Error('当前会话已切换，请重新读取工程。')
+            }
+            const response = await api.knowledge({ ...action, context: {
+              hostInstanceId: latest.hostInstanceId, workspaceId: latest.workspaceId, sessionId: latest.sessionId,
+            } })
+            if (signal.aborted) throw new Error('当前会话已切换，请重新读取工程。')
+            return response
+          },
         })
       } catch (error) {
         if (!signal.aborted) setState({ phase: 'error', message: errorMessage(error, '读取工程失败。') })
@@ -123,6 +145,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
 
     const unsubscribe = host.onView?.(view => {
       const next = activeProject(view, sessionId)
+      setCoding(next === undefined ? undefined : view.snapshot?.coding)
       if (project !== undefined && sameProject(next, project)) return
       project = next
       if (next !== undefined) {
@@ -140,7 +163,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId, revision])
 
-  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} />
+  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} coding={coding} />
 
   return (
     <>
@@ -160,39 +183,23 @@ interface DetailsEditor {
   draft: ProjectDetailsPatch
 }
 
-function ProjectOverview({ workspace, refresh }: {
+function ProjectOverview({ workspace, refresh, coding }: {
   workspace: Extract<WorkspaceState, { phase: 'ready' }>
   refresh: () => void
+  coding: NonNullable<ProjectHostView['snapshot']>['coding']
 }) {
   const { overview } = workspace
   const [details, setDetails] = useState(overview.details)
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
-  const [showKnowledge, setShowKnowledge] = useState(false)
-  const knowledgePanel = useRef<HTMLDivElement>(null)
-  const browseButton = useRef<HTMLButtonElement>(null)
-  const restoreFocus = useRef(false)
   const hardware = details?.hardware ?? emptyHardware
   const declaration = details?.declaration ?? emptyDeclaration
-
-  useLayoutEffect(() => {
-    if (showKnowledge) knowledgePanel.current?.focus()
-    else if (restoreFocus.current) browseButton.current?.focus()
-    restoreFocus.current = showKnowledge
-  }, [showKnowledge])
-
-  if (showKnowledge) return (
-    <div ref={knowledgePanel} tabIndex={-1}>
-      <KnowledgeBrowser onBack={() => setShowKnowledge(false)} />
-    </div>
-  )
 
   return (
     <>
       <header className={styles.header}>
         <h1>{overview.displayName || '工程'}</h1>
         <div className={styles.actions}>
-          <button ref={browseButton} type="button" onClick={() => setShowKnowledge(true)}>浏览知识库</button>
           <button type="button" onClick={refresh}>重新读取</button>
         </div>
       </header>
@@ -231,12 +238,10 @@ function ProjectOverview({ workspace, refresh }: {
         </dl>
         <p className={styles.note}>实际使用的 SDK、Pack 与宏以构建输入和日志为准。</p>
       </section>
-      <ProjectKnowledgeCard key={overview.root} projectRoot={overview.root} part={hardware.part}
-        onRegisterPart={async part => {
-          const saved = await workspace.save({ hardware: { ...hardware, part } })
-          setDetails(saved)
-          setNotice(`已在 mcustudio.json 登记完整料号 ${part}。`)
-        }} />
+      <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root}
+        preview={coding?.agentPreset === 'mcu' && coding.permissionMode !== undefined && coding.permissionMode !== 'read-only'
+          && coding.planMode !== true ? workspace.knowledge : undefined} />
+      <SessionKnowledgeEvidence messages={coding?.messages} run={workspace.knowledge} />
       {editor === undefined ? null : (
         <ProjectDetailsDialog editor={editor} signal={workspace.signal} save={workspace.save}
           onDismiss={() => setEditor(undefined)}
@@ -247,6 +252,29 @@ function ProjectOverview({ workspace, refresh }: {
           }} />
       )}
     </>
+  )
+}
+
+function SessionKnowledgeEvidence({ messages, run }: {
+  messages: CodingView['messages'] | undefined
+  run: Extract<WorkspaceState, { phase: 'ready' }>['knowledge']
+}) {
+  const queries = (messages ?? []).flatMap(message => message.blocks.flatMap(block =>
+    block.type === 'tool-call' && block.name === 'knowledge_query' && block.knowledgeEvidence !== undefined
+      ? [{ id: `${message.id}:${block.id}`, evidence: block.knowledgeEvidence, request: block.args }] : []))
+  if (queries.length === 0) return null
+  return (
+    <section className={styles.card}>
+      <h2>当前会话的知识查询证据</h2>
+      {queries.slice(-10).reverse().map(({ id, request, evidence }) => (
+        <details key={id}>
+          <summary>{evidence.pin.skillId}@{evidence.pin.version} · {request.slice(0, 120)}</summary>
+          <KnowledgeEvidenceView evidence={evidence} read={(evidenceRef, offset) =>
+            run({ kind: 'source', binding: 'session', pin: evidence.pin, evidenceRef,
+              ...(offset === undefined ? {} : { offset }) })} />
+        </details>
+      ))}
+    </section>
   )
 }
 

@@ -17,7 +17,7 @@ const BUILD_COMMAND = /(?:keil_build\.py|keil_project\.py[^\n]*\b(?:build|rebuil
 
 const FLASH_COMMAND = /(?:pyocd_tool\.py[^\n]*\bflash\b|openocd[^\n]*\b(?:program|flash)\b|\bjlink(?:exe)?\b[^\n]*\b(?:flash|loadbin|loadfile)\b|\bprobe-rs\b[^\n]*\b(?:download|run)\b|\bUV4(?:\.exe)?\b[^\n]*\s-f\b)/iu
 
-const SOURCE_EDIT_TOOLS = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'mcu_peripheral_edit'])
+const SOURCE_EDIT_TOOLS = new Set(['write_file', 'edit_file', 'move_file', 'delete_file'])
 
 function commandText(args: unknown): string {
   if (typeof args === 'string') return args

@@ -3,7 +3,6 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { parseHostResult, PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
-import { installSyntheticKnowledgeAssets } from '@agent-desktop/knowledge-assets/testing'
 import { createDemoService, runHostProcess, type HostPort, type HostService, type HostSnapshot } from '../src/index.js'
 import { codingFixture } from './coding-fixture.ts'
 
@@ -112,109 +111,6 @@ async function waitForResult(port: FakePort, id: string): Promise<Record<string,
 }
 
 describe('runHostProcess', () => {
-  it('binds a fresh catalog choice explicitly through the scoped projectKnowledge RPC', async () => {
-    const root = fixture.temp()
-    const assetsRoot = join(root, 'assets')
-    const installed = await installSyntheticKnowledgeAssets({ root: assetsRoot, workspace: join(root, 'fixtures') })
-    const hardware = installed.hardware_v1
-    const catalogFile = join(root, 'catalog.json')
-    const target = { vendor: 'puya', family: 'DEMO', part: 'DEMO001', package_definition_id: 'DEMO001:LQFP64', instance: 'instance:usart1' }
-    const entry = {
-      release: {
-        id: 'release:demo', package: hardware, format_version: 'mcu-kb/0.3',
-        structure_profile: 'mcu-kb-deep/0.5-review', query_contract: 'mcu-kb-query/0.3', ruleset_ref: installed.ruleset,
-        sdk_binding_ref: { ...installed.sdk_binding_v1, version: 'missing' },
-        sdk_ref: { id: 'demo-sdk', version: '1.0.0', content_fingerprint: `sha256-tree:${'a'.repeat(64)}` },
-      },
-      target, directory: installed.sourceDirectory('puya.demo/1.0.0'),
-      base: { id: 'basis:demo', clock_inputs: { source_hz: 8_000_000 } },
-    }
-    const writeCatalog = (...entries: unknown[]) => writeFileSync(catalogFile, JSON.stringify({ format: 'mcu-desktop-knowledge-catalog/0.1', packages: entries }))
-    const missing = { ...entry, release: { ...entry.release, package: { ...hardware, version: 'missing' } } }
-    writeCatalog(entry, missing)
-    const service = await fixture.open(root, [{ text: 'working', waitForAbort: true }], {
-      env: { MCU_KNOWLEDGE: '1', MCU_KNOWLEDGE_CATALOG: catalogFile, MCU_KNOWLEDGE_ROOT: assetsRoot },
-      knowledge: { store: () => installed.store },
-    })
-    const port = fakePort()
-    const host = runHostProcess({ port, createService: () => service })
-    try {
-      port.send({ ...HELLO, mode: 'coding', workspaceRoot: root })
-      await host.ready
-      await service.start()
-      const { workspaceId, sessionId } = service.snapshot().coding!
-      const context = { hostInstanceId: 'host-1', workspaceId, sessionId }
-      const request = (id: string, params: unknown = { context }) => {
-        port.send(call(id, 'projectKnowledge', params))
-        return waitForResult(port, id)
-      }
-      const read = async (id: string) => {
-        const result = await request(id)
-        expect(result).toMatchObject({ ok: true })
-        const parsed = parseHostResult('projectKnowledge', result['value'])
-        if (!parsed.ok) throw new Error(parsed.error.message)
-        return parsed.value
-      }
-      for (const field of ['hostInstanceId', 'workspaceId', 'sessionId']) {
-        expect(await request(field, { context: { ...context, [field]: 'stale' } })).toMatchObject({ ok: false, error: { code: 'not-found' } })
-      }
-      const before = await read('before')
-      expect(before).toMatchObject({ status: 'unbound', revision: null, choices: [
-        { id: hardware.id, version: hardware.version, contentFingerprint: hardware.content_fingerprint,
-          part: target.part, packageDefinitionId: target.package_definition_id, instance: target.instance },
-      ] })
-      const originalKey = before.choices[0]!.catalogKey
-      writeCatalog(missing, { ...entry, base: { clock_inputs: { source_hz: 8_000_000 }, id: 'basis:demo' } })
-      expect((await read('reordered')).choices[0]!.catalogKey).toBe(originalKey)
-      const set = (id: string, catalogKey: string, expectedRevision: number | null = null, part = 'demo001') =>
-        request(id, { context, change: { catalogKey, expectedRevision, part } })
-      writeCatalog({ ...entry, directory: join(root, 'different-catalog-directory') })
-      expect(await set('stale-directory', originalKey)).toMatchObject({ ok: false })
-      const revised = { ...entry, base: { ...entry.base, clock_inputs: { source_hz: 16_000_000 } } }
-      writeCatalog(revised, missing)
-      expect(await set('stale-catalog', originalKey)).toMatchObject({ ok: false })
-      const chosen = (await read('revised')).choices[0]!
-      expect(chosen.catalogKey).not.toBe(originalKey)
-      expect(await set('wrong-part', chosen.catalogKey, null, 'DEMO002')).toMatchObject({ ok: false })
-
-      expect(await service.submit('hold turn')).toMatchObject({ accepted: true })
-      expect(await set('during-turn', chosen.catalogKey)).toMatchObject({ ok: false, error: { code: 'busy' } })
-      expect((await read('read-during-turn')).revision).toBeNull()
-      await service.abort()
-      await expect.poll(() => service.activeTasks()).toEqual([])
-
-      const installedHardware = installed.store.resolve(hardware, { kind: 'hardware' })
-      if (installedHardware.status !== 'ok') throw new Error(installedHardware.message)
-      const payload = join(assetsRoot, installedHardware.location, 'system', 'core.json')
-      const originalPayload = readFileSync(payload)
-      writeFileSync(payload, '{}')
-      expect(await set('corrupt-after-list', chosen.catalogKey)).toMatchObject({ ok: false })
-      expect(await read('corrupt-unbound')).toMatchObject({ status: 'unavailable', choices: [], revision: null })
-      writeFileSync(payload, originalPayload)
-
-      expect(await set('bind', chosen.catalogKey)).toMatchObject({ ok: true, value: {
-        status: 'bound', revision: 1, binding: chosen, problem: expect.stringMatching(/SDK binding/u),
-      } })
-      const bindingPath = join(service.knowledgeAbout().settings!.hostRoot!, 'projects', `${workspaceId}.json`)
-      const binding = JSON.parse(readFileSync(bindingPath, 'utf8'))
-      expect(binding).toMatchObject({ target, base: revised.base, assets: { hardware, ruleset: installed.ruleset, sdk_binding: null } })
-      expect(await set('stale-revision', chosen.catalogKey)).toMatchObject({ ok: false })
-      expect(await set('repeat', chosen.catalogKey, 1)).toMatchObject({ ok: true, value: { status: 'bound', revision: 1 } })
-      writeCatalog(missing)
-      expect(await read('catalog-removed')).toMatchObject({ status: 'bound', revision: 1, binding: chosen, choices: [] })
-      writeFileSync(payload, '{}')
-      expect(await read('corrupt-bound')).toMatchObject({ status: 'invalid', revision: 1, binding: chosen, choices: [] })
-      writeFileSync(payload, originalPayload)
-      writeCatalog({ ...revised, defaults: { max_abs_baud_error_ppm: 5000 } })
-      const next = (await read('new-defaults')).choices[0]!
-      expect(await set('replace', next.catalogKey, 1)).toMatchObject({ ok: true, value: { status: 'bound', revision: 2, binding: next } })
-      writeFileSync(bindingPath, '{broken')
-      expect(await read('invalid-file')).toMatchObject({ status: 'invalid', revision: null, choices: [next] })
-      expect(await set('invalid-file-write', next.catalogKey)).toMatchObject({ ok: false })
-      expect(readFileSync(bindingPath, 'utf8')).toBe('{broken')
-    } finally { await host.dispose() }
-  })
-
   it('round trips a useful Coding Git failure with empty outputs', async () => {
     const { service: stub } = stubService()
     const snapshot = stub.snapshot()
@@ -536,6 +432,11 @@ describe('runHostProcess', () => {
     stub.service.saveCustomEndpoint = () => saveEndpoint
     stub.service.listCustomEndpoints = () => [saveEndpoint]
     stub.service.probeCustomEndpoint = async () => [{ id: 'm1' }]
+    stub.service.refreshModelCatalog = async () => ({
+      models: [{ providerId: 'opencode-go', providerName: 'OpenCode Go', modelId: 'deepseek-v4.1-flash', modelName: 'DeepSeek V4.1 Flash', reasoningEfforts: ['high'] }],
+      aborted: false,
+      failedProviders: [],
+    })
     const host = runHostProcess({ port, createService: () => stub.service })
     try {
       port.send({ ...HELLO, mode: 'coding' })
@@ -557,6 +458,17 @@ describe('runHostProcess', () => {
       port.send(call('p-probe', 'providers', { op: 'probeEndpoint', baseUrl: 'http://x' }))
       expect(await waitForResult(port, 'p-probe')).toMatchObject({
         ok: true, value: { op: 'probeEndpoint', result: { ok: true, models: [{ id: 'm1' }] } },
+      })
+
+      port.send(call('p-refresh', 'providers', { op: 'refreshModelCatalog', providerId: 'opencode-go' }))
+      expect(await waitForResult(port, 'p-refresh')).toMatchObject({
+        ok: true,
+        value: {
+          op: 'refreshModelCatalog',
+          models: [{ providerId: 'opencode-go', modelId: 'deepseek-v4.1-flash' }],
+          aborted: false,
+          failedProviders: [],
+        },
       })
     } finally {
       await host.dispose()

@@ -4922,7 +4922,9 @@
     {
       "path": "packages/client/ui-settings-general/src/client/locales.ts",
       "sourcePath": "packages/client/ui-settings-general/src/client/locales.ts",
-      "sha256": "8c6e1dfaa94da0c1eca09380880b2af4802b8268e8f1bb7f8ceaf87ac41049d4"
+      "sha256": "8c6e1dfaa94da0c1eca09380880b2af4802b8268e8f1bb7f8ceaf87ac41049d4",
+      "change": "Add settings navigation group labels for every shipped locale.",
+      "localSha256": "06753a01e381479080b082855a920cc8b83e86435122dab711b61b7912af112a"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/settings-document-store.ts",
@@ -4942,12 +4944,23 @@
     {
       "path": "packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
       "sourcePath": "packages/client/ui-settings-general/src/client/SettingsRoot.module.css",
-      "sha256": "c61ed2371dd6e86c0e850658f84edc9cc45c5662e61b5340d2235ba4a2ec1d9f"
+      "sha256": "c61ed2371dd6e86c0e850658f84edc9cc45c5662e61b5340d2235ba4a2ec1d9f",
+      "change": "Style the grouped settings navigation rail and its narrow-screen horizontal strip.",
+      "localSha256": "b7e919662bbe8563c35cbabc8cb8ec6f5c146ebd038bc87fde9327791ae74f81"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/SettingsRoot.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/SettingsRoot.tsx",
-      "sha256": "a22a6629c0caf23dd0f6cf7acf6d00d3c738f44d821d1849099c6dff44ab90e2"
+      "sha256": "a22a6629c0caf23dd0f6cf7acf6d00d3c738f44d821d1849099c6dff44ab90e2",
+      "change": "Group the settings navigation into Agent / Interface / System like ThinkRail, with a distinct icon per section.",
+      "localSha256": "db979650e9739df109849b8f4cfe7ec7228b1faf7f3a855165d1f97087599444"
+    },
+    {
+      "path": "packages/client/ui-settings-general/src/client/settings-nav.ts",
+      "sourcePath": "packages/client/ui-settings-general/src/client/settings-nav.ts",
+      "sha256": "be8674b6d8597d1c0a61d2df1a63fbd7199ce22a450dee54a295546dd2d69368",
+      "change": "Local settings navigation group mapping (product-specific addition).",
+      "localSha256": "be8674b6d8597d1c0a61d2df1a63fbd7199ce22a450dee54a295546dd2d69368"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/shell-store.ts",
@@ -7785,7 +7798,9 @@
     {
       "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
       "sourcePath": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
-      "sha256": "cfa626e86ca6562415a88dc95ade0087a9393680ba5db2680dd6b674dd2a4ae1"
+      "sha256": "cfa626e86ca6562415a88dc95ade0087a9393680ba5db2680dd6b674dd2a4ae1",
+      "change": "Accept the refreshModelCatalog provider request in the settings bridge type.",
+      "localSha256": "206d49f434ca644fa7c3a45f0f9547a5d757de66cd304e42376f8adac8fa6287"
     },
     {
       "path": "packages/client/ui-settings-providers/src/client/locales.ts",
@@ -7798,8 +7813,8 @@
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
-      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status.",
-      "localSha256": "ae558f03d2f15024f0cff3f24508ad620e73e1dc3fd466f06583c51e492fb088"
+      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status; add a model-catalog refresh action for provider-added models.",
+      "localSha256": "a984227fe266298bef66f6594f9c00866bee86f8eac65502a15546f9323d237d"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",

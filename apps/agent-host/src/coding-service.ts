@@ -15,8 +15,6 @@ import { lstat, open } from 'node:fs/promises'
 import { delimiter, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   createCodingTools,
-  PeripheralEditRecoveryError,
-  preparePeripheralEdits,
   codingCommandAccess,
   boundMcpContent,
   createCommandOutputStore,
@@ -35,7 +33,7 @@ import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/pa
 import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import { resolveStateRoot } from './state-root.js'
 import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
-  CodingGoalView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView, ProjectKnowledgeChange, ProjectKnowledgeView } from '@agent-desktop/desktop-protocol'
+  CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
   defaultAgentDir,
@@ -53,6 +51,7 @@ import {
   listModelCatalog,
   listProviderStatus,
   probeCustomEndpoint,
+  refreshProviderCatalogs,
   removeCustomEndpoint,
   resolveDefaultModel,
   saveCustomEndpoint,
@@ -79,21 +78,37 @@ import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readS
 import { buildCodingSystemPromptForPreset, codingRuntimeContext } from './coding-system-prompt.js'
 import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveRequestedAgentPreset, resolveSavedAgentPreset, type AgentPresetDefinition } from './agent-presets/index.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
-import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
-import type { AssetRef, RemoveAssetOptions, RemoveReport } from '@agent-desktop/knowledge-assets'
+import { collectKnowledgeEvidence, knowledgeEvidenceAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
+import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
+import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
+import { readVerifiedSkillText } from './knowledge/source-tools.js'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
 import {
-  KnowledgeRuntime,
-  readKnowledgeSettings,
-  type BindProjectInput,
-  type KnowledgeHistoryRecord,
-  type KnowledgeRuntimeDeps,
-  type KnowledgeSettings,
-  type ProjectKnowledgeBinding,
-  type ReplayResult,
+  KnowledgeSkillStore,
+  knowledgeSnapshotFromLock,
+  readProjectKnowledgeLock,
+  syncProjectKnowledgeReference,
+  reconcileSessionKnowledgeReferences,
+  readKnowledgeSnapshotFromSessionFile,
+  resolveKnowledgeSnapshot,
+  readKnowledgeReviews,
+  reviewedForQuery,
+  defaultKnowledgeReviewFile,
+  KnowledgeSourceError,
+  readKnowledgeEvidence,
+  readKnowledgeSource,
+  searchKnowledgeSources,
+  KNOWLEDGE_SNAPSHOT_METADATA,
+  KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA,
+  KNOWLEDGE_SNAPSHOT_FORMAT,
+  type KnowledgeSourceReadOptions,
+  type KnowledgeSourceSearchOptions,
+  type KnowledgeSkillEntry,
+  type KnowledgeSnapshot,
 } from './knowledge/index.js'
+import { readStoredKnowledgeBinding, removeStoredKnowledgeBinding, writeStoredKnowledgeBinding } from './knowledge/session-binding.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
@@ -123,8 +138,21 @@ export interface CodingServiceDeps {
   baseline?: () => Promise<GitWorktreeSnapshot>
   /** Test seam for a failed submission-attempt journal write. */
   beforeMarkAttempted?: () => void
-  /** 知识能力的测试注入点（store/执行器/发布屏障）；生产装配不传。 */
-  knowledge?: KnowledgeRuntimeDeps
+}
+
+function knowledgeBindingViewFromSnapshot(
+  snapshot: KnowledgeSnapshot,
+  sessionId: string,
+  problem?: string,
+): CodingKnowledgeBindingView {
+  return {
+    status: 'snapshot',
+    sessionId,
+    ...(snapshot.part === undefined ? {} : { part: snapshot.part }),
+    ...(snapshot.packageName === undefined ? {} : { packageName: snapshot.packageName }),
+    skills: snapshot.skills,
+    ...(problem === undefined ? {} : { problem }),
+  }
 }
 
 /** Failure returned when a preset cannot be applied to the current session. */
@@ -143,6 +171,7 @@ function permissionRank(mode: CodingPermissionMode): number {
 }
 
 export interface CodingService extends HostService {
+  knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
   submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion(ref: CodingQuestionRef): Promise<boolean>
@@ -193,17 +222,8 @@ export interface CodingService extends HostService {
   saveCustomEndpoint(input: SaveCustomEndpointInput): CustomEndpointView
   removeCustomEndpoint(id: string): readonly CustomEndpointView[]
   probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
-  /** 知识绑定入口（用户确认导入后由宿主调用）；未启用返回 undefined。 */
-  knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined
-  projectKnowledge(change?: ProjectKnowledgeChange): ProjectKnowledgeView
-  /** 卸载受管版本；工程/历史/目录登记仍引用时拒绝。未启用返回 undefined。 */
-  knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined
-  /** 知识调用历史（原回执、发起会话与执行档案）；未启用返回空。 */
-  knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[]
-  /** 历史重放：核对原资产/快照/执行环境后重新执行并比较结果。 */
-  knowledgeReplay(recordId: string, sessionId?: string): Promise<ReplayResult | undefined>
-  /** 知识能力当前状态（诊断用）：是否启用、Skill 根与启用配置。 */
-  knowledgeAbout(): { readonly enabled: boolean; readonly skillPaths: readonly string[]; readonly settings?: KnowledgeSettings }
+  /** Host 权威的当前会话知识绑定；硬件页签必须以此为准。 */
+  knowledgeBinding(): CodingKnowledgeBindingView | undefined
 }
 
 interface PendingApproval {
@@ -216,7 +236,6 @@ interface PendingApproval {
 const APPROVAL_TIMEOUT_MS = 60_000
 const CODING_CAPABILITIES_FILE = 'coding-capabilities.json'
 /** Pi 会话元数据：知识调用摘要（完整回执在宿主历史目录）。 */
-const KNOWLEDGE_RECORD_METADATA = 'desktop.knowledge.record'
 const PREFERENCES_MIGRATED_FILE = 'preferences-migrated.json'
 const LEGACY_PERMISSION_FILE = 'permissions.json'
 const GOAL_ROUND_LIMIT = 1000
@@ -686,7 +705,7 @@ function readOnlyRootsOf(env: NodeJS.ProcessEnv): string[] {
   })
 }
 
-const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files'] as const
+const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files', 'knowledge_source_search', 'knowledge_source_read'] as const
 
 function subagentMaxConcurrent(env: NodeJS.ProcessEnv): 1 | 2 {
   const raw = env.MCU_CODING_SUBAGENTS_MAX_CONCURRENT?.trim()
@@ -704,7 +723,6 @@ interface CodingRunState {
   attachmentDisplay?: CodingPromptAttachments
   state: 'idle' | 'running' | 'cancelled' | 'failed'
   startedAt: number
-  peripheralEditRequested?: true
 
 }
 
@@ -736,6 +754,21 @@ export function createCodingService(
   const piAgentDir = absoluteEnvPath(env, 'MCU_PI_AGENT_DIR')
   const preferenceDir = absoluteEnvPath(env, 'MCU_PREFERENCE_DIR')
   const evidenceKeyDir = absoluteEnvPath(env, 'MCU_EVIDENCE_KEY_DIR') ?? preferenceDir
+  const knowledgeStoreRoot = preferenceDir !== undefined && !pathInsideOrUnknown(workspaceRoot, preferenceDir)
+    ? join(preferenceDir, 'knowledge') : undefined
+  const openKnowledgeStore = (): KnowledgeSkillStore | undefined =>
+    knowledgeStoreRoot === undefined ? undefined : new KnowledgeSkillStore({ root: knowledgeStoreRoot })
+  const readCurrentKnowledgeLock = (pendingSessionTarget: string) => {
+    const store = openKnowledgeStore()
+    return store === undefined ? readProjectKnowledgeLock(workspaceRoot) : syncProjectKnowledgeReference(store, workspaceRoot, pendingSessionTarget)
+  }
+  const discardSessionKnowledge = (id: string, store = openKnowledgeStore()): void => {
+    const file = sessionFileFor(agentDir, id)
+    rmSync(file, { force: true })
+    removeStoredKnowledgeBinding(stateRoot, id)
+    store?.removeReference(file, 'session')
+  }
+  const knowledgeReviewFile = absoluteEnvPath(env, 'MCU_KNOWLEDGE_REVIEWS') ?? defaultKnowledgeReviewFile()
   const globalPromptDir = join(piAgentDir ?? defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
@@ -794,33 +827,6 @@ export function createCodingService(
   /** 旧工作区权限文件：只读兼容，不再写入（见 PREFERENCES_MIGRATED_FILE）。 */
   const legacyPermissionFile = join(stateRoot, 'config', LEGACY_PERMISSION_FILE)
   const preferencesMigratedFile = join(stateRoot, 'config', PREFERENCES_MIGRATED_FILE)
-  /**
-   * 知识能力默认关闭：`readKnowledgeSettings` 只在 `MCU_KNOWLEDGE=1` 时返回配置。
-   * 关闭时不注册工具、不追加 Skill 路径、不写绑定或历史，启动与会话恢复保持基线。
-   */
-  const knowledgeSettings = readKnowledgeSettings(workspaceRoot, env)
-  const knowledge = knowledgeSettings === undefined ? undefined : new KnowledgeRuntime({
-    workspaceRoot,
-    workspaceId,
-    settings: knowledgeSettings,
-    sessionId: () => activeSessionId,
-    turnId: () => run?.turnId,
-    ...deps.knowledge,
-    onRecord: (record) => {
-      // 会话历史只留证据摘要；完整回执按会话写在宿主历史目录。
-      session?.appendMetadata(KNOWLEDGE_RECORD_METADATA, {
-        record_id: record.record_id,
-        request_id: record.request_id,
-        operation: record.operation,
-        context_ref: record.context_ref,
-        release_id: record.release.id,
-        outcome: record.outcome,
-        reason: record.reason,
-        project_revision: record.project_revision,
-        recorded_at: record.recorded_at,
-      })
-    },
-  })
   let permissionMode: CodingPermissionMode = readOnlyLimit ? 'read-only' : 'workspace-write'
   let permissionSource: PermissionSource = readOnlyLimit ? 'env-ceiling' : 'fallback'
   let permissionNotice: string | undefined
@@ -901,6 +907,7 @@ export function createCodingService(
     applyPermission('workspace-write', 'fallback')
   }
   let sessionFile = sessionFileFor(agentDir, activeSessionId)
+  let knowledgeBindingView: CodingKnowledgeBindingView | undefined
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const approvals = new CodingApprovalGate()
   let mcp: McpManager | undefined
@@ -989,6 +996,7 @@ export function createCodingService(
   let streamingAssistant = ''
   let history: readonly HostMessageEntry[] = []
   let modelRetries = restoreModelRetries([])
+  let pendingKnowledgeMetadata: { sessionId: string; snapshot: KnowledgeSnapshot; problem?: string } | undefined
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
   let backgroundJobs: BackgroundJobManager | undefined
@@ -1246,6 +1254,7 @@ const settleFinalizing = async (): Promise<void> => {
           && !submissionJournalBroken
           && durableQueue.size === 0 && activeEntry?.blank !== false && activePresetProblem === undefined,
         ...(activePresetProblem === undefined ? {} : { agentPresetBroken: activePresetProblem }),
+        ...(knowledgeBindingView === undefined ? {} : { knowledgeBinding: knowledgeBindingView }),
         ...(contextUsage === undefined ? {} : { contextUsage: {
           ...contextUsage,
           percent: contextUsage.percent === null ? null : Math.min(100, Math.max(0, Math.round(contextUsage.percent))),
@@ -1582,11 +1591,34 @@ const settleFinalizing = async (): Promise<void> => {
     catch { /* The index stays authoritative; a later successful open retries the proof. */ }
   }
 
-  const open = async (presetOverride?: AgentPresetDefinition): Promise<void> => {
-    resetEnforcementSummary()
-    if (binding === undefined) return
+  /** Read-only binding projection; must work before a model binding exists. */
+  const knowledgeBindingForDisplay = (preset: AgentPresetDefinition): CodingKnowledgeBindingView => {
+    if (preset.capabilities.knowledge === 'none') return { status: 'unavailable', sessionId: activeSessionId, skills: [] }
+    if (activeSessionId === startupBlankId && !startupBlankClaimed) {
+      return { status: 'preview', sessionId: activeSessionId, skills: [] }
+    }
+    const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
+    if (stored !== undefined) return knowledgeBindingViewFromSnapshot(stored, activeSessionId)
+    const persisted = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile) : {}
+    if (persisted.snapshot !== undefined) return knowledgeBindingViewFromSnapshot(persisted.snapshot, activeSessionId, persisted.problem)
+    return { status: 'unbound', sessionId: activeSessionId, skills: [], ...(persisted.problem === undefined ? {} : { problem: persisted.problem }) }
+  }
+
+  type PreparedKnowledgeSession = { handle: HostSessionHandle; activate(): void; dispose(): void }
+  const open = async (presetOverride?: AgentPresetDefinition, pendingSnapshot?: KnowledgeSnapshot): Promise<PreparedKnowledgeSession | undefined> => {
+    let preparing = pendingSnapshot !== undefined
+    if (!preparing) {
+      resetEnforcementSummary()
+      knowledgeBindingView = undefined
+    }
     const preset = presetOverride ?? presetFor(activeSessionId)
-    loadPermission(activeSessionId)
+    const knowledgeEnabled = preset.capabilities.knowledge !== 'none'
+    const startupPreview = activeSessionId === startupBlankId && !startupBlankClaimed
+    if (binding === undefined) {
+      knowledgeBindingView = knowledgeBindingForDisplay(preset)
+      return
+    }
+    if (!preparing) loadPermission(activeSessionId)
     const executionMode = permissionMode
     const executionPlanMode = planMode
     const executionModelId = binding.model.id
@@ -1599,17 +1631,240 @@ const settleFinalizing = async (): Promise<void> => {
     const python = canMutate && embeddedSkills ? await embeddedPython : undefined
     const toolConfig = embeddedSkills && preferenceDir !== undefined && !pathInsideOrUnknown(workspaceRoot, preferenceDir)
       ? join(preferenceDir, 'embeddedskills', 'tools.json') : undefined
-    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', 'mcu_peripheral_edit'])
+    const knowledgeStore = knowledgeEnabled ? openKnowledgeStore() : undefined
+    let knowledgePaths: string[] = []
+    let knowledgeEntries: KnowledgeSkillEntry[] = []
+    let knowledgeSnapshot: KnowledgeSnapshot | undefined
+    let knowledgeProblem: string | undefined
+    if (knowledgeEnabled) {
+      const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
+      const persisted = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile) : {}
+      const snapshot = pendingSnapshot ?? stored ?? persisted.snapshot
+      if (persisted.problem !== undefined) knowledgeProblem = persisted.problem
+      if (snapshot !== undefined) {
+        knowledgeSnapshot = snapshot
+        if (knowledgeStore === undefined) {
+          knowledgeProblem ??= 'knowledge store is unavailable'
+        } else {
+          let referenceReady = true
+          if (snapshot.skills.length > 0 && !preparing) {
+            try {
+              knowledgeStore.reconcileReference('session', sessionFile, () => snapshot.skills)
+            } catch (error) {
+              referenceReady = false
+              knowledgeProblem = `knowledge session reference is unavailable: ${error instanceof Error ? error.message : String(error)}`
+            }
+          }
+          if (referenceReady) {
+            const resolved = resolveKnowledgeSnapshot(snapshot, knowledgeStore)
+            knowledgePaths = [...resolved.paths]
+            knowledgeEntries = [...resolved.entries]
+            if (resolved.problems.length > 0) knowledgeProblem = resolved.problems.join('; ')
+          }
+        }
+      }
+    }
+    let nextKnowledgeBinding: CodingKnowledgeBindingView
+    if (!knowledgeEnabled) {
+      nextKnowledgeBinding = { status: 'unavailable', sessionId: activeSessionId, skills: [] }
+    } else if (startupPreview && !preparing) {
+      nextKnowledgeBinding = { status: 'preview', sessionId: activeSessionId, skills: [] }
+    } else if (knowledgeSnapshot !== undefined) {
+      nextKnowledgeBinding = knowledgeBindingViewFromSnapshot(knowledgeSnapshot, activeSessionId, knowledgeProblem)
+    } else {
+      nextKnowledgeBinding = {
+        status: 'unbound',
+        sessionId: activeSessionId,
+        skills: [],
+        ...(knowledgeProblem === undefined ? {} : { problem: knowledgeProblem }),
+      }
+    }
+    if (!preparing) knowledgeBindingView = nextKnowledgeBinding
+    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal'])
     const allowsTool = (name: string): boolean => {
-      if (name === 'mcu_peripheral_edit' && !preset.capabilities.peripheralEdit) return false
       if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
-      if (run?.peripheralEditRequested === true && name !== 'mcu_peripheral_edit' && name !== 'update_goal') return false
       return !disposed && canMutate && !planMode && !cancelPendingSubmissions
         && permissionRank(permissionMode) >= permissionRank(executionMode)
+    }
+    const readManagedSkill = (skillFile: string, path: string) => {
+      if (knowledgeStore === undefined) return undefined
+      const managed = knowledgeEntries.find(entry => relative(join(knowledgeStore.directory(entry), 'SKILL.md'), skillFile) === '')
+      if (managed === undefined) return undefined
+      const entry = installedKnowledgePin(knowledgeStore, managed)
+      if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
+      return readVerifiedSkillText(knowledgeStore.directory(entry), knowledgeStore.manifest(entry), path)
+    }
+    const knowledgeSourceTools = (): readonly ToolDefinition[] => {
+      if (knowledgeStore === undefined || knowledgeSnapshot === undefined || knowledgeEntries.length === 0) return []
+      const store = knowledgeStore
+      const snapshot = knowledgeSnapshot
+      const pinned = (skill: string) => {
+        const pin = snapshot.skills.find(item => item.skillId === skill)
+        if (pin === undefined) throw new Error(`knowledge_source_skill_not_in_snapshot: ${skill}`)
+        const entry = store.get(pin.skillId, pin.version)
+        if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) {
+          throw new Error(`knowledge_source_skill_unavailable: ${pin.skillId}@${pin.version}`)
+        }
+        if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
+        const manifest = store.manifest(entry)
+        return { entry, manifest, directory: store.directory(entry) }
+      }
+      const fieldString = (value: unknown, field: string): string | undefined => {
+        if (value === undefined) return undefined
+        if (typeof value !== 'string' || value === '') throw new Error(`${field} must be a non-empty string`)
+        return value
+      }
+      const fieldInteger = (value: unknown, field: string, minimum: number, maximum: number): number | undefined => {
+        if (value === undefined) return undefined
+        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
+          throw new Error(`${field} must be an integer between ${minimum} and ${maximum}`)
+        }
+        return value
+      }
+      return [{
+        name: 'knowledge_source_search',
+        label: 'Search Knowledge Sources',
+        description: 'Search the pinned Skill manual chunks or managed SDK originals. Returns chunk or file locations; every returned source file is verified against the Skill manifest before reading.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['skill', 'scope', 'query'],
+          properties: {
+            skill: { type: 'string', minLength: 1, maxLength: 128 },
+            scope: { type: 'string', enum: ['manual', 'sdk', 'all'] },
+            query: { type: 'string', minLength: 1, maxLength: 256 },
+            limit: { type: 'integer', minimum: 1, maximum: 50 },
+            path: { type: 'string', minLength: 1, maxLength: 512 },
+          },
+        } as never,
+        async execute(_toolCallId, input, signal) {
+          signal?.throwIfAborted()
+          const params = recordOf(input)
+          const skill = fieldString(params?.['skill'], 'skill')
+          const query = fieldString(params?.['query'], 'query')
+          const scope = params?.['scope']
+          if (skill === undefined || query === undefined
+            || (scope !== 'manual' && scope !== 'sdk' && scope !== 'all')) {
+            throw new Error('knowledge_source_search requires skill, scope and query.')
+          }
+          const limit = fieldInteger(params?.['limit'], 'limit', 1, 50)
+          const path = fieldString(params?.['path'], 'path')
+          const target = pinned(skill)
+          signal?.throwIfAborted()
+          try {
+            const options: KnowledgeSourceSearchOptions = {
+              directory: target.directory,
+              manifest: target.manifest,
+              scope,
+              query,
+              ...(limit === undefined ? {} : { limit }),
+              ...(path === undefined ? {} : { path }),
+            }
+            const result = searchKnowledgeSources(options)
+            return {
+              content: [{
+                type: 'text' as const,
+                text: `Skill: ${target.entry.skillId}@${target.entry.version}\nContent fingerprint: ${target.entry.contentFingerprint}\n${JSON.stringify(result, null, 2)}`,
+              }],
+              details: {
+                skillId: target.entry.skillId,
+                version: target.entry.version,
+                contentFingerprint: target.entry.contentFingerprint,
+                result,
+              },
+            }
+          } catch (error) {
+            if (error instanceof KnowledgeSourceError) {
+              throw new Error(`knowledge_source_search_failed (${error.code}): ${error.message}`)
+            }
+            throw error
+          }
+        },
+      }, {
+        name: 'knowledge_source_read',
+        label: 'Read Knowledge Source',
+        description: 'Read a verified source. Pass evidenceRef from a query result, or use scope with a manual chunk/section or a managed SDK path. The source file is verified against the pinned Skill manifest.',
+        parameters: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['skill'],
+          properties: {
+            skill: { type: 'string', minLength: 1, maxLength: 128 },
+            scope: { type: 'string', enum: ['manual', 'sdk'] },
+            evidenceRef: { type: 'object', additionalProperties: true, required: ['source_id'], properties: {
+              source_id: { type: 'string' }, chunk_id: { type: 'string' }, section_slug: { type: 'string' },
+              sdk_path: { type: 'string' }, line: { type: 'integer', minimum: 1 },
+            } },
+            chunkId: { type: 'string', minLength: 1, maxLength: 128 },
+            sectionSlug: { type: 'string', minLength: 1, maxLength: 256 },
+            ordinal: { type: 'integer', minimum: 0, maximum: 100_000 },
+            path: { type: 'string', minLength: 1, maxLength: 512 },
+            line: { type: 'integer', minimum: 1, maximum: 10_000_000 },
+            offset: { type: 'integer', minimum: 0, maximum: 10_000_000 },
+            limit: { type: 'integer', minimum: 1, maximum: 1_000 },
+          },
+        } as never,
+        async execute(_toolCallId, input, signal) {
+          signal?.throwIfAborted()
+          const params = recordOf(input)
+          const skill = fieldString(params?.['skill'], 'skill')
+          const scope = params?.['scope']
+          if (skill === undefined) throw new Error('knowledge_source_read requires skill.')
+          const evidenceRef = params?.['evidenceRef'] === undefined ? undefined : knowledgeEvidenceAt(params['evidenceRef'])
+          if (evidenceRef !== undefined && ['scope', 'chunkId', 'sectionSlug', 'ordinal', 'path', 'line'].some(key => params?.[key] !== undefined)) {
+            throw new Error('knowledge_source_read requires a single source locator.')
+          }
+          const chunkId = fieldString(params?.['chunkId'], 'chunkId')
+          const sectionSlug = fieldString(params?.['sectionSlug'], 'sectionSlug')
+          const path = fieldString(params?.['path'], 'path')
+          const ordinal = fieldInteger(params?.['ordinal'], 'ordinal', 0, 100_000)
+          const line = fieldInteger(params?.['line'], 'line', 1, 10_000_000)
+          const offset = fieldInteger(params?.['offset'], 'offset', 0, 10_000_000)
+          const limit = fieldInteger(params?.['limit'], 'limit', 1, 1_000)
+          const target = pinned(skill)
+          signal?.throwIfAborted()
+          try {
+            const page = { ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }) }
+            const explicitTarget = (): KnowledgeSourceReadOptions => {
+              if (scope !== 'manual' && scope !== 'sdk') throw new Error('knowledge_source_read requires scope or evidenceRef.')
+              return {
+              directory: target.directory,
+              manifest: target.manifest,
+              scope,
+              ...(chunkId === undefined ? {} : { chunkId }),
+              ...(sectionSlug === undefined ? {} : { sectionSlug }),
+              ...(ordinal === undefined ? {} : { ordinal }),
+              ...(path === undefined ? {} : { path }),
+              ...(line === undefined ? {} : { line }),
+              ...page,
+              }
+            }
+            const result = evidenceRef === undefined ? readKnowledgeSource(explicitTarget()) : readKnowledgeEvidence(target, evidenceRef, page)
+            return {
+              content: [{
+                type: 'text' as const,
+                text: `Skill: ${target.entry.skillId}@${target.entry.version}\nContent fingerprint: ${target.entry.contentFingerprint}\n${JSON.stringify(result, null, 2)}`,
+              }],
+              details: {
+                skillId: target.entry.skillId,
+                version: target.entry.version,
+                contentFingerprint: target.entry.contentFingerprint,
+                result,
+              },
+            }
+          } catch (error) {
+            if (error instanceof KnowledgeSourceError) {
+              throw new Error(`knowledge_source_read_failed (${error.code}): ${error.message}`)
+            }
+            throw error
+          }
+        },
+      }]
     }
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
+    let preparedJobs: BackgroundJobManager | undefined
     const handle = await openHostSession({
       cwd: workspaceRoot,
       agentDir,
@@ -1623,7 +1878,7 @@ const settleFinalizing = async (): Promise<void> => {
         mode: executionMode,
         planMode: executionPlanMode,
         subagents: env.MCU_CODING_SUBAGENTS === '1',
-        knowledgeEnabled: preset.capabilities.knowledge !== 'none' && knowledge !== undefined,
+        knowledgeEnabled: preset.capabilities.knowledge !== 'none' && knowledgeEntries.length > 0,
       }),
       dynamicSuffix: [
         ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
@@ -1636,10 +1891,22 @@ const settleFinalizing = async (): Promise<void> => {
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
+        const knowledgeGuidance = (): string | undefined => {
+          if (knowledgeEntries.length === 0) return undefined
+          const reviews = readKnowledgeReviews(knowledgeReviewFile)
+          const queryAvailable = canMutate && knowledgeEntries.some(entry => {
+            const current = knowledgeStore?.get(entry.skillId, entry.version)
+            return current !== undefined && current.contentFingerprint === entry.contentFingerprint
+              && current.authorization.execute && reviewedForQuery(reviews, current) !== undefined
+          })
+          const tools = queryAvailable
+            ? 'Use knowledge_source_search/read to verify manual and SDK evidence, and knowledge_query for contract facts.'
+            : 'Use knowledge_source_search/read to verify manual and SDK evidence. knowledge_query is unavailable in this session because it is read-only, plan mode, not execution-authorized, or not covered by a trusted review; state the gap instead of inventing facts.'
+          return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Do not substitute another version by name.`
+        }
+        const guidance = knowledgeGuidance()
         return [
-          ...(knowledge === undefined || !canMutate || !preset.capabilities.peripheralEdit ? [] : [
-            'For changes to MCU peripheral parameters, first inspect the existing sources and evidence. Submit the concrete parameters, evidence, preserved behavior and exact source edits together through mcu_peripheral_edit before changing any files. The Host requests confirmation and applies only that edit. Do not use generic writes, commands or MCP for these changes. If the user declines or the proposal expires, stop. After success, present the actual changes and the session Build control for build verification.',
-          ]),
+          ...(guidance === undefined ? [] : [guidance]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
         ]
@@ -1705,20 +1972,20 @@ const settleFinalizing = async (): Promise<void> => {
           readOnlyTools: () => {
             const names = new Set<string>(READ_ONLY_SUBAGENT_TOOL_NAMES)
             const trustedPath = trustedPathOf(env)
-            return createCodingTools({
+            const tools = createCodingTools({
               workspaceRoot,
               ledger: new ApprovalLedger(),
               mode: 'read-only',
               planMode: false,
               readOnlyRoots: [
                 ...(embeddedSkills ? [embeddedSkillsRoot] : []),
-                ...(embeddedSkills ? knowledge?.skillPaths ?? [] : []),
                 ...externalReadOnlyRoots,
                 ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
               ],
               ...(trustedPath === undefined ? {} : { trustedPath }),
               ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
-            }).filter(tool => names.has(tool.name))
+            })
+            return [...tools, ...knowledgeSourceTools()].filter(tool => names.has(tool.name))
           },
         },
       } : {}),
@@ -1727,14 +1994,15 @@ const settleFinalizing = async (): Promise<void> => {
       model: binding.model,
       mode: 'coding',
       promptTemplatePaths: [globalPromptDir, projectPromptDir],
+      readManagedSkill,
       skillPaths: embeddedSkills ? [
         embeddedSkillsRoot,
-        ...(knowledge?.skillPaths ?? []),
+        ...knowledgePaths,
       ] : [],
       skillCatalogPriorityPaths: embeddedSkills ? [
         ...['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
           .map(name => join(embeddedSkillsRoot, name)),
-        ...(knowledge?.skillPaths ?? []),
+        ...knowledgePaths,
       ] : [],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
@@ -1746,12 +2014,15 @@ const settleFinalizing = async (): Promise<void> => {
           planMode: executionPlanMode,
           readOnlyRoots: [
             ...(embeddedSkills ? [embeddedSkillsRoot] : []),
-            ...(embeddedSkills ? knowledge?.skillPaths ?? [] : []),
             ...externalReadOnlyRoots,
             ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
           ],
           supportsImages: () => supportsImages(),
           onBackgroundJobs: manager => {
+            if (preparing) {
+              preparedJobs = manager
+              return
+            }
             const previous = backgroundJobs
             backgroundJobs = manager
             // A rebuild can replace the toolset without going through closeCurrent;
@@ -1854,78 +2125,43 @@ const settleFinalizing = async (): Promise<void> => {
           }
         }
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
-        if (preset.capabilities.knowledge !== 'none' && knowledge !== undefined) tools.push(knowledge.tool(), knowledge.referenceTool())
-        if (preset.capabilities.peripheralEdit && knowledge !== undefined && canMutate) tools.push({
-          name: 'mcu_peripheral_edit',
-          label: 'Confirm Peripheral Edit',
-          description: 'Submit a set of exact peripheral source changes. A pin change requires a source_checked route and occupancy evidence under the project binding. After user confirmation the Host re-validates and writes, returning the actual diff.',
+        if (canMutate && knowledgeStore !== undefined && knowledgeSnapshot !== undefined && knowledgeEntries.length > 0) tools.push({
+          name: 'knowledge_query',
+          label: 'Query Knowledge Skill',
+          description: 'Query a pinned project knowledge Skill. Read its SKILL.md first and pass the request fields declared by that Skill; the Host verifies the locked version, user authorization and trusted review before executing.',
           parameters: {
-            type: 'object', additionalProperties: false, required: ['summary', 'changes'],
+            type: 'object',
+            additionalProperties: false,
+            required: ['skill', 'request'],
             properties: {
-              summary: { type: 'string', minLength: 1, maxLength: 2000, description: 'Describe the target instance and pin, current and target values, preserved behavior, evidence, and gaps' },
-              changes: { type: 'array', minItems: 1, maxItems: 6, items: {
-                type: 'object', additionalProperties: false, required: ['path', 'edits'],
-                properties: {
-                  path: { type: 'string' },
-                  edits: { type: 'array', minItems: 1, items: {
-                    type: 'object', additionalProperties: false, required: ['oldText', 'newText'],
-                    properties: { oldText: { type: 'string' }, newText: { type: 'string' } },
-                  } },
-                },
-              } },
+              skill: { type: 'string', minLength: 1, maxLength: 128 },
+              request: { type: 'object', additionalProperties: true },
             },
           } as never,
-          async execute(toolCallId, input, signal) {
-            const owner = run
-            if (owner?.turnId === undefined || owner.state !== 'running' || owner.peripheralEditRequested === true) {
-              throw new Error('Start a new turn to submit another peripheral edit for review.')
-            }
+          async execute(_toolCallId, input, signal) {
+            signal?.throwIfAborted()
             const params = recordOf(input)
-            const summary = typeof params?.['summary'] === 'string' ? params['summary'].trim() : ''
-            if (summary === '' || summary.length > 2000) throw new Error('Peripheral edit summary must contain 1–2000 characters.')
-            const prepared = preparePeripheralEdits(workspaceRoot, params?.['changes'])
-            owner.peripheralEditRequested = true
-            const pin = usartPinChange(prepared.fileDiffs)
-            const pinEvidence = pin === undefined ? undefined : await knowledge.verifyUsartPinChange(pin, signal)
-            if (signal?.aborted || run !== owner || owner.state !== 'running'
-              || !allowsTool('mcu_peripheral_edit') || permissionMode !== executionMode) {
-              throw new Error('The current session context changed before peripheral edit review.')
+            const skill = typeof params?.['skill'] === 'string' ? params['skill'] : ''
+            const request = recordOf(params?.['request'])
+            if (skill === '' || request === undefined) throw new Error('knowledge_query requires skill and request.')
+            const pin = knowledgeSnapshot.skills.find(item => item.skillId === skill)
+            if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
+            const receipt = await executeBoundKnowledgeQuery({
+              store: knowledgeStore, reviewFile: knowledgeReviewFile, binding: knowledgeSnapshot, pin, request,
+              ...(signal === undefined ? {} : { signal }),
+              allowed: () => !disposed && session === handle && !planMode && !cancelPendingSubmissions
+                && permissionMode !== 'read-only' && presetFor(activeSessionId).id === 'mcu',
+            })
+            return {
+              content: [{
+                type: 'text' as const,
+                text: `Skill: ${pin.skillId}@${pin.version}\nContent fingerprint: ${pin.contentFingerprint}\n${JSON.stringify(receipt, null, 2)}`,
+              }],
+              details: { ...pin, receipt, knowledgeEvidence: { pin, ...collectKnowledgeEvidence(receipt) } },
             }
-            pinEvidence?.recheck()
-            const preview = ['确认本次外设源码改动', summary, ...(pinEvidence === undefined ? [] : [pinEvidence.route]), prepared.preview].join('\n\n')
-            if (preview.length > 8192) throw new Error('The whole change must fit in the review card.')
-            const decision = await questions.ask(owner.turnId, toolCallId, { questions: [{
-              id: 'peripheral-edit', text: preview, options: [
-                { id: 'approve', label: '确认并写入' },
-                { id: 'deny', label: '拒绝改动' },
-              ],
-            }] }, signal)
-            const approved = ('answers' in decision.details ? decision.details.answers as CodingQuestionSubmission['answers'] : undefined)?.[0]
-            if (decision.details['status'] !== 'answered' || approved?.selected.length !== 1
-              || approved.selected[0] !== 'approve' || approved.custom !== undefined || signal?.aborted
-              || run !== owner || owner.state !== 'running' || !allowsTool('mcu_peripheral_edit') || permissionMode !== executionMode) {
-              throw new Error('Peripheral edit was not approved or the current session context changed.')
-            }
-            let diffs: ReturnType<ReturnType<typeof preparePeripheralEdits>['apply']>['fileDiffs']
-            let message = '已写入本次确认的源码改动，可查看实际 Diff。'
-            try {
-              pinEvidence?.recheck()
-              diffs = prepared.apply().fileDiffs
-            } catch (error) {
-              if (!(error instanceof PeripheralEditRecoveryError) || error.fileDiffs === undefined) throw error
-              diffs = error.fileDiffs
-              message = `源码改动已写入，暂存文件需要核对。请先处理再构建。\n${error.message}`
-            }
-            for (const diff of diffs) {
-              const key = fileKey(diff.path)
-              fileBackups.set(key, diff.oldText === null ? null : Buffer.from(diff.oldText, 'utf8'))
-              fileAfterChanges.set(key, Buffer.from(diff.newText, 'utf8'))
-              changedFiles.add(key)
-              fileSnapshotVersion += 1
-            }
-            return { content: [{ type: 'text', text: message }], details: { fileDiffs: diffs } }
           },
         })
+        tools.push(...knowledgeSourceTools())
         if (goal !== null && canMutate) tools.push({
           name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
           parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
@@ -1964,9 +2200,37 @@ const settleFinalizing = async (): Promise<void> => {
           notify()
         },
       },
+    }).catch(error => {
+      void preparedJobs?.dispose()
+      throw error
     })
-    session = handle
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
+    if (preparing) {
+      return {
+        handle,
+        activate() {
+          // The current session ID, submission journal and composer drafts stay live.
+          unsubscribeEvents?.()
+          void backgroundJobs?.dispose()
+          session?.dispose()
+          preparing = false
+          backgroundJobs = preparedJobs
+          session = handle
+          resetEnforcementSummary()
+          knowledgeBindingView = nextKnowledgeBinding
+          unsubscribeEvents = handle.session.subscribe(eventText)
+        },
+        dispose() {
+          void preparedJobs?.dispose()
+          handle.dispose()
+        },
+      }
+    }
+    session = handle
+    if (knowledgeProblem !== undefined) {
+      try { handle.appendMetadata(KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA, { problem: knowledgeProblem }) }
+      catch { /* Snapshot diagnostics must not prevent the session from opening. */ }
+    }
     history = handle.messageHistory()
     updateSessionSummary()
     modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
@@ -2021,8 +2285,6 @@ const settleFinalizing = async (): Promise<void> => {
   const closeCurrent = (options: { preserveAttachments?: boolean } = {}): Promise<void> => {
     if (closeCurrentPromise !== undefined) return closeCurrentPromise
     closeCurrentPromise = (async (): Promise<void> => {
-      // 关闭或切换会话时先让旧知识句柄失效。
-      knowledge?.invalidateSession(activeSessionId, 'session closed or switched')
       questions.closeAll('invalidated')
       queueItems = []
       queueRecovery = undefined
@@ -2068,12 +2330,12 @@ const settleFinalizing = async (): Promise<void> => {
 
   /** 会话切换按调用顺序串行：快速连点只会按顺序落到最后一个会话，不会交叉绑定模型。 */
   let switchQueue: Promise<unknown> = Promise.resolve()
-  const switchTo = (sessionId: string, agentPreset?: string): Promise<AgentPresetChangeResult> => {
-    const next = switchQueue.then(() => switchOne(sessionId, agentPreset))
+  const switchTo = (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> => {
+    const next = switchQueue.then(() => switchOne(sessionId, agentPreset, forceReopen))
     switchQueue = next.catch(() => undefined)
     return next
   }
-  const switchOne = async (sessionId: string, agentPreset?: string): Promise<AgentPresetChangeResult> => {
+  const switchOne = async (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> => {
     if (finalizing()) await settleFinalizing()
     const busy = (): AgentPresetChangeResult => ({ ok: false, code: 'agent-preset/busy', message: 'The Coding session is not ready for a preset change.' })
     if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return busy()
@@ -2114,7 +2376,7 @@ const settleFinalizing = async (): Promise<void> => {
       }
       if (currentChanging && targetSubmissionPending(sessionId)) return busy()
       if (sessionId === activeSessionId && !currentChanging && session !== undefined && binding !== undefined
-        && status.status === 'ready') {
+        && status.status === 'ready' && !forceReopen) {
         recordAgentPreset(session, currentPresetResolution.preset)
         return { ok: true }
       }
@@ -2284,12 +2546,21 @@ const settleFinalizing = async (): Promise<void> => {
       }
       persistCodingSessions(stateRoot, [...sessions.values()])
       writeAgentPresetMarker(stateRoot)
+      try {
+        const store = openKnowledgeStore()
+        if (store !== undefined) {
+          syncProjectKnowledgeReference(store, workspaceRoot)
+          reconcileSessionKnowledgeReferences(store, stateRoot, sessions.keys())
+        }
+      } catch { /* Knowledge setup reports unreadable references without blocking the Host. */ }
       const activePresetProblem = savedPresetProblem(sessions.get(activeSessionId))
       if (activePresetProblem !== undefined) {
         status = { status: 'failed', mode: 'coding', reason: 'agent-preset-unavailable', error: activePresetProblem }
         notify()
         return
       }
+      knowledgeBindingView = knowledgeBindingForDisplay(presetFor(activeSessionId))
+      notify()
       const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
       const initial = sessionRoute ?? modelConfig ?? await resolveDefaultRoute()
       if (initial === undefined) {
@@ -2369,14 +2640,100 @@ const settleFinalizing = async (): Promise<void> => {
     return { text: `${text}\n\nAttached files:\n${blocks.join('\n\n')}`, images }
   }
 
+  const persistPendingKnowledgeMetadata = (): void => {
+    const pending = pendingKnowledgeMetadata
+    if (pending === undefined || pending.sessionId !== activeSessionId || session === undefined || !existsSync(sessionFile)) return
+    try {
+      session.appendMetadata(KNOWLEDGE_SNAPSHOT_METADATA, pending.snapshot)
+      if (pending.problem !== undefined) session.appendMetadata(KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA, { problem: pending.problem })
+      if (pending.snapshot.skills.length > 0) {
+        openKnowledgeStore()?.upsertReference({
+          kind: 'session', target: sessionFile, status: 'confirmed', pins: pending.snapshot.skills,
+        })
+      }
+      pendingKnowledgeMetadata = undefined
+    } catch { /* The sidecar remains the authoritative fallback. */ }
+  }
+
+  type PreparedKnowledgePrompt = {
+    handle: HostSessionHandle
+    commit(onAttempt?: () => void): void
+    dispose(): void
+  }
+
+  const prepareKnowledgePrompt = async (handle: HostSessionHandle): Promise<PreparedKnowledgePrompt | undefined> => {
+    const sessionId = activeSessionId
+    if (history.length > 0 || presetFor(sessionId).capabilities.knowledge === 'none') return undefined
+    const target = sessionFile
+    const persisted = existsSync(target) ? readKnowledgeSnapshotFromSessionFile(target) : {}
+    const saved = readStoredKnowledgeBinding(stateRoot, sessionId) ?? persisted.snapshot
+    if (saved === undefined && persisted.problem !== undefined) return undefined
+    const lock = saved === undefined ? readCurrentKnowledgeLock(target) : undefined
+
+    let snapshot: KnowledgeSnapshot
+    let problem: string | undefined
+    try {
+      snapshot = saved ?? knowledgeSnapshotFromLock(lock!)
+    } catch (error) {
+      problem = errorText(error)
+      snapshot = { format: KNOWLEDGE_SNAPSHOT_FORMAT, capturedAt: new Date().toISOString(), targets: [], skills: [] }
+    }
+
+    const store = snapshot.skills.length > 0 ? openKnowledgeStore() : undefined
+    let registered = false
+    let sidecarCreated = false
+    let committed = false
+    let candidate: PreparedKnowledgeSession | undefined
+    const dispose = () => {
+      if (committed) return
+      candidate?.dispose()
+      if (sidecarCreated) {
+        try { removeStoredKnowledgeBinding(stateRoot, sessionId) }
+        catch { return } // Keep the pending reference while the snapshot still exists.
+      }
+      if (registered && saved === undefined) {
+        try { store?.removeReference(target, 'session') }
+        catch { /* A pending reference safely protects against accidental removal. */ }
+      }
+    }
+    try {
+      if (snapshot.skills.length > 0) {
+        if (store === undefined) throw new Error('Knowledge store is unavailable')
+        if (saved !== undefined) store.reconcileReference('session', target, () => snapshot.skills)
+        registered = true
+        candidate = await open(undefined, snapshot)
+        if (candidate === undefined) throw new Error('Knowledge session could not be prepared')
+      }
+      return {
+        handle: candidate?.handle ?? handle,
+        commit(onAttempt) {
+          // Protect the pinned content before writing the snapshot. Mark the attempt only
+          // after validation and immediately before handing the message to Pi.
+          if (saved === undefined) {
+            writeStoredKnowledgeBinding(stateRoot, sessionId, snapshot)
+            sidecarCreated = true
+          }
+          onAttempt?.()
+          committed = true
+          if (persisted.snapshot === undefined) {
+            pendingKnowledgeMetadata = { sessionId, snapshot, ...(problem === undefined ? {} : { problem }) }
+          }
+          if (candidate === undefined) knowledgeBindingView = knowledgeBindingViewFromSnapshot(snapshot, sessionId, problem)
+          else candidate.activate()
+        },
+        dispose,
+      }
+    } catch (error) {
+      dispose()
+      throw error
+    }
+  }
+
   const submitInner = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
     identity?: Parameters<HostSessionHandle['promptSubmission']>[2], gateHeld = false, onAttempt?: () => void): ReturnType<HostService['submit']> => {
     if (disposed) return { accepted: false }
     if (turn === undefined && turnEnding !== undefined) await turnEnding.catch(() => undefined)
     if (status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
-    if (prepared === undefined) {
-      try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
-    }
     const active = compacting || turn !== undefined || run?.state === 'running' || turnStarting
     if (compacting || (active && delivery === undefined)) return { accepted: false }
     if (turnStarting) return { accepted: false }
@@ -2384,6 +2741,7 @@ const settleFinalizing = async (): Promise<void> => {
       return serializeQueueOperation(async () => {
         const handle = session
         if (disposed || status.status !== 'ready' || handle === undefined || !(turn !== undefined || run?.state === 'running')) return { accepted: false }
+        try { text = handle.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
         const composed = prepared ?? collectAttachments(text, attachments)
         try {
           await handle.session.prompt(composed.text, { ...(composed.images.length === 0 ? {} : { images: composed.images as never }),
@@ -2398,6 +2756,7 @@ const settleFinalizing = async (): Promise<void> => {
     pendingTurnStart = start
     turnStarting = true
     const releaseFirstTurn = gateHeld ? undefined : await acquireFirstTurnGate()
+    let knowledge: PreparedKnowledgePrompt | undefined
     try {
       if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
         || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) {
@@ -2408,12 +2767,20 @@ const settleFinalizing = async (): Promise<void> => {
       refreshModelMetadata()
     // 本轮开始时的 Git 基线：在任何状态变更和首个模型/工具动作之前捕获一次。
     // 捕获期间不把 run 标成 running，避免 UI/队列把尚未启动的轮次当成已运行。
-    let baseline: GitWorktreeSnapshot
-    try { baseline = await (deps.baseline ?? (() => readGitWorktreeSnapshot(workspaceRoot)))() } finally { turnStarting = false }
+    const baseline = await (deps.baseline ?? (() => readGitWorktreeSnapshot(workspaceRoot)))()
     if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || runIsRunning()) {
       if (pendingTurnStart === start) pendingTurnStart = undefined
       return { accepted: false }
     }
+    try { knowledge = await prepareKnowledgePrompt(session) } catch { return { accepted: false } }
+    if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
+      || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) return { accepted: false }
+    const sourceText = text
+    try { text = (knowledge?.handle ?? session).normalizeSkillCommand(sourceText) }
+    catch { return { accepted: false, skillError: 'skill-unavailable' } }
+    const composed = prepared === undefined ? collectAttachments(text, attachments)
+      : { ...prepared, text: text + prepared.text.slice(sourceText.length) }
+    const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
     const entry = sessions.get(activeSessionId)
     if (history.length === 0 && entry !== undefined && entry.titleSource !== 'user'
       && (entry.titleSource === 'auto' || entry.name === '当前会话' || /^会话 \d+$/u.test(entry.name))) {
@@ -2427,15 +2794,12 @@ const settleFinalizing = async (): Promise<void> => {
         persistCodingSessions(stateRoot, [...sessions.values()])
       }
     }
-    const composed = prepared ?? collectAttachments(text, attachments)
-    const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
-    if (start.aborted) {
-      pendingTurnStart = undefined
-      notify()
-      return { accepted: false }
-    }
+    try {
+      if (knowledge === undefined) onAttempt?.()
+      else knowledge.commit(onAttempt)
+    } catch { return { accepted: false } }
     pendingTurnStart = undefined
-    onAttempt?.()
+    turnStarting = false
     if (activeSessionId === startupBlankId) startupBlankClaimed = true
     transcript = [...transcript, { role: 'user', text }]
     const runId = run?.runId ?? config.runId
@@ -2460,8 +2824,11 @@ const settleFinalizing = async (): Promise<void> => {
     claimGuardAttempts = 0
     sourceChangedAfterBuild = false
     notify()
-    const startedTurn = (identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)).then(
+    const promptPromise = identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)
+    persistPendingKnowledgeMetadata()
+    const startedTurn = promptPromise.then(
       () => {
+        persistPendingKnowledgeMetadata()
         if (run?.state === 'running') {
           run.state = 'idle'
           if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'unknown' }
@@ -2469,6 +2836,7 @@ const settleFinalizing = async (): Promise<void> => {
         notify()
       },
       (error: unknown) => {
+        persistPendingKnowledgeMetadata()
         turnFailure = error
         lastError = errorText(error)
         status = { ...status, error: lastError }
@@ -2536,8 +2904,9 @@ const settleFinalizing = async (): Promise<void> => {
     turnEnding = turnCompletion
     return { accepted: true, runId }
     } finally {
+      knowledge?.dispose()
       if (pendingTurnStart === start) pendingTurnStart = undefined
-      if (start.aborted) turnStarting = false
+      turnStarting = false
       releaseFirstTurn?.()
     }
   }
@@ -2563,22 +2932,21 @@ const settleFinalizing = async (): Promise<void> => {
   }
   const submissionIdentity = (row: NonNullable<ReturnType<CodingSubmissions['find']>>) => ({ sessionId: activeSessionId, requestId: row.requestId, token: row.token })
   const dispatchSubmission = async (id: string, heldGate?: () => void, onHandoff?: () => void,
-    notDelivered: 'discard' | 'recover' = 'recover'): Promise<boolean> => {
+    notDelivered: 'discard' | 'recover' = 'recover'): ReturnType<HostService['submit']> => {
     const row = submissions?.find(id)
     const handle = session
     if (row === undefined || submissions === undefined || handle === undefined || row.state !== 'accepted') {
       heldGate?.()
-      return false
+      return { accepted: false }
     }
     const journal = submissions
     let attempted = false
     let preparedForHandoff = false
     let gateHanded = false
+    let result: Awaited<ReturnType<HostService['submit']>> = { accepted: false }
     try {
       const { text, attachment } = journal.payload(row)
       if (attachment !== undefined && attachment.images.length > 0 && !supportsImages()) throw new Error('Model cannot receive images')
-      const normalized = handle.normalizeSkillCommand(text)
-      const prepared = attachment === undefined ? undefined : { ...attachment, text: normalized + attachment.text.slice(text.length) }
       preparedForHandoff = true
       const markAttempted = () => {
         deps.beforeMarkAttempted?.()
@@ -2588,15 +2956,15 @@ const settleFinalizing = async (): Promise<void> => {
         onHandoff?.()
       }
       gateHanded = heldGate !== undefined
-      const result = await submit(normalized, undefined, prepared, undefined, submissionIdentity(row), heldGate, markAttempted)
-      if (result.accepted) return true
+      result = await submit(text, undefined, attachment, undefined, submissionIdentity(row), heldGate, markAttempted)
+      if (result.accepted) return result
     } catch { /* An invalid asset or failed handoff needs explicit recovery. */ }
     if (heldGate !== undefined && !gateHanded) heldGate()
     if (!attempted) {
       if (!preparedForHandoff || notDelivered === 'recover') {
         // Invalid assets, journal write failures and queued deliveries never reached Pi: keep the body recoverable.
         failSubmission(id, false)
-        return false
+        return result
       }
       // A first-turn cancellation before the Pi handoff is not a delivery-unknown receipt.
       try {
@@ -2604,11 +2972,11 @@ const settleFinalizing = async (): Promise<void> => {
         submissionRecovery = journal.recovery()
         notify()
       } catch { failSubmission(id, false) }
-      return false
+      return result
     }
     // A failed handoff after Pi received the message needs explicit recovery.
     failSubmission(id, true)
-    return false
+    return result
   }
   const drainDurableQueue = async () => {
     if (disposed || status.status !== 'ready' || submissions === undefined || compacting || refreshingResources || turn !== undefined || run?.state === 'running'
@@ -2624,6 +2992,42 @@ const settleFinalizing = async (): Promise<void> => {
     mode: 'workspace',
     start,
     snapshot,
+    async knowledge(input) {
+      const owner = session
+      const active = () => !disposed && owner !== undefined && session === owner && status.status === 'ready'
+        && input.context.workspaceId === workspaceId && input.context.sessionId === activeSessionId
+        && presetFor(activeSessionId).id === 'mcu'
+      if (!active()) throw new Error('knowledge_context_inactive: an active MCU session is required')
+      const store = openKnowledgeStore()
+      if (store === undefined) throw new Error('knowledge_store_unavailable')
+      const sessionBinding = knowledgeBindingView?.status === 'snapshot' ? knowledgeBindingView : undefined
+      const binding = input.kind === 'source' && input.binding === 'session'
+        ? undefined : knowledgeSnapshotFromLock(syncProjectKnowledgeReference(store, workspaceRoot))
+      const requested = binding ?? sessionBinding
+      const pin = requested?.skills.find(item => sameKnowledgePin(item, input.pin))
+      if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin no longer belongs to this binding')
+      if (input.kind === 'source') {
+        const entry = installedKnowledgePin(store, pin)
+        if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
+        const source = readKnowledgeEvidence({ directory: store.directory(entry), manifest: store.manifest(entry) }, input.evidenceRef,
+          { ...(input.offset === undefined ? {} : { offset: input.offset }), limit: 'sdk_path' in input.evidenceRef ? 20 : 4000 })
+        return source.scope === 'sdk'
+          ? { kind: 'source', pin, label: `${source.path}:${source.lineStart}–${source.lineEnd}`, text: source.text }
+          : { kind: 'source', pin, label: `${source.title || source.sourceId} · ${source.chunkId}`, text: source.text,
+            ...(source.nextOffset === undefined ? {} : { nextOffset: source.nextOffset }) }
+      }
+      const allowed = () => active() && permissionMode !== 'read-only' && !planMode && !presetChanging
+      // Project previews follow the current engineering lock. The active session remains pinned independently.
+      if (binding === undefined) throw new Error('knowledge_context_inactive: a project binding is required')
+      const receipt = await executeBoundKnowledgeQuery({ store, reviewFile: knowledgeReviewFile, binding,
+        pin, request: input.request, preview: true, allowed })
+      const latest = captureKnowledgeSnapshot(workspaceRoot)
+      if (!allowed() || latest.part !== binding.part || latest.packageName !== binding.packageName
+        || !latest.skills.some(item => sameKnowledgePin(item, pin))) throw new Error('knowledge_context_changed: the preview binding changed')
+      const matchesSession = sessionBinding !== undefined && binding.part === sessionBinding.part && binding.packageName === sessionBinding.packageName
+        && sessionBinding.skills.some(item => sameKnowledgePin(item, pin))
+      return { kind: 'preview', pin, matchesSession, receipt }
+    },
     decide(id, decision) {
       const accepted = approvals.decide(id, decision)
       if (accepted) notify()
@@ -2689,9 +3093,11 @@ const settleFinalizing = async (): Promise<void> => {
           const steer = active && input.delivery === 'steer'
           if (steer && input.receipts !== undefined) return { accepted: false, submissionError: 'attachment-steer-unavailable' }
           if (active && input.receipts !== undefined && env.MCU_CODING_ATTACHMENT_QUEUE === '0') return unavailable
-          let text: string
-          try { text = handle.normalizeSkillCommand(input.text) }
-          catch { return { accepted: false, skillError: 'skill-unavailable' } }
+          let text = input.text
+          if (active || durableQueue.size > 0) {
+            try { text = handle.normalizeSkillCommand(text) }
+            catch { return { accepted: false, skillError: 'skill-unavailable' } }
+          }
           if (steer && (!handle.session.isStreaming || text.startsWith('/'))) return unavailable
           if (durableQueue.size >= SUBMISSION_LIMIT) return { accepted: false, submissionError: 'queue-full' }
           refreshModelMetadata()
@@ -2716,9 +3122,11 @@ const settleFinalizing = async (): Promise<void> => {
           } else {
             const releaseReceipts = input.receipts === undefined ? undefined : () => attachmentDrafts.release(input.receipts!)
             gateHanded = release !== undefined
-            if (!await dispatchSubmission(input.requestId, release, releaseReceipts, 'discard')) {
+            const result = await dispatchSubmission(input.requestId, release, releaseReceipts, 'discard')
+            if (!result.accepted) {
               const row = journal.find(input.requestId)
-              return row?.state === 'recovery_required' && row.acknowledgedAt === undefined ? recovery : unavailable
+              if (row?.state === 'recovery_required' && row.acknowledgedAt === undefined) return recovery
+              return result.skillError === undefined ? unavailable : { accepted: false, skillError: result.skillError }
             }
           }
           return { accepted: true }
@@ -2750,11 +3158,9 @@ const settleFinalizing = async (): Promise<void> => {
       if (owner !== session) return { accepted: false }
       if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
       refreshModelMetadata()
-      const sourceText = text
-      try { text = session.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
-      const prepared = attachmentDrafts.consume(sourceText, receipts, supportsImages())
+      const prepared = attachmentDrafts.consume(text, receipts, supportsImages(), false)
       if (typeof prepared === 'string') return { accepted: false, attachmentError: prepared }
-      return submit(sourceText, undefined, text === sourceText ? prepared : { ...prepared, text: text + prepared.text.slice(sourceText.length) })
+      return submit(text, undefined, prepared, undefined, undefined, undefined, () => attachmentDrafts.release(receipts))
     },
     async abort() {
       questions.closeAll('cancelled')
@@ -2928,16 +3334,14 @@ const settleFinalizing = async (): Promise<void> => {
         const entry = sessions.get(startupBlankId)
         if (entry?.blank === true && savedPresetProblem(entry) === undefined
           && (entry.agentPreset ?? DEFAULT_AGENT_PRESET) === requested.preset.id
-          && !targetSubmissionPending(startupBlankId)
-          && (startupBlankId !== activeSessionId || (history.length === 0 && turn === undefined))) {
-          const claimed = startupBlankId === activeSessionId && status.status === 'ready' && session !== undefined
-            ? { ok: true as const }
-            : await switchTo(startupBlankId)
+          && !targetSubmissionPending(startupBlankId)) {
+          startupBlankClaimed = true
+          const claimed = await switchTo(startupBlankId, undefined, true)
           if (claimed.ok) {
-            startupBlankClaimed = true
             notify()
             return startupBlankId
           }
+          startupBlankClaimed = false
         }
       }
       const id = `session-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -2947,14 +3351,31 @@ const settleFinalizing = async (): Promise<void> => {
       sessions.set(id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
       // A failed open restores the previous active session; do not leave an unreachable blank behind.
-      if ((await switchTo(id)).ok) return id
+      if (presetFor(id).capabilities.knowledge !== 'none') {
+        try {
+          const target = sessionFileFor(agentDir, id)
+          const snapshot = knowledgeSnapshotFromLock(readCurrentKnowledgeLock(target))
+          const store = openKnowledgeStore()
+          if (snapshot.skills.length > 0 && store === undefined) throw new Error('knowledge store is unavailable')
+          writeStoredKnowledgeBinding(stateRoot, id, snapshot)
+          if (snapshot.skills.length > 0) {
+            store!.upsertReference({ kind: 'session', target, status: 'confirmed', pins: snapshot.skills })
+          }
+        } catch {
+          // The first submit retries the capture and records any problem.
+        }
+      }
+      if ((await switchTo(id)).ok) {
+        return id
+      }
       sessions.delete(id)
       try { persistCodingSessions(stateRoot, [...sessions.values()]) } catch { /* Keep the in-memory index consistent. */ }
+      try { discardSessionKnowledge(id) } catch { /* Durable snapshots retain their references on cleanup failure. */ }
       return undefined
     },
     async forkSession(sourceMessageId): Promise<string | undefined> {
       if (finalizing()) await settleFinalizing()
-      if (refreshingResources || compacting || turn !== undefined || finalizing() || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
+      if (refreshingResources || compacting || turnStarting || presetChanging || turn !== undefined || finalizing() || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
       const source = sessions.get(activeSessionId)
       if (savedPresetProblem(source) !== undefined) return undefined
       const sourcePreset = resolveSavedAgentPreset(source?.agentPreset)
@@ -2966,12 +3387,40 @@ const settleFinalizing = async (): Promise<void> => {
       if (turnMessages.at(-1) !== boundary || turnMessages.some(row => row.blocks.some(block => block.type === 'tool-call' && (block.status === 'queued' || block.status === 'running')))) return undefined
       const id = `session-${randomUUID()}`
       const file = sessionFileFor(agentDir, id)
-      await forkHostSession(sessionFile, file, sourceMessageId, workspaceRoot)
-      const now = Date.now()
-      sessions.set(id, { id, name: `${source?.name ?? '会话'} · 分支`, titleSource: 'user', createdAt: now, updatedAt: now, blank: false,
-        agentPreset: sourcePreset.preset.id })
-      persistCodingSessions(stateRoot, [...sessions.values()])
-      return (await switchTo(id)).ok ? id : undefined
+      const sourceFile = sessionFile
+      const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
+      const sourceKnowledge = stored === undefined ? readKnowledgeSnapshotFromSessionFile(sourceFile) : { snapshot: stored }
+      if (sourceKnowledge.problem !== undefined) return undefined
+      const forkedSnapshot = sourceKnowledge.snapshot
+      const pins = forkedSnapshot?.skills ?? []
+      const store = pins.length > 0 ? openKnowledgeStore() : undefined
+      if (pins.length > 0 && store === undefined) return undefined
+      let registered = false
+      let created = false
+      let indexed = false
+      try {
+        if (store !== undefined) {
+          store.upsertReference({ kind: 'session', target: file, status: 'pending', pins })
+          registered = true
+        }
+        await forkHostSession(sourceFile, file, sourceMessageId, workspaceRoot)
+        created = true
+        if (forkedSnapshot !== undefined) writeStoredKnowledgeBinding(stateRoot, id, forkedSnapshot)
+        store?.upsertReference({ kind: 'session', target: file, status: 'confirmed', pins })
+        const now = Date.now()
+        sessions.set(id, { id, name: `${source?.name ?? '会话'} · 分支`, titleSource: 'user', createdAt: now, updatedAt: now, blank: false,
+          agentPreset: sourcePreset.preset.id })
+        persistCodingSessions(stateRoot, [...sessions.values()])
+        indexed = true
+        if ((await switchTo(id)).ok) return id
+      } catch { /* Keep the source session selected if the fork could not be committed. */ }
+      sessions.delete(id)
+      try {
+        if (indexed) persistCodingSessions(stateRoot, [...sessions.values()])
+        if (created) discardSessionKnowledge(id, store)
+        else if (registered && !existsSync(file)) store?.removeReference(file, 'session')
+      } catch { /* Any durable fork keeps its references if cleanup cannot finish. */ }
+      return undefined
     },
     async switchSession(sessionId: string, agentPreset?: string): Promise<boolean> {
       return (await switchTo(sessionId, agentPreset)).ok
@@ -3005,7 +3454,7 @@ const settleFinalizing = async (): Promise<void> => {
       try {
         // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
         removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
-        rmSync(sessionFileFor(agentDir, sessionId), { force: true })
+        discardSessionKnowledge(sessionId)
       } catch {
         // 文件删除失败不改变内存索引；下次启动仍会忽略不存在的会话文件。
       }
@@ -3278,6 +3727,12 @@ const settleFinalizing = async (): Promise<void> => {
       refreshModelMetadata()
       return configuredCatalog()
     },
+    async refreshModelCatalog(providerId?: string) {
+      if (finalizing()) await settleFinalizing()
+      const result = await refreshProviderCatalogs(await getProviderRuntime(), providerId === undefined ? {} : { providerId })
+      refreshModelMetadata()
+      return { models: await configuredCatalog(), aborted: result.aborted, failedProviders: result.failedProviders }
+    },
     async setProviderApiKey(providerId: string, apiKey: string): Promise<boolean> {
       const saved = await setProviderApiKey(await getProviderRuntime(), providerId, apiKey)
       if (saved && status.status === 'idle' && session === undefined && activeSessionId !== '') {
@@ -3305,34 +3760,8 @@ const settleFinalizing = async (): Promise<void> => {
     async probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]> {
       return probeCustomEndpoint({ baseUrl, ...(apiKey === undefined ? {} : { apiKey }) })
     },
-    knowledgeBind(input: BindProjectInput): ProjectKnowledgeBinding | undefined {
-      return knowledge?.bindProject(input)
-    },
-    projectKnowledge(change) {
-      if (disposed || closeCurrentPromise !== undefined) throw new Error('Coding session is closing')
-      if (change !== undefined && (compacting || turnStarting || turn !== undefined || run?.state === 'running')) {
-        throw new Error('Wait for the active Coding turn to finish before changing project knowledge.')
-      }
-      return knowledge?.projectKnowledge(change)
-        ?? { status: 'unavailable', revision: null, choices: [], problem: 'MCU_KNOWLEDGE is not enabled.' }
-    },
-    knowledgeRemoveAsset(ref: AssetRef, options?: RemoveAssetOptions): RemoveReport | undefined {
-      return knowledge?.removeAsset(ref, options)
-    },
-    knowledgeHistory(sessionId?: string): readonly KnowledgeHistoryRecord[] {
-      return knowledge?.history(sessionId ?? activeSessionId) ?? []
-    },
-    async knowledgeReplay(recordId: string, sessionId?: string): Promise<ReplayResult | undefined> {
-      if (knowledge === undefined) return undefined
-      const record = knowledge.history(sessionId ?? activeSessionId).find(row => row.record_id === recordId)
-      return record === undefined ? undefined : await knowledge.replay(record)
-    },
-    knowledgeAbout() {
-      return {
-        enabled: knowledge !== undefined,
-        skillPaths: knowledge?.skillPaths ?? [],
-        ...(knowledgeSettings === undefined ? {} : { settings: knowledgeSettings }),
-      }
+    knowledgeBinding() {
+      return knowledgeBindingView
     },
     async readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined> {
       const entry = commandOutputs.get(toolCallId)
@@ -3559,7 +3988,6 @@ const settleFinalizing = async (): Promise<void> => {
       session = undefined
       binding?.dispose()
       binding = undefined
-      knowledge?.invalidateAll('coding service disposed')
       await mcp?.close()
       mcp = undefined
       listeners.clear()

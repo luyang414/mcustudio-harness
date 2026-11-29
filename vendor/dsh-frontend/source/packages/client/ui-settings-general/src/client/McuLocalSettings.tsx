@@ -273,6 +273,32 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
 
   useEffect(() => { void load() }, [])
 
+  const refreshModels = async (): Promise<void> => {
+    const host = window.localDshHost
+    if (host?.providers === undefined) { setFailure('本地 Host 桥不可用。'); return }
+    if (busy) return
+    setBusy(true)
+    setFailure(undefined)
+    setMessage(undefined)
+    try {
+      const result = await host.providers({ op: 'refreshModelCatalog' }) as {
+        models?: readonly ModelEntry[]
+        aborted?: boolean
+        failedProviders?: readonly string[]
+      } | undefined
+      if (result === undefined) throw new Error('模型目录刷新失败。')
+      setModels(result.models ?? [])
+      const failed = result.failedProviders ?? []
+      if (result.aborted === true) setFailure('模型目录刷新超时，已保留原有目录。')
+      else if (failed.length > 0) setFailure(`部分提供方刷新失败：${failed.join('、')}。其余目录已更新。`)
+      else setMessage(`模型目录已刷新，共 ${result.models?.length ?? 0} 个模型。`)
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const hidden = useMemo(() => new Set((preferences.uiModels?.hidden ?? []).map(ref => `${ref.providerId}\u0000${ref.modelId}`)), [preferences.uiModels])
   const filteredModels = useMemo(() => {
     const text = query.trim().toLowerCase()
@@ -538,10 +564,11 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
       {section === 'models' ? (
         <>
           <section className={css.group} data-testid="mcu-model-visibility">
-            <SectionHeading title="模型可见性和高级配置" hint="隐藏只影响模型选择器；高级配置只影响本应用，不改 Pi 的 models.json。容量留空时跟随目录，支持 K / M 写法。" />
+            <SectionHeading title="模型可见性和高级配置" hint="隐藏只影响模型选择器；高级配置只影响本应用，不改 Pi 的 models.json。容量留空时跟随目录，支持 K / M 写法。提供方新增模型后点击「刷新模型目录」从 Pi 目录重新拉取；自定义服务器请在「提供方」中重新检测。" />
             <div className={css.row}>
               <input className={`${css.input} ${css.searchInput}`} value={query} onChange={event => { setQuery(event.currentTarget.value) }} placeholder="搜索模型、provider 或 id…" aria-label="搜索模型" />
               <span className={css.meta}>已隐藏 {hidden.size} 个</span>
+              <Button variant="outline" size="sm" disabled={busy} onClick={() => { void refreshModels() }}>刷新模型目录</Button>
             </div>
             <div className={css.list}>
               {filteredModels.length === 0 ? <p className={css.empty}>没有匹配的模型。</p> : filteredModels.map(entry => {

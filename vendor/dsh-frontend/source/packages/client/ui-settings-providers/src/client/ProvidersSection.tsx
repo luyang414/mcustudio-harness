@@ -45,6 +45,7 @@ export type ProviderRequestView =
   | { op: 'saveEndpoint'; endpoint: { id?: string; name: string; baseUrl: string; apiKey?: string; models: readonly EndpointModelView[] } }
   | { op: 'removeEndpoint'; id: string }
   | { op: 'probeEndpoint'; baseUrl: string; apiKey?: string }
+  | { op: 'refreshModelCatalog'; providerId?: string }
 
 export interface ProvidersInjected {
   /** Raw generic RPC call to the local transport: providers/call → { args: request }. */

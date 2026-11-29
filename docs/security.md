@@ -28,7 +28,7 @@ Pi 继续管理 `.pi` / `.agents` 技能发现、去重、诊断和 Prompt 模�
 
 最终回答证据门禁在 Pi `agent_before_settle` 前检查同一用户轮的 `exec_command` 回执：没有成功回执却声称烧录、擦除、连接或功能/发布验证成功时，Host 注入隐藏 correction 并要求继续重写；再次出现时在会话状态标记证据校验失败。失败、超时、拒绝、取消和未知回执都不算成功证据；门禁只覆盖可识别的动作声明，不替代真实设备观察或人工验收。`claim-guard.test.ts` 覆盖否定/引用/条件句和成功回执，`coding-claim-guard.test.ts` 覆盖失败后纠正与成功放行。
 
-工具动作门禁在 `tool_call` 审批前拒绝本轮没有成功构建回执的 pyOCD/OpenOCD/J-Link/probe-rs 烧录命令，并在构建后再次编辑源码时要求重建；模型必须先构建当前源码再重试烧录。门禁只在工作区存在已知构建入口时启用，避免把没有工程文件的诊断/夹具路径误判成构建缺失。门禁只识别已知构建/烧录命令，不能证明构建产物与目标板匹配，也不替代设备侧校验。Agent 预设只选择提示词、工具和随附 Skill 组合，不能关闭该门禁、授予权限/信任或改变模型与凭据；`standard` 不继承 MCU 随附 Skill、知识工具和只读根。见 [Agent 预设](subsystems/agent-presets.md)。
+工具动作门禁在 `tool_call` 审批前拒绝本轮没有成功构建回执的 pyOCD/OpenOCD/J-Link/probe-rs 烧录命令，并在构建后再次编辑源码时要求重建；模型必须先构建当前源码再重试烧录。门禁只在工作区存在已知构建入口时启用，避免把没有工程文件的诊断/夹具路径误判成构建缺失。门禁只识别已知构建/烧录命令，不能证明构建产物与目标板匹配，也不替代设备侧校验。Agent 预设只选择提示词、工具和随附 Skill 组合，不能关闭该门禁、授予权限/信任或改变模型与凭据；`standard` 不继承 MCU 随附 Skill、项目知识库查询/取证和只读根。见 [Agent 预设](subsystems/agent-presets.md)。
 
 Coding 显式无隔离命令允许可信 PATH 内或绝对路径的可执行文件及内联脚本参数；仅在 `danger-full-access` 且持有匹配的一次性授权时放开命令白名单和参数策略，工作区命令与兼容 task 的预检仍保持限制，命令 cwd 仍在工作区内。Python 子进程在策略回退、Windows ACL 与当前用户三条执行路径均设置 `PYTHONUTF8=1`、`PYTHONIOENCODING=utf-8`，与 stdout / stderr 的增量 UTF-8 解码一致；不对任意工具的自定义编码作推断转换。
 

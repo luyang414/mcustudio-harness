@@ -6,6 +6,7 @@ import type { CodingAction, CodingQuery, DshRevertRequest } from '@agent-desktop
 import ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import type { McuDesktopApi } from '../renderer/src/api.js'
+import type { AccountApi } from '../src/account-contract.js'
 
 const root = resolve(import.meta.dirname, '../../..')
 const desktop = resolve(root, 'apps/desktop')
@@ -96,6 +97,7 @@ describe('sandbox preload bundle', () => {
       await (bridge['codingChanges'] as () => Promise<unknown>)()
       await (bridge['revertChanges'] as (request: DshRevertRequest) => Promise<unknown>)(revert)
       await (bridge['settingsDocument'] as (request: { op: 'open' }) => Promise<unknown>)({ op: 'open' })
+      await (bridge['account'] as AccountApi).state()
       expect(requests.slice(1)).toEqual([
         ['desktop:coding-action', acknowledgement],
         ['desktop:coding-action', answer],
@@ -103,17 +105,23 @@ describe('sandbox preload bundle', () => {
         ['desktop:dsh-coding-changes'],
         ['desktop:dsh-revert-changes', revert],
         ['desktop:dsh-settings-document', { op: 'open' }],
+        ['desktop:account-state'],
       ])
 
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'knowledge', 'projectInfo', 'projectKnowledge', 'saveProjectDetails', 'setProjectKnowledge',
+        'hardware', 'knowledge', 'knowledgeSkills', 'projectInfo', 'saveProjectDetails',
       ])
       await mcu.projectInfo()
-      await mcu.knowledge.list()
-      expect(requests.slice(-2)).toEqual([
-        ['desktop:project-info'], ['desktop:knowledge-list'],
+      await mcu.knowledgeSkills.list()
+      const offlineRegistration = { projectRoot: 'D:\\project', opId: 'registered-reference' }
+      await mcu.knowledgeSkills.forgetOfflineProject(offlineRegistration)
+      await mcu.hardware.pin('workspace:session')
+      expect(requests.slice(-4)).toEqual([
+        ['desktop:project-info'], ['desktop:knowledge-skills-list'],
+        ['desktop:knowledge-skills-forget-offline-project', offlineRegistration],
+        ['desktop:hardware-pin', { sessionId: 'workspace:session' }],
       ])
     }
   })

@@ -81,6 +81,7 @@ export type ProviderRequest =
   | { readonly op: 'removeEndpoint'; readonly id: string }
   | { readonly op: 'probeEndpoint'; readonly baseUrl: string; readonly apiKey?: string }
   | { readonly op: 'modelCatalog' }
+  | { readonly op: 'refreshModelCatalog'; readonly providerId?: string }
 
 export interface CustomEndpointSaveInput {
   readonly id?: string
@@ -100,3 +101,9 @@ export type ProviderResponse =
   | { readonly op: 'removeEndpoint'; readonly endpoints: readonly CustomEndpointView[] }
   | { readonly op: 'probeEndpoint'; readonly result: CustomEndpointProbeResultView }
   | { readonly op: 'modelCatalog'; readonly models: readonly ModelCatalogEntryView[] }
+  | {
+    readonly op: 'refreshModelCatalog'
+    readonly models: readonly ModelCatalogEntryView[]
+    readonly aborted: boolean
+    readonly failedProviders: readonly string[]
+  }

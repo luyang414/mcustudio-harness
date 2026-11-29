@@ -43,7 +43,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
     '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
-    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then query mcu_knowledge; if no skill matches, query directly and state the gap.'] : []),
+    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then use knowledge_query when available or knowledge_source_search/read; if no skill matches, state the gap instead of inventing a Skill name.'] : []),
     '</examples>',
 
     '<working_rules>',
@@ -64,7 +64,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     ...(knowledgeEnabled ? [
       '<knowledge_policy>',
-      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series; otherwise query mcu_knowledge directly and state the gap instead of inventing a Skill name. Follow the skill and its references for the detailed steps. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
+      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series; otherwise state the gap instead of inventing a Skill name. Follow the skill and its references for the detailed steps; use knowledge_query when the session provides it, otherwise use knowledge_source_search/read for manual or SDK evidence. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
       '</knowledge_policy>',
     ] : []),
 

@@ -6,7 +6,7 @@
  */
 import { isUtf8 } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
-import { closeSync, constants, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
 import {
   PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
@@ -193,4 +193,93 @@ export function saveProjectDetails(root: string, input: unknown): ProjectDetails
     throw error
   }
   return { ...previousDetails, ...patch }
+}
+
+export interface ProjectKnowledgePin {
+  readonly skillId: string
+  readonly version: string
+  readonly contentFingerprint: string
+}
+
+const KNOWLEDGE_SKILL_ID = /^kb-(?:mcu|motor|display|sensor|power|rf|board|protocol)-[a-z0-9]+(?:-[a-z0-9]+)+$/u
+const KNOWLEDGE_VERSION = /^[0-9][0-9A-Za-z._+-]{0,63}$/u
+const KNOWLEDGE_FINGERPRINT = /^sha256:[a-f0-9]{64}$/u
+
+function parseProjectKnowledgePins(value: unknown, path: string): readonly ProjectKnowledgePin[] {
+  if (!Array.isArray(value)) throw new Error(`${path} 必须是数组。`)
+  const ids = new Set<string>()
+  return value.map((row, index) => {
+    if (!isPlainRecord(row) || Reflect.ownKeys(row).length !== 3) throw new Error(`${path}[${index}] 格式无效。`)
+    const skillId = Object.getOwnPropertyDescriptor(row, 'skillId')?.value
+    const version = Object.getOwnPropertyDescriptor(row, 'version')?.value
+    const contentFingerprint = Object.getOwnPropertyDescriptor(row, 'contentFingerprint')?.value
+    if (typeof skillId !== 'string' || !KNOWLEDGE_SKILL_ID.test(skillId)
+      || typeof version !== 'string' || !KNOWLEDGE_VERSION.test(version)
+      || typeof contentFingerprint !== 'string' || !KNOWLEDGE_FINGERPRINT.test(contentFingerprint)) {
+      throw new Error(`${path}[${index}] 字段无效。`)
+    }
+    if (ids.has(skillId)) throw new Error(`${path} 包含重复 skillId：${skillId}`)
+    ids.add(skillId)
+    return { skillId, version, contentFingerprint }
+  })
+}
+
+/** 读取工程锁；文件缺失视为空锁，格式错误失败关闭。 */
+export function readProjectKnowledgePins(root: string): readonly ProjectKnowledgePin[] {
+  if (!existsSync(projectConfigPath(root))) return []
+  const current = readDetailsConfig(root)
+  return parseProjectKnowledgePins(current.config['knowledgeSkills'] ?? [], 'mcustudio.json:knowledgeSkills')
+}
+
+/** 原子写入工程锁，保留 mcustudio.json 其他字段。 */
+export function saveProjectKnowledgePins(root: string, pins: readonly ProjectKnowledgePin[], expected?: readonly ProjectKnowledgePin[]): readonly ProjectKnowledgePin[] {
+  const checked = parseProjectKnowledgePins(pins, 'knowledgeSkills')
+  const current = readDetailsConfig(root, true)
+  if (expected !== undefined) {
+    const previous = parseProjectKnowledgePins(current.config['knowledgeSkills'] ?? [], 'mcustudio.json:knowledgeSkills')
+    if (JSON.stringify(previous) !== JSON.stringify(expected)) throw new Error('工程知识锁已变更，请重新读取后重试。')
+    if (checked.length > 0) {
+      const hardware = current.config['hardware']
+      if (!isPlainRecord(hardware) || typeof hardware['part'] !== 'string' || hardware['part'].trim() === ''
+        || typeof hardware['packageName'] !== 'string' || hardware['packageName'].trim() === '') {
+        throw new Error('请先设置工程的 MCU 料号与封装。')
+      }
+    }
+  }
+  const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
+    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
+  )) as Record<string, unknown>
+  const next = `${JSON.stringify({ ...preserved, knowledgeSkills: checked }, null, 2)}\n`
+  const assertCurrent = (): void => {
+    const directory = lstatSync(current.root, { bigint: true })
+    const file = lstatSync(current.path, { bigint: true, throwIfNoEntry: false })
+    const fileMatches = current.file === undefined ? file === undefined : file !== undefined && unchangedConfig(current.file, file)
+    if (!directory.isDirectory() || !sameFile(current.directory, directory) || !fileMatches) {
+      throw new Error('工程目录或 mcustudio.json 已变更，请重新读取后重试。')
+    }
+  }
+  assertCurrent()
+  const temporary = join(current.root, `.mcustudio-${randomUUID()}.tmp`)
+  const mode = current.file === undefined ? 0o666 : Number(current.file.mode & 0o777n)
+  const fd = openSync(temporary, 'wx', mode)
+  try {
+    try {
+      if (process.platform !== 'win32') fchmodSync(fd, mode)
+      writeFileSync(fd, next, 'utf8')
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    assertCurrent()
+    if (current.file === undefined) {
+      linkSync(temporary, current.path)
+      rmSync(temporary)
+    } else {
+      renameSync(temporary, current.path)
+    }
+  } catch (error) {
+    try { rmSync(temporary, { force: true }) } catch { /* Preserve the write failure. */ }
+    throw error
+  }
+  return checked
 }

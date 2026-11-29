@@ -3,10 +3,12 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectKnowledgeView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
-import type { KnowledgeBrowserApi } from './knowledge-browser-contract.js'
+import type { KnowledgeSkillsApi } from './knowledge-skills-contract.js'
+import type { HardwarePinView, HardwareViewsApi } from './hardware-views-contract.js'
+import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
 type CaptionMenuName = 'application' | 'edit'
@@ -280,20 +282,30 @@ const api = Object.freeze({
   mcu: Object.freeze({
     projectInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:project-info') as Promise<unknown>,
     saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
-    projectKnowledge: (): Promise<ProjectKnowledgeView> => ipcRenderer.invoke('desktop:project-knowledge'),
-    setProjectKnowledge: (input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }): Promise<ProjectKnowledgeView> =>
-      ipcRenderer.invoke('desktop:project-knowledge-set', input),
-    knowledge: Object.freeze<KnowledgeBrowserApi>({
-      list: () => ipcRenderer.invoke('desktop:knowledge-list'),
-      read: (ref, document) => ipcRenderer.invoke('desktop:knowledge-read', ref, document),
-      evidence: (ref, id) => ipcRenderer.invoke('desktop:knowledge-evidence', ref, id),
-      importPackage: () => ipcRenderer.invoke('desktop:knowledge-import'),
-      referenceBundles: () => ipcRenderer.invoke('desktop:knowledge-reference-list'),
-      registerReferences: () => ipcRenderer.invoke('desktop:knowledge-reference-register'),
-      searchReferences: (bundle, query) => ipcRenderer.invoke('desktop:knowledge-reference-search', bundle, query),
-      readReference: ref => ipcRenderer.invoke('desktop:knowledge-reference-read', ref),
-      openReferencePdf: ref => ipcRenderer.invoke('desktop:knowledge-reference-pdf', ref),
+    knowledge: (input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult> => ipcRenderer.invoke('desktop:coding-knowledge', input),
+    knowledgeSkills: Object.freeze<KnowledgeSkillsApi>({
+      list: () => ipcRenderer.invoke('desktop:knowledge-skills-list'),
+      installDirectory: () => ipcRenderer.invoke('desktop:knowledge-skills-install-directory'),
+      installZip: () => ipcRenderer.invoke('desktop:knowledge-skills-install-zip'),
+      pin: input => ipcRenderer.invoke('desktop:knowledge-skills-pin', input),
+      unpin: input => ipcRenderer.invoke('desktop:knowledge-skills-unpin', input),
+      authorize: input => ipcRenderer.invoke('desktop:knowledge-skills-authorize', input),
+      remove: input => ipcRenderer.invoke('desktop:knowledge-skills-remove', input),
+      forgetOfflineProject: input => ipcRenderer.invoke('desktop:knowledge-skills-forget-offline-project', input),
     }),
+    hardware: Object.freeze<HardwareViewsApi>({
+      pin: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-pin', { sessionId }) as Promise<HardwarePinView>,
+    }),
+  }),
+  account: Object.freeze<AccountApi>({
+    state: () => ipcRenderer.invoke('desktop:account-state'),
+    login: input => ipcRenderer.invoke('desktop:account-login', input),
+    register: input => ipcRenderer.invoke('desktop:account-register', input),
+    sendMailCode: input => ipcRenderer.invoke('desktop:account-send-mail-code', input),
+    validEmailCode: input => ipcRenderer.invoke('desktop:account-valid-email', input),
+    forgetPassword: input => ipcRenderer.invoke('desktop:account-forget-password', input),
+    updatePassword: input => ipcRenderer.invoke('desktop:account-update-password', input),
+    logout: () => ipcRenderer.invoke('desktop:account-logout'),
   }),
 })
 
@@ -313,6 +325,7 @@ if (process.argv.includes('--local-dsh-host')) {
       studioDesktop,
       getView: api.getView,
       onView: api.onView,
+      account: api.account,
       userTerminal: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-terminal', input),
       nativeOpen: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:dsh-native-open', input),
       sessionExport: (input: unknown): Promise<{ cancelled?: boolean; markdown?: string }> => ipcRenderer.invoke('desktop:dsh-session-export', input),

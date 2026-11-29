@@ -30,10 +30,6 @@
 
 Agent 会话的编译、烧录、调试与串口经 [embeddedskills](../../agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md) 受控命令执行，结果以命令回执与日志为准；不再有独立构建页、构建记录或构建切片用例。
 
-## PY32F072E 知识包
-
-`mcu-knowledge-import.spec.ts` 从「工程 → 浏览知识库」验证取消导入、导入、重复导入和同一用户数据目录重启后的手册与 SDK 检索。运行前在 `MCU_F072E_E2E_PACKAGE` 指定已生成的系列包目录。额外设置 `MCU_F072E_E2E_ENTRY` 并备好本地 `opencode-go` 凭据可一并验证工程知识绑定和会话工具调用。
-
 ## 分批（建议按此顺序逐批跑，先快后慢）
 
 ### 第 1 批：壳体与品牌（快，无需复杂交互）

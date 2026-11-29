@@ -10,15 +10,6 @@ if (!stage || !existsSync(stage)) {
   throw new Error('MCU_DESKTOP_STAGE must point at an existing staging directory (see scripts/desktop-pack.mjs)')
 }
 
-// 知识能力资源是受控可选项：只有 MCU_KNOWLEDGE_PACK=1 的构建才要求并内置
-// 受管 Python、固定依赖、仓库内执行器副本、本地 Schema 与三层 Skill。普通
-// Windows 出包不带 knowledge/，也不因缺少它而失败。
-const knowledgePack = process.env.MCU_KNOWLEDGE_PACK === '1'
-const knowledge = resolve(stage, 'knowledge')
-if (knowledgePack && !existsSync(resolve(knowledge, 'manifest.json'))) {
-  throw new Error('staged knowledge resources are missing; run with MCU_KNOWLEDGE_PACK=1 through pnpm desktop:pack:win')
-}
-
 /** 从仓库外的暂存目录构建未签名 Windows 安装包。 */
 export default {
   appId: 'cn.mcustudio.harness',
@@ -51,8 +42,6 @@ export default {
     { from: resolve(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
     { from: resolve(stage, 'dsh-desktop'), to: 'dsh-desktop' },
     { from: resolve(stage, 'LICENSES'), to: 'LICENSES' },
-    // 知识资源清单是安装目录内知识布局、版本与 SHA-256 的唯一事实来源。
-    ...(knowledgePack ? [{ from: knowledge, to: 'knowledge' }] : []),
     ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),
   ],
   electronDist: resolve(root, 'node_modules', 'electron', 'dist'),

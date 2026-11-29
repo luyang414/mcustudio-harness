@@ -306,6 +306,32 @@ export async function listModelCatalog(
   return entries
 }
 
+/** 刷新 provider 目录的结果：失败的 provider 不影响其余目录更新。 */
+export interface ProviderCatalogRefreshView {
+  aborted: boolean
+  failedProviders: readonly string[]
+}
+
+/**
+ * 强制刷新 Pi 的 provider 模型目录（pi.dev 远程目录叠加到内置静态模型）。
+ * `providerId` 为空时刷新全部 provider；网络失败按 provider 汇总，不抛给调用方。
+ * @param runtime - 与会话 binding 分离的只读 provider runtime。
+ * @param options - 可选单 provider 过滤与取消信号。
+ * @returns 是否超时中止及刷新失败的 provider id。
+ */
+export async function refreshProviderCatalogs(
+  runtime: ModelRuntime,
+  options: { providerId?: string; signal?: AbortSignal } = {},
+): Promise<ProviderCatalogRefreshView> {
+  const result = await runtime.refresh({
+    allowNetwork: true,
+    force: true,
+    ...(options.providerId === undefined ? {} : { providers: [options.providerId] }),
+    signal: options.signal ?? AbortSignal.timeout(20_000),
+  })
+  return { aborted: result.aborted, failedProviders: [...result.errors.keys()] }
+}
+
 /** 默认模型偏好顺序：优先 DeepSeek / Command Go 家的可用模型，否则第一个目录项。 */
 const DEFAULT_PROVIDER_ORDER = ['deepseek', 'commandcode', 'command-go', 'openai', 'anthropic']
 const DEFAULT_MODEL_HINTS = ['deepseek-v4-pro', 'deepseek-v4.1-flash', 'deepseek-v4-flash', 'deepseek-v4.1', 'deepseek']

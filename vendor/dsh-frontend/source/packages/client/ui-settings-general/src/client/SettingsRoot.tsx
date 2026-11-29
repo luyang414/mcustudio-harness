@@ -18,11 +18,15 @@ import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
-  IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
-  IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
+  IconAgentPresetOutlineMedium, IconAlarmClockOutlineMedium, IconApiOutlineMedium, IconArchiveOutlineMedium,
+  IconCloseOutlineRegular, IconCodeOutlineMedium, IconCordisPluginOutlineMedium, IconDataOutlineMedium,
+  IconDatabaseOutlineMedium, IconFolderOpenOutlineMedium, IconListPenOutlineMedium, IconNewChatOutlineMedium,
+  IconPersonalizationOutlineMedium, IconPlayOutlineMedium, IconSettingsOutlineMedium, IconSlidersTwoOutlineMedium,
+  IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ConnectionIndicatorState } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
+import { settingsNavGroups } from './settings-nav.ts'
 import css from './SettingsRoot.module.css'
 import { DesktopUpdateIndicator } from './DesktopUpdateIndicator.tsx'
 
@@ -33,16 +37,52 @@ const CONNECTING_MIN_VISIBLE_MS = 800
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
-  if (id === 'account') return <IconUserOutlineMedium size={16} />
-  if (id === 'models') return <IconDataOutlineMedium size={16} />
-  if (id === 'agent-presets') return <IconAgentPresetOutlineMedium size={16} />
-  if (id === 'plugins') return <IconPersonalizationOutlineMedium size={16} />
-  if (id === 'archived-sessions') return <IconArchiveOutlineMedium size={16} />
-  return <IconSettingsOutlineMedium size={16} />
+  switch (id) {
+    case 'general':
+      return <IconSlidersTwoOutlineMedium size={16} />
+    case 'models':
+    case 'mcu-models':
+      return <IconDataOutlineMedium size={16} />
+    case 'providers':
+      return <IconApiOutlineMedium size={16} />
+    case 'agent-presets':
+      return <IconAgentPresetOutlineMedium size={16} />
+    case 'mcu-templates':
+      return <IconListPenOutlineMedium size={16} />
+    case 'mcu-mcp':
+      return <IconCordisPluginOutlineMedium size={16} />
+    case 'mcu-chat':
+      return <IconNewChatOutlineMedium size={16} />
+    case 'mcu-terminal':
+      return <IconCodeOutlineMedium size={16} />
+    case 'shell':
+      return <IconPlayOutlineMedium size={16} />
+    case 'mcu-notifications':
+      return <IconAlarmClockOutlineMedium size={16} />
+    case 'mcu-environment':
+      return <IconFolderOpenOutlineMedium size={16} />
+    case 'mcu-data':
+      return <IconDatabaseOutlineMedium size={16} />
+    case 'mcu-account':
+    case 'account':
+      return <IconUserOutlineMedium size={16} />
+    case 'plugins':
+      return <IconPersonalizationOutlineMedium size={16} />
+    case 'archived-sessions':
+      return <IconArchiveOutlineMedium size={16} />
+    default:
+      return <IconSettingsOutlineMedium size={16} />
+  }
+}
+
+type NavGroup = {
+  id: string
+  label: string
+  rows: readonly SettingsSectionRow[]
 }
 
 type PanelProps = {
-  rows: readonly SettingsSectionRow[]
+  groups: readonly NavGroup[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   activeId: string | undefined
   onSelect: (id: string) => void
@@ -54,7 +94,8 @@ type PanelProps = {
  * header button, a mask click, and document-level Escape (mounted only while
  * open, so the listener lifetime is the panel's).
  */
-function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ groups, renderSlot, activeId, onSelect, onClose }: PanelProps) {
+  const rows = groups.flatMap(group => group.rows)
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
@@ -78,23 +119,30 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
         <nav className={css.nav}>
           <div className={css.navList}>
-            {rows.map(row => (
-              <button
-                key={row.id}
-                type="button"
-                className={clsx(css.navCell, row.id === active && css.active)}
-                aria-current={row.id === active ? 'true' : undefined}
-                data-modal-autofocus={row.id === active ? '' : undefined}
-                onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
-                onClick={() => { onSelect(row.id) }}
-              >
-                <span className={css.navIcon} aria-hidden="true">
-                  {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
-                    only: row.id, fallback: navIcon(row.id),
-                  })}
-                </span>
-                <span className={css.navLabel}>{row.label}</span>
-              </button>
+            {groups.map(group => (
+              <div key={group.id} className={css.navGroup}>
+                <div className={css.navGroupLabel}>{group.label}</div>
+                <div className={css.navGroupItems}>
+                  {group.rows.map(row => (
+                    <button
+                      key={row.id}
+                      type="button"
+                      className={clsx(css.navCell, row.id === active && css.active)}
+                      aria-current={row.id === active ? 'true' : undefined}
+                      data-modal-autofocus={row.id === active ? '' : undefined}
+                      onFocus={(event) => { event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) }}
+                      onClick={() => { onSelect(row.id) }}
+                    >
+                      <span className={css.navIcon} aria-hidden="true">
+                        {renderSlot('settings.section.icon', { size: 16, active: row.id === active }, {
+                          only: row.id, fallback: navIcon(row.id),
+                        })}
+                      </span>
+                      <span className={css.navLabel}>{row.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
             ))}
           </div>
         </nav>
@@ -136,6 +184,9 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   // freshly localized text on locale change, and the trigger/header/close
   // seats re-render through their own outlets' subscriptions.
   const rows = useSections(s => s)
+  const groups = settingsNavGroups(rows).map(group => ({
+    id: group.id, label: t(group.labelKey), rows: group.rows,
+  }))
   const desktopUpdate = useDesktopUpdate(state => state)
   const connectionState = useConnectionState(state => state)
   const previousConnectionState = useRef(connectionState)
@@ -254,7 +305,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
       </div>
       {open && (
         <SettingsPanel
-          rows={rows}
+          groups={groups}
           renderSlot={renderSlot}
           activeId={activeId}
           onSelect={actions.select}

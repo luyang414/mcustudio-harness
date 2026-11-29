@@ -1,12 +1,14 @@
 /** Electron main：单实例、最小 preload、IPC 转发；Host 在独立 utilityProcess 里。 */
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
+import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type ProjectKnowledgeView, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { Worker } from 'node:worker_threads'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, waitForPendingHostExits, type HostClient } from './host-client.js'
 import { startReplacementHost } from './workspace-host.js'
@@ -35,15 +37,19 @@ import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/d
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/agent-host/workspace-identity'
 import { ProjectWindowRegistry } from './project-window-registry.js'
-import { readProjectDetails, saveProjectDetails } from './project-config.js'
+import { readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
-import { packagedKnowledgeEnvironment, knowledgeEnabledForSession } from './knowledge-resources.js'
-import { detectProjectMcuPart } from './project-mcu.js'
-import { syncProjectSkills } from '@agent-desktop/desktop-host/knowledge'
-import { importKnowledgePackage, listKnowledgePackages, openKnowledgeBrowserStore, readKnowledgeDocument, readKnowledgeEvidence } from './knowledge-browser.js'
-import { KnowledgeReferences } from '@agent-desktop/knowledge-assets'
+import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readKnowledgeReviews, reviewedForQuery, readProjectKnowledgeLock, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
+import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
+import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, reconcileSessionKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
+import { extractKnowledgeZip } from './knowledge-zip.js'
+import type { KnowledgeSkillPinInput, KnowledgeSkillAuthorizeInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
+import type { HardwarePinView } from './hardware-views-contract.js'
+import { AccountClient, type AccountTokenStore } from './account-client.js'
+import type { AccountLoginInput, AccountRegisterInput, AccountMailCodeInput, AccountEmailCodeInput, AccountResetPasswordInput, AccountChangePasswordInput } from './account-contract.js'
+import { loadEnvFiles } from './env-file.js'
 import { assertWorkspaceRootOutsideData, prepareAppPaths, readableWorkspaceStateRoot, resolveAppPaths } from './app-paths.js'
 import { applyImport, clearCache, dataStorageStatus, deleteWorkspaceData, discardImport, DSH_DRAFT_KEY, exportData, MAX_DSH_DRAFTS, prepareImport, resetData, workspaceDraftDeletionScript } from './data-storage.js'
 import { queryWorkspaces } from './query-workspaces.js'
@@ -63,6 +69,11 @@ const smoke = process.env.MCU_DESKTOP_SMOKE === '1'
 const e2e = process.env.MCU_DESKTOP_E2E === '1'
 /** 桌面 CDP 硬件测试可选隐藏窗口；窗口仍创建并保留 CDP target，只是不 show。 */
 const hiddenWindow = process.env.MCU_DESKTOP_HIDDEN === '1'
+// 开发/发布都可用 .env；E2E 默认不读工作区 .env，避免测试继承真实账号或模型凭据。
+loadEnvFiles([
+  process.env.MCUSTUDIO_ENV_FILE?.trim(),
+  ...(e2e ? [] : [join(process.cwd(), '.env')]),
+])
 // Windows 通知中心依赖稳定的 AppUserModelID；开发/打包使用同一 ID，避免通知来源显示为 electron.app。
 app.setAppUserModelId('cn.mcustudio.harness')
 // Electron profile 与应用数据根分开：profile 固定 %APPDATA%\McuStudio Harness，长期数据在 MCUSTUDIO_HOME。
@@ -99,6 +110,47 @@ function assertWorkspaceRootAllowed(root: string): void {
 assertWorkspaceRootAllowed(workspaceRoot)
 prepareAppPaths(appPaths)
 app.setPath('userData', appPaths.electronProfile)
+loadEnvFiles([
+  join(appPaths.home, '.env'),
+  join(dirname(app.getPath('exe')), '.env'),
+  join(process.resourcesPath, '.env'),
+])
+
+const accountTokenFile = join(appPaths.home, 'account', 'token.bin')
+const accountTokenStore: AccountTokenStore = {
+  get() {
+    if (!existsSync(accountTokenFile) || !safeStorage.isEncryptionAvailable()) return undefined
+    try {
+      return safeStorage.decryptString(readFileSync(accountTokenFile))
+    } catch {
+      return undefined
+    }
+  },
+  set(token) {
+    if (!safeStorage.isEncryptionAvailable()) throw new Error('当前系统安全存储不可用，无法保存登录状态。')
+    mkdirSync(dirname(accountTokenFile), { recursive: true })
+    writeFileSync(accountTokenFile, safeStorage.encryptString(token), { mode: 0o600 })
+  },
+  clear() {
+    rmSync(accountTokenFile, { force: true })
+  },
+}
+
+/** 账号服务是可选配置；开发/测试缺省指向旧测试环境，打包版必须显式注入。 */
+function accountServiceBaseUrl(): string | undefined {
+  const configured = process.env.MCU_ACCOUNT_API_BASE?.trim()
+  if (configured !== undefined && configured !== '') return configured
+  return app.isPackaged ? undefined : 'http://mcu-studio-test.mudlife.cn/stage-api'
+}
+
+let accountClient: AccountClient | undefined
+function accountService(): AccountClient {
+  if (accountClient !== undefined) return accountClient
+  const baseUrl = accountServiceBaseUrl()
+  if (baseUrl === undefined) throw new Error('账号服务未配置：请设置 MCU_ACCOUNT_API_BASE。')
+  accountClient = new AccountClient({ baseUrl, tokenStore: accountTokenStore })
+  return accountClient
+}
 
 /** Windows caption fallback before the DSH renderer reports its measured palette. */
 function windowsCaptionFill(): string {
@@ -118,25 +170,6 @@ if (configuredWorkspaceRoot === undefined || configuredWorkspaceRoot.trim() === 
   diagnostic('workspace.default-root', { reason: app.isPackaged ? 'documents' : 'cwd' })
 }
 
-/**
- * 料号或知识绑定变化后同步项目知识库 Skill。
- *
- * 目录清单由 `MCU_KNOWLEDGE_SKILL_CATALOG` 显式提供；未配置时不做任何事，
- * 与知识工具/资产一样保持“可用才接线”。同步失败只记录诊断，不影响工程资料或绑定保存。
- */
-function syncKnowledgeSkills(projectRoot: string): void {
-  const catalogFile = process.env['MCU_KNOWLEDGE_SKILL_CATALOG']?.trim()
-  if (catalogFile === undefined || catalogFile === '') return
-  try {
-    syncProjectSkills({
-      workspaceRoot: projectRoot,
-      preferenceDirectory: appPaths.home,
-      catalogFile,
-    })
-  } catch (error) {
-    diagnostic('knowledge.skill-sync-failed', { reason: error instanceof Error ? error.message : String(error) })
-  }
-}
 process.on('uncaughtExceptionMonitor', (error, origin) => diagnostic('main.fatal', { ...diagnosticError(error), reason: origin }))
 process.on('exit', exitCode => diagnostic('main.exit', { exitCode }))
 app.on('child-process-gone', (_event, details) => diagnostic('child.gone', { reason: `${details.type}:${details.reason}`, exitCode: details.exitCode }))
@@ -366,20 +399,12 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
   const mcpConfigPath = mcpConfigPathFor(stateRoot, mode)
   const piAgentDir = configuredPiAgentDir()
   const packagedRg = app.isPackaged ? join(process.resourcesPath, 'rg.exe') : undefined
-  // 打包后知识资源从安装目录读取；缺清单时不注入，知识调用按配置原因失败，普通 Coding 不受影响。
-  const packagedKnowledge = app.isPackaged ? packagedKnowledgeEnvironment(process.resourcesPath, process.env) : { env: {} }
-  if (app.isPackaged && process.env.MCU_KNOWLEDGE?.trim() === '1' && packagedKnowledge.problem !== undefined) {
-    diagnostic('knowledge.resources-unavailable', { reason: packagedKnowledge.problem.slice(0, 300) })
-  }
-  const knowledgeEnabled = mode === 'coding' && knowledgeEnabledForSession(process.env, packagedKnowledge)
   const next = createHostClient({
     transport: createElectronHostTransport({
       entry: hostEntry,
       diagnostic,
       env: {
         ...process.env,
-        ...packagedKnowledge.env,
-        ...(knowledgeEnabled ? { MCU_KNOWLEDGE: '1' } : {}),
         ...(packagedRg === undefined || !existsSync(packagedRg) ? {} : { MCU_RG_PATH: packagedRg }),
         MCU_SESSION_MODE: mode,
         // Host 使用 Main 持久化的 workspace ID，不在 Host 内重新推断。
@@ -387,6 +412,7 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
         MCU_STATE_ROOT: stateRoot,
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
         MCU_PREFERENCE_DIR: appPaths.home,
+        ...(app.isPackaged ? { MCU_KNOWLEDGE_REVIEWS: '' } : {}),
         ...(piAgentDir === undefined ? {} : { MCU_PI_AGENT_DIR: piAgentDir }),
         MCU_EVIDENCE_KEY_DIR: appPaths.evidenceKeyDir,
         ...(mcpConfigPath === undefined ? {} : { MCU_MCP_CONFIG: mcpConfigPath }),
@@ -925,10 +951,6 @@ function switchingWorkspace(): boolean {
   return workspaceBusy
 }
 
-function assertWorkspaceIdle(): void {
-  if (switchingWorkspace()) throw new Error('工作区正在切换，请稍后重试')
-}
-
 /** 有未完成确认时不能替换活动 Host。 */
 async function assertNoPendingBuildSwitch(projectRoot: string): Promise<void> {
   if ((client.snapshot()?.pending?.length ?? 0) > 0) {
@@ -1026,6 +1048,28 @@ if (!gotLock) {
 
   if (localDsh) {
     let configuringModel = false
+    const requireAccountFrame = (event: Electron.IpcMainInvokeEvent): AccountClient => {
+      if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
+      return accountService()
+    }
+    const requireAccountObject = <T>(input: unknown): T => {
+      if (typeof input !== 'object' || input === null) throw new Error('账号请求格式无效')
+      return input as T
+    }
+    ipcMain.handle('desktop:account-state', async event => requireAccountFrame(event).state())
+    ipcMain.handle('desktop:account-login', async (event, input: unknown) =>
+      requireAccountFrame(event).login(requireAccountObject<AccountLoginInput>(input)))
+    ipcMain.handle('desktop:account-register', async (event, input: unknown) =>
+      requireAccountFrame(event).register(requireAccountObject<AccountRegisterInput>(input)))
+    ipcMain.handle('desktop:account-send-mail-code', async (event, input: unknown) =>
+      requireAccountFrame(event).sendMailCode(requireAccountObject<AccountMailCodeInput>(input)))
+    ipcMain.handle('desktop:account-valid-email', async (event, input: unknown) =>
+      requireAccountFrame(event).validEmailCode(requireAccountObject<AccountEmailCodeInput>(input)))
+    ipcMain.handle('desktop:account-forget-password', async (event, input: unknown) =>
+      requireAccountFrame(event).forgetPassword(requireAccountObject<AccountResetPasswordInput>(input)))
+    ipcMain.handle('desktop:account-update-password', async (event, input: unknown) =>
+      requireAccountFrame(event).updatePassword(requireAccountObject<AccountChangePasswordInput>(input)))
+    ipcMain.handle('desktop:account-logout', async event => requireAccountFrame(event).logout())
     ipcMain.handle('desktop:dsh-terminal', (event, payload: unknown) => {
       if (workspaceBusy || !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive terminal frame')
       const coding = client.snapshot()?.coding
@@ -1138,8 +1182,8 @@ if (!gotLock) {
       pushView()
     }
     const stopHostForDataChange = async (): Promise<void> => {
-      if (dataStorageBusy() || knowledgeImportActive) {
-        throw new Error('工作区、知识导入或数据维护正在进行，请稍后重试。')
+      if (dataStorageBusy()) {
+        throw new Error('工作区或数据维护正在进行，请稍后重试。')
       }
       workspaceBusy = true
       dataMaintenance = true
@@ -1724,157 +1768,340 @@ if (!gotLock) {
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
       const details = saveProjectDetails(projectRoot, input.patch)
-      // 料号确认写入后按工程声明同步项目知识库 Skill；没有配置技能目录清单时是空操作。
-      syncKnowledgeSkills(projectRoot)
       return details
     })
 
-    const knowledgeStoreFor = (event: Electron.IpcMainInvokeEvent) => {
-      if (!isStudioFrame(event)) throw new Error('工程窗口不可用')
-      return openKnowledgeBrowserStore(dataRoot, process.env)
+    const knowledgeSkillStore = (): KnowledgeSkillStore => new KnowledgeSkillStore({ root: appPaths.knowledgeDir })
+    const knowledgeReviewPath = (): string => {
+      const override = app.isPackaged ? undefined : process.env.MCU_KNOWLEDGE_REVIEWS?.trim()
+      return override !== undefined && isAbsolute(override) ? override : defaultKnowledgeReviewFile()
     }
-    ipcMain.handle('desktop:knowledge-list', event => listKnowledgePackages(knowledgeStoreFor(event)))
-    ipcMain.handle('desktop:knowledge-read', (event, ref: unknown, document: unknown) =>
-      readKnowledgeDocument(knowledgeStoreFor(event), ref, document))
-    ipcMain.handle('desktop:knowledge-evidence', (event, ref: unknown, id: unknown) =>
-      readKnowledgeEvidence(knowledgeStoreFor(event), ref, id))
-    const references = new KnowledgeReferences(dataRoot, () => openKnowledgeBrowserStore(dataRoot, process.env))
-    function requireReferenceFrame(event: Electron.IpcMainInvokeEvent): void {
-      if (!isStudioFrame(event)) throw new Error('工程窗口不可用')
-    }
-    ipcMain.handle('desktop:knowledge-reference-list', event => {
-      requireReferenceFrame(event)
-      return references.list()
-    })
-    ipcMain.handle('desktop:knowledge-reference-register', async event => {
-      requireReferenceFrame(event)
-      assertDataWritable()
-      const owner = window
-      if (owner === undefined) return null
-      const selected = await dialog.showOpenDialog(owner, { title: '选择本机系列资料目录', properties: ['openDirectory'] })
-      const directory = selected.filePaths[0]
-      if (selected.canceled || directory === undefined) return null
-      requireReferenceFrame(event)
-      assertDataWritable()
-      if (workspaceBusy) throw new Error('工作区正在切换，请稍后重试。')
-      workspaceBusy = true
+    const projectReferenceTarget = (projectRoot: string): string => join(workspaceRealPath(projectRoot), 'mcustudio.json')
+    const skillView = (store: KnowledgeSkillStore, entry: KnowledgeSkillEntry, pins: readonly { skillId: string; version: string; contentFingerprint: string }[], reviews: ReturnType<typeof readKnowledgeReviews>, reviewProblem: string | undefined): KnowledgeSkillView => {
+      let manifest: KnowledgeSkillManifest | undefined
+      let problem = reviewProblem
       try {
-        return await references.register(directory)
-      } finally {
-        workspaceBusy = false
+        manifest = store.manifest(entry)
+      } catch (error) {
+        problem ??= error instanceof Error ? error.message : String(error)
       }
-    })
-    ipcMain.handle('desktop:knowledge-reference-search', (event, bundle: unknown, query: unknown) => {
-      requireReferenceFrame(event)
-      return references.search(bundle, query)
-    })
-    ipcMain.handle('desktop:knowledge-reference-read', (event, ref: unknown) => {
-      requireReferenceFrame(event)
-      return references.open(ref)
-    })
-    ipcMain.handle('desktop:knowledge-reference-pdf', async (event, ref: unknown) => {
-      requireReferenceFrame(event)
-      const path = await references.originalPdf(ref)
-      requireReferenceFrame(event)
-      const error = await electron.shell.openPath(path)
-      if (error !== '') throw new Error('无法打开 PDF 原件')
-    })
-    async function projectKnowledge(event: Electron.IpcMainInvokeEvent, change?: unknown): Promise<ProjectKnowledgeView> {
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
-      if (!acceptingOperations) throw new Error('应用正在退出')
-      assertDataWritable()
-      assertWorkspaceIdle()
-      const owner = client
-      const coding = owner.snapshot()?.coding
-      const hostInstanceId = owner.instanceId
-      if (coding === undefined || hostInstanceId === undefined
-        || !sameWorkspace(coding.workspaceRoot, projectRoot)) {
-        throw new Error('当前工程的开发会话尚未就绪')
-      }
-      const context = { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }
-      const declaredPart = readProjectDetails(projectRoot)?.hardware?.part.trim()
-      const detection = declaredPart === undefined || declaredPart === '' ? detectProjectMcuPart(projectRoot) : undefined
-      const detectedPart = detection?.status === 'detected' ? detection.detected : undefined
-      const part = declaredPart !== undefined && declaredPart !== '' ? declaredPart : detectedPart?.part
-      let view: ProjectKnowledgeView
-      if (change === undefined) {
-        view = await owner.call('projectKnowledge', { context })
-      } else {
-        if (typeof change !== 'object' || change === null || !('projectRoot' in change) || change.projectRoot !== projectRoot
-          || !('expectedRevision' in change) || !('catalogKey' in change)) throw new Error('工程知识版本选择已失效')
-        if (part === undefined || part === '') throw new Error('请先确认检测到的完整料号或登记完整料号')
-        const parsed = parseHostParams('projectKnowledge', {
-          context, change: { expectedRevision: change.expectedRevision, catalogKey: change.catalogKey, part },
-        })
-        if (!parsed.ok) throw new Error('无效的工程知识版本选择')
-        workspaceBusy = true
-        try {
-          view = await owner.call('projectKnowledge', parsed.value as { context: typeof context; change: { expectedRevision: number | null; catalogKey: string; part: string } })
-        } finally {
-          workspaceBusy = false
-        }
-      }
-      if (owner !== client || buildProjectForSender(event) !== projectRoot || !isStudioFrame(event)) throw new Error('当前工程已切换')
-      const choices = part ? view.choices.filter(choice => choice.part.toLowerCase() === part.toLowerCase()) : []
-      const detected = declaredPart === undefined || declaredPart === ''
-        ? (detectedPart === undefined ? undefined : { part: detectedPart.part, source: detectedPart.source })
-        : undefined
-      const detectionProblem = detection !== undefined && (detection.status === 'conflict' || detection.status === 'missing')
-        ? detection.problem
-        : undefined
-      const problem = view.problem ?? (part === undefined ? detectionProblem ?? '请先在「工程」登记完整料号' : undefined)
-      const result: ProjectKnowledgeView = {
-        ...view,
-        choices,
-        ...(detected === undefined ? {} : { detected }),
+      const review = reviewedForQuery(reviews, entry)
+      return {
+        skillId: entry.skillId,
+        version: entry.version,
+        contentFingerprint: entry.contentFingerprint,
+        integrity: entry.integrity,
+        documentsAuthorized: entry.authorization.documents,
+        executeAuthorized: entry.authorization.execute,
+        reviewed: review !== undefined,
+        ...(review === undefined ? {} : { review: { reviewer: review.reviewer, reviewedAt: review.reviewedAt } }),
+        pinned: pins.some(pin => pin.skillId === entry.skillId && pin.version === entry.version
+          && pin.contentFingerprint === entry.contentFingerprint),
+        installedAt: entry.installedAt,
+        ...(manifest === undefined ? {} : {
+          title: manifest.title,
+          packageId: manifest.package_id,
+          domain: manifest.domain,
+          target: manifest.target,
+          capabilities: manifest.capabilities,
+          ...(manifest.license === undefined ? {} : { license: manifest.license }),
+          ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
+        }),
         ...(problem === undefined ? {} : { problem }),
       }
-      if (change !== undefined && result.status === 'bound') syncKnowledgeSkills(projectRoot)
-      return result
     }
-    ipcMain.handle('desktop:project-knowledge', event => projectKnowledge(event))
-    ipcMain.handle('desktop:project-knowledge-set', (event, change: unknown) => {
-      if (change === undefined) throw new Error('缺少工程知识版本选择')
-      return projectKnowledge(event, change)
+    const knowledgeSkillsView = (projectRoot: string): KnowledgeSkillsView => {
+      const store = knowledgeSkillStore()
+      let recoveryProblem: string | undefined
+      let lock: ReturnType<typeof readProjectKnowledgeLock>
+      try { lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot)) }
+      catch (error) {
+        recoveryProblem = error instanceof Error ? error.message : String(error)
+        lock = readProjectKnowledgeLock(projectRoot)
+      }
+      const pins = lock.skills
+      const reviews = readKnowledgeReviews(knowledgeReviewPath())
+      return {
+        installed: store.list().map(entry => skillView(store, entry, pins, reviews, reviews.problem)),
+        project: pins,
+        targets: lock.targets,
+        offlineProjects: recoveryProblem === undefined ? offlineProjectKnowledgeReferences(store) : [],
+        ...(recoveryProblem === undefined ? {} : { recoveryProblem }),
+        ...(lock.problem === undefined ? {} : { lockProblem: lock.problem }),
+        ...(reviews.problem === undefined ? {} : { reviewProblem: reviews.problem }),
+      }
+    }
+    const readHardwarePinInWorker = (
+      entry: KnowledgeSkillEntry,
+      part: string,
+      packageName: string,
+    ): Promise<Pick<HardwarePinView, 'pack' | 'device' | 'pins' | 'health'>> => new Promise((resolve, reject) => {
+      const worker = new Worker(new URL('./knowledge-view-worker.js', import.meta.url), {
+        workerData: { root: join(appPaths.home, 'knowledge'), entry, part, packageName },
+      })
+      let settled = false
+      const finish = (action: () => void): void => {
+        if (settled) return
+        settled = true
+        void worker.terminate()
+        action()
+      }
+      worker.once('message', (message: unknown) => {
+        if (typeof message !== 'object' || message === null) {
+          finish(() => reject(new Error('硬件视图 Worker 返回无效结果')))
+          return
+        }
+        const result = message as Record<string, unknown>
+        if (result['ok'] === true && result['pin'] !== undefined && result['health'] !== undefined) {
+          const pin = result['pin'] as HardwarePinView
+          finish(() => resolve({ pack: pin.pack, device: pin.device, pins: pin.pins, health: result['health'] as HardwarePinView['health'] }))
+          return
+        }
+        const code = typeof result['code'] === 'string' && result['code'] !== '' ? `${result['code']}: ` : ''
+        finish(() => reject(new Error(`${code}${typeof result['message'] === 'string' ? result['message'] : '硬件视图读取失败'}`)))
+      })
+      worker.once('error', error => finish(() => reject(error)))
+      worker.once('exit', code => {
+        if (!settled) finish(() => reject(new Error(`硬件视图 Worker 已退出：${String(code)}`)))
+      })
     })
-    let knowledgeImportActive = false
-    ipcMain.handle('desktop:knowledge-import', async (event) => {
+    const hardwarePinView = async (event: Electron.IpcMainInvokeEvent, input: unknown): Promise<HardwarePinView> => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件视图')
+      if (typeof input !== 'object' || input === null || typeof (input as { sessionId?: unknown }).sessionId !== 'string') {
+        throw new Error('硬件视图请求缺少会话标识')
+      }
+      const requestedSession = (input as { sessionId: string }).sessionId
+      const hostInstanceId = client.instanceId
+      const coding = client.snapshot()?.coding
+      if (coding === undefined) throw new Error('当前会话尚未就绪')
+      if (!sameWorkspace(coding.workspaceRoot, projectRoot)) throw new Error('当前会话不属于该工程')
+      if (requestedSession !== `${coding.workspaceId}:${coding.sessionId}`) throw new Error('硬件视图请求与当前会话不一致')
+      if (coding.agentPreset === 'standard') throw new Error('标准预设不提供硬件视图')
+      const binding = coding.knowledgeBinding
+      if (binding === undefined) throw new Error('当前 Host 未提供知识绑定状态')
+      if (binding.status === 'unavailable') throw new Error(binding.problem ?? '当前宿主未启用知识库')
+      if (binding.status === 'unbound') throw new Error(binding.problem ?? '当前会话尚未绑定知识包')
+      const details = readProjectDetails(projectRoot)
+      let part = binding.part ?? details?.hardware?.part.trim()
+      let packageName = binding.packageName ?? details?.hardware?.packageName.trim()
+      let pins = binding.skills
+      let source: 'session' | 'project' = 'session'
+      const store = knowledgeSkillStore()
+      if (binding.status === 'preview') {
+        const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
+        if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+        pins = lock.skills
+        part = lock.part
+        packageName = lock.packageName
+        source = 'project'
+      }
+      const requestIdentity = JSON.stringify({
+        hostInstanceId,
+        workspaceRoot: coding.workspaceRoot,
+        sessionId: coding.sessionId,
+        binding: coding.knowledgeBinding,
+        pins,
+      })
+      if (part === undefined || part === '' || packageName === undefined || packageName === '') {
+        throw new Error('请先在「工程」登记完整料号和封装')
+      }
+      let match: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string } | undefined
+      let integrityError: string | undefined
+      for (const candidate of pins) {
+        const entry = store.get(candidate.skillId, candidate.version)
+        if (entry === undefined || entry.contentFingerprint !== candidate.contentFingerprint) continue
+        try {
+          const manifest = store.manifest(entry)
+          const parts = Array.isArray(manifest.target['parts'])
+            ? (manifest.target['parts'] as unknown[]).filter((value): value is string => typeof value === 'string')
+            : typeof manifest.target['part'] === 'string' ? [manifest.target['part']] : []
+          if (parts.includes(part)) {
+            match = candidate
+            break
+          }
+        } catch (error) {
+          const code = error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code : ''
+          integrityError ??= `${code === '' ? '' : `${code}: `}${error instanceof Error ? error.message : String(error)}`
+        }
+      }
+      if (match === undefined) {
+        if (integrityError !== undefined) throw new Error(`知识包完整性校验失败：${integrityError}`)
+        throw new Error('当前工程没有匹配料号的知识包版本')
+      }
+      const entry = store.get(match.skillId, match.version)
+      if (entry === undefined) throw new Error('知识包版本不可用')
+      const views = await readHardwarePinInWorker(entry, part, packageName)
+      const latestCoding = client.snapshot()?.coding
+      const latestPins = binding.status === 'preview' ? readProjectKnowledgePins(projectRoot) : pins
+      const latestIdentity = latestCoding === undefined ? undefined : JSON.stringify({
+        hostInstanceId: client.instanceId,
+        workspaceRoot: latestCoding.workspaceRoot,
+        sessionId: latestCoding.sessionId,
+        binding: latestCoding.knowledgeBinding,
+        pins: latestPins,
+      })
+      if (latestIdentity !== requestIdentity) throw new Error('硬件视图已过期：Host 或知识绑定已变化，请重试')
+      return {
+        pack: views.pack,
+        device: views.device,
+        pins: views.pins,
+        health: views.health,
+        source,
+        sessionId: requestedSession,
+        projectRoot,
+      }
+    }
+    ipcMain.handle('desktop:hardware-pin', (event, input) => hardwarePinView(event, input))
+    const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent): string => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改项目知识库')
+      return projectRoot
+    }
+    const installKnowledgeSkill = async (event: Electron.IpcMainInvokeEvent, sourceDirectory: string, zipSha256?: string): Promise<KnowledgeSkillsView | null> => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
       const owner = window
-      if (!isStudioFrame(event) || owner === undefined) throw new Error('工程窗口不可用')
-      assertDataWritable()
-      if (knowledgeImportActive) throw new Error('已有知识包正在导入')
-      knowledgeImportActive = true
+      if (owner === undefined) return null
+      const pending = prepareKnowledgeSkillInstall(knowledgeSkillStore(), sourceDirectory, zipSha256)
+      const { response } = await dialog.showMessageBox(owner, {
+        title: '确认安装知识库 Skill', type: 'question',
+        message: '将此知识库 Skill 加入本机用户级内容库？',
+        detail: pending.detail, buttons: ['取消', '安装'], cancelId: 0, defaultId: 0,
+      })
+      if (response !== 1 || !isStudioFrame(event)) return null
+      if (requireKnowledgeSkillFrame(event) !== projectRoot) return null
+      pending.install()
+      return knowledgeSkillsView(projectRoot)
+    }
+    ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
+    ipcMain.handle('desktop:knowledge-skills-install-directory', async event => {
+      requireKnowledgeSkillFrame(event)
+      const owner = window
+      if (owner === undefined) return null
+      const selected = await dialog.showOpenDialog(owner, { title: '选择知识库 Skill 目录', properties: ['openDirectory'] })
+      const directory = selected.filePaths[0]
+      if (selected.canceled || directory === undefined || !isStudioFrame(event)) return null
+      return await installKnowledgeSkill(event, directory)
+    })
+    ipcMain.handle('desktop:knowledge-skills-install-zip', async event => {
+      requireKnowledgeSkillFrame(event)
+      const owner = window
+      if (owner === undefined) return null
+      const selected = await dialog.showOpenDialog(owner, {
+        title: '选择知识库 Skill ZIP', properties: ['openFile'],
+        filters: [{ name: '知识库 ZIP', extensions: ['zip'] }],
+      })
+      const file = selected.filePaths[0]
+      if (selected.canceled || file === undefined || !isStudioFrame(event)) return null
+      const temporary = mkdtempSync(join(tmpdir(), 'kb-import-'))
       try {
-        const selected = await dialog.showOpenDialog(owner, { title: '选择包含 manifest.json 的系列包目录', properties: ['openDirectory'] })
-        const directory = selected.filePaths[0]
-        if (selected.canceled || directory === undefined || !isStudioFrame(event)) return { status: 'cancelled' }
-        assertDataWritable()
-        const store = knowledgeStoreFor(event)
-        return await importKnowledgePackage(store, directory, async (plan, record) => {
-          if (!isStudioFrame(event)) return false
-          const title = record.package?.title ?? record.id
-          const details = [
-            title + ' · ' + record.version,
-            record.content_fingerprint,
-            record.distribution.status === 'local_only' ? '仅限本机使用' : '来源允许分发',
-            String(plan.staged_files) + ' 个文件',
-            ...plan.issues.slice(0, 6).map(issue => issue.message),
-          ]
-          const { response } = await dialog.showMessageBox(owner, {
-            title: '确认导入知识包', type: 'question',
-            message: plan.action === 'reuse' ? '使用已安装的相同版本？' : '将此系列包加入本地知识库？',
-            detail: details.join('\n'), buttons: ['取消', '确认'], cancelId: 0, defaultId: 0,
-          })
-          if (response !== 1 || !isStudioFrame(event)) return false
-          assertDataWritable()
-          return true
-        })
+        const archive = extractKnowledgeZip(file, join(temporary, 'content'))
+        return await installKnowledgeSkill(event, archive.directory, archive.sha256)
       } finally {
-        knowledgeImportActive = false
+        rmSync(temporary, { recursive: true, force: true })
       }
     })
-
+    ipcMain.handle('desktop:knowledge-skills-pin', (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的知识库锁定请求')
+      const input = raw as Partial<KnowledgeSkillPinInput>
+      if (input.projectRoot !== projectRoot || typeof input.skillId !== 'string' || typeof input.version !== 'string'
+        || typeof input.contentFingerprint !== 'string') throw new Error('无效的知识库锁定请求')
+      const store = knowledgeSkillStore()
+      const { skillId, version, contentFingerprint } = input
+      store.updateProjectReference(projectReferenceTarget(projectRoot), () => {
+        const entry = store.get(skillId, version)
+        if (entry === undefined || entry.contentFingerprint !== contentFingerprint) throw new Error('知识库版本不可用')
+        const lock = readProjectKnowledgeLock(projectRoot)
+        if (lock.status === 'invalid' || lock.part === undefined || lock.packageName === undefined) {
+          throw new Error(lock.problem ?? '请先设置工程的 MCU 料号与封装')
+        }
+        const previous = lock.skills
+        const next = [...previous.filter(pin => pin.skillId !== skillId), { skillId, version, contentFingerprint }]
+        return { previous, next, save: () => { saveProjectKnowledgePins(projectRoot, next, previous) } }
+      })
+      return knowledgeSkillsView(projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-skills-unpin', (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的知识库解锁请求')
+      const input = raw as { projectRoot?: unknown; skillId?: unknown }
+      if (input.projectRoot !== projectRoot || typeof input.skillId !== 'string') throw new Error('无效的知识库解锁请求')
+      const store = knowledgeSkillStore()
+      store.updateProjectReference(projectReferenceTarget(projectRoot), () => {
+        const previous = readProjectKnowledgePins(projectRoot)
+        const next = previous.filter(pin => pin.skillId !== input.skillId)
+        return { previous, next, save: () => { saveProjectKnowledgePins(projectRoot, next, previous) } }
+      })
+      return knowledgeSkillsView(projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-skills-authorize', (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的执行授权请求')
+      const input = raw as Partial<Extract<KnowledgeSkillAuthorizeInput, { execute: boolean }>>
+        & Partial<Extract<KnowledgeSkillAuthorizeInput, { documents: boolean }>>
+      if (input.projectRoot !== projectRoot || typeof input.skillId !== 'string' || typeof input.version !== 'string'
+        || typeof input.contentFingerprint !== 'string'
+        || !(typeof input.execute === 'boolean' && input.documents === undefined
+          || typeof input.documents === 'boolean' && input.execute === undefined)) throw new Error('无效的授权请求')
+      const store = knowledgeSkillStore()
+      const entry = store.get(input.skillId, input.version)
+      if (entry === undefined || entry.contentFingerprint !== input.contentFingerprint) throw new Error('知识库版本或指纹已变化')
+      if (input.execute) {
+        const reviews = readKnowledgeReviews(knowledgeReviewPath())
+        if (reviews.problem !== undefined && reviews.problem !== 'knowledge review records are not configured') {
+          throw new Error(`受信审阅记录不可用：${reviews.problem}`)
+        }
+        if (reviewedForQuery(reviews, entry) === undefined) throw new Error('该版本没有受信审阅记录，不能授权执行')
+      }
+      if (input.documents !== undefined) store.setDocumentAuthorization(input.skillId, input.version, input.documents, input.contentFingerprint)
+      else if (input.execute !== undefined) store.setExecutionAuthorization(input.skillId, input.version, input.execute, input.contentFingerprint)
+      return knowledgeSkillsView(projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-skills-remove', (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的知识库卸载请求')
+      const input = raw as Partial<KnowledgeSkillRemoveInput>
+      if (input.projectRoot !== projectRoot || typeof input.skillId !== 'string' || typeof input.version !== 'string') {
+        throw new Error('无效的知识库卸载请求')
+      }
+      const store = knowledgeSkillStore()
+      const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
+      if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+      if (lock.skills.some(pin => pin.skillId === input.skillId && pin.version === input.version)) throw new Error('请先解除当前工程的版本锁定')
+      registeredProjectKnowledgeReferences(store)
+      store.remove(input.skillId, input.version)
+      return knowledgeSkillsView(projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-skills-forget-offline-project', async (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的离线工程登记请求')
+      const input = raw as { projectRoot?: unknown; opId?: unknown }
+      if (input.projectRoot !== projectRoot || typeof input.opId !== 'string' || !/^[\da-f-]{36}$/u.test(input.opId)) {
+        throw new Error('无效的离线工程登记请求')
+      }
+      const store = knowledgeSkillStore()
+      const registration = offlineProjectKnowledgeReferences(store).find(row => row.opId === input.opId)
+      if (registration === undefined || sameWorkspace(registration.projectRoot, projectRoot)) {
+        throw new Error('该工程的离线登记已变更，请重新读取')
+      }
+      const owner = window
+      if (owner === undefined) return null
+      const { response } = await dialog.showMessageBox(owner, {
+        title: '解除离线工程知识登记', type: 'question',
+        message: '解除此离线工程在本机知识库中的版本保护？',
+        detail: [registration.projectRoot, ...registration.pins.map(pin => `${pin.skillId}@${pin.version} ${pin.contentFingerprint}`)].join('\n'),
+        buttons: ['取消', '解除登记'], cancelId: 0, defaultId: 0,
+      })
+      if (response !== 1 || owner !== window || requireKnowledgeSkillFrame(event) !== projectRoot) return null
+      if (!forgetOfflineProjectKnowledgeReference(store, registration.opId, registration)) {
+        throw new Error('该工程的离线登记已变更，请重新读取')
+      }
+      return knowledgeSkillsView(projectRoot)
+    })
     ipcMain.handle('desktop:dsh-open-workspace', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || configuringModel || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
       const input = payload as Record<string, unknown>
@@ -1916,6 +2143,18 @@ if (!gotLock) {
         pushView()
         return current
       } finally { workspaceBusy = false }
+    })
+    ipcMain.handle('desktop:coding-knowledge', async (event, payload: unknown) => {
+      const input = parseHostParams('codingKnowledge', payload)
+      if (!input.ok) throw new Error(input.error.message)
+      const owner = client
+      const active = () => acceptingOperations && !workspaceBusy && client === owner
+        && isLocalDshFrame(event, registeredFrame(event))
+        && matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)
+      if (!active()) throw new Error('Inactive knowledge context')
+      const result = await owner.call('codingKnowledge', input.value)
+      if (!active()) throw new Error('Inactive knowledge context')
+      return result
     })
     ipcMain.handle('desktop:workspace-files', async (event, payload: unknown) => {
       const input = parseHostParams('workspaceFiles', payload)
@@ -2236,6 +2475,17 @@ if (!gotLock) {
     try { registry.persistIndex() }
     catch (error) { diagnostic('workspace.index-write-failed', diagnosticError(error)) }
     loadProjectRoots()
+    if (localDsh && existsSync(appPaths.knowledgeDir)) {
+      const store = new KnowledgeSkillStore({ root: appPaths.knowledgeDir })
+      try {
+        store.recover()
+        registeredProjectKnowledgeReferences(store)
+        for (const entry of [...registry.list(), ...registry.listDetached()]) {
+          try { reconcileSessionKnowledgeReferences(store, readableStateRoot(entry.workspaceId)) }
+          catch (error) { diagnostic('knowledge.session-reference-recovery-failed', diagnosticError(error)) }
+        }
+      } catch (error) { diagnostic('knowledge.recovery-failed', diagnosticError(error)) }
+    }
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
     // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。

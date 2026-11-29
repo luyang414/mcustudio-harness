@@ -1,79 +1,108 @@
 /**
- * Host 知识模块的公开入口（任务 3）。
+ * Host 知识模块的公开入口：用户级 Skill、工程锁、会话快照、查询、取证与硬件视图。
  *
- * 受控启用：默认关闭，`MCU_KNOWLEDGE=1` 才由 Coding 组合根装配。关闭时这里不提供
- * 工具、Skill 路径或绑定，调用方保持既有 Coding 工具集与启动路径。
+ * 旧 `.agent` 安装、Python 查询运行时和受管资产绑定已退出交付；本文件只导出当前链路。
  */
-export { readKnowledgeSettings, insideRoot, type KnowledgeDistribution, type KnowledgeSettings } from './settings.js'
 export {
-  assertBindingConsistent,
-  baseSnapshotOfInput,
-  matchCatalogEntries,
-  parseProtocolRelease,
-  parseTarget,
-  readCatalog,
-  readProjectBinding,
-  writeProjectBinding,
-  PROJECT_BINDING_FORMAT,
-  CATALOG_FORMAT,
-  type BaseSnapshotInput,
-  type CatalogEntry,
-  type EvidenceCatalogEntry,
-  type ManagedAssets,
-  type ProjectKnowledgeBinding,
-  type ProtocolRelease,
-} from './binding.js'
-export { resolveCatalogAssets, resolveManagedAssets, type HostAsset, type ResolvedHostAssets } from './assets.js'
-export { KnowledgeContexts, MAX_CONTEXTS, MAX_CONTEXTS_PER_SESSION, type KnowledgeContext } from './contexts.js'
-export { runLocalQuery, type ExecutorOutcome, type ExecutorRequest, type ExecutorResult, type ExecutorFailure } from './executor.js'
-export {
-  adapterErrorCode,
-  CONTEXT_REF_PATTERN,
-  CURSOR_PATTERN,
-  DEFAULT_PAGE_LIMIT,
-  KNOWLEDGE_OPERATIONS,
-  KNOWLEDGE_PROFILES,
-  KNOWLEDGE_SECTIONS,
-  KNOWLEDGE_TOOL_PARAMETERS,
-  LOCAL_QUERY_CONTRACT,
-  KnowledgeError,
-  MAX_RECEIPT_BYTES,
-  MAX_REQUEST_BYTES,
-  parseRequestArguments,
-  verifyAdapterReceipt,
-  type AdapterReceipt,
-  type KnowledgeErrorCode,
-  type KnowledgeOperation,
-  type KnowledgeProfile,
-  type KnowledgeSection,
-  type QueryTarget,
-  type QueryTargetInput,
-  type RequestArguments,
-} from './protocol.js'
-export {
-  appendRecord,
-  historyFile,
-  missingAssets,
-  readRecords,
-  readWorkspaceReferences,
-  KNOWLEDGE_RECORD_FORMAT,
-  type KnowledgeHistoryRecord,
-  type RecordedAsset,
-  type ReplayResult,
-} from './history.js'
-export { anchoredExecutionProfile, KnowledgeRuntime, type BindProjectInput, type KnowledgeRuntimeDeps, type KnowledgeRuntimeOptions } from './runtime.js'
-export {
-  installProjectSkill,
   projectSkillDigest,
-  syncProjectSkills,
   verifyProjectSkill,
   PROJECT_SKILL_FORMAT,
-  PROJECT_SKILL_ID,
-  type InstalledProjectSkill,
-  type InstallProjectSkillOptions,
-  type ProjectSkillCatalogEntry,
   type ProjectSkillFile,
   type ProjectSkillManifest,
-  type SyncProjectSkillsOptions,
-  type SyncProjectSkillsResult,
+  type ProjectSkillQueryBinding,
 } from './project-skills.js'
+export {
+  KnowledgeSkillStore,
+  KnowledgeSkillStoreError,
+  KNOWLEDGE_REFERENCES_FORMAT,
+  KNOWLEDGE_REGISTRY_FORMAT,
+  KNOWLEDGE_SKILL_ID,
+  KNOWLEDGE_VERSION,
+  type InstallKnowledgeSkillOptions,
+  type InstalledKnowledgeSkill,
+  type KnowledgeReference,
+  type KnowledgeReferenceInput,
+  type KnowledgeReferenceKind,
+  type KnowledgeReferencePin,
+  type KnowledgeRegistry,
+  type KnowledgeRemovingEntry,
+  type KnowledgeSkillEntry,
+  type KnowledgeSkillInspection,
+  type KnowledgeSkillManifest,
+  type KnowledgeSkillStoreOptions,
+} from './skill-store.js'
+export {
+  captureKnowledgeSnapshot,
+  knowledgeSnapshotFromLock,
+  parseKnowledgeSnapshot,
+  readKnowledgeSnapshotFromSessionFile,
+  readProjectKnowledgeLock,
+  resolveKnowledgeSnapshot,
+  KNOWLEDGE_SNAPSHOT_FORMAT,
+  KNOWLEDGE_SNAPSHOT_METADATA,
+  KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA,
+  type KnowledgeProjectLock,
+  type KnowledgeSkillPin,
+  type KnowledgeSnapshot,
+  type KnowledgeTarget,
+  type ResolvedKnowledgeSnapshot,
+} from './project-lock.js'
+export {
+  syncProjectKnowledgeReference,
+  registeredProjectKnowledgeReferences,
+  offlineProjectKnowledgeReferences,
+  forgetOfflineProjectKnowledgeReference,
+  type OfflineProjectKnowledgeReference,
+} from './project-references.js'
+export { reconcileSessionKnowledgeReferences } from './session-binding.js'
+export {
+  buildKnowledgeQueryBundle,
+  runKnowledgeQuery,
+  type KnowledgeQueryBundle,
+  type KnowledgeQueryReceipt,
+  type KnowledgeQueryRunOptions,
+  type KnowledgeQueryRunResult,
+} from './query-executor.js'
+export {
+  readKnowledgeReviews,
+  reviewedForQuery,
+  reviewKey,
+  defaultKnowledgeReviewFile,
+  KNOWLEDGE_REVIEW_FORMAT,
+  type KnowledgeReview,
+  type KnowledgeReviewIndex,
+} from './review.js'
+export {
+  KnowledgeSourceError,
+  readKnowledgeEvidence,
+  readKnowledgeSource,
+  searchKnowledgeSources,
+  type KnowledgeSourceReadOptions,
+  type KnowledgeSourceReadResult,
+  type KnowledgeSourceSearchHit,
+  type KnowledgeSourceSearchOptions,
+  type KnowledgeSourceSearchResult,
+} from './source-tools.js'
+export {
+  KnowledgeViewError,
+  readInstalledKnowledgeViews,
+  readKnowledgeViewsFromSource,
+  type ClockInputs,
+  type ClockNodeView,
+  type ClockSelectionView,
+  type ClockViewData,
+  type KnowledgePackCheck,
+  type KnowledgePackHealth,
+  type KnowledgeViewOptions,
+  type KnowledgeViewSource,
+  type KnowledgeViews,
+  type ParameterType,
+  type PeripheralInstanceView,
+  type PeripheralModuleView,
+  type PeripheralParameterView,
+  type PeripheralViewData,
+  type PinFunctionView,
+  type PinKind,
+  type PinViewData,
+  type PinViewItem,
+} from './view-reader.js'

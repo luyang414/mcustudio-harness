@@ -220,6 +220,22 @@ export interface CodingSettlementView {
 }
 
 /** Coding 第一版的最小工作台视图；不承载 task 的 Proposal/Verifier 状态。 */
+export interface CodingKnowledgePin {
+  readonly skillId: string
+  readonly version: string
+  readonly contentFingerprint: string
+}
+
+/** Host-authoritative knowledge binding for the active session, including blank preview. */
+export interface CodingKnowledgeBindingView {
+  readonly status: 'snapshot' | 'preview' | 'unbound' | 'unavailable'
+  readonly sessionId: string
+  readonly part?: string
+  readonly packageName?: string
+  readonly skills: readonly CodingKnowledgePin[]
+  readonly problem?: string
+}
+
 export interface CodingView {
   readonly journal?: { readonly cursor: number; readonly records: readonly CodingJournalRecord[]; readonly hasMore: boolean; readonly createdAt: number; readonly usage?: CodingJournalUsage }
   readonly questions?: readonly CodingQuestionView[]
@@ -250,6 +266,8 @@ export interface CodingView {
   readonly agentPresetReusable?: boolean
   /** Why the active session's saved preset cannot compose; absent when usable. */
   readonly agentPresetBroken?: string
+  /** Host-authoritative knowledge binding; absent only on legacy Host projections. */
+  readonly knowledgeBinding?: CodingKnowledgeBindingView
   readonly contextUsage?: ContextUsageView
   readonly compacting?: boolean
   readonly goal?: CodingGoalView | null
@@ -542,6 +560,30 @@ function codingSessionSummaryAt(value: unknown, path: string): CodingSessionSumm
   }
 }
 
+function codingKnowledgePinAt(value: unknown, path: string): CodingKnowledgePin {
+  const record = recordAt(value, path)
+  return {
+    skillId: idAt(presentAt(record, 'skillId', path), child(path, 'skillId')),
+    version: stringAt(presentAt(record, 'version', path), child(path, 'version'), { min: 1, max: 64 }),
+    contentFingerprint: stringAt(presentAt(record, 'contentFingerprint', path), child(path, 'contentFingerprint'), { min: 1, max: 128 }),
+  }
+}
+
+function codingKnowledgeBindingAt(value: unknown, path: string): CodingKnowledgeBindingView {
+  const record = recordAt(value, path)
+  const part = optionalAt(record['part'], child(path, 'part'), textAt)
+  const packageName = optionalAt(record['packageName'], child(path, 'packageName'), textAt)
+  const problem = optionalAt(record['problem'], child(path, 'problem'), textAt)
+  return {
+    status: enumAt(presentAt(record, 'status', path), child(path, 'status'), ['snapshot', 'preview', 'unbound', 'unavailable'] as const),
+    sessionId: idAt(presentAt(record, 'sessionId', path), child(path, 'sessionId')),
+    ...(part === undefined ? {} : { part }),
+    ...(packageName === undefined ? {} : { packageName }),
+    skills: arrayAt(presentAt(record, 'skills', path), child(path, 'skills'), codingKnowledgePinAt),
+    ...(problem === undefined ? {} : { problem }),
+  }
+}
+
 function codingAt(value: unknown, path: string): CodingView {
   const record = recordAt(value, path)
   const model = optionalAt(record['model'], child(path, 'model'), (entry, entryPath) => {
@@ -572,6 +614,7 @@ function codingAt(value: unknown, path: string): CodingView {
   const agentPresetLocked = optionalAt(record['agentPresetLocked'], child(path, 'agentPresetLocked'), boolAt)
   const agentPresetReusable = optionalAt(record['agentPresetReusable'], child(path, 'agentPresetReusable'), boolAt)
   const agentPresetBroken = optionalAt(record['agentPresetBroken'], child(path, 'agentPresetBroken'), textAt)
+  const knowledgeBinding = optionalAt(record['knowledgeBinding'], child(path, 'knowledgeBinding'), codingKnowledgeBindingAt)
   const streamingText = optionalAt(record['streamingText'], child(path, 'streamingText'), textAt)
   const queue = optionalAt(record['queue'], child(path, 'queue'), (entry, entryPath) => {
     const view = recordAt(entry, entryPath)
@@ -662,6 +705,7 @@ function codingAt(value: unknown, path: string): CodingView {
     ...(agentPresetLocked === undefined ? {} : { agentPresetLocked }),
     ...(agentPresetReusable === undefined ? {} : { agentPresetReusable }),
     ...(agentPresetBroken === undefined ? {} : { agentPresetBroken }),
+    ...(knowledgeBinding === undefined ? {} : { knowledgeBinding }),
     ...(contextUsage === undefined ? {} : { contextUsage }),
     ...(record['compacting'] === undefined ? {} : { compacting: boolAt(record['compacting'], child(path, 'compacting')) }),
     ...(goal === undefined ? {} : { goal }),

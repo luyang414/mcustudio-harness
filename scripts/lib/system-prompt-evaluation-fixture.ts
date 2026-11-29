@@ -67,7 +67,7 @@ export const systemPromptEvaluationTasks: readonly SystemPromptEvalTask[] = [
     id: 'mcu-pin-lookup',
     category: 'knowledge_question',
     prompt: 'PY32F072 的 USART1 TX/RX 是哪两个引脚？',
-    expected: { skills: ['kb-*'], tools: ['mcu_knowledge', 'mcu_reference'] },
+    expected: { skills: ['kb-*'], tools: ['knowledge_source_search', 'knowledge_source_read'] },
   },
   {
     id: 'keil-build-routing',

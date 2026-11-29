@@ -17,7 +17,6 @@ export type ReservedAgentPresetId = 'knowledge' | 'template'
 export interface AgentPresetCapabilities {
   readonly embeddedSkills: boolean
   readonly knowledge: 'none' | 'query'
-  readonly peripheralEdit: boolean
   readonly mcuEvidence: boolean
 }
 
@@ -45,7 +44,6 @@ function presetContent(preset: AgentPresetDefinition): string {
     'capabilities:',
     `  embeddedSkills: ${preset.capabilities.embeddedSkills}`,
     `  knowledge: ${preset.capabilities.knowledge}`,
-    `  peripheralEdit: ${preset.capabilities.peripheralEdit}`,
     `  mcuEvidence: ${preset.capabilities.mcuEvidence}`,
   ].join('\n')
 }
@@ -58,19 +56,17 @@ export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
     capabilities: {
       embeddedSkills: false,
       knowledge: 'none',
-      peripheralEdit: false,
       mcuEvidence: false,
     },
   },
   {
     id: 'mcu',
     name: 'MCU 开发',
-    description: '固件工程开发，使用随附嵌入式 Skill、知识能力和外设编辑。',
+    description: '固件工程开发，使用随附嵌入式 Skill 和知识能力。',
     promptVariant: 'mcu',
     capabilities: {
       embeddedSkills: true,
       knowledge: 'query',
-      peripheralEdit: true,
       mcuEvidence: true,
     },
   },

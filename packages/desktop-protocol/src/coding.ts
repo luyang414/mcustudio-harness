@@ -2,6 +2,7 @@ import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, ty
 import { MAX_PROMPT_CHARS } from './constants.js'
 import { observationsAt, type Observation } from './mcu-evidence.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
+import { knowledgeQueryEvidenceAt, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, numberAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
 
@@ -195,6 +196,7 @@ interface ToolFields {
   readonly fileDiffs?: readonly { readonly path: string; readonly oldText: string | null; readonly newText: string }[]
   readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
   readonly subagent?: CodingSubagentView
+  readonly knowledgeEvidence?: KnowledgeQueryEvidence
   /** Tool-result images are durable references only; bytes are read back through session/attachment. */
   readonly images?: readonly CodingImageAttachment[]
   /** Absolute path recorded by read_image; used by the original DSH read-image card. */
@@ -363,6 +365,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
       ...(output['executionBoundary'] === undefined ? {} : { executionBoundary: stringAt(output['executionBoundary'], child(valuePath, 'executionBoundary'), { min: 1, max: 2048 }) }) }
   })
   const subagent = optionalAt(record['subagent'], child(path, 'subagent'), codingSubagentAt)
+  const knowledgeEvidence = optionalAt(record['knowledgeEvidence'], child(path, 'knowledgeEvidence'), knowledgeQueryEvidenceAt)
   const images = optionalAt(record['images'], child(path, 'images'), (value, valuePath) => {
     const rows = arrayAt(value, valuePath, (entry, entryPath) => codingImageAttachmentAt(entry, entryPath))
     if (rows.length === 0 || rows.length > ATTACHMENT_LIMITS.maxImagesPerMessage) fail(valuePath, 'invalid image count')
@@ -379,6 +382,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
     ...(truncated === undefined ? {} : { truncated }),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
+    ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
     ...(subagent === undefined ? {} : { subagent }),
     ...(images === undefined ? {} : { images }),
     ...(imagePath === undefined ? {} : { imagePath }),

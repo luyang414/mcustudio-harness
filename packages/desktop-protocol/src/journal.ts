@@ -198,7 +198,8 @@ export function journalToolResultPresentation(block: ToolBlock) {
   const meta = block.name === 'Agent' ? { localSubagentStatus: journalSubagentStatus(block) }
     : { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
     ...(block.imagePath === undefined ? {} : { path: block.imagePath }),
-    ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }) }
+    ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }),
+    ...(block.knowledgeEvidence === undefined ? {} : { knowledgeEvidence: block.knowledgeEvidence }) }
   const imageBlocks = (block.images ?? []).map(image => ({ type: 'image', attachment: image }))
   return { content: [...(text === undefined ? [] : [{ type: 'text', text }]), ...imageBlocks], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
     ...(meta === undefined ? {} : { meta }) }

@@ -1,10 +1,11 @@
 /** preload 暴露的只读视图与动作；renderer 不接触 Node 或 IPC 细节。 */
 
 import type {
-  DesktopView, FileEntryView, ModelEntryView, ProjectKnowledgeView,
+  CodingKnowledgeRequest, CodingKnowledgeResult, DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
 import type { ProjectDetails, ProjectDetailsPatch } from '../../src/project-details.js'
-import type { KnowledgeBrowserApi } from '../../src/knowledge-browser-contract.js'
+import type { KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
+import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
 
 export interface ApprovalAction {
   readonly hostInstanceId?: string
@@ -84,9 +85,9 @@ export interface McuDesktopApi {
   mcu: {
     projectInfo(): Promise<ProjectInfo>
     saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch }): Promise<ProjectDetails>
-    projectKnowledge(): Promise<ProjectKnowledgeView>
-    setProjectKnowledge(input: { projectRoot: string; expectedRevision: number | null; catalogKey: string }): Promise<ProjectKnowledgeView>
-    knowledge: KnowledgeBrowserApi
+    knowledgeSkills: KnowledgeSkillsApi
+    knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
+    hardware: HardwareViewsApi
   }
 }
 

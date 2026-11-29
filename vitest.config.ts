@@ -19,7 +19,6 @@ const workspaceAliases = [
   'agent-host',
   'context-engine',
   'mcp-client',
-  'knowledge-assets',
 ].map((name) => ({
   find: `@agent-desktop/${name}`,
   replacement: join(here, 'packages', name, 'src/index.ts'),
@@ -31,8 +30,6 @@ export default defineConfig({
       { find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') },
       { find: '@agent-desktop/agent-host/workspace-identity', replacement: join(here, 'packages/agent-host/src/workspace-identity.ts') },
       { find: '@agent-desktop/agent-host/path-safety', replacement: join(here, 'packages/agent-host/src/path-safety.ts') },
-      // 知识资产夹具走独立子路径，必须先于包根别名匹配。
-      { find: '@agent-desktop/knowledge-assets/testing', replacement: join(here, 'packages/knowledge-assets/src/testing/index.ts') },
       ...workspaceAliases,
     ],
   },

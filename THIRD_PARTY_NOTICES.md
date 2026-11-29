@@ -50,14 +50,6 @@ SOFTWARE.
 `react`、`react-dom`、`diff`、`clsx` 等生产依赖的许可文本由各自 npm 包内的 LICENSE 文件提供；
 打包时由 electron-builder 随 `node_modules` 一并收集，不在此重复。
 
-## 知识运行时随包资源 — CPython（PSF-2.0）与 Python 依赖
-
-知识能力的受管运行时与固定依赖随 Windows 安装包交付，位于 `<安装目录>/resources/knowledge/`；版本与逐文件 SHA-256 见同目录 `manifest.json` 和 `NOTICE.md`。
-
-- **CPython 3.12.10**（Windows embeddable 发行物）：Python Software Foundation License 2.0；完整许可原文随包交付于 `resources/knowledge/runtime/LICENSE.txt`，发行物来源与哈希记录在安装目录 `knowledge/NOTICE.md`。
-- **jsonschema 4.26.0**、**jsonschema-specifications 2025.9.1**、**referencing 0.37.0**、**attrs 26.1.0**、**rpds-py 2026.9.1**：MIT License；**typing-extensions 4.16.0**：PSF-2.0。各包许可原文随包交付于 `resources/knowledge/licenses/<包名-版本>/`。
-- 执行器（`kb_local_query.py`、`schema_registry.py`、`kbq.py`、`kbq_assessment.py`）与本地 Schema 来自知识库设计仓的任务 1 交付，固定副本在 `resources/knowledge-engine/`，按 `scripts/knowledge-runtime.lock.json` 的 SHA-256 随包复制。
-
 ## ThinkRail（JetBrains/thinkrail）— Apache License 2.0（设计参考）
 
 - 上游仓库：`https://github.com/JetBrains/thinkrail`

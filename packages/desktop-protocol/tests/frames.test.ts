@@ -18,18 +18,6 @@ function call(method: string, params?: unknown, overrides: Record<string, unknow
 }
 
 describe('parseMainFrame', () => {
-  it('requires an explicit project knowledge revision and rejects extra change fields', () => {
-    const context = { hostInstanceId: INSTANCE, workspaceId: 'workspace-1', sessionId: 'session-1' }
-    const change = { expectedRevision: null, catalogKey: 'catalog-key', part: 'demo001' }
-    expect(expectOk(parseHostParams('projectKnowledge', { context, change }))).toEqual({ context, change })
-    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { catalogKey: change.catalogKey, part: change.part } })).path)
-      .toBe('params.change.expectedRevision')
-    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { ...change, expectedRevision: 0 } })).path)
-      .toBe('params.change.expectedRevision')
-    expect(expectErr(parseHostParams('projectKnowledge', { context, change: { ...change, base: { id: 'base:a' } } })).path)
-      .toBe('params.change.base')
-  })
-
   it('accepts a hello frame and keeps the handshake fields', () => {
     const frame = expectOk(
       parseMainFrame({
@@ -254,6 +242,32 @@ describe('parseHostResult', () => {
     }] })
     expect(JSON.stringify(result)).not.toContain('must-not-cross-the-protocol')
     expect(parseHostResult('providers', { op: 'modelCatalog', models: [{ providerId: 'local' }] }).ok).toBe(false)
+  })
+
+  it('parses refreshModelCatalog requests and results', () => {
+    expect(expectOk(parseHostParams('providers', { op: 'refreshModelCatalog' }))).toEqual({ op: 'refreshModelCatalog' })
+    expect(expectOk(parseHostParams('providers', { op: 'refreshModelCatalog', providerId: 'opencode-go' }))).toEqual({
+      op: 'refreshModelCatalog', providerId: 'opencode-go',
+    })
+    expect(expectOk(parseHostResult('providers', {
+      op: 'refreshModelCatalog',
+      models: [{
+        providerId: 'opencode-go', providerName: 'OpenCode Go', modelId: 'deepseek-v4.1-flash', modelName: 'DeepSeek V4.1 Flash',
+        reasoningEfforts: ['low', 'high'],
+      }],
+      aborted: false,
+      failedProviders: ['broken-provider'],
+      apiKey: 'must-not-cross-the-protocol',
+    }))).toEqual({
+      op: 'refreshModelCatalog',
+      models: [{
+        providerId: 'opencode-go', providerName: 'OpenCode Go', modelId: 'deepseek-v4.1-flash', modelName: 'DeepSeek V4.1 Flash',
+        reasoningEfforts: ['low', 'high'],
+      }],
+      aborted: false,
+      failedProviders: ['broken-provider'],
+    })
+    expect(parseHostResult('providers', { op: 'refreshModelCatalog', models: [], aborted: 'no', failedProviders: [] }).ok).toBe(false)
   })
 
   it('accepts a snapshot result and its seq', () => {

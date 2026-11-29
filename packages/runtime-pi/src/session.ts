@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { join, resolve } from 'node:path'
 import {
@@ -71,6 +71,8 @@ export interface HostSessionSpec {
   skillCatalogBudget?: boolean
   /** Application-owned paths whose summaries take precedence when the catalog is bounded. */
   skillCatalogPriorityPaths?: readonly string[]
+  /** Returns verified bytes for managed Skills; throws when a managed read is denied. */
+  readManagedSkill?: (skillFile: string, path: string) => { text: string; version: string } | undefined
   skillCarryover?: boolean
   /** 请求证据 v2 的持久密钥目录（工作区外）；缺省时不落盘、退回进程内随机密钥。 */
   evidenceKeyDir?: string
@@ -139,11 +141,19 @@ export async function forkHostSession(sourceFile: string, targetFile: string, le
   if (existsSync(targetFile)) throw new Error('Fork target already exists')
   // Forking walks the same parent graph as active recovery; validate before Pi.
   await readAndValidateSessionLog(sourceFile)
-  const manager = SessionManager.open(sourceFile, undefined, cwd)
-  const branchFile = manager.createBranchedSession(leafId)
-  if (branchFile === undefined) throw new Error('Fork was not persisted')
-  mkdirSync(dirname(targetFile), { recursive: true })
-  renameSync(branchFile, targetFile)
+  const directory = dirname(targetFile)
+  mkdirSync(directory, { recursive: true })
+  const staging = mkdtempSync(join(directory, '.fork-'))
+  try {
+    const manager = SessionManager.open(sourceFile, staging, cwd)
+    const branchFile = manager.createBranchedSession(leafId)
+    if (branchFile === undefined) throw new Error('Fork was not persisted')
+    if (existsSync(targetFile)) throw new Error('Fork target already exists')
+    renameSync(branchFile, targetFile)
+  } finally {
+    try { rmSync(staging, { recursive: true, force: true }) }
+    catch { /* Staging has a private name and cannot be opened as a completed session. */ }
+  }
 }
 
 export interface HostSessionHandle {
@@ -293,6 +303,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     catch { return true }
   }
   const allowedSkill = (path: string, scope: string) => {
+    try { spec.readManagedSkill?.(path, 'SKILL.md') } catch { return false }
     if (project === undefined) return true
     // The runtime agent directory is stored under the workspace, so its files
     // require a grant as well. User-level paths outside the workspace stay usable.
@@ -307,6 +318,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     project === undefined ? undefined : scopedInstructions(spec.cwd, project), {
       budget: spec.skillCatalogBudget !== false, carryover: spec.skillCarryover !== false,
       priorityPaths: spec.skillCatalogPriorityPaths ?? [], additionalPaths: spec.skillPaths ?? [],
+      ...(spec.readManagedSkill === undefined ? {} : { readManagedSkill: spec.readManagedSkill }),
       ...(spec.agentStatus === undefined ? {} : { agentStatus: spec.agentStatus }),
     }) : undefined
   if (resources !== undefined) codingTools.push(...resources.tools)

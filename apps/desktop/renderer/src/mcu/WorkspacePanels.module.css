@@ -188,6 +188,44 @@
   margin: 0 0 12px;
   font-size: 12px;
 }
+.skillList {
+  display: grid;
+  gap: 12px;
+}
+
+.skillRow {
+  padding: 15px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+.skillTitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.skillTitle h3 {
+  margin: 0;
+}
+
+.skillBadges {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skillActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin-top: 14px;
+}
+
 .field {
   display: block;
   margin: 16px 0;
@@ -263,4 +301,25 @@
   background: var(--dsw-alias-bg-layer-2, ButtonFace);
   border: 1px solid var(--line);
   border-radius: 6px;
+}
+.knowledgePreview {
+  margin-top: 12px;
+}
+
+.knowledgePreview label,
+.knowledgePreview textarea {
+  display: block;
+  width: 100%;
+}
+
+.knowledgePreview textarea,
+.knowledgeOutput {
+  font-family: var(--font-mono, monospace);
+}
+
+.knowledgeOutput {
+  max-height: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

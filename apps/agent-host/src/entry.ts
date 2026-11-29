@@ -153,6 +153,19 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         try { return workspaceFiles(hello.workspaceRoot, input) }
         catch { throw new RpcError('not-found', 'Workspace path cannot be previewed') }
       }
+      case 'codingKnowledge': {
+        const input = parsed.value as MethodParams['codingKnowledge']
+        if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input.context)) {
+          throw new RpcError('not-found', 'Inactive knowledge context')
+        }
+        const knowledge = (current as Partial<CodingService>).knowledge
+        if (knowledge === undefined) throw new RpcError('not-ready', 'Knowledge is unavailable')
+        const result = await knowledge(input)
+        if (service !== current || !matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input.context)) {
+          throw new RpcError('not-found', 'Knowledge context changed')
+        }
+        return result
+      }
       case 'codingChanges': {
         const input = parsed.value as MethodParams['codingChanges']
         const snapshot = current.snapshot()
@@ -174,20 +187,6 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         }])
         if (!matchesCodingContext(hello.hostInstanceId, current.snapshot().coding, input.context)) throw new RpcError('not-found', 'Coding query context changed')
         return result
-      }
-      case 'projectKnowledge': {
-        const input = parsed.value as MethodParams['projectKnowledge']
-        const snapshot = current.snapshot()
-        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context)) {
-          throw new RpcError('not-found', 'Inactive project knowledge context')
-        }
-        if (current.projectKnowledge === undefined) {
-          throw new RpcError('not-ready', 'Project knowledge requires a Coding Host')
-        }
-        if (input.change !== undefined && (codingActionInFlight || current.activeTasks().length > 0)) {
-          throw new RpcError('busy', 'Wait for the active Coding turn to finish before changing project knowledge.')
-        }
-        return current.projectKnowledge(input.change)
       }
       case 'codingAttachment': {
         const input = parsed.value as MethodParams['codingAttachment']
@@ -491,6 +490,11 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
           case 'modelCatalog':
             if (current.modelCatalog === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
             return { op: 'modelCatalog', models: await current.modelCatalog() }
+          case 'refreshModelCatalog': {
+            if (current.refreshModelCatalog === undefined) throw new RpcError('unknown-method', 'providers is only available for coding sessions')
+            const refreshed = await current.refreshModelCatalog(input.providerId)
+            return { op: 'refreshModelCatalog', ...refreshed }
+          }
         }
       }
       case 'readCommandOutput': {

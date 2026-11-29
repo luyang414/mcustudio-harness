@@ -121,7 +121,6 @@ export interface HostService {
   goalClear?(ref: { id: string; revision: number }): Promise<{ id: string; revision: number } | undefined>
   setPlanMode?(active: boolean): Promise<boolean>
   codingQuery?(query: import('@agent-desktop/desktop-protocol').CodingQuery, trustedWorkspaces: readonly import('./coding-session-queries.js').CodingQueryWorkspace[], signal?: AbortSignal): Promise<import('@agent-desktop/desktop-protocol').CodingQueryResult>
-  projectKnowledge?: import('./coding-service.js').CodingService['projectKnowledge']
   answerQuestion?(input: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion?(ref: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionRef): Promise<boolean>
   updateQueue?(itemId: string, action: import('@agent-desktop/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
@@ -148,6 +147,11 @@ export interface HostService {
   readCommandOutput?(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels?(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
   modelCatalog?(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]>
+  refreshModelCatalog?(providerId?: string): Promise<{
+    readonly models: readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]
+    readonly aborted: boolean
+    readonly failedProviders: readonly string[]
+  }>
   providerStatus?(): Promise<import('@agent-desktop/runtime-pi').ProviderStatusReportView>
   setProviderApiKey?(providerId: string, apiKey: string): Promise<boolean>
   clearProviderCredential?(providerId: string): Promise<boolean>

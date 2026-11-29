@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
@@ -124,11 +124,16 @@ function toolImageAttachments(content: unknown, anchor: string | undefined): Cod
   return images.length === 0 ? undefined : images
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent'> {
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent' | 'knowledgeEvidence'> {
   const details = result.details as Record<string, unknown> | undefined
   let subagent: CodingToolCallView['subagent']
   if (details !== undefined && typeof details['childSessionId'] === 'string' && typeof details['roleName'] === 'string') {
     try { subagent = codingSubagentAt(details, 'subagent') } catch { /* Malformed child details stay a generic tool card. */ }
+  }
+  let knowledgeEvidence: CodingToolCallView['knowledgeEvidence']
+  if (!isError && details?.['knowledgeEvidence'] !== undefined) {
+    try { knowledgeEvidence = knowledgeQueryEvidenceAt(details['knowledgeEvidence'], 'knowledgeEvidence') }
+    catch { /* Keep text when an older or malformed receipt cannot supply locators. */ }
   }
   const exitCode = details?.['exitCode']
   const text = result.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
@@ -152,6 +157,7 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
     ...(subagent === undefined ? {} : { subagent }),
+    ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
     ...(images === undefined ? {} : { images }),
     ...(images !== undefined && typeof details?.['path'] === 'string' ? { imagePath: details['path'] } : {}),
   }
