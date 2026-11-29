@@ -10,6 +10,8 @@ it('loads older history when the reader scrolls near the transcript top', () => 
   expect(overlaid).toContain('const EARLIER_LOAD_DISTANCE = 160')
   expect(overlaid).toContain('event.movedByReader && event.metrics.top <= EARLIER_LOAD_DISTANCE')
   expect(overlaid).toContain('current.hasMore && !current.loadingOlder) navigation.loadEarlier()')
+  expect(overlaid).toContain('if (!content.current.opened || viewport.preserving || !hasMore || loadingOlder) return')
+  expect(overlaid).toContain('scroller.scrollTop > EARLIER_LOAD_DISTANCE')
   expect(overlaid).toContain('reading.onScroll(event)')
 })
 

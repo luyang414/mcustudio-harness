@@ -13,7 +13,7 @@ export function localHistoryScrollSource(text) {
 const EARLIER_LOAD_DISTANCE = 160
 
 interface ChatScrollState extends ChatReadingState {`)
-  return replace(text, `      scroll: (event) => {
+  text = replace(text, `      scroll: (event) => {
         if (!content.current.opened) return
         if (!event.movedByReader && viewport.motion.foldActive()) return
         reading.onScroll(event)
@@ -25,4 +25,19 @@ interface ChatScrollState extends ChatReadingState {`)
         if (event.movedByReader && event.metrics.top <= EARLIER_LOAD_DISTANCE
           && current.hasMore && !current.loadingOlder) navigation.loadEarlier()
       },`)
+  return replace(text, `  ])
+
+  const previousView = useRef(transcriptView)`, `  ])
+
+  // A short page can expose the history boundary without any scroll event. Load the next
+  // page once the committed layout is measurable so reaching the top stays one gesture.
+  // An existing paging anchor owns the position while a jump or history request is in flight.
+  useLayoutEffect(() => {
+    if (!content.current.opened || viewport.preserving || !hasMore || loadingOlder) return
+    const scroller = listRef.current?.closest<HTMLElement>('[data-conversation-scroll]') ?? listRef.current
+    if (scroller === null || scroller.scrollTop > EARLIER_LOAD_DISTANCE) return
+    navigation.loadEarlier()
+  }, [ready, order, firstSeq, hasMore, loadingOlder, navigation, viewport, listRef])
+
+  const previousView = useRef(transcriptView)`)
 }
