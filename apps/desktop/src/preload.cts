@@ -203,6 +203,7 @@ export interface BuildLogResult {
 
 /** 设置页可写偏好补丁；字段白名单与 Main 的 `desktop:dsh-set-preferences` 一致。 */
 export interface PreferencesPatch {
+  defaultAgentPreset?: 'standard' | 'mcu'
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: Partial<{ busyEnter: 'queue' | 'steer' }>

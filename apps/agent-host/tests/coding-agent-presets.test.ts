@@ -336,6 +336,21 @@ describe('Coding Agent presets', () => {
     await expect.poll(() => service.snapshot().runState).toBe('idle')
   })
 
+  it('uses the stored default preset for the startup blank and new sessions', async () => {
+    const root = fixture.temp()
+    const preferences = fixture.temp()
+    writeFileSync(join(preferences, 'preferences.json'), JSON.stringify({
+      developerToolsEnabled: true, defaultAgentPreset: 'standard',
+    }))
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preferences } })
+    await service.start()
+    expect(service.snapshot().coding?.agentPreset).toBe('standard')
+    expect(service.snapshot().coding?.agentPresetReusable).toBe(true)
+    const created = await service.createSession()
+    expect(created).toBeTruthy()
+    expect(service.snapshot().coding?.agentPreset).toBe('standard')
+  })
+
   it('delivers the Host startup blank once and never treats an indexed blank as prepared', async () => {
     const root = fixture.temp()
     const service = await fixture.open(root)

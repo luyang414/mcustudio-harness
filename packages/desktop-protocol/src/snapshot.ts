@@ -144,6 +144,8 @@ export interface AgentPresetView {
   readonly description?: string
   readonly isDefault: boolean
   readonly broken?: string
+  /** Read-only composition summary shown by the settings section. */
+  readonly content?: string
 }
 
 export interface CodingSessionSummary {
@@ -509,12 +511,14 @@ function agentPresetViewAt(value: unknown, path: string): AgentPresetView {
   const name = optionalAt(record['name'], child(path, 'name'), (entry, field) => textAt(entry, field))
   const description = optionalAt(record['description'], child(path, 'description'), (entry, field) => textAt(entry, field))
   const broken = optionalAt(record['broken'], child(path, 'broken'), (entry, field) => textAt(entry, field))
+  const content = optionalAt(record['content'], child(path, 'content'), (entry, field) => textAt(entry, field))
   return {
     id: stringAt(presentAt(record, 'id', path), child(path, 'id'), { min: 1, max: 128 }),
     ...(name === undefined ? {} : { name }),
     ...(description === undefined ? {} : { description }),
     isDefault: boolAt(presentAt(record, 'isDefault', path), child(path, 'isDefault')),
     ...(broken === undefined ? {} : { broken }),
+    ...(content === undefined ? {} : { content }),
   }
 }
 

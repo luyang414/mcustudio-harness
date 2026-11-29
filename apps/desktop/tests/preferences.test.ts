@@ -59,6 +59,19 @@ it('新会话默认权限可持久化读取，非法值回退为未设置', () =
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('新会话默认 Agent 预设可持久化、校验并由补丁写入', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-agent-preset-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, defaultAgentPreset: 'standard' })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'standard' })
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultAgentPreset: 'knowledge' }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+    expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'standard' }))
+      .toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'standard' })
+    expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'knowledge' })).toBeUndefined()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('写入时保留未知字段，避免多版本混跑互相抹字段', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-unknown-'))
   try {

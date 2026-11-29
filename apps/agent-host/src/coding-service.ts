@@ -77,7 +77,7 @@ import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforceme
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPromptForPreset, codingRuntimeContext } from './coding-system-prompt.js'
-import { DEFAULT_AGENT_PRESET, agentPresetRoster, resolveRequestedAgentPreset, resolveSavedAgentPreset, type AgentPresetDefinition } from './agent-presets/index.js'
+import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveRequestedAgentPreset, resolveSavedAgentPreset, type AgentPresetDefinition } from './agent-presets/index.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { usartPinChange } from './knowledge/usart-pin-edit.js'
 import { sessionFeedback } from './coding-feedback.js'
@@ -777,6 +777,16 @@ export function createCodingService(
     return resolved.preset
   }
   const currentPreset = (): AgentPresetDefinition => presetFor(activeSessionId)
+  /** New-session default from user preferences; invalid or missing falls back to mcu. */
+  const preferredDefaultPreset = (): AgentPresetDefinition => {
+    const preferred = readHostPreferences(workspaceRoot, env).defaultAgentPreset
+    const id = isAgentPresetId(preferred) ? preferred : DEFAULT_AGENT_PRESET
+    const resolved = resolveRequestedAgentPreset(id)
+    if (resolved.ok) return resolved.preset
+    const fallback = resolveRequestedAgentPreset(DEFAULT_AGENT_PRESET)
+    if (!fallback.ok) throw new Error(fallback.message)
+    return fallback.preset
+  }
   const sessionCapabilities = readCodingCapabilities(stateRoot)
   let goal = sessionCapabilities.get(activeSessionId)?.goal ?? null
   let planMode = sessionCapabilities.get(activeSessionId)?.planMode ?? false
@@ -2266,7 +2276,7 @@ const settleFinalizing = async (): Promise<void> => {
           continue
         }
         if (entry.agentPreset === undefined) {
-          sessions.set(entry.id, { ...entry, agentPreset: DEFAULT_AGENT_PRESET })
+          sessions.set(entry.id, { ...entry, agentPreset: entry.id === startupBlankId ? preferredDefaultPreset().id : DEFAULT_AGENT_PRESET })
           continue
         }
         const resolved = resolveSavedAgentPreset(entry.agentPreset)
@@ -2912,7 +2922,7 @@ const settleFinalizing = async (): Promise<void> => {
       const recoverableStartup = status.status === 'failed' && status.reason === 'agent-preset-unavailable'
       if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running'
         || (status.status !== 'ready' && !recoverableStartup)) return undefined
-      const requested = resolveRequestedAgentPreset(agentPreset)
+      const requested = resolveRequestedAgentPreset(agentPreset === undefined ? preferredDefaultPreset().id : agentPreset)
       if (!requested.ok) return undefined
       if (reuseInitial && name?.trim() === undefined && startupBlankId !== undefined && !startupBlankClaimed) {
         const entry = sessions.get(startupBlankId)

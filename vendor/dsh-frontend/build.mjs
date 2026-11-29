@@ -13,6 +13,7 @@ import { isProductLocale, productLocale } from './branding.mjs'
 import { localStatsSource } from './stats.mjs'
 import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
 import { localMcuEvidenceDefinitionSource, localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
+import { localHistoryScrollSource } from './history-scroll.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -169,6 +170,7 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), ": t('confirm.description')", ": 'localDshHost' in globalThis ? '命令将以当前用户权限直接运行，无需逐次审批；无 OS 文件隔离，可修改工作区外文件。文件编辑工具仍限制在当前工作区；回复期间切换将在下一轮应用。' : t('confirm.description')")
       }
       if (file === 'packages/experimental/client-ui-stats/src/client/stats-fold.ts') return localStatsSource(readFileSync(id, 'utf8'))
+      if (file === 'packages/client/ui-chat/src/client/chat/use-chat-scroll.ts') return localHistoryScrollSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx') return localRecordContentChatSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/assistant.ts') return localMcuEvidenceDefinitionSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-trajectory/src/client/TrajectoryTable.tsx') return localRecordContentTrajectorySource(readFileSync(id, 'utf8'))
@@ -192,15 +194,12 @@ function browserInputs({ shell = false } = {}) {
       ].join('\\n')}</style>}`)
       }
       if (file === 'packages/client/ui-agent-preset/src/client/index.ts') {
-        let text = readFileSync(id, 'utf8')
-        // The local product keeps only the new-session chip and session header
-        // label. The preset settings page and Creator/plugin authoring entry are
-        // outside the single-agent Coding scope.
-        text = replaceOnce(text, "ctx.slots.inject('settings.section', () => ctx.slots.register({",
-          "if (!('localDshHost' in globalThis)) ctx.slots.inject('settings.section', () => ctx.slots.register({")
-        text = replaceOnce(text, "scope.slots.inject('plugins.add.actions', () => scope.slots.register({",
+        const text = readFileSync(id, 'utf8')
+        // The local product keeps the built-in preset settings section, chip and
+        // header label. Creator/plugin authoring stays outside the single-agent
+        // Coding scope.
+        return replaceOnce(text, "scope.slots.inject('plugins.add.actions', () => scope.slots.register({",
           "if (!('localDshHost' in globalThis)) scope.slots.inject('plugins.add.actions', () => scope.slots.register({")
-        return text
       }
       if (file === 'packages/client/ui-open-in-app/src/client/controller.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), '=> fetch(input, init)',

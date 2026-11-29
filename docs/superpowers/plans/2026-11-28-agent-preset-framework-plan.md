@@ -225,8 +225,8 @@ export function buildCodingSystemPrompt(options: CodingPromptOptions): string
 
 ### 9.5 默认值
 
-- Host 对省略预设的新建请求和首次启动空白统一使用 `mcu`。名册中只有 `mcu` 标记 `isDefault: true`。
-- 默认模式偏好字段和设置入口留到后续阶段统一设计。
+- 安装默认预设为 `mcu`。`preferences.json` 的 `defaultAgentPreset` 可设为 `standard` 或 `mcu`，Host 只读；省略预设的新建请求和首次启动空白使用该默认，缺失或不可用时回落 `mcu`。
+- 名册中恰好一项标记 `isDefault: true`，设置页可切换新会话默认；Creator 和自定义预设仍在范围外。
 
 ## 10. Host 组合改动
 
@@ -246,8 +246,8 @@ export function buildCodingSystemPrompt(options: CodingPromptOptions): string
 - 只注册：
   - `conversation.hero.agentPreset` chip
   - `conversation.session.header.actions` 标签
-- 在本地构建覆盖中裁掉以下注册及其关联的设置写入或 Creator 动作：
-  - `settings.section` 的 Agent preset 设置页
+  - `settings.section` 的内置预设设置页（名册、组合查看、新会话默认）
+- 在本地构建覆盖中裁掉：
   - `plugins.add.actions` 的 Creator/插件入口
 - Host 名册仅返回 `standard` 和 `mcu`。
 
@@ -327,7 +327,7 @@ export function buildCodingSystemPrompt(options: CodingPromptOptions): string
 | 持久化与恢复 | 首个空白固定 `mcu`，重开恢复 `standard` 和 `mcu`，fork 继承预设及锁定。分别注入候选重建失败、索引写入失败和原组合重开失败，验证文件旧值、Host 状态、草稿和重启结果 |
 | 索引完整性 | 缺索引的首次启动、可确认的旧会话恢复和无法判定原预设的会话、旧行缺字段、显式未知或非法预设、坏 JSON、不可读、非法结构。验证不可用行保留，损坏索引字节未被改写，修复后重启可选有效会话 |
 | 实时与历史投影 | `standard` 实时和上翻历史均无 MCU 摘要。以另一个预设为活动会话时查询目标历史，验证 `mcu` 证据及原命令回执可打开。覆盖 `history`、`recordContent` 和重启 |
-| transport / DSH | list/select、§9.2 创建和恢复分支、在途选择的等待和失败保留草稿、跨工程缓存、旧目录更新后实时值优先、错误码及恢复不可重试。确认 chip 和标签读真实 Host 快照，设置和 Creator 无入口 |
+| transport / DSH | list/select/read、§9.2 创建和恢复分支、在途选择的等待和失败保留草稿、跨工程缓存、旧目录更新后实时值优先、错误码及恢复不可重试。确认 chip、标签和设置页读真实 Host 快照，Creator 无入口 |
 
 候选测试文件：
 
@@ -420,7 +420,7 @@ export function buildCodingSystemPrompt(options: CodingPromptOptions): string
 
 | 风险 | 处理 |
 |---|---|
-| DSH `ui-agent-preset` 入口耦合设置页/Creator | build override 只保留 chip/标签；禁用设置页和 plugin 入口；renderer 测试覆盖 |
+| DSH `ui-agent-preset` 入口耦合设置页/Creator | build override 保留 chip/标签和内置设置页；禁用 Creator/plugin 入口；renderer 测试覆盖默认设置与组合读取 |
 | Prompt 拆分改变 MCU 行为 | 先做 golden，再重构；MCU 逐字节对比 |
 | 标准模式资源范围过宽或过窄 | 用同一 Host 的实际 Skill 调用核对内置、用户与工程资源，独立验证共享门禁 |
 | 空白复用或恢复时套用错误预设 | 按目标语义使用索引和实时投影，验证同工程与跨工程缓存及不可重试错误 |
@@ -448,6 +448,6 @@ export function buildCodingSystemPrompt(options: CodingPromptOptions): string
 - [ ] `mcu` 现有 prompt、工具、知识和外设编辑行为通过回归。
 - [ ] 两种模式的实时与历史投影一致，MCU 证据与命令回执可查看。
 - [ ] 重启、fork、旧行迁移和切换工程隔离通过测试，损坏索引不被覆盖，未知预设可定位并保留。
-- [ ] DSH chip 和会话头标签显示真实预设；无 Creator/设置入口。
+- [ ] DSH chip、会话头标签和内置预设设置页显示真实预设；无 Creator/自定义入口。
 - [ ] 产品、架构、子系统、开发、测试、安全文档同步。
 - [ ] §14.2 的相关单测、仓库检查、DSH 源码构建及来源和文档门禁通过。

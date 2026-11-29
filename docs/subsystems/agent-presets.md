@@ -13,12 +13,12 @@ Agent 预设是**会话级固定组合**，只决定系统提示词、随附工�
 | `standard` | 通用 Coding | 通用提示词、通用文件/搜索/命令/计划/目标/后台任务工具；不追加随附嵌入式 Skill、知识工具、外设编辑或 MCU 证据 |
 | `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、可用时的知识工具、`mcu_peripheral_edit`、MCU 证据和烧录前构建门禁 |
 
-`knowledge`、`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。默认预设固定为 `mcu`；名册中只有 `mcu` 标记为默认。
+`knowledge`、`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。安装默认预设为 `mcu`；用户可在设置页将 `standard` 或 `mcu` 设为新会话默认，偏好存于用户级 `preferences.json`，Host 只读。名册中恰好一项标记为默认。
 
 ## 选择与生命周期
 
 - 预设按会话保存在 `stateRoot/config/sessions.json`；旧记录缺少字段时解析为 `mcu`。
-- 新会话未指定预设时使用 `mcu`。
+- 新会话未指定预设时使用用户设置的新会话默认预设；未设置或不可用时回落 `mcu`。启动空白也按该默认组合。
 - 空白会话可通过新会话选择器切换；会话头标签只显示当前预设，不提供切换。
 - 首轮正式受理后预设锁定，后续更换返回 `agent-preset/locked`。送达未知、待投递回执和预设重建期间同样暂停切换。
 - 重启后按索引中的已提交预设恢复；fork 继承源会话预设。
@@ -27,7 +27,7 @@ Agent 预设是**会话级固定组合**，只决定系统提示词、随附工�
 - DSH 常规新建不再从会话列表挑空白作为目标；只有恢复用户已选空白时携带目标 `sessionId`。
 - 索引缺失时，Host 从目标会话 Pi 日志的 `desktop.agent-preset` 记录确认原预设并恢复；没有可确认记录、存在无法映射的其他会话或该状态根曾运行过预设版本时，停止恢复并保留会话数据。索引损坏时桌面仍以默认会话启动 Host，由 Host 报告 `session-index-invalid`。
 
-DSH 只注册新会话的 `conversation.hero.agentPreset` chip 和会话头的 `conversation.session.header.actions` 标签。本地 Host 不注册预设设置页、Creator 入口或插件作者菜单。
+DSH 注册新会话的 `conversation.hero.agentPreset` chip、会话头的 `conversation.session.header.actions` 标签和 `settings.section` 的内置预设设置页；设置页可查看组合并设置新会话默认。Creator、自定义预设和插件作者菜单不注册。
 
 ## 提交顺序
 

@@ -30,8 +30,25 @@ export interface AgentPresetDefinition {
   readonly capabilities: AgentPresetCapabilities
 }
 
-/** Safe default for new sessions and legacy rows. */
+/** Safe default when no user preference is stored or it is not selectable. */
 export const DEFAULT_AGENT_PRESET: AgentPresetId = 'mcu'
+
+/** Whether an untrusted value names a selectable built-in preset. */
+export function isAgentPresetId(value: unknown): value is AgentPresetId {
+  return AGENT_PRESETS.some((preset) => preset.id === value)
+}
+
+function presetContent(preset: AgentPresetDefinition): string {
+  return [
+    `id: ${preset.id}`,
+    ...(preset.description === undefined ? [] : [`description: ${preset.description}`]),
+    'capabilities:',
+    `  embeddedSkills: ${preset.capabilities.embeddedSkills}`,
+    `  knowledge: ${preset.capabilities.knowledge}`,
+    `  peripheralEdit: ${preset.capabilities.peripheralEdit}`,
+    `  mcuEvidence: ${preset.capabilities.mcuEvidence}`,
+  ].join('\n')
+}
 
 /** The only presets this release exposes. */
 export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
@@ -106,14 +123,17 @@ export function resolveSavedAgentPreset(id: string | undefined): AgentPresetReso
 /**
  * Return the selectable roster. `standard` omits display copy so DSH can use
  * its built-in locale; MCU publishes its own copy.
+ * @param defaultId - Effective new-session default; only a registered id is honored.
  * @returns Roster rows with exactly one default.
  */
-export function agentPresetRoster(): readonly AgentPresetView[] {
+export function agentPresetRoster(defaultId: string = DEFAULT_AGENT_PRESET): readonly AgentPresetView[] {
+  const effectiveDefault = isAgentPresetId(defaultId) ? defaultId : DEFAULT_AGENT_PRESET
   return AGENT_PRESETS.map((preset) => ({
     id: preset.id,
     ...(preset.name === undefined ? {} : { name: preset.name }),
     ...(preset.description === undefined ? {} : { description: preset.description }),
-    isDefault: preset.id === DEFAULT_AGENT_PRESET,
+    isDefault: preset.id === effectiveDefault,
+    content: presetContent(preset),
   }))
 }
 

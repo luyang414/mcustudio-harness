@@ -78,6 +78,7 @@ export interface PromptTemplateView {
 export interface LocalDshPreferences {
   developerToolsEnabled: boolean
   defaultPermissionMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  defaultAgentPreset?: 'standard' | 'mcu'
   defaultModelSelection?: { providerId: string; modelId: string; api?: string; baseUrl?: string; reasoningEffort?: string }
   locale?: { preference?: string }
   uiTheme?: Partial<ThemePreferences>
@@ -91,6 +92,7 @@ export interface LocalDshPreferences {
 
 /** `setPreferences` 白名单补丁；`locale.preference = null` 表示清除回跟随系统。 */
 export interface LocalDshPreferencesPatch {
+  defaultAgentPreset?: 'standard' | 'mcu'
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: Partial<{ busyEnter: BusyEnterBehavior }>
@@ -362,6 +364,10 @@ const THEME_SETTINGS_NAMESPACE = 'ui-theme'
 const LOCALE_SETTINGS_NAMESPACE = 'locale'
 /** DSH 会话输入设置命名空间。 */
 const CONVERSATION_SETTINGS_NAMESPACE = 'ui-conversation'
+/** DSH Agent 预设设置命名空间：只承载新会话默认预设。 */
+const AGENT_PRESET_SETTINGS_NAMESPACE = 'agent-preset-registry'
+const AGENT_PRESET_IDS = ['standard', 'mcu'] as const
+type AgentPresetId = typeof AGENT_PRESET_IDS[number]
 const THEME_PREFERENCES = ['light', 'dark', 'system'] as const
 const DEFAULT_THEME: ThemePreferences = {
   preference: 'system', fontSize: 14, codeFontSize: 11, terminalFontSize: 13,
@@ -400,6 +406,17 @@ function themeNamespace(value: ThemePreferences) {
 
 function conversationNamespace(busyEnter: BusyEnterBehavior) {
   return preferencesNamespace(CONVERSATION_SETTINGS_NAMESPACE, { busyEnter })
+}
+
+/** Effective new-session preset: stored preference, Host roster default, then mcu. */
+function effectiveDefaultAgentPreset(coding: CodingView, stored: unknown): AgentPresetId {
+  if (AGENT_PRESET_IDS.some(id => id === stored)) return stored as AgentPresetId
+  const listed = coding.agentPresets?.find(preset => preset.isDefault)?.id
+  return AGENT_PRESET_IDS.some(id => id === listed) ? listed as AgentPresetId : 'mcu'
+}
+
+function agentPresetNamespace(selectedDefault: AgentPresetId) {
+  return preferencesNamespace(AGENT_PRESET_SETTINGS_NAMESPACE, { selectedDefault })
 }
 
 /**
@@ -468,6 +485,7 @@ function modelSettings(coding: CodingView, prefs: LocalDshPreferences | undefine
   return { writable, hasDocument: false,
     namespaces: [...modelNamespaces, developerToolsNamespace(prefs?.developerToolsEnabled ?? true),
       permissionNamespace(effectiveDefaultPermission(coding, prefs?.defaultPermissionMode)),
+      agentPresetNamespace(effectiveDefaultAgentPreset(coding, prefs?.defaultAgentPreset)),
       localeNamespace(prefs?.locale?.preference), themeNamespace(themePreferencesOf(prefs?.uiTheme)),
       conversationNamespace(busyEnter)] }
 }
@@ -1172,6 +1190,18 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             const ok = await api.setDefaultPermissionMode(mode as PermissionMode)
             return ok ? success(permissionNamespace(mode as string)) : failure('无法保存默认权限。')
           }
+          if (ns === AGENT_PRESET_SETTINGS_NAMESPACE) {
+            if (api.setPreferences === undefined || ops === undefined) return unavailable()
+            const setOp = ops.find(op => record(op)?.['op'] === 'set' && Array.isArray(record(op)?.['path'])
+              && (record(op)!['path'] as unknown[]).length === 1 && (record(op)!['path'] as unknown[])[0] === 'selectedDefault')
+            const preset = record(setOp)?.['value']
+            if (!AGENT_PRESET_IDS.some(id => id === preset)) return failure('默认预设写入无效。')
+            const { coding } = await opening(signal)
+            if (!coding.agentPresets?.some(row => row.id === preset)) return failure('预设未注册。')
+            const ok = await api.setPreferences({ defaultAgentPreset: preset as AgentPresetId })
+            if (ok) notifyPreferencesChanged()
+            return ok ? success(agentPresetNamespace(preset as AgentPresetId)) : failure('无法保存默认预设。')
+          }
           if (ns === LOCALE_SETTINGS_NAMESPACE) {
             if (api.setPreferences === undefined) return unavailable()
             if (ops === undefined || ops.length !== 1) return failure('语言设置写入无效。')
@@ -1283,7 +1313,27 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'agentPresets/list': {
           const { coding } = await opening(signal)
-          return success({ presets: coding.agentPresets ?? [] })
+          const prefs = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
+          const defaultPreset = effectiveDefaultAgentPreset(coding, prefs?.defaultAgentPreset)
+          return success({ presets: (coding.agentPresets ?? []).map(preset => ({
+            ...preset, isDefault: preset.id === defaultPreset,
+          })) })
+        }
+        case 'agentPresets/read': {
+          const { coding } = await opening(signal)
+          const payloadArgs = record(payload)?.['args']
+          const raw = payloadArgs ?? request['agentPreset'] ?? request['agentId'] ?? request['args'] ?? request['id']
+          const values = Array.isArray(raw) ? raw : undefined
+          const named = record(raw)
+          const id = typeof raw === 'string' ? raw
+            : typeof named?.['agentPreset'] === 'string' ? named['agentPreset']
+              : typeof named?.['id'] === 'string' ? named['id']
+                : typeof values?.[0] === 'string' ? values[0] : undefined
+          const preset = id === undefined ? undefined : coding.agentPresets?.find(row => row.id === id)
+          if (preset === undefined) return failure('预设未注册。')
+          return success({ agentPreset: preset.id, content: preset.content ?? `id: ${preset.id}`,
+            ...(preset.name === undefined ? {} : { name: preset.name }),
+            ...(preset.description === undefined ? {} : { description: preset.description }) })
         }
         case 'agentPresets/select': {
           const rawArgs = request['args']
@@ -1648,7 +1698,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             }
           }
           // No-target creation asks the Host whether its one-shot startup blank is still deliverable.
-          const effectivePreset = requestedPreset ?? 'mcu'
+          const presets = api.getPreferences === undefined ? undefined : await api.getPreferences().catch(() => undefined)
+          const effectivePreset = requestedPreset ?? effectiveDefaultAgentPreset(live.coding, presets?.defaultAgentPreset)
           const roster = live.coding.agentPresets
           if (requestedPreset !== undefined && roster !== undefined && !roster.some(preset => preset.id === requestedPreset)) {
             return codedFailure('agent-preset/not-found', '预设未注册。', { agentPreset: requestedPreset })

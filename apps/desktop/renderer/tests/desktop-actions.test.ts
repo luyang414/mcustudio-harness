@@ -1432,6 +1432,40 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('Agent 预设设置页读取名册、组合说明并保存新会话默认', async () => {
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    let preferences: { developerToolsEnabled: boolean; defaultAgentPreset?: 'standard' | 'mcu' } = { developerToolsEnabled: true }
+    const setPreferences = vi.fn(async (patch: typeof preferences) => {
+      preferences = { ...preferences, ...patch }
+      return true
+    })
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      getPreferences: async () => preferences, setPreferences,
+    })
+    try {
+      await carrier.ready
+      const described = await carrier.rpc.call('/api', 'settings/describe', {}) as { value: { writable: boolean;
+        namespaces: { ns: string; value?: Record<string, unknown> }[] } }
+      expect(described.value.writable).toBe(true)
+      expect(described.value.namespaces.find(row => row.ns === 'agent-preset-registry')?.value)
+        .toEqual({ selectedDefault: 'mcu' })
+      const written = await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'agent-preset-registry',
+        ops: [{ op: 'set', path: ['selectedDefault'], value: 'standard' }] } })
+      expect(written).toMatchObject({ ok: true, value: { ns: 'agent-preset-registry', value: { selectedDefault: 'standard' } } })
+      expect(setPreferences).toHaveBeenCalledWith({ defaultAgentPreset: 'standard' })
+      const listed = await carrier.rpc.call('/api', 'agentPresets/list', {}) as { value: { presets: { id: string; isDefault: boolean }[] } }
+      expect(listed.value.presets.map(row => ({ id: row.id, isDefault: row.isDefault })))
+        .toEqual([{ id: 'standard', isDefault: true }, { id: 'mcu', isDefault: false }])
+      expect(await carrier.rpc.call('/api', 'agentPresets/read', { args: 'standard' })).toMatchObject({
+        ok: true, value: { agentPreset: 'standard', content: expect.stringContaining('id: standard') },
+      })
+      expect(await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'agent-preset-registry',
+        ops: [{ op: 'set', path: ['selectedDefault'], value: 'knowledge' }] } })).toMatchObject({ ok: false })
+      expect(setPreferences).toHaveBeenCalledTimes(1)
+    } finally { carrier.dispose() }
+  })
+
   it('权限设置 describe 暴露新会话默认权限，mutate 写入并回填', async () => {
     const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
     const setDefaultPermissionMode = vi.fn(async (_mode: 'read-only' | 'workspace-write' | 'danger-full-access') => true)

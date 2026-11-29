@@ -126,6 +126,8 @@ export interface HostModelContextOverride {
 export interface HostPreferences {
   /** 新会话的默认权限；缺省时 New session 回落到 workspace-write。 */
   readonly defaultPermissionMode?: CodingPermissionMode
+  /** 新会话的默认 Agent 预设；缺省或不可用时回落 `mcu`。 */
+  readonly defaultAgentPreset?: 'standard' | 'mcu'
   /** 全局默认模型选择（最近一次 selectModel 即默认）；缺省时使用旧工作区 model.json 或自动挑选。 */
   readonly defaultModelSelection?: ModelSelectionPreference
   /** 模型配置只影响本应用；旧版上下文覆盖作为兼容来源。 */
@@ -178,6 +180,7 @@ export function readHostPreferences(workspaceRoot: string | undefined, env: Node
     if (typeof raw !== 'object' || raw === null) return {}
     const record = raw as Record<string, unknown>
     const mode = record['defaultPermissionMode']
+    const preset = record['defaultAgentPreset']
     const selection = modelSelectionOf(record['defaultModelSelection'])
     const uiModels = record['uiModels']
     const contextOverrides: HostModelContextOverride[] = []
@@ -201,6 +204,7 @@ export function readHostPreferences(workspaceRoot: string | undefined, env: Node
     }
     return {
       ...(isPermissionMode(mode) ? { defaultPermissionMode: mode } : {}),
+      ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
       ...(selection === undefined ? {} : { defaultModelSelection: selection }),
       ...(contextOverrides.length === 0 && overrides.length === 0 ? {} : { uiModels: { contextOverrides, overrides } }),
     }

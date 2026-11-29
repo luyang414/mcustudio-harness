@@ -135,6 +135,8 @@ export interface DesktopPreferences {
   developerToolsEnabled: boolean
   /** 新会话默认权限；缺省时 New session 回落到 workspace-write。 */
   defaultPermissionMode?: CodingPermissionMode
+  /** 新会话默认 Agent 预设；缺省时 Host 使用 `mcu`。 */
+  defaultAgentPreset?: 'standard' | 'mcu'
   /** 全局默认模型选择（最近一次切换即默认）。 */
   defaultModelSelection?: DefaultModelSelection
   /** 显式语言选择；缺省跟随系统。 */
@@ -344,6 +346,7 @@ function sanitizeModelSelection(raw: unknown): DefaultModelSelection | undefined
 function sanitize(raw: unknown): DesktopPreferences {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
   const mode = record['defaultPermissionMode']
+  const preset = record['defaultAgentPreset']
   const modelSelection = sanitizeModelSelection(record['defaultModelSelection'])
   const locale = sanitizeLocale(record['locale'])
   const uiTheme = sanitizeTheme(record['uiTheme'])
@@ -360,6 +363,7 @@ function sanitize(raw: unknown): DesktopPreferences {
     ...(mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access'
       ? { defaultPermissionMode: mode }
       : {}),
+    ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
     ...(modelSelection === undefined ? {} : { defaultModelSelection: modelSelection }),
     ...(locale === undefined ? {} : { locale }),
     ...(uiTheme === undefined ? {} : { uiTheme }),
@@ -431,8 +435,13 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
 export function validatePreferencesPatch(current: DesktopPreferences, patch: unknown): DesktopPreferences | undefined {
   if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return undefined
   const input = patch as Record<string, unknown>
-  if (!Object.keys(input).every(key => ['locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'].includes(key))) return undefined
+  if (!Object.keys(input).every(key => ['defaultAgentPreset', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'].includes(key))) return undefined
   const next: DesktopPreferences = { ...current }
+        if ('defaultAgentPreset' in input) {
+          const preset = input['defaultAgentPreset']
+          if (preset !== 'standard' && preset !== 'mcu') return undefined
+          next.defaultAgentPreset = preset
+        }
         if ('locale' in input) {
           const section = input['locale']
           if (typeof section !== 'object' || section === null || Array.isArray(section)) return undefined
