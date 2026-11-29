@@ -699,7 +699,13 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     for await (const view of views(visible)) {
       const now = liveView(view)
       if (now === undefined || now.context.hostInstanceId !== input.context.hostInstanceId || now.context.workspaceId !== input.context.workspaceId) break
-      if (now.context.sessionId === result.sessionId && view.viewRevision >= (result.viewRevision ?? 0)) return result
+      if (now.context.sessionId === result.sessionId) {
+        if (view.viewRevision >= (result.viewRevision ?? 0)) return result
+        // The Host can publish the switched session before a trailing
+        // notification from the same action; wait for that revision instead
+        // of treating our own session change as a foreign one.
+        continue
+      }
       if (now.context.sessionId !== input.context.sessionId) break
     }
     throw streamLost()

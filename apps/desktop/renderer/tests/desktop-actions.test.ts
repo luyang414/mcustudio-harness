@@ -609,6 +609,26 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('waits for a later view revision after creation has already switched sessions', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let current = view(coding)
+    const created: CodingView = { ...coding, sessionId: 'created-session', agentPresetReusable: false }
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'createSession') return { sessionId: current.snapshot?.coding?.sessionId ?? coding.sessionId }
+      current = view(created, 2)
+      push?.(current)
+      // The Host emits the switched view first and a second notification after
+      // the action result, whose revision is already newer than the first view.
+      setTimeout(() => { current = view(created, 3); push?.(current) }, 0)
+      return { sessionId: 'created-session', viewRevision: 3 }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      expect(await carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, agentPreset: 'mcu' } }))
+        .toMatchObject({ ok: true, value: { sessionId: 'ws-a:created-session' } })
+    } finally { carrier.dispose() }
+  })
+
   it('asks the Host for the one-shot startup blank on every no-target create', async () => {
     let push: ((next: DesktopView) => void) | undefined
     let revision = 1
