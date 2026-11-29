@@ -88,6 +88,15 @@ test('内置 Agent 预设可设默认、说明对齐本地能力且新建会话�
     await expect.poll(async () => (await view()).snapshot?.coding?.agentPreset).toBe('mcu')
     await expect(chip).toContainText('MCU 开发')
     await page.screenshot({ path: testInfo.outputPath('agent-presets-chip.png') })
+
+    // The first accepted turn locks the preset and the header reports the
+    // composition the session is actually running.
+    const composer = page.locator('[data-composer-card]:visible')
+    await composer.locator('[data-composer-input][contenteditable="true"]').fill('确认当前预设')
+    await composer.locator('[data-composer-input][contenteditable="true"]').press('Enter')
+    await expect(page.getByText('DONE', { exact: true })).toBeVisible()
+    await expect.poll(async () => (await view()).snapshot?.coding?.agentPresetLocked).toBe(true)
+    await expect(page.locator('[data-slot="conversation.session.header.actions"]')).toContainText('MCU 开发')
     expect(errors).toEqual([])
   } finally {
     await app.close()

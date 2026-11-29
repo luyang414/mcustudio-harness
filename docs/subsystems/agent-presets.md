@@ -69,5 +69,6 @@ DSH 注册新会话的 `conversation.hero.agentPreset` chip、会话头的 `conv
 - 会话持久化、fork、索引损坏、缺失索引恢复和原值保留：`coding-session-catalog.test.ts`、`coding-agent-presets.test.ts`；桌面启动选择 `apps/desktop/tests/session-start.test.ts`。
 - 启动空白一次性领取、目标回执、模型绑定回滚、投递标记失败、排队项保留、取消后的附件重试和健康成员恢复：`coding-agent-presets.test.ts`、`coding-mcp.test.ts`。
 - 历史投影：`coding-session-queries.test.ts`（按目标预设分页读取）、`coding-snapshot-projection.test.ts`。
+- 桌面设置、默认值、帮助文案、chip/会话头与新建会话：`apps/desktop/e2e/dsh-agent-presets.spec.ts`（真窗口用例，仅在用户明确要求时运行）。
 - DSH transport：`apps/desktop/renderer/tests/desktop-actions.test.ts`（Host 新建入口、选择/发送等待、引用解析期间选择、失败后重试、Host 替换、不可用目标）。
 - 构建：`pnpm desktop:dsh:build`、`pnpm verify:vendor`、`pnpm verify:docs`。
