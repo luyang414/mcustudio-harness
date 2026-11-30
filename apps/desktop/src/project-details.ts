@@ -27,6 +27,13 @@ export interface ProjectDetails {
   hardware?: HardwareDraft
 }
 
+export interface ProjectDetailsSnapshot {
+  readonly details: ProjectDetails
+  readonly detailsRevision?: string | null
+}
+
+export type ProjectDetailsSaveResult = ProjectDetails & Pick<ProjectDetailsSnapshot, 'detailsRevision'>
+
 export type ProjectDetailsPatch = { hardware: HardwareDraft }
 
 export const PROJECT_DETAIL_TEXT_LIMIT = 256

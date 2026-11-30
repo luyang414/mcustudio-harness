@@ -37,7 +37,7 @@ import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/d
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/agent-host/workspace-identity'
 import { ProjectWindowRegistry } from './project-window-registry.js'
-import { readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
+import { readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { detectProjectMcuPart } from './project-mcu.js'
 import { createProjectGenerator, generatorEntry } from './project-generator.js'
 import type { ProjectGeneratorPin, ProjectGeneratorRequest } from './project-generator-contract.js'
@@ -1763,14 +1763,14 @@ if (!gotLock) {
     ipcMain.handle('desktop:project-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
-      const details = readProjectDetails(projectRoot)
-      const needsTarget = details.hardware === undefined || details.hardware.part.trim() === ''
+      const projectDetails = readProjectDetailsSnapshot(projectRoot)
+      const needsTarget = projectDetails.details.hardware === undefined || projectDetails.details.hardware.part.trim() === ''
       const detection = needsTarget ? detectProjectMcuPart(projectRoot) : undefined
       const hardwareTargets = installedHardwareTargets(new KnowledgeSkillStore({ root: appPaths.knowledgeDir }))
       return {
         root: projectRoot,
         projectId: projectIdForRoot(projectRoot),
-        details,
+        ...projectDetails,
         ...(detection === undefined ? {} : { mcuDetection: detection }),
         ...(hardwareTargets.length === 0 ? {} : { hardwareTargets }),
       }
@@ -1781,8 +1781,11 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法保存工程资料')
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
-      const details = saveProjectDetails(projectRoot, input.patch)
-      return details
+      const revision = 'detailsRevision' in input ? input.detailsRevision : undefined
+      if (revision !== undefined && revision !== null && (typeof revision !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(revision))) {
+        throw new Error('工程资料版本无效，请重新读取。')
+      }
+      return saveProjectDetails(projectRoot, input.patch, revision)
     })
 
     const knowledgeSkillStore = (): KnowledgeSkillStore => new KnowledgeSkillStore({ root: appPaths.knowledgeDir })

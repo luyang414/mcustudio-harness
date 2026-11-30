@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
+import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -51,6 +51,47 @@ describe('工程资料持久化', () => {
     expect(readProjectDetails(root)).toEqual({ hardware })
     expect(readProjectDetails(other)).toEqual({})
     expect(saveProjectDetails(root, { hardware: { part: '', packageName: '' } })).toEqual({ hardware: { part: '', packageName: '' } })
+  })
+
+  it('拒绝同一版本打开的第二个表单覆盖第一个表单', () => {
+    const source = JSON.stringify(VALID)
+    writeFileSync(file, source)
+    const revision = `sha256:${createHash('sha256').update(source).digest('hex')}`
+    const changedHardware = { part: 'PY32F072C1BT7-E', packageName: 'LQFP48' }
+
+    saveProjectDetails(root, { hardware }, revision)
+    expect(() => saveProjectDetails(root, { hardware: changedHardware }, revision)).toThrow('重新读取')
+    expect(readProjectDetails(root)).toEqual({ hardware })
+  })
+
+  it('拒绝在打开空表单后覆盖外部创建的资料', () => {
+    const source = JSON.stringify({ ...VALID, hardware })
+    writeFileSync(file, source)
+
+    expect(() => saveProjectDetails(root, { hardware }, null)).toThrow('重新读取')
+    expect(readFileSync(file, 'utf8')).toBe(source)
+  })
+
+  it('外部编辑配置的其他字段后也会拒绝旧表单', () => {
+    writeFileSync(file, JSON.stringify(VALID))
+    const { detailsRevision } = readProjectDetailsSnapshot(root)
+    const updated = JSON.stringify({ ...VALID, displayName: 'external change' })
+    writeFileSync(file, updated)
+
+    expect(() => saveProjectDetails(root, { hardware }, detailsRevision)).toThrow('重新读取')
+    expect(readFileSync(file, 'utf8')).toBe(updated)
+  })
+
+  it('返回同一份工程资料的内容版本，保存后可用新版本继续编辑', () => {
+    expect(readProjectDetailsSnapshot(root)).toEqual({ details: {}, detailsRevision: null })
+    const first = saveProjectDetails(root, { hardware }, null)
+    const snapshot = readProjectDetailsSnapshot(root)
+    expect(snapshot.details).toEqual({ hardware })
+    expect(first.detailsRevision).toBe(`sha256:${createHash('sha256').update(readFileSync(file)).digest('hex')}`)
+    expect(snapshot.detailsRevision).toBe(first.detailsRevision)
+    expect(saveProjectDetails(root, { hardware }, first.detailsRevision)).toEqual(first)
+    const second = saveProjectDetails(root, { hardware: { part: 'PY32F072C1BT7-E', packageName: 'LQFP48' } }, first.detailsRevision)
+    expect(second.detailsRevision).not.toBe(first.detailsRevision)
   })
 
   it('保留未知数据、旧声明节，写入不丢失大整数精度', () => {

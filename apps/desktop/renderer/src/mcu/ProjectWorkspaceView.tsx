@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import type { CodingView } from '@agent-desktop/desktop-protocol'
 import {
   PROJECT_DETAIL_TEXT_LIMIT,
-  type HardwareDraft, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectDetails, type ProjectDetailsPatch,
+  type HardwareDraft, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectDetailsPatch, type ProjectDetailsSaveResult,
 } from '../../../src/project-details'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import type { McuDesktopApi, ProjectInfo } from '../api'
@@ -31,7 +31,7 @@ interface ActiveProject {
 type WorkspaceState =
   | { phase: 'loading' | 'inactive' }
   | { phase: 'error'; message: string }
-  | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>;
+  | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch, revision: string | null | undefined) => Promise<ProjectDetailsSaveResult>;
     signal: AbortSignal }
 
 const emptyHardware: HardwareDraft = { part: '', packageName: '' }
@@ -138,10 +138,13 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
         const { overview } = result
         setState({
           phase: 'ready', overview, signal,
-          async save(patch) {
+          async save(patch, detailsRevision) {
             const latest = activeProject(await host.getView(), sessionId)
             if (signal.aborted || !sameProject(latest, result.project)) throw new Error('当前会话已切换，请重新读取工程。')
-            return api.saveProjectDetails({ projectRoot: overview.root, patch })
+            return api.saveProjectDetails({
+              projectRoot: overview.root, patch,
+              ...(detailsRevision === undefined ? {} : { detailsRevision }),
+            })
           },
         })
       } catch (error) {
@@ -186,6 +189,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
 interface DetailsEditor {
   opener: HTMLButtonElement
   draft: ProjectDetailsPatch
+  revision: string | null | undefined
 }
 
 function ProjectOverview({ workspace, refresh }: {
@@ -193,10 +197,13 @@ function ProjectOverview({ workspace, refresh }: {
   refresh: () => void
 }) {
   const { overview } = workspace
-  const [details, setDetails] = useState(overview.details)
+  const [details, setDetails] = useState<ProjectDetailsSaveResult>({
+    ...overview.details,
+    ...(overview.detailsRevision === undefined ? {} : { detailsRevision: overview.detailsRevision }),
+  })
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
-  const hardware = details?.hardware ?? emptyHardware
+  const hardware = details.hardware ?? emptyHardware
   const detection = detectionText(overview.mcuDetection)
 
   return (
@@ -217,7 +224,9 @@ function ProjectOverview({ workspace, refresh }: {
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h2>硬件目标</h2>
-          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { hardware } })}>核对料号与封装</button>
+          <button type="button" onClick={event => setEditor({
+            opener: event.currentTarget, draft: { hardware }, revision: details.detailsRevision,
+          })}>核对料号与封装</button>
         </div>
         <dl className={styles.fields}>
           <dt>完整料号</dt><dd>{hardware.part || '尚未提供'}</dd>
@@ -248,11 +257,11 @@ function candidateKey(candidate: KnowledgeHardwareTarget): string {
 function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDismiss, onSaved }: {
   editor: DetailsEditor
   signal: AbortSignal
-  save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>
+  save: Extract<WorkspaceState, { phase: 'ready' }>['save']
   targets: readonly KnowledgeHardwareTarget[]
   detection?: McuPartDetection | undefined
   onDismiss: () => void
-  onSaved: (details: ProjectDetails) => void
+  onSaved: (details: ProjectDetailsSaveResult) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const saving = useRef(false)
@@ -298,7 +307,7 @@ function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDism
     setBusy(true)
     setError(undefined)
     try {
-      const result = await save(patch)
+      const result = await save(patch, editor.revision)
       if (!signal.aborted && dialog.current !== null) onSaved(result)
     } catch (cause) {
       if (!signal.aborted) setError(errorMessage(cause, '保存工程资料失败。'))

@@ -3,7 +3,7 @@
 import type {
   CodingKnowledgeRequest, CodingKnowledgeResult, DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
-import type { KnowledgeHardwareTarget, McuPartDetection, ProjectDetails, ProjectDetailsPatch } from '../../src/project-details.js'
+import type { KnowledgeHardwareTarget, McuPartDetection, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot } from '../../src/project-details.js'
 import type { KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
 import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
@@ -48,10 +48,9 @@ export interface ModelConfigInput {
 }
 
 /** 工程概览页从主进程读取的只读事实；只含工程资料，不含构建或执行参数。 */
-export interface ProjectInfo {
+export interface ProjectInfo extends Partial<ProjectDetailsSnapshot> {
   readonly root: string
   readonly projectId: string
-  readonly details?: ProjectDetails
   readonly displayName?: string
   readonly mcuDetection?: McuPartDetection
   readonly hardwareTargets?: readonly KnowledgeHardwareTarget[]
@@ -87,7 +86,7 @@ export interface McuDesktopApi {
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
   mcu: {
     projectInfo(): Promise<ProjectInfo>
-    saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch }): Promise<ProjectDetails>
+    saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch; detailsRevision?: string | null }): Promise<ProjectDetailsSaveResult>
     knowledgeSkills: KnowledgeSkillsApi
     projectGenerator: ProjectGeneratorApi
     knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>

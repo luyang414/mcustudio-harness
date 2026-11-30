@@ -10,7 +10,7 @@ import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, lin
 import { join } from 'node:path'
 import {
   PROJECT_DETAIL_TEXT_LIMIT,
-  type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
+  type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch, type ProjectDetailsSaveResult, type ProjectDetailsSnapshot,
 } from './project-details.js'
 
 export type { HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
@@ -103,11 +103,15 @@ function unchangedConfig(before: BigIntStats, current: BigIntStats): boolean {
     && before.size === current.size && before.mtimeNs === current.mtimeNs && before.ctimeNs === current.ctimeNs
 }
 
+function configRevision(source: string | Buffer): string {
+  return `sha256:${createHash('sha256').update(source).digest('hex')}`
+}
+
 function configDigest(path: string): string | null {
   const file = lstatSync(path, { bigint: true, throwIfNoEntry: false })
   if (file === undefined) return null
   if (!file.isFile() || file.nlink !== 1n) throw new Error('mcustudio.json 不是工程根目录中的普通文件。')
-  return `sha256:${createHash('sha256').update(readFileSync(path)).digest('hex')}`
+  return configRevision(readFileSync(path))
 }
 
 function readDetailsConfig(projectRoot: string, allowCreate = false) {
@@ -148,13 +152,22 @@ function readDetailsConfig(projectRoot: string, allowCreate = false) {
   return { root, directory, path, file, source, config: parsed }
 }
 
+/** 资料与修订号来自同一次读取。null 表示打开时还没有配置文件。 */
+export function readProjectDetailsSnapshot(root: string): ProjectDetailsSnapshot {
+  try {
+    const current = readDetailsConfig(root, true)
+    return {
+      details: detailsFrom(current.config),
+      detailsRevision: current.file === undefined ? null : configRevision(current.source),
+    }
+  } catch {
+    return { details: {} }
+  }
+}
+
 /** 缺少或无法读取的工程资料显示为空。 */
 export function readProjectDetails(root: string): ProjectDetails {
-  try {
-    return detailsFrom(readDetailsConfig(root).config)
-  } catch {
-    return {}
-  }
+  return readProjectDetailsSnapshot(root).details
 }
 
 // Node's JSON reviver exposes the numeric source so future config fields keep their full precision.
@@ -164,11 +177,16 @@ const losslessJson = JSON as JSON & {
 }
 
 /** 只更新硬件资料节。调用者提供已登记的工程根，失败通过异常报告。 */
-export function saveProjectDetails(root: string, input: unknown): ProjectDetails {
+export function saveProjectDetails(root: string, input: unknown, expectedRevision?: string | null): ProjectDetailsSaveResult {
   const patch = validateDetailsPatch(input)
   const current = readDetailsConfig(root, true)
+  const revision = current.file === undefined ? null : configRevision(current.source)
+  const stale = (): Error => new Error('mcustudio.json 已变更，请重新读取工程资料后保存。')
+  if (expectedRevision !== undefined && expectedRevision !== revision) throw stale()
   const previousDetails = detailsFrom(current.config)
-  if (JSON.stringify(current.config['hardware']) === JSON.stringify(patch.hardware)) return previousDetails
+  if (JSON.stringify(current.config['hardware']) === JSON.stringify(patch.hardware)) {
+    return expectedRevision === undefined ? previousDetails : { ...previousDetails, detailsRevision: revision }
+  }
 
   const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
     typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
@@ -181,6 +199,7 @@ export function saveProjectDetails(root: string, input: unknown): ProjectDetails
     if (!directory.isDirectory() || !sameFile(current.directory, directory) || !fileMatches) {
       throw new Error('工程目录或 mcustudio.json 已变更，请重新读取后重试。')
     }
+    if (expectedRevision !== undefined && configDigest(current.path) !== expectedRevision) throw stale()
   }
 
   assertCurrent()
@@ -207,7 +226,10 @@ export function saveProjectDetails(root: string, input: unknown): ProjectDetails
     try { rmSync(temporary, { force: true }) } catch { /* Preserve the write failure. */ }
     throw error
   }
-  return { ...previousDetails, ...patch }
+  return {
+    ...previousDetails, ...patch,
+    ...(expectedRevision === undefined ? {} : { detailsRevision: configRevision(next) }),
+  }
 }
 
 /** 原子写入完整工程描述；调用者提供的预览摘要必须仍匹配当前文件。 */
