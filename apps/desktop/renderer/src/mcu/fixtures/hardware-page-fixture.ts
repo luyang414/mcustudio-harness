@@ -167,19 +167,56 @@ export const hardwareClockFixture: HardwareClockModel = {
   pack,
   device,
   nodes: [
-    { id: 'SYSCLK', kind: 'mux' },
-    { id: 'HCLK', kind: 'divider', parent: 'SYSCLK', formula: 'HCLK = SYSCLK / AHB_DIV' },
-    { id: 'PCLK', kind: 'divider', parent: 'HCLK', formula: 'PCLK = HCLK / APB_DIV' },
-    { id: 'TIM_PCLK', kind: 'multiplier', parent: 'PCLK', formula: 'TIM_PCLK = PPRE == 1 ? PCLK : PCLK × 2' },
-    { id: 'ADC', kind: 'divider', parent: 'PCLK', formula: 'ADC = PCLK / ADCDIV' },
-    { id: 'USART1', kind: 'consumer', parent: 'PCLK' },
-    { id: 'TIM2', kind: 'consumer', parent: 'TIM_PCLK' },
-    { id: 'ADC1', kind: 'consumer', parent: 'ADC' },
+    { id: 'HSI_SRC', kind: 'source', label: 'HSI', fixedHz: 24_000_000 },
+    {
+      id: 'PLL_SRC_SEL', kind: 'mux', label: 'PLLSRC',
+      options: [{ value: 'HSI', label: 'HSI', source: 'HSI_SRC', bit: 2 }],
+    },
+    {
+      id: 'PLL_MUL', kind: 'multiplier', label: 'PLL', inid: 'PLL_SRC_SEL',
+      options: [{ value: 'PLLMUL2', label: '×2', factor: 2 }],
+    },
+    {
+      id: 'SYSCLK_SEL', kind: 'mux', label: 'SW',
+      options: [
+        { value: 'HSISYS', label: 'HSISYS', source: 'HSI_SRC', bit: 0 },
+        { value: 'PLL', label: 'PLL', source: 'PLL_MUL', bit: 2 },
+      ],
+    },
+    { id: 'SYSCLK_CLK', kind: 'output', label: 'SYSCLK', inid: 'SYSCLK_SEL' },
+    {
+      id: 'AHB_DIV', kind: 'divider', label: 'AHB PRESC', inid: 'SYSCLK_CLK',
+      options: [{ value: 'div4', label: '/4', factor: 4 }],
+    },
+    { id: 'HCLK_CLK', kind: 'output', label: 'HCLK', inid: 'AHB_DIV' },
+    {
+      id: 'APB_DIV', kind: 'divider', label: 'APB PRESC', inid: 'HCLK_CLK',
+      options: [{ value: 'div1', label: '/1', factor: 1 }],
+    },
+    { id: 'PCLK_CLK', kind: 'output', label: 'PCLK', inid: 'APB_DIV' },
+    { id: 'TIM_DIV', kind: 'divider', label: 'TIM PCLK', inid: 'PCLK_CLK', control: 'APB_DIV', mode: 'doubleUnlessDiv1' },
+    { id: 'TIM_PCLK_CLK', kind: 'output', label: 'TIM PCLK', inid: 'TIM_DIV' },
+    {
+      id: 'ADC_DIV', kind: 'divider', label: 'ADC PRESC', inid: 'PCLK_CLK',
+      options: [{ value: 'div2', label: '/2', factor: 2 }],
+    },
+    { id: 'ADC_CLK', kind: 'output', label: 'ADC', inid: 'ADC_DIV' },
+    { id: 'USART1_CLK', kind: 'output', label: 'USART1', inid: 'PCLK_CLK' },
+    { id: 'TIM2_CLK', kind: 'output', label: 'TIM2', inid: 'TIM_PCLK_CLK' },
   ],
-  formulas: {
-    TIM_PCLK: 'PPRE == 1 ? PCLK : PCLK × 2',
-    ADC: 'ADC = PCLK / ADCDIV',
+  inputs: { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1', ADC_DIV: 'div2' },
+  values: {
+    HSI_SRC: 24_000_000,
+    SYSCLK_CLK: 24_000_000,
+    HCLK_CLK: 6_000_000,
+    PCLK_CLK: 6_000_000,
+    TIM_PCLK_CLK: 6_000_000,
+    ADC_CLK: 3_000_000,
+    USART1_CLK: 6_000_000,
+    TIM2_CLK: 6_000_000,
   },
+  valid: { HSI_SRC: true, SYSCLK_CLK: true, HCLK_CLK: true, PCLK_CLK: true, TIM_PCLK_CLK: true, ADC_CLK: true, USART1_CLK: true, TIM2_CLK: true },
+  formulas: {},
   paths: [
     {
       instance: 'USART1',

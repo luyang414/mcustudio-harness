@@ -3,11 +3,11 @@
  *
  * 用法：
  *   pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1]
- *     [--pclk <Hz>] [--ppre <n>] [--adc-div <n>]
+ *     [--clock <clock.values.json>]
  *
  * 该命令只读取 manifest 声明并校验过的 JSON，不执行 query.cjs，也不安装知识包。
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { isAbsolute, resolve } from 'node:path'
 import {
   readKnowledgeViewsFromSource,
@@ -35,28 +35,17 @@ function absoluteOption(name: string): string {
   return resolve(value)
 }
 
-function integerOption(name: string): number | undefined {
-  const value = option(name)
-  if (value === undefined) return undefined
-  const parsed = Number(value)
-  if (!Number.isSafeInteger(parsed) || parsed <= 0) throw new Error(`${name} must be a positive integer`)
-  return parsed
-}
-
 const pack = absoluteOption('--pack')
 const part = requiredOption('--part')
 const packageName = requiredOption('--package')
 if (!existsSync(pack)) throw new Error(`pack does not exist: ${pack}`)
 
-const pclk = integerOption('--pclk')
-const ppre = integerOption('--ppre')
-const adcDiv = integerOption('--adc-div')
 const instance = option('--instance')
-const clockInputs: ClockInputs = {
-  ...(pclk === undefined ? {} : { pclkHz: pclk }),
-  ...(ppre === undefined ? {} : { ppre }),
-  ...(adcDiv === undefined ? {} : { adcDiv }),
-}
+const clockPath = option('--clock')
+if (clockPath !== undefined && !isAbsolute(clockPath)) throw new Error('--clock must be an absolute path')
+const clockInputs = clockPath === undefined
+  ? undefined
+  : JSON.parse(readFileSync(resolve(clockPath), 'utf8')) as ClockInputs
 
 const manifest = verifyProjectSkill(pack)
 const views = readKnowledgeViewsFromSource(
@@ -65,7 +54,7 @@ const views = readKnowledgeViewsFromSource(
     part,
     packageName,
     ...(instance === undefined ? {} : { instance }),
-    ...(Object.keys(clockInputs).length === 0 ? {} : { clockInputs }),
+    ...(clockInputs === undefined ? {} : { clockInputs }),
   },
 )
 
@@ -75,6 +64,7 @@ console.log(JSON.stringify({
     pins: views.pin.pins.length,
     instances: views.peripheral.instances.length,
     consumerPath: views.clock.selected.consumerPath,
+    activePath: views.clock.selected.activePath,
     values: views.clock.selected.values,
   },
 }, null, 2))

@@ -2,7 +2,7 @@ import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { projectConfigPath, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
+import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -93,6 +93,72 @@ describe('工程资料持久化', () => {
     expect(saveProjectDetails(root, { hardware })).toEqual({ hardware })
     expect(readProjectDetails(root)).toEqual({ hardware })
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, hardware })
+  })
+
+  it('读取顶层 clock 的 mcu-clock-config/1 工程时钟输入并保留其他字段', () => {
+    const targetHardware = { ...hardware, part: 'PY32F072R1BT7-E', packageName: 'LQFP64' }
+    const clock = {
+      format: 'mcu-clock-config/1',
+      part: 'PY32F072R1BT7-E',
+      packageName: 'LQFP64',
+      values: { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1' },
+    }
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: targetHardware, clock }))
+    expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toEqual(clock)
+    saveProjectDetails(root, { hardware: targetHardware })
+    expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toEqual(clock)
+  })
+
+  it('时钟输入必须声明匹配的料号和封装', () => {
+    writeFileSync(file, JSON.stringify({
+      ...VALID,
+      hardware,
+      clock: { format: 'mcu-clock-config/1', part: 'PY32F072C1BT7-E', packageName: 'LQFP48', values: { HSI_SRC: 8_000_000 } },
+    }))
+    expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toBeUndefined()
+    writeFileSync(file, JSON.stringify({
+      ...VALID,
+      hardware: { part: 'PY32F072C1BT7-E', packageName: 'LQFP48' },
+      clock: { format: 'mcu-clock-config/1', part: 'PY32F072C1BT7-E', packageName: 'LQFP48', values: { HSI_SRC: 8_000_000 } },
+    }))
+    expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toBeUndefined()
+  })
+
+  it('缺省或非法时钟格式返回缺失，不填默认值', () => {
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware }))
+    expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toBeUndefined()
+    const invalid = [
+      { clock: 'clock=8MHz' },
+      { clock: { pclkHz: 8_000_000 } },
+      { clock: { format: 'mcu-clock-config/1', part: 'PY32F072R1BT7-E', packageName: 'LQFP64', values: [] } },
+      { clock: { format: 'mcu-clock-config/1', part: 'PY32F072R1BT7-E', packageName: 'LQFP64', values: { HSI_SRC: {} } } },
+    ]
+    for (const row of invalid) {
+      writeFileSync(file, JSON.stringify({ ...VALID, hardware, ...row }))
+      expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toBeUndefined()
+    }
+  })
+
+  it('reports a stable clock revision for stale-view checks', () => {
+    const clockHardware = { ...hardware, part: 'PY32F072R1BT7-E', packageName: 'LQFP64' }
+    const readClock = () => readProjectClockSnapshot(root, clockHardware.part, clockHardware.packageName)
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware }))
+    expect(readClock()).toEqual({ inputs: undefined, revision: null })
+    const clock = { format: 'mcu-clock-config/1', part: 'PY32F072R1BT7-E', packageName: 'LQFP64', values: { HSI_SRC: 24_000_000 } }
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware, clock }))
+    const first = readClock()
+    expect(first.inputs).toEqual(clock)
+    expect(first.revision).toMatch(/^sha256:[a-f0-9]{64}$/u)
+    expect(readClock()).toEqual(first)
+    const updated = { ...clock, values: { HSI_SRC: 16_000_000 } }
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware, clock: updated }))
+    const second = readClock()
+    expect(second.inputs).toEqual(updated)
+    expect(second.revision).not.toBe(first.revision)
+    saveProjectDetails(root, { hardware: { ...clockHardware, part: 'PY32F072C1BT7-E', packageName: 'LQFP48' } })
+    const afterTargetChange = readClock()
+    expect(afterTargetChange.inputs).toBeUndefined()
+    expect(afterTargetChange.revision).not.toBe(second.revision)
   })
 
   it('保存工程知识锁并保留其他字段', () => {

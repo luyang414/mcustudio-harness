@@ -60,11 +60,31 @@ export interface HardwarePeripheralModel {
   readonly instances: readonly HardwarePeripheralInstanceModel[]
 }
 
+export interface HardwareClockOptionModel {
+  readonly value: string | number
+  readonly label: string
+  readonly source?: string
+  readonly factor?: number
+  readonly hz?: number
+  readonly bit?: number
+  readonly reserved?: boolean
+}
+
 export interface HardwareClockNodeModel {
   readonly id: string
   readonly kind: string
+  readonly label?: string
   readonly parent?: string
   readonly formula?: string
+  readonly inid?: string
+  readonly control?: string
+  readonly field?: string
+  readonly fixedFactor?: number
+  readonly fixedHz?: number
+  readonly mode?: string
+  readonly options?: readonly HardwareClockOptionModel[]
+  readonly limits?: Readonly<Record<string, unknown>>
+  readonly constraints?: Readonly<Record<string, unknown>>
 }
 
 export interface HardwareClockPathModel {
@@ -81,6 +101,10 @@ export interface HardwareClockModel {
   readonly device: HardwareDeviceModel
   readonly nodes: readonly HardwareClockNodeModel[]
   readonly formulas: Readonly<Record<string, string>>
+  readonly inputs?: Readonly<Record<string, string | number>>
+  readonly values?: Readonly<Record<string, number | null>>
+  readonly valid?: Readonly<Record<string, boolean | null>>
+  readonly sourceConflicts?: Readonly<Record<string, string>>
   readonly paths: readonly HardwareClockPathModel[]
 }
 

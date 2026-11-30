@@ -13,6 +13,7 @@ describe('HardwarePage', () => {
     expect(html).toContain('引脚')
     expect(html).toContain('外设')
     expect(html).toContain('时钟')
+    expect(html).not.toContain('证据')
   })
 
   it('renders the requested initial tab', () => {

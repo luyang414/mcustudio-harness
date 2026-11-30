@@ -117,11 +117,11 @@ describe('sandbox preload bundle', () => {
       await mcu.knowledgeSkills.list()
       const offlineRegistration = { projectRoot: 'D:\\project', opId: 'registered-reference' }
       await mcu.knowledgeSkills.forgetOfflineProject(offlineRegistration)
-      await mcu.hardware.pin('workspace:session')
+      await mcu.hardware.views('workspace:session')
       expect(requests.slice(-4)).toEqual([
         ['desktop:project-info'], ['desktop:knowledge-skills-list'],
         ['desktop:knowledge-skills-forget-offline-project', offlineRegistration],
-        ['desktop:hardware-pin', { sessionId: 'workspace:session' }],
+        ['desktop:hardware-views', { sessionId: 'workspace:session' }],
       ])
     }
   })

@@ -30,6 +30,7 @@ export default defineConfig({
       { find: '@agent-desktop/agent-host/workspace-path', replacement: join(here, 'packages/agent-host/src/workspace-path.ts') },
       { find: '@agent-desktop/agent-host/workspace-identity', replacement: join(here, 'packages/agent-host/src/workspace-identity.ts') },
       { find: '@agent-desktop/agent-host/path-safety', replacement: join(here, 'packages/agent-host/src/path-safety.ts') },
+      { find: '@agent-desktop/desktop-host/knowledge', replacement: join(here, 'apps/agent-host/src/knowledge/index.ts') },
       ...workspaceAliases,
     ],
   },

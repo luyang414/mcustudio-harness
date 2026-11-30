@@ -8,11 +8,12 @@ import { KnowledgeSkillStore, projectSkillDigest } from '../src/knowledge/index.
 
 const fixture = codingFixture()
 
-function writeProject(root: string, part: string, packageName: string, skills: unknown[]): void {
+function writeProject(root: string, part: string, packageName: string, skills: unknown[], clock?: unknown): void {
   writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({
     schemaVersion: 1,
     hardware: { part, packageName },
     knowledgeSkills: skills,
+    ...(clock === undefined ? {} : { clock }),
   }, null, 2), 'utf8')
 }
 
@@ -434,6 +435,46 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(id).toBeTruthy()
     await service.prompt('查询验证事实')
     expect(resultOf(service, 'query-1')).toContain('"value": 7')
+  })
+
+  it('uses current project clock values in bound queries while preserving measurements and explicit inputs', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildQuerySkill(`exports.query = (_root, request) => ({
+      status: 'ok', packageId: request.packageId, packageVersion: request.packageVersion,
+      device: request.device, package: request.package, data: { clock: request.clock },
+    })`), { executeAuthorized: true })
+    const reviewFile = join(preference, 'knowledge-reviews.json')
+    writeReview(reviewFile, installed)
+    const pin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    const target = { part: 'DEMO-1', packageName: 'LQFP48' }
+    const clock = { format: 'mcu-clock-config/1', ...target, values: { HSI_SRC: 8_000_000 } }
+    writeProject(root, target.part, target.packageName, [pin], clock)
+    const request = { packageId: 'demo.mcu', packageVersion: '0.1.0', device: target.part, package: target.packageName, action: 'rcc' }
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'project-clock', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'done' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    await service.start()
+    await service.createSession('clock')
+    await service.prompt('查询当前工程 RCC 频率')
+    expect(resultOf(service, 'project-clock')).toContain('"HSI_SRC": 8000000')
+
+    const { workspaceId, sessionId } = service.snapshot().coding!
+    const context = { workspaceId, sessionId, hostInstanceId: 'test' }
+    writeProject(root, target.part, target.packageName, [pin], { ...clock, values: { HSI_SRC: 16_000_000 } })
+    const preview = (request: Record<string, unknown>) => service.knowledge({ kind: 'preview', context, pin, request })
+    const measured = { pclkHz: 9_000_000 }
+    await expect(preview({ action: 'verify', clock: { measured } })).resolves.toMatchObject({
+      receipt: { data: { clock: { values: { HSI_SRC: 16_000_000 }, measured } } },
+    })
+    const values = { HSI_SRC: 24_000_000 }
+    await expect(preview({ action: 'resolve', clock: { values } })).resolves.toMatchObject({ receipt: { data: { clock: { values } } } })
+    const clockPayload = { receipt: { data: { clock: expect.anything() } } }
+    await expect(preview({ action: 'rcc', includeFrequency: false })).resolves.not.toMatchObject(clockPayload)
+    writeProject(root, target.part, target.packageName, [pin], { ...clock, packageName: 'QFN48' })
+    await expect(preview({ action: 'rcc' })).resolves.not.toMatchObject(clockPayload)
   })
 
   it('previews the current project pin with the shared executor and gates it against the active session', async () => {

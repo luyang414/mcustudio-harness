@@ -13,11 +13,13 @@ export function HardwarePage({
   peripheral,
   clock,
   initialTab = 'pins',
+  onTabChange,
 }: {
   readonly pin: ReactNode
   readonly peripheral: ReactNode
   readonly clock: ReactNode
   readonly initialTab?: HardwarePageTab
+  readonly onTabChange?: (tab: HardwarePageTab) => void
 }) {
   const [active, setActive] = useState<HardwarePageTab>(initialTab)
   const content = active === 'pins' ? pin : active === 'peripherals' ? peripheral : clock
@@ -33,7 +35,10 @@ export function HardwarePage({
             aria-controls={`hardware-panel-${tab.id}`}
             aria-selected={tab.id === active}
             className={tab.id === active ? styles.tabActive : styles.tab}
-            onClick={() => setActive(tab.id)}
+            onClick={() => {
+              setActive(tab.id)
+              onTabChange?.(tab.id)
+            }}
           >
             {tab.label}
           </button>

@@ -22,6 +22,7 @@
 | 11 | [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md) | 会话级 Agent 预设框架、标准模式与 MCU 开发模式实施计划（评审稿） |
 | 12 | [2026-11-29-knowledge-skill-cutover-plan.md](plans/2026-11-29-knowledge-skill-cutover-plan.md) | 用户级内容库、工程锁、会话快照、查询取证与同版切换实施计划（评审稿） |
 | 13 | [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md) | 首版 DSH React 只读硬件视图与测试环境接口验证计划（评审稿） |
+| 14 | [时钟树计划](plans/2026-11-30-clock-tree-view-plan.md) | 只读时钟树 |
 
 ## 阅读顺序
 

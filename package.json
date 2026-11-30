@@ -52,7 +52,9 @@
     "verify:secrets": "tsx scripts/verify-secrets.ts",
     "vendor:render": "tsx scripts/render-vendor-provenance.ts --write",
     "test:coverage": "vitest run --coverage",
-    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts"
+    "verify:workspace-deps": "tsx scripts/verify-workspace-deps.ts",
+    "sync:clock-resolve": "node scripts/sync-clock-resolve.mjs",
+    "verify:clock-resolve": "node scripts/sync-clock-resolve.mjs --check"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.5.0",

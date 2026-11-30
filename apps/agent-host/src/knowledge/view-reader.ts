@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProjectSkillFile, ProjectSkillManifest } from './project-skills.js'
 import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
+import { activePath, resolveClock, validateClockValues } from './clock-resolve.generated.js'
 
 export type PinKind = 'gpio' | 'power' | 'ground' | 'nc' | 'reserved'
 export type ParameterType = 'enum' | 'integer' | 'boolean' | 'string' | 'table' | 'list'
@@ -69,11 +70,32 @@ export interface PeripheralViewData {
   readonly instances: readonly PeripheralInstanceView[]
 }
 
+export interface ClockNodeOptionView {
+  readonly value: string | number
+  readonly label: string
+  readonly source?: string
+  readonly factor?: number
+  readonly hz?: number
+  readonly bit?: number
+  readonly reserved?: boolean
+}
+
 export interface ClockNodeView {
   readonly id: string
   readonly kind: string
+  readonly label: string
+  /** Kept for the current renderer bridge; equals inid for single-input nodes. */
   readonly parent?: string
   readonly formula?: string
+  readonly inid?: string
+  readonly control?: string
+  readonly field?: string
+  readonly fixedFactor?: number
+  readonly fixedHz?: number
+  readonly mode?: string
+  readonly options?: readonly ClockNodeOptionView[]
+  readonly limits?: Readonly<Record<string, unknown>>
+  readonly constraints?: Readonly<Record<string, unknown>>
 }
 
 export interface ClockSelectionView {
@@ -87,7 +109,12 @@ export interface ClockViewData {
   readonly pack: { readonly skillId: string; readonly version: string; readonly fingerprint: string }
   readonly nodes: readonly ClockNodeView[]
   readonly formulas: Readonly<Record<string, string>>
+  readonly inputs: Readonly<Record<string, string | number>>
+  readonly values: Readonly<Record<string, number | null>>
+  readonly valid: Readonly<Record<string, boolean | null>>
+  readonly sourceConflicts: Readonly<Record<string, string>>
   readonly selected: ClockSelectionView
+  readonly paths: readonly ClockSelectionView[]
 }
 
 export interface KnowledgePackCheck {
@@ -108,17 +135,20 @@ export interface KnowledgePackHealth {
   readonly gaps: readonly string[]
 }
 
-export interface ClockInputs {
-  readonly pclkHz?: number
-  readonly ppre?: number
-  readonly adcDiv?: number
+export interface ClockConfig {
+  readonly format: 'mcu-clock-config/1'
+  readonly part: string
+  readonly packageName: string
+  readonly values: Readonly<Record<string, string | number>>
 }
+
+export type ClockInputs = ClockConfig
 
 export interface KnowledgeViewOptions {
   readonly part: string
   readonly packageName: string
   readonly instance?: string
-  readonly clockInputs?: ClockInputs
+  readonly clockInputs?: ClockConfig
 }
 
 export interface KnowledgeViewSource {
@@ -247,6 +277,8 @@ function normalizeFunction(value: unknown): PinFunctionView | undefined {
     ...(shareGroup === undefined ? {} : { shareGroup }),
   }
 }
+
+/** 读取知识包内某个料号的封装名；只用于候选提示，执行仍走完整校验。 */
 
 function readPins(source: KnowledgeViewSource, options: KnowledgeViewOptions): { data: PinViewData; issues: string[]; gpioPins: number } {
   const pinsPath = findDevicePath(source.manifest, options.part, 'pins.json')
@@ -476,6 +508,78 @@ function readPeripheral(source: KnowledgeViewSource, options: KnowledgeViewOptio
   }
 }
 
+function clockOptionView(value: unknown): ClockNodeOptionView | undefined {
+  if (!isRecord(value)) return undefined
+  const rawValue = value['value']
+  if (typeof rawValue !== 'string' && typeof rawValue !== 'number') return undefined
+  const label = asString(value['label']) ?? String(rawValue)
+  const source = asString(value['source'])
+  const factor = asNumber(value['factor'])
+  const hz = asNumber(value['hz'])
+  const bit = asNumber(value['bit'])
+  return {
+    value: rawValue,
+    label,
+    ...(source === undefined ? {} : { source }),
+    ...(factor === undefined ? {} : { factor }),
+    ...(hz === undefined ? {} : { hz }),
+    ...(bit === undefined ? {} : { bit }),
+    ...(value['reserved'] === true ? { reserved: true } : {}),
+  }
+}
+
+function clockNodeView(value: unknown): ClockNodeView | undefined {
+  if (!isRecord(value) || typeof value['id'] !== 'string') return undefined
+  const id = value['id']
+  const inid = asString(value['inid'])
+  const formula = asString(value['formula'])
+  const control = asString(value['control'])
+  const field = asString(value['field'])
+  const fixedFactor = asNumber(value['fixedFactor'])
+  const fixedHz = asNumber(value['fixedHz'])
+  const mode = asString(value['mode'])
+  const options = Array.isArray(value['options'])
+    ? value['options'].map(clockOptionView).filter((option): option is ClockNodeOptionView => option !== undefined)
+    : undefined
+  return {
+    id,
+    kind: asString(value['kind']) ?? 'unknown',
+    label: asString(value['label']) ?? id,
+    ...(inid === undefined ? {} : { parent: inid, inid }),
+    ...(formula === undefined ? {} : { formula }),
+    ...(control === undefined ? {} : { control }),
+    ...(field === undefined ? {} : { field }),
+    ...(fixedFactor === undefined ? {} : { fixedFactor }),
+    ...(fixedHz === undefined ? {} : { fixedHz }),
+    ...(mode === undefined ? {} : { mode }),
+    ...(options === undefined ? {} : { options }),
+    ...(isRecord(value['limits']) ? { limits: value['limits'] } : {}),
+    ...(isRecord(value['constraints']) ? { constraints: value['constraints'] } : {}),
+  }
+}
+
+function clockSelectionFor(
+  instance: string,
+  clock: Record<string, unknown>,
+  pathMap: Readonly<Record<string, readonly string[]>>,
+  config: ClockConfig | undefined,
+): ClockSelectionView {
+  const key = pathMap[instance] !== undefined ? instance : instance.replace(/\d+$/u, '')
+  const consumerPath = [...(pathMap[key] ?? [])]
+  const values = config?.values ?? {}
+  const results = resolveClock(clock, values) as Record<string, { readonly hz?: number | null }>
+  const nodeValues: Record<string, number | null> = Object.fromEntries(
+    Object.entries(results).map(([id, result]) => [id, result.hz ?? null]),
+  )
+  const nodeId = consumerPath.at(-1)
+  return {
+    instance,
+    consumerPath,
+    activePath: nodeId === undefined ? null : activePath(clock, values, nodeId),
+    values: nodeValues,
+  }
+}
+
 function readClock(
   source: KnowledgeViewSource,
   options: KnowledgeViewOptions,
@@ -484,87 +588,82 @@ function readClock(
   const clockPath = findClockPath(source.manifest)
   if (clockPath === undefined) throw new KnowledgeViewError('view_file_missing', 'clock.json is not declared')
   const raw = readVerifiedJson<Record<string, unknown>>(source, clockPath)
-  const nodesRecord = asRecord(raw['nodes'])
+  if (raw['format'] !== 'mcu-clock-tree/1') {
+    throw new KnowledgeViewError('view_json_invalid', 'clock.json must use mcu-clock-tree/1')
+  }
+  const rawNodes = asArray(raw['nodes'])
   const consumerPaths = asRecord(raw['consumerPaths'])
-  const formulasRecord = asRecord(raw['formulas'])
-  if (nodesRecord === undefined || consumerPaths === undefined || formulasRecord === undefined) {
-    throw new KnowledgeViewError('view_json_invalid', 'clock.json must contain nodes, consumerPaths and formulas')
+  if (rawNodes === undefined || consumerPaths === undefined) {
+    throw new KnowledgeViewError('view_json_invalid', 'clock.json must contain nodes and consumerPaths')
   }
   const nodes: ClockNodeView[] = []
   const issues: string[] = []
-  for (const [id, value] of Object.entries(nodesRecord)) {
-    if (!isRecord(value)) {
-      issues.push(`clock node ${id} is not an object`)
+  for (const value of rawNodes) {
+    const node = clockNodeView(value)
+    if (node === undefined) {
+      issues.push('clock node is not an object with a string id')
       continue
     }
-    const parent = asString(value['parent'])
-    const formula = asString(value['formula'])
-    nodes.push({
-      id,
-      kind: asString(value['kind']) ?? 'unknown',
-      ...(parent === undefined ? {} : { parent }),
-      ...(formula === undefined ? {} : { formula }),
-    })
+    nodes.push(node)
   }
-  const paths: Record<string, string[]> = {}
+  const pathMap: Record<string, string[]> = {}
   for (const [key, value] of Object.entries(consumerPaths)) {
     const rows = asArray(value)
     if (rows === undefined || rows.some(item => typeof item !== 'string')) {
       issues.push(`consumerPaths.${key} is not a string array`)
       continue
     }
-    paths[key] = rows as string[]
+    const rowNodes = rows as string[]
+    for (const node of rowNodes) {
+      if (!nodes.some(item => item.id === node)) issues.push(`consumerPaths.${key} node ${node} is missing`)
+    }
+    pathMap[key] = rowNodes
   }
-  const formulas: Record<string, string> = {}
-  for (const [key, value] of Object.entries(formulasRecord)) {
-    if (typeof value === 'string') formulas[key] = value
+  if (options.clockInputs !== undefined) {
+    const valueIssues = validateClockValues(raw, options.clockInputs)
+    if (valueIssues.length > 0) issues.push(`clock.values: ${valueIssues.join(', ')}`)
   }
   const instance = options.instance ?? 'USART1'
-  const key = paths[instance] !== undefined ? instance : instance.replace(/\d+$/u, '')
-  const consumerPath = paths[key] ?? []
-  if (consumerPath.length === 0) issues.push(`${instance}: no consumerPath`)
-  for (const node of consumerPath) {
-    if (nodesRecord[node] === undefined) issues.push(`${instance}: consumerPath node ${node} is missing`)
-  }
+  const selected = clockSelectionFor(instance, raw, pathMap, options.clockInputs)
+  if (selected.consumerPath.length === 0) issues.push(`${instance}: no consumerPath`)
+  const paths: ClockSelectionView[] = []
   for (const name of instanceNames) {
-    const pathKey = paths[name] !== undefined ? name : name.replace(/\d+$/u, '')
-    const path = paths[pathKey]
-    if (path === undefined || path.length === 0) issues.push(`${name}: no consumerPath`)
-  }
-  const values: Record<string, number | null> = {}
-  const pclkHz = options.clockInputs?.pclkHz
-  if (pclkHz !== undefined && Number.isFinite(pclkHz) && pclkHz > 0) {
-    values['PCLK'] = pclkHz
-    if (instance.startsWith('TIM') && options.clockInputs?.ppre !== undefined) {
-      const ppre = options.clockInputs.ppre
-      if (Number.isFinite(ppre) && ppre > 0) {
-        const tim = ppre === 1 ? pclkHz : pclkHz * 2
-        values['TIM_PCLK'] = tim
-        values[instance] = tim
-      }
+    const selection = clockSelectionFor(name, raw, pathMap, options.clockInputs)
+    if (selection.consumerPath.length === 0) {
+      issues.push(`${name}: no consumerPath`)
+      continue
     }
-    if (instance.startsWith('ADC') && options.clockInputs?.adcDiv !== undefined) {
-      const adcDiv = options.clockInputs.adcDiv
-      if (Number.isFinite(adcDiv) && adcDiv > 0) {
-        const adc = pclkHz / adcDiv
-        values['ADC'] = adc
-        values[instance] = adc
-      }
-    }
-    if (/^(USART|SPI|I2C)/u.test(instance)) values[instance] = pclkHz
+    paths.push(selection)
   }
+  if (!paths.some(item => item.instance === instance)) paths.unshift(selected)
+  const resolved = resolveClock(raw, options.clockInputs?.values ?? {}) as Record<string, {
+    valid: boolean | null
+    sourceConflict?: string
+  }>
+  const valid: Record<string, boolean | null> = Object.fromEntries(
+    Object.entries(resolved).map(([id, result]) => [id, result.valid]),
+  )
+  const sourceConflicts: Record<string, string> = Object.fromEntries(
+    Object.entries(resolved).flatMap(([id, result]) =>
+      result.sourceConflict === undefined ? [] : [[id, result.sourceConflict]],
+    ),
+  )
   return {
     data: {
       pack: { skillId: source.manifest.skill_id, version: source.manifest.version, fingerprint: source.manifest.content_fingerprint },
       nodes,
-      formulas,
-      selected: { instance, consumerPath, activePath: null, values },
+      formulas: {},
+      inputs: options.clockInputs?.values ?? {},
+      values: selected.values,
+      valid,
+      sourceConflicts,
+      selected,
+      paths,
     },
     issues,
-    consumerCount: Object.keys(paths).length,
+    consumerCount: Object.keys(pathMap).length,
   }
 }
-
 function check(id: string, ok: boolean, detail: string): KnowledgePackCheck {
   return { id, status: ok ? 'pass' : 'fail', detail }
 }
@@ -602,8 +701,9 @@ function peripheralChecks(instances: readonly PeripheralInstanceView[], issues: 
 function clockChecks(clock: ClockViewData, issues: readonly string[]): KnowledgePackCheck[] {
   const checks: KnowledgePackCheck[] = []
   checks.push(check('clock.paths', issues.length === 0, issues.length === 0 ? `${clock.selected.consumerPath.length} path nodes` : issues.join('; ')))
-  checks.push(check('clock.consumers', Object.keys(clock.formulas).length > 0, `${Object.keys(clock.formulas).length} formulas`))
-  checks.push(check('clock.mux', clock.nodes.some(item => item.id === 'SYSCLK' && item.kind === 'mux'), 'SYSCLK mux present'))
+  checks.push(check('clock.nodes', clock.nodes.length > 0, `${clock.nodes.length} nodes`))
+  checks.push(check('clock.consumers', clock.selected.consumerPath.length > 0, clock.selected.consumerPath.join(' → ')))
+  checks.push(check('clock.mux', clock.nodes.some(item => item.id === 'SYSCLK_SEL' && item.kind === 'mux'), 'SYSCLK_SEL mux present'))
   return checks
 }
 

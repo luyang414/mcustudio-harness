@@ -1,4 +1,4 @@
-import type { KnowledgeSkillPin, KnowledgeSnapshot } from './project-lock.js'
+import { readProjectClockInputs, type KnowledgeSkillPin, type KnowledgeSnapshot } from './project-lock.js'
 import { buildKnowledgeQueryBundle, runKnowledgeQuery, type KnowledgeQueryReceipt } from './query-executor.js'
 import { readKnowledgeReviews, reviewedForQuery } from './review.js'
 import type { KnowledgeSkillStore } from './skill-store.js'
@@ -18,6 +18,7 @@ export function installedKnowledgePin(store: KnowledgeSkillStore, pin: Knowledge
 interface BoundQuery {
   readonly store: KnowledgeSkillStore
   readonly reviewFile: string
+  readonly workspaceRoot: string
   readonly binding: KnowledgeSnapshot
   readonly pin: KnowledgeSkillPin
   readonly request: Record<string, unknown>
@@ -26,7 +27,20 @@ interface BoundQuery {
   readonly allowed: () => boolean
 }
 
-export async function executeBoundKnowledgeQuery({ store, reviewFile, binding, pin, request, preview, signal, allowed }: BoundQuery): Promise<KnowledgeQueryReceipt> {
+function withProjectClock(request: Record<string, unknown>, workspaceRoot: string, part: string, packageName: string): Record<string, unknown> {
+  const action = request['action']
+  if (action !== 'rcc' && action !== 'resolve' && action !== 'verify') return request
+  const clock = request['clock']
+  if (clock === undefined && action === 'rcc' && request['includeFrequency'] === false) return request
+  if (clock !== undefined && (clock === null || typeof clock !== 'object' || Array.isArray(clock) || Object.hasOwn(clock, 'values'))) {
+    return request
+  }
+  const inputs = readProjectClockInputs(workspaceRoot, part, packageName)
+  if (inputs === undefined || Object.keys(inputs.values).length === 0) return request
+  return { ...request, clock: { ...clock, values: inputs.values } }
+}
+
+export async function executeBoundKnowledgeQuery({ store, reviewFile, workspaceRoot, binding, pin, request, preview, signal, allowed }: BoundQuery): Promise<KnowledgeQueryReceipt> {
   signal?.throwIfAborted()
   if (!allowed()) throw new Error('knowledge_query_permission: a writable MCU session is required')
   const entry = installedKnowledgePin(store, pin)
@@ -44,6 +58,7 @@ export async function executeBoundKnowledgeQuery({ store, reviewFile, binding, p
       throw new Error(`knowledge_query_target_mismatch: ${field}`)
     }
   }
+  const query = manifest.domain === 'mcu' ? withProjectClock(request, workspaceRoot, binding.part, binding.packageName) : request
   const startedRevision = store.revision()
   const release = store.acquireQueryReference(pin)
   const controller = new AbortController()
@@ -63,7 +78,7 @@ export async function executeBoundKnowledgeQuery({ store, reviewFile, binding, p
     signal?.throwIfAborted()
     signal?.addEventListener('abort', abort, { once: true })
     poll = setInterval(() => { if (!current()) abort() }, 200)
-    const result = await runKnowledgeQuery(bundle, { request: { ...request, ...expected }, signal: controller.signal })
+    const result = await runKnowledgeQuery(bundle, { request: { ...query, ...expected }, signal: controller.signal })
     signal?.throwIfAborted()
     if (controller.signal.aborted || !current() || reviewedForQuery(readKnowledgeReviews(reviewFile), entry) === undefined) {
       throw new Error(revocation)

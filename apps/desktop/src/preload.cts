@@ -7,7 +7,7 @@ import type {
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeSkillsApi } from './knowledge-skills-contract.js'
-import type { HardwarePinView, HardwareViewsApi } from './hardware-views-contract.js'
+import type { HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
@@ -294,7 +294,14 @@ const api = Object.freeze({
       forgetOfflineProject: input => ipcRenderer.invoke('desktop:knowledge-skills-forget-offline-project', input),
     }),
     hardware: Object.freeze<HardwareViewsApi>({
-      pin: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-pin', { sessionId }) as Promise<HardwarePinView>,
+      views: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-views', { sessionId }) as Promise<HardwareViews>,
+      onChanged: (sessionId: string, listener: () => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+          if (typeof payload === 'object' && payload !== null && (payload as { sessionId?: unknown }).sessionId === sessionId) listener()
+        }
+        ipcRenderer.on('desktop:hardware-config-changed', handler)
+        return () => ipcRenderer.removeListener('desktop:hardware-config-changed', handler)
+      },
     }),
   }),
   account: Object.freeze<AccountApi>({

@@ -37,7 +37,7 @@ import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/d
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/agent-host/workspace-identity'
 import { ProjectWindowRegistry } from './project-window-registry.js'
-import { readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
+import { readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
@@ -46,7 +46,10 @@ import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, reconcileSessionKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
 import { extractKnowledgeZip } from './knowledge-zip.js'
 import type { KnowledgeSkillPinInput, KnowledgeSkillAuthorizeInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
-import type { HardwarePinView } from './hardware-views-contract.js'
+import type { HardwareViews } from './hardware-views-contract.js'
+import type { ClockInputs } from '@agent-desktop/desktop-host/knowledge'
+import { buildKnowledgeViewWorkerData } from './knowledge-view-worker-input.js'
+import { createProjectClockWatch } from './project-clock-watch.js'
 import { AccountClient, type AccountTokenStore } from './account-client.js'
 import type { AccountLoginInput, AccountRegisterInput, AccountMailCodeInput, AccountEmailCodeInput, AccountResetPasswordInput, AccountChangePasswordInput } from './account-contract.js'
 import { loadEnvFiles } from './env-file.js'
@@ -1831,14 +1834,31 @@ if (!gotLock) {
         ...(reviews.problem === undefined ? {} : { reviewProblem: reviews.problem }),
       }
     }
-    const readHardwarePinInWorker = (
+    const hardwareConfigWatchers = new WeakMap<Electron.WebContents, ReturnType<typeof createProjectClockWatch>>()
+    const hardwareConfigWatcher = (sender: Electron.WebContents) => {
+      const existing = hardwareConfigWatchers.get(sender)
+      if (existing !== undefined) return existing
+      const watcher = createProjectClockWatch(sessionId => {
+        if (!sender.isDestroyed()) sender.send('desktop:hardware-config-changed', { sessionId })
+      })
+      sender.once('destroyed', watcher.close)
+      hardwareConfigWatchers.set(sender, watcher)
+      return watcher
+    }
+    const readHardwareViewsInWorker = (
       entry: KnowledgeSkillEntry,
       part: string,
       packageName: string,
-    ): Promise<Pick<HardwarePinView, 'pack' | 'device' | 'pins' | 'health'>> => new Promise((resolve, reject) => {
-      const worker = new Worker(new URL('./knowledge-view-worker.js', import.meta.url), {
-        workerData: { root: join(appPaths.home, 'knowledge'), entry, part, packageName },
+      clockInputs?: ClockInputs,
+    ): Promise<Pick<HardwareViews, 'pack' | 'device' | 'pins' | 'peripheral' | 'clock' | 'health'>> => new Promise((resolve, reject) => {
+      const workerData = buildKnowledgeViewWorkerData({
+        root: join(appPaths.home, 'knowledge'),
+        entry,
+        part,
+        packageName,
+        ...(clockInputs === undefined ? {} : { clockInputs }),
       })
+      const worker = new Worker(new URL('./knowledge-view-worker.js', import.meta.url), { workerData })
       let settled = false
       const finish = (action: () => void): void => {
         if (settled) return
@@ -1852,9 +1872,8 @@ if (!gotLock) {
           return
         }
         const result = message as Record<string, unknown>
-        if (result['ok'] === true && result['pin'] !== undefined && result['health'] !== undefined) {
-          const pin = result['pin'] as HardwarePinView
-          finish(() => resolve({ pack: pin.pack, device: pin.device, pins: pin.pins, health: result['health'] as HardwarePinView['health'] }))
+        if (result['ok'] === true && typeof result['views'] === 'object' && result['views'] !== null) {
+          finish(() => resolve(result['views'] as Pick<HardwareViews, 'pack' | 'device' | 'pins' | 'peripheral' | 'clock' | 'health'>))
           return
         }
         const code = typeof result['code'] === 'string' && result['code'] !== '' ? `${result['code']}: ` : ''
@@ -1865,7 +1884,7 @@ if (!gotLock) {
         if (!settled) finish(() => reject(new Error(`硬件视图 Worker 已退出：${String(code)}`)))
       })
     })
-    const hardwarePinView = async (event: Electron.IpcMainInvokeEvent, input: unknown): Promise<HardwarePinView> => {
+    const hardwareViews = async (event: Electron.IpcMainInvokeEvent, input: unknown): Promise<HardwareViews> => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件视图')
@@ -1933,7 +1952,9 @@ if (!gotLock) {
       }
       const entry = store.get(match.skillId, match.version)
       if (entry === undefined) throw new Error('知识包版本不可用')
-      const views = await readHardwarePinInWorker(entry, part, packageName)
+      const { inputs: clockInputs, revision: clockRevision } = hardwareConfigWatcher(event.sender)
+        .readSnapshot(projectRoot, requestedSession, () => readProjectClockSnapshot(projectRoot, part, packageName))
+      const views = await readHardwareViewsInWorker(entry, part, packageName, clockInputs)
       const latestCoding = client.snapshot()?.coding
       const latestPins = binding.status === 'preview' ? readProjectKnowledgePins(projectRoot) : pins
       const latestIdentity = latestCoding === undefined ? undefined : JSON.stringify({
@@ -1943,18 +1964,20 @@ if (!gotLock) {
         binding: latestCoding.knowledgeBinding,
         pins: latestPins,
       })
-      if (latestIdentity !== requestIdentity) throw new Error('硬件视图已过期：Host 或知识绑定已变化，请重试')
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending || !isStudioFrame(event)
+        || latestIdentity !== requestIdentity
+        || readProjectClockSnapshot(projectRoot, part, packageName).revision !== clockRevision) {
+        throw new Error('硬件视图已过期：Host、知识绑定或工程时钟配置已变化，请重试')
+      }
       return {
-        pack: views.pack,
-        device: views.device,
-        pins: views.pins,
-        health: views.health,
+        ...views,
+        clockRevision,
         source,
         sessionId: requestedSession,
         projectRoot,
       }
     }
-    ipcMain.handle('desktop:hardware-pin', (event, input) => hardwarePinView(event, input))
+    ipcMain.handle('desktop:hardware-views', (event, input) => hardwareViews(event, input))
     const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent): string => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')

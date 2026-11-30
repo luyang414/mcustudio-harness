@@ -68,47 +68,63 @@ function usartModules(modeCount = 9): Record<string, unknown> {
   }
 }
 
-function clockJson(): Record<string, unknown> {
-  const path = (instance: string): string[] => ['SYSCLK', 'HCLK', 'PCLK', instance]
+function clockJson() {
+  const path = (instance: string): string[] => [
+    'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', instance,
+  ]
+  const nodes = [
+    { id: 'HSI_SRC', kind: 'source', label: 'HSI', fixedHz: 16000000 },
+    {
+      id: 'SYSCLK_SEL', kind: 'mux', label: 'SW',
+      options: [{ value: 'HSISYS', label: 'HSISYS', source: 'HSI_SRC' }],
+    },
+    { id: 'SYSCLK_CLK', kind: 'output', label: 'SYSCLK', inid: 'SYSCLK_SEL' },
+    {
+      id: 'AHB_DIV', kind: 'divider', label: 'AHB PRESC', inid: 'SYSCLK_CLK',
+      options: [
+        { value: 'div1', label: '/1', factor: 1 },
+        { value: 'div2', label: '/2', factor: 2 },
+        { value: 'div4', label: '/4', factor: 4 },
+      ],
+    },
+    { id: 'HCLK_CLK', kind: 'output', label: 'HCLK', inid: 'AHB_DIV' },
+    {
+      id: 'APB_DIV', kind: 'divider', label: 'APB PRESC', inid: 'HCLK_CLK',
+      options: [
+        { value: 'div1', label: '/1', factor: 1 },
+        { value: 'div2', label: '/2', factor: 2 },
+      ],
+    },
+    { id: 'PCLK_CLK', kind: 'output', label: 'PCLK', inid: 'APB_DIV' },
+    { id: 'TIM_DIV', kind: 'divider', label: 'TIM PCLK', inid: 'PCLK_CLK', control: 'APB_DIV', mode: 'doubleUnlessDiv1' },
+    { id: 'TIM_PCLK_CLK', kind: 'output', label: 'TIM PCLK', inid: 'TIM_DIV' },
+    {
+      id: 'ADC_DIV', kind: 'divider', label: 'ADC PRESC', inid: 'PCLK_CLK',
+      options: [
+        { value: 'div2', label: '/2', factor: 2 },
+        { value: 'div4', label: '/4', factor: 4 },
+      ],
+    },
+    { id: 'ADC_CLK', kind: 'output', label: 'ADC', inid: 'ADC_DIV' },
+    { id: 'USART1_CLK', kind: 'output', label: 'USART1', inid: 'PCLK_CLK' },
+    { id: 'USART3_CLK', kind: 'output', label: 'USART3', inid: 'PCLK_CLK' },
+    { id: 'TIM2_CLK', kind: 'output', label: 'TIM2', inid: 'TIM_PCLK_CLK' },
+    { id: 'TIM3_CLK', kind: 'output', label: 'TIM3', inid: 'TIM_PCLK_CLK' },
+    { id: 'SPI1_CLK', kind: 'output', label: 'SPI1', inid: 'PCLK_CLK' },
+    { id: 'I2C1_CLK', kind: 'output', label: 'I2C1', inid: 'PCLK_CLK' },
+  ]
   return {
-    nodes: {
-      SYSCLK: { id: 'SYSCLK', kind: 'mux' },
-      HCLK: { id: 'HCLK', kind: 'divider', parent: 'SYSCLK' },
-      PCLK: { id: 'PCLK', kind: 'divider', parent: 'HCLK' },
-      TIM_PCLK: { id: 'TIM_PCLK', kind: 'divider', parent: 'PCLK' },
-      ADC: { id: 'ADC', kind: 'divider', parent: 'PCLK' },
-      USART1: { id: 'USART1', kind: 'consumer', parent: 'PCLK' },
-      USART3: { id: 'USART3', kind: 'consumer', parent: 'PCLK' },
-      TIM2: { id: 'TIM2', kind: 'consumer', parent: 'TIM_PCLK' },
-      TIM3: { id: 'TIM3', kind: 'consumer', parent: 'TIM_PCLK' },
-      SPI1: { id: 'SPI1', kind: 'consumer', parent: 'PCLK' },
-      I2C1: { id: 'I2C1', kind: 'consumer', parent: 'PCLK' },
-    },
-    fields: {
-      'RCC_CFGR.SW': { values: { '0': 'HSISYS', '1': 'HSE', '2': 'PLL' } },
-      'RCC_CFGR.PPRE': { values: { '0': '1', '1': '2' } },
-      'RCC_CR.ADC_DIV': { values: { '0': '2', '1': '4' } },
-    },
-    formulas: {
-      PCLK: 'HCLK / PPRE',
-      TIM_PCLK: 'PPRE == 1 ? PCLK : PCLK × 2',
-      ADC_CLK: 'PCLK / ADCDIV',
-    },
+    format: 'mcu-clock-tree/1',
+    series: 'DEMO',
+    nodes,
     consumerPaths: {
-      USART1: path('USART1'),
-      USART3: path('USART3'),
-      TIM2: ['SYSCLK', 'HCLK', 'PCLK', 'TIM_PCLK', 'TIM2'],
-      TIM3: ['SYSCLK', 'HCLK', 'PCLK', 'TIM_PCLK', 'TIM3'],
-      SPI1: path('SPI1'),
-      I2C1: path('I2C1'),
-      ADC: ['SYSCLK', 'HCLK', 'PCLK', 'ADC'],
-    },
-    links: {
-      HCLK: { upstream: 'SYSCLK' },
-      PCLK: { upstream: 'HCLK' },
-      USART1: { upstream: 'PCLK' },
-      TIM2: { upstream: 'TIM_PCLK' },
-      ADC: { upstream: 'PCLK' },
+      USART1: path('USART1_CLK'),
+      USART3: path('USART3_CLK'),
+      TIM2: ['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'],
+      TIM3: ['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM3_CLK'],
+      SPI1: path('SPI1_CLK'),
+      I2C1: path('I2C1_CLK'),
+      ADC: ['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'],
     },
   }
 }
@@ -251,6 +267,12 @@ function buildPack(root: string, mutate?: (pack: string) => void): string {
   return pack
 }
 
+function clockConfig(values: Record<string, string | number>, part = 'DEMO-1', packageName = 'LQFP64'): {
+  format: 'mcu-clock-config/1'; part: string; packageName: string; values: Record<string, string | number>
+} {
+  return { format: 'mcu-clock-config/1', part, packageName, values }
+}
+
 function install(pack: string): { store: KnowledgeSkillStore; entry: ReturnType<KnowledgeSkillStore['install']> } {
   const root = temp()
   const store = new KnowledgeSkillStore({ root })
@@ -274,7 +296,7 @@ describe('knowledge-view-reader', () => {
       part: 'DEMO-1',
       packageName: 'LQFP64',
       instance: 'USART1',
-      clockInputs: { pclkHz: 8_000_000, ppre: 2, adcDiv: 4 },
+      clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2' }),
     })
 
     expect(views.health.status).toBe('ok')
@@ -294,8 +316,14 @@ describe('knowledge-view-reader', () => {
     const usart3 = views.peripheral.instances.find(item => item.name === 'USART3')?.modules.flatMap(module => module.parameters).find(item => item.key === 'Mode')
     expect(usart3?.options).toHaveLength(5)
 
-    expect(views.clock.selected.consumerPath).toEqual(['SYSCLK', 'HCLK', 'PCLK', 'USART1'])
-    expect(views.clock.selected.values).toMatchObject({ PCLK: 8_000_000, USART1: 8_000_000 })
+    expect(views.clock.selected.consumerPath).toEqual([
+      'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'USART1_CLK'
+    ])
+    expect(views.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, USART1_CLK: 8_000_000 })
+    expect(views.clock.paths.find(item => item.instance === 'TIM2')?.consumerPath)
+      .toEqual(['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'])
+    expect(views.clock.paths.find(item => item.instance === 'ADC1')?.consumerPath)
+      .toEqual(['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'])
   })
 
   it('does not execute query.cjs during a read', () => {
@@ -338,19 +366,100 @@ describe('knowledge-view-reader', () => {
     expect(views.health.checks.find(item => item.id === 'instances')?.detail).toContain('profile file')
   })
 
-  it('computes TIM2 and ADC1 values from PCLK and divider inputs', () => {
+  it('computes TIM2 and ADC1 values from clock.values', () => {
     const pack = buildPack(temp())
     const { store, entry } = install(pack)
     const tim = readInstalledKnowledgeViews(store, entry, {
-      part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2', clockInputs: { pclkHz: 8_000_000, ppre: 2 },
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
+      clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2' }),
     })
-    expect(tim.clock.selected.consumerPath).toEqual(['SYSCLK', 'HCLK', 'PCLK', 'TIM_PCLK', 'TIM2'])
-    expect(tim.clock.selected.values).toMatchObject({ PCLK: 8_000_000, TIM_PCLK: 16_000_000, TIM2: 16_000_000 })
+    expect(tim.clock.selected.consumerPath).toEqual([
+      'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
+    ])
+    expect(tim.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(tim.clock.paths.find(item => item.instance === 'ADC1')?.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: null })
     const adc = readInstalledKnowledgeViews(store, entry, {
-      part: 'DEMO-1', packageName: 'LQFP64', instance: 'ADC1', clockInputs: { pclkHz: 8_000_000, adcDiv: 4 },
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'ADC1',
+      clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div4' }),
     })
-    expect(adc.clock.selected.consumerPath).toEqual(['SYSCLK', 'HCLK', 'PCLK', 'ADC'])
-    expect(adc.clock.selected.values).toMatchObject({ PCLK: 8_000_000, ADC: 2_000_000, ADC1: 2_000_000 })
+    expect(adc.clock.selected.consumerPath).toEqual([
+      'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
+    ])
+    expect(adc.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: 2_000_000 })
+    const invalidDivider = readInstalledKnowledgeViews(store, entry, {
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
+      clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div5' }),
+    })
+    expect(invalidDivider.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(invalidDivider.clock.paths.find(item => item.instance === 'ADC1')?.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: null })
+  })
+
+  it('preserves the USB source conflict while keeping its frequency known', () => {
+    const pack = buildPack(temp(), directory => {
+      const clock = clockJson()
+      write(join(directory, 'references/knowledge/clock.json'), JSON.stringify({
+        ...clock,
+        nodes: [...clock.nodes,
+          { id: 'USB_HSI_SRC', kind: 'source', label: 'HSI', field: 'HSI_FS', options: [
+            { value: 16_000_000, label: '16 MHz', bit: 2 },
+            { value: 24_000_000, label: '24 MHz', bit: 4 },
+          ] },
+          { id: 'USB_PLL_MUL', kind: 'multiplier', label: 'PLLMUL', inid: 'USB_HSI_SRC', options: [
+            { value: 'mul2', label: '×2', factor: 2, bit: 0 },
+            { value: 'mul3', label: '×3', factor: 3, bit: 1 },
+          ] },
+          { id: 'USB_CLK', kind: 'output', label: 'USB', inid: 'USB_PLL_MUL', limits: { requiredHz: 48_000_000 },
+            constraints: { variants: [
+              { id: 'usb-rm', requiredFields: { HSI_FS: 2 }, status: 'confirmed' },
+              { id: 'usb-sdk', requiredFields: { HSI_FS: 4 }, status: 'source-conflict' },
+            ] },
+          },
+        ],
+      }))
+    })
+    const { store, entry } = install(pack)
+    const read = (hz: number, factor: string) => readInstalledKnowledgeViews(store, entry, {
+      part: 'DEMO-1', packageName: 'LQFP64',
+      clockInputs: clockConfig({ USB_HSI_SRC: hz, USB_PLL_MUL: factor }),
+    }).clock
+
+    const manual = read(16_000_000, 'mul3')
+    expect(manual.values.USB_CLK).toBe(48_000_000)
+    expect(manual.valid.USB_CLK).toBe(true)
+    expect(manual.sourceConflicts).toEqual({})
+
+    const sdk = read(24_000_000, 'mul2')
+    expect(sdk.values.USB_CLK).toBe(48_000_000)
+    expect(sdk.valid.USB_CLK).toBeNull()
+    expect(sdk.sourceConflicts).toEqual({ USB_CLK: 'usb-sdk' })
+  })
+
+  it('highlights the full path only when clock.values is complete', () => {
+    const pack = buildPack(temp())
+    const { store, entry } = install(pack)
+    const complete = readInstalledKnowledgeViews(store, entry, {
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
+      clockInputs: clockConfig({
+        HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div4',
+      }),
+    })
+    expect(complete.clock.selected.consumerPath).toEqual([
+      'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
+    ])
+    expect(complete.clock.selected.activePath).toEqual([
+      'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
+    ])
+    expect(complete.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(complete.clock.paths.find(item => item.instance === 'ADC1')?.activePath).toEqual([
+      'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
+    ])
+    expect(complete.clock.paths.find(item => item.instance === 'ADC1')?.values).toMatchObject({ ADC_CLK: 2_000_000 })
+
+    const partial = readInstalledKnowledgeViews(store, entry, {
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
+      clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1' }),
+    })
+    expect(partial.clock.selected.activePath).toBeNull()
   })
 
   const realPack = 'D:/WorkSpace/AI/chip-knowledge-design/build/knowledge-skills/kb-mcu-puya-py32f072e'
@@ -358,7 +467,13 @@ describe('knowledge-view-reader', () => {
     const manifest = verifyProjectSkill(realPack)
     const views = readKnowledgeViewsFromSource(
       { directory: realPack, manifest },
-      { part: 'PY32F072R1BT7-E', packageName: 'LQFP64', instance: 'ADC1', clockInputs: { pclkHz: 8_000_000, adcDiv: 4 } },
+      {
+        part: 'PY32F072R1BT7-E', packageName: 'LQFP64', instance: 'ADC1',
+        clockInputs: clockConfig(
+          { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1', ADC_DIV: 'div2' },
+          'PY32F072R1BT7-E', 'LQFP64',
+        ),
+      },
     )
     expect(views.health.status).toBe('ok')
     expect(views.pin.pins).toHaveLength(64)
@@ -368,7 +483,27 @@ describe('knowledge-view-reader', () => {
       .flatMap(module => module.parameters).find(item => item.key === 'DataHoldTimeSel')?.removed).toBe(true)
     expect(views.peripheral.instances.find(item => item.name === 'TIM3')?.modules
       .flatMap(module => module.parameters).find(item => item.key === 'CounterPeriod')?.effectiveValue).toBe(65535)
-    expect(views.clock.selected.consumerPath).toEqual(['SYSCLK', 'HCLK', 'PCLK', 'ADC'])
-    expect(views.clock.selected.values).toMatchObject({ PCLK: 8_000_000, ADC: 2_000_000, ADC1: 2_000_000 })
+    expect(views.clock.selected.consumerPath).toEqual([
+      'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
+    ])
+    expect(views.clock.selected.values).toMatchObject({ PCLK_CLK: 6_000_000, ADC_CLK: 3_000_000 })
+
+    const complete = readKnowledgeViewsFromSource(
+      { directory: realPack, manifest },
+      {
+        part: 'PY32F072R1BT7-E', packageName: 'LQFP64', instance: 'TIM2',
+        clockInputs: clockConfig(
+          { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1', ADC_DIV: 'div2' },
+          'PY32F072R1BT7-E', 'LQFP64',
+        ),
+      },
+    )
+    expect(complete.clock.selected.activePath).toEqual([
+      'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
+    ])
+    expect(complete.clock.selected.values).toMatchObject({ PCLK_CLK: 6_000_000, TIM_PCLK_CLK: 6_000_000, TIM2_CLK: 6_000_000 })
+    expect(complete.clock.paths.find(item => item.instance === 'ADC1')?.activePath).toEqual([
+      'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
+    ])
   })
 })

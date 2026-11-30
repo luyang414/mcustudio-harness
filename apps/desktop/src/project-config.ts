@@ -13,6 +13,8 @@ import {
   type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
 } from './project-details.js'
 
+export { readProjectClockInputs, readProjectClockSnapshot } from '@agent-desktop/desktop-host/knowledge'
+
 export type { DeclarationDraft, HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
 
 function isRecord(value: unknown): value is Record<string, unknown> {

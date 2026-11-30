@@ -2147,7 +2147,7 @@ const settleFinalizing = async (): Promise<void> => {
             const pin = knowledgeSnapshot.skills.find(item => item.skillId === skill)
             if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
             const receipt = await executeBoundKnowledgeQuery({
-              store: knowledgeStore, reviewFile: knowledgeReviewFile, binding: knowledgeSnapshot, pin, request,
+              store: knowledgeStore, reviewFile: knowledgeReviewFile, workspaceRoot, binding: knowledgeSnapshot, pin, request,
               ...(signal === undefined ? {} : { signal }),
               allowed: () => !disposed && session === handle && !planMode && !cancelPendingSubmissions
                 && permissionMode !== 'read-only' && presetFor(activeSessionId).id === 'mcu',
@@ -3019,7 +3019,7 @@ const settleFinalizing = async (): Promise<void> => {
       const allowed = () => active() && permissionMode !== 'read-only' && !planMode && !presetChanging
       // Project previews follow the current engineering lock. The active session remains pinned independently.
       if (binding === undefined) throw new Error('knowledge_context_inactive: a project binding is required')
-      const receipt = await executeBoundKnowledgeQuery({ store, reviewFile: knowledgeReviewFile, binding,
+      const receipt = await executeBoundKnowledgeQuery({ store, reviewFile: knowledgeReviewFile, workspaceRoot, binding,
         pin, request: input.request, preview: true, allowed })
       const latest = captureKnowledgeSnapshot(workspaceRoot)
       if (!allowed() || latest.part !== binding.part || latest.packageName !== binding.packageName

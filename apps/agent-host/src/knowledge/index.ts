@@ -36,6 +36,8 @@ export {
   knowledgeSnapshotFromLock,
   parseKnowledgeSnapshot,
   readKnowledgeSnapshotFromSessionFile,
+  readProjectClockInputs,
+  readProjectClockSnapshot,
   readProjectKnowledgeLock,
   resolveKnowledgeSnapshot,
   KNOWLEDGE_SNAPSHOT_FORMAT,

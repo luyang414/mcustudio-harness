@@ -35,6 +35,16 @@ const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/A
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
   hardwareView,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/HardwarePage.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/HardwarePage.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareStateView.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareStateView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/PeripheralView.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/PeripheralView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-page-model.ts'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-view-adapter.ts'),
   accountSettings,
   resolve(root, '../../apps/desktop/renderer/src/account/AccountView.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/account/AccountView.module.css'),
@@ -44,12 +54,15 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeSkillsCard.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeQueryPreview.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.module.css'),
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
   resolve(root, '../../apps/desktop/src/hardware-views-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
+const firstPartySourceRoots = [normalize(resolve(root, '../../packages/desktop-protocol/src'))]
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
   'process.versions.node': '"0.0.0"', 'process.execArgv': '[]', 'process.env.CORDIS_SHARED': 'undefined',
@@ -61,6 +74,7 @@ function browserInputs({ shell = false } = {}) {
   return {
     name: 'local-dsh-browser-inputs',
     resolveId(id, importer) {
+      if (id === '@agent-desktop/desktop-protocol') return resolve(root, '../../packages/desktop-protocol/src/index.ts')
       if (id.startsWith('@deepseek-ai/')) {
         if (!Object.hasOwn(aliases, id)) throw new Error(`No local browser source for ${id} (${importer})`)
         return aliases[id]
@@ -415,7 +429,12 @@ function browserInputs({ shell = false } = {}) {
       for (const id of this.getModuleIds()) {
         if (!isAbsolute(id) || !existsSync(id)) continue
         const path = normalize(relative(source, realpathSync(id)))
-        if (!sourcePaths.has(path) && !path.includes('/node_modules/') && !firstPartyInputs.has(normalize(id))) throw new Error(`Unlisted DSH build input ${path}`)
+        const absolute = normalize(realpathSync(id))
+        if (!sourcePaths.has(path) && !path.includes('/node_modules/') && !firstPartyInputs.has(normalize(id))
+          && !firstPartyInputs.has(absolute)
+          && !firstPartySourceRoots.some(root => absolute === root || absolute.startsWith(`${root}/`))) {
+          throw new Error(`Unlisted DSH build input ${path}`)
+        }
       }
     },
   }

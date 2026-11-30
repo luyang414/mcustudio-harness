@@ -5,10 +5,12 @@
  * 后续切版本或料号不改旧会话。这里只读取工程锁，不写 `mcustudio.json`（写入由桌面主进程负责）。
  */
 import { isUtf8 } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, type BigIntStats } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { KNOWLEDGE_SKILL_ID, KNOWLEDGE_VERSION } from './skill-store.js'
+import type { ClockInputs } from './view-reader.js'
 
 export const KNOWLEDGE_SNAPSHOT_FORMAT = 'mcu-knowledge-snapshot/0.1'
 export const KNOWLEDGE_SNAPSHOT_METADATA = 'desktop.knowledge.snapshot'
@@ -128,6 +130,41 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
 function unchangedConfig(initial: BigIntStats, current: BigIntStats): boolean {
   return current.isFile() && current.nlink === 1n && sameFile(initial, current)
     && initial.size === current.size && initial.mtimeNs === current.mtimeNs && initial.ctimeNs === current.ctimeNs
+}
+
+function projectClockInputs(clock: unknown, part: string, packageName: string): ClockInputs | undefined {
+  if (!isRecord(clock) || clock['format'] !== 'mcu-clock-config/1' || clock['part'] !== part || clock['packageName'] !== packageName) return undefined
+  const rawValues = clock['values']
+  if (!isRecord(rawValues)) return undefined
+  const values: Array<[string, string | number]> = []
+  for (const [key, value] of Object.entries(rawValues)) {
+    if (key === '' || (typeof value !== 'string' && (typeof value !== 'number' || !Number.isFinite(value)))) return undefined
+    values.push([key, value])
+  }
+  return { format: 'mcu-clock-config/1', part, packageName, values: Object.fromEntries(values) }
+}
+
+/** Read the inputs and their revision from the same bytes of mcustudio.json. */
+export function readProjectClockSnapshot(workspaceRoot: string, part: string, packageName: string): {
+  readonly inputs: ClockInputs | undefined
+  readonly revision: string | null
+} {
+  const config = readProjectConfig(workspaceRoot).value
+  const clock = config?.['clock']
+  if (clock === undefined) return { inputs: undefined, revision: null }
+
+  const hardware = config?.['hardware']
+  const configuredPart = isRecord(hardware) ? hardware['part'] : undefined
+  const configuredPackage = isRecord(hardware) ? hardware['packageName'] : undefined
+  const targetMatches = (hardware === undefined || isRecord(hardware))
+    && (configuredPart === undefined || (typeof configuredPart === 'string' && configuredPart.trim() === part))
+    && (configuredPackage === undefined || (typeof configuredPackage === 'string' && configuredPackage.trim() === packageName))
+  const revision = createHash('sha256').update(JSON.stringify({ configuredPart, configuredPackage, targetMatches, clock })).digest('hex')
+  return { inputs: targetMatches ? projectClockInputs(clock, part, packageName) : undefined, revision: `sha256:${revision}` }
+}
+
+export function readProjectClockInputs(workspaceRoot: string, part: string, packageName: string): ClockInputs | undefined {
+  return readProjectClockSnapshot(workspaceRoot, part, packageName).inputs
 }
 
 /** 读取工程锁；缺文件或空锁返回 unbound，格式错误失败关闭。 */
