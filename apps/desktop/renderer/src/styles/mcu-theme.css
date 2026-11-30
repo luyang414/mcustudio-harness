@@ -1,0 +1,49 @@
+/* MCU project-panel token layer. The right sidebar and the four hardware views
+ * read these names; every value maps to a vendored DSH platform token, so light
+ * and dark themes stay in one place and no component owns a palette. */
+body {
+  --mcu-surface: var(--dsw-alias-bg-layer-1);
+  --mcu-surface-subtle: var(--dsw-alias-markdown-code-block);
+  --mcu-surface-selected: var(--dsw-alias-markdown-tag);
+  --mcu-surface-hover: var(--dsw-alias-interactive-bg-hover);
+  --mcu-field: var(--dsw-alias-bg-layer-1);
+  --mcu-ink: var(--dsw-alias-label-primary);
+  --mcu-ink-secondary: var(--dsw-alias-label-secondary);
+  --mcu-line: var(--dsw-alias-border-l2);
+  --mcu-line-subtle: var(--dsw-alias-border-l1);
+  --mcu-accent: var(--dsw-alias-link);
+  --mcu-accent-soft: color-mix(in srgb, var(--dsw-alias-link) 10%, transparent);
+  --mcu-success: var(--dsw-alias-state-success-primary);
+  --mcu-success-soft: var(--dsw-alias-state-success-tertiary);
+  --mcu-warning: var(--dsw-alias-state-warn-primary);
+  --mcu-error: var(--dsw-alias-state-error-primary);
+  --mcu-error-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
+  --mcu-mono: var(--ds-font-family-code);
+  --mcu-radius-xs: var(--dsw-radius-xs);
+  --mcu-radius-sm: var(--dsw-radius-sm);
+  --mcu-radius-md: var(--dsw-radius-md);
+  --mcu-font-body: var(--dsh-content-font-size, 14px);
+  --mcu-font-secondary: var(--dsh-content-font-size-secondary, 13px);
+  --mcu-font-caption: 12px;
+  --mcu-gutter: 12px;
+  --mcu-control: 28px;
+  --mcu-shadow: var(--dsw-elevation-prominent);
+}
+
+/* DSH has no global border-box reset. The legacy renderer defined one, so the
+ * MCU views must scope it to the panel and its portalled overlays. */
+.mcu-panel,
+.mcu-panel *,
+.mcu-panel *::before,
+.mcu-panel *::after,
+.mcu-overlay,
+.mcu-overlay *,
+.mcu-overlay *::before,
+.mcu-overlay *::after {
+  box-sizing: border-box;
+}
+
+/* Container queries below follow the sidebar width, not the window width. */
+.mcu-panel {
+  container-type: inline-size;
+}

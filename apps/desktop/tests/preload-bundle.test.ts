@@ -111,17 +111,26 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'hardware', 'knowledge', 'knowledgeSkills', 'projectGenerator', 'projectInfo', 'saveProjectDetails',
+        'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectGenerator', 'projectInfo', 'saveProjectDetails',
       ])
       await mcu.projectInfo()
       await mcu.knowledgeSkills.list()
+      await mcu.knowledgeLibrary.list()
+      await mcu.knowledgeLibrary.installZip()
+      await mcu.knowledgeLibrary.cancelInstall('library-preview')
       const offlineRegistration = { projectRoot: 'D:\\project', opId: 'registered-reference' }
       await mcu.knowledgeSkills.forgetOfflineProject(offlineRegistration)
       await mcu.hardware.views('workspace:session')
-      expect(requests.slice(-4)).toEqual([
+      await mcu.hardware.projectViews('D:\\project')
+      await mcu.hardware.projectSourceEvidence('D:\\project')
+      expect(requests.slice(-9)).toEqual([
         ['desktop:project-info'], ['desktop:knowledge-skills-list'],
+        ['desktop:knowledge-library-list'], ['desktop:knowledge-library-install-zip'],
+        ['desktop:knowledge-library-cancel-install', 'library-preview'],
         ['desktop:knowledge-skills-forget-offline-project', offlineRegistration],
         ['desktop:hardware-views', { sessionId: 'workspace:session' }],
+        ['desktop:hardware-project-views', { projectRoot: 'D:\\project' }],
+        ['desktop:hardware-project-source-evidence', { projectRoot: 'D:\\project' }],
       ])
     }
   })

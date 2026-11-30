@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KnowledgeSkillInstallPreview, KnowledgeSkillView, KnowledgeSkillsView } from '../../../src/knowledge-skills-contract.js'
 import type { McuDesktopApi } from '../api'
@@ -34,8 +34,11 @@ export function createKnowledgeSkillsActions(
   api: Partial<KnowledgeSkillsApi>,
   signal: AbortSignal,
   render: (state: KnowledgeSkillsState) => void,
+  initialView?: KnowledgeSkillsView,
 ) {
-  let state: KnowledgeSkillsState | undefined
+  // A shared project view already contains the list. Seed the controller with it so the
+  // first pin/unpin/remove does not depend on a later manual reload.
+  let state: KnowledgeSkillsState | undefined = initialView === undefined ? undefined : { phase: 'ready', view: initialView }
   function update(next: KnowledgeSkillsState): void {
     if (signal.aborted) return
     state = next
@@ -65,10 +68,13 @@ export function createKnowledgeSkillsActions(
         ? await api.knowledgeSkills!.installZip()
         : await api.knowledgeSkills!.installDirectory()
       if (signal.aborted) return
-      update(preview === null ? { phase: 'ready', view } : { phase: 'ready', view, install: preview })
+      // The shared project view can change while the picker is open. Never publish
+      // the view captured before the await over a newer lock.
+      const latest = currentView() ?? view
+      update(preview === null ? { phase: 'ready', view: latest } : { phase: 'ready', view: latest, install: preview })
     } catch (cause) {
       if (signal.aborted) return
-      update({ phase: 'ready', view, error: errorMessage('读取安装内容失败', cause) })
+      update({ phase: 'ready', view: currentView() ?? view, error: errorMessage('读取安装内容失败', cause) })
     }
   }
 
@@ -86,12 +92,18 @@ export function createKnowledgeSkillsActions(
       return true
     } catch (cause) {
       if (signal.aborted) return false
-      update({ phase: 'ready', view, error: errorMessage('操作失败', cause) })
+      update({ phase: 'ready', view: currentView() ?? view, error: errorMessage('操作失败', cause) })
       return false
     }
   }
 
   return {
+    /** Keep the controller's operation state on the same view another panel just published. */
+    syncView(view: KnowledgeSkillsView): void {
+      if (signal.aborted) return
+      state = state?.phase === 'ready' ? { ...state, view } : { phase: 'ready', view }
+    },
+
     async load(): Promise<void> {
       if (signal.aborted || state?.phase === 'loading' || (state?.phase === 'ready' && state.busy !== undefined)) return
       if (unavailable()) return
@@ -123,15 +135,14 @@ export function createKnowledgeSkillsActions(
         update({ phase: 'ready', view: result, notice: `已安装 ${install.title}。` })
       } catch (cause) {
         if (signal.aborted) return
-        update({ phase: 'ready', view, install, error: errorMessage('安装失败', cause) })
+        update({ phase: 'ready', view: currentView() ?? view, install, error: errorMessage('安装失败', cause) })
       }
     },
 
     async cancelInstall(): Promise<void> {
       if (state === undefined || state.phase !== 'ready' || state.install === undefined) return
       const install = state.install
-      const view = state.view
-      update({ phase: 'ready', view })
+      update({ phase: 'ready', view: currentView() ?? state.view })
       try {
         await api.knowledgeSkills!.cancelInstall(install.token)
       } catch { /* The pending install expires on its own. */ }
@@ -190,7 +201,7 @@ export function createKnowledgeSkillsActions(
         })
       } catch (cause) {
         if (signal.aborted) return
-        update({ phase: 'ready', view, removing: skill, error: errorMessage('移除失败', cause) })
+        update({ phase: 'ready', view: currentView() ?? view, removing: skill, error: errorMessage('移除失败', cause) })
       }
     },
 
@@ -223,7 +234,7 @@ function capabilityText(skill: KnowledgeSkillView): string | undefined {
   return skill.capabilities === undefined || skill.capabilities.length === 0 ? undefined : skill.capabilities.join(', ')
 }
 
-function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfirm }: {
+export function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfirm }: {
   preview: KnowledgeSkillInstallPreview
   busy: boolean
   error: string | undefined
@@ -233,7 +244,7 @@ function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfirm }: {
   const titleId = useId()
   const target = [preview.target, preview.parts?.join(', ')].filter(value => value !== undefined && value !== '').join(' · ')
   return createPortal(
-    <div className={css.modalBackdrop}
+    <div className={`${css.modalBackdrop} mcu-overlay`}
       onMouseDown={event => { if (event.target === event.currentTarget && !busy) onCancel() }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) onCancel() }}>
       <section className={css.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -245,7 +256,8 @@ function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfirm }: {
           {preview.packageId === undefined ? null : <><dt>知识包</dt><dd><code>{preview.packageId}</code></dd></>}
           {target === '' ? null : <><dt>目标</dt><dd>{target}</dd></>}
           {preview.capabilities.length === 0 ? null : <><dt>覆盖能力</dt><dd>{preview.capabilities.join(' · ')}</dd></>}
-          <dt>来源</dt><dd>{preview.source === 'zip' ? 'ZIP 文件' : '本地目录'}</dd>
+          {preview.contentFingerprint === undefined ? null : <><dt>内容指纹</dt><dd><code>{preview.contentFingerprint}</code></dd></>}
+          <dt>来源</dt><dd>{preview.source === 'download' ? '在线目录' : preview.source === 'zip' ? 'ZIP 文件' : '本地目录'}</dd>
         </dl>
         <p className={css.modalStatus}><span className={css.modalCheck} aria-hidden="true">✓</span> 内容校验通过</p>
         {error === undefined ? null : <p className={css.detailsError} role="alert">{error}</p>}
@@ -270,7 +282,7 @@ function KnowledgeRemoveDialog({ skill, busy, error, onCancel, onConfirm }: {
 }) {
   const titleId = useId()
   return createPortal(
-    <div className={css.modalBackdrop}
+    <div className={`${css.modalBackdrop} mcu-overlay`}
       onMouseDown={event => { if (event.target === event.currentTarget && !busy) onCancel() }}
       onKeyDown={event => { if (event.key === 'Escape' && !busy) onCancel() }}>
       <section className={css.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -331,22 +343,39 @@ function SkillRow({ skill, view, busy, actions }: {
   )
 }
 
-export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: string | undefined }) {
-  const [state, setState] = useState<KnowledgeSkillsState>({ phase: 'loading' })
-  const actions = useRef<ReturnType<typeof createKnowledgeSkillsActions>>()
+export function ProjectKnowledgeSkillsCard({ projectRoot, view: sharedView, onViewChange }: {
+  projectRoot: string | undefined
+  view?: KnowledgeSkillsView | undefined
+  onViewChange?: ((view: KnowledgeSkillsView) => void) | undefined
+}) {
+  const [state, setState] = useState<KnowledgeSkillsState>(() => sharedView === undefined
+    ? { phase: 'loading' } : { phase: 'ready', view: sharedView })
+  const [actions, setActions] = useState<ReturnType<typeof createKnowledgeSkillsActions>>()
   const headingId = useId()
+  const onViewChangeRef = useRef(onViewChange)
+  onViewChangeRef.current = onViewChange
 
   useLayoutEffect(() => {
     if (projectRoot === undefined) return
     const abort = new AbortController()
-    const controller = createKnowledgeSkillsActions(projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, setState)
-    actions.current = controller
-    void controller.load()
-    return () => {
-      abort.abort()
-      actions.current = undefined
-    }
+    const controller = createKnowledgeSkillsActions(projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, next => {
+      setState(next)
+      if (next.phase === 'ready' && next.busy === undefined && next.install === undefined && next.removing === undefined) {
+        onViewChangeRef.current?.(next.view)
+      }
+    }, sharedView)
+    setActions(controller)
+    if (sharedView === undefined) void controller.load()
+    return () => { abort.abort() }
   }, [projectRoot])
+
+  useEffect(() => {
+    if (sharedView === undefined) return
+    actions?.syncView(sharedView)
+    setState(current => current.phase === 'ready'
+      ? { ...current, view: sharedView }
+      : { phase: 'ready', view: sharedView })
+  }, [actions, sharedView])
 
   const view = state.phase === 'ready' ? state.view : undefined
   const busy = state.phase === 'ready' ? state.busy : undefined
@@ -360,12 +389,12 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
         <h2 id={headingId}>项目知识库 Skill</h2>
         {projectRoot === undefined ? null : (
           <div className={css.cardHeaderActions}>
-            <button type="button" disabled={working || state.phase === 'loading'}
-              onClick={() => void actions.current?.installDirectory()}>安装目录</button>
-            <button type="button" disabled={working || state.phase === 'loading'}
-              onClick={() => void actions.current?.installZip()}>安装 ZIP</button>
-            <button type="button" disabled={working || state.phase === 'loading'}
-              onClick={() => void actions.current?.load()}>重新读取</button>
+            <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
+              onClick={() => void actions?.installDirectory()}>安装目录</button>
+            <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
+              onClick={() => void actions?.installZip()}>安装 ZIP</button>
+            <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
+              onClick={() => void actions?.load()}>重新读取</button>
           </div>
         )}
       </div>
@@ -382,7 +411,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
       {view?.recoveryProblem === undefined ? null : (
         <p className={css.detailsError} role="alert">知识库恢复尚未完成。{view.recoveryProblem}</p>
       )}
-      {view === undefined ? null : (
+      {view === undefined || actions === undefined ? null : (
         <>
           <p className={css.subtle}>
             内容安装在本机用户目录；工程只在 <code>mcustudio.json</code> 保存版本锁定。安装后需单独锁定到当前工程，新会话才会使用该版本。
@@ -392,7 +421,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
             <div className={css.skillList}>
               {view.installed.map(skill => (
                 <SkillRow key={`${skill.skillId}@${skill.version}`} skill={skill} view={view} busy={busy}
-                  actions={actions.current!} />
+                  actions={actions} />
               ))}
             </div>
           )}
@@ -404,7 +433,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
                   <p><code>{project.projectRoot}</code></p>
                   <p>{project.pins.map(pin => `${pin.skillId}@${pin.version}`).join('、')}</p>
                   <div className={css.skillActions}>
-                    <button type="button" disabled={working} onClick={() => void actions.current?.forgetOfflineProject(project.opId)}>
+                    <button type="button" disabled={working} onClick={() => void actions.forgetOfflineProject(project.opId)}>
                       解除离线工程登记
                     </button>
                   </div>
@@ -422,8 +451,8 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
           preview={install}
           busy={busy === 'install'}
           error={state.phase === 'ready' ? state.error : undefined}
-          onCancel={() => void actions.current?.cancelInstall()}
-          onConfirm={() => void actions.current?.confirmInstall()}
+          onCancel={() => void actions?.cancelInstall()}
+          onConfirm={() => void actions?.confirmInstall()}
         />
       )}
       {removing === undefined ? null : (
@@ -431,8 +460,8 @@ export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: strin
           skill={removing}
           busy={busy === 'remove'}
           error={state.phase === 'ready' ? state.error : undefined}
-          onCancel={() => void actions.current?.cancelRemove()}
-          onConfirm={() => void actions.current?.confirmRemove()}
+          onCancel={() => void actions?.cancelRemove()}
+          onConfirm={() => void actions?.confirmRemove()}
         />
       )}
     </section>

@@ -14,6 +14,7 @@ import { createHostClient, waitForPendingHostExits, type HostClient } from './ho
 import { startReplacementHost } from './workspace-host.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
+import { startDevReload } from './dev-reload.js'
 import { UserTerminals } from './user-terminals.js'
 import { parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
 import { grantMcpTrust, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
@@ -39,22 +40,23 @@ import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceReal
 import { ProjectWindowRegistry } from './project-window-registry.js'
 import { readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { detectProjectMcuPart } from './project-mcu.js'
-import { createProjectGenerator, generatorEntry } from './project-generator.js'
-import type { ProjectGeneratorPin, ProjectGeneratorRequest } from './project-generator-contract.js'
+import { createProjectGenerator } from './project-generator.js'
+import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { scanUsart1Source } from './mcu-usart-source.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
+import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
-import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, reconcileSessionKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
+import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
 import { extractKnowledgeZip } from './knowledge-zip.js'
 import type { KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
 import type { HardwareViews } from './hardware-views-contract.js'
 import { hardwareKnowledgeTarget, projectPackFor } from './hardware-knowledge-target.js'
 import { buildKnowledgeViewWorkerData } from './knowledge-view-worker-input.js'
-import { createProjectClockWatch } from './project-clock-watch.js'
+import { createProjectClockWatch, watchProjectClockConfig } from './project-clock-watch.js'
 import { AccountClient, type AccountTokenStore } from './account-client.js'
 import type { AccountLoginInput, AccountRegisterInput, AccountMailCodeInput, AccountEmailCodeInput, AccountResetPasswordInput, AccountChangePasswordInput } from './account-contract.js'
 import { loadEnvFiles } from './env-file.js'
@@ -1760,9 +1762,26 @@ if (!gotLock) {
         return selected.canceled || selected.filePaths[0] === undefined ? null : registry().picked(selected.filePaths[0])
       } finally { workspaceBusy = false }
     })
+    const projectConfigWatchers = new WeakMap<Electron.WebContents, Map<string, () => void>>()
+    const watchProjectConfig = (sender: Electron.WebContents, projectRoot: string): void => {
+      let watchers = projectConfigWatchers.get(sender)
+      if (watchers === undefined) {
+        watchers = new Map()
+        projectConfigWatchers.set(sender, watchers)
+        sender.once('destroyed', () => {
+          for (const stop of watchers!.values()) stop()
+          watchers!.clear()
+        })
+      }
+      if (watchers.has(projectRoot)) return
+      watchers.set(projectRoot, watchProjectClockConfig(projectRoot, () => {
+        if (!sender.isDestroyed()) sender.send('desktop:project-config-changed', { projectRoot })
+      }))
+    }
     ipcMain.handle('desktop:project-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
+      watchProjectConfig(event.sender, projectRoot)
       const projectDetails = readProjectDetailsSnapshot(projectRoot)
       const needsTarget = projectDetails.details.hardware === undefined || projectDetails.details.hardware.part.trim() === ''
       const detection = needsTarget ? detectProjectMcuPart(projectRoot) : undefined
@@ -1811,13 +1830,19 @@ if (!gotLock) {
           domain: manifest.domain,
           target: manifest.target,
           capabilities: manifest.capabilities,
+          ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
           ...(manifest.generator === undefined ? {} : { generator: manifest.generator }),
         }),
         ...(problem === undefined ? {} : { problem }),
       }
     }
-    const knowledgeSkillsView = (projectRoot: string): KnowledgeSkillsView => {
+    const knowledgeSkillsView = (projectRoot?: string): KnowledgeSkillsView => {
       const store = knowledgeSkillStore()
+      if (projectRoot === undefined) return {
+        installed: store.list().map(entry => skillView(store, entry, [])),
+        project: [],
+        targets: [],
+      }
       let recoveryProblem: string | undefined
       let lock: ReturnType<typeof readProjectKnowledgeLock>
       try { lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot)) }
@@ -1975,6 +2000,83 @@ if (!gotLock) {
       }
     }
     ipcMain.handle('desktop:hardware-views', (event, input) => hardwareViews(event, input))
+    const projectHardwareViews = async (event: Electron.IpcMainInvokeEvent): Promise<HardwareViews> => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件视图')
+      const store = knowledgeSkillStore()
+      const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
+      if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+      if (lock.part === undefined || lock.packageName === undefined || lock.skills.length === 0) {
+        throw new Error('请先在「工程」登记完整料号、封装并锁定知识包')
+      }
+      const { part, packageName, skills: pins } = lock
+      let match: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string } | undefined
+      let integrityError: string | undefined
+      const unavailable: string[] = []
+      for (const candidate of pins) {
+        const entry = store.get(candidate.skillId, candidate.version)
+        if (entry === undefined || entry.contentFingerprint !== candidate.contentFingerprint) {
+          unavailable.push(`${candidate.skillId}@${candidate.version}`)
+          continue
+        }
+        try {
+          const manifest = store.manifest(entry)
+          const parts = Array.isArray(manifest.target['parts'])
+            ? (manifest.target['parts'] as unknown[]).filter((value): value is string => typeof value === 'string')
+            : typeof manifest.target['part'] === 'string' ? [manifest.target['part']] : []
+          if (parts.includes(part)) {
+            match = candidate
+            break
+          }
+        } catch (error) {
+          const code = error instanceof Error && 'code' in error && typeof (error as { code?: unknown }).code === 'string'
+            ? (error as { code: string }).code : ''
+          integrityError ??= `${code === '' ? '' : `${code}: `}${error instanceof Error ? error.message : String(error)}`
+        }
+      }
+      if (match === undefined) {
+        if (integrityError !== undefined) throw new Error(`知识包完整性校验失败：${integrityError}`)
+        if (unavailable.length > 0) throw new Error(`工程锁定的知识包 ${unavailable.join('、')} 不在本机或指纹不符`)
+        throw new Error('当前工程没有匹配料号的知识包版本')
+      }
+      const entry = store.requireAvailable(match)
+      const { inputs: clockInputs, revision: clockRevision } = readProjectClockSnapshot(projectRoot, part, packageName)
+      const views = await readHardwareViewsInWorker(entry, part, packageName, clockInputs)
+      const latestLock = readProjectKnowledgeLock(projectRoot)
+      const latestClock = readProjectClockSnapshot(projectRoot, part, packageName)
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending || !isStudioFrame(event)
+        || buildProjectForSender(event) !== projectRoot || latestLock.status === 'invalid'
+        || latestLock.part !== part || latestLock.packageName !== packageName
+        || !latestLock.skills.some(pin => pin.skillId === match!.skillId && pin.version === match!.version
+          && pin.contentFingerprint === match!.contentFingerprint)
+        || latestClock.revision !== clockRevision) {
+        throw new Error('硬件视图已过期：工程、知识锁或时钟配置已变化，请重试')
+      }
+      const projectPack = projectPackFor(store, pins, part, packageName)
+      return {
+        ...views,
+        ...(projectPack === undefined ? {} : { projectPack }),
+        clockRevision,
+        sourceEvidence: scanUsart1Source(projectRoot),
+        source: 'project',
+        projectRoot,
+      }
+    }
+    ipcMain.handle('desktop:hardware-project-views', event => projectHardwareViews(event))
+    ipcMain.handle('desktop:hardware-project-source-evidence', (event, input: unknown) => {
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
+      if (typeof input !== 'object' || input === null || (input as { projectRoot?: unknown }).projectRoot !== projectRoot) {
+        throw new Error('工程证据所属工作区已切换')
+      }
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件证据')
+      return scanUsart1Source(projectRoot)
+    })
+    const requireKnowledgeLibraryFrame = (event: Electron.IpcMainInvokeEvent): void => {
+      if (!isStudioFrame(event)) throw new Error('应用窗口不可用')
+      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改知识库')
+    }
     const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent): string => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
@@ -1993,16 +2095,6 @@ if (!gotLock) {
         contentFingerprint: row['contentFingerprint'] as string,
       }
     }
-    const generatorRequest = (value: unknown): ProjectGeneratorRequest => {
-      if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器请求格式无效')
-      const row = value as Record<string, unknown>
-      for (const field of ['projectRoot', 'sdkRoot', 'sdkVersion', 'part', 'package', 'projectName']) {
-        if (typeof row[field] !== 'string' || row[field] === '') throw new Error(`生成器请求缺少 ${field}`)
-      }
-      if (row['library'] !== 'HAL' && row['library'] !== 'LL') throw new Error('生成器 library 无效')
-      if (!['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'].includes(String(row['toolchain']))) throw new Error('生成器 toolchain 无效')
-      return row as unknown as ProjectGeneratorRequest
-    }
     const generatorTarget = (pin: ProjectGeneratorPin): { directory: string; manifest: KnowledgeSkillManifest } => {
       const store = knowledgeSkillStore()
       const entry = store.resolve(pin.skillId, pin.version, pin.contentFingerprint)
@@ -2011,89 +2103,6 @@ if (!gotLock) {
       return { directory, manifest }
     }
     const projectGenerator = createProjectGenerator()
-    const generatorPlans = new Map<string, { readonly receipt: Record<string, unknown>; readonly at: number }>()
-    const generatorPlanKey = (pin: ProjectGeneratorPin, planHash: string): string =>
-      `${pin.skillId}\u0000${pin.version}\u0000${pin.contentFingerprint}\u0000${planHash}`
-    const rememberGeneratorPlan = (pin: ProjectGeneratorPin, receipt: Record<string, unknown>): void => {
-      const planHash = receipt['planHash']
-      if (typeof planHash !== 'string') return
-      generatorPlans.set(generatorPlanKey(pin, planHash), { receipt, at: Date.now() })
-      if (generatorPlans.size > 20) {
-        const oldest = [...generatorPlans.entries()].sort((left, right) => left[1].at - right[1].at)[0]
-        if (oldest !== undefined) generatorPlans.delete(oldest[0])
-      }
-    }
-    ipcMain.handle('desktop:project-generator-choose-project-root', async event => {
-      requireKnowledgeSkillFrame(event)
-      if (window === undefined) return null
-      const selected = await dialog.showOpenDialog(window, { title: '选择空工程目录', properties: ['openDirectory'] })
-      return selected.canceled ? null : selected.filePaths[0] ?? null
-    })
-    ipcMain.handle('desktop:project-generator-choose-sdk-root', async event => {
-      requireKnowledgeSkillFrame(event)
-      if (window === undefined) return null
-      const selected = await dialog.showOpenDialog(window, { title: '选择 SDK 根目录', properties: ['openDirectory'] })
-      return selected.canceled ? null : selected.filePaths[0] ?? null
-    })
-    ipcMain.handle('desktop:project-generator-plan', async (event, raw: unknown) => {
-      requireKnowledgeSkillFrame(event)
-      const input = raw as { pin?: unknown; request?: unknown }
-      const pin = generatorPin(input?.pin)
-      const target = generatorTarget(pin)
-      const receipt = await projectGenerator.plan(target.directory, target.manifest, generatorRequest(input?.request))
-      rememberGeneratorPlan(pin, receipt)
-      return receipt
-    })
-    ipcMain.handle('desktop:project-generator-create', async (event, raw: unknown) => {
-      const projectRoot = requireKnowledgeSkillFrame(event)
-      const input = raw as { pin?: unknown; request?: unknown; planHash?: unknown }
-      const pin = generatorPin(input?.pin)
-      const request = generatorRequest(input?.request)
-      const planHash = input?.planHash
-      if (typeof planHash !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(planHash)) throw new Error('生成计划无效')
-      const cached = generatorPlans.get(generatorPlanKey(pin, planHash))
-      if (cached === undefined) throw new Error('请先生成并确认当前计划')
-      const planned = cached.receipt
-      if (planned['projectRoot'] !== request.projectRoot) throw new Error('生成计划与当前工程目录不一致')
-      const files = Array.isArray(planned['files']) ? planned['files'] : []
-      const warnings = Array.isArray(planned['warnings']) ? planned['warnings'] : []
-      if (window === undefined) throw new Error('窗口不可用')
-      const detail = [
-        `工程  ${request.projectRoot}`,
-        `工具链  ${request.toolchain}`,
-        `SDK  ${request.sdkRoot} @ ${request.sdkVersion}`,
-        `计划  ${planHash}`,
-        `文件  ${files.length}`,
-        ...warnings.map(warning => `警告  ${String(warning)}`),
-      ].join('\n')
-      const confirmation = await dialog.showMessageBox(window, {
-        title: '确认生成工程骨架', type: 'question',
-        message: '在空目录写入一次性工程骨架和 mcustudio.json？',
-        detail,
-        buttons: ['取消', '生成'], cancelId: 0, defaultId: 0,
-      })
-      if (confirmation.response !== 1 || requireKnowledgeSkillFrame(event) !== projectRoot) return null
-      generatorPlans.delete(generatorPlanKey(pin, planHash))
-      const freshTarget = generatorTarget(pin)
-      const entry = generatorEntry(freshTarget.directory, freshTarget.manifest)
-      const created = await projectGenerator.create(freshTarget.directory, freshTarget.manifest, {
-        request,
-        confirmation: {
-          packFingerprint: freshTarget.manifest.content_fingerprint,
-          entrySha256: entry.sha256,
-          planHash,
-          projectRoot: request.projectRoot,
-          sdkRoot: request.sdkRoot,
-          toolchain: request.toolchain,
-        },
-      })
-      const descriptor = created['projectDescriptor']
-      if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
-        throw new Error('生成回执缺少工程描述')
-      }
-      const saved = saveProjectConfig(request.projectRoot, descriptor, { expectedSha256: null })
-      return { ...created, projectConfig: saved, configWritten: true }
-    })
     ipcMain.handle('desktop:project-generator-import', async (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
       const input = raw as { pin?: unknown; request?: unknown }
@@ -2123,7 +2132,8 @@ if (!gotLock) {
       return { ...imported, wrote: true, merged: saved }
     })
     const pendingKnowledgeInstalls = new Map<string, {
-      readonly projectRoot: string
+      readonly frame: Electron.WebFrameMain
+      readonly projectRoot: string | undefined
       readonly install: () => unknown
       readonly cleanup: () => void
       readonly timer: NodeJS.Timeout
@@ -2135,14 +2145,23 @@ if (!gotLock) {
       }
       pendingKnowledgeInstalls.clear()
     })
+    const installScope = (event: Electron.IpcMainInvokeEvent, scope: 'project' | 'library'): string | undefined => {
+      if (scope === 'project') return requireKnowledgeSkillFrame(event)
+      requireKnowledgeLibraryFrame(event)
+      return undefined
+    }
     const beginKnowledgeSkillInstall = (
       event: Electron.IpcMainInvokeEvent,
       sourceDirectory: string,
       source: KnowledgeSkillInstallPreview['source'],
+      scope: 'project' | 'library',
       cleanup: () => void = () => {},
+      downloaded?: Parameters<typeof prepareKnowledgeSkillInstall>[2],
     ): KnowledgeSkillInstallPreview => {
-      const projectRoot = requireKnowledgeSkillFrame(event)
-      const pending = prepareKnowledgeSkillInstall(knowledgeSkillStore(), sourceDirectory)
+      const projectRoot = installScope(event, scope)
+      const frame = event.senderFrame
+      if (!frame) throw new Error('应用窗口不可用')
+      const pending = prepareKnowledgeSkillInstall(knowledgeSkillStore(), sourceDirectory, downloaded)
       const token = randomUUID()
       const timer = setTimeout(() => {
         const row = pendingKnowledgeInstalls.get(token)
@@ -2151,66 +2170,115 @@ if (!gotLock) {
         row.cleanup()
       }, 10 * 60_000)
       timer.unref()
-      pendingKnowledgeInstalls.set(token, { projectRoot, install: pending.install, cleanup, timer })
+      pendingKnowledgeInstalls.set(token, { frame, projectRoot, install: pending.install, cleanup, timer })
       return { token, source, ...pending.preview }
     }
-    const takeKnowledgeInstall = (event: Electron.IpcMainInvokeEvent, raw: unknown): {
-      readonly projectRoot: string
-      readonly install: () => unknown
-      readonly cleanup: () => void
-    } => {
-      const projectRoot = requireKnowledgeSkillFrame(event)
+    const takeKnowledgeInstall = (event: Electron.IpcMainInvokeEvent, raw: unknown, scope: 'project' | 'library') => {
+      const projectRoot = installScope(event, scope)
       if (typeof raw !== 'string' || !/^[\da-f-]{36}$/u.test(raw)) throw new Error('无效的安装确认')
       const pending = pendingKnowledgeInstalls.get(raw)
-      if (pending === undefined || pending.projectRoot !== projectRoot) throw new Error('安装确认已失效，请重新选择')
+      if (pending === undefined || pending.projectRoot !== projectRoot || pending.frame !== event.senderFrame) {
+        throw new Error('安装确认已失效，请重新选择')
+      }
       pendingKnowledgeInstalls.delete(raw)
       clearTimeout(pending.timer)
       return pending
     }
-    ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
-    ipcMain.handle('desktop:knowledge-skills-install-directory', async event => {
-      requireKnowledgeSkillFrame(event)
-      const owner = window
-      if (owner === undefined) return null
-      const selected = await dialog.showOpenDialog(owner, { title: '选择知识库 Skill 目录', properties: ['openDirectory'] })
-      const directory = selected.filePaths[0]
-      if (selected.canceled || directory === undefined || !isStudioFrame(event)) return null
-      return beginKnowledgeSkillInstall(event, directory, 'directory')
-    })
-    ipcMain.handle('desktop:knowledge-skills-install-zip', async event => {
-      requireKnowledgeSkillFrame(event)
-      const owner = window
-      if (owner === undefined) return null
-      const selected = await dialog.showOpenDialog(owner, {
-        title: '选择知识库 Skill ZIP', properties: ['openFile'],
-        filters: [{ name: '知识库 ZIP', extensions: ['zip'] }],
+    const beginKnowledgeZipInstall = (
+      event: Electron.IpcMainInvokeEvent,
+      scope: 'project' | 'library',
+      temporary: string,
+      file: string,
+      release?: Parameters<typeof fetchKnowledgeArchive>[1],
+    ) => {
+      const archive = extractKnowledgeZip(file, join(temporary, 'content'))
+      return beginKnowledgeSkillInstall(event, archive.directory, release === undefined ? 'zip' : 'download', scope,
+        () => rmSync(temporary, { recursive: true, force: true }),
+        release === undefined ? undefined : { archiveSha256: archive.sha256, release })
+    }
+    for (const [prefix, scope] of [['knowledge-skills', 'project'], ['knowledge-library', 'library']] as const) {
+      ipcMain.handle('desktop:' + prefix + '-install-directory', async event => {
+        const projectRoot = installScope(event, scope)
+        const owner = window
+        if (owner === undefined) return null
+        const selected = await dialog.showOpenDialog(owner, { title: '选择知识库 Skill 目录', properties: ['openDirectory'] })
+        const directory = selected.filePaths[0]
+        if (selected.canceled || directory === undefined || owner !== window || !isStudioFrame(event)) return null
+        if (installScope(event, scope) !== projectRoot) return null
+        return beginKnowledgeSkillInstall(event, directory, 'directory', scope)
       })
-      const file = selected.filePaths[0]
-      if (selected.canceled || file === undefined || !isStudioFrame(event)) return null
-      const temporary = mkdtempSync(join(tmpdir(), 'kb-import-'))
+      ipcMain.handle('desktop:' + prefix + '-install-zip', async event => {
+        const projectRoot = installScope(event, scope)
+        const owner = window
+        if (owner === undefined) return null
+        const selected = await dialog.showOpenDialog(owner, {
+          title: '选择知识库 Skill ZIP', properties: ['openFile'],
+          filters: [{ name: '知识库 ZIP', extensions: ['zip'] }],
+        })
+        const file = selected.filePaths[0]
+        if (selected.canceled || file === undefined || owner !== window || !isStudioFrame(event)) return null
+        if (installScope(event, scope) !== projectRoot) return null
+        const temporary = mkdtempSync(join(tmpdir(), 'kb-import-'))
+        try {
+          return beginKnowledgeZipInstall(event, scope, temporary, file)
+        } catch (error) {
+          rmSync(temporary, { recursive: true, force: true })
+          throw error
+        }
+      })
+      ipcMain.handle('desktop:' + prefix + '-confirm-install', (event, raw: unknown) => {
+        const pending = takeKnowledgeInstall(event, raw, scope)
+        try { pending.install() } finally { pending.cleanup() }
+        return knowledgeSkillsView(pending.projectRoot)
+      })
+      ipcMain.handle('desktop:' + prefix + '-cancel-install', (event, raw: unknown) => {
+        takeKnowledgeInstall(event, raw, scope).cleanup()
+      })
+    }
+    ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
+    ipcMain.handle('desktop:knowledge-library-list', event => {
+      requireKnowledgeLibraryFrame(event)
+      return knowledgeSkillsView()
+    })
+    const catalogUrl = () => {
+      const url = process.env.MCU_KNOWLEDGE_CATALOG_URL?.trim()
+      return url ? new URL(url) : undefined
+    }
+    ipcMain.handle('desktop:knowledge-library-catalog', async event => {
+      requireKnowledgeLibraryFrame(event)
+      try {
+        const url = catalogUrl()
+        if (url === undefined) return { releases: [] }
+        const entries = await fetchKnowledgeCatalog(url)
+        return { releases: entries.map(({ archive: _archive, sha256: _sha256, ...entry }) => entry) }
+      } catch { return { releases: [], problem: '在线目录暂时不可用。' } }
+    })
+    ipcMain.handle('desktop:knowledge-library-download', async (event, raw: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      const pin = generatorPin(raw)
+      const url = catalogUrl()
+      if (url === undefined) throw new Error('未配置在线知识包目录')
+      const release = (await fetchKnowledgeCatalog(url)).find(entry => entry.skillId === pin.skillId
+        && entry.version === pin.version && entry.contentFingerprint === pin.contentFingerprint)
+      if (release === undefined) throw new Error('目录中的版本已变化，请刷新列表')
+      const existing = knowledgeSkillStore().get(pin.skillId, pin.version)
+      if (existing !== undefined && existing.contentFingerprint !== pin.contentFingerprint) throw new Error('已安装相同版本的不同内容')
+      const owner = window
+      if (owner === undefined) return null
+      requireKnowledgeLibraryFrame(event)
+      const temporary = mkdtempSync(join(tmpdir(), 'kb-download-'))
       let handedOff = false
       try {
-        const archive = extractKnowledgeZip(file, join(temporary, 'content'))
-        const preview = beginKnowledgeSkillInstall(event, archive.directory, 'zip',
-          () => rmSync(temporary, { recursive: true, force: true }))
+        const file = join(temporary, 'release.zip')
+        await fetchKnowledgeArchive(url, release, file)
+        if (owner !== window || !isStudioFrame(event)) return null
+        requireKnowledgeLibraryFrame(event)
+        const preview = beginKnowledgeZipInstall(event, 'library', temporary, file, release)
         handedOff = true
         return preview
       } finally {
         if (!handedOff) rmSync(temporary, { recursive: true, force: true })
       }
-    })
-    ipcMain.handle('desktop:knowledge-skills-confirm-install', (event, raw: unknown) => {
-      const pending = takeKnowledgeInstall(event, raw)
-      try {
-        pending.install()
-      } finally {
-        pending.cleanup()
-      }
-      return knowledgeSkillsView(pending.projectRoot)
-    })
-    ipcMain.handle('desktop:knowledge-skills-cancel-install', (event, raw: unknown) => {
-      const pending = takeKnowledgeInstall(event, raw)
-      pending.cleanup()
     })
     ipcMain.handle('desktop:knowledge-skills-pin', (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
@@ -2262,6 +2330,21 @@ if (!gotLock) {
       registeredProjectKnowledgeReferences(store)
       store.remove(input.skillId, input.version)
       return knowledgeSkillsView(projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-library-remove', (event, raw: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      const pin = generatorPin(raw)
+      const store = knowledgeSkillStore()
+      const entry = store.get(pin.skillId, pin.version)
+      if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) throw new Error('知识包版本或指纹已变化')
+      const projectRoot = buildProjectForSender(event)
+      if (projectRoot !== undefined) {
+        const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
+        if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+      }
+      registeredProjectKnowledgeReferences(store)
+      store.remove(pin.skillId, pin.version)
+      return knowledgeSkillsView()
     })
     ipcMain.handle('desktop:knowledge-skills-forget-offline-project', async (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
@@ -2667,14 +2750,17 @@ if (!gotLock) {
       try {
         store.recover()
         registeredProjectKnowledgeReferences(store)
-        for (const entry of [...registry.list(), ...registry.listDetached()]) {
-          try { reconcileSessionKnowledgeReferences(store, readableStateRoot(entry.workspaceId)) }
-          catch (error) { diagnostic('knowledge.session-reference-recovery-failed', diagnosticError(error)) }
+        // Session pins are no longer an execution input; remove legacy references once.
+        for (const reference of store.references()) {
+          if (reference.kind !== 'session') continue
+          try { store.removeReference(reference.target, 'session') }
+          catch (error) { diagnostic('knowledge.session-reference-cleanup-failed', diagnosticError(error)) }
         }
       } catch (error) { diagnostic('knowledge.recovery-failed', diagnosticError(error)) }
     }
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
-      ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'))
+      ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'),
+    { watchRoutes: !app.isPackaged && process.env.MCU_DSH_DEV === '1' })
     // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。
     const stored = localDsh ? undefined : loadCredential(workspaceRoot)
     if (stored !== undefined) {
@@ -2689,6 +2775,17 @@ if (!gotLock) {
       pushView()
     })
     window = createWindow()
+    if (localDsh && !app.isPackaged && process.env.MCU_DSH_DEV === '1' && !e2e && !smoke) {
+      startDevReload({
+        directory: join(here, '../../..', '.dsh-reference', 'dev'),
+        reload: () => {
+          if (window === undefined || window.isDestroyed()) return
+          window.webContents.reload()
+        },
+        restartHost: restartHostClient,
+        log: message => console.log(`[dev] ${message}`),
+      })
+    }
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length > 0) return
       if (localDsh) {

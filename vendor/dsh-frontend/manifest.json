@@ -2635,7 +2635,8 @@
     {
       "path": "packages/client/ui-conversation/src/client/apply.ts",
       "sourcePath": "packages/client/ui-conversation/src/client/apply.ts",
-      "sha256": "57c9b8e322032debc605c904b63e99eb634e0982775de55bc0d77e9dbe71e0d2"
+      "sha256": "57c9b8e322032debc605c904b63e99eb634e0982775de55bc0d77e9dbe71e0d2",
+      "change": "Build-time overlay registers vendor templates and knowledge packages above workspaces and opens a template draft in a native workspace."
     },
     {
       "path": "packages/client/ui-conversation/src/client/context-occupancy.ts",
@@ -6554,6 +6555,7 @@
       "path": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
       "sourcePath": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
       "sha256": "fbb6a0e2b82db325a90ed1f491deb0972c50fe368ac9b0ca00c7181ede7e054f",
+      "change": "Build-time overlay shows the link from an MCU project package gap to the global knowledge list.",
       "change": "Build-time overlay opens the recorded source evidence from each local knowledge query result, including restored history."
     },
     {

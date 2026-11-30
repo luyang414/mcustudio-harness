@@ -132,13 +132,13 @@ function safeRelativePath(path: string): boolean {
   return path.split('/').every(part => part !== '' && part !== '.' && part !== '..')
 }
 
-function declared(manifest: KnowledgeSkillManifest, path: string): ProjectSkillFile {
+function declared(manifest: Pick<KnowledgeSkillManifest, 'files'>, path: string): ProjectSkillFile {
   const file = manifest.files.find(row => row.path === path)
   if (file === undefined) fail('source_not_declared', `source file is not declared by the manifest: ${path}`)
   return file
 }
 
-function readVerified(directory: string, manifest: KnowledgeSkillManifest, path: string): Buffer {
+function readVerified(directory: string, manifest: Pick<KnowledgeSkillManifest, 'files'>, path: string): Buffer {
   if (!safeRelativePath(path)) fail('source_path_invalid', `invalid source path: ${path}`)
   const file = declared(manifest, path)
   const bytes = readFileSync(join(directory, ...path.split('/')))
@@ -153,7 +153,7 @@ function decodeUtf8(bytes: Buffer, path: string): string {
   return bytes.toString('utf8')
 }
 
-export function readVerifiedSkillText(directory: string, manifest: KnowledgeSkillManifest, path: string): { text: string; version: string } {
+export function readVerifiedSkillText(directory: string, manifest: Pick<KnowledgeSkillManifest, 'files'>, path: string): { text: string; version: string } {
   const file = declared(manifest, path)
   if (file.bytes > 1024 * 1024) fail('source_not_text', 'Skill reference exceeds the text size limit')
   const text = decodeUtf8(readVerified(directory, manifest, path), path)

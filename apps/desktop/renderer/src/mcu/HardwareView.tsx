@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import type { DesktopView } from '@agent-desktop/desktop-protocol'
@@ -6,6 +6,9 @@ import type { HardwarePin, HardwareViews } from '../../../src/hardware-views-con
 import styles from './HardwareView.module.css'
 import { ClockView } from './ClockView'
 import type { HardwarePageTab } from './model/hardware-page-model'
+import {
+  cachedHardwareView, hardwareProjectUi, loadHardwareProjectView, updateHardwareProjectFilters, updateHardwareProjectTab,
+} from './hardware-project-store'
 import { HardwarePage } from './HardwarePage'
 import { HardwareStateView } from './HardwareStateView'
 import { PeripheralView } from './PeripheralView'
@@ -147,33 +150,6 @@ export function pinDiagramLayout(pins: readonly HardwarePin[]): PinDiagramLayout
   }
 }
 
-function McuStudioMark() {
-  return (
-    <svg className={styles.brandMark} viewBox="0 0 573.18 227.4" role="img" aria-label="McuStudio">
-      <text
-        x="1"
-        y="194.71"
-        transform="scale(.56 1)"
-        fill="currentColor"
-        stroke="currentColor"
-        strokeWidth="2"
-        fontFamily="SimSun, SimSun, serif"
-        fontSize="225.41"
-      >
-        McuStudio
-      </text>
-    </svg>
-  )
-}
-
-function PinStar() {
-  return (
-    <svg className={styles.pinStar} viewBox="0 0 16 16" aria-hidden="true">
-      <path d="M8 1.1 10.1 5.3 14.9 6 11.4 9.3 12.3 14 8 11.7 3.7 14l.9-4.7L1.1 6l4.8-.7Z" fill="currentColor" />
-    </svg>
-  )
-}
-
 export interface PinAnchor {
   readonly top: number
   readonly left: number
@@ -194,26 +170,23 @@ function PinButton(props: {
   const functionText = pinFunctionText(pin)
   const kindText = pin.kind === 'gpio' ? functionText : pinKindLabel(pin.kind)
   const badge = pinKindBadge(pin.kind)
-  const star = props.highlighted ? <PinStar /> : null
   const pad = <span className={styles.pinPad}>{pin.pad}</span>
   const number = <span className={styles.pinNumber}>{props.numberLabel}</span>
   const kind = badge === undefined ? null : <span className={styles.pinKindBadge}>{badge}</span>
-  const starBefore = side === 'right' || side === 'bottom'
   const padBefore = side === 'left' || side === 'top'
   return (
     <button
       type="button"
       data-pin-button=""
       data-pin-kind={pin.kind}
+      data-verified={props.highlighted ? '' : undefined}
       className={[
         styles.pin,
         styles[`pin_${side}`],
-        styles[`pin_${pin.kind}`],
         props.selected ? styles.pinSelected : '',
         props.highlighted ? styles.pinHighlighted : '',
         props.dimmed ? styles.pinDimmed : '',
       ].join(' ')}
-      aria-current={props.highlighted ? 'true' : undefined}
       aria-pressed={props.selected}
       title={`${props.numberLabel} · ${pin.pad}${pin.port === undefined ? '' : ` · ${pin.port}`}${kindText === '' ? '' : ` · ${kindText}`}`}
       onClick={event => {
@@ -221,12 +194,10 @@ function PinButton(props: {
         props.onSelect(pin, { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom })
       }}
     >
-      {starBefore ? star : null}
       {padBefore ? pad : null}
       {number}
       {kind}
       {padBefore ? null : pad}
-      {starBefore ? null : star}
     </button>
   )
 }
@@ -243,7 +214,8 @@ function PinRecord(props: {
   const label = pinAssignmentLabel(props.pin)
   const matched = pinMatchesFilter(props.pin, props.query, props.signal)
   const labelNode = label === undefined ? null : (
-    <span className={`${styles.pinLabel} ${matched ? '' : styles.pinLabelDimmed}`}>{label}</span>
+    <span className={`${styles.pinLabel} ${matched ? '' : styles.pinLabelDimmed}`}
+      data-verified={isSampleHighlight(props.pin) ? '' : undefined}>{label}</span>
   )
   return (
     <div className={`${styles.pinRecord} ${styles[`record_${props.side}`]}`}>
@@ -289,7 +261,33 @@ function PinRail(props: {
   )
 }
 
-export function PinDiagram(props: {
+function pinSummaryText(pin: HardwarePin): string {
+  return pinAssignmentLabel(pin)
+    ?? pinFunctionText(pin)
+    ?? (pin.kind === 'gpio' ? pin.port ?? 'GPIO' : pinKindLabel(pin.kind))
+}
+
+/** Pins worth showing when the full diagram cannot stay readable: matched pins
+ * under a filter, otherwise the sample route, power/ground, then the first pins. */
+export function summaryPins(
+  pins: readonly HardwarePin[], query: string, signal: string, limit = 8,
+): readonly HardwarePin[] {
+  const matched = pins.filter(pin => pinMatchesFilter(pin, query, signal))
+  if (query.trim() !== '' || signal !== '') return matched.slice(0, limit)
+  const ordered = [
+    ...matched.filter(isSampleHighlight),
+    ...matched.filter(pin => pin.kind === 'power' || pin.kind === 'ground'),
+    ...matched,
+  ]
+  const seen = new Set<number>()
+  return ordered.filter(pin => {
+    if (seen.has(pin.number)) return false
+    seen.add(pin.number)
+    return true
+  }).slice(0, limit)
+}
+
+export function PinSummary(props: {
   pins: readonly HardwarePin[]
   selected: HardwarePin | undefined
   query: string
@@ -297,17 +295,72 @@ export function PinDiagram(props: {
   device: { readonly part: string; readonly package: string }
   onSelect: (pin: HardwarePin, anchor: PinAnchor) => void
 }) {
+  const filtered = props.query.trim() !== '' || (props.signal ?? '') !== ''
+  const matched = props.pins.filter(pin => pinMatchesFilter(pin, props.query, props.signal ?? ''))
+  const shown = summaryPins(props.pins, props.query, props.signal ?? '')
+  return (
+    <section className={styles.summary} aria-label="引脚摘要">
+      <div className={styles.summaryChip} aria-hidden="true">
+        <span className={styles.summaryPinOne} />
+        <strong>{props.device.part}</strong>
+        <span>{props.device.package.replace(/^([A-Za-z]+)(\d+)$/u, '$1 $2')}</span>
+      </div>
+      <div className={styles.summaryBody}>
+        <div className={styles.summaryHeader}>
+          <h3>{filtered ? '匹配引脚' : '关键引脚'}</h3>
+          <span>{shown.length} / {props.pins.length}</span>
+        </div>
+        {shown.length === 0 ? <p className={styles.summaryEmpty} role="status">没有匹配的引脚。</p> : (
+          <ul className={styles.summaryList}>
+            {shown.map(pin => (
+              <li key={pin.number}>
+                <button
+                  type="button"
+                  className={`${styles.summaryRow} ${props.selected?.number === pin.number ? styles.summaryRowSelected : ''}`}
+                  aria-pressed={props.selected?.number === pin.number}
+                  onClick={event => {
+                    const rect = event.currentTarget.getBoundingClientRect()
+                    props.onSelect(pin, { top: rect.top, left: rect.left, right: rect.right, bottom: rect.bottom })
+                  }}
+                >
+                  <span className={styles.summaryNumber}>{formatPinNumber(pin, props.pins.length)}</span>
+                  <span className={styles.summaryPad}>{pin.pad}</span>
+                  <span className={styles.summarySignal}>{pinSummaryText(pin)}</span>
+                  {isSampleHighlight(pin) ? <span className={styles.summaryVerified} title="已核对" /> : null}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {filtered && matched.length > shown.length
+          ? <p className={styles.summaryHint}>仅显示前 {shown.length} 个匹配引脚。</p>
+          : null}
+      </div>
+    </section>
+  )
+}
+
+export function PinDiagram(props: {
+  pins: readonly HardwarePin[]
+  selected: HardwarePin | undefined
+  query: string
+  signal?: string
+  device: { readonly part: string; readonly package: string }
+  mode?: 'summary' | 'full'
+  onSelect: (pin: HardwarePin, anchor: PinAnchor) => void
+}) {
   const sides = useMemo(() => pinsBySide(props.pins), [props.pins])
   const layout = useMemo(() => pinDiagramLayout(props.pins), [props.pins])
   const viewport = useRef<HTMLDivElement>(null)
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null)
   const [fitScale, setFitScale] = useState(1)
-  const [userZoom, setUserZoom] = useState<number | null>(null)
+  const [zoom, setZoom] = useState<number | 'fit'>(1)
+  const [dragging, setDragging] = useState(false)
   const signal = props.signal ?? ''
 
   useEffect(() => {
     const element = viewport.current
-    if (element === null || typeof ResizeObserver === 'undefined') return
+    if (element === null || typeof ResizeObserver === 'undefined') return undefined
     const measure = (): void => {
       const width = element.clientWidth - 48
       const height = element.clientHeight - 48
@@ -321,11 +374,13 @@ export function PinDiagram(props: {
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [layout.width, layout.height])
+  }, [layout.width, layout.height, props.mode])
 
-  const scale = userZoom ?? fitScale
+  if (props.mode === 'summary') return <PinSummary {...props} />
+
+  const scale = zoom === 'fit' ? fitScale : zoom
   const zoomBy = (delta: number): void => {
-    setUserZoom(() => Math.max(0.15, Math.min(2.5, Number((scale + delta).toFixed(2)))))
+    setZoom(Math.max(0.2, Math.min(2.5, Number((scale + delta).toFixed(2)))))
   }
   const startDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
     if (event.button !== 0 || viewport.current === null) return
@@ -336,6 +391,7 @@ export function PinDiagram(props: {
       left: viewport.current.scrollLeft,
       top: viewport.current.scrollTop,
     }
+    setDragging(true)
     event.currentTarget.setPointerCapture(event.pointerId)
   }
   const moveDrag = (event: ReactPointerEvent<HTMLDivElement>): void => {
@@ -343,7 +399,10 @@ export function PinDiagram(props: {
     viewport.current.scrollLeft = drag.current.left - (event.clientX - drag.current.x)
     viewport.current.scrollTop = drag.current.top - (event.clientY - drag.current.y)
   }
-  const endDrag = (): void => { drag.current = null }
+  const endDrag = (): void => {
+    drag.current = null
+    setDragging(false)
+  }
 
   const diagramStyle = {
     '--package-size': `${layout.packageSize}px`,
@@ -364,12 +423,14 @@ export function PinDiagram(props: {
     <div className={styles.diagramShell}>
       <div
         ref={viewport}
-        className={styles.diagramViewport}
+        className={`${styles.diagramViewport} ${dragging ? styles.diagramViewportDragging : ''}`}
         aria-label="引脚图"
+        title="拖动平移"
         onPointerDown={startDrag}
         onPointerMove={moveDrag}
         onPointerUp={endDrag}
         onPointerCancel={endDrag}
+        onLostPointerCapture={endDrag}
       >
         <div className={styles.diagramStage} style={stageStyle}>
           <div className={styles.diagram} style={diagramStyle}>
@@ -378,7 +439,6 @@ export function PinDiagram(props: {
             <div className={styles.package}>
               <span className={styles.pinOne} aria-hidden="true" />
               <div className={styles.packageSilk}>
-                <McuStudioMark />
                 <span className={styles.partNumber}>{props.device.part}</span>
                 <span className={styles.packageName}>{props.device.package.replace(/^([A-Za-z]+)(\d+)$/u, '$1 $2')}</span>
               </div>
@@ -389,10 +449,11 @@ export function PinDiagram(props: {
         </div>
       </div>
       <div className={styles.zoomControls} aria-label="引脚图缩放">
-        <button type="button" aria-label="缩小" onClick={() => zoomBy(-0.1)}>−</button>
+        <button type="button" aria-label="缩小" disabled={scale <= 0.2} onClick={() => zoomBy(-0.1)}>−</button>
         <span>{Math.round(scale * 100)}%</span>
         <button type="button" aria-label="放大" onClick={() => zoomBy(0.1)}>+</button>
-        <button type="button" onClick={() => setUserZoom(null)}>复位</button>
+        <button type="button" aria-label="适应面板" onClick={() => setZoom('fit')}>适应</button>
+        <button type="button" aria-label="实际大小" onClick={() => setZoom(1)}>100%</button>
       </div>
     </div>
   )
@@ -458,7 +519,7 @@ function PinDetail({ pin, anchor, onClose }: { pin: HardwarePin; anchor: PinAnch
   return createPortal(
     <aside
       ref={panel}
-      className={styles.pinPopover}
+      className={`${styles.pinPopover} mcu-overlay`}
       style={{ left: `${position.left}px`, top: `${position.top}px` }}
       aria-label="引脚功能"
     >
@@ -472,73 +533,137 @@ function PinDetail({ pin, anchor, onClose }: { pin: HardwarePin; anchor: PinAnch
   )
 }
 
-function PinPanel({ view }: { readonly view: HardwareViews }) {
-  const [query, setQuery] = useState('')
-  const [signal, setSignal] = useState('')
-  const [selected, setSelected] = useState<{ pin: HardwarePin; anchor: PinAnchor }>()
+function PinDetailBand({ pin, onClose }: { pin: HardwarePin; onClose: () => void }) {
+  return (
+    <section className={styles.pinDetailBand} aria-label="引脚详情">
+      <div className={styles.pinDetailHeader}>
+        <strong>{pin.pad}</strong>
+        <span>#{pin.number} · {pinKindLabel(pin.kind)}</span>
+        <button type="button" onClick={onClose}>关闭</button>
+      </div>
+      <PinDetailContent pin={pin} />
+    </section>
+  )
+}
+
+function PinPanel({ view, stateKey }: { readonly view: HardwareViews; readonly stateKey?: string | undefined }) {
+  const initial = stateKey === undefined ? undefined : hardwareProjectUi(stateKey)
+  const [query, setQuery] = useState(initial?.query ?? '')
+  const [signal, setSignal] = useState(initial?.signal ?? '')
+  const [selected, setSelected] = useState<HardwarePin>()
+  const [anchor, setAnchor] = useState<PinAnchor>()
+  const [mode, setMode] = useState<'summary' | 'full'>('full')
+
+  useEffect(() => {
+    if (stateKey === undefined) return
+    const saved = hardwareProjectUi(stateKey)
+    setQuery(saved.query)
+    setSignal(saved.signal)
+    setSelected(undefined)
+    setAnchor(undefined)
+    setMode('full')
+  }, [stateKey])
+  const changeQuery = (value: string): void => {
+    setQuery(value)
+    if (stateKey !== undefined) updateHardwareProjectFilters(stateKey, { query: value })
+  }
+  const changeSignal = (value: string): void => {
+    setSignal(value)
+    if (stateKey !== undefined) updateHardwareProjectFilters(stateKey, { signal: value })
+  }
+  const toggleMode = (): void => {
+    setAnchor(undefined)
+    setMode(mode === 'summary' ? 'full' : 'summary')
+  }
+  const selectPin = (pin: HardwarePin, nextAnchor: PinAnchor): void => {
+    if (selected?.number === pin.number) {
+      setSelected(undefined)
+      setAnchor(undefined)
+      return
+    }
+    setSelected(pin)
+    setAnchor(mode === 'full' ? nextAnchor : undefined)
+  }
   const matchCount = view.pins.filter(pin => pinMatchesFilter(pin, query, signal)).length
   return (
     <div className={styles.pinPanel}>
       <div className={styles.toolbar}>
         <label>
           搜索引脚/功能
-          <input type="search" value={query} placeholder="例如 PA9、USART1_TX" onChange={event => setQuery(event.target.value)} />
+          <input type="search" value={query} placeholder="例如 PA9、USART1_TX" onChange={event => changeQuery(event.target.value)} />
         </label>
         <label>
           按功能过滤
-          <select value={signal} onChange={event => setSignal(event.target.value)}>
+          <select value={signal} onChange={event => changeSignal(event.target.value)}>
             <option value="">全部功能</option>
             {pinFunctionOptions(view.pins).map(option => <option key={option} value={option}>{option}</option>)}
           </select>
         </label>
         <span className={styles.muted}>{matchCount} / {view.pins.length} 个引脚</span>
+        <button type="button" className={styles.modeButton} onClick={toggleMode}>
+          {mode === 'summary' ? '完整图' : '摘要'}
+        </button>
       </div>
       <div className={styles.workspace}>
         <PinDiagram
           pins={view.pins}
-          selected={selected?.pin}
+          selected={selected}
           query={query}
           signal={signal}
           device={view.device}
-          onSelect={(pin, anchor) => setSelected(current => current?.pin.number === pin.number ? undefined : { pin, anchor })}
+          mode={mode}
+          onSelect={selectPin}
         />
-        {selected === undefined ? null : <PinDetail pin={selected.pin} anchor={selected.anchor} onClose={() => setSelected(undefined)} />}
+        {selected === undefined || anchor === undefined || mode === 'summary' ? null
+          : <PinDetail pin={selected} anchor={anchor} onClose={() => setAnchor(undefined)} />}
       </div>
+      {mode === 'summary' && selected !== undefined
+        ? <PinDetailBand pin={selected} onClose={() => setSelected(undefined)} />
+        : null}
     </div>
   )
 }
 
-export function packVersionLabel(view: Pick<HardwareViews, 'pack' | 'source' | 'projectPack'>): string {
-  const session = `${view.pack.skillId}@${view.pack.version}`
-  if (view.source !== 'session' || view.projectPack === undefined) return session
-  const project = `${view.projectPack.skillId}@${view.projectPack.version}`
-  const same = view.projectPack.skillId === view.pack.skillId
-    && view.projectPack.version === view.pack.version
-    && view.projectPack.fingerprint === view.pack.fingerprint
-  return same ? session : `会话包版本 ${session} / 工程包版本 ${project}`
-}
-
-export function HardwarePageActions({ view, onReload }: {
-  readonly view: Pick<HardwareViews, 'device' | 'pack' | 'source' | 'projectPack'>
-  readonly onReload: () => void
+export function HardwareView({ sessionId, projectRoot, revision, refreshToken }: {
+  sessionId?: string | undefined
+  projectRoot?: string
+  revision?: string | null | undefined
+  refreshToken?: number
 }) {
-  const meta = `${view.device.part} · ${view.device.package} · ${packVersionLabel(view)}`
-  return (
-    <>
-      <span className={styles.pageMeta} title={meta}>{meta}</span>
-      <span className={styles.source}>{view.source === 'session' ? '会话快照' : '工程锁预览'}</span>
-      <button type="button" onClick={onReload}>重新读取</button>
-    </>
-  )
-}
-
-export function HardwareView({ sessionId }: { sessionId: string }) {
-  const [state, setState] = useState<LoadState>({ phase: 'loading' })
+  const projectMode = projectRoot !== undefined
+  const [state, setState] = useState<LoadState>(() => {
+    if (!projectMode) return { phase: 'loading' }
+    const cached = cachedHardwareView(projectRoot!, revision)
+    return cached === undefined ? { phase: 'loading' } : { phase: 'ready', view: cached }
+  })
   const [reload, setReload] = useState(0)
+  const [loadedRevision, setLoadedRevision] = useState<string | null | undefined>(() => projectMode ? revision : undefined)
   const bindingKeyRef = useRef('')
-  const [activeTab, setActiveTab] = useState<HardwarePageTab>('pins')
+  const [activeTab, setActiveTab] = useState<HardwarePageTab>(() => projectMode ? hardwareProjectUi(projectRoot!).tab : 'pins')
+
+  const refreshHardware = (): void => {
+    setReload(value => value + 1)
+  }
+
+  const refreshTokenRef = useRef(refreshToken)
+  useEffect(() => {
+    if (refreshToken === undefined || refreshToken === refreshTokenRef.current) return
+    refreshTokenRef.current = refreshToken
+    setReload(value => value + 1)
+  }, [refreshToken])
+
+  const changeTab = (tab: HardwarePageTab): void => {
+    setActiveTab(tab)
+    if (projectMode) updateHardwareProjectTab(projectRoot!, tab)
+  }
 
   useEffect(() => {
+    if (!projectMode) return
+    setActiveTab(hardwareProjectUi(projectRoot!).tab)
+  }, [projectMode, projectRoot])
+
+  useEffect(() => {
+    if (projectMode || sessionId === undefined) return undefined
     let active = true
     bindingKeyRef.current = ''
     const host = (window as unknown as {
@@ -563,16 +688,22 @@ export function HardwareView({ sessionId }: { sessionId: string }) {
     void host?.getView?.().then(accept).catch(() => undefined)
     const off = host?.onView?.(accept)
     return () => { active = false; off?.() }
-  }, [sessionId])
+  }, [projectMode, sessionId])
 
   useEffect(() => {
+    if (projectMode || sessionId === undefined) return undefined
     const api = window.mcuDesktop?.mcu?.hardware
     if (api?.onChanged === undefined) return undefined
     return api.onChanged(sessionId, () => setReload(value => value + 1))
-  }, [sessionId])
+  }, [projectMode, sessionId])
 
   useEffect(() => {
-    const refresh = (): void => setReload(value => value + 1)
+    if (!projectMode) return undefined
+    return window.mcuDesktop?.mcu.onProjectConfigChanged?.(() => refreshHardware())
+  }, [projectMode])
+
+  useEffect(() => {
+    const refresh = (): void => refreshHardware()
     const onVisibility = (): void => {
       if (document.visibilityState === 'visible') refresh()
     }
@@ -585,6 +716,7 @@ export function HardwareView({ sessionId }: { sessionId: string }) {
   }, [])
 
   useEffect(() => {
+    if (projectMode || sessionId === undefined) return undefined
     let cancelled = false
     setState({ phase: 'loading' })
     const api = window.mcuDesktop?.mcu?.hardware
@@ -592,7 +724,8 @@ export function HardwareView({ sessionId }: { sessionId: string }) {
       setState({ phase: 'error', message: '当前桌面版本未提供硬件视图接口。' })
       return () => { cancelled = true }
     }
-    void api.views(sessionId).then(view => {
+    const request = api.views(sessionId)
+    void request.then(view => {
       if (cancelled) return
       if (view.sessionId !== sessionId) {
         setState({ phase: 'error', message: '硬件视图回执不属于当前会话，已丢弃。' })
@@ -603,32 +736,65 @@ export function HardwareView({ sessionId }: { sessionId: string }) {
       if (!cancelled) setState({ phase: 'error', message: hardwareErrorMessage(error, '读取硬件视图失败。') })
     })
     return () => { cancelled = true }
-  }, [sessionId, reload])
+  }, [projectMode, sessionId, reload])
 
-  if (state.phase === 'loading' || (state.phase === 'ready' && state.view.sessionId !== sessionId)) {
-    return <HardwareStateView state="loading" />
+  useEffect(() => {
+    if (!projectMode || projectRoot === undefined) return undefined
+    let cancelled = false
+    const cached = reload === 0 ? cachedHardwareView(projectRoot, revision) : undefined
+    if (cached !== undefined) {
+      setState({ phase: 'ready', view: cached })
+      setLoadedRevision(revision)
+      return () => { cancelled = true }
+    }
+    setState({ phase: 'loading' })
+    loadHardwareProjectView(projectRoot, revision, reload > 0).then(view => {
+      if (!cancelled) {
+        setState({ phase: 'ready', view })
+        setLoadedRevision(revision)
+      }
+    }).catch(error => {
+      if (!cancelled) setState({ phase: 'error', message: hardwareErrorMessage(error, '读取硬件视图失败。') })
+    })
+    return () => { cancelled = true }
+  }, [projectMode, projectRoot, revision, reload])
+
+  const renderHardwarePage = (contents: { pin: ReactNode; peripheral: ReactNode; clock: ReactNode }): ReactNode => (
+    <section className={styles.page} aria-label="硬件">
+      <HardwarePage
+        key={projectMode ? projectRoot : sessionId}
+        initialTab={activeTab}
+        onTabChange={changeTab}
+        pin={contents.pin}
+        peripheral={contents.peripheral}
+        clock={contents.clock}
+      />
+    </section>
+  )
+
+  if (state.phase === 'loading' || (state.phase === 'ready' && (projectMode
+    ? state.view.source !== 'project' || state.view.projectRoot !== projectRoot || loadedRevision !== revision
+    : state.view.sessionId !== sessionId))) {
+    const loading = <HardwareStateView state="loading" />
+    return renderHardwarePage({ pin: loading, peripheral: loading, clock: loading })
   }
   if (state.phase === 'error') {
-    return <HardwareStateView state="error" message={state.message} onRetry={() => setReload(value => value + 1)} />
+    const error = <HardwareStateView state="error" message={state.message} onRetry={refreshHardware} />
+    return renderHardwarePage({ pin: error, peripheral: error, clock: error })
   }
 
   const { view } = state
   if (view.health.status === 'error') {
-    return <HardwareStateView state="health" gaps={view.health.gaps} onRetry={() => setReload(value => value + 1)} />
+    const health = <HardwareStateView state="health" gaps={view.health.gaps} onRetry={refreshHardware} />
+    return renderHardwarePage({ pin: health, peripheral: health, clock: health })
   }
   if (view.pins.length === 0) {
-    return <HardwareStateView state="empty" message="知识包没有返回引脚数据。" onRetry={() => setReload(value => value + 1)} />
+    const empty = <HardwareStateView state="empty" message="知识包没有返回引脚数据。" onRetry={refreshHardware} />
+    return renderHardwarePage({ pin: empty, peripheral: empty, clock: empty })
   }
-  return (
-    <section className={styles.page} aria-label="硬件">
-      <HardwarePage
-        actions={<HardwarePageActions view={view} onReload={() => setReload(value => value + 1)} />}
-        initialTab={activeTab}
-        onTabChange={setActiveTab}
-        pin={<PinPanel view={view} />}
-        peripheral={<PeripheralView model={peripheralModelFromView(view.peripheral, view.device)} />}
-        clock={<ClockView model={clockModelFromView(view.clock, view.device)} />}
-      />
-    </section>
-  )
+  return renderHardwarePage({
+    pin: <PinPanel view={view} stateKey={projectMode ? projectRoot : undefined} />,
+    peripheral: <PeripheralView model={peripheralModelFromView(view.peripheral, view.device)} />,
+    clock: <ClockView model={clockModelFromView(view.clock, view.device)} />,
+  })
 }

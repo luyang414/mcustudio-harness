@@ -22,7 +22,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/desktop/renderer/src/` 其余部分 | 显式兼容 renderer；供兼容入口与 E2E 使用，停止扩建 |
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；装配项目知识库 Skill、查询与取证 |
 | `apps/agent-host/src/agent-presets/` | 内置 Agent 预设注册表、会话组合边界与默认预设 |
-| `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程锁、会话快照、受验查询、取证、卸载引用与硬件视图 |
+| `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
 | `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射、资源接入与受控只读子智能体 |

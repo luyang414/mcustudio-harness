@@ -35,6 +35,7 @@
     "desktop:dsh:build": "node vendor/dsh-frontend/build.mjs",
     "desktop:dsh:preview": "pnpm desktop:dsh:build && node scripts/dsh-reference-preview.mjs --electron --local",
     "desktop:dsh:host": "pnpm build && pnpm desktop:dsh:build && electron apps/desktop --dsh-local-host",
+    "desktop:dsh:dev": "node scripts/desktop-dsh-dev.mjs",
     "desktop:dsh:smoke": "pnpm desktop:dsh:build && node scripts/dsh-reference-preview-smoke.mjs --electron --local",
     "build": "tsc -b && esbuild packages/runtime-contracts/src/index.ts packages/runtime-pi/src/index.ts packages/verifier/src/index.ts packages/event-store/src/index.ts packages/proposal-store/src/index.ts packages/tool-registry/src/index.ts packages/policy-engine/src/index.ts packages/approval-service/src/index.ts packages/sandbox/src/index.ts packages/agent-host/src/index.ts packages/context-engine/src/index.ts packages/mcp-client/src/index.ts --bundle --platform=node --format=esm --outdir=dist --outbase=packages --entry-names=[dir]/[name] && pnpm --filter @agent-desktop/desktop build",
     "verify:boundaries": "tsx scripts/verify-boundaries.ts",

@@ -32,9 +32,13 @@ const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapte
 const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
 const sessionKnowledgeEvidence = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionKnowledgeEvidence.tsx')
 const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.tsx')
+const projectTemplates = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectTemplatesPage.tsx')
+const knowledgePackages = resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/hardware-project-store.ts'),
   hardwareView,
   resolve(root, '../../apps/desktop/renderer/src/mcu/HardwarePage.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/HardwarePage.module.css'),
@@ -44,8 +48,6 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/PeripheralView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.module.css'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/UsartEvidencePanel.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/UsartEvidencePanel.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-page-model.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-view-adapter.ts'),
   accountSettings,
@@ -53,12 +55,16 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/account/AccountView.module.css'),
   resolve(root, '../../apps/desktop/src/account-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/styles/mcu-theme.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeSkillsCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectGeneratorCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
   sessionKnowledgeEvidence,
+  knowledgePackages,
+  projectTemplates,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.module.css'),
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
   resolve(root, '../../apps/desktop/src/hardware-views-contract.ts'),
@@ -136,34 +142,6 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), '{ hideChrome: blank }',
           '{ hideChrome: blank && !globalThis.localDshHost?.studioDesktop }')
       }
-      if (file === 'packages/client/ui-conversation/src/client/skeleton/DefaultConversationViews.tsx') {
-        let text = readFileSync(id, 'utf8')
-        text = replaceOnce(text, "import { useEffect } from 'react'", "import { useEffect, useState } from 'react'")
-        text = replaceOnce(text,
-          '  const tabs = useConversationViews(value => value)\n  const inspectCall = useInspectCall(value => value)\n  const selectedId = useStore(s => s.view)\n  const active = resolveActiveView(tabs, selectedId)',
-          `  const tabs = useConversationViews(value => value)
-  const [agentPreset, setAgentPreset] = useState<string>()
-  useEffect(() => {
-    const bridge = globalThis.localDshHost
-    if (bridge?.getView === undefined) return
-    let active = true
-    const accept = (view: { snapshot?: { coding?: { agentPreset?: string } } }): void => {
-      if (active) setAgentPreset(view.snapshot?.coding?.agentPreset)
-    }
-    void bridge.getView().then(accept).catch(() => undefined)
-    const off = bridge.onView?.(accept)
-    return () => { active = false; off?.() }
-  }, [])
-  const visibleTabs = agentPreset === 'standard' ? tabs.filter(tab => tab.id !== 'mcu-hardware') : tabs
-  const inspectCall = useInspectCall(value => value)
-  const selectedId = useStore(s => s.view)
-  const active = resolveActiveView(visibleTabs, selectedId)`)
-        text = replaceOnce(text,
-          "  if (session.blank && conversationPhase(session, conversation) === 'blank') return null\n  const viewId = view ?? active?.id",
-          "  const viewId = view ?? active?.id\n  const showOnBlank = globalThis.localDshHost?.studioDesktop && (viewId === 'mcu-project' || viewId === 'mcu-hardware')\n  if (!showOnBlank && session.blank && conversationPhase(session, conversation) === 'blank') return null")
-        text = replaceOnce(text, "  const viewId = view ?? active?.id\n  const showOnBlank", "  const viewId = view === 'mcu-hardware' && agentPreset === 'standard' ? undefined : view ?? active?.id\n  const showOnBlank")
-        return text
-      }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/EmptyHero.tsx') {
         return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
           `<div className={css.headline} {...('localDshHost' in globalThis ? { 'data-local-hero-placeholder': '', 'aria-hidden': true, style: { visibility: 'hidden', pointerEvents: 'none' } } : {})}>`)
@@ -172,17 +150,39 @@ function browserInputs({ shell = false } = {}) {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
         text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
-    slots.inject('conversation.view', () => slots.register({
-      name: 'conversation.view', id: 'mcu-project', order: 60, label: '工程',
-      inject: sessionId => ({ sessionId }),
-    }, ProjectWorkspaceView))
-    slots.inject('conversation.view', () => slots.register({
-      name: 'conversation.view', id: 'mcu-hardware', order: 61, label: '硬件',
-      inject: sessionId => ({ sessionId }),
-    }, HardwareView))
+    ctx.inject(['sidebarRightTabs'], scope => {
+      scope.effect(() => scope.sidebarRightTabs.register({
+        id: 'mcu-project', kind: 'mcu-project', priority: 'builtin',
+        title: () => '项目',
+        guide: [{ id: 'project', order: 10, title: () => '项目', description: () => '工程与硬件' }],
+      }), 'mcu-project: right sidebar type')
+      scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+        name: 'sidebar.right.pane.tab', key: 'mcu-project',
+        inject: sessionId => ({ sessionId }),
+      }, ProjectPanelView))
+    })
   }
   const viewTabs =`)
-        return `import { ProjectWorkspaceView } from ${JSON.stringify(normalize(projectView))}\nimport { HardwareView } from ${JSON.stringify(normalize(hardwareView))}\n${text}`
+        text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
+    const panelId = KNOWLEDGE_PACKAGES_PANEL
+    slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: PROJECT_TEMPLATES_PANEL, order: 29, label: '工程模板' },
+      ({ size }) => createElement(IconFolderOpenOutlineRegular, { size })))
+    slots.inject('main', () => slots.register({ name: 'main', key: PROJECT_TEMPLATES_PANEL }, () => createElement(ProjectTemplatesPage, { begin: async (prompt, signal) => {
+      const path = await ctx.uiWorkspace.pickDirectory()
+      if (path === null || signal.aborted) return
+      const workspace = await ctx.workspaces.create({ path })
+      ctx.uiWorkspace.startSession(workspace.workspaceId, { agentPreset: 'mcu', prompt, whenDraftExists: 'append' })
+    } })))
+    slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panelId, order: 30, label: '知识库' },
+      ({ size }) => createElement(IconBrowseOutlineRegular, { size })))
+    slots.inject('main', () => slots.register({ name: 'main', key: panelId }, () => createElement(KnowledgePackagesPage, { returnToSession: sessionId => {
+      if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error('原会话已不可用，请打开对应工程后继续。')
+      ctx.uiWorkspace.openSession(sessionId)
+    } })))
+    ctx.effect(() => listenForKnowledgePackagesOpen(() => ctx.layout.selectPanel(panelId)), 'MCU knowledge package navigation')
+  }
+  const viewTabs =`)
+        return `import { createElement } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { IconBrowseOutlineRegular, IconFolderOpenOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { ProjectTemplatesPage, PROJECT_TEMPLATES_PANEL } from ${JSON.stringify(normalize(projectTemplates))}\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}\n${text}`
       }
       if (file === 'packages/client/ui-layout/src/client/columns.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
@@ -373,6 +373,15 @@ function browserInputs({ shell = false } = {}) {
       {owner.phase === 'result' && owner.toolName === 'knowledge_query' && <SessionKnowledgeEvidence sessionId={sessionId} meta={owner.block.meta} />}
     </>, [t, getFileTriggerProps, sessionId])`)
         return `import { SessionKnowledgeEvidence } from ${JSON.stringify(normalize(sessionKnowledgeEvidence))}\n${text}`
+      }
+      if (file === 'packages/client/ui-tool/src/client/tool/ToolCallTree.tsx') {
+        const text = replaceOnce(readFileSync(id, 'utf8'),
+          '<GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />, [t, getFileTriggerProps])',
+          `<>
+      <GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />
+      {owner.phase === 'result' && owner.toolName === 'mcu_project' && <ProjectKnowledgePackageLink sessionId={sessionId} meta={owner.block.meta} />}
+    </>, [t, getFileTriggerProps, sessionId])`)
+        return `import { ProjectKnowledgePackageLink } from ${JSON.stringify(normalize(knowledgePackages))}\n${text}`
       }
       if (file === 'packages/client/ui-tool/src/client/tool/toolviews/bash-sample.tsx') {
         const text = replaceOnce(readFileSync(id, 'utf8'),

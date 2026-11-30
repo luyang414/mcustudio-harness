@@ -2,6 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/oxc-project/oxc/main/npm/oxlint/configuration_schema.json",
   "rules": {},
   "ignorePatterns": [
-    "vendor/dsh-frontend/source/**"
+    "vendor/dsh-frontend/source/**",
+    "apps/agent-host/resources/project-templates/puya/project-generate.mjs"
   ]
 }

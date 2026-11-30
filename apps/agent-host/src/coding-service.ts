@@ -80,32 +80,32 @@ import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveReques
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
-import { collectKnowledgeEvidence, knowledgeEvidenceAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
+import { collectKnowledgeEvidence, knowledgeEvidenceAt, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
+import { PUYA_PROJECT_SKILL, SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
+import { defaultKnowledgeReviewFile } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
 import { readVerifiedSkillText } from './knowledge/source-tools.js'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
 import {
   KnowledgeSkillStore,
   knowledgeSnapshotFromLock,
-  readProjectKnowledgeLock,
-  syncProjectKnowledgeReference,
-  reconcileSessionKnowledgeReferences,
+  readProjectClockInputs,
   readKnowledgeSnapshotFromSessionFile,
+  syncProjectKnowledgeReference,
   resolveKnowledgeSnapshot,
   KnowledgeSourceError,
   readKnowledgeEvidence,
   readKnowledgeSource,
   searchKnowledgeSources,
-  KNOWLEDGE_SNAPSHOT_METADATA,
-  KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA,
   KNOWLEDGE_SNAPSHOT_FORMAT,
   type KnowledgeSourceReadOptions,
   type KnowledgeSourceSearchOptions,
   type KnowledgeSkillEntry,
   type KnowledgeSnapshot,
+  type ClockInputs,
 } from './knowledge/index.js'
-import { readStoredKnowledgeBinding, removeStoredKnowledgeBinding, writeStoredKnowledgeBinding } from './knowledge/session-binding.js'
+import { removeStoredKnowledgeBinding } from './knowledge/session-binding.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
@@ -136,6 +136,29 @@ export interface CodingServiceDeps {
   baseline?: () => Promise<GitWorktreeSnapshot>
   /** Test seam for a failed submission-attempt journal write. */
   beforeMarkAttempted?: () => void
+}
+
+function sameKnowledgeSnapshot(left: KnowledgeSnapshot | undefined, right: KnowledgeSnapshot): boolean {
+  if (left === undefined || left.part !== right.part || left.packageName !== right.packageName) return false
+  if (JSON.stringify(left.targets) !== JSON.stringify(right.targets)) return false
+  if (left.skills.length !== right.skills.length) return false
+  return left.skills.every((pin, index) => {
+    const other = right.skills[index]
+    return other !== undefined && pin.skillId === other.skillId && pin.version === other.version
+      && pin.contentFingerprint === other.contentFingerprint
+  })
+}
+
+function findKnowledgeReceiptPin(history: readonly HostMessageEntry[], pin: CodingKnowledgePin): CodingKnowledgePin | undefined {
+  for (const message of projectCodingMessages(history, undefined, false, [])) {
+    for (const block of message.blocks) {
+      if (block.type !== 'tool-call') continue
+      const found = block.knowledgeEvidence?.pin
+      if (found !== undefined && found.skillId === pin.skillId && found.version === pin.version
+        && found.contentFingerprint === pin.contentFingerprint) return found
+    }
+  }
+  return undefined
 }
 
 function knowledgeBindingViewFromSnapshot(
@@ -756,10 +779,6 @@ export function createCodingService(
     ? join(preferenceDir, 'knowledge') : undefined
   const openKnowledgeStore = (): KnowledgeSkillStore | undefined =>
     knowledgeStoreRoot === undefined ? undefined : new KnowledgeSkillStore({ root: knowledgeStoreRoot })
-  const readCurrentKnowledgeLock = (pendingSessionTarget: string) => {
-    const store = openKnowledgeStore()
-    return store === undefined ? readProjectKnowledgeLock(workspaceRoot) : syncProjectKnowledgeReference(store, workspaceRoot, pendingSessionTarget)
-  }
   const discardSessionKnowledge = (id: string, store = openKnowledgeStore()): void => {
     const file = sessionFileFor(agentDir, id)
     rmSync(file, { force: true })
@@ -905,6 +924,15 @@ export function createCodingService(
   }
   let sessionFile = sessionFileFor(agentDir, activeSessionId)
   let knowledgeBindingView: CodingKnowledgeBindingView | undefined
+  let activeKnowledgeSnapshot: KnowledgeSnapshot | undefined
+  let activeKnowledgeClock: ClockInputs | undefined
+  let legacyKnowledgeSnapshot: KnowledgeSnapshot | undefined
+  let knowledgeTurnLease: (() => void) | undefined
+  const releaseKnowledgeTurnLease = (): void => {
+    const release = knowledgeTurnLease
+    knowledgeTurnLease = undefined
+    try { release?.() } catch { /* A stale lease is harmless; uninstall fails closed. */ }
+  }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const approvals = new CodingApprovalGate()
   let mcp: McpManager | undefined
@@ -993,7 +1021,6 @@ export function createCodingService(
   let streamingAssistant = ''
   let history: readonly HostMessageEntry[] = []
   let modelRetries = restoreModelRetries([])
-  let pendingKnowledgeMetadata: { sessionId: string; snapshot: KnowledgeSnapshot; problem?: string } | undefined
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
   let backgroundJobs: BackgroundJobManager | undefined
@@ -1594,15 +1621,15 @@ const settleFinalizing = async (): Promise<void> => {
     if (activeSessionId === startupBlankId && !startupBlankClaimed) {
       return { status: 'preview', sessionId: activeSessionId, skills: [] }
     }
-    const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
-    if (stored !== undefined) return knowledgeBindingViewFromSnapshot(stored, activeSessionId)
-    const persisted = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile) : {}
-    if (persisted.snapshot !== undefined) return knowledgeBindingViewFromSnapshot(persisted.snapshot, activeSessionId, persisted.problem)
-    return { status: 'unbound', sessionId: activeSessionId, skills: [], ...(persisted.problem === undefined ? {} : { problem: persisted.problem }) }
+    try {
+      return knowledgeBindingViewFromSnapshot(captureKnowledgeSnapshot(workspaceRoot), activeSessionId)
+    } catch (error) {
+      return { status: 'unbound', sessionId: activeSessionId, skills: [], problem: errorText(error) }
+    }
   }
 
   type PreparedKnowledgeSession = { handle: HostSessionHandle; activate(): void; dispose(): void }
-  const open = async (presetOverride?: AgentPresetDefinition, pendingSnapshot?: KnowledgeSnapshot): Promise<PreparedKnowledgeSession | undefined> => {
+  const open = async (presetOverride?: AgentPresetDefinition, pendingSnapshot?: KnowledgeSnapshot, pendingProblem?: string): Promise<PreparedKnowledgeSession | undefined> => {
     let preparing = pendingSnapshot !== undefined
     if (!preparing) {
       resetEnforcementSummary()
@@ -1632,32 +1659,25 @@ const settleFinalizing = async (): Promise<void> => {
     let knowledgePaths: string[] = []
     let knowledgeEntries: KnowledgeSkillEntry[] = []
     let knowledgeSnapshot: KnowledgeSnapshot | undefined
-    let knowledgeProblem: string | undefined
+    let knowledgeProblem: string | undefined = pendingProblem
     if (knowledgeEnabled) {
-      const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
-      const persisted = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile) : {}
-      const snapshot = pendingSnapshot ?? stored ?? persisted.snapshot
-      if (persisted.problem !== undefined) knowledgeProblem = persisted.problem
+      let snapshot = pendingSnapshot
+      if (snapshot === undefined) {
+        try {
+          snapshot = captureKnowledgeSnapshot(workspaceRoot)
+        } catch (error) {
+          knowledgeProblem = errorText(error)
+        }
+      }
       if (snapshot !== undefined) {
         knowledgeSnapshot = snapshot
         if (knowledgeStore === undefined) {
           knowledgeProblem ??= 'knowledge store is unavailable'
         } else {
-          let referenceReady = true
-          if (snapshot.skills.length > 0 && !preparing) {
-            try {
-              knowledgeStore.reconcileReference('session', sessionFile, () => snapshot.skills)
-            } catch (error) {
-              referenceReady = false
-              knowledgeProblem = `knowledge session reference is unavailable: ${error instanceof Error ? error.message : String(error)}`
-            }
-          }
-          if (referenceReady) {
-            const resolved = resolveKnowledgeSnapshot(snapshot, knowledgeStore)
-            knowledgePaths = [...resolved.paths]
-            knowledgeEntries = [...resolved.entries]
-            if (resolved.problems.length > 0) knowledgeProblem = resolved.problems.join('; ')
-          }
+          const resolved = resolveKnowledgeSnapshot(snapshot, knowledgeStore)
+          knowledgePaths = [...resolved.paths]
+          knowledgeEntries = [...resolved.entries]
+          if (resolved.problems.length > 0) knowledgeProblem = resolved.problems.join('; ')
         }
       }
     }
@@ -1676,8 +1696,14 @@ const settleFinalizing = async (): Promise<void> => {
         ...(knowledgeProblem === undefined ? {} : { problem: knowledgeProblem }),
       }
     }
-    if (!preparing) knowledgeBindingView = nextKnowledgeBinding
-    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal'])
+    if (!preparing) {
+      knowledgeBindingView = nextKnowledgeBinding
+      activeKnowledgeSnapshot = knowledgeSnapshot
+      activeKnowledgeClock = knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined
+        ? undefined
+        : readProjectClockInputs(workspaceRoot, knowledgeSnapshot.part, knowledgeSnapshot.packageName)
+    }
+    const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', SESSION_PROJECT_TOOL])
     const allowsTool = (name: string): boolean => {
       if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
       return !disposed && canMutate && !planMode && !cancelPendingSubmissions
@@ -1689,6 +1715,26 @@ const settleFinalizing = async (): Promise<void> => {
       if (managed === undefined) return undefined
       const entry = installedKnowledgePin(knowledgeStore, managed)
       return readVerifiedSkillText(knowledgeStore.directory(entry), knowledgeStore.manifest(entry), path)
+    }
+    let project: ReturnType<typeof sessionProjectTool> | undefined
+    const readSessionSkill = (name: string, path: string) => {
+      if (name === PUYA_PROJECT_SKILL) {
+        if (session !== handle || disposed || !project?.canReadPuyaSkill() || path !== 'SKILL.md') {
+          throw new Error('Skill unavailable; select a Puya project template or compatible generator for this creation turn first.')
+        }
+        const filePath = join(embeddedSkillsRoot, 'firmware-workflow', 'vendors', 'puya', 'SKILL.md')
+        const text = readFileSync(filePath, 'utf8')
+        return { text, filePath, version: createHash('sha256').update(text).digest('hex'), hostSelected: true as const }
+      }
+      if (knowledgeStore === undefined || session !== handle || disposed) return undefined
+      const selected = project?.selectedPin()
+      const pin = selected?.skillId === name && /^references\/project\/.+\.md$/u.test(path) ? selected : undefined
+      if (pin === undefined) return undefined
+      const entry = installedKnowledgePin(knowledgeStore, pin)
+      const directory = knowledgeStore.directory(entry)
+      const manifest = knowledgeStore.manifest(entry)
+      if (path !== manifest.entry) readVerifiedSkillText(directory, manifest, manifest.entry)
+      return { ...readVerifiedSkillText(directory, manifest, path), filePath: join(directory, manifest.entry) }
     }
     const knowledgeSourceTools = (): readonly ToolDefinition[] => {
       if (knowledgeStore === undefined || knowledgeSnapshot === undefined || knowledgeEntries.length === 0) return []
@@ -1993,6 +2039,7 @@ const settleFinalizing = async (): Promise<void> => {
       mode: 'coding',
       promptTemplatePaths: [globalPromptDir, projectPromptDir],
       readManagedSkill,
+      readSessionSkill,
       skillPaths: embeddedSkills ? [
         embeddedSkillsRoot,
         ...knowledgePaths,
@@ -2004,12 +2051,14 @@ const settleFinalizing = async (): Promise<void> => {
       ] : [],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
+        const sharedBackgroundJobs = backgroundJobs
         const tools: ToolDefinition[] = createCodingTools({
           workspaceRoot,
           ledger,
           askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
+          ...(sharedBackgroundJobs === undefined ? {} : { backgroundJobs: sharedBackgroundJobs }),
           readOnlyRoots: [
             ...(embeddedSkills ? [embeddedSkillsRoot] : []),
             ...externalReadOnlyRoots,
@@ -2090,6 +2139,14 @@ const settleFinalizing = async (): Promise<void> => {
           onTodos: (todos) => session?.appendMetadata('desktop.todos', { todos }),
           readTodos: () => session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos')),
         })
+        if (canMutate && preset.id === 'mcu') {
+          project = sessionProjectTool({
+            workspaceRoot, store: knowledgeStore, reviewFile: env.MCU_KNOWLEDGE_REVIEWS || defaultKnowledgeReviewFile(), approval: approvals,
+            approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
+            activeTurn: () => session === handle && allowsTool(SESSION_PROJECT_TOOL) ? run?.turnId : undefined,
+          })
+          tools.push(project.tool)
+        }
         if (mcp !== undefined && canMutate) {
           const manager = mcp
           for (const tool of manager.tools) {
@@ -2188,6 +2245,7 @@ const settleFinalizing = async (): Promise<void> => {
             if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
             const receipt = await executeBoundKnowledgeQuery({
               store: knowledgeStore, workspaceRoot, binding: knowledgeSnapshot, pin, request,
+              ...(activeKnowledgeClock === undefined ? { clockInputs: null } : { clockInputs: activeKnowledgeClock }),
               ...(signal === undefined ? {} : { signal }),
               allowed: () => !disposed && session === handle && !planMode && !cancelPendingSubmissions
                 && permissionMode !== 'read-only' && presetFor(activeSessionId).id === 'mcu',
@@ -2251,7 +2309,7 @@ const settleFinalizing = async (): Promise<void> => {
         },
       },
     }).catch(error => {
-      void preparedJobs?.dispose()
+      if (preparedJobs !== undefined && preparedJobs !== backgroundJobs) void preparedJobs.dispose()
       throw error
     })
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
@@ -2260,28 +2318,27 @@ const settleFinalizing = async (): Promise<void> => {
         handle,
         activate() {
           // The current session ID, submission journal and composer drafts stay live.
+          // Background jobs also belong to the session, not to one resource generation.
+          const previousJobs = backgroundJobs
           unsubscribeEvents?.()
-          void backgroundJobs?.dispose()
           session?.dispose()
           preparing = false
           backgroundJobs = preparedJobs
+          if (previousJobs !== undefined && previousJobs !== preparedJobs) void previousJobs.dispose()
           session = handle
           resetEnforcementSummary()
           knowledgeBindingView = nextKnowledgeBinding
           unsubscribeEvents = handle.session.subscribe(eventText)
         },
         dispose() {
-          void preparedJobs?.dispose()
+          if (preparedJobs !== undefined && preparedJobs !== backgroundJobs) void preparedJobs.dispose()
           handle.dispose()
         },
       }
     }
     session = handle
-    if (knowledgeProblem !== undefined) {
-      try { handle.appendMetadata(KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA, { problem: knowledgeProblem }) }
-      catch { /* Snapshot diagnostics must not prevent the session from opening. */ }
-    }
     history = handle.messageHistory()
+    legacyKnowledgeSnapshot = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile).snapshot : undefined
     updateSessionSummary()
     modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
     attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
@@ -2598,10 +2655,7 @@ const settleFinalizing = async (): Promise<void> => {
       writeAgentPresetMarker(stateRoot)
       try {
         const store = openKnowledgeStore()
-        if (store !== undefined) {
-          syncProjectKnowledgeReference(store, workspaceRoot)
-          reconcileSessionKnowledgeReferences(store, stateRoot, sessions.keys())
-        }
+        if (store !== undefined) syncProjectKnowledgeReference(store, workspaceRoot)
       } catch { /* Knowledge setup reports unreadable references without blocking the Host. */ }
       const activePresetProblem = savedPresetProblem(sessions.get(activeSessionId))
       if (activePresetProblem !== undefined) {
@@ -2690,21 +2744,6 @@ const settleFinalizing = async (): Promise<void> => {
     return { text: `${text}\n\nAttached files:\n${blocks.join('\n\n')}`, images }
   }
 
-  const persistPendingKnowledgeMetadata = (): void => {
-    const pending = pendingKnowledgeMetadata
-    if (pending === undefined || pending.sessionId !== activeSessionId || session === undefined || !existsSync(sessionFile)) return
-    try {
-      session.appendMetadata(KNOWLEDGE_SNAPSHOT_METADATA, pending.snapshot)
-      if (pending.problem !== undefined) session.appendMetadata(KNOWLEDGE_SNAPSHOT_PROBLEM_METADATA, { problem: pending.problem })
-      if (pending.snapshot.skills.length > 0) {
-        openKnowledgeStore()?.upsertReference({
-          kind: 'session', target: sessionFile, status: 'confirmed', pins: pending.snapshot.skills,
-        })
-      }
-      pendingKnowledgeMetadata = undefined
-    } catch { /* The sidecar remains the authoritative fallback. */ }
-  }
-
   type PreparedKnowledgePrompt = {
     handle: HostSessionHandle
     commit(onAttempt?: () => void): void
@@ -2713,61 +2752,72 @@ const settleFinalizing = async (): Promise<void> => {
 
   const prepareKnowledgePrompt = async (handle: HostSessionHandle): Promise<PreparedKnowledgePrompt | undefined> => {
     const sessionId = activeSessionId
-    if (history.length > 0 || presetFor(sessionId).capabilities.knowledge === 'none') return undefined
-    const target = sessionFile
-    const persisted = existsSync(target) ? readKnowledgeSnapshotFromSessionFile(target) : {}
-    const saved = readStoredKnowledgeBinding(stateRoot, sessionId) ?? persisted.snapshot
-    if (saved === undefined && persisted.problem !== undefined) return undefined
-    const lock = saved === undefined ? readCurrentKnowledgeLock(target) : undefined
+    if (presetFor(sessionId).capabilities.knowledge === 'none') return undefined
 
     let snapshot: KnowledgeSnapshot
     let problem: string | undefined
     try {
-      snapshot = saved ?? knowledgeSnapshotFromLock(lock!)
+      snapshot = captureKnowledgeSnapshot(workspaceRoot)
     } catch (error) {
       problem = errorText(error)
       snapshot = { format: KNOWLEDGE_SNAPSHOT_FORMAT, capturedAt: new Date().toISOString(), targets: [], skills: [] }
     }
-
+    const clockInputs = snapshot.part === undefined || snapshot.packageName === undefined
+      ? undefined
+      : readProjectClockInputs(workspaceRoot, snapshot.part, snapshot.packageName)
     const store = snapshot.skills.length > 0 ? openKnowledgeStore() : undefined
-    let registered = false
-    let sidecarCreated = false
+    if (snapshot.skills.length > 0 && store === undefined) throw new Error('Knowledge store is unavailable')
+    const releases: Array<() => void> = []
+    try {
+      for (const pin of snapshot.skills) releases.push(store!.acquireQueryReference(pin))
+    } catch (error) {
+      // A later pin can fail after earlier leases were written; roll them back so an
+      // uninstall is not blocked by a turn that never acquired the whole set.
+      for (const releaseOne of releases) {
+        try { releaseOne() } catch { /* Best effort; the process lease is still reclaimed on exit. */ }
+      }
+      throw error
+    }
+    let released = false
+    const release = () => {
+      if (released) return
+      released = true
+      for (const releaseOne of releases) releaseOne()
+    }
+
+    const unchanged = problem === undefined && sameKnowledgeSnapshot(activeKnowledgeSnapshot, snapshot)
+    if (unchanged) {
+      releaseKnowledgeTurnLease()
+      knowledgeTurnLease = release
+      activeKnowledgeClock = clockInputs
+      return undefined
+    }
+
     let committed = false
     let candidate: PreparedKnowledgeSession | undefined
     const dispose = () => {
-      if (committed) return
-      candidate?.dispose()
-      if (sidecarCreated) {
-        try { removeStoredKnowledgeBinding(stateRoot, sessionId) }
-        catch { return } // Keep the pending reference while the snapshot still exists.
-      }
-      if (registered && saved === undefined) {
-        try { store?.removeReference(target, 'session') }
-        catch { /* A pending reference safely protects against accidental removal. */ }
+      if (!committed) {
+        candidate?.dispose()
+        release()
       }
     }
     try {
-      if (snapshot.skills.length > 0) {
-        if (store === undefined) throw new Error('Knowledge store is unavailable')
-        if (saved !== undefined) store.reconcileReference('session', target, () => snapshot.skills)
-        registered = true
-        candidate = await open(undefined, snapshot)
+      // An empty or invalid lock must also replace a session that still holds the
+      // previous skill catalog and query tools; otherwise unlocking would leave the
+      // old version executable for later turns.
+      if (snapshot.skills.length > 0 || (activeKnowledgeSnapshot?.skills.length ?? 0) > 0) {
+        candidate = await open(undefined, snapshot, problem)
         if (candidate === undefined) throw new Error('Knowledge session could not be prepared')
       }
       return {
         handle: candidate?.handle ?? handle,
         commit(onAttempt) {
-          // Protect the pinned content before writing the snapshot. Mark the attempt only
-          // after validation and immediately before handing the message to Pi.
-          if (saved === undefined) {
-            writeStoredKnowledgeBinding(stateRoot, sessionId, snapshot)
-            sidecarCreated = true
-          }
           onAttempt?.()
           committed = true
-          if (persisted.snapshot === undefined) {
-            pendingKnowledgeMetadata = { sessionId, snapshot, ...(problem === undefined ? {} : { problem }) }
-          }
+          releaseKnowledgeTurnLease()
+          knowledgeTurnLease = release
+          activeKnowledgeSnapshot = snapshot
+          activeKnowledgeClock = clockInputs
           if (candidate === undefined) knowledgeBindingView = knowledgeBindingViewFromSnapshot(snapshot, sessionId, problem)
           else candidate.activate()
         },
@@ -2875,10 +2925,8 @@ const settleFinalizing = async (): Promise<void> => {
     sourceChangedAfterBuild = false
     notify()
     const promptPromise = identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)
-    persistPendingKnowledgeMetadata()
     const startedTurn = promptPromise.then(
       () => {
-        persistPendingKnowledgeMetadata()
         if (run?.state === 'running') {
           run.state = 'idle'
           if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'unknown' }
@@ -2886,7 +2934,6 @@ const settleFinalizing = async (): Promise<void> => {
         notify()
       },
       (error: unknown) => {
-        persistPendingKnowledgeMetadata()
         turnFailure = error
         lastError = errorText(error)
         status = { ...status, error: lastError }
@@ -2899,6 +2946,7 @@ const settleFinalizing = async (): Promise<void> => {
       )
     const turnCompletion = startedTurn.finally(async () => {
       if (turnEnding !== turnCompletion) return
+      releaseKnowledgeTurnLease()
       turn = undefined
       // 结束快照作为一个独立扫描阶段；模型运行期间不设置 turnEndScan，预览不会等待整个回合。
       const endScan = (async () => {
@@ -2955,6 +3003,7 @@ const settleFinalizing = async (): Promise<void> => {
     return { accepted: true, runId }
     } finally {
       knowledge?.dispose()
+      if (turn === undefined) releaseKnowledgeTurnLease()
       if (pendingTurnStart === start) pendingTurnStart = undefined
       turnStarting = false
       releaseFirstTurn?.()
@@ -3053,10 +3102,12 @@ const settleFinalizing = async (): Promise<void> => {
       const sessionBinding = knowledgeBindingView?.status === 'snapshot' ? knowledgeBindingView : undefined
       const binding = input.kind === 'source' && input.binding === 'session'
         ? undefined : knowledgeSnapshotFromLock(syncProjectKnowledgeReference(store, workspaceRoot))
-      const requested = binding ?? sessionBinding
-      const pin = requested?.skills.find(item => sameKnowledgePin(item, input.pin))
-      if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin no longer belongs to this binding')
       if (input.kind === 'source') {
+        const pin = input.binding === 'session'
+          ? findKnowledgeReceiptPin(history, input.pin)
+            ?? legacyKnowledgeSnapshot?.skills.find(item => sameKnowledgePin(item, input.pin))
+          : binding?.skills.find(item => sameKnowledgePin(item, input.pin))
+        if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin has no matching receipt in this session')
         const entry = installedKnowledgePin(store, pin)
         const source = readKnowledgeEvidence({ directory: store.directory(entry), manifest: store.manifest(entry) }, input.evidenceRef,
           { ...(input.offset === undefined ? {} : { offset: input.offset }), limit: 'sdk_path' in input.evidenceRef ? 20 : 4000 })
@@ -3065,6 +3116,9 @@ const settleFinalizing = async (): Promise<void> => {
           : { kind: 'source', pin, label: `${source.title || source.sourceId} · ${source.chunkId}`, text: source.text,
             ...(source.nextOffset === undefined ? {} : { nextOffset: source.nextOffset }) }
       }
+      const requested = binding ?? sessionBinding
+      const pin = requested?.skills.find(item => sameKnowledgePin(item, input.pin))
+      if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin no longer belongs to this binding')
       const allowed = () => active() && permissionMode !== 'read-only' && !planMode && !presetChanging
       // Project previews follow the current engineering lock. The active session remains pinned independently.
       if (binding === undefined) throw new Error('knowledge_context_inactive: a project binding is required')
@@ -3143,7 +3197,9 @@ const settleFinalizing = async (): Promise<void> => {
           if (steer && input.receipts !== undefined) return { accepted: false, submissionError: 'attachment-steer-unavailable' }
           if (active && input.receipts !== undefined && env.MCU_CODING_ATTACHMENT_QUEUE === '0') return unavailable
           let text = input.text
-          if (active || durableQueue.size > 0) {
+          // A follow-up is a future turn: it must be validated against the catalog
+          // captured when it is actually dispatched, not the current turn's handle.
+          if (steer) {
             try { text = handle.normalizeSkillCommand(text) }
             catch { return { accepted: false, skillError: 'skill-unavailable' } }
           }
@@ -3399,21 +3455,7 @@ const settleFinalizing = async (): Promise<void> => {
         agentPreset: requested.preset.id }
       sessions.set(id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
-      // A failed open restores the previous active session; do not leave an unreachable blank behind.
-      if (presetFor(id).capabilities.knowledge !== 'none') {
-        try {
-          const target = sessionFileFor(agentDir, id)
-          const snapshot = knowledgeSnapshotFromLock(readCurrentKnowledgeLock(target))
-          const store = openKnowledgeStore()
-          if (snapshot.skills.length > 0 && store === undefined) throw new Error('knowledge store is unavailable')
-          writeStoredKnowledgeBinding(stateRoot, id, snapshot)
-          if (snapshot.skills.length > 0) {
-            store!.upsertReference({ kind: 'session', target, status: 'confirmed', pins: snapshot.skills })
-          }
-        } catch {
-          // The first submit retries the capture and records any problem.
-        }
-      }
+      // Knowledge is project-scoped; the first dispatched turn captures the current lock.
       if ((await switchTo(id)).ok) {
         return id
       }
@@ -3437,25 +3479,11 @@ const settleFinalizing = async (): Promise<void> => {
       const id = `session-${randomUUID()}`
       const file = sessionFileFor(agentDir, id)
       const sourceFile = sessionFile
-      const stored = readStoredKnowledgeBinding(stateRoot, activeSessionId)
-      const sourceKnowledge = stored === undefined ? readKnowledgeSnapshotFromSessionFile(sourceFile) : { snapshot: stored }
-      if (sourceKnowledge.problem !== undefined) return undefined
-      const forkedSnapshot = sourceKnowledge.snapshot
-      const pins = forkedSnapshot?.skills ?? []
-      const store = pins.length > 0 ? openKnowledgeStore() : undefined
-      if (pins.length > 0 && store === undefined) return undefined
-      let registered = false
       let created = false
       let indexed = false
       try {
-        if (store !== undefined) {
-          store.upsertReference({ kind: 'session', target: file, status: 'pending', pins })
-          registered = true
-        }
         await forkHostSession(sourceFile, file, sourceMessageId, workspaceRoot)
         created = true
-        if (forkedSnapshot !== undefined) writeStoredKnowledgeBinding(stateRoot, id, forkedSnapshot)
-        store?.upsertReference({ kind: 'session', target: file, status: 'confirmed', pins })
         const now = Date.now()
         sessions.set(id, { id, name: `${source?.name ?? '会话'} · 分支`, titleSource: 'user', createdAt: now, updatedAt: now, blank: false,
           agentPreset: sourcePreset.preset.id })
@@ -3466,9 +3494,8 @@ const settleFinalizing = async (): Promise<void> => {
       sessions.delete(id)
       try {
         if (indexed) persistCodingSessions(stateRoot, [...sessions.values()])
-        if (created) discardSessionKnowledge(id, store)
-        else if (registered && !existsSync(file)) store?.removeReference(file, 'session')
-      } catch { /* Any durable fork keeps its references if cleanup cannot finish. */ }
+        if (created) discardSessionKnowledge(id)
+      } catch { /* Durable forks retain their state if cleanup cannot finish. */ }
       return undefined
     },
     async switchSession(sessionId: string, agentPreset?: string): Promise<boolean> {
@@ -4019,6 +4046,7 @@ const settleFinalizing = async (): Promise<void> => {
       questions.closeAll('invalidated')
       if (disposed) return
       disposed = true
+      releaseKnowledgeTurnLease()
       attachmentDrafts.clear()
       attachmentMetadata = new Map()
       approvals.cancelAll()

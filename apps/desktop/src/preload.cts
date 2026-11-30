@@ -6,9 +6,9 @@ import type {
   CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
-import type { KnowledgeSkillsApi } from './knowledge-skills-contract.js'
+import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from './project-generator-contract.js'
-import type { HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
+import type { HardwareSourceEvidence, HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
@@ -282,6 +282,15 @@ const api = Object.freeze({
     ipcRenderer.invoke('desktop:build-log', input) as Promise<BuildLogResult | undefined>,
   mcu: Object.freeze({
     projectInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:project-info') as Promise<unknown>,
+    onProjectConfigChanged: (listener: (projectRoot: string) => void): (() => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
+        if (typeof payload === 'object' && payload !== null && typeof (payload as { projectRoot?: unknown }).projectRoot === 'string') {
+          listener((payload as { projectRoot: string }).projectRoot)
+        }
+      }
+      ipcRenderer.on('desktop:project-config-changed', handler)
+      return () => ipcRenderer.removeListener('desktop:project-config-changed', handler)
+    },
     saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
     knowledge: (input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult> => ipcRenderer.invoke('desktop:coding-knowledge', input),
     knowledgeSkills: Object.freeze<KnowledgeSkillsApi>({
@@ -295,16 +304,24 @@ const api = Object.freeze({
       remove: input => ipcRenderer.invoke('desktop:knowledge-skills-remove', input),
       forgetOfflineProject: input => ipcRenderer.invoke('desktop:knowledge-skills-forget-offline-project', input),
     }),
+    knowledgeLibrary: Object.freeze<KnowledgeLibraryApi>({
+      list: () => ipcRenderer.invoke('desktop:knowledge-library-list'),
+      installDirectory: () => ipcRenderer.invoke('desktop:knowledge-library-install-directory'),
+      installZip: () => ipcRenderer.invoke('desktop:knowledge-library-install-zip'),
+      catalog: () => ipcRenderer.invoke('desktop:knowledge-library-catalog'),
+      download: input => ipcRenderer.invoke('desktop:knowledge-library-download', input),
+      confirmInstall: token => ipcRenderer.invoke('desktop:knowledge-library-confirm-install', token),
+      cancelInstall: token => ipcRenderer.invoke('desktop:knowledge-library-cancel-install', token),
+      remove: input => ipcRenderer.invoke('desktop:knowledge-library-remove', input),
+    }),
     projectGenerator: Object.freeze<ProjectGeneratorApi>({
-      chooseProjectRoot: () => ipcRenderer.invoke('desktop:project-generator-choose-project-root'),
-      chooseSdkRoot: () => ipcRenderer.invoke('desktop:project-generator-choose-sdk-root'),
-      plan: input => ipcRenderer.invoke('desktop:project-generator-plan', input),
-      create: input => ipcRenderer.invoke('desktop:project-generator-create', input),
       import: input => ipcRenderer.invoke('desktop:project-generator-import', input),
       applyImport: input => ipcRenderer.invoke('desktop:project-generator-apply-import', input),
     }),
     hardware: Object.freeze<HardwareViewsApi>({
       views: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-views', { sessionId }) as Promise<HardwareViews>,
+      projectViews: (projectRoot: string) => ipcRenderer.invoke('desktop:hardware-project-views', { projectRoot }) as Promise<HardwareViews>,
+      projectSourceEvidence: (projectRoot: string) => ipcRenderer.invoke('desktop:hardware-project-source-evidence', { projectRoot }) as Promise<HardwareSourceEvidence>,
       onChanged: (sessionId: string, listener: () => void) => {
         const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
           if (typeof payload === 'object' && payload !== null && (payload as { sessionId?: unknown }).sessionId === sessionId) listener()

@@ -15,12 +15,15 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 | 命令 | 用途 |
 |---|---|
-| `pnpm desktop:dsh:host` | 构建并启动 MCU Studio。默认打开 DSH 工作区，从左侧选择工程和会话，通过顶部「工程」与「构建」在同一窗口操作。显式 `MCU_MODEL_*` 配置可覆盖默认模型。 |
+| `pnpm desktop:dsh:host` | 构建并启动 MCU Studio。默认打开 DSH 工作区，从左侧选择工程和会话，通过右侧「项目」与顶部「构建」操作。显式 `MCU_MODEL_*` 配置可覆盖默认模型。 |
+| `pnpm desktop:dsh:dev` | 开发模式：初始构建后监视源码，渲染层与 DSH 变更自动刷新页面，Host 变更自动重启 Host，Main/preload 变更自动重启 Electron。 |
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH |
+
+`pnpm desktop:dsh:dev` 只用于本地开发，首次运行先完成 TypeScript 与 DSH 前端构建。之后 `apps/desktop/renderer/src`、`vendor/dsh-frontend/source` 与注入 DSH 的 `apps/desktop/src` 契约文件变更会重建 DSH 并刷新页面；`packages/*/src`、`apps/agent-host/src` 变更重编译后重启 Host，忙碌时跳过；Main 直接引用的 Host 模块和 `apps/desktop/src`（Main/preload）变更重编译 preload 并重启 Electron。开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，因此重建改变资源文件名后刷新仍能加载；打包版本继续使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后仍需先同步 `manifest.json` 的 hash。
 
 桌面 Host 包随附 embeddedskills 全部运行资源和脚本。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 | `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--clock <clock.values.json>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |

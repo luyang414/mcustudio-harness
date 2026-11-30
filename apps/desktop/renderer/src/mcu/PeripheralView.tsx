@@ -66,10 +66,7 @@ export function PeripheralView({
     return (
       <section className={styles.page} aria-label="外设视图">
         <header className={styles.header}>
-          <div>
-            <h1>外设</h1>
-            <p className={styles.subtitle}>{model.device.part} · {model.device.package}</p>
-          </div>
+          <h1>外设</h1>
         </header>
         <p className={styles.empty} role="status">知识包没有返回可展示的外设实例。</p>
       </section>
@@ -79,10 +76,7 @@ export function PeripheralView({
   return (
     <section className={styles.page} aria-label="外设视图">
       <header className={styles.header}>
-        <div>
-          <h1>外设</h1>
-          <p className={styles.subtitle}>{model.device.part} · {model.device.package} · {model.pack.skillId}@{model.pack.version}</p>
-        </div>
+        <h1>外设</h1>
         <span className={styles.count}>{model.instances.length} 个实例</span>
       </header>
 

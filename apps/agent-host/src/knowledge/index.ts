@@ -112,3 +112,4 @@ export {
   type PinViewData,
   type PinViewItem,
 } from './view-reader.js'
+export { createProjectGenerator, generatorEntry } from './project-generator.js'

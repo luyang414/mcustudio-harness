@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
@@ -40,10 +40,11 @@ function sha256(content: string): string {
   return createHash('sha256').update(content, 'utf8').digest('hex')
 }
 
-function buildSkill(): string {
+function buildSkill(version = '0.1.0', vendor = 'demo', subject = 'demo'): string {
   const root = fixture.temp()
   mkdirSync(join(root, 'references'))
-  const skill = ['---', 'name: kb-mcu-demo-demo', 'description: Demo MCU knowledge skill.', '---', '', '# Demo'].join('\n')
+  const skillId = `kb-mcu-${vendor}-${subject}`
+  const skill = ['---', `name: ${skillId}`, 'description: Demo MCU knowledge skill.', '---', '', '# Demo'].join('\n')
   const notes = '# Notes\n'
   writeFileSync(join(root, 'SKILL.md'), skill, 'utf8')
   writeFileSync(join(root, 'references', 'notes.md'), notes, 'utf8')
@@ -53,14 +54,14 @@ function buildSkill(): string {
   ]
   const manifest: Record<string, unknown> = {
     format: 'mcustudio-knowledge-skill/0.1',
-    skill_id: 'kb-mcu-demo-demo',
+    skill_id: skillId,
     package_id: 'demo.mcu',
-    version: '0.1.0',
+    version,
     title: 'Demo MCU',
     domain: 'mcu',
-    vendor: 'demo',
-    subject: 'demo',
-    target: { kind: 'mcu-series', vendor: 'demo', series: 'DEMO', parts: ['DEMO-1'] },
+    vendor,
+    subject,
+    target: { kind: 'mcu-series', vendor, series: 'DEMO', parts: ['DEMO-1'] },
     entry: 'SKILL.md',
     capabilities: ['usart'],
     license: 'Demo license',
@@ -219,111 +220,69 @@ describe('Coding knowledge snapshot persistence', () => {
     })
   })
 
-  it('captures the project lock when a new session is created', async () => {
+  it('uses the project lock on the first turn without writing a session snapshot', async () => {
     const root = fixture.temp()
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    const service = await fixture.open(root)
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin])
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
-    const id = await service.createSession('snapshot')
+    const id = await service.createSession('project-lock')
     expect(id).toBeTruthy()
-    await service.prompt('快照测试')
-    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toMatchObject({
-      format: 'mcu-knowledge-snapshot/0.1',
-      part: 'PY32F072C1BT7-E',
-      packageName: 'LQFP48',
-      skills: [pin],
-    })
-  })
-
-  it('captures the current project lock when the startup blank is submitted directly', async () => {
-    const root = fixture.temp()
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    const service = await fixture.open(root)
-    await service.start()
-    const id = service.snapshot().coding?.sessionId
-    expect(id).toBeTruthy()
-    writeProject(root, 'PY32F072C1BU7-E', 'QFN48', [pin])
-    await service.prompt('直接发送')
-    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toMatchObject({
-      part: 'PY32F072C1BU7-E',
-      packageName: 'QFN48',
-      skills: [pin],
-    })
-  })
-
-  it('captures the current project lock when the startup blank session is first submitted', async () => {
-    const root = fixture.temp()
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    const service = await fixture.open(root)
-    await service.start()
-    const id = await service.createSession(undefined, undefined, true)
-    expect(id).toBeTruthy()
-    writeProject(root, 'PY32F072C1BU7-E', 'QFN48', [pin])
-    await service.prompt('领取空白会话')
-    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toMatchObject({
-      part: 'PY32F072C1BU7-E',
-      packageName: 'QFN48',
-      skills: [pin],
-    })
-  })
-
-  it('locks an explicit new session at creation and keeps that binding after a restart', async () => {
-    const root = fixture.temp()
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    const service = await fixture.open(root)
-    await service.start()
-    const id = await service.createSession('explicit')
-    expect(id).toBeTruthy()
+    expect(await service.prompt('使用工程锁')).toBe(true)
     expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
       status: 'snapshot',
-      part: 'PY32F072C1BT7-E',
+      part: 'DEMO-1',
       packageName: 'LQFP48',
-      skills: [pin],
+      skills: [installedPin],
     })
-    writeProject(root, 'PY32F072C1BU7-E', 'QFN48', [{ ...pin, version: '0.2.0' }])
-    await service.dispose()
-    const reopened = await fixture.open(root, undefined, { sessionId: id! })
-    await reopened.start()
-    expect(reopened.snapshot().coding?.knowledgeBinding).toMatchObject({
+    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
+  })
+
+  it('adopts a changed project lock on the next turn', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const first = store.install(buildSkill())
+    const second = store.install(buildSkill('0.2.0'))
+    const firstPin = { skillId: first.skillId, version: first.version, contentFingerprint: first.contentFingerprint }
+    const secondPin = { skillId: second.skillId, version: second.version, contentFingerprint: second.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [firstPin])
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    const id = await service.createSession('shared-version')
+    expect(await service.prompt('第一轮')).toBe(true)
+    writeProject(root, 'DEMO-1', 'LQFP48', [secondPin])
+    expect(await service.prompt('第二轮')).toBe(true)
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
       status: 'snapshot',
-      part: 'PY32F072C1BT7-E',
+      part: 'DEMO-1',
       packageName: 'LQFP48',
-      skills: [pin],
+      skills: [secondPin],
     })
+    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
   })
 
-  it('persists an empty snapshot on first submit and never adopts a later project lock', async () => {
+  it('adopts a project lock that appears after an empty first turn', async () => {
     const root = fixture.temp()
-    const service = await fixture.open(root)
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
-    const id = await service.createSession('empty')
-    expect(id).toBeTruthy()
-    await service.prompt('没有知识包')
-    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toMatchObject({ skills: [] })
+    await service.createSession('empty-then-locked')
+    expect(await service.prompt('没有知识包')).toBe(true)
     expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ status: 'snapshot', skills: [] })
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    expect(await service.setPermissionMode('read-only')).toBe(true)
-    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ status: 'snapshot', skills: [] })
-  })
-
-  it('keeps the old session snapshot when the project lock changes', async () => {
-    const root = fixture.temp()
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [pin])
-    const service = await fixture.open(root)
-    await service.start()
-    const first = await service.createSession('first')
-    await service.prompt('第一轮')
-    const nextPin = { ...pin, version: '0.2.0' }
-    writeProject(root, 'PY32F072C1BU7-E', 'QFN48', [nextPin])
-    const second = await service.createSession('second')
-    await service.prompt('第二轮')
-    expect(customData(root, first!, 'desktop.knowledge.snapshot')).toMatchObject({
-      part: 'PY32F072C1BT7-E',
-      skills: [pin],
-    })
-    expect(customData(root, second!, 'desktop.knowledge.snapshot')).toMatchObject({
-      part: 'PY32F072C1BU7-E',
-      skills: [nextPin],
+    const installed = store.install(buildSkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin])
+    expect(await service.prompt('现在有知识包')).toBe(true)
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
+      status: 'snapshot',
+      part: 'DEMO-1',
+      packageName: 'LQFP48',
+      skills: [installedPin],
     })
   })
 
@@ -352,7 +311,7 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(catalog.skills.map(skill => skill.name)).toContain('kb-mcu-demo-demo')
   })
 
-  it('restores the pinned skill catalog from the persisted snapshot', async () => {
+  it('restores the project skill catalog after a restart', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
@@ -574,7 +533,227 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(resultOf(service, 'modified')).toMatch(/source_tampered|changed after verification/u)
   })
 
-  it('registers a session reference and removes it when the session is deleted', async () => {
+  it('queues a skill command for the catalog captured by the next turn', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const first = store.install(buildSkill())
+    const second = store.install(buildSkill('0.2.0', 'other', 'demo'))
+    const firstPin = { skillId: first.skillId, version: first.version, contentFingerprint: first.contentFingerprint }
+    const secondPin = { skillId: second.skillId, version: second.version, contentFingerprint: second.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [firstPin])
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { text: 'first', waitBeforeFinish: gate },
+      { text: 'second' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference }, requests })
+    await service.start()
+    await service.createSession('queued-skill-lock')
+    expect(await service.submitRequest({ requestId: 'running', text: '开始' })).toMatchObject({ accepted: true })
+    try {
+      await expect.poll(() => requests).toHaveLength(1)
+      writeProject(root, 'DEMO-1', 'LQFP48', [secondPin])
+      expect(await service.submitRequest({
+        requestId: 'queued-skill', text: `/skill:${second.skillId}`, delivery: 'queue',
+      })).toMatchObject({ accepted: true })
+      expect(service.snapshot().coding?.queue?.items).toEqual([expect.objectContaining({ requestId: 'queued-skill' })])
+    } finally { release() }
+    await expect.poll(() => requests).toHaveLength(2)
+    await expect.poll(() => service.activeTasks()).toHaveLength(0)
+    expect(JSON.stringify(requests[1])).toContain('# Demo')
+    expect(service.snapshot().coding?.messages.some(row => row.requestId === 'queued-skill')).toBe(true)
+  })
+
+  it('withdraws query tools when the project lock becomes empty', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildQuerySkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin])
+    const request = {
+      packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo',
+    }
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'locked-query', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'locked' },
+      { toolCalls: [{ id: 'unlocked-query', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'unlocked' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('unlock')
+    expect(await service.prompt('先使用锁定版本')).toBe(true)
+    expect(resultOf(service, 'locked-query')).toContain('"value": 7')
+
+    writeProject(root, 'DEMO-1', 'LQFP48', [])
+    expect(await service.prompt('解除锁定后不再使用旧版本')).toBe(true)
+    expect(resultOf(service, 'unlocked-query')).not.toContain('"value": 7')
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ status: 'snapshot', skills: [] })
+  })
+
+  it('withdraws old query tools when the project lock becomes invalid', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildQuerySkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin])
+    const request = {
+      packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo',
+    }
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'valid-query', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'valid' },
+      { toolCalls: [{ id: 'invalid-query', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'invalid' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('invalid-lock')
+    expect(await service.prompt('先使用有效锁定')).toBe(true)
+    expect(resultOf(service, 'valid-query')).toContain('"value": 7')
+
+    writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({
+      schemaVersion: 1,
+      hardware: { part: 'DEMO-1', packageName: 'LQFP48' },
+      knowledgeSkills: {},
+    }, null, 2), 'utf8')
+    expect(await service.prompt('无效锁不再使用旧版本')).toBe(true)
+    expect(resultOf(service, 'invalid-query')).not.toContain('"value": 7')
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
+      status: 'snapshot', skills: [], problem: expect.stringContaining('knowledgeSkills'),
+    })
+  })
+
+  it('does not pick up a clock added after the turn captured its knowledge inputs', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildQuerySkill(`exports.query = (_root, request) => ({
+      status: 'ok', packageId: request.packageId, packageVersion: request.packageVersion,
+      device: request.device, package: request.package, data: { clock: request.clock },
+    })`))
+    const pin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [pin])
+    const request = { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'rcc' }
+    const config = {
+      schemaVersion: 1,
+      hardware: { part: 'DEMO-1', packageName: 'LQFP48' },
+      knowledgeSkills: [pin],
+      clock: { format: 'mcu-clock-config/1', part: 'DEMO-1', packageName: 'LQFP48', values: { HSI_SRC: 16_000_000 } },
+    }
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'write-clock', name: 'write_file', arguments: { path: 'mcustudio.json', content: JSON.stringify(config, null, 2) } }] },
+      { toolCalls: [{ id: 'clock-query', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
+      { text: 'done' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('turn-clock')
+    expect(await service.prompt('轮内新增时钟配置')).toBe(true)
+    expect(resultOf(service, 'write-clock')).toContain('wrote mcustudio.json')
+    expect(resultOf(service, 'clock-query')).not.toContain('HSI_SRC')
+  })
+
+  it('keeps background jobs alive when the project lock switches versions', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const first = store.install(buildSkill())
+    const second = store.install(buildSkill('0.2.0'))
+    const firstPin = { skillId: first.skillId, version: first.version, contentFingerprint: first.contentFingerprint }
+    const secondPin = { skillId: second.skillId, version: second.version, contentFingerprint: second.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [firstPin])
+    writeFileSync(join(root, 'idle.cjs'), 'setInterval(() => undefined, 1000)\n', 'utf8')
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'start-job', name: 'exec_command', arguments: { command: 'node', args: ['idle.cjs'], run_in_background: true } }] },
+      { text: 'started' },
+      { toolCalls: [{ id: 'jobs-after-switch', name: 'job_list', arguments: {} }] },
+      { text: 'done' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('jobs')
+    expect(await service.setPermissionMode('danger-full-access')).toBe(true)
+    expect(await service.prompt('启动后台任务')).toBe(true)
+    const started = resultOf(service, 'start-job')
+    const jobId = JSON.parse(started)?.jobId as string | undefined
+    expect(jobId).toBeTruthy()
+
+    writeProject(root, 'DEMO-1', 'LQFP48', [secondPin])
+    expect(await service.prompt('切换知识版本')).toBe(true)
+    expect(resultOf(service, 'jobs-after-switch')).toContain(jobId!)
+  })
+
+  it('rolls back earlier query leases when another locked pin is unavailable', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    const missingPin = { skillId: 'kb-mcu-missing-demo', version: '0.1.0', contentFingerprint: `sha256:${'b'.repeat(64)}` }
+    writeProject(root, 'DEMO-1', 'LQFP48', [installedPin, missingPin])
+    const service = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('lease-rollback')
+    expect(await service.prompt('第二个 pin 缺失')).toBe(false)
+
+    const referencesFile = join(preference, 'knowledge', 'references.json')
+    const references = JSON.parse(readFileSync(referencesFile, 'utf8')) as {
+      entries: { kind: string; target: string }[]
+    }
+    for (const entry of references.entries.filter(item => item.kind === 'project')) store.removeReference(entry.target, 'project')
+    expect(() => store.remove(installedPin.skillId, installedPin.version)).not.toThrow()
+  })
+
+  it('reads legacy session snapshot evidence without using it for new turns', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSourceSkill())
+    const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
+    writeProject(root, 'DEMO-1', 'LQFP48', [])
+    const service = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    const id = await service.createSession('legacy-snapshot')
+    expect(id).toBeTruthy()
+    await service.prompt('创建旧会话')
+    const sessionFile = sessionFileFor(join(root, '.mcu-desktop', 'agent'), id!)
+    appendFileSync(sessionFile, `${JSON.stringify({
+      type: 'custom',
+      customType: 'desktop.knowledge.snapshot',
+      data: {
+        format: 'mcu-knowledge-snapshot/0.1',
+        capturedAt: new Date().toISOString(),
+        part: 'DEMO-1',
+        packageName: 'LQFP48',
+        targets: [],
+        skills: [installedPin],
+      },
+      id: 'legacy-snapshot',
+      parentId: null,
+      timestamp: new Date().toISOString(),
+    })}\n`)
+    await service.dispose()
+
+    const reopened = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference }, sessionId: id! })
+    await reopened.start()
+    expect(await reopened.prompt('继续会话')).toBe(true)
+    const coding = reopened.snapshot().coding!
+    expect(coding.knowledgeBinding).toMatchObject({ status: 'snapshot', skills: [] })
+    await expect(reopened.knowledge({
+      kind: 'source',
+      binding: 'session',
+      pin: installedPin,
+      context: { workspaceId: coding.workspaceId, sessionId: coding.sessionId, hostInstanceId: 'test' },
+      evidenceRef: { source_id: 'manual', chunk_id: 'c1' },
+    })).resolves.toMatchObject({
+      kind: 'source',
+      pin: installedPin,
+      text: expect.stringContaining('ADC clock'),
+    })
+  })
+
+  it('registers only the project reference for a knowledge lock', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
@@ -584,34 +763,27 @@ describe('Coding knowledge snapshot persistence', () => {
       version: installed.version,
       contentFingerprint: installed.contentFingerprint,
     }])
-    const service = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    const service = await fixture.open(root, [{ text: 'done' }, { text: 'done again' }] as never,
+      { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     const first = await service.createSession('reference')
     expect(first).toBeTruthy()
-    const firstFile = sessionFileFor(join(root, '.mcu-desktop', 'agent'), first!)
+    await service.prompt('使用工程引用')
     const references = JSON.parse(readFileSync(join(preference, 'knowledge', 'references.json'), 'utf8')) as {
       entries: { kind: string; target: string; status: string; pins: unknown[] }[]
     }
-    // An explicit blank session already has a durable binding sidecar before its first message.
+    expect(references.entries.some(entry => entry.kind === 'session')).toBe(false)
     expect(references.entries).toContainEqual(expect.objectContaining({
-      kind: 'session', target: firstFile, status: 'confirmed',
+      kind: 'project', status: 'confirmed',
       pins: [expect.objectContaining({ skillId: installed.skillId, version: installed.version })],
     }))
     expect(() => store.remove(installed.skillId, installed.version)).toThrow(/referenced/u)
-    await service.prompt('确认会话引用')
-    const confirmed = JSON.parse(readFileSync(join(preference, 'knowledge', 'references.json'), 'utf8')) as {
-      entries: { kind: string; target: string; status: string }[]
-    }
-    expect(confirmed.entries).toContainEqual(expect.objectContaining({
-      kind: 'session', target: firstFile, status: 'confirmed',
-    }))
-
     expect(await service.createSession('second')).toBeTruthy()
     expect(await service.removeSession(first!)).toBe(true)
     const after = JSON.parse(readFileSync(join(preference, 'knowledge', 'references.json'), 'utf8')) as {
       entries: { kind: string; target: string }[]
     }
-    expect(after.entries.some(entry => entry.kind === 'session' && entry.target === firstFile)).toBe(false)
+    expect(after.entries.some(entry => entry.kind === 'session')).toBe(false)
   })
 
   it('guides read-only sessions to source tools instead of knowledge_query', async () => {
@@ -633,31 +805,6 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(await service.setPermissionMode('read-only')).toBe(true)
     await service.prompt('只读取证')
     expect(JSON.stringify(requests)).toContain('knowledge_query is unavailable')
-  })
-
-  it('does not save a session snapshot when the pending reference cannot be registered', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildSkill())
-    writeProject(root, 'DEMO-1', 'LQFP48', [{
-      skillId: installed.skillId,
-      version: installed.version,
-      contentFingerprint: installed.contentFingerprint,
-    }])
-    const referencesFile = join(preference, 'knowledge', 'references.json')
-    writeFileSync(referencesFile, '{broken', 'utf8')
-    const service = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference } })
-    await service.start()
-    const id = await service.createSession('blocked-reference')
-    expect(id).toBeTruthy()
-    expect(await service.prompt('不能登记引用')).toBe(false)
-    const sessionFile = sessionFileFor(join(root, '.mcu-desktop', 'agent'), id!)
-    expect(existsSync(sessionFile)).toBe(false)
-    writeFileSync(referencesFile, JSON.stringify({ format: 'mcu-knowledge-references/0.1', revision: 0, entries: [] }), 'utf8')
-    writeProject(root, 'DEMO-1', 'LQFP48', [])
-    store.remove(installed.skillId, installed.version)
-    expect(store.list()).toHaveLength(0)
   })
 
   it('accepts a first-message skill command from the newly pinned catalog', async () => {
@@ -694,7 +841,8 @@ describe('Coding knowledge snapshot persistence', () => {
 
     writeProject(root, 'PY32F072C1BU7-E', 'QFN48', [lock])
     expect(await service.prompt('Use the current hardware')).toBe(true)
-    expect(customData(root, id, 'desktop.knowledge.snapshot')).toMatchObject({ packageName: 'QFN48', skills: [lock] })
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ packageName: 'QFN48', skills: [lock] })
+    expect(customData(root, id, 'desktop.knowledge.snapshot')).toBeUndefined()
   })
 
   it.each(['/skill:kb-mcu-demo-demo', '/kb-mcu-demo-demo'])('delivers startup submission %s with its attachment', async command => {
@@ -717,36 +865,12 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(requests).toHaveLength(1)
     expect(JSON.stringify(requests[0])).toContain('# Demo')
     expect(JSON.stringify(requests[0])).toContain('startup attachment body')
-    expect(customData(root, id, 'desktop.knowledge.snapshot')).toMatchObject({ packageName: 'QFN48' })
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ packageName: 'QFN48' })
+    expect(customData(root, id, 'desktop.knowledge.snapshot')).toBeUndefined()
     expect(await service.submitRequest(input)).toEqual({ accepted: true, duplicate: true })
   })
 
-  it('allows a fresh desktop submission after reference registration is repaired', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildSkill())
-    writeProject(root, 'PY32F072C1BT7-E', 'LQFP48', [{
-      skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint,
-    }])
-    const referencesFile = join(preference, 'knowledge', 'references.json')
-    writeFileSync(referencesFile, '{broken', 'utf8')
-    const requests: unknown[] = []
-    const service = await fixture.open(root, [{ text: 'done' }], { env: { MCU_PREFERENCE_DIR: preference }, requests })
-    await service.start()
-    const id = service.snapshot().coding!.sessionId
-    expect(await service.submitRequest({ requestId: 'blocked', text: 'first' }))
-      .toEqual({ accepted: false, submissionError: 'submission-unavailable' })
-    expect(service.snapshot().coding?.queue?.recovery).toBeUndefined()
-    expect(existsSync(sessionFileFor(join(root, '.mcu-desktop', 'agent'), id))).toBe(false)
-    expect(requests).toHaveLength(0)
-
-    writeFileSync(referencesFile, JSON.stringify({ format: 'mcu-knowledge-references/0.1', revision: 0, entries: [] }), 'utf8')
-    expect(await service.submitRequest({ requestId: 'retried', text: 'retry' })).toEqual({ accepted: true })
-    await expect.poll(() => requests).toHaveLength(1)
-  })
-
-  it('records an invalid lock as a snapshot error without blocking the session', async () => {
+  it('does not write a session snapshot when the project lock is invalid and does not block the session', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({
       schemaVersion: 1,
@@ -757,8 +881,9 @@ describe('Coding knowledge snapshot persistence', () => {
     await service.start()
     const id = await service.createSession('broken')
     expect(id).toBeTruthy()
-    await service.prompt('坏锁测试')
-    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toMatchObject({ skills: [] })
-    expect(customData(root, id!, 'desktop.knowledge.snapshot-error')?.problem).toMatch(/knowledgeSkills must be an array/u)
+    expect(await service.prompt('坏锁测试')).toBe(true)
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({ status: 'snapshot', skills: [] })
+    expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
+    expect(customData(root, id!, 'desktop.knowledge.snapshot-error')).toBeUndefined()
   })
 })

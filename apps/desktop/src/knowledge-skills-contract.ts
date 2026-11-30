@@ -30,6 +30,7 @@ export interface KnowledgeSkillView {
     readonly profiles: readonly string[]
     readonly data: string
   }
+  readonly distribution?: 'local_only' | 'distributable'
   readonly pinned: boolean
   readonly installedAt: string
   readonly problem?: string
@@ -50,10 +51,11 @@ export interface KnowledgeSkillsView {
 
 export interface KnowledgeSkillInstallPreview {
   readonly token: string
-  readonly source: 'directory' | 'zip'
+  readonly source: 'directory' | 'zip' | 'download'
   readonly title: string
   readonly skillId: string
   readonly version: string
+  readonly contentFingerprint?: string
   readonly packageId?: string
   readonly target?: string
   readonly parts?: readonly string[]
@@ -83,4 +85,25 @@ export interface KnowledgeSkillsApi {
   unpin(input: { readonly projectRoot: string; readonly skillId: string }): Promise<KnowledgeSkillsView>
   remove(input: KnowledgeSkillRemoveInput): Promise<KnowledgeSkillsView>
   forgetOfflineProject(input: { readonly projectRoot: string; readonly opId: string }): Promise<KnowledgeSkillsView | null>
+}
+
+export interface KnowledgeCatalogRelease extends KnowledgeSkillPin {
+  readonly title: string
+  readonly vendor: string
+  readonly series: string
+  readonly parts: readonly string[]
+  readonly capabilities: readonly string[]
+  readonly license: string
+  readonly bytes: number
+}
+
+export interface KnowledgeCatalogView {
+  readonly releases: readonly KnowledgeCatalogRelease[]
+  readonly problem?: string
+}
+
+export interface KnowledgeLibraryApi extends Pick<KnowledgeSkillsApi, 'list' | 'installDirectory' | 'installZip' | 'confirmInstall' | 'cancelInstall'> {
+  catalog(): Promise<KnowledgeCatalogView>
+  download(input: KnowledgeSkillPin): Promise<KnowledgeSkillInstallPreview | null>
+  remove(input: KnowledgeSkillPin): Promise<KnowledgeSkillsView>
 }

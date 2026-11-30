@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { HardwarePin } from '../../src/hardware-views-contract.js'
 import {
-  HardwarePageActions, PinDetailContent, PinDiagram, defaultPinFor, formatPinNumber, hardwareErrorMessage, isSampleHighlight,
-  packVersionLabel, pinAssignmentLabel, pinDiagramLayout, pinFunctionOptions, pinKindDescription, pinKindLabel, pinMatches, pinMatchesFilter, pinsBySide,
+  PinDetailContent, PinDiagram, PinSummary, defaultPinFor, formatPinNumber, hardwareErrorMessage, isSampleHighlight,
+  pinAssignmentLabel, pinDiagramLayout, pinFunctionOptions, pinKindDescription, pinKindLabel, pinMatches, pinMatchesFilter, pinsBySide, summaryPins,
 } from '../src/mcu/HardwareView'
 
 const pins: HardwarePin[] = [
@@ -21,6 +21,25 @@ describe('HardwareView pin helpers', () => {
     expect(pinMatches(pins[0]!, 'USART1_TX')).toBe(true)
     expect(pinMatches(pins[0]!, 'GPIOA')).toBe(true)
     expect(pinMatches(pins[1]!, 'USART2')).toBe(false)
+  })
+
+  it('summarizes key pins when the full diagram is not readable', () => {
+    expect(summaryPins(pins, '', '').map(pin => pin.number)).toEqual([42, 43, 12, 13, 1])
+    expect(summaryPins(pins, 'PA10', '').map(pin => pin.number)).toEqual([43])
+    expect(summaryPins(pins, '', 'GPIO_Input').map(pin => pin.number)).toEqual([1])
+
+    const html = renderToStaticMarkup(
+      <PinSummary pins={pins} selected={undefined} query="" device={{ part: 'PY32F072R1BT7-E', package: 'LQFP64' }} onSelect={() => {}} />,
+    )
+    expect(html).toContain('关键引脚')
+    expect(html).toContain('USART1_TX')
+    expect(html).toContain('PY32F072R1BT7-E')
+
+    const filtered = renderToStaticMarkup(
+      <PinDiagram pins={pins} selected={undefined} query="NOPE" device={{ part: 'PY32F072R1BT7-E', package: 'LQFP64' }} mode="summary" onSelect={() => {}} />,
+    )
+    expect(filtered).toContain('没有匹配的引脚。')
+    expect(filtered).not.toContain('aria-label="引脚图"')
   })
 
   it('filters by function signal and exposes sorted options', () => {
@@ -104,24 +123,6 @@ describe('HardwareView pin helpers', () => {
 
     const gpioWithoutFunctions: HardwarePin = { number: 10, pad: 'PC0', port: 'GPIOC', kind: 'gpio', side: 'left', functions: [] }
     expect(renderToStaticMarkup(<PinDetailContent pin={gpioWithoutFunctions} />)).toContain('未收录复用功能')
-  })
-
-  it('shows the session and project package versions when they differ', () => {
-    const view = {
-      device: { part: 'PY32F072R1BT7-E', package: 'LQFP64' },
-      pack: { skillId: 'kb-mcu-puya-py32f072e', version: '0.1.0', fingerprint: `sha256:${'a'.repeat(64)}`, distribution: 'local_only' },
-      source: 'session' as const,
-      projectPack: { skillId: 'kb-mcu-puya-py32f072e', version: '0.2.0', fingerprint: `sha256:${'b'.repeat(64)}` },
-    }
-    expect(packVersionLabel(view)).toBe('会话包版本 kb-mcu-puya-py32f072e@0.1.0 / 工程包版本 kb-mcu-puya-py32f072e@0.2.0')
-    const html = renderToStaticMarkup(<HardwarePageActions view={view} onReload={() => {}} />)
-    expect(html).toContain('会话包版本')
-    expect(html).toContain('工程包版本')
-    expect(html).toContain('0.1.0')
-    expect(html).toContain('0.2.0')
-
-    expect(packVersionLabel({ ...view, source: 'project' })).toBe('kb-mcu-puya-py32f072e@0.1.0')
-    expect(packVersionLabel({ ...view, projectPack: view.pack })).toBe('kb-mcu-puya-py32f072e@0.1.0')
   })
 
   it('removes the Electron IPC prefix from hardware errors', () => {

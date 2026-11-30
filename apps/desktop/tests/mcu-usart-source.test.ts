@@ -70,6 +70,18 @@ describe('scanUsart1Source', () => {
     }
   })
 
+  it('keeps the configured build target when USART1 source is not detected', () => {
+    const root = fixture({
+      'mcustudio.json': JSON.stringify({ schemaVersion: 1, buildTarget: 'Current' }),
+      'Src/main.c': 'huart1.Instance = USART1;\nhuart1.Init.BaudRate = 115200;\n',
+    })
+    try {
+      expect(scanUsart1Source(root)).toMatchObject({ status: 'not-detected', buildTarget: 'Current' })
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
   it('returns not-detected for an empty project and unavailable for a missing root', () => {
     const root = mkdtempSync(join(tmpdir(), 'mcu-usart-source-empty-'))
     try {

@@ -1,7 +1,8 @@
 ---
 name: firmware-workflow
 description: >-
-  Entry point for project-specific embedded build, compile, flash, and firmware debugging.
+  Entry point for creating an MCU project and for embedded build, flash, or firmware debugging.
+  For an empty project or a vendor template, read references/project-create.md and use mcu_project.
   Identifies the project and firmware, checks local tools and probes, recommends the build/flash/debug
   combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture.
   Use for project-specific diagnosis such as HardFault, bootloader/OTA invalid header, crash-scene
@@ -21,6 +22,7 @@ argument-hint: "[plan|diagnose|doctor|recommend] ..."
 
 先确认请求属于哪一类，再决定读取哪些内容：
 
+- **创建 MCU 工程**：读取 [会话内新建工程](references/project-create.md)。
 - **只要求编译或构建**：读取 [会话内执行构建](references/session-build.md)，按工程入口加载对应 Skill。
 - **只要求检查、诊断或制定计划**：运行下面的 `plan`/`diagnose`。两条命令只读，不执行构建。
 - **串联多个阶段**：读取 [执行与结果交接](references/execute.md)，按阶段加载 Skill 后逐步执行并核对结果。

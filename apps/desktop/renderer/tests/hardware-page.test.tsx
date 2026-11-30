@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { HardwarePage } from '../src/mcu/HardwarePage'
 
 describe('HardwarePage', () => {
-  it('renders the pin tab by default and keeps all tab labels', () => {
+  it('renders the pin tab by default and keeps the three tab labels', () => {
     const html = renderToStaticMarkup(
       <HardwarePage pin={<span>PINS</span>} peripheral={<span>PERIPHERALS</span>} clock={<span>CLOCK</span>} />,
     )
@@ -23,20 +23,6 @@ describe('HardwarePage', () => {
     expect(html).toContain('CLOCK')
     expect(html).not.toContain('PINS')
     expect(html).toContain('aria-selected="true"')
-  })
-
-  it('renders actions inside the tab bar when provided', () => {
-    const html = renderToStaticMarkup(
-      <HardwarePage
-        pin={<span>PINS</span>}
-        peripheral={<span>PERIPHERALS</span>}
-        clock={<span>CLOCK</span>}
-        actions={<span>ACTIONS</span>}
-      />,
-    )
-    expect(html).toContain('ACTIONS')
-    expect(html.indexOf('ACTIONS')).toBeGreaterThan(html.indexOf('id="hardware-tab-clock"'))
-    expect(html.indexOf('ACTIONS')).toBeLessThan(html.indexOf('id="hardware-panel-pins"'))
   })
 
   it('renders the panel with a stable tab relation', () => {

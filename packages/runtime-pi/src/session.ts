@@ -73,6 +73,7 @@ export interface HostSessionSpec {
   skillCatalogPriorityPaths?: readonly string[]
   /** Returns verified bytes for managed Skills; throws when a managed read is denied. */
   readManagedSkill?: (skillFile: string, path: string) => { text: string; version: string } | undefined
+  readSessionSkill?: (name: string, path: string) => { text: string; version: string; filePath: string; hostSelected?: true } | undefined
   skillCarryover?: boolean
   /** 请求证据 v2 的持久密钥目录（工作区外）；缺省时不落盘、退回进程内随机密钥。 */
   evidenceKeyDir?: string
@@ -319,6 +320,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       budget: spec.skillCatalogBudget !== false, carryover: spec.skillCarryover !== false,
       priorityPaths: spec.skillCatalogPriorityPaths ?? [], additionalPaths: spec.skillPaths ?? [],
       ...(spec.readManagedSkill === undefined ? {} : { readManagedSkill: spec.readManagedSkill }),
+      ...(spec.readSessionSkill === undefined ? {} : { readSessionSkill: spec.readSessionSkill }),
       ...(spec.agentStatus === undefined ? {} : { agentStatus: spec.agentStatus }),
     }) : undefined
   if (resources !== undefined) codingTools.push(...resources.tools)

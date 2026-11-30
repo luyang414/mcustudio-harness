@@ -229,10 +229,7 @@ export function ClockView({ model }: { readonly model: HardwareClockModel }) {
   return (
     <section className={styles.page} aria-label="时钟视图">
       <header className={styles.header}>
-        <div>
-          <h1>时钟树</h1>
-          <p>{model.device.part} · {model.device.package} · {model.pack.skillId}@{model.pack.version}</p>
-        </div>
+        <h1>时钟树</h1>
         {!configured ? <p className={styles.status}>工程时钟未配置</p> : null}
       </header>
       <div className={styles.canvas} role="region" aria-label="只读时钟树整图" tabIndex={0}>

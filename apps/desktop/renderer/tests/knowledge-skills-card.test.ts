@@ -31,7 +31,7 @@ const preview: KnowledgeSkillInstallPreview = {
   capabilities: ['usart'],
 }
 
-function setup(initial: KnowledgeSkillsView = view) {
+function setup(initial: KnowledgeSkillsView = view, initialView?: KnowledgeSkillsView) {
   const abort = new AbortController()
   const client = {
     list: vi.fn(async () => initial),
@@ -45,11 +45,28 @@ function setup(initial: KnowledgeSkillsView = view) {
     forgetOfflineProject: vi.fn(async (_input: { projectRoot: string; opId: string }) => view as KnowledgeSkillsView | null),
   }
   const render = vi.fn<(state: KnowledgeSkillsState) => void>()
-  const actions = createKnowledgeSkillsActions(projectRoot, { knowledgeSkills: client }, abort.signal, render)
+  const actions = createKnowledgeSkillsActions(projectRoot, { knowledgeSkills: client }, abort.signal, render, initialView)
   return { actions, client, abort, render }
 }
 
 describe('项目知识库 Skill 管理', () => {
+  it('共享视图已经展示时仍可直接执行锁定，不需要手动重新读取', async () => {
+    const { actions, client } = setup(view, view)
+    await actions.pin(skill)
+    expect(client.pin).toHaveBeenCalledExactlyOnceWith({
+      projectRoot, skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint,
+    })
+    expect(client.list).not.toHaveBeenCalled()
+  })
+
+  it('另一个面板发布新视图后，控制器使用同一份状态执行解锁', async () => {
+    const { actions, client } = setup()
+    await actions.load()
+    actions.syncView(pinned)
+    await actions.unpin(skill)
+    expect(client.unpin).toHaveBeenCalledExactlyOnceWith({ projectRoot, skillId: skill.skillId })
+  })
+
   it('requests removal only for an offline registration returned by the Host', async () => {
     const offline = { opId: 'known-reference', projectRoot: 'E:\\offline', pins: pinned.project }
     const { actions, client, render } = setup({ ...view, offlineProjects: [offline] })
@@ -133,6 +150,40 @@ describe('项目知识库 Skill 管理', () => {
     await actions.confirmInstall()
     expect(client.confirmInstall).toHaveBeenCalledExactlyOnceWith(preview.token)
     expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view, notice: '已安装 Demo MCU。' })
+  })
+
+  it('取消安装选择时保留等待期间到达的共享锁定视图', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    let resolve!: (value: KnowledgeSkillInstallPreview | null) => void
+    client.installZip.mockReturnValueOnce(new Promise<KnowledgeSkillInstallPreview | null>(done => { resolve = done }))
+    const pending = actions.installZip()
+    actions.syncView(pinned)
+    resolve(null)
+    await pending
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view: pinned })
+  })
+
+  it('读取安装失败时保留等待期间到达的共享锁定视图', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    client.installZip.mockRejectedValueOnce(new Error('picker failed'))
+    const pending = actions.installZip()
+    actions.syncView(pinned)
+    await pending
+    expect(render).toHaveBeenLastCalledWith({
+      phase: 'ready', view: pinned, error: expect.stringContaining('picker failed'),
+    })
+  })
+
+  it('取消已打开安装预览时保留共享新视图', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    await actions.installZip()
+    actions.syncView(pinned)
+    await actions.cancelInstall()
+    expect(client.cancelInstall).toHaveBeenCalledExactlyOnceWith(preview.token)
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view: pinned })
   })
 
   it('取消待确认安装后清理 Host 侧暂存', async () => {

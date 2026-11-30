@@ -1,0 +1,772 @@
+{
+  "format": "mcu-project-profile-sample/1",
+  "series": "PY32F072E",
+  "driver_path": "PY32F072E_HAL_Driver",
+  "driver_src_path": "PY32F072E_HAL_Driver/Src/",
+  "driver_inc_path": "PY32F072E_HAL_Driver/Inc/",
+  "common_firmware": {
+    "hal": {
+      "dependencies": [
+        {
+          "define": "HAL_MODULE_ENABLED",
+          "include": "py32f0xx_hal.h",
+          "enable": true
+        },
+        {
+          "define": "HAL_RCC_MODULE_ENABLED",
+          "include": "py32f072e_hal_rcc.h"
+        },
+        {
+          "define": "HAL_CORTEX_MODULE_ENABLED",
+          "include": "py32f072e_hal_cortex.h"
+        },
+        {
+          "define": "HAL_DMA_MODULE_ENABLED",
+          "include": "py32f072e_hal_dma.h"
+        },
+        {
+          "define": "HAL_FLASH_MODULE_ENABLED",
+          "include": "py32f072e_hal_flash.h"
+        },
+        {
+          "define": "HAL_GPIO_MODULE_ENABLED",
+          "include": "py32f072e_hal_gpio.h"
+        },
+        {
+          "define": "HAL_PWR_MODULE_ENABLED",
+          "include": "py32f072e_hal_pwr.h"
+        }
+      ],
+      "files": [
+        "PY32F072E_HAL_Driver/Inc/py32f0xx_hal.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_rcc.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_cortex.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_def.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_dma.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_dma_ex.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_flash.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_gpio.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_gpio_ex.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_exti.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_pwr.h",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_rcc.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_rcc_ex.c",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_hal_rcc_ex.h",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_pwr.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_cortex.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_dma.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_flash.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_hal_gpio.c"
+      ]
+    },
+    "ll": {
+      "includes": [
+        "py32f072e_ll_system.h",
+        "py32f072e_ll_bus.h",
+        "py32f072e_ll_rcc.h",
+        "py32f072e_ll_pwr.h",
+        "py32f072e_ll_utils.h",
+        "py32f072e_ll_dma.h",
+        "py32f072e_ll_cortex.h",
+        "py32f072e_ll_exti.h",
+        "py32f072e_ll_gpio.h"
+      ],
+      "files": [
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_system.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_pwr.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_utils.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_dma.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_cortex.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_exti.h",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_utils.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_rcc.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_dma.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_pwr.c",
+        "PY32F072E_HAL_Driver/Inc/py32f072e_ll_flash.h",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c",
+        "PY32F072E_HAL_Driver/Src/py32f072e_ll_exti.c"
+      ]
+    }
+  },
+  "ip_firmware": [
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_EXTI_MODULE_ENABLED",
+            "include": "py32f072e_hal_exti.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_exti.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_exti.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_gpio.h",
+          "py32f072e_ll_exti.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_exti.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_exti.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "GPIO"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_ADC_MODULE_ENABLED",
+            "include": "py32f072e_hal_adc.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_adc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_adc.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_adc_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_adc_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_adc.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_adc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_adc.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "ADC"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_I2C_MODULE_ENABLED",
+            "include": "py32f072e_hal_i2c.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_i2c.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_i2c.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_i2c.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_rcc.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_i2c.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_i2c.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "I2C"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_SPI_MODULE_ENABLED",
+            "include": "py32f072e_hal_spi.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_spi.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_spi.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_spi.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_rcc.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_spi.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_spi.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "SPI"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_I2S_MODULE_ENABLED",
+            "include": "py32f072e_hal_i2s.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_i2s.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_i2s.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_spi.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_rcc.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_spi.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_spi.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "I2S"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_TIM_MODULE_ENABLED",
+            "include": "py32f072e_hal_tim.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_tim.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_tim.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_tim_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_tim_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_tim.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_tim.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_tim.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "TIM"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_TIM_MODULE_ENABLED",
+            "include": "py32f072e_hal_tim.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_tim.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_tim.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_tim_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_tim_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [],
+        "files": []
+      },
+      "conditions": {
+        "ip_types": [
+          "SYS"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_LPTIM_MODULE_ENABLED",
+            "include": "py32f072e_hal_lptim.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_lptim.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_lptim.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_rcc.h",
+          "py32f072e_ll_lptim.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_lptim.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_lptim.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "LPTIM"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_USART_MODULE_ENABLED",
+            "include": "py32f072e_hal_usart.h"
+          },
+          {
+            "define": "HAL_UART_MODULE_ENABLED",
+            "include": "py32f072e_hal_uart.h"
+          },
+          {
+            "define": "HAL_IRDA_MODULE_ENABLED",
+            "include": "py32f072e_hal_irda.h"
+          },
+          {
+            "define": "HAL_SMARTCARD_MODULE_ENABLED",
+            "include": "py32f072e_hal_smartcard.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_usart.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_usart.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_smartcard.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_smartcard.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_irda.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_irda.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_uart.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_uart.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_usart.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_rcc.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_usart.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rcc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_usart.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "USART"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_RTC_MODULE_ENABLED",
+            "include": "py32f072e_hal_rtc.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_rtc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_rtc.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_rtc_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_rtc_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_cortex.h",
+          "py32f072e_ll_rtc.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_cortex.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_rtc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_rtc.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "RTC"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_COMP_MODULE_ENABLED",
+            "include": "py32f072e_hal_comp.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_comp.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_exti.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_comp.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_comp.h",
+          "py32f072e_ll_adc.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_comp.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_adc.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_comp.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_adc.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "COMP"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_OPA_MODULE_ENABLED",
+            "include": "py32f072e_hal_opa.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_opa.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_opa.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_opa_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_opa_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_opa.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_opa.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "OPA"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_CTC_MODULE_ENABLED",
+            "include": "py32f072e_hal_ctc.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_ctc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_ctc.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_ctc.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_ctc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_ctc.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "CTC"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_IWDG_MODULE_ENABLED",
+            "include": "py32f072e_hal_iwdg.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_iwdg.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_iwdg.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_iwdg.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_iwdg.h"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "IWDG"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_WWDG_MODULE_ENABLED",
+            "include": "py32f072e_hal_wwdg.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_wwdg.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_wwdg.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_wwdg.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_wwdg.h"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "WWDG"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_LCD_MODULE_ENABLED",
+            "include": "py32f072e_hal_lcd.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_lcd.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_lcd.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_lcd.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_lcd.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_lcd.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "LCD"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_CRC_MODULE_ENABLED",
+            "include": "py32f072e_hal_crc.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_crc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_crc.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_crc.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_crc.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_crc.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "CRC"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_DIV_MODULE_ENABLED",
+            "include": "py32f072e_hal_div.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_div.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_div.c"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_div.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_div.h"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "DIV"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_CAN_MODULE_ENABLED",
+            "include": "py32f072e_hal_can.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_can.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_can.c"
+        ]
+      },
+      "ll": {
+        "files": []
+      },
+      "conditions": {
+        "ip_types": [
+          "CAN"
+        ]
+      }
+    },
+    {
+      "hal": {
+        "dependencies": [
+          {
+            "define": "HAL_DAC_MODULE_ENABLED",
+            "include": "py32f072e_hal_dac.h"
+          }
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_dac.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_dac.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_hal_dac_ex.c",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_hal_dac_ex.h"
+        ]
+      },
+      "ll": {
+        "includes": [
+          "py32f072e_ll_dac.h",
+          "py32f072e_ll_bus.h",
+          "py32f072e_ll_gpio.h"
+        ],
+        "files": [
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_dac.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_bus.h",
+          "PY32F072E_HAL_Driver/Inc/py32f072e_ll_gpio.h",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_dac.c",
+          "PY32F072E_HAL_Driver/Src/py32f072e_ll_gpio.c"
+        ]
+      },
+      "conditions": {
+        "ip_types": [
+          "DAC"
+        ]
+      }
+    }
+  ],
+  "ide_platform": {
+    "baseAddr": "0x08000000",
+    "device": "PY32F072ExB",
+    "cpuType": "Cortex-M0+",
+    "svdFile": "PY32F072Exx.svd",
+    "openocd": {
+      "interface": "interface/cmsis-dap.cfg",
+      "target": "target/py32f072e.cfg"
+    },
+    "IlinkIcfFile": "py32f072exB_flash.icf",
+    "pack": "PY32F0xx_DFP.pack",
+    "defines": [
+      "PY32F072ExB"
+    ],
+    "PackID": "Puya.PY32F0xx_DFP.1.2.6",
+    "FlashDriverDll": "UL2CM3(-S0 -C0 -P0 -FD20000000 -FC1000 -FN1 -FF0PY063xx_128 -FS08000000 -FL020000 -FP0($$Device:PY32F072ExB$CMSIS\\Flash\\PY063xx_128.FLM))",
+    "RegisterFile": "$$Device:PY32F072ExB$Drivers\\CMSIS\\Device\\PY32F0xx\\Include\\py32f0xx.h",
+    "includePaths": [
+      "Drivers/CMSIS/Include",
+      "Drivers/PY32F072E_HAL_Driver/Inc",
+      "Drivers/CMSIS/Device/PY32F072E/Include"
+    ],
+    "diff": {}
+  }
+}

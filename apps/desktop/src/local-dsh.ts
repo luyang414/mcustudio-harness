@@ -24,8 +24,22 @@ interface DesktopRoutes {
   files: Record<string, { file: string; type: string }>
 }
 
-export async function configureLocalDshSession(session: Session, directory: string): Promise<void> {
-  const routes = JSON.parse(await readFile(join(directory, 'routes.json'), 'utf8')) as DesktopRoutes
+export interface LocalDshSessionOptions {
+  /** 开发模式下每次请求重读 `routes.json`，重建后刷新页面即可拿到新的资源路径。 */
+  readonly watchRoutes?: boolean
+}
+
+export async function configureLocalDshSession(session: Session, directory: string, options: LocalDshSessionOptions = {}): Promise<void> {
+  let routes = await readRoutes(directory)
+  const currentRoutes = async (): Promise<DesktopRoutes> => {
+    if (options.watchRoutes !== true) return routes
+    try {
+      routes = await readRoutes(directory)
+    } catch {
+      // 构建写文件期间保持上一份可用路由。
+    }
+    return routes
+  }
   session.setPermissionCheckHandler(() => false)
   session.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
   session.on('will-download', event => event.preventDefault())
@@ -35,6 +49,7 @@ export async function configureLocalDshSession(session: Session, directory: stri
   session.protocol.handle(localDshScheme, async request => {
     const missing = () => new Response(null, { status: 404 })
     if (request.method !== 'GET' || !isLocalAsset(request.url)) return missing()
+    const routes = await currentRoutes()
     const url = new URL(request.url)
     const exact = url.pathname + url.search
     const key = Object.hasOwn(routes.files, exact) ? exact : url.pathname
@@ -48,4 +63,8 @@ export async function configureLocalDshSession(session: Session, directory: stri
       } })
     } catch { return missing() }
   })
+}
+
+async function readRoutes(directory: string): Promise<DesktopRoutes> {
+  return JSON.parse(await readFile(join(directory, 'routes.json'), 'utf8')) as DesktopRoutes
 }

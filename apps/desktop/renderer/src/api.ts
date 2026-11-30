@@ -4,7 +4,7 @@ import type {
   CodingKnowledgeRequest, CodingKnowledgeResult, DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
 import type { KnowledgeHardwareTarget, McuPartDetection, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot } from '../../src/project-details.js'
-import type { KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
+import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
 import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
 
@@ -86,8 +86,10 @@ export interface McuDesktopApi {
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
   mcu: {
     projectInfo(): Promise<ProjectInfo>
+    onProjectConfigChanged(listener: (projectRoot: string) => void): () => void
     saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch; detailsRevision?: string | null }): Promise<ProjectDetailsSaveResult>
     knowledgeSkills: KnowledgeSkillsApi
+    knowledgeLibrary: KnowledgeLibraryApi
     projectGenerator: ProjectGeneratorApi
     knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
     hardware: HardwareViewsApi

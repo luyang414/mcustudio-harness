@@ -3,8 +3,8 @@
  *
  * Opt in with MCU_KNOWLEDGE_ACCEPTANCE_ZIP=<absolute path>. The script installs
  * the release ZIP into an isolated userData directory, opens a temporary
- * project, and drives the real project knowledge card through pin, execute
- * authorization, unpin and removal using the shipped review table.
+ * project, and drives the real project knowledge card from the right sidebar
+ * (项目 → 工程) through pin, unpin and removal using the shipped review table.
  */
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -59,25 +59,69 @@ try {
     return result.value === true
   }
 
-  if (!await clickText('工程')) throw new Error('工程 tab not found')
-  await waitFor(cdp, "!!document.querySelector('[data-project-workspace]')", 20_000)
+  const openProjectPanel = async () => {
+    const opened = await evalIn(cdp, `(async()=>{
+      const expand = document.querySelector('[data-sidebar-right-expand]')
+      if (expand && !document.querySelector('[data-sidebar-right-guide-entry="mcu-project"]')) {
+        expand.click()
+        await new Promise(resolve => setTimeout(resolve, 500))
+      }
+      const entry = document.querySelector('[data-sidebar-right-guide-entry="mcu-project"]')
+      if (entry) {
+        entry.click()
+        await new Promise(resolve => setTimeout(resolve, 500))
+        return true
+      }
+      const tab = [...document.querySelectorAll('[role=tab]')]
+        .find(node => (node.textContent||'').trim() === '项目')
+      if (!tab) return false
+      tab.click()
+      await new Promise(resolve => setTimeout(resolve, 500))
+      return true
+    })()`)
+    if (opened.value !== true) throw new Error('项目 panel entry not found')
+    await waitFor(cdp, "!!document.querySelector('section[aria-label=\"项目\"]')", 20_000)
+  }
+
+  const clickProjectSection = async (text) => {
+    const result = await evalIn(cdp, `(async()=>{
+      const panel = document.querySelector('section[aria-label="项目"]')
+      const button = panel && [...panel.querySelectorAll('button')]
+        .find(node => (node.textContent||'').trim() === ${JSON.stringify(text)})
+      if (!button) return false
+      button.click()
+      await new Promise(resolve => setTimeout(resolve, 500))
+      return true
+    })()`)
+    return result.value === true
+  }
+
+  await openProjectPanel()
+  if (!await clickProjectSection('工程')) throw new Error('工程 section not found')
   await waitFor(cdp, "document.body.innerText.includes('项目知识库 Skill')", 20_000)
   await waitFor(cdp, `document.body.innerText.includes(${JSON.stringify(installedLabel)})`, 20_000)
 
   if (!await clickText('锁定到当前工程')) throw new Error('pin button not found')
   await waitFor(cdp, "document.body.innerText.includes('工程已锁定')", 20_000)
 
-  await evalIn(cdp, 'window.confirm = () => true')
-  if (!await clickText('授权执行查询')) throw new Error('authorize button not found')
-  await waitFor(cdp, "document.body.innerText.includes('已授权执行')", 20_000)
-
   if (!await clickText('解除工程锁定')) throw new Error('unpin button not found')
   await waitFor(cdp, "document.body.innerText.includes('锁定到当前工程')", 20_000)
 
   if (!await clickText('从本机移除')) throw new Error('remove button not found')
+  const confirmed = await evalIn(cdp, `(async()=>{
+    const dialogs = [...document.querySelectorAll('[role=dialog]')]
+    const dialog = dialogs[dialogs.length - 1]
+    const button = dialog && [...dialog.querySelectorAll('button')]
+      .find(node => (node.textContent||'').trim() === '移除')
+    if (!button) return false
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 500))
+    return true
+  })()`)
+  if (confirmed.value !== true) throw new Error('remove confirmation not found')
   await waitFor(cdp, "document.body.innerText.includes('本机尚未安装')", 20_000)
   await sleep(300)
-  console.log('CDP knowledge page passed: pin -> authorize -> unpin -> remove')
+  console.log('CDP knowledge page passed: pin -> unpin -> remove from the right project panel')
 } finally {
   if (close !== undefined) await close()
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })

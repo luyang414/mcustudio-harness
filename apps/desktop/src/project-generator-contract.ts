@@ -17,7 +17,6 @@ export interface ProjectGeneratorRequest {
   readonly library: ProjectGeneratorLibrary
   readonly toolchain: ProjectGeneratorToolchain
   readonly projectName: string
-  readonly driverCopy?: 'need' | 'all'
   readonly stack?: { readonly minBytes: number }
   readonly heap?: { readonly heapBytes: number }
   readonly clock?: Record<string, unknown>
@@ -54,14 +53,6 @@ export interface ProjectGeneratorReceipt {
 }
 
 export interface ProjectGeneratorApi {
-  chooseProjectRoot(): Promise<string | null>
-  chooseSdkRoot(): Promise<string | null>
-  plan(input: { readonly pin: ProjectGeneratorPin; readonly request: ProjectGeneratorRequest }): Promise<ProjectGeneratorReceipt>
-  create(input: {
-    readonly pin: ProjectGeneratorPin
-    readonly request: ProjectGeneratorRequest
-    readonly planHash: string
-  }): Promise<ProjectGeneratorReceipt | null>
   import(input: {
     readonly pin: ProjectGeneratorPin
     readonly request: ProjectGeneratorImportRequest

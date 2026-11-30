@@ -41,7 +41,7 @@ export function installedHardwareTargets(store: Store): readonly KnowledgeHardwa
       const key = `${entry.skillId}\u0000${entry.version}\u0000${part}\u0000${packageName}`
       if (seen.has(key)) continue
       seen.add(key)
-      result.push({ skillId: entry.skillId, version: entry.version, part, packageName })
+      result.push({ skillId: entry.skillId, version: entry.version, contentFingerprint: entry.contentFingerprint, part, packageName })
     }
   }
   return result

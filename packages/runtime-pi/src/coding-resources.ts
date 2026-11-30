@@ -120,6 +120,7 @@ export interface CodingResourceFeatures {
   readonly priorityPaths: readonly string[]
   readonly additionalPaths: readonly string[]
   readonly readManagedSkill?: (skillFile: string, path: string) => { text: string; version: string } | undefined
+  readonly readSessionSkill?: (name: string, path: string) => { text: string; version: string; filePath: string; hostSelected?: true } | undefined
   /** Code-computed status provider; appended as a trailing custom message at turn end. */
   readonly agentStatus?: () => AgentStatusInput | undefined
 }
@@ -281,6 +282,31 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       signal?.throwIfAborted()
       const args = raw as { name: string; path?: string; offset?: number; limit?: number }
       const requestedName = canonicalSkillName(args.name)
+      const path = args.path ?? 'SKILL.md'
+      if (isAbsolute(path) || path.includes(':') || path.includes('\0') || path.split(/[/\\]/u).some(part => part === '..')) throw new Error('Skill reference must stay inside its directory.')
+      const page = (text: string, version: string, body: boolean, root?: string) => {
+        if (text.includes('\0')) throw new Error('Skill reference must be a text file.')
+        const lines = text.split('\n')
+        const start = args.offset ?? 0
+        const end = Math.min(lines.length, start + (args.limit ?? 1000))
+        const slice = lines.slice(start, end).join('\n')
+        const truncated = end < lines.length || slice.length > 64 * 1024
+        signal?.throwIfAborted()
+        const location = root === undefined ? '' : `Directory: ${root}\n`
+        return { content: [{ type: 'text' as const, text: `Skill: ${requestedName}\n${location}File: ${path}\n${slice.slice(0, 64 * 1024)}${truncated ? '\n[Truncated; continue with offset/limit.]' : ''}` }],
+          details: { name: requestedName, path, kind: body ? 'skill-body' : 'skill-reference', truncated,
+            ...(body && start === 0 && !truncated ? { fullBody: true, version } : {}) } }
+      }
+      const selected = features.readSessionSkill?.(requestedName, path.replaceAll('\\', '/'))
+      if (selected !== undefined) {
+        const root = dirname(selected.filePath)
+        const current = loadSkills({ cwd: root, agentDir: root, skillPaths: [selected.filePath], includeDefaults: false })
+        if (!current.skills.some(skill => skill.name === requestedName
+          && (!skill.disableModelInvocation || explicitSkill === skill.name || selected.hostSelected === true))) {
+          throw new Error('Skill unavailable; select an available Skill or refresh the catalog.')
+        }
+        return page(selected.text, selected.version, path === 'SKILL.md')
+      }
       const skill = getSkills().skills.find(skill => skill.name === requestedName)
       if (!skill || !allowsSkill(skill.filePath, skill.sourceInfo.scope) || (skill.disableModelInvocation && explicitSkill !== skill.name)) {
         throw new Error('Skill unavailable; select an available Skill or refresh the catalog.')
@@ -291,24 +317,13 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       const current = loadSkills({ cwd: dirname(skill.filePath), agentDir: dirname(skill.filePath), skillPaths: [skill.filePath], includeDefaults: false })
       if (!current.skills.some(value => value.name === skill.name && value.description === skill.description
         && value.disableModelInvocation === skill.disableModelInvocation)) throw new Error('Skill changed; refresh the catalog before loading.')
-      const path = args.path ?? basename(canonical)
-      if (isAbsolute(path) || path.includes(':') || path.includes('\0') || path.split(/[/\\]/u).some(part => part === '..')) throw new Error('Skill reference must stay inside its directory.')
       const root = dirname(canonical)
-      const target = realpathSync(resolve(root, path))
+      const target = realpathSync(resolve(root, args.path ?? basename(canonical)))
       if (!inside(root, target)) throw new Error('Skill reference must stay inside its directory.')
       if (!statSync(target).isFile() || statSync(target).size > MAX_SOURCE_BYTES) throw new Error('Skill reference is not a supported text file or is too large.')
       const managed = target === canonical ? undefined : features.readManagedSkill?.(skill.filePath, path.replaceAll('\\', '/'))
-      const text = target === canonical ? admittedFile.text : managed?.text ?? readFileSync(target, 'utf8')
-      if (text.includes('\0')) throw new Error('Skill reference must be a text file.')
-      const lines = text.split('\n')
-      const start = args.offset ?? 0
-      const end = Math.min(lines.length, start + (args.limit ?? 1000))
-      const slice = lines.slice(start, end).join('\n')
-      const truncated = end < lines.length || slice.length > 64 * 1024
-      signal?.throwIfAborted()
-      return { content: [{ type: 'text', text: `Skill: ${skill.name}\nDirectory: ${root}\nFile: ${path}\n${slice.slice(0, 64 * 1024)}${truncated ? '\n[Truncated; continue with offset/limit.]' : ''}` }],
-        details: { name: skill.name, path, kind: target === canonical ? 'skill-body' : 'skill-reference', truncated,
-          ...(target === canonical && start === 0 && !truncated ? { fullBody: true, version: admittedFile.version } : {}) } }
+      return page(target === canonical ? admittedFile.text : managed?.text ?? readFileSync(target, 'utf8'),
+        admittedFile.version, target === canonical, root)
     },
   }
   const search: ToolDefinition = {

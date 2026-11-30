@@ -1,54 +1,48 @@
 .page {
-  --surface: var(--dsw-alias-bg-layer-1, Canvas);
-  --muted: var(--dsw-alias-label-secondary, GrayText);
-  --line: var(--dsw-alias-stroke-base, ButtonBorder);
-  --accent: var(--dsw-alias-brand-primary, #4d6bfe);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   height: 100%;
+  padding: 10px var(--mcu-gutter) 12px;
   overflow: hidden;
-  padding: clamp(12px, 2.5vw, 24px);
-  color: var(--dsw-alias-label-primary, CanvasText);
-  font-size: 13px;
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-body);
   line-height: 1.5;
 }
 
 .header {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  gap: 6px 12px;
+  margin-bottom: 10px;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 650;
-}
-
-.subtitle {
-  margin: 2px 0 0;
-  color: var(--muted);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .count,
 .chip {
-  padding: 2px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 12px;
+  flex: none;
+  padding: 1px 6px;
+  border: 1px solid var(--mcu-line);
+  border-radius: var(--mcu-radius-xs);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  white-space: nowrap;
 }
 
 .layout {
   display: grid;
   flex: 1 1 auto;
-  grid-template-columns: minmax(190px, 230px) minmax(0, 1fr);
+  grid-template-columns: minmax(180px, 220px) minmax(0, 1fr);
   gap: 12px;
   min-height: 0;
 }
@@ -57,29 +51,27 @@
 .detail {
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--surface);
   overflow: auto;
+  border: 1px solid var(--mcu-line-subtle);
+  border-radius: var(--mcu-radius-sm);
+  background: transparent;
 }
 
 .list {
   align-self: stretch;
-  padding: 8px;
+  padding: 6px;
 }
 
 .group + .group {
-  margin-top: 12px;
+  margin-top: 10px;
 }
 
 .groupTitle {
   margin: 0 0 4px;
   padding: 0 6px;
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  font-weight: 600;
 }
 
 .instance {
@@ -88,53 +80,58 @@
   justify-content: space-between;
   gap: 8px;
   width: 100%;
-  padding: 7px 8px;
+  min-height: var(--mcu-control);
+  padding: 4px 8px;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--mcu-radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
+  font-size: var(--mcu-font-secondary);
   text-align: left;
   cursor: pointer;
 }
 
 .instance small {
   flex: none;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--mcu-ink-secondary);
+  font-family: var(--mcu-mono);
+  font-size: var(--mcu-font-caption);
 }
 
 .instance:hover {
-  border-color: var(--line);
+  background: var(--mcu-surface-hover);
 }
 
 .instanceActive {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--line));
-  background: color-mix(in srgb, var(--accent) 9%, transparent);
+  border-color: color-mix(in srgb, var(--mcu-accent) 40%, var(--mcu-line));
+  background: var(--mcu-accent-soft);
+  color: var(--mcu-ink);
 }
 
 .detail {
-  padding: clamp(12px, 2vw, 18px);
-  overflow: auto;
+  padding: 12px;
 }
 
 .detailHeader {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
   flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 8px;
 }
 
 .detailHeader h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 14px;
+  font-weight: 600;
 }
 
 .detailHeader p {
   margin: 2px 0 0;
-  color: var(--muted);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
 }
 
 .module {
@@ -144,30 +141,29 @@
 .module h3 {
   margin: 0 0 6px;
   padding-bottom: 4px;
-  border-bottom: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  border-bottom: 1px solid var(--mcu-line-subtle);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
+  font-weight: 600;
 }
 
 .parameterTable {
   width: 100%;
   border-collapse: collapse;
+  font-size: var(--mcu-font-secondary);
 }
 
 .parameterTable th,
 .parameterTable td {
-  padding: 6px 8px;
-  border-bottom: 1px solid color-mix(in srgb, var(--line) 55%, transparent);
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--mcu-line-subtle);
   text-align: left;
   vertical-align: top;
 }
 
 .parameterTable thead th {
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
   font-weight: 500;
 }
 
@@ -177,8 +173,8 @@
 
 .parameterTable tbody th small {
   display: block;
-  color: var(--muted);
-  font-size: 11px;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
   font-weight: 400;
 }
 
@@ -189,21 +185,16 @@
 .source {
   display: inline-block;
   padding: 1px 6px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 11px;
+  border: 1px solid var(--mcu-line);
+  border-radius: var(--mcu-radius-xs);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
   white-space: nowrap;
 }
 
 .source[data-source='override'] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-  color: var(--accent);
-}
-
-.source[data-source='project'] {
-  border-color: color-mix(in srgb, #2e7d32 45%, var(--line));
-  color: #2e7d32;
+  border-color: color-mix(in srgb, var(--mcu-accent) 40%, var(--mcu-line));
+  color: var(--mcu-accent);
 }
 
 .source[data-source='unknown'] {
@@ -212,16 +203,17 @@
 
 .empty {
   margin: 8px 0;
-  color: var(--muted);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
 }
 
-@media (max-width: 760px) {
+@container (max-width: 520px) {
   .layout {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, auto) minmax(0, 1fr);
   }
 
   .list {
-    max-height: 240px;
-    overflow: auto;
+    max-height: 200px;
   }
 }

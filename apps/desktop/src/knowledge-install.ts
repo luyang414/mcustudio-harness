@@ -1,4 +1,5 @@
 import type { InstalledKnowledgeSkill, KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
 export interface PreparedKnowledgeSkillInstall {
@@ -10,9 +11,16 @@ export interface PreparedKnowledgeSkillInstall {
 export function prepareKnowledgeSkillInstall(
   store: Pick<KnowledgeSkillStore, 'inspect' | 'install'>,
   sourceDirectory: string,
+  downloaded?: { readonly archiveSha256: string; readonly release: KnowledgeCatalogEntry },
 ): PreparedKnowledgeSkillInstall {
   const inspection = store.inspect(sourceDirectory)
   const { manifest } = inspection
+  if (downloaded !== undefined) {
+    const { release, archiveSha256 } = downloaded
+    if (manifest.skill_id !== release.skillId || manifest.version !== release.version
+      || inspection.contentFingerprint !== release.contentFingerprint || manifest.distribution !== 'distributable'
+      || 'sha256:' + archiveSha256 !== release.sha256) throw new Error('知识包身份、许可或摘要与发布目录不符')
+  }
   const { kind, series, part, parts } = manifest.target
   const targetParts = Array.isArray(parts) ? parts.filter((value): value is string => typeof value === 'string') : []
   if (typeof part === 'string' && targetParts.length === 0) targetParts.push(part)
@@ -22,6 +30,7 @@ export function prepareKnowledgeSkillInstall(
       title: manifest.title,
       skillId: manifest.skill_id,
       version: manifest.version,
+      contentFingerprint: inspection.contentFingerprint,
       packageId: manifest.package_id,
       ...(target === '' ? {} : { target }),
       ...(targetParts.length === 0 ? {} : { parts: targetParts }),

@@ -1,22 +1,20 @@
 .page {
-  --surface: var(--dsw-alias-bg-layer-1, Canvas);
-  --ink: var(--dsw-alias-label-primary, CanvasText);
-  --muted: var(--dsw-alias-label-secondary, GrayText);
-  --line: var(--dsw-alias-stroke-base, color-mix(in srgb, var(--ink) 20%, transparent));
-  --blue: var(--dsw-alias-brand-primary, #2269ce);
-  --green: var(--dsw-alias-state-success-primary, #148565);
-  --amber: var(--dsw-alias-state-warning-primary, #a15e09);
-  --board: color-mix(in srgb, var(--blue) 3%, var(--surface));
+  --surface: var(--mcu-surface);
+  --ink: var(--mcu-ink);
+  --muted: var(--mcu-ink-secondary);
+  --line: var(--mcu-line);
+  --blue: var(--mcu-accent);
+  --board: var(--mcu-surface-subtle);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   height: 100%;
-  padding: clamp(12px, 2vw, 24px);
+  padding: 10px var(--mcu-gutter) 12px;
   overflow: hidden;
   color: var(--ink);
-  font-size: 13px;
+  font-size: var(--mcu-font-body);
   line-height: 1.4;
 }
 
@@ -27,24 +25,20 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 4px 16px;
-  margin-bottom: 14px;
+  margin-bottom: 12px;
 }
 
 .header h1 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 650;
-}
-
-.header p {
-  margin: 2px 0 0;
-  color: var(--muted);
-  font-size: 12px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
 .status,
 .empty {
   color: var(--muted);
+  font-size: var(--mcu-font-secondary);
 }
 
 .canvas {
@@ -52,7 +46,7 @@
   min-height: 0;
   overflow: auto;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--mcu-radius-sm);
   background: var(--board);
   scrollbar-gutter: stable;
 }
@@ -64,13 +58,13 @@
 
 .overview,
 .branches {
-  padding: 18px clamp(12px, 2vw, 24px);
+  padding: 14px 12px;
 }
 
 .canvas h2 {
-  margin: 0 0 12px;
+  margin: 0 0 10px;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .overviewScroll {
@@ -134,7 +128,7 @@
 .nodeLabel {
   padding: 0 2px;
   font-size: 11px;
-  font-weight: 550;
+  font-weight: 500;
   text-align: center;
   white-space: nowrap;
 }
@@ -145,10 +139,11 @@
   min-width: 78px;
   min-height: 28px;
   padding: 4px 8px;
-  border: 1px solid color-mix(in srgb, var(--green) 68%, var(--line));
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--green) 9%, var(--board));
-  font-size: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mcu-radius-xs);
+  background: var(--surface);
+  font-family: var(--mcu-mono);
+  font-size: 11px;
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
@@ -156,8 +151,7 @@
 
 .factor {
   min-width: 70px;
-  border-color: color-mix(in srgb, var(--amber) 65%, var(--line));
-  background: color-mix(in srgb, var(--amber) 9%, var(--board));
+  border-style: dashed;
 }
 
 .mux {
@@ -202,7 +196,7 @@
 .optionLabel small {
   margin-left: 5px;
   color: var(--muted);
-  font-size: 9px;
+  font-size: 10px;
 }
 
 .port {
@@ -216,8 +210,8 @@
 }
 
 .selectedOption .optionLabel {
-  font-weight: 700;
   color: var(--blue);
+  font-weight: 600;
 }
 
 .selectedOption .port {
@@ -303,8 +297,8 @@
   top: 100%;
   right: 0;
   margin-top: -16px;
-  color: var(--dsw-alias-state-error-primary, #b42318);
-  font-size: 12px;
+  color: var(--mcu-error);
+  font-size: var(--mcu-font-secondary);
 }
 
 .branches {
@@ -351,7 +345,7 @@
   margin: 0 0 5px;
   color: var(--muted);
   font-size: 11px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .consumers ul {

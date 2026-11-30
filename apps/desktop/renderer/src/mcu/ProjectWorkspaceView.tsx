@@ -1,42 +1,27 @@
-import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import {
   PROJECT_DETAIL_TEXT_LIMIT,
   type HardwareDraft, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectDetailsPatch, type ProjectDetailsSaveResult,
 } from '../../../src/project-details'
-import { dshSessionId } from '../adapters/desktop-client/session-id'
-import type { McuDesktopApi, ProjectInfo } from '../api'
+import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { ProjectInfo } from '../api'
 import { ProjectKnowledgeSkillsCard } from './ProjectKnowledgeSkillsCard'
 import { ProjectGeneratorCard } from './ProjectGeneratorCard'
+import { HardwareView } from './HardwareView'
+import {
+  invalidateProjectData, projectDataSnapshot, refreshProjectData, saveProjectDetails, updateProjectKnowledge, useProjectData,
+} from './project-store'
+import type { KnowledgeSkillsView } from '../../../src/knowledge-skills-contract'
+import '../styles/mcu-theme.css'
 import styles from './ProjectWorkspaceView.module.css'
-
-interface ProjectHostView {
-  hostInstanceId?: string
-  snapshot?: { coding?: Pick<CodingView, 'workspaceId' | 'workspaceRoot'> & Partial<Pick<CodingView,
-    'sessionId' | 'agentPreset' | 'permissionMode' | 'planMode'>> }
-}
-
-interface LocalProjectHost {
-  getView(): Promise<ProjectHostView | undefined>
-  onView?(listener: (view: ProjectHostView) => void): () => void
-}
-
-interface ActiveProject {
-  root: string
-  hostInstanceId: string | undefined
-  workspaceId: string
-  sessionId: string
-}
-
-type WorkspaceState =
-  | { phase: 'loading' | 'inactive' }
-  | { phase: 'error'; message: string }
-  | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch, revision: string | null | undefined) => Promise<ProjectDetailsSaveResult>;
-    signal: AbortSignal }
 
 const emptyHardware: HardwareDraft = { part: '', packageName: '' }
 const sourceLabels: Record<string, string> = {
   'project-config': '工程资料', 'keil-device': 'Keil 工程', 'iar-device': 'IAR 工程', 'embedded-skill': '构建回执',
+}
+
+function errorMessage(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message !== '' ? error.message : fallback
 }
 
 function detectionText(detection: McuPartDetection | undefined): string | undefined {
@@ -46,6 +31,17 @@ function detectionText(detection: McuPartDetection | undefined): string | undefi
     return `工程识别到 ${detected.part}（${sourceLabels[detected.source] ?? detected.source} · ${detected.evidence}）。`
   }
   return detection.problem
+}
+
+function detectedPart(detection: McuPartDetection | undefined): string | undefined {
+  return detection?.status === 'detected' ? detection.detected.part : undefined
+}
+
+function knowledgeLabel(pins: KnowledgeSkillsView['project'] | undefined): string {
+  if (pins === undefined) return '正在读取知识包'
+  if (pins.length === 0) return '未锁定知识包'
+  if (pins.length === 1) return `知识包 ${pins[0]!.version}`
+  return `知识包 ${pins[0]!.version} 等 ${pins.length} 个`
 }
 
 function hardwareCandidates(targets: readonly KnowledgeHardwareTarget[]): readonly KnowledgeHardwareTarget[] {
@@ -58,131 +54,120 @@ function hardwareCandidates(targets: readonly KnowledgeHardwareTarget[]): readon
   })
 }
 
-function sameRoot(left: string, right: string): boolean {
-  return left === right || (/^(?:[a-z]:[\\/]|\\\\)/iu.test(left)
-    && left.replaceAll('/', '\\').toLowerCase() === right.replaceAll('/', '\\').toLowerCase())
+/** DSH workspace roots can differ in slash style; compare them the same way as session evidence. */
+function sameProjectRoot(left: string, right: string): boolean {
+  const normalize = (value: string): string => value.replaceAll('/', '\\').replace(/\\+$/u, '').toLowerCase()
+  return normalize(left) === normalize(right)
 }
 
-function activeProject(view: ProjectHostView | undefined, sessionId: string): ActiveProject | undefined {
-  const coding = view?.snapshot?.coding
-  if (coding?.sessionId === undefined || dshSessionId(coding.workspaceId, coding.sessionId) !== sessionId) return undefined
-  return { root: coding.workspaceRoot, hostInstanceId: view?.hostInstanceId,
-    workspaceId: coding.workspaceId, sessionId: coding.sessionId }
-}
-
-function sameProject(current: ActiveProject | undefined, previous: ActiveProject): boolean {
-  return current !== undefined && current.hostInstanceId === previous.hostInstanceId && sameRoot(previous.root, current.root)
-}
-
-export async function readProjectWorkspace(
-  getView: LocalProjectHost['getView'],
-  readOverview: McuDesktopApi['mcu']['projectInfo'],
-  sessionId: string,
-  signal: AbortSignal,
-): Promise<{ overview: ProjectInfo; project: ActiveProject } | undefined> {
-  const project = activeProject(await getView(), sessionId)
-  if (signal.aborted || project === undefined) return undefined
-  const overview = await readOverview()
-  if (signal.aborted || !sameRoot(project.root, overview.root)) return undefined
-  const latest = activeProject(await getView(), sessionId)
-  if (signal.aborted || !sameProject(latest, project)) return undefined
-  return { overview, project }
-}
-
-function errorMessage(error: unknown, fallback: string): string {
-  return error instanceof Error && error.message !== '' ? error.message : fallback
-}
-
-export function ProjectWorkspaceView({ sessionId }: { sessionId: string }) {
-  return (
-    <section className={styles.workspace} aria-label="工程" data-project-workspace="">
-      <div className={styles.content}>
-        <ProjectSession key={sessionId} sessionId={sessionId} />
-      </div>
-    </section>
-  )
-}
-
-function ProjectSession({ sessionId }: { sessionId: string }) {
-  const [state, setState] = useState<WorkspaceState>({ phase: 'loading' })
-
-  const [revision, setRevision] = useState(0)
-  const refresh = (): void => setRevision(current => current + 1)
+/** Right-sidebar project panel. It follows the window project, not the selected session. */
+export function ProjectPanelView({ sessionId }: { sessionId?: string }) {
+  const state = useProjectData()
+  const signalRef = useRef<AbortController>()
+  const activeWorkspaceRef = useRef('')
+  const [section, setSection] = useState<'engineering' | 'hardware'>('engineering')
+  const [refreshToken, setRefreshToken] = useState(0)
 
   useLayoutEffect(() => {
-    const host = (window as Window & { localDshHost?: LocalProjectHost }).localDshHost
-    const api = window.mcuDesktop?.mcu
-    if (host === undefined || api === undefined) {
-      setState({ phase: 'error', message: '当前桌面版本未提供工程接口。' })
-      return
+    const controller = new AbortController()
+    signalRef.current = controller
+    refreshProjectData(false, true)
+    const refreshActiveProject = (): void => { refreshProjectData(true) }
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'visible') refreshActiveProject()
     }
-
-    let request: AbortController | undefined
-    let project: ActiveProject | undefined
-
-    async function load(host: LocalProjectHost, api: McuDesktopApi['mcu']): Promise<void> {
-      request?.abort()
-      const controller = new AbortController()
-      const { signal } = controller
-      request = controller
-      setState({ phase: 'loading' })
-      try {
-        const result = await readProjectWorkspace(() => host.getView(), () => api.projectInfo(), sessionId, signal)
-        if (signal.aborted) return
-        if (result === undefined) {
-          project = undefined
-          setState({ phase: 'inactive' })
-          return
-        }
-        project = result.project
-        const { overview } = result
-        setState({
-          phase: 'ready', overview, signal,
-          async save(patch, detailsRevision) {
-            const latest = activeProject(await host.getView(), sessionId)
-            if (signal.aborted || !sameProject(latest, result.project)) throw new Error('当前会话已切换，请重新读取工程。')
-            return api.saveProjectDetails({
-              projectRoot: overview.root, patch,
-              ...(detailsRevision === undefined ? {} : { detailsRevision }),
-            })
-          },
-        })
-      } catch (error) {
-        if (!signal.aborted) setState({ phase: 'error', message: errorMessage(error, '读取工程失败。') })
-      }
-    }
-
-    const unsubscribe = host.onView?.(view => {
-      const next = activeProject(view, sessionId)
-      if (project !== undefined && sameProject(next, project)) return
-      project = next
-      if (next !== undefined) {
-        void load(host, api)
-      } else if (request !== undefined) {
-        request.abort()
-        request = undefined
-        setState({ phase: 'inactive' })
-      }
+    window.addEventListener('focus', refreshActiveProject)
+    document.addEventListener('visibilitychange', onVisibility)
+    const offConfig = window.mcuDesktop?.mcu.onProjectConfigChanged?.(() => {
+      invalidateProjectData()
+      void refreshProjectData(true)
     })
-    void load(host, api)
-    return () => {
-      request?.abort()
-      unsubscribe?.()
+    // Startup can restore the session before Main finishes switching the window
+    // to its workspace. Follow the active session's workspace root so the project
+    // panel reloads instead of keeping the pre-restore/default project.
+    const host = (window as unknown as {
+      localDshHost?: {
+        getView?: () => Promise<DesktopView>
+        onView?: (listener: (view: DesktopView) => void) => () => void
+      }
+    }).localDshHost
+    const accept = (view: DesktopView): void => {
+      if (controller.signal.aborted || sessionId === undefined) return
+      const coding = view.snapshot?.coding
+      if (coding === undefined || `${coding.workspaceId}:${coding.sessionId}` !== sessionId) return
+      const workspaceKey = `${view.hostInstanceId ?? ''}\u0000${coding.workspaceRoot}`
+      if (activeWorkspaceRef.current === workspaceKey) return
+      activeWorkspaceRef.current = workspaceKey
+      const current = projectDataSnapshot()
+      if (current.phase === 'ready' && sameProjectRoot(current.data.overview.root, coding.workspaceRoot)) return
+      invalidateProjectData()
+      void refreshProjectData(true)
     }
-  }, [sessionId, revision])
+    void host?.getView?.().then(accept).catch(() => undefined)
+    const offView = host?.onView?.(accept)
+    return () => {
+      controller.abort()
+      offConfig?.()
+      offView?.()
+      window.removeEventListener('focus', refreshActiveProject)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [sessionId])
 
-  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} />
+  const overview = state.phase === 'ready' ? state.data.overview : undefined
+  const hardware = overview?.details?.hardware
+  const part = hardware?.part || detectedPart(overview?.mcuDetection) || overview?.displayName || '当前工程'
+  const packageName = hardware?.packageName || '封装待确认'
+  const knowledge = state.phase === 'ready' ? knowledgeLabel(state.data.knowledge.project) : knowledgeLabel(undefined)
+  const refresh = (): void => {
+    refreshProjectData(true)
+    setRefreshToken(value => value + 1)
+  }
 
   return (
-    <>
-      <header className={styles.header}>
-        <h1>工程</h1>
-        <button type="button" disabled={state.phase === 'loading'} onClick={refresh}>重新读取</button>
+    <section className={`${styles.workspace} mcu-panel`} aria-label="项目">
+      <header className={styles.panelHeader}>
+        <div className={styles.identity}>
+          <strong className={styles.partNumber} title={part}>{part}</strong>
+          <span className={styles.identityMeta} title={`${packageName} · ${knowledge}`}>{packageName} · {knowledge}</span>
+        </div>
+        <button type="button" className={styles.refresh} onClick={refresh}>重新读取</button>
       </header>
-      {state.phase === 'error' ? <p className={styles.error} role="alert">{state.message}</p> : (
-        <p role="status">{state.phase === 'loading' ? '正在读取工程…' : '当前会话的工程尚未就绪。'}</p>
-      )}
-    </>
+      <nav className={styles.sectionTabs} aria-label="项目视图">
+        <button type="button" data-active={section === 'engineering'} aria-pressed={section === 'engineering'}
+          onClick={() => setSection('engineering')}>工程</button>
+        <button type="button" data-active={section === 'hardware'} aria-pressed={section === 'hardware'}
+          onClick={() => setSection('hardware')}>硬件</button>
+      </nav>
+      <div className={styles.body}>
+        {state.phase === 'loading' ? <p className={styles.status} role="status">正在读取当前工程…</p>
+          : state.phase === 'error' ? (
+            <div className={styles.state} role="alert">
+              <p className={styles.error}>{state.message}</p>
+              <button type="button" onClick={refresh}>重新读取</button>
+            </div>
+          ) : section === 'hardware' ? (
+            <div className={styles.hardwareBody}>
+              <HardwareView key={state.data.overview.root} projectRoot={state.data.overview.root}
+                revision={state.data.overview.detailsRevision} sessionId={sessionId} refreshToken={refreshToken} />
+            </div>
+          ) : (
+            <div className={styles.engineeringBody}>
+              <ProjectOverview
+                overview={state.data.overview}
+                knowledge={state.data.knowledge}
+                save={(patch, revision) => saveProjectDetails({
+                  projectRoot: state.data.overview.root,
+                  patch,
+                  ...(revision === undefined ? {} : { detailsRevision: revision }),
+                })}
+                signal={signalRef.current?.signal ?? new AbortController().signal}
+                onKnowledgeChange={next => updateProjectKnowledge(state.data.overview.root, next)}
+              />
+            </div>
+          )}
+      </div>
+    </section>
   )
 }
 
@@ -192,58 +177,75 @@ interface DetailsEditor {
   revision: string | null | undefined
 }
 
-function ProjectOverview({ workspace, refresh }: {
-  workspace: Extract<WorkspaceState, { phase: 'ready' }>
-  refresh: () => void
+function ProjectOverview({ overview, knowledge, save, signal, onKnowledgeChange }: {
+  overview: ProjectInfo
+  knowledge?: KnowledgeSkillsView | undefined
+  save: (patch: ProjectDetailsPatch, revision: string | null | undefined) => Promise<ProjectDetailsSaveResult>
+  signal: AbortSignal
+  onKnowledgeChange?: ((view: KnowledgeSkillsView) => void) | undefined
 }) {
-  const { overview } = workspace
   const [details, setDetails] = useState<ProjectDetailsSaveResult>({
     ...overview.details,
     ...(overview.detailsRevision === undefined ? {} : { detailsRevision: overview.detailsRevision }),
   })
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
+
+  useEffect(() => {
+    if (editor !== undefined) return
+    setDetails({
+      ...overview.details,
+      ...(overview.detailsRevision === undefined ? {} : { detailsRevision: overview.detailsRevision }),
+    })
+  }, [editor, overview.details, overview.detailsRevision])
   const hardware = details.hardware ?? emptyHardware
   const detection = detectionText(overview.mcuDetection)
 
+  async function pinKnowledge(candidate: KnowledgeHardwareTarget): Promise<void> {
+    if (knowledge?.project.some(pin => pin.skillId === candidate.skillId && pin.version === candidate.version
+      && pin.contentFingerprint === candidate.contentFingerprint)) return
+    const api = window.mcuDesktop?.mcu?.knowledgeSkills
+    if (api === undefined) throw new Error('当前桌面版本未提供知识库锁定接口。')
+    const view = await api.pin({
+      projectRoot: overview.root,
+      skillId: candidate.skillId,
+      version: candidate.version,
+      contentFingerprint: candidate.contentFingerprint,
+    })
+    onKnowledgeChange?.(view)
+  }
+
   return (
     <>
-      <header className={styles.header}>
-        <h1>{overview.displayName || '工程'}</h1>
-        <div className={styles.actions}>
-          <button type="button" onClick={refresh}>重新读取</button>
-        </div>
-      </header>
-      {notice === undefined ? null : <p role="status">{notice}</p>}
-      <section className={styles.card}>
-        <h2>工程位置</h2>
-        <dl className={styles.fields}>
-          <dt>工程根</dt><dd><code>{overview.root}</code></dd>
-        </dl>
-      </section>
-      <section className={styles.card}>
-        <div className={styles.cardHeader}>
+      <section className={styles.section} aria-label="硬件目标">
+        <div className={styles.sectionHeader}>
           <h2>硬件目标</h2>
           <button type="button" onClick={event => setEditor({
             opener: event.currentTarget, draft: { hardware }, revision: details.detailsRevision,
           })}>核对料号与封装</button>
         </div>
-        <dl className={styles.fields}>
-          <dt>完整料号</dt><dd>{hardware.part || '尚未提供'}</dd>
-          <dt>封装</dt><dd>{hardware.packageName || '待确认'}</dd>
+        <dl className={styles.facts}>
+          <div><dt>完整料号</dt><dd className={styles.data}>{hardware.part || '尚未提供'}</dd></div>
+          <div><dt>封装</dt><dd className={styles.data}>{hardware.packageName || '待确认'}</dd></div>
         </dl>
         {hardware.part !== '' || detection === undefined ? null : <p className={styles.note}>{detection}</p>}
+        {notice === undefined ? null : <p className={styles.note} role="status">{notice}</p>}
       </section>
-      <ProjectGeneratorCard projectRoot={overview.root} />
-      <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root} />
+      <section className={styles.section} aria-label="工程位置">
+        <h2>工程位置</h2>
+        <code className={styles.path} title={overview.root}>{overview.root}</code>
+      </section>
+      <ProjectGeneratorCard projectRoot={overview.root} knowledge={knowledge} />
+      <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root} view={knowledge} onViewChange={onKnowledgeChange} />
       {editor === undefined ? null : (
-        <ProjectDetailsDialog editor={editor} signal={workspace.signal} save={workspace.save}
+        <ProjectDetailsDialog editor={editor} signal={signal} save={save}
           targets={overview.hardwareTargets ?? []} detection={overview.mcuDetection}
+          pinSkill={pinKnowledge}
           onDismiss={() => setEditor(undefined)}
-          onSaved={saved => {
+          onSaved={(saved, message) => {
             setDetails(saved)
             setEditor(undefined)
-            setNotice('料号与封装已保存。')
+            setNotice(message ?? '料号与封装已保存。')
           }} />
       )}
     </>
@@ -254,14 +256,15 @@ function candidateKey(candidate: KnowledgeHardwareTarget): string {
   return `${candidate.part}\u001f${candidate.packageName}`
 }
 
-function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDismiss, onSaved }: {
+function ProjectDetailsDialog({ editor, signal, save, targets, detection, pinSkill, onDismiss, onSaved }: {
   editor: DetailsEditor
   signal: AbortSignal
-  save: Extract<WorkspaceState, { phase: 'ready' }>['save']
+  save: (patch: ProjectDetailsPatch, revision: string | null | undefined) => Promise<ProjectDetailsSaveResult>
   targets: readonly KnowledgeHardwareTarget[]
   detection?: McuPartDetection | undefined
+  pinSkill?: ((candidate: KnowledgeHardwareTarget) => Promise<void>) | undefined
   onDismiss: () => void
-  onSaved: (details: ProjectDetailsSaveResult) => void
+  onSaved: (details: ProjectDetailsSaveResult, message?: string) => void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
   const saving = useRef(false)
@@ -308,7 +311,16 @@ function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDism
     setError(undefined)
     try {
       const result = await save(patch, editor.revision)
-      if (!signal.aborted && dialog.current !== null) onSaved(result)
+      let message: string | undefined
+      if (useSelect && selected !== undefined && pinSkill !== undefined) {
+        try {
+          await pinSkill(selected)
+          message = '料号与封装已保存，知识包已自动锁定。'
+        } catch (cause) {
+          message = `料号与封装已保存，但知识包自动锁定失败：${errorMessage(cause, '未知错误')}`
+        }
+      }
+      if (!signal.aborted && dialog.current !== null) onSaved(result, message)
     } catch (cause) {
       if (!signal.aborted) setError(errorMessage(cause, '保存工程资料失败。'))
     } finally {
@@ -359,7 +371,7 @@ function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDism
         </fieldset>
         {error === undefined ? null : <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.actions}>
-          <button type="submit" aria-disabled={busy}>{busy ? '正在保存…' : '保存到工程'}</button>
+          <button type="submit" className={styles.primaryButton} aria-disabled={busy}>{busy ? '正在保存…' : '保存到工程'}</button>
           <button type="button" disabled={busy} onClick={onDismiss}>取消</button>
         </div>
       </form>

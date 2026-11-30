@@ -525,7 +525,7 @@
       "id": "DSH-024",
       "sourceRepo": "DSH",
       "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
-      "worktreeDiff": "上游源码基线干净；本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。",
+      "worktreeDiff": "上游源码基线干净；本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。 工程模板与知识库作为工作区列表上方的全局入口，沿用原 DSH 插槽；缺包回执可携带料号跳转知识包并返回原会话。",
       "sourcePath": [
         "apps/web/index.html",
         "packages/client/",

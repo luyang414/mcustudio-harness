@@ -55,6 +55,8 @@ export interface CodingToolsOptions {
   readTodos?: () => readonly TodoItem[] | undefined
   /** 当前模型是否声明 image input；read_image 执行时动态检查。 */
   supportsImages?: () => boolean
+  /** 复用同一后台任务管理器；知识资源重建时进程和任务 ID 必须继续可用。 */
+  backgroundJobs?: BackgroundJobManager
   /** 会话关闭时需要取消并等待的后台任务管理器。 */
   onBackgroundJobs?: (manager: BackgroundJobManager) => void
 }
@@ -249,7 +251,7 @@ function applyEdits(content: string, edits: readonly { oldText: string; newText:
 export function createCodingTools(options: CodingToolsOptions): ToolDefinition[] {
   const root = resolve(options.workspaceRoot)
   const readOnly = options.mode === 'read-only' || options.planMode === true
-  const backgroundJobs = new BackgroundJobManager()
+  const backgroundJobs = options.backgroundJobs ?? new BackgroundJobManager()
   options.onBackgroundJobs?.(backgroundJobs)
   const ledger = options.ledger
   const allowlist = options.commandAllowlist === undefined || options.commandAllowlist.length === 0

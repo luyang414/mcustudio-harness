@@ -144,8 +144,18 @@ export function scanUsart1Source(projectRoot: string): HardwareSourceEvidence {
     if (filePin && txPin === undefined && /\b(?:PA9|GPIO_PIN_9)\b/u.test(mspBlock)) txPin = 'PA9'
     if (filePin && rxPin === undefined && /\b(?:PA10|GPIO_PIN_10)\b/u.test(mspBlock)) rxPin = 'PA10'
   }
-  if (files.length === 0) return { status: 'not-detected', instance: 'USART1', files: [], matches: [] }
-  if (!sawUsart || !sawPin) return { status: 'not-detected', instance: 'USART1', files, matches }
+  if (files.length === 0) {
+    return {
+      status: 'not-detected', instance: 'USART1', files: [], matches: [],
+      ...(buildTarget === undefined ? {} : { buildTarget }),
+    }
+  }
+  if (!sawUsart || !sawPin) {
+    return {
+      status: 'not-detected', instance: 'USART1', files, matches,
+      ...(buildTarget === undefined ? {} : { buildTarget }),
+    }
+  }
   return {
     status: 'detected',
     instance: 'USART1',

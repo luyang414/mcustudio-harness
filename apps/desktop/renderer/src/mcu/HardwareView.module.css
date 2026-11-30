@@ -1,12 +1,12 @@
 .page {
-  --surface: var(--dsw-alias-bg-layer-1, Canvas);
-  --label: var(--dsw-alias-label-primary, CanvasText);
-  --muted: var(--dsw-alias-label-secondary, GrayText);
-  --line: var(--dsw-alias-stroke-base, ButtonBorder);
-  --green: #12b76a;
-  --blue: var(--dsw-static-blue-500, #3b82f6);
-  --red: var(--dsw-alias-state-error-primary, #c62828);
-  --canvas: color-mix(in srgb, var(--surface) 96%, var(--muted) 4%);
+  --surface: var(--mcu-surface);
+  --label: var(--mcu-ink);
+  --muted: var(--mcu-ink-secondary);
+  --line: var(--mcu-line);
+  --green: var(--mcu-success);
+  --blue: var(--mcu-accent);
+  --red: var(--mcu-error);
+  --canvas: var(--mcu-surface-subtle);
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -15,28 +15,12 @@
   height: 100%;
   overflow: hidden;
   color: var(--label);
-  font-size: 13px;
+  font-size: var(--mcu-font-body);
   line-height: 1.5;
 }
 
 .muted {
   color: var(--muted);
-}
-
-.source {
-  padding: 2px 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  color: var(--muted);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.pageMeta {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .pinPanel {
@@ -47,13 +31,17 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  padding: 10px 12px 12px;
+  padding: 10px var(--mcu-gutter) 12px;
 }
 
 .toolbar {
   position: static;
   z-index: auto;
+  display: flex;
   flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
   max-width: none;
   margin-bottom: 8px;
   padding: 0;
@@ -68,29 +56,188 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   color: var(--muted);
+  font-size: var(--mcu-font-caption);
 }
 
 .toolbar input,
 .toolbar select {
-  width: min(230px, 30vw);
-  padding: 5px 8px;
+  width: 150px;
+  max-width: 100%;
+  height: 28px;
+  padding: 0 8px;
   border: 1px solid var(--line);
-  border-radius: 6px;
+  border-radius: var(--mcu-radius-sm);
   background: var(--surface);
   color: inherit;
   font: inherit;
+  font-size: var(--mcu-font-secondary);
 }
 
 .toolbar select {
-  width: min(160px, 22vw);
+  width: 120px;
+}
+
+.modeButton {
+  margin-left: auto;
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: var(--mcu-font-caption);
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 14px;
+  height: 100%;
+  min-height: 0;
+  padding: 4px 0;
+  overflow: auto;
+}
+
+.summaryChip {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: start;
+  gap: 4px;
+  width: 120px;
+  aspect-ratio: 1;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--surface);
+  text-align: center;
+}
+
+.summaryPinOne {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--blue);
+}
+
+.summaryChip strong {
+  font-family: var(--mcu-mono);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.summaryChip > span:last-child {
+  color: var(--muted);
+  font-family: var(--mcu-mono);
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+.summaryBody {
+  min-width: 0;
+}
+
+.summaryHeader {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.summaryHeader h3 {
+  margin: 0;
+  font-size: var(--mcu-font-secondary);
+  font-weight: 600;
+}
+
+.summaryHeader span {
+  color: var(--muted);
+  font-family: var(--mcu-mono);
+  font-size: var(--mcu-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.summaryList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.summaryRow {
+  display: grid;
+  grid-template-columns: 28px 48px minmax(0, 1fr) 8px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 30px;
+  padding: 0 6px;
+  border-radius: 6px;
+  color: var(--label);
+  font-size: var(--mcu-font-secondary);
+  text-align: left;
+}
+
+.summaryRow:hover {
+  background: var(--mcu-surface-hover);
+}
+
+.summaryRowSelected {
+  background: var(--mcu-accent-soft);
+}
+
+.summaryRowSelected:hover {
+  background: var(--mcu-accent-soft);
+}
+
+.summaryNumber,
+.summaryPad {
+  font-family: var(--mcu-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summaryNumber {
+  color: var(--muted);
+  font-size: var(--mcu-font-caption);
+}
+
+.summaryPad {
+  font-weight: 600;
+}
+
+.summarySignal {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summaryVerified {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.summaryEmpty,
+.summaryHint {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: var(--mcu-font-caption);
 }
 
 .workspace {
   position: relative;
   display: block;
   flex: 1 1 auto;
-  min-height: 0;
+  min-height: 220px;
 }
 
 .diagramShell {
@@ -111,11 +258,17 @@
   overflow: auto;
   cursor: grab;
   touch-action: none;
+  user-select: none;
   scrollbar-width: thin;
 }
 
 .diagramViewport:active {
   cursor: grabbing;
+}
+
+.diagramViewportDragging {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .diagramStage {
@@ -212,18 +365,17 @@
 }
 
 .pin {
-  --pin-tone: var(--muted);
   position: relative;
   display: flex;
   flex: none;
   box-sizing: border-box;
-  border: 0;
-  border-radius: 6px;
-  background: color-mix(in srgb, var(--pin-tone) 14%, var(--surface));
-  color: color-mix(in srgb, var(--pin-tone) 62%, var(--label));
+  border: 1px solid var(--line);
+  border-radius: var(--mcu-radius-xs);
+  background: var(--surface);
+  color: var(--label);
   font: inherit;
   cursor: pointer;
-  transition: background-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease, opacity 120ms ease;
 }
 
 .pin_left,
@@ -232,8 +384,8 @@
   height: 30px;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
-  padding: 0 10px;
+  gap: 3px;
+  padding: 0 6px;
 }
 
 .pin_top,
@@ -244,77 +396,72 @@
   align-items: center;
   justify-content: space-between;
   gap: 2px;
-  padding: 8px 0;
+  padding: 6px 0;
 }
 
 .pin:hover {
-  background: color-mix(in srgb, var(--pin-tone) 22%, var(--surface));
+  background: var(--mcu-surface-hover);
 }
 
-.pinHighlighted {
-  --pin-tone: var(--green);
-  background: color-mix(in srgb, var(--green) 18%, var(--surface));
-  color: color-mix(in srgb, var(--green) 58%, var(--label));
+.pinHighlighted::after {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  content: '';
 }
 
 .pinHighlighted:hover {
-  background: color-mix(in srgb, var(--green) 26%, var(--surface));
+  background: var(--mcu-surface-hover);
 }
 
 .pinSelected {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--blue) 70%, transparent);
   z-index: 2;
+  border-color: var(--blue);
+  background: var(--mcu-accent-soft);
 }
 
-.pin_power {
-  --pin-tone: #c2410c;
-}
-
-.pin_ground {
-  --pin-tone: #64748b;
-}
-
-.pin_nc {
-  --pin-tone: #94a3b8;
-}
-
-.pin_reserved {
-  --pin-tone: #7c3aed;
+.pinSelected.pinDimmed {
+  opacity: 1;
 }
 
 .pinKindBadge {
   flex: none;
   padding: 0 3px;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--pin-tone) 20%, var(--surface));
-  font-size: 9px;
-  font-weight: 600;
-  line-height: 1.5;
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.3;
   white-space: nowrap;
 }
 
 .pin_top .pinKindBadge,
 .pin_bottom .pinKindBadge {
   padding: 2px 0;
-  font-size: 8px;
+  font-size: 9px;
   line-height: 1.2;
   writing-mode: vertical-rl;
 }
 
 .pinDimmed {
-  opacity: 0.22;
+  opacity: 0.3;
 }
 
 .pinLabelDimmed {
-  opacity: 0.22;
+  opacity: 0.3;
 }
 
 .pinPad {
   min-width: 0;
   overflow: hidden;
-  font-size: 15px;
+  font-family: var(--mcu-mono);
+  font-size: 13px;
   font-weight: 600;
-  letter-spacing: 0.2px;
   line-height: 1.1;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -329,23 +476,18 @@
 
 .pinNumber {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-family: var(--mcu-mono);
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   font-weight: 500;
   line-height: 1;
-  opacity: 0.55;
+  opacity: 0.7;
 }
 
 .pin_top .pinNumber,
 .pin_bottom .pinNumber {
-  font-size: 9px;
+  font-size: 11px;
   writing-mode: vertical-rl;
-}
-
-.pinStar {
-  flex: 0 0 auto;
-  width: 13px;
-  height: 13px;
 }
 
 .pinLabel {
@@ -358,14 +500,24 @@
   height: 30px;
   padding: 0 10px;
   overflow: hidden;
-  border-radius: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--mcu-radius-xs);
   background: var(--surface);
-  box-shadow: 0 1px 2px rgb(16 24 40 / 4%);
   color: var(--muted);
-  font-size: 13px;
+  font-size: var(--mcu-font-secondary);
   line-height: 1;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pinLabel[data-verified]::before {
+  flex: none;
+  width: 5px;
+  height: 5px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: var(--green);
+  content: '';
 }
 
 .record_top .pinLabel,
@@ -386,17 +538,17 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--line) 52%, transparent);
-  border-radius: 16px;
+  border: 1px solid var(--line);
+  border-radius: 0;
   background: var(--surface);
 }
 
 .pinOne {
   position: absolute;
-  top: 14px;
-  left: 14px;
-  width: 9px;
-  height: 9px;
+  top: 12px;
+  left: 12px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--blue);
 }
@@ -405,34 +557,27 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   max-width: 86%;
   padding: 18px;
   text-align: center;
 }
 
-.brandMark {
-  display: block;
-  width: calc(var(--package-size) * 0.44);
-  height: auto;
-  color: var(--label);
-  overflow: visible;
-}
-
 .partNumber {
-  color: color-mix(in srgb, var(--label) 68%, var(--muted));
-  font-size: calc(var(--package-size) * 0.05);
-  font-weight: 400;
-  letter-spacing: 0.4px;
-  line-height: 1.1;
+  color: var(--label);
+  font-family: var(--mcu-mono);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
 .packageName {
   color: var(--muted);
-  font-size: calc(var(--package-size) * 0.038);
-  letter-spacing: 1.5px;
-  line-height: 1.1;
+  font-family: var(--mcu-mono);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
   white-space: nowrap;
 }
 
@@ -444,57 +589,99 @@
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 3px;
+  padding: 2px;
   border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 94%, transparent);
-  box-shadow: 0 4px 12px rgb(16 24 40 / 8%);
+  border-radius: var(--mcu-radius-sm);
+  background: var(--surface);
+  box-shadow: var(--mcu-shadow);
 }
 
 .zoomControls button {
-  min-width: 26px;
-  height: 26px;
-  padding: 0 7px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 8px;
   border: 0;
-  border-radius: 5px;
+  border-radius: var(--mcu-radius-sm);
   background: transparent;
   color: var(--muted);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--mcu-font-caption);
   cursor: pointer;
 }
 
 .zoomControls button:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgb(0 0 0 / 6%));
+  background: var(--mcu-surface-hover);
   color: var(--label);
 }
 
 .zoomControls span {
   min-width: 40px;
   color: var(--muted);
-  font-size: 11px;
+  font-family: var(--mcu-mono);
+  font-size: var(--mcu-font-caption);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
+.pinDetailBand {
+  flex: none;
+  max-height: 180px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-top: 1px solid var(--mcu-line-subtle);
+}
+
+.pinDetailHeader {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.pinDetailHeader strong {
+  font-family: var(--mcu-mono);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.pinDetailHeader span {
+  color: var(--muted);
+  font-size: var(--mcu-font-caption);
+}
+
+.pinDetailHeader button {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: var(--mcu-font-caption);
+}
+
+.pinDetailBand .pinPopoverItem {
+  min-height: 28px;
+  margin: 0;
+  padding: 0 6px;
+}
+
+.pinDetailBand .pinPopoverEmpty {
+  padding: 4px 0;
+  text-align: left;
+}
+
 .pinPopover {
-  --surface: var(--dsw-alias-bg-layer-1, Canvas);
-  --label: var(--dsw-alias-label-primary, CanvasText);
-  --muted: var(--dsw-alias-label-secondary, GrayText);
-  --line: var(--dsw-alias-stroke-base, ButtonBorder);
-  --green: #12b76a;
+  --surface: var(--mcu-surface);
+  --label: var(--mcu-ink);
+  --muted: var(--mcu-ink-secondary);
+  --line: var(--mcu-line);
   position: fixed;
   z-index: 1000;
   width: 236px;
   max-height: calc(100vh - 24px);
   padding: 10px 0 12px;
   overflow: auto;
-  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent);
-  border-radius: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--mcu-radius-md);
   background: var(--surface);
-  box-shadow:
-    0 16px 40px rgb(16 24 40 / 16%),
-    0 2px 8px rgb(16 24 40 / 6%);
+  box-shadow: var(--mcu-shadow);
   scrollbar-width: thin;
 }
 
@@ -505,18 +692,19 @@
   gap: 6px;
   padding: 2px 18px 10px;
   color: var(--label);
-  font-size: 15px;
-  font-weight: 700;
+  font-size: 14px;
+  font-weight: 600;
   line-height: 1.2;
   text-align: center;
 }
 
 .pinKindTag {
   padding: 1px 6px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--muted) 14%, transparent);
+  border: 1px solid var(--line);
+  border-radius: var(--mcu-radius-xs);
+  background: transparent;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
   font-weight: 500;
   line-height: 1.5;
 }
@@ -533,40 +721,69 @@
 .pinPopoverItem {
   display: flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 32px;
   margin: 0 8px;
   padding: 0 10px;
-  border-radius: 6px;
+  border-radius: var(--mcu-radius-sm);
   color: var(--label);
-  font-size: 13px;
+  font-size: var(--mcu-font-body);
   line-height: 1.3;
   white-space: nowrap;
 }
 
 .pinPopoverItem:hover {
-  background: var(--dsw-alias-interactive-bg-hover, rgb(0 0 0 / 6%));
+  background: var(--mcu-surface-hover);
 }
 
 .pinPopoverItemCurrent {
-  color: var(--green);
+  background: var(--mcu-accent-soft);
+  color: var(--mcu-accent);
   font-weight: 600;
-  background: color-mix(in srgb, var(--green) 10%, transparent);
 }
 
 .pinPopoverEmpty {
   margin: 0;
   padding: 4px 18px 10px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: var(--mcu-font-secondary);
   text-align: center;
 }
 
 .error {
   color: var(--red);
+  font-size: var(--mcu-font-secondary);
+  overflow-wrap: anywhere;
 }
 
-@media (max-width: 1100px) {
-  .toolbar {
-    flex-wrap: wrap;
+@media (prefers-reduced-motion: reduce) {
+  .pin,
+  .diagram {
+    transition: none;
+  }
+}
+
+@container (max-width: 520px) {
+  .toolbar label {
+    flex: 1 1 100%;
+  }
+
+  .toolbar input,
+  .toolbar select {
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+  }
+
+  .pinPanel {
+    padding: 8px 10px 10px;
+  }
+
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .summaryChip {
+    width: 88px;
   }
 }

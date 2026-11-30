@@ -58,6 +58,7 @@
   "files": [
     "lib",
     "resources/embeddedskills",
+    "resources/project-templates",
     "resources/knowledge-reviews.json",
     "!resources/embeddedskills/**/tests/**",
     "!resources/embeddedskills/.github",

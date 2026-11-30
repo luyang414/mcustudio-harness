@@ -28,19 +28,41 @@ const projectRoot = join(sampleRoot, 'Projects', 'PY32F072E-STK', 'Example', 'US
 const configPath = join(projectRoot, 'mcustudio.json')
 const projectConfig = JSON.parse(readFileSync(configPath, 'utf8'))
 
-const clickTab = async (cdp, text) => {
-  const rect = await evalIn(cdp, `(()=>{
-    const node=[...document.querySelectorAll('[role=tab]')]
-      .find(item => (item.textContent||'').trim() === ${JSON.stringify(text)})
-    if (!node) return undefined
-    const box=node.getBoundingClientRect()
-    return { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+const openProjectPanel = async (cdp) => {
+  const opened = await evalIn(cdp, `(async()=>{
+    const expand = document.querySelector('[data-sidebar-right-expand]')
+    if (expand && !document.querySelector('[data-sidebar-right-guide-entry="mcu-project"]')) {
+      expand.click()
+      await new Promise(resolve => setTimeout(resolve, 500))
+    }
+    const entry = document.querySelector('[data-sidebar-right-guide-entry="mcu-project"]')
+    if (entry) {
+      entry.click()
+      await new Promise(resolve => setTimeout(resolve, 500))
+      return true
+    }
+    const tab = [...document.querySelectorAll('[role=tab]')]
+      .find(node => (node.textContent||'').trim() === '项目')
+    if (!tab) return false
+    tab.click()
+    await new Promise(resolve => setTimeout(resolve, 500))
+    return true
   })()`)
-  if (rect.value === undefined) return ''
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: rect.value.x, y: rect.value.y, button: 'left', clickCount: 1 })
-  await cdp.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: rect.value.x, y: rect.value.y, button: 'left', clickCount: 1 })
-  await sleep(900)
-  return (await evalIn(cdp, `[...document.querySelectorAll('[role=tab]')].find(item => item.getAttribute('aria-selected') === 'true')?.textContent?.trim() ?? ''`)).value ?? ''
+  if (opened.value !== true) return false
+  return waitFor(cdp, `!!document.querySelector('section[aria-label="项目"]')`, 20_000)
+}
+
+const clickProjectSection = async (cdp, text) => {
+  const result = await evalIn(cdp, `(async()=>{
+    const panel = document.querySelector('section[aria-label="项目"]')
+    const button = panel && [...panel.querySelectorAll('button')]
+      .find(node => (node.textContent||'').trim() === ${JSON.stringify(text)})
+    if (!button) return false
+    button.click()
+    await new Promise(resolve => setTimeout(resolve, 700))
+    return true
+  })()`)
+  return result.value === true
 }
 
 const clickInnerTab = async (cdp, text) => {
@@ -108,7 +130,8 @@ async function main() {
     }
     const tabs = await evalIn(cdp, `[...document.querySelectorAll('[role=tab]')].map(node => (node.textContent||'').trim())`)
     console.log(`TABS ${JSON.stringify(tabs.value ?? [])}`)
-    if (await clickTab(cdp, '硬件') !== '硬件') throw new Error('未选中「硬件」页签')
+    if (!await openProjectPanel(cdp)) throw new Error('项目 panel entry not found')
+    if (!await clickProjectSection(cdp, '硬件')) throw new Error('未切换到「项目 → 硬件」')
     if (!await waitFor(cdp, `!!document.querySelector('[aria-label="硬件页面"]')`, 20000)) throw new Error('硬件页面未渲染')
     mkdirSync(output, { recursive: true })
     await capture(cdp, join(output, '01-pins.png'))
@@ -125,7 +148,7 @@ async function main() {
     if (tim3.value !== true) throw new Error('TIM3 未显示 CounterPeriod=65535')
 
     if (await clickInnerTab(cdp, '时钟') !== '时钟') throw new Error('未选中「时钟」页签')
-    await waitFor(cdp, `(() => {
+    if (!await waitFor(cdp, `(() => {
       const view = document.querySelector('[aria-label="时钟视图"]')
       return !!view && !view.querySelector('select')
         && !!view.querySelector('[data-clock-wire="SYSCLK_CLK:AHB_DIV"]')
@@ -133,17 +156,20 @@ async function main() {
         && !!view.querySelector('[data-node-id="TIM2_CLK"]')
         && !!view.querySelector('[data-node-id="ADC_CLK"]')
         && view.querySelector('[data-node-id="PCLK_CLK"]')?.textContent.includes('8.00 MHz')
-    })()`, 10000)
+    })()`, 10000)) throw new Error('时钟初值未渲染为 8.00 MHz')
     await capture(cdp, join(output, '04-clock.png'))
     saveClockValues({ ...projectConfig.clock.values, APB_DIV: 'div2' })
     saveClockValues({ ...projectConfig.clock.values, APB_DIV: 'div4' })
-    await waitFor(cdp, `document.querySelector('[data-node-id="PCLK_CLK"]')?.textContent.includes('2.00 MHz')`, 2000, 75)
+    if (!await waitFor(cdp, `document.querySelector('[data-node-id="PCLK_CLK"]')?.textContent.includes('2.00 MHz')`, 2000, 75)) {
+      throw new Error('APB_DIV=div4 后 PCLK 未更新为 2.00 MHz')
+    }
     saveClockValues({ ...projectConfig.clock.values, HSI_SRC: 24000000, PLL_SRC_SEL: 'HSI', PLL_MUL: 'PLLMUL2' })
-    await waitFor(cdp, `(() => {
+    if (!await waitFor(cdp, `(() => {
       const usb = document.querySelector('[data-node-id="USB_CLK"]')
       return usb?.textContent.includes('48.00 MHz') && !!usb.querySelector('[aria-label="时钟配置来源冲突"]')
-    })()`, 2000, 75)
+    })()`, 2000, 75)) throw new Error('USB 时钟未显示 48.00 MHz 或缺少来源冲突')
     await capture(cdp, join(output, '05-clock-usb.png'))
+
     console.log('CDP hardware views passed: pins, peripherals, clock, atomic refresh and USB source conflict')
   } finally {
     await close()

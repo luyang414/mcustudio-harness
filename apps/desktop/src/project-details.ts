@@ -19,6 +19,7 @@ export type McuPartDetection =
 export interface KnowledgeHardwareTarget {
   readonly skillId: string
   readonly version: string
+  readonly contentFingerprint: string
   readonly part: string
   readonly packageName: string
 }

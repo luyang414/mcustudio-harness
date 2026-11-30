@@ -1,0 +1,135 @@
+{
+  "generator": {
+    "runtime": "node",
+    "entry": "project-generate.mjs",
+    "protocol": "project-generate/1",
+    "engineVersion": "0.1.0",
+    "entrySha256": "sha256:3ccaea6788a77e35cbae46fcd9d6d3d320cde1e70e38dfd7cfe1d2db319159fa",
+    "profiles": [
+      "PY32F072E"
+    ],
+    "data": "references/knowledge"
+  },
+  "files": [
+    {
+      "path": "project-generate.mjs",
+      "sha256": "3ccaea6788a77e35cbae46fcd9d6d3d320cde1e70e38dfd7cfe1d2db319159fa",
+      "bytes": 112330
+    },
+    {
+      "path": "references/knowledge/project/profile.json",
+      "sha256": "2bd52b0e85667591befa1427e01f78d4c6bebf9d3e0bbf0a2264a7d0cf62e945",
+      "bytes": 21756
+    },
+    {
+      "path": "references/knowledge/project/profiles/PY32F072E.json",
+      "sha256": "3ba75a75faca64d646294344598cc03e8febf538c4874c406663ff148f5dc4f8",
+      "bytes": 16780
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/INC/gpio.h",
+      "sha256": "e68a7255e6d267ee50605a89d9cd7c44bc1b7766a137e56ec678266b0dfa4691",
+      "bytes": 1821
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/INC/main.h",
+      "sha256": "d594fc5f36623d65ece3e54eee9a901d3af62269c289dc3ae6d04621a899332a",
+      "bytes": 2469
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/INC/py32f072e_hal_conf.h",
+      "sha256": "f5706af1b30441176f48ba1ac0dc20850363108f1a9c1ff226589a0148612b9b",
+      "bytes": 10254
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/INC/py32f072e_it.h",
+      "sha256": "58932c4819cb063e7b1f1d0a12aebcac0462273f126b0cc1875acc83301be1fb",
+      "bytes": 2339
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/INC/rcc.h",
+      "sha256": "942dd6baa7936d1d28e7888632885c532d45077eadd08c0304347b9ddab7d245",
+      "bytes": 1815
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/SRC/gpio.c",
+      "sha256": "c608bcbc4efb7bfd9a1a9ebae816a4239404d2e3d53e04e915fa18908dadd6e2",
+      "bytes": 2875
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/SRC/main.c",
+      "sha256": "607ee4ea5f25111237e5c970fe31b6b4854db89eaeaaf08487924a069923eae1",
+      "bytes": 4168
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/SRC/py32f072e_hal_msp.c",
+      "sha256": "6d6e626c8440c097044e03d7a5061f41ecb75160cf1825754ce3ad136386bea7",
+      "bytes": 2989
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/SRC/py32f072e_it.c",
+      "sha256": "2e721a72af2f02d528ace2d2a99e161b05c5e0ae400f4cc3bf92b5c75f9a6ab2",
+      "bytes": 4449
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/Core/SRC/rcc.c",
+      "sha256": "e453bea013e3be9161474e4117a7aeea47631714f9ccd4be3d9c43b9a9a49f8a",
+      "bytes": 3665
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/README.md",
+      "sha256": "2a53cc705dcee6b12cda90a42647ca4ee18ab528febdffa5ff896ff2b5bf5d3b",
+      "bytes": 757
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/project.uvoptx",
+      "bytes": 1165,
+      "sha256": "423c9a6be356e28476e1a5f8557380696a38de147978cc11c3c9facdc6deb608"
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/PY32F072R1BT7-E-HAL-MDK/project.uvprojx",
+      "bytes": 18676,
+      "sha256": "d8c5e472e94387c2627fa0c64615275ef3a7801b7da801b3b1eb235a3c0c74a3"
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/hal_conf.h",
+      "sha256": "5f30323553072320cfbcc2330895d855c884481eb6ae26b3ebd17fd17001e978",
+      "bytes": 1228
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/hal_msp.c",
+      "sha256": "aa1fe3d1169e21bc99b89bbe1f87603147c5275246b944ed474826db6bd47e2b",
+      "bytes": 151
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/it.c",
+      "sha256": "502825dda6e73d5eba552cdd24204864787a06b99e6d60cc95459a04db286133",
+      "bytes": 256
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/it.h",
+      "sha256": "a92a9e7daa8e6b1bfeae7964b37198a1ae0c79ef9adae4b3c92beca8c8f011fb",
+      "bytes": 313
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/main.h",
+      "sha256": "c7dff3b74c096a9cc09f8d4ef310bb2450672dad40dcf57195b8c57c8adbb85e",
+      "bytes": 603
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/main_hal.c",
+      "sha256": "46eaad5ee791bb9b04e581e9e37f031db0b37a78e5a3bbe724bf69bac7054ea9",
+      "bytes": 912
+    },
+    {
+      "path": "references/knowledge/project/templates/PY32F072E/main_ll.c",
+      "sha256": "2ca4b04b631f2aeb0eb04d8f9424bc90738766794198d0c762eb6c579de65d76",
+      "bytes": 677
+    }
+  ],
+  "content_fingerprint": "sha256:16780b814fcebc83ff4aa3a9ac61889b55fd6c88559a8f4481279ab3454c7b1c",
+  "origin": {
+    "release": "kb-mcu-puya-py32f072e@0.1.23",
+    "archiveSha256": "e022db8f01ec6b0dc1a72b4cfecc91bd55b124a16236a485a071abfefa925a60"
+  }
+}

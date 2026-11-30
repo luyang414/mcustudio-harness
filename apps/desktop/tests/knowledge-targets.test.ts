@@ -60,7 +60,8 @@ describe('知识包硬件目标候选', () => {
   it('列出已装知识包的料号与封装', () => {
     const { store } = fixture('PY32F072R1BT7-E', 'LQFP64')
     expect(installedHardwareTargets(store)).toEqual([{
-      skillId: 'kb-mcu-puya-py32f072e', version: '0.1.0', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
+      skillId: 'kb-mcu-puya-py32f072e', version: '0.1.0', contentFingerprint: `sha256:${'a'.repeat(64)}`,
+      part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
     }])
   })
 

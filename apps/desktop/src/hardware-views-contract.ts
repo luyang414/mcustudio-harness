@@ -152,7 +152,7 @@ export interface HardwarePinView {
   readonly pins: readonly HardwarePin[]
   readonly health: HardwarePackHealth
   readonly source: 'session' | 'project'
-  readonly sessionId: string
+  readonly sessionId?: string
   readonly projectRoot: string
 }
 
@@ -168,5 +168,8 @@ export interface HardwareViews extends HardwarePinView {
 
 export interface HardwareViewsApi {
   views(sessionId: string): Promise<HardwareViews>
+  projectViews(projectRoot: string): Promise<HardwareViews>
+  /** 只扫描工程源码证据，不重新加载引脚、外设或时钟视图。 */
+  projectSourceEvidence(projectRoot: string): Promise<HardwareSourceEvidence>
   onChanged(sessionId: string, listener: () => void): () => void
 }

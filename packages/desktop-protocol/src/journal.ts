@@ -201,11 +201,20 @@ export function journalToolResultPresentation(block: ToolBlock) {
       + (block.truncated ? '\n[输出已截断，可用 read_output 读取已保留内容；超出执行器上限的部分无法恢复]' : '')
       + (block.status === 'cancelled' ? '\n[命令已停止]' : '') + (output.timedOut ? '\n[命令超时]' : '') + '\n[exit code: ' + (block.exitCode ?? 'null') + ']'
     : block.result?.startsWith(prefix) === true && block.result.endsWith(suffix) ? block.result.slice(prefix.length, -suffix.length) : block.result
+  let projectPackagePart: string | undefined
+  if (block.name === 'mcu_project' && block.status === 'completed' && text !== undefined) {
+    try {
+      const result: unknown = JSON.parse(text)
+      if (object(result) && ['package_missing', 'generator_unavailable', 'generator_not_authorized'].includes(String(result['status']))
+        && typeof result['part'] === 'string' && /^[A-Z0-9][A-Z0-9_+.-]{0,79}$/iu.test(result['part'])) projectPackagePart = result['part']
+    } catch { /* A partial or older receipt stays a generic tool result. */ }
+  }
   const meta = block.name === 'Agent' ? { localSubagentStatus: journalSubagentStatus(block) }
     : { localToolName: block.name, localToolCallId: block.toolCallId, localFailed: block.status === 'failed' || block.status === 'cancelled',
     ...(block.imagePath === undefined ? {} : { path: block.imagePath }),
     ...(block.fileDiffs === undefined ? {} : { diffs: block.fileDiffs }), ...(output === undefined ? {} : { cwd: output.cwd }),
-    ...(block.knowledgeEvidence === undefined ? {} : { knowledgeEvidence: block.knowledgeEvidence }) }
+    ...(block.knowledgeEvidence === undefined ? {} : { knowledgeEvidence: block.knowledgeEvidence }),
+    ...(projectPackagePart === undefined ? {} : { projectPackagePart }) }
   const imageBlocks = (block.images ?? []).map(image => ({ type: 'image', attachment: image }))
   return { content: [...(text === undefined ? [] : [{ type: 'text', text }]), ...imageBlocks], isError: command ? output.timedOut || block.status === 'cancelled' : block.status !== 'completed',
     ...(meta === undefined ? {} : { meta }) }
