@@ -93,9 +93,6 @@ import {
   reconcileSessionKnowledgeReferences,
   readKnowledgeSnapshotFromSessionFile,
   resolveKnowledgeSnapshot,
-  readKnowledgeReviews,
-  reviewedForQuery,
-  defaultKnowledgeReviewFile,
   KnowledgeSourceError,
   readKnowledgeEvidence,
   readKnowledgeSource,
@@ -113,6 +110,7 @@ import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
 import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
+import { parseUsartProposal } from './mcu-usart-proposal.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
@@ -768,7 +766,6 @@ export function createCodingService(
     removeStoredKnowledgeBinding(stateRoot, id)
     store?.removeReference(file, 'session')
   }
-  const knowledgeReviewFile = absoluteEnvPath(env, 'MCU_KNOWLEDGE_REVIEWS') ?? defaultKnowledgeReviewFile()
   const globalPromptDir = join(piAgentDir ?? defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
@@ -1691,7 +1688,6 @@ const settleFinalizing = async (): Promise<void> => {
       const managed = knowledgeEntries.find(entry => relative(join(knowledgeStore.directory(entry), 'SKILL.md'), skillFile) === '')
       if (managed === undefined) return undefined
       const entry = installedKnowledgePin(knowledgeStore, managed)
-      if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
       return readVerifiedSkillText(knowledgeStore.directory(entry), knowledgeStore.manifest(entry), path)
     }
     const knowledgeSourceTools = (): readonly ToolDefinition[] => {
@@ -1705,7 +1701,6 @@ const settleFinalizing = async (): Promise<void> => {
         if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) {
           throw new Error(`knowledge_source_skill_unavailable: ${pin.skillId}@${pin.version}`)
         }
-        if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
         const manifest = store.manifest(entry)
         return { entry, manifest, directory: store.directory(entry) }
       }
@@ -1826,11 +1821,14 @@ const settleFinalizing = async (): Promise<void> => {
           try {
             const page = { ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }) }
             const explicitTarget = (): KnowledgeSourceReadOptions => {
-              if (scope !== 'manual' && scope !== 'sdk') throw new Error('knowledge_source_read requires scope or evidenceRef.')
+              const resolvedScope = scope === 'manual' || scope === 'sdk'
+                ? scope
+                : chunkId !== undefined || sectionSlug !== undefined ? 'manual' : undefined
+              if (resolvedScope === undefined) throw new Error('knowledge_source_read requires scope, chunkId/sectionSlug, or evidenceRef.')
               return {
               directory: target.directory,
               manifest: target.manifest,
-              scope,
+              scope: resolvedScope,
               ...(chunkId === undefined ? {} : { chunkId }),
               ...(sectionSlug === undefined ? {} : { sectionSlug }),
               ...(ordinal === undefined ? {} : { ordinal }),
@@ -1881,6 +1879,8 @@ const settleFinalizing = async (): Promise<void> => {
         knowledgeEnabled: preset.capabilities.knowledge !== 'none' && knowledgeEntries.length > 0,
       }),
       dynamicSuffix: [
+        ...(knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
+          : [`Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. Use these exact values for knowledge_query; do not infer them from the project name.`]),
         ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
         ...(canMutate && embeddedSkills ? [python === undefined
           ? 'Embeddedskills Python 3.10+ was not found on startup. Use a matching native tool if available or report the missing interpreter and MCU_PYTHON override.'
@@ -1893,15 +1893,13 @@ const settleFinalizing = async (): Promise<void> => {
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
         const knowledgeGuidance = (): string | undefined => {
           if (knowledgeEntries.length === 0) return undefined
-          const reviews = readKnowledgeReviews(knowledgeReviewFile)
           const queryAvailable = canMutate && knowledgeEntries.some(entry => {
             const current = knowledgeStore?.get(entry.skillId, entry.version)
             return current !== undefined && current.contentFingerprint === entry.contentFingerprint
-              && current.authorization.execute && reviewedForQuery(reviews, current) !== undefined
           })
           const tools = queryAvailable
             ? 'Use knowledge_source_search/read to verify manual and SDK evidence, and knowledge_query for contract facts.'
-            : 'Use knowledge_source_search/read to verify manual and SDK evidence. knowledge_query is unavailable in this session because it is read-only, plan mode, not execution-authorized, or not covered by a trusted review; state the gap instead of inventing facts.'
+            : 'Use knowledge_source_search/read to verify manual and SDK evidence. knowledge_query is unavailable in this session because it is read-only or in plan mode; state the gap instead of inventing facts.'
           return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Do not substitute another version by name.`
         }
         const guidance = knowledgeGuidance()
@@ -2124,11 +2122,53 @@ const settleFinalizing = async (): Promise<void> => {
             })
           }
         }
+        if (presetFor(activeSessionId).capabilities.mcuEvidence) tools.push({
+          name: 'mcu_usart_proposal',
+          label: 'Record USART1 Proposal',
+          description: 'Record a read-only USART1 change proposal for the current turn. This does not edit files; actual writes must use the normal file-edit tools and real Diff.',
+          parameters: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['instance', 'pins', 'clock', 'reason'],
+            properties: {
+              instance: { type: 'string', enum: ['USART1'] },
+              pins: {
+                type: 'object', additionalProperties: false, required: ['before', 'after'],
+                properties: {
+                  before: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 8 } },
+                  after: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 8 } },
+                },
+              },
+              clock: {
+                type: 'object', additionalProperties: false, required: ['before', 'after'],
+                properties: {
+                  before: { type: 'string', maxLength: 64 },
+                  after: { type: 'string', maxLength: 64 },
+                },
+              },
+              baud: {
+                type: 'object', additionalProperties: false, required: ['before', 'after'],
+                properties: {
+                  before: { type: 'integer', minimum: 1 },
+                  after: { type: 'integer', minimum: 1 },
+                },
+              },
+              reason: { type: 'string', minLength: 1, maxLength: 2048 },
+            },
+          } as never,
+          async execute(_toolCallId, input) {
+            const proposal = parseUsartProposal(input)
+            return {
+              content: [{ type: 'text' as const, text: `USART1 proposal recorded (read-only): ${JSON.stringify(proposal)}` }],
+              details: { usartProposal: proposal },
+            }
+          },
+        })
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
         if (canMutate && knowledgeStore !== undefined && knowledgeSnapshot !== undefined && knowledgeEntries.length > 0) tools.push({
           name: 'knowledge_query',
           label: 'Query Knowledge Skill',
-          description: 'Query a pinned project knowledge Skill. Read its SKILL.md first and pass the request fields declared by that Skill; the Host verifies the locked version, user authorization and trusted review before executing.',
+          description: 'Query a pinned project knowledge Skill. Read its SKILL.md first and pass the request fields declared by that Skill; the Host verifies the locked version and package integrity before executing. For action "pins", the returned candidates are the package\'s authoritative pin/AF data.',
           parameters: {
             type: 'object',
             additionalProperties: false,
@@ -2147,7 +2187,7 @@ const settleFinalizing = async (): Promise<void> => {
             const pin = knowledgeSnapshot.skills.find(item => item.skillId === skill)
             if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
             const receipt = await executeBoundKnowledgeQuery({
-              store: knowledgeStore, reviewFile: knowledgeReviewFile, workspaceRoot, binding: knowledgeSnapshot, pin, request,
+              store: knowledgeStore, workspaceRoot, binding: knowledgeSnapshot, pin, request,
               ...(signal === undefined ? {} : { signal }),
               allowed: () => !disposed && session === handle && !planMode && !cancelPendingSubmissions
                 && permissionMode !== 'read-only' && presetFor(activeSessionId).id === 'mcu',
@@ -2155,7 +2195,17 @@ const settleFinalizing = async (): Promise<void> => {
             return {
               content: [{
                 type: 'text' as const,
-                text: `Skill: ${pin.skillId}@${pin.version}\nContent fingerprint: ${pin.contentFingerprint}\n${JSON.stringify(receipt, null, 2)}`,
+                text: `Skill: ${pin.skillId}@${pin.version}\nContent fingerprint: ${pin.contentFingerprint}\n`
+                  + (request['action'] === 'pins'
+                    ? 'Pin candidates come from the pinned package\'s structured pins data; evidence_status describes prose evidence mapping, not whether the pin map is correct. Do not re-verify pin/AF mappings in the datasheet unless the query reports missing/unsupported or you have a specific conflict.\n'
+                    : request['action'] === 'rcc'
+                      ? 'RCC frequency and derivation come from the pinned package\'s structured clock data; evidence_refs are for citation. Do not re-read the same manual or SDK pages just to re-derive the arithmetic unless an input is missing, the path is unsupported, or you have a specific conflict.\n'
+                      : request['action'] === 'nvic'
+                        ? 'NVIC numbers, names and shared instances come from the pinned package\'s structured data. Do not re-read SDK headers or startup files just to verify them unless the query is missing or you have a specific conflict.\n'
+                        : request['action'] === 'dma'
+                          ? 'DMA requests, HAL/LL mapping and channel candidates come from the pinned package\'s structured data. Do not re-read the SDK just to verify the channel mapping unless the query is missing or you have a specific conflict.\n'
+                          : '')
+                  + JSON.stringify(receipt, null, 2),
               }],
               details: { ...pin, receipt, knowledgeEvidence: { pin, ...collectKnowledgeEvidence(receipt) } },
             }
@@ -3008,7 +3058,6 @@ const settleFinalizing = async (): Promise<void> => {
       if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin no longer belongs to this binding')
       if (input.kind === 'source') {
         const entry = installedKnowledgePin(store, pin)
-        if (!entry.authorization.documents) throw new Error('knowledge_documents_not_authorized')
         const source = readKnowledgeEvidence({ directory: store.directory(entry), manifest: store.manifest(entry) }, input.evidenceRef,
           { ...(input.offset === undefined ? {} : { offset: input.offset }), limit: 'sdk_path' in input.evidenceRef ? 20 : 4000 })
         return source.scope === 'sdk'
@@ -3019,7 +3068,7 @@ const settleFinalizing = async (): Promise<void> => {
       const allowed = () => active() && permissionMode !== 'read-only' && !planMode && !presetChanging
       // Project previews follow the current engineering lock. The active session remains pinned independently.
       if (binding === undefined) throw new Error('knowledge_context_inactive: a project binding is required')
-      const receipt = await executeBoundKnowledgeQuery({ store, reviewFile: knowledgeReviewFile, workspaceRoot, binding,
+      const receipt = await executeBoundKnowledgeQuery({ store, workspaceRoot, binding,
         pin, request: input.request, preview: true, allowed })
       const latest = captureKnowledgeSnapshot(workspaceRoot)
       if (!allowed() || latest.part !== binding.part || latest.packageName !== binding.packageName
@@ -3792,7 +3841,7 @@ const settleFinalizing = async (): Promise<void> => {
         return { state: 'available' as const, status: s.text, diff: d.text, stagedDiff: st.text, untracked: validPaths, truncated: s.truncated || d.truncated || st.truncated || u.truncated || validPaths.length !== paths.length }
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code
-        const message = errorText(error)
+        const message = gitSnapshotErrorText(error)
         if (code === 'ENOENT' || /not recognized|not found/iu.test(message)) return { state: 'unavailable' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Git is unavailable.' }
         if (/not a git repository/iu.test(message)) return { state: 'not-repository' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false }
         return { state: 'failed' as const, status: '', diff: '', stagedDiff: '', untracked: [], truncated: false, message: 'Unable to read Git status.' }

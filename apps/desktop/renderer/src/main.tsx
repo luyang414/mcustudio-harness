@@ -6,6 +6,7 @@ import './styles/vendor/focus.css'
 import './styles/vendor/scrollbar.css'
 import './styles/app.css'
 import { App } from './App'
+import { DialogHost } from './components/dialog'
 import { bindView } from './state/view-store'
 
 bindView(window.mcuDesktop)
@@ -16,5 +17,6 @@ if (container === null) throw new Error('missing #root')
 createRoot(container).render(
   <StrictMode>
     <App />
+    <DialogHost />
   </StrictMode>,
 )

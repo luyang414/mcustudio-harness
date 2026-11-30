@@ -30,6 +30,7 @@ const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
 const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
+const sessionKnowledgeEvidence = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionKnowledgeEvidence.tsx')
 const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.tsx')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
@@ -43,6 +44,8 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/PeripheralView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ClockView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/UsartEvidencePanel.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/UsartEvidencePanel.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-page-model.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/model/hardware-view-adapter.ts'),
   accountSettings,
@@ -52,12 +55,10 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeSkillsCard.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectGeneratorCard.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeQueryPreview.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeBrowser.module.css'),
+  sessionKnowledgeEvidence,
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
   resolve(root, '../../apps/desktop/src/hardware-views-contract.ts'),
@@ -363,6 +364,15 @@ function browserInputs({ shell = false } = {}) {
           `function ${name}(updatedAt: number, now: number, t: RowTranslate): string {\n  if (!Number.isFinite(updatedAt) || updatedAt <= 0) return ''`)
         return replaceOnce(text, 'function createdLabel(createdAt: number, t: RowTranslate): string {',
           "function createdLabel(createdAt: number, t: RowTranslate): string {\n  if (!Number.isFinite(createdAt) || createdAt <= 0) return ''")
+      }
+      if (file === 'packages/client/ui-tool/src/client/tool/ToolCallTree.tsx') {
+        const text = replaceOnce(readFileSync(id, 'utf8'),
+          '<GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />, [t, getFileTriggerProps])',
+          `<>
+      <GenericToolCard {...owner} t={t} getFileTriggerProps={getFileTriggerProps} />
+      {owner.phase === 'result' && owner.toolName === 'knowledge_query' && <SessionKnowledgeEvidence sessionId={sessionId} meta={owner.block.meta} />}
+    </>, [t, getFileTriggerProps, sessionId])`)
+        return `import { SessionKnowledgeEvidence } from ${JSON.stringify(normalize(sessionKnowledgeEvidence))}\n${text}`
       }
       if (file === 'packages/client/ui-tool/src/client/tool/toolviews/bash-sample.tsx') {
         const text = replaceOnce(readFileSync(id, 'utf8'),

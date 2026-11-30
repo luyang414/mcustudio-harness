@@ -23,7 +23,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH |
 
 桌面 Host 包随附 embeddedskills 全部运行资源和脚本。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
-| `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--pclk <Hz>] [--ppre <n>] [--adc-div <n>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |
+| `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--clock <clock.values.json>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |
 | `pnpm evaluate:system-prompt` | 输出逐变体 content hash、token 估算与 7 类评估任务覆盖到 `.cache/prompt-eval/latest.json`；`-- --baseline <report.json>` 对比改动 |
 
 打包和 CDP 验收使用 `%TEMP%/mcustudio-runs-v1` 下的独立暂存目录，正常结束时回收本轮副本。下次运行会检查满 24 小时的残留，在记录的进程已退出后回收。打包失败时可用 `MCU_KEEP_PACK_STAGE=1` 暂留现场供排查。通过 `MCU_PACK_STORE_DIR` 指定的外部依赖目录由调用方管理。

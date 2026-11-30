@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { HardwarePin } from '../../src/hardware-views-contract.js'
 import {
-  HardwarePageHeader, PinDetailContent, PinDiagram, defaultPinFor, formatPinNumber, hardwareErrorMessage, isSampleHighlight,
+  HardwarePageActions, PinDetailContent, PinDiagram, defaultPinFor, formatPinNumber, hardwareErrorMessage, isSampleHighlight,
   packVersionLabel, pinAssignmentLabel, pinDiagramLayout, pinFunctionOptions, pinKindDescription, pinKindLabel, pinMatches, pinMatchesFilter, pinsBySide,
 } from '../src/mcu/HardwareView'
 
@@ -114,7 +114,7 @@ describe('HardwareView pin helpers', () => {
       projectPack: { skillId: 'kb-mcu-puya-py32f072e', version: '0.2.0', fingerprint: `sha256:${'b'.repeat(64)}` },
     }
     expect(packVersionLabel(view)).toBe('会话包版本 kb-mcu-puya-py32f072e@0.1.0 / 工程包版本 kb-mcu-puya-py32f072e@0.2.0')
-    const html = renderToStaticMarkup(<HardwarePageHeader view={view} onReload={() => {}} />)
+    const html = renderToStaticMarkup(<HardwarePageActions view={view} onReload={() => {}} />)
     expect(html).toContain('会话包版本')
     expect(html).toContain('工程包版本')
     expect(html).toContain('0.1.0')

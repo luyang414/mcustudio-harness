@@ -1,8 +1,9 @@
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { afterAll, describe, expect, it } from 'vitest'
 import {
   KnowledgeSkillStore,
@@ -33,9 +34,12 @@ function buildSource(version = '0.1.0', body = '# Demo\n'): string {
   const notes = '# Notes\n'
   writeFileSync(join(root, 'SKILL.md'), skill, 'utf8')
   writeFileSync(join(root, 'references', 'notes.md'), notes, 'utf8')
+  const generator = 'export const value = 1\n'
+  writeFileSync(join(root, 'project-generate.mjs'), generator, 'utf8')
   const files = [
     { path: 'SKILL.md', sha256: sha256(skill), bytes: Buffer.byteLength(skill) },
     { path: 'references/notes.md', sha256: sha256(notes), bytes: Buffer.byteLength(notes) },
+    { path: 'project-generate.mjs', sha256: sha256(generator), bytes: Buffer.byteLength(generator) },
   ]
   const manifest: Record<string, unknown> = {
     format: 'mcustudio-knowledge-skill/0.1',
@@ -51,6 +55,15 @@ function buildSource(version = '0.1.0', body = '# Demo\n'): string {
     capabilities: ['usart'],
     license: 'Demo license',
     distribution: 'local_only',
+    generator: {
+      runtime: 'node',
+      entry: 'project-generate.mjs',
+      protocol: 'project-generate/1',
+      engineVersion: '0.1.0',
+      entrySha256: `sha256:${sha256(generator)}`,
+      profiles: ['DEMO'],
+      data: 'references/knowledge',
+    },
     files,
   }
   manifest.content_fingerprint = projectSkillDigest(manifest)
@@ -83,6 +96,13 @@ describe('用户级知识库 Skill 存储', () => {
     expect(store.resolve('kb-mcu-demo-demo', '0.1.0', first.contentFingerprint)).toMatchObject({
       skillId: 'kb-mcu-demo-demo',
       version: '0.1.0',
+    })
+    expect(store.manifest(first).generator).toMatchObject({
+      entry: 'project-generate.mjs',
+      protocol: 'project-generate/1',
+      engineVersion: '0.1.0',
+      profiles: ['DEMO'],
+      data: 'references/knowledge',
     })
     expect(store.list()).toHaveLength(1)
 
@@ -167,6 +187,59 @@ describe('用户级知识库 Skill 存储', () => {
     store.recover()
     expect(existsSync(staging)).toBe(false)
   })
+
+  it('protects an active directory lock and can recover an abandoned empty lock', () => {
+    const root = temp()
+    const lock = join(root, '.registry.lock.d')
+    const owner = join(lock, `${process.pid}-${randomUUID()}`)
+    mkdirSync(lock)
+    writeFileSync(owner, '')
+    const store = new KnowledgeSkillStore({ root, lock: { waitMs: 50 } })
+    expect(errorCode(() => store.recover())).toBe('store_busy')
+    expect(existsSync(owner)).toBe(true)
+    rmSync(owner)
+    store.recover()
+    expect(existsSync(lock)).toBe(false)
+  })
+
+  it('serializes two processes recovering the same abandoned lock', async () => {
+    const root = temp()
+    const lock = join(root, '.registry.lock.d')
+    const dead = spawnSync(process.execPath, ['-e', ''])
+    expect(dead.status).toBe(0)
+    mkdirSync(lock)
+    writeFileSync(join(lock, `${dead.pid}-${randomUUID()}`), '')
+    writeFileSync(join(root, '.registry.lock'), JSON.stringify({ pid: dead.pid, at: Date.now() }))
+    const moduleUrl = pathToFileURL(join(import.meta.dirname, '../src/knowledge/skill-store.ts')).href
+    const childSource = `
+      import { existsSync, mkdirSync, rmdirSync, writeFileSync } from 'node:fs'
+      import { join } from 'node:path'
+      import { KnowledgeSkillStore } from ${JSON.stringify(moduleUrl)}
+      const [root, id, other] = process.argv.slice(1)
+      const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
+      writeFileSync(join(root, id), '')
+      const deadline = Date.now() + 4000
+      while (!existsSync(join(root, other)) && Date.now() < deadline) pause(5)
+      if (!existsSync(join(root, other))) throw new Error('second process did not reach the barrier')
+      const critical = join(root, 'critical')
+      const store = new KnowledgeSkillStore({ root })
+      store.updateProjectReference(join(root, id + '.json'), () => {
+        mkdirSync(critical)
+        return { previous: [], next: [], save() { pause(100); rmdirSync(critical) } }
+      })
+    `
+    const contender = (id: string, other: string) => new Promise<void>((resolve, reject) => {
+      const child = spawn(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', childSource, root, id, other],
+        { stdio: ['ignore', 'ignore', 'pipe'] })
+      let stderr = ''
+      child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+      child.on('error', reject)
+      child.on('close', code => code === 0 ? resolve() : reject(new Error(stderr || `child quit with ${code}`)))
+    })
+    await Promise.all([contender('first', 'second'), contender('second', 'first')])
+    expect(existsSync(lock)).toBe(false)
+    expect(existsSync(join(root, '.registry.lock'))).toBe(false)
+  }, 15_000)
 
   it('安装中断后可从 journal 恢复并重试同一包', () => {
     const source = buildSource()
@@ -274,6 +347,22 @@ describe('用户级知识库 Skill 存储', () => {
     release()
     other.remove(installed.skillId, installed.version)
     expect(other.get(installed.skillId, installed.version)).toBeUndefined()
+  })
+
+  it('releases a completed query while another writer holds the registry lock', () => {
+    const root = temp()
+    const store = new KnowledgeSkillStore({ root, lock: { waitMs: 20 } })
+    const installed = store.install(buildSource())
+    const release = store.acquireQueryReference(installed)
+    const lock = join(root, '.registry.lock')
+    writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now() }))
+    try {
+      release()
+      expect(existsSync(lock)).toBe(true)
+    } finally {
+      rmSync(lock, { force: true })
+    }
+    store.remove(installed.skillId, installed.version)
   })
 
   it('recovers a dead query lease while retaining leases owned by this process', () => {
@@ -384,5 +473,14 @@ describe('用户级知识库 Skill 存储', () => {
       Object.entries(badManifest).filter(([key]) => key !== 'content_fingerprint')))
     writeFileSync(badPath, JSON.stringify(badManifest, null, 2), 'utf8')
     expect(errorCode(() => new KnowledgeSkillStore({ root: temp() }).install(bad))).toBe('query_binding_missing')
+  })
+
+  it('records the generator hash', () => {
+    const source = buildSource()
+    const root = temp()
+    const store = new KnowledgeSkillStore({ root })
+    const installed = store.install(source)
+    expect(installed.generatorSha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(`sha256:${installed.generatorSha256}`).toBe(store.manifest(installed).generator?.entrySha256)
   })
 })

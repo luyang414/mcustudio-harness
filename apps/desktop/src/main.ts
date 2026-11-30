@@ -37,17 +37,22 @@ import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/d
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/agent-host/workspace-identity'
 import { ProjectWindowRegistry } from './project-window-registry.js'
-import { readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
+import { readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
+import { detectProjectMcuPart } from './project-mcu.js'
+import { createProjectGenerator, generatorEntry } from './project-generator.js'
+import type { ProjectGeneratorPin, ProjectGeneratorRequest } from './project-generator-contract.js'
+import { scanUsart1Source } from './mcu-usart-source.js'
+import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
-import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readKnowledgeReviews, reviewedForQuery, readProjectKnowledgeLock, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, reconcileSessionKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
 import { extractKnowledgeZip } from './knowledge-zip.js'
-import type { KnowledgeSkillPinInput, KnowledgeSkillAuthorizeInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
+import type { KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
 import type { HardwareViews } from './hardware-views-contract.js'
-import type { ClockInputs } from '@agent-desktop/desktop-host/knowledge'
+import { hardwareKnowledgeTarget, projectPackFor } from './hardware-knowledge-target.js'
 import { buildKnowledgeViewWorkerData } from './knowledge-view-worker-input.js'
 import { createProjectClockWatch } from './project-clock-watch.js'
 import { AccountClient, type AccountTokenStore } from './account-client.js'
@@ -1758,10 +1763,16 @@ if (!gotLock) {
     ipcMain.handle('desktop:project-info', async (event) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
+      const details = readProjectDetails(projectRoot)
+      const needsTarget = details.hardware === undefined || details.hardware.part.trim() === ''
+      const detection = needsTarget ? detectProjectMcuPart(projectRoot) : undefined
+      const hardwareTargets = installedHardwareTargets(new KnowledgeSkillStore({ root: appPaths.knowledgeDir }))
       return {
         root: projectRoot,
         projectId: projectIdForRoot(projectRoot),
-        details: readProjectDetails(projectRoot),
+        details,
+        ...(detection === undefined ? {} : { mcuDetection: detection }),
+        ...(hardwareTargets.length === 0 ? {} : { hardwareTargets }),
       }
     })
     ipcMain.handle('desktop:project-details-save', (event, input: unknown) => {
@@ -1775,29 +1786,19 @@ if (!gotLock) {
     })
 
     const knowledgeSkillStore = (): KnowledgeSkillStore => new KnowledgeSkillStore({ root: appPaths.knowledgeDir })
-    const knowledgeReviewPath = (): string => {
-      const override = app.isPackaged ? undefined : process.env.MCU_KNOWLEDGE_REVIEWS?.trim()
-      return override !== undefined && isAbsolute(override) ? override : defaultKnowledgeReviewFile()
-    }
     const projectReferenceTarget = (projectRoot: string): string => join(workspaceRealPath(projectRoot), 'mcustudio.json')
-    const skillView = (store: KnowledgeSkillStore, entry: KnowledgeSkillEntry, pins: readonly { skillId: string; version: string; contentFingerprint: string }[], reviews: ReturnType<typeof readKnowledgeReviews>, reviewProblem: string | undefined): KnowledgeSkillView => {
+    const skillView = (store: KnowledgeSkillStore, entry: KnowledgeSkillEntry, pins: readonly { skillId: string; version: string; contentFingerprint: string }[]): KnowledgeSkillView => {
       let manifest: KnowledgeSkillManifest | undefined
-      let problem = reviewProblem
+      let problem: string | undefined
       try {
         manifest = store.manifest(entry)
       } catch (error) {
-        problem ??= error instanceof Error ? error.message : String(error)
+        problem = error instanceof Error ? error.message : String(error)
       }
-      const review = reviewedForQuery(reviews, entry)
       return {
         skillId: entry.skillId,
         version: entry.version,
         contentFingerprint: entry.contentFingerprint,
-        integrity: entry.integrity,
-        documentsAuthorized: entry.authorization.documents,
-        executeAuthorized: entry.authorization.execute,
-        reviewed: review !== undefined,
-        ...(review === undefined ? {} : { review: { reviewer: review.reviewer, reviewedAt: review.reviewedAt } }),
         pinned: pins.some(pin => pin.skillId === entry.skillId && pin.version === entry.version
           && pin.contentFingerprint === entry.contentFingerprint),
         installedAt: entry.installedAt,
@@ -1807,8 +1808,7 @@ if (!gotLock) {
           domain: manifest.domain,
           target: manifest.target,
           capabilities: manifest.capabilities,
-          ...(manifest.license === undefined ? {} : { license: manifest.license }),
-          ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
+          ...(manifest.generator === undefined ? {} : { generator: manifest.generator }),
         }),
         ...(problem === undefined ? {} : { problem }),
       }
@@ -1823,15 +1823,13 @@ if (!gotLock) {
         lock = readProjectKnowledgeLock(projectRoot)
       }
       const pins = lock.skills
-      const reviews = readKnowledgeReviews(knowledgeReviewPath())
       return {
-        installed: store.list().map(entry => skillView(store, entry, pins, reviews, reviews.problem)),
+        installed: store.list().map(entry => skillView(store, entry, pins)),
         project: pins,
         targets: lock.targets,
         offlineProjects: recoveryProblem === undefined ? offlineProjectKnowledgeReferences(store) : [],
         ...(recoveryProblem === undefined ? {} : { recoveryProblem }),
         ...(lock.problem === undefined ? {} : { lockProblem: lock.problem }),
-        ...(reviews.problem === undefined ? {} : { reviewProblem: reviews.problem }),
       }
     }
     const hardwareConfigWatchers = new WeakMap<Electron.WebContents, ReturnType<typeof createProjectClockWatch>>()
@@ -1902,35 +1900,25 @@ if (!gotLock) {
       if (binding === undefined) throw new Error('当前 Host 未提供知识绑定状态')
       if (binding.status === 'unavailable') throw new Error(binding.problem ?? '当前宿主未启用知识库')
       if (binding.status === 'unbound') throw new Error(binding.problem ?? '当前会话尚未绑定知识包')
-      const details = readProjectDetails(projectRoot)
-      let part = binding.part ?? details?.hardware?.part.trim()
-      let packageName = binding.packageName ?? details?.hardware?.packageName.trim()
-      let pins = binding.skills
-      let source: 'session' | 'project' = 'session'
       const store = knowledgeSkillStore()
-      if (binding.status === 'preview') {
-        const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
-        if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
-        pins = lock.skills
-        part = lock.part
-        packageName = lock.packageName
-        source = 'project'
-      }
-      const requestIdentity = JSON.stringify({
-        hostInstanceId,
-        workspaceRoot: coding.workspaceRoot,
-        sessionId: coding.sessionId,
-        binding: coding.knowledgeBinding,
-        pins,
-      })
-      if (part === undefined || part === '' || packageName === undefined || packageName === '') {
+      const preview = binding.status === 'preview'
+      const lock = preview ? syncProjectKnowledgeReference(store, projectRoot) : readProjectKnowledgeLock(projectRoot)
+      if (preview && lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+      const target = hardwareKnowledgeTarget(binding, lock)
+      if (target === undefined) {
         throw new Error('请先在「工程」登记完整料号和封装')
       }
+      const { part, packageName, skills: pins } = target
+      const projectPack = lock.status === 'locked' ? projectPackFor(store, lock.skills, lock.part!, lock.packageName!) : undefined
       let match: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string } | undefined
       let integrityError: string | undefined
+      const unavailable: string[] = []
       for (const candidate of pins) {
         const entry = store.get(candidate.skillId, candidate.version)
-        if (entry === undefined || entry.contentFingerprint !== candidate.contentFingerprint) continue
+        if (entry === undefined || entry.contentFingerprint !== candidate.contentFingerprint) {
+          unavailable.push(`${candidate.skillId}@${candidate.version}`)
+          continue
+        }
         try {
           const manifest = store.manifest(entry)
           const parts = Array.isArray(manifest.target['parts'])
@@ -1948,31 +1936,37 @@ if (!gotLock) {
       }
       if (match === undefined) {
         if (integrityError !== undefined) throw new Error(`知识包完整性校验失败：${integrityError}`)
+        if (unavailable.length > 0) {
+          const projectHint = projectPack === undefined
+            ? ''
+            : `；工程锁定的 ${projectPack.skillId}@${projectPack.version} 可用，请新建会话后再读取硬件视图`
+          throw new Error(`当前会话绑定的知识包 ${unavailable.join('、')} 不在本机或指纹不符${projectHint}`)
+        }
         throw new Error('当前工程没有匹配料号的知识包版本')
       }
-      const entry = store.get(match.skillId, match.version)
-      if (entry === undefined) throw new Error('知识包版本不可用')
+      const entry = store.requireAvailable(match)
       const { inputs: clockInputs, revision: clockRevision } = hardwareConfigWatcher(event.sender)
         .readSnapshot(projectRoot, requestedSession, () => readProjectClockSnapshot(projectRoot, part, packageName))
       const views = await readHardwareViewsInWorker(entry, part, packageName, clockInputs)
       const latestCoding = client.snapshot()?.coding
-      const latestPins = binding.status === 'preview' ? readProjectKnowledgePins(projectRoot) : pins
-      const latestIdentity = latestCoding === undefined ? undefined : JSON.stringify({
-        hostInstanceId: client.instanceId,
-        workspaceRoot: latestCoding.workspaceRoot,
-        sessionId: latestCoding.sessionId,
-        binding: latestCoding.knowledgeBinding,
-        pins: latestPins,
-      })
+      const latestBinding = latestCoding?.knowledgeBinding
+      const latestLock = preview ? readProjectKnowledgeLock(projectRoot) : undefined
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending || !isStudioFrame(event)
-        || latestIdentity !== requestIdentity
+        || latestCoding === undefined || latestBinding === undefined || latestLock?.status === 'invalid'
+        || client.instanceId !== hostInstanceId || latestCoding.workspaceId !== coding.workspaceId
+        || latestCoding.sessionId !== coding.sessionId || latestCoding.agentPreset !== coding.agentPreset
+        || latestBinding.status !== binding.status
+        || JSON.stringify(hardwareKnowledgeTarget(latestBinding, latestLock)) !== JSON.stringify(target)
         || readProjectClockSnapshot(projectRoot, part, packageName).revision !== clockRevision) {
         throw new Error('硬件视图已过期：Host、知识绑定或工程时钟配置已变化，请重试')
       }
+      store.requireAvailable(match)
       return {
         ...views,
+        ...(projectPack === undefined ? {} : { projectPack }),
         clockRevision,
-        source,
+        sourceEvidence: scanUsart1Source(projectRoot),
+        source: preview ? 'project' : 'session',
         sessionId: requestedSession,
         projectRoot,
       }
@@ -1984,20 +1978,191 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改项目知识库')
       return projectRoot
     }
-    const installKnowledgeSkill = async (event: Electron.IpcMainInvokeEvent, sourceDirectory: string, zipSha256?: string): Promise<KnowledgeSkillsView | null> => {
+    const generatorPin = (value: unknown): ProjectGeneratorPin => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器绑定格式无效')
+      const row = value as Record<string, unknown>
+      for (const field of ['skillId', 'version', 'contentFingerprint']) {
+        if (typeof row[field] !== 'string' || row[field] === '') throw new Error(`生成器绑定缺少 ${field}`)
+      }
+      return {
+        skillId: row['skillId'] as string,
+        version: row['version'] as string,
+        contentFingerprint: row['contentFingerprint'] as string,
+      }
+    }
+    const generatorRequest = (value: unknown): ProjectGeneratorRequest => {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器请求格式无效')
+      const row = value as Record<string, unknown>
+      for (const field of ['projectRoot', 'sdkRoot', 'sdkVersion', 'part', 'package', 'projectName']) {
+        if (typeof row[field] !== 'string' || row[field] === '') throw new Error(`生成器请求缺少 ${field}`)
+      }
+      if (row['library'] !== 'HAL' && row['library'] !== 'LL') throw new Error('生成器 library 无效')
+      if (!['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'].includes(String(row['toolchain']))) throw new Error('生成器 toolchain 无效')
+      return row as unknown as ProjectGeneratorRequest
+    }
+    const generatorTarget = (pin: ProjectGeneratorPin): { directory: string; manifest: KnowledgeSkillManifest } => {
+      const store = knowledgeSkillStore()
+      const entry = store.resolve(pin.skillId, pin.version, pin.contentFingerprint)
+      const manifest = store.manifest(entry)
+      const directory = store.directory(entry)
+      return { directory, manifest }
+    }
+    const projectGenerator = createProjectGenerator()
+    const generatorPlans = new Map<string, { readonly receipt: Record<string, unknown>; readonly at: number }>()
+    const generatorPlanKey = (pin: ProjectGeneratorPin, planHash: string): string =>
+      `${pin.skillId}\u0000${pin.version}\u0000${pin.contentFingerprint}\u0000${planHash}`
+    const rememberGeneratorPlan = (pin: ProjectGeneratorPin, receipt: Record<string, unknown>): void => {
+      const planHash = receipt['planHash']
+      if (typeof planHash !== 'string') return
+      generatorPlans.set(generatorPlanKey(pin, planHash), { receipt, at: Date.now() })
+      if (generatorPlans.size > 20) {
+        const oldest = [...generatorPlans.entries()].sort((left, right) => left[1].at - right[1].at)[0]
+        if (oldest !== undefined) generatorPlans.delete(oldest[0])
+      }
+    }
+    ipcMain.handle('desktop:project-generator-choose-project-root', async event => {
+      requireKnowledgeSkillFrame(event)
+      if (window === undefined) return null
+      const selected = await dialog.showOpenDialog(window, { title: '选择空工程目录', properties: ['openDirectory'] })
+      return selected.canceled ? null : selected.filePaths[0] ?? null
+    })
+    ipcMain.handle('desktop:project-generator-choose-sdk-root', async event => {
+      requireKnowledgeSkillFrame(event)
+      if (window === undefined) return null
+      const selected = await dialog.showOpenDialog(window, { title: '选择 SDK 根目录', properties: ['openDirectory'] })
+      return selected.canceled ? null : selected.filePaths[0] ?? null
+    })
+    ipcMain.handle('desktop:project-generator-plan', async (event, raw: unknown) => {
+      requireKnowledgeSkillFrame(event)
+      const input = raw as { pin?: unknown; request?: unknown }
+      const pin = generatorPin(input?.pin)
+      const target = generatorTarget(pin)
+      const receipt = await projectGenerator.plan(target.directory, target.manifest, generatorRequest(input?.request))
+      rememberGeneratorPlan(pin, receipt)
+      return receipt
+    })
+    ipcMain.handle('desktop:project-generator-create', async (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
-      const owner = window
-      if (owner === undefined) return null
-      const pending = prepareKnowledgeSkillInstall(knowledgeSkillStore(), sourceDirectory, zipSha256)
-      const { response } = await dialog.showMessageBox(owner, {
-        title: '确认安装知识库 Skill', type: 'question',
-        message: '将此知识库 Skill 加入本机用户级内容库？',
-        detail: pending.detail, buttons: ['取消', '安装'], cancelId: 0, defaultId: 0,
+      const input = raw as { pin?: unknown; request?: unknown; planHash?: unknown }
+      const pin = generatorPin(input?.pin)
+      const request = generatorRequest(input?.request)
+      const planHash = input?.planHash
+      if (typeof planHash !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(planHash)) throw new Error('生成计划无效')
+      const cached = generatorPlans.get(generatorPlanKey(pin, planHash))
+      if (cached === undefined) throw new Error('请先生成并确认当前计划')
+      const planned = cached.receipt
+      if (planned['projectRoot'] !== request.projectRoot) throw new Error('生成计划与当前工程目录不一致')
+      const files = Array.isArray(planned['files']) ? planned['files'] : []
+      const warnings = Array.isArray(planned['warnings']) ? planned['warnings'] : []
+      if (window === undefined) throw new Error('窗口不可用')
+      const detail = [
+        `工程  ${request.projectRoot}`,
+        `工具链  ${request.toolchain}`,
+        `SDK  ${request.sdkRoot} @ ${request.sdkVersion}`,
+        `计划  ${planHash}`,
+        `文件  ${files.length}`,
+        ...warnings.map(warning => `警告  ${String(warning)}`),
+      ].join('\n')
+      const confirmation = await dialog.showMessageBox(window, {
+        title: '确认生成工程骨架', type: 'question',
+        message: '在空目录写入一次性工程骨架和 mcustudio.json？',
+        detail,
+        buttons: ['取消', '生成'], cancelId: 0, defaultId: 0,
       })
-      if (response !== 1 || !isStudioFrame(event)) return null
-      if (requireKnowledgeSkillFrame(event) !== projectRoot) return null
-      pending.install()
-      return knowledgeSkillsView(projectRoot)
+      if (confirmation.response !== 1 || requireKnowledgeSkillFrame(event) !== projectRoot) return null
+      generatorPlans.delete(generatorPlanKey(pin, planHash))
+      const freshTarget = generatorTarget(pin)
+      const entry = generatorEntry(freshTarget.directory, freshTarget.manifest)
+      const created = await projectGenerator.create(freshTarget.directory, freshTarget.manifest, {
+        request,
+        confirmation: {
+          packFingerprint: freshTarget.manifest.content_fingerprint,
+          entrySha256: entry.sha256,
+          planHash,
+          projectRoot: request.projectRoot,
+          sdkRoot: request.sdkRoot,
+          toolchain: request.toolchain,
+        },
+      })
+      const descriptor = created['projectDescriptor']
+      if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) {
+        throw new Error('生成回执缺少工程描述')
+      }
+      const saved = saveProjectConfig(request.projectRoot, descriptor, { expectedSha256: null })
+      return { ...created, projectConfig: saved, configWritten: true }
+    })
+    ipcMain.handle('desktop:project-generator-import', async (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      const input = raw as { pin?: unknown; request?: unknown }
+      const target = generatorTarget(generatorPin(input?.pin))
+      const request = input?.request as Record<string, unknown> | undefined
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) throw new Error('导入请求格式无效')
+      return projectGenerator.import(target.directory, target.manifest, { ...request, projectRoot })
+    })
+    ipcMain.handle('desktop:project-generator-apply-import', async (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      const input = raw as { pin?: unknown; request?: unknown }
+      const target = generatorTarget(generatorPin(input?.pin))
+      const request = input?.request as Record<string, unknown> | undefined
+      if (request === null || typeof request !== 'object' || Array.isArray(request)) throw new Error('导入请求格式无效')
+      const expectedSha256 = request['expectedSha256']
+      const expectedConfiguratorSha256 = request['expectedConfiguratorSha256']
+      if (!(expectedSha256 === null || typeof expectedSha256 === 'string' && /^sha256:[a-f0-9]{64}$/u.test(expectedSha256))) {
+        throw new Error('导入预览缺少 mcustudio.json 基线摘要')
+      }
+      if (typeof expectedConfiguratorSha256 !== 'string' || !/^sha256:[a-f0-9]{64}$/u.test(expectedConfiguratorSha256)) {
+        throw new Error('导入预览缺少配置器摘要')
+      }
+      const imported = await projectGenerator.import(target.directory, target.manifest, { ...request, projectRoot })
+      const merged = imported['merged']
+      if (merged === null || typeof merged !== 'object' || Array.isArray(merged)) throw new Error('导入结果缺少合并后的 mcustudio.json')
+      const saved = saveProjectConfig(projectRoot, merged, { expectedSha256 })
+      return { ...imported, wrote: true, merged: saved }
+    })
+    const pendingKnowledgeInstalls = new Map<string, {
+      readonly projectRoot: string
+      readonly install: () => unknown
+      readonly cleanup: () => void
+      readonly timer: NodeJS.Timeout
+    }>()
+    app.once('before-quit', () => {
+      for (const pending of pendingKnowledgeInstalls.values()) {
+        clearTimeout(pending.timer)
+        pending.cleanup()
+      }
+      pendingKnowledgeInstalls.clear()
+    })
+    const beginKnowledgeSkillInstall = (
+      event: Electron.IpcMainInvokeEvent,
+      sourceDirectory: string,
+      source: KnowledgeSkillInstallPreview['source'],
+      cleanup: () => void = () => {},
+    ): KnowledgeSkillInstallPreview => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      const pending = prepareKnowledgeSkillInstall(knowledgeSkillStore(), sourceDirectory)
+      const token = randomUUID()
+      const timer = setTimeout(() => {
+        const row = pendingKnowledgeInstalls.get(token)
+        if (row === undefined) return
+        pendingKnowledgeInstalls.delete(token)
+        row.cleanup()
+      }, 10 * 60_000)
+      timer.unref()
+      pendingKnowledgeInstalls.set(token, { projectRoot, install: pending.install, cleanup, timer })
+      return { token, source, ...pending.preview }
+    }
+    const takeKnowledgeInstall = (event: Electron.IpcMainInvokeEvent, raw: unknown): {
+      readonly projectRoot: string
+      readonly install: () => unknown
+      readonly cleanup: () => void
+    } => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (typeof raw !== 'string' || !/^[\da-f-]{36}$/u.test(raw)) throw new Error('无效的安装确认')
+      const pending = pendingKnowledgeInstalls.get(raw)
+      if (pending === undefined || pending.projectRoot !== projectRoot) throw new Error('安装确认已失效，请重新选择')
+      pendingKnowledgeInstalls.delete(raw)
+      clearTimeout(pending.timer)
+      return pending
     }
     ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
     ipcMain.handle('desktop:knowledge-skills-install-directory', async event => {
@@ -2007,7 +2172,7 @@ if (!gotLock) {
       const selected = await dialog.showOpenDialog(owner, { title: '选择知识库 Skill 目录', properties: ['openDirectory'] })
       const directory = selected.filePaths[0]
       if (selected.canceled || directory === undefined || !isStudioFrame(event)) return null
-      return await installKnowledgeSkill(event, directory)
+      return beginKnowledgeSkillInstall(event, directory, 'directory')
     })
     ipcMain.handle('desktop:knowledge-skills-install-zip', async event => {
       requireKnowledgeSkillFrame(event)
@@ -2020,12 +2185,29 @@ if (!gotLock) {
       const file = selected.filePaths[0]
       if (selected.canceled || file === undefined || !isStudioFrame(event)) return null
       const temporary = mkdtempSync(join(tmpdir(), 'kb-import-'))
+      let handedOff = false
       try {
         const archive = extractKnowledgeZip(file, join(temporary, 'content'))
-        return await installKnowledgeSkill(event, archive.directory, archive.sha256)
+        const preview = beginKnowledgeSkillInstall(event, archive.directory, 'zip',
+          () => rmSync(temporary, { recursive: true, force: true }))
+        handedOff = true
+        return preview
       } finally {
-        rmSync(temporary, { recursive: true, force: true })
+        if (!handedOff) rmSync(temporary, { recursive: true, force: true })
       }
+    })
+    ipcMain.handle('desktop:knowledge-skills-confirm-install', (event, raw: unknown) => {
+      const pending = takeKnowledgeInstall(event, raw)
+      try {
+        pending.install()
+      } finally {
+        pending.cleanup()
+      }
+      return knowledgeSkillsView(pending.projectRoot)
+    })
+    ipcMain.handle('desktop:knowledge-skills-cancel-install', (event, raw: unknown) => {
+      const pending = takeKnowledgeInstall(event, raw)
+      pending.cleanup()
     })
     ipcMain.handle('desktop:knowledge-skills-pin', (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
@@ -2042,6 +2224,8 @@ if (!gotLock) {
         if (lock.status === 'invalid' || lock.part === undefined || lock.packageName === undefined) {
           throw new Error(lock.problem ?? '请先设置工程的 MCU 料号与封装')
         }
+        const targetProblem = knowledgeTargetProblem(store, entry, lock.part, lock.packageName)
+        if (targetProblem !== undefined) throw new Error(targetProblem)
         const previous = lock.skills
         const next = [...previous.filter(pin => pin.skillId !== skillId), { skillId, version, contentFingerprint }]
         return { previous, next, save: () => { saveProjectKnowledgePins(projectRoot, next, previous) } }
@@ -2059,29 +2243,6 @@ if (!gotLock) {
         const next = previous.filter(pin => pin.skillId !== input.skillId)
         return { previous, next, save: () => { saveProjectKnowledgePins(projectRoot, next, previous) } }
       })
-      return knowledgeSkillsView(projectRoot)
-    })
-    ipcMain.handle('desktop:knowledge-skills-authorize', (event, raw: unknown) => {
-      const projectRoot = requireKnowledgeSkillFrame(event)
-      if (typeof raw !== 'object' || raw === null) throw new Error('无效的执行授权请求')
-      const input = raw as Partial<Extract<KnowledgeSkillAuthorizeInput, { execute: boolean }>>
-        & Partial<Extract<KnowledgeSkillAuthorizeInput, { documents: boolean }>>
-      if (input.projectRoot !== projectRoot || typeof input.skillId !== 'string' || typeof input.version !== 'string'
-        || typeof input.contentFingerprint !== 'string'
-        || !(typeof input.execute === 'boolean' && input.documents === undefined
-          || typeof input.documents === 'boolean' && input.execute === undefined)) throw new Error('无效的授权请求')
-      const store = knowledgeSkillStore()
-      const entry = store.get(input.skillId, input.version)
-      if (entry === undefined || entry.contentFingerprint !== input.contentFingerprint) throw new Error('知识库版本或指纹已变化')
-      if (input.execute) {
-        const reviews = readKnowledgeReviews(knowledgeReviewPath())
-        if (reviews.problem !== undefined && reviews.problem !== 'knowledge review records are not configured') {
-          throw new Error(`受信审阅记录不可用：${reviews.problem}`)
-        }
-        if (reviewedForQuery(reviews, entry) === undefined) throw new Error('该版本没有受信审阅记录，不能授权执行')
-      }
-      if (input.documents !== undefined) store.setDocumentAuthorization(input.skillId, input.version, input.documents, input.contentFingerprint)
-      else if (input.execute !== undefined) store.setExecutionAuthorization(input.skillId, input.version, input.execute, input.contentFingerprint)
       return knowledgeSkillsView(projectRoot)
     })
     ipcMain.handle('desktop:knowledge-skills-remove', (event, raw: unknown) => {
@@ -2116,7 +2277,7 @@ if (!gotLock) {
       const { response } = await dialog.showMessageBox(owner, {
         title: '解除离线工程知识登记', type: 'question',
         message: '解除此离线工程在本机知识库中的版本保护？',
-        detail: [registration.projectRoot, ...registration.pins.map(pin => `${pin.skillId}@${pin.version} ${pin.contentFingerprint}`)].join('\n'),
+        detail: [registration.projectRoot, ...registration.pins.map(pin => `${pin.skillId}@${pin.version}`)].join('\n'),
         buttons: ['取消', '解除登记'], cancelId: 0, defaultId: 0,
       })
       if (response !== 1 || owner !== window || requireKnowledgeSkillFrame(event) !== projectRoot) return null

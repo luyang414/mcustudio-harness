@@ -1,5 +1,5 @@
 import type {
-  KnowledgeSkillAuthorizeInput, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView,
+  KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView,
 } from '../../src/knowledge-skills-contract.js'
 import { describe, expect, it, vi } from 'vitest'
 import { createKnowledgeSkillsActions, type KnowledgeSkillsState } from '../src/mcu/ProjectKnowledgeSkillsCard'
@@ -14,33 +14,38 @@ const skill: KnowledgeSkillView = {
   domain: 'mcu',
   target: { kind: 'mcu-series', vendor: 'demo', series: 'DEMO', parts: ['DEMO-1'] },
   capabilities: ['usart'],
-  license: 'Demo license',
-  distribution: 'local_only',
-  integrity: 'docs-only',
-  documentsAuthorized: true,
-  executeAuthorized: false,
-  reviewed: true,
   pinned: false,
   installedAt: '2026-11-29T00:00:00.000Z',
 }
 const view: KnowledgeSkillsView = { installed: [skill], project: [], targets: [] }
 const pinned: KnowledgeSkillsView = { ...view, project: [{ skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint }] }
-const authorized: KnowledgeSkillsView = { ...view, installed: [{ ...skill, executeAuthorized: true }] }
+const preview: KnowledgeSkillInstallPreview = {
+  token: '00000000-0000-4000-8000-000000000000',
+  source: 'zip',
+  title: 'Demo MCU',
+  skillId: skill.skillId,
+  version: skill.version,
+  packageId: 'demo.mcu',
+  target: 'mcu-series · demo · DEMO',
+  parts: ['DEMO-1'],
+  capabilities: ['usart'],
+}
 
-function setup(initial: KnowledgeSkillsView = view, confirm = vi.fn(() => true)) {
+function setup(initial: KnowledgeSkillsView = view) {
   const abort = new AbortController()
   const client = {
     list: vi.fn(async () => initial),
-    installDirectory: vi.fn(async () => initial),
-    installZip: vi.fn(async () => initial as KnowledgeSkillsView | null),
+    installDirectory: vi.fn(async () => preview as KnowledgeSkillInstallPreview | null),
+    installZip: vi.fn(async () => preview as KnowledgeSkillInstallPreview | null),
+    confirmInstall: vi.fn(async () => view),
+    cancelInstall: vi.fn(async () => {}),
     pin: vi.fn(async (_input: KnowledgeSkillPinInput) => pinned),
     unpin: vi.fn(async (_input: { readonly projectRoot: string; readonly skillId: string }) => view),
-    authorize: vi.fn(async (_input: KnowledgeSkillAuthorizeInput) => authorized),
     remove: vi.fn(async (_input: KnowledgeSkillRemoveInput) => ({ ...view, installed: [] })),
     forgetOfflineProject: vi.fn(async (_input: { projectRoot: string; opId: string }) => view as KnowledgeSkillsView | null),
   }
   const render = vi.fn<(state: KnowledgeSkillsState) => void>()
-  const actions = createKnowledgeSkillsActions(projectRoot, { knowledgeSkills: client }, abort.signal, render, confirm)
+  const actions = createKnowledgeSkillsActions(projectRoot, { knowledgeSkills: client }, abort.signal, render)
   return { actions, client, abort, render }
 }
 
@@ -79,42 +84,6 @@ describe('项目知识库 Skill 管理', () => {
     expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'ready', view, notice: '已解除当前工程锁定。' }))
   })
 
-  it('没有受信审阅时不调用执行授权', async () => {
-    const unreviewed = { ...view, installed: [{ ...skill, reviewed: false }] }
-    const { actions, client, render } = setup(unreviewed)
-    await actions.load()
-    await actions.authorize(unreviewed.installed[0]!, true)
-    expect(client.authorize).not.toHaveBeenCalled()
-    expect(render).toHaveBeenLastCalledWith(expect.objectContaining({
-      phase: 'ready', error: expect.stringContaining('没有受信审阅记录'),
-    }))
-  })
-
-  it('受信审阅命中且用户确认后才授权执行', async () => {
-    const confirm = vi.fn(() => false)
-    const { actions, client, render } = setup(view, confirm)
-    await actions.load()
-    await actions.authorize(skill, true)
-    expect(confirm).toHaveBeenCalledOnce()
-    expect(client.authorize).not.toHaveBeenCalled()
-
-    confirm.mockReturnValue(true)
-    await actions.authorize(skill, true)
-    expect(client.authorize).toHaveBeenCalledExactlyOnceWith({
-      projectRoot, skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint, execute: true,
-    })
-    expect(render).toHaveBeenLastCalledWith(expect.objectContaining({ phase: 'ready', view: authorized }))
-  })
-
-  it('binds document revocation to the shown fingerprint without changing execution authorization', async () => {
-    const { actions, client } = setup(authorized)
-    await actions.load()
-    await actions.authorizeDocuments(authorized.installed[0]!, false)
-    expect(client.authorize).toHaveBeenCalledExactlyOnceWith({
-      projectRoot, skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint, documents: false,
-    })
-  })
-
   it('工程仍锁定时拒绝从本机移除', async () => {
     const { actions, client, render } = setup(pinned)
     await actions.load()
@@ -125,11 +94,26 @@ describe('项目知识库 Skill 管理', () => {
     }))
   })
 
-  it('解锁并确认后移除本机内容', async () => {
-    const { actions, client } = setup()
+  it('移除前请求确认，确认后移除本机内容', async () => {
+    const { actions, client, render } = setup()
     await actions.load()
     await actions.remove(skill)
+    expect(client.remove).not.toHaveBeenCalled()
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view, removing: skill })
+    await actions.confirmRemove()
     expect(client.remove).toHaveBeenCalledExactlyOnceWith({ projectRoot, skillId: skill.skillId, version: skill.version })
+    expect(render).toHaveBeenLastCalledWith(expect.objectContaining({
+      phase: 'ready', view: { ...view, installed: [] }, notice: '已从本机内容库移除。',
+    }))
+  })
+
+  it('取消移除时关闭确认弹窗', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    await actions.remove(skill)
+    await actions.cancelRemove()
+    expect(client.remove).not.toHaveBeenCalled()
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view })
   })
 
   it('取消安装选择时保留当前视图', async () => {
@@ -138,6 +122,25 @@ describe('项目知识库 Skill 管理', () => {
     await actions.load()
     await actions.installZip()
     expect(client.installZip).toHaveBeenCalledOnce()
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view })
+  })
+
+  it('安装前展示预览，确认后关闭并提示', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    await actions.installZip()
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view, install: preview })
+    await actions.confirmInstall()
+    expect(client.confirmInstall).toHaveBeenCalledExactlyOnceWith(preview.token)
+    expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view, notice: '已安装 Demo MCU。' })
+  })
+
+  it('取消待确认安装后清理 Host 侧暂存', async () => {
+    const { actions, client, render } = setup()
+    await actions.load()
+    await actions.installZip()
+    await actions.cancelInstall()
+    expect(client.cancelInstall).toHaveBeenCalledExactlyOnceWith(preview.token)
     expect(render).toHaveBeenLastCalledWith({ phase: 'ready', view })
   })
 

@@ -518,21 +518,17 @@ export function packVersionLabel(view: Pick<HardwareViews, 'pack' | 'source' | '
   return same ? session : `会话包版本 ${session} / 工程包版本 ${project}`
 }
 
-export function HardwarePageHeader({ view, onReload }: {
+export function HardwarePageActions({ view, onReload }: {
   readonly view: Pick<HardwareViews, 'device' | 'pack' | 'source' | 'projectPack'>
   readonly onReload: () => void
 }) {
+  const meta = `${view.device.part} · ${view.device.package} · ${packVersionLabel(view)}`
   return (
-    <header className={styles.header}>
-      <div>
-        <h1>硬件</h1>
-        <p className={styles.subtitle}>{view.device.part} · {view.device.package} · {packVersionLabel(view)}</p>
-      </div>
-      <div className={styles.headerActions}>
-        <span className={styles.source}>{view.source === 'session' ? '会话快照' : '工程锁预览'}</span>
-        <button type="button" onClick={onReload}>重新读取</button>
-      </div>
-    </header>
+    <>
+      <span className={styles.pageMeta} title={meta}>{meta}</span>
+      <span className={styles.source}>{view.source === 'session' ? '会话快照' : '工程锁预览'}</span>
+      <button type="button" onClick={onReload}>重新读取</button>
+    </>
   )
 }
 
@@ -625,8 +621,8 @@ export function HardwareView({ sessionId }: { sessionId: string }) {
   }
   return (
     <section className={styles.page} aria-label="硬件">
-      <HardwarePageHeader view={view} onReload={() => setReload(value => value + 1)} />
       <HardwarePage
+        actions={<HardwarePageActions view={view} onReload={() => setReload(value => value + 1)} />}
         initialTab={activeTab}
         onTabChange={setActiveTab}
         pin={<PinPanel view={view} />}

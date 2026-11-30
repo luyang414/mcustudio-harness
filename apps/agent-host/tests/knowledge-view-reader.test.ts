@@ -316,14 +316,72 @@ describe('knowledge-view-reader', () => {
     const usart3 = views.peripheral.instances.find(item => item.name === 'USART3')?.modules.flatMap(module => module.parameters).find(item => item.key === 'Mode')
     expect(usart3?.options).toHaveLength(5)
 
-    expect(views.clock.selected.consumerPath).toEqual([
+    expect(views.clock.selected?.consumerPath).toEqual([
       'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'USART1_CLK'
     ])
-    expect(views.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, USART1_CLK: 8_000_000 })
+    expect(views.clock.selected?.values).toMatchObject({ PCLK_CLK: 8_000_000, USART1_CLK: 8_000_000 })
     expect(views.clock.paths.find(item => item.instance === 'TIM2')?.consumerPath)
       .toEqual(['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'])
     expect(views.clock.paths.find(item => item.instance === 'ADC1')?.consumerPath)
       .toEqual(['SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'])
+  })
+
+  it('reads an installed fixed-clock pack with native clock IDs and a UART0 instance', () => {
+    const pack = buildPack(temp(), directory => {
+      write(join(directory, 'references/knowledge/devices/DEMO-1/ips.json'), JSON.stringify({
+        instances: { UART0: { ipType: 'USART', profile: '1.0', rcc: { source: 'MAIN' } } },
+      }))
+      write(join(directory, 'references/knowledge/clock.json'), JSON.stringify({
+        format: 'mcu-clock-tree/1',
+        series: 'DEMO',
+        layout: { trunk: 'MAIN_CLK', buses: ['SLOW_CLK'] },
+        nodes: [
+          { id: 'IRC_SRC', kind: 'source', label: 'IRC', fixedHz: 12_000_000 },
+          { id: 'MAIN_CLK', kind: 'output', label: 'MAIN', inid: 'IRC_SRC' },
+          { id: 'SLOW_DIV', kind: 'divider', label: 'SLOWDIV', inid: 'MAIN_CLK', fixedFactor: 2 },
+          { id: 'SLOW_CLK', kind: 'output', label: 'SLOW', inid: 'SLOW_DIV' },
+          { id: 'UART0_CLK', kind: 'output', label: 'UART0', inid: 'SLOW_CLK' },
+        ],
+        consumerPaths: { UART0: ['MAIN_CLK', 'SLOW_DIV', 'SLOW_CLK', 'UART0_CLK'] },
+      }))
+    })
+    const { store, entry } = install(pack)
+    const views = readInstalledKnowledgeViews(store, entry, { part: 'DEMO-1', packageName: 'LQFP64' })
+
+    expect(views.health.gaps).toEqual([])
+    expect(views.clock.layout).toEqual({ trunk: 'MAIN_CLK', buses: ['SLOW_CLK'] })
+    expect(views.clock.selected).toMatchObject({
+      instance: 'UART0',
+      activePath: ['IRC_SRC', 'MAIN_CLK', 'SLOW_DIV', 'SLOW_CLK', 'UART0_CLK'],
+      values: { UART0_CLK: 6_000_000 },
+    })
+  })
+
+  it('accepts a fixed-clock pack without peripheral consumers', () => {
+    const pack = buildPack(temp(), directory => {
+      write(join(directory, 'references/knowledge/devices/DEMO-1/ips.json'), JSON.stringify({ instances: {} }))
+      write(join(directory, 'references/knowledge/clock.json'), JSON.stringify({
+        format: 'mcu-clock-tree/1',
+        series: 'DEMO',
+        nodes: [{ id: 'IRC_SRC', kind: 'source', label: 'IRC', fixedHz: 12_000_000 }],
+      }))
+    })
+    const { store, entry } = install(pack)
+    const views = readInstalledKnowledgeViews(store, entry, { part: 'DEMO-1', packageName: 'LQFP64' })
+
+    expect(views.health.gaps).toEqual([])
+    expect(views.clock.paths).toEqual([])
+    expect(views.clock.selected).toBeNull()
+    expect(views.clock.values).toEqual({ IRC_SRC: 12_000_000 })
+  })
+
+  it('reports a missing path for an explicitly requested instance', () => {
+    const { store, entry } = install(buildPack(temp()))
+    const views = readInstalledKnowledgeViews(store, entry, {
+      part: 'DEMO-1', packageName: 'LQFP64', instance: 'UART0',
+    })
+
+    expect(views.health.gaps).toContain('clock.paths: UART0: no consumerPath')
   })
 
   it('does not execute query.cjs during a read', () => {
@@ -373,24 +431,24 @@ describe('knowledge-view-reader', () => {
       part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
       clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2' }),
     })
-    expect(tim.clock.selected.consumerPath).toEqual([
+    expect(tim.clock.selected?.consumerPath).toEqual([
       'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
     ])
-    expect(tim.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(tim.clock.selected?.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
     expect(tim.clock.paths.find(item => item.instance === 'ADC1')?.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: null })
     const adc = readInstalledKnowledgeViews(store, entry, {
       part: 'DEMO-1', packageName: 'LQFP64', instance: 'ADC1',
       clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div4' }),
     })
-    expect(adc.clock.selected.consumerPath).toEqual([
+    expect(adc.clock.selected?.consumerPath).toEqual([
       'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
     ])
-    expect(adc.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: 2_000_000 })
+    expect(adc.clock.selected?.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: 2_000_000 })
     const invalidDivider = readInstalledKnowledgeViews(store, entry, {
       part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
       clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div5' }),
     })
-    expect(invalidDivider.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(invalidDivider.clock.selected?.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
     expect(invalidDivider.clock.paths.find(item => item.instance === 'ADC1')?.values).toMatchObject({ PCLK_CLK: 8_000_000, ADC_CLK: null })
   })
 
@@ -443,13 +501,13 @@ describe('knowledge-view-reader', () => {
         HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1', APB_DIV: 'div2', ADC_DIV: 'div4',
       }),
     })
-    expect(complete.clock.selected.consumerPath).toEqual([
+    expect(complete.clock.selected?.consumerPath).toEqual([
       'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
     ])
-    expect(complete.clock.selected.activePath).toEqual([
+    expect(complete.clock.selected?.activePath).toEqual([
       'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
     ])
-    expect(complete.clock.selected.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
+    expect(complete.clock.selected?.values).toMatchObject({ PCLK_CLK: 8_000_000, TIM_PCLK_CLK: 16_000_000, TIM2_CLK: 16_000_000 })
     expect(complete.clock.paths.find(item => item.instance === 'ADC1')?.activePath).toEqual([
       'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
     ])
@@ -459,7 +517,7 @@ describe('knowledge-view-reader', () => {
       part: 'DEMO-1', packageName: 'LQFP64', instance: 'TIM2',
       clockInputs: clockConfig({ HSI_SRC: 16_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div1' }),
     })
-    expect(partial.clock.selected.activePath).toBeNull()
+    expect(partial.clock.selected?.activePath).toBeNull()
   })
 
   const realPack = 'D:/WorkSpace/AI/chip-knowledge-design/build/knowledge-skills/kb-mcu-puya-py32f072e'
@@ -483,10 +541,10 @@ describe('knowledge-view-reader', () => {
       .flatMap(module => module.parameters).find(item => item.key === 'DataHoldTimeSel')?.removed).toBe(true)
     expect(views.peripheral.instances.find(item => item.name === 'TIM3')?.modules
       .flatMap(module => module.parameters).find(item => item.key === 'CounterPeriod')?.effectiveValue).toBe(65535)
-    expect(views.clock.selected.consumerPath).toEqual([
+    expect(views.clock.selected?.consumerPath).toEqual([
       'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
     ])
-    expect(views.clock.selected.values).toMatchObject({ PCLK_CLK: 6_000_000, ADC_CLK: 3_000_000 })
+    expect(views.clock.selected?.values).toMatchObject({ PCLK_CLK: 6_000_000, ADC_CLK: 3_000_000 })
 
     const complete = readKnowledgeViewsFromSource(
       { directory: realPack, manifest },
@@ -498,10 +556,10 @@ describe('knowledge-view-reader', () => {
         ),
       },
     )
-    expect(complete.clock.selected.activePath).toEqual([
+    expect(complete.clock.selected?.activePath).toEqual([
       'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'TIM_DIV', 'TIM_PCLK_CLK', 'TIM2_CLK'
     ])
-    expect(complete.clock.selected.values).toMatchObject({ PCLK_CLK: 6_000_000, TIM_PCLK_CLK: 6_000_000, TIM2_CLK: 6_000_000 })
+    expect(complete.clock.selected?.values).toMatchObject({ PCLK_CLK: 6_000_000, TIM_PCLK_CLK: 6_000_000, TIM2_CLK: 6_000_000 })
     expect(complete.clock.paths.find(item => item.instance === 'ADC1')?.activePath).toEqual([
       'HSI_SRC', 'SYSCLK_SEL', 'SYSCLK_CLK', 'AHB_DIV', 'HCLK_CLK', 'APB_DIV', 'PCLK_CLK', 'ADC_DIV', 'ADC_CLK'
     ])

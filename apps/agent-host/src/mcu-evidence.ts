@@ -35,8 +35,20 @@ function command(skillsRoot: string, raw: unknown) {
   return { stage, args, action: stage === 'function' ? 'send' : action }
 }
 
+const SOURCE_EDIT_TOOLS = new Set(['write_file', 'edit_file', 'move_file', 'delete_file'])
+
 function count(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 0xffffffff
+}
+
+function argValue(args: readonly string[], name: string): string | undefined {
+  const index = args.indexOf(name)
+  if (index >= 0) return args[index + 1]
+  return args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1)
+}
+
+function digest(value: unknown): value is string {
+  return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/u.test(value)
 }
 
 function receiptFrom(details: Record<string, unknown> | undefined) {
@@ -49,8 +61,8 @@ export function observeMcuCommand(skillsRoot: string, args: unknown, rawDetails:
   const invocation = command(skillsRoot, args)
   if (invocation === undefined) return undefined
   const { stage } = invocation
-  const row = (status: Observation['status'], value?: number): Observation => ({
-    stage, status, evidence, ...(value === undefined ? {} : { count: value }),
+  const row = (status: Observation['status'], value?: number, extra?: Pick<Observation, 'project' | 'target' | 'sourceManifestSha256' | 'artifactSha256'>): Observation => ({
+    stage, status, evidence, ...(value === undefined ? {} : { count: value }), ...extra,
   })
   const unavailable = row('insufficient-evidence')
   const commandDetails = record(rawDetails)
@@ -58,10 +70,32 @@ export function observeMcuCommand(skillsRoot: string, args: unknown, rawDetails:
   if (receipt === undefined || receipt['action'] !== invocation.action
     || receipt['schemaVersion'] !== undefined && receipt['schemaVersion'] !== 1) return unavailable
   if (stage === 'build') {
-    const errors = record(receipt['metrics'])?.['errors']
     const status = receipt['status']
-    if (!count(errors) || typeof commandDetails?.['exitCode'] !== 'number' || status !== 'ok' && status !== 'error') return unavailable
-    return row(receipt['status'] === 'ok' && commandDetails?.['exitCode'] === 0 && errors === 0 ? 'passed' : 'failed')
+    const errors = record(receipt['metrics'])?.['errors']
+    const receiptDetails = record(receipt['details'])
+    if (status === 'error' && receiptDetails?.['source_changed_during_build'] === true) return row('failed')
+    // Keil's explicit failure receipt has an error object but no metrics; a
+    // non-zero exit is still a definite build failure, not missing evidence.
+    if (status === 'error' && typeof commandDetails?.['exitCode'] === 'number' && commandDetails.exitCode !== 0) return row('failed')
+    if (status !== 'ok' || typeof commandDetails?.['exitCode'] !== 'number' || !count(errors)) return unavailable
+    const details = record(receipt['details'])
+    const project = argValue(invocation.args, '--project')
+    const target = argValue(invocation.args, '--target') ?? ''
+    if (details === undefined || project === undefined || details['project'] !== project || details['target'] !== target) return unavailable
+    const manifest = details['source_manifest_sha256']
+    const after = details['source_manifest_after']
+    if (!digest(manifest) || !digest(after)) return unavailable
+    const artifactHashes = record(details['artifact_sha256'])
+    const artifact = ['hex_file', 'axf_file', 'bin_file'].map(key => artifactHashes?.[key]).find(digest)
+    if (artifactHashes === undefined || artifact === undefined) return unavailable
+    const ownership = {
+      project,
+      target,
+      sourceManifestSha256: manifest,
+      artifactSha256: artifact,
+    }
+    if (after !== manifest) return row('failed', undefined, ownership)
+    return row(commandDetails.exitCode === 0 && errors === 0 ? 'passed' : 'failed', undefined, ownership)
   }
   const details = record(receipt['details'])
   if (receipt['status'] !== 'ok' || commandDetails?.['exitCode'] !== 0 || details === undefined) return unavailable
@@ -108,9 +142,15 @@ export function projectMcuEvidence(
   const observations = new Map<Observation['stage'], Observation>()
   let turnId: string | undefined
   let finalId: string | undefined
+  let sourceChangedAfterBuild = false
   const finish = () => {
     if (finalId === undefined) return
     for (const { stage } of calls.values()) observations.set(stage, { stage, status: 'insufficient-evidence' })
+    // A build result is only valid for the source state it consumed. A later
+    // source edit in the same turn makes the old receipt stale, not passed.
+    if (sourceChangedAfterBuild && observations.has('build')) {
+      observations.set('build', { stage: 'build', status: 'insufficient-evidence' })
+    }
     if (observations.size > 0) results.set(finalId, [...observations.values()])
   }
   for (const { id, message } of history) {
@@ -118,22 +158,27 @@ export function projectMcuEvidence(
       finish()
       calls.clear()
       observations.clear()
+      sourceChangedAfterBuild = false
       turnId = id
       finalId = undefined
     } else if (message.role === 'assistant') {
       finalId = message.stopReason === 'stop' && message.content.some(block => block.type === 'text' && block.text.trim() !== '')
         && !message.content.some(block => block.type === 'toolCall') ? id : undefined
       for (const block of message.content) {
-        if (block.type === 'toolCall' && block.name === 'exec_command') {
-          const invocation = command(skillsRoot, block.arguments)
-          if (invocation !== undefined) calls.set(block.id, { args: block.arguments, stage: invocation.stage })
-        }
+        if (block.type !== 'toolCall') continue
+        const invocation = block.name === 'exec_command' ? command(skillsRoot, block.arguments) : undefined
+        // Any unknown shell command after a build may have changed a source
+        // file; known build/flash/debug/serial scripts keep their own stages.
+        if (observations.has('build') && (SOURCE_EDIT_TOOLS.has(block.name)
+          || (block.name === 'exec_command' && invocation === undefined))) sourceChangedAfterBuild = true
+        if (invocation !== undefined) calls.set(block.id, { args: block.arguments, stage: invocation.stage })
       }
     } else if (turnId !== undefined && finalId === undefined && message.role === 'toolResult' && calls.has(message.toolCallId)) {
       const observation = observeMcuCommand(skillsRoot, calls.get(message.toolCallId)?.args, message.details,
         { sessionId, turnId, messageId: id, toolCallId: message.toolCallId })
       calls.delete(message.toolCallId)
       if (observation === undefined) continue
+      if (observation.stage === 'build') sourceChangedAfterBuild = false
       const prior = observations.get(observation.stage)
       if (prior?.stage === 'debug' && prior.status === 'failed' && observation.status === 'breakpoint-hit') continue
       observations.set(observation.stage, observation)

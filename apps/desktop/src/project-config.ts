@@ -1,21 +1,20 @@
 /**
- * 工程资料：读取并校验工程根的 `mcustudio.json` 中用户登记的硬件／声明资料。
+ * 工程资料：读取并校验工程根的 `mcustudio.json` 中用户登记的硬件资料。
  *
  * 共享配置只包含用户登记的工程资料，不授予任何权限，也不包含本机工具路径。
  * 构建入口由 embeddedskills 执行，本模块不再读取构建定义。
  */
 import { isUtf8 } from 'node:buffer'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
 import {
-  PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
-  type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
+  PROJECT_DETAIL_TEXT_LIMIT,
+  type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
 } from './project-details.js'
 
+export type { HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
 export { readProjectClockInputs, readProjectClockSnapshot } from '@agent-desktop/desktop-host/knowledge'
-
-export type { DeclarationDraft, HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -30,18 +29,25 @@ type DetailFields<T> = { [K in keyof T]: T[K] extends boolean ? 'boolean' : numb
 const HARDWARE_FIELDS: DetailFields<HardwareDraft> = {
   part: PROJECT_DETAIL_TEXT_LIMIT,
   packageName: PROJECT_DETAIL_TEXT_LIMIT,
-  board: PROJECT_DETAIL_TEXT_LIMIT,
-  note: PROJECT_DETAIL_LONG_TEXT_LIMIT,
-  wire: 'boolean',
-  target: 'boolean',
 }
 
-const DECLARATION_FIELDS: DetailFields<DeclarationDraft> = {
-  sdk: PROJECT_DETAIL_TEXT_LIMIT,
-  hal: PROJECT_DETAIL_TEXT_LIMIT,
-  pack: PROJECT_DETAIL_TEXT_LIMIT,
-  macros: PROJECT_DETAIL_LONG_TEXT_LIMIT,
-  note: PROJECT_DETAIL_LONG_TEXT_LIMIT,
+interface LegacyHardwareDraft {
+  part: string
+  packageName: string
+  board: string
+  note: string
+  wire: boolean
+  target: boolean
+}
+
+/** 旧版 6 字段硬件对象只做读取兼容；下一次保存会收敛为 2 字段。 */
+const LEGACY_HARDWARE_FIELDS: DetailFields<LegacyHardwareDraft> = {
+  part: PROJECT_DETAIL_TEXT_LIMIT,
+  packageName: PROJECT_DETAIL_TEXT_LIMIT,
+  board: PROJECT_DETAIL_TEXT_LIMIT,
+  note: 1024,
+  wire: 'boolean',
+  target: 'boolean',
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -68,23 +74,24 @@ function readDraft<T>(input: unknown, fields: DetailFields<T>): T | undefined {
   return Object.fromEntries(entries) as T
 }
 
+function readHardware(input: unknown): HardwareDraft | undefined {
+  const current = readDraft(input, HARDWARE_FIELDS)
+  if (current !== undefined) return current
+  const legacy = readDraft(input, LEGACY_HARDWARE_FIELDS)
+  return legacy === undefined ? undefined : { part: legacy.part, packageName: legacy.packageName }
+}
+
 function detailsFrom(config: Record<string, unknown>): ProjectDetails {
-  const hardware = readDraft(config['hardware'], HARDWARE_FIELDS)
-  const declaration = readDraft(config['declaration'], DECLARATION_FIELDS)
-  return {
-    ...(hardware === undefined ? {} : { hardware }),
-    ...(declaration === undefined ? {} : { declaration }),
-  }
+  const hardware = readHardware(config['hardware'])
+  return hardware === undefined ? {} : { hardware }
 }
 
 function validateDetailsPatch(input: unknown): ProjectDetailsPatch {
   if (isPlainRecord(input) && Reflect.ownKeys(input).length === 1) {
-    const hardware = readDraft(Object.getOwnPropertyDescriptor(input, 'hardware')?.value, HARDWARE_FIELDS)
+    const hardware = readHardware(Object.getOwnPropertyDescriptor(input, 'hardware')?.value)
     if (hardware !== undefined) return { hardware }
-    const declaration = readDraft(Object.getOwnPropertyDescriptor(input, 'declaration')?.value, DECLARATION_FIELDS)
-    if (declaration !== undefined) return { declaration }
   }
-  throw new Error('工程资料格式无效，请检查字段及长度。')
+  throw new Error('工程资料格式无效，请检查料号与封装。')
 }
 
 function sameFile(left: BigIntStats, right: BigIntStats): boolean {
@@ -94,6 +101,13 @@ function sameFile(left: BigIntStats, right: BigIntStats): boolean {
 function unchangedConfig(before: BigIntStats, current: BigIntStats): boolean {
   return current.isFile() && current.nlink === 1n && sameFile(before, current)
     && before.size === current.size && before.mtimeNs === current.mtimeNs && before.ctimeNs === current.ctimeNs
+}
+
+function configDigest(path: string): string | null {
+  const file = lstatSync(path, { bigint: true, throwIfNoEntry: false })
+  if (file === undefined) return null
+  if (!file.isFile() || file.nlink !== 1n) throw new Error('mcustudio.json 不是工程根目录中的普通文件。')
+  return `sha256:${createHash('sha256').update(readFileSync(path)).digest('hex')}`
 }
 
 function readDetailsConfig(projectRoot: string, allowCreate = false) {
@@ -149,18 +163,17 @@ const losslessJson = JSON as JSON & {
   rawJSON(source: string): unknown
 }
 
-/** 只更新一个资料节。调用者提供已登记的工程根，失败通过异常报告。 */
+/** 只更新硬件资料节。调用者提供已登记的工程根，失败通过异常报告。 */
 export function saveProjectDetails(root: string, input: unknown): ProjectDetails {
   const patch = validateDetailsPatch(input)
   const current = readDetailsConfig(root, true)
-  const key = patch.hardware === undefined ? 'declaration' : 'hardware'
   const previousDetails = detailsFrom(current.config)
-  if (JSON.stringify(previousDetails[key]) === JSON.stringify(patch[key])) return previousDetails
+  if (JSON.stringify(current.config['hardware']) === JSON.stringify(patch.hardware)) return previousDetails
 
   const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
     typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
   )) as Record<string, unknown>
-  const next = `${JSON.stringify({ ...preserved, ...patch }, null, 2)}\n`
+  const next = `${JSON.stringify({ ...preserved, hardware: patch.hardware }, null, 2)}\n`
   const assertCurrent = (): void => {
     const directory = lstatSync(current.root, { bigint: true })
     const file = lstatSync(current.path, { bigint: true, throwIfNoEntry: false })
@@ -195,6 +208,61 @@ export function saveProjectDetails(root: string, input: unknown): ProjectDetails
     throw error
   }
   return { ...previousDetails, ...patch }
+}
+
+/** 原子写入完整工程描述；调用者提供的预览摘要必须仍匹配当前文件。 */
+export function saveProjectConfig(
+  projectRoot: string,
+  input: unknown,
+  options: { readonly expectedSha256?: string | null } = {},
+): Record<string, unknown> {
+  if (!isPlainRecord(input)) throw new Error('mcustudio.json 顶层必须是对象。')
+  if (input['schemaVersion'] !== 1) throw new Error('mcustudio.json schemaVersion 必须为 1。')
+  if (readHardware(input['hardware']) === undefined) throw new Error('mcustudio.json hardware 必须是 {part, packageName}。')
+  const current = readDetailsConfig(projectRoot, true)
+  const expected = options.expectedSha256
+  const assertExpected = (): void => {
+    if (expected === undefined) return
+    if (configDigest(current.path) !== expected) {
+      throw new Error('mcustudio.json 已变化，预览过期；请重新导入。')
+    }
+  }
+  assertExpected()
+  const next = `${JSON.stringify(input, null, 2)}\n`
+  const assertCurrent = (): void => {
+    const directory = lstatSync(current.root, { bigint: true })
+    const file = lstatSync(current.path, { bigint: true, throwIfNoEntry: false })
+    const fileMatches = current.file === undefined ? file === undefined : file !== undefined && unchangedConfig(current.file, file)
+    if (!directory.isDirectory() || !sameFile(current.directory, directory) || !fileMatches) {
+      throw new Error('工程目录或 mcustudio.json 已变更，请重新读取后重试。')
+    }
+    assertExpected()
+  }
+
+  assertCurrent()
+  const temporary = join(current.root, `.mcustudio-${randomUUID()}.tmp`)
+  const mode = current.file === undefined ? 0o666 : Number(current.file.mode & 0o777n)
+  const fd = openSync(temporary, 'wx', mode)
+  try {
+    try {
+      if (process.platform !== 'win32') fchmodSync(fd, mode)
+      writeFileSync(fd, next, 'utf8')
+      fsyncSync(fd)
+    } finally {
+      closeSync(fd)
+    }
+    assertCurrent()
+    if (current.file === undefined) {
+      linkSync(temporary, current.path)
+      rmSync(temporary)
+    } else {
+      renameSync(temporary, current.path)
+    }
+  } catch (error) {
+    try { rmSync(temporary, { force: true }) } catch { /* Preserve the write failure. */ }
+    throw error
+  }
+  return input
 }
 
 export interface ProjectKnowledgePin {

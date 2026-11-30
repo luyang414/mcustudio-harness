@@ -12,8 +12,34 @@
   align-items: center;
   gap: 2px;
   flex: none;
-  padding: 6px clamp(12px, 2.5vw, 24px) 0;
+  padding: clamp(10px, 1.8vw, 16px) clamp(12px, 2.5vw, 24px) 0;
   border-bottom: 1px solid var(--dsw-alias-stroke-base, ButtonBorder);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--dsw-alias-label-secondary, GrayText);
+  font-size: 12px;
+}
+
+.actions button {
+  flex: none;
+  padding: 4px 9px;
+  border: 1px solid var(--dsw-alias-stroke-base, ButtonBorder);
+  border-radius: 6px;
+  background: var(--dsw-alias-bg-layer-1, Canvas);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.actions button:hover {
+  border-color: var(--dsw-alias-brand-primary, #4d6bfe);
 }
 
 .tab,

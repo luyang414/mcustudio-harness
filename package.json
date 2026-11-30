@@ -23,6 +23,8 @@
     "test:cdp:all": "pnpm build && pnpm desktop:dsh:build && node scripts/cdp-smoke.mjs && node scripts/cdp-explore.mjs && node scripts/cdp-explore-full.mjs && node scripts/cdp-explore-advanced.mjs && node scripts/cdp-explore-more.mjs && node scripts/cdp-explore-queue-ui.mjs && node scripts/cdp-settings-local.mjs",
     "test:hil:usart": "pnpm build && node scripts/usart-hil-baseline.mjs",
     "test:cdp:embeddedskills": "pnpm build && pnpm desktop:dsh:build && node scripts/cdp-embeddedskills-usart.mjs",
+    "test:cdp:knowledge": "pnpm build && pnpm desktop:dsh:build && tsx scripts/cdp-knowledge.mjs",
+    "test:cdp:knowledge:model": "pnpm build && pnpm desktop:dsh:build && tsx scripts/cdp-knowledge-real-model.mjs",
     "test:e2e:packaged": "playwright test --config apps/desktop/e2e/packaged.config.ts",
     "desktop:pack:win": "node scripts/desktop-pack.mjs",
     "knowledge:view:verify": "tsx scripts/knowledge-view-verify.ts",

@@ -11,6 +11,7 @@ import type {
   SnapshotV1,
 } from '@agent-desktop/desktop-protocol'
 import { ApprovalPanel } from '../approval'
+import { dialog } from '../dialog'
 import { writeClipboard } from '../diff'
 import type { ModelConfigInput } from '../../api'
 import { permissionOptions } from '../../adapters/desktop-client/permissions'
@@ -304,13 +305,19 @@ export function CodingApp({ snapshot, connected, instanceId, onDecide }: CodingA
   }, [active, coding?.sessionId, instanceId])
 
   const renameSession = useCallback(async (id: string, currentName: string) => {
-    const name = window.prompt('会话名称', currentName)
+    const name = await dialog.prompt({ title: '重命名会话', message: '会话名称', defaultValue: currentName })
     if (name === null || name.trim() === '') return
     await window.mcuDesktop.renameSession(id, name.trim(), instanceId)
   }, [instanceId])
 
   const removeSession = useCallback(async (id: string) => {
-    if (active || !window.confirm('移除该会话？')) return
+    if (active || !await dialog.confirm({
+      title: '移除会话',
+      message: '移除该会话？',
+      detail: '会话记录会一并删除，此操作不可撤销。',
+      tone: 'danger',
+      confirmText: '移除',
+    })) return
     await window.mcuDesktop.removeSession(id, instanceId)
   }, [active, instanceId])
 

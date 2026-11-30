@@ -4,6 +4,7 @@ import { dirname, join, relative, sep } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { assertOwnedStateRoot } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { KnowledgeSkillStore, KNOWLEDGE_REGISTRY_FORMAT, KNOWLEDGE_SKILL_ID, KNOWLEDGE_VERSION } from '@agent-desktop/desktop-host/knowledge'
 import type { AppPaths } from './app-paths.js'
 import { sessionStateFileFor } from './session-state.js'
 
@@ -242,6 +243,38 @@ function sanitizePreferences(value: Uint8Array): Uint8Array {
   return strToU8(`${JSON.stringify(document, null, 2)}\n`)
 }
 
+function sanitizeImportedKnowledge(root: string, path: string, value: Uint8Array): Uint8Array | undefined {
+  if (!path.startsWith('knowledge/')) return value
+  const pathKey = process.platform === 'win32' || process.platform === 'darwin'
+    ? (name: string) => name.toLowerCase() : (name: string) => name
+  const key = pathKey(path)
+  if (/^knowledge\/(?:\.registry\.lock(?:[./-]|$)|\.staging\/|query-references\/)/u.test(key)) return undefined
+  const registry = key === 'knowledge/registry.json'
+  const journal = /^knowledge\/\.transactions\/[^/]+\.json$/u.test(key)
+  if (!registry && !journal) return value
+  const record = (input: unknown): Record<string, unknown> => {
+    if (input === null || typeof input !== 'object' || Array.isArray(input)) {
+      throw new Error(`备份中的 ${path} 格式无效。`)
+    }
+    return input as Record<string, unknown>
+  }
+  const document = record(JSON.parse(strFromU8(value)))
+  if (registry && document['format'] === KNOWLEDGE_REGISTRY_FORMAT && Array.isArray(document['skills'])) {
+    document['skills'] = document['skills'].map(record)
+  } else if (journal && document['format'] === 'mcu-knowledge-install/0.1') {
+    const entry = record(document['entry'])
+    const { skillId, version } = entry
+    if (typeof skillId !== 'string' || !KNOWLEDGE_SKILL_ID.test(skillId) || typeof version !== 'string'
+      || !KNOWLEDGE_VERSION.test(version) || key !== pathKey(`knowledge/.transactions/${skillId}@${version}.json`)) {
+      throw new Error(`备份中的 ${path} 安装身份无效。`)
+    }
+    document['target'] = join(root, 'skills', skillId, version)
+  } else {
+    throw new Error(`备份中的 ${path} 格式无效。`)
+  }
+  return strToU8(`${JSON.stringify(document, null, 2)}\n`)
+}
+
 function parseDrafts(value: Uint8Array): Record<string, string> {
   let parsed: unknown
   try { parsed = JSON.parse(strFromU8(value)) } catch { throw new Error('备份中的输入框草稿不是有效 JSON。') }
@@ -315,11 +348,15 @@ export function prepareImport(paths: AppPaths, source: string): PreparedDataImpo
       }
       // 执行授权在导入后必须重新确认，不能直接进入正式目录。
       if (AUTHORIZATION_FILES.has(relativePath)) continue
-      const staged = relativePath === 'preferences.json' ? sanitizePreferences(value) : value
+      const staged = relativePath === 'preferences.json' ? sanitizePreferences(value)
+        : sanitizeImportedKnowledge(paths.knowledgeDir, relativePath, value)
+      if (staged === undefined) continue
       const target = join(staging, 'data', relativePath)
       mkdirSync(dirname(target), { recursive: true })
       writeFileSync(target, staged)
-      if (target.endsWith('.json')) {
+      // Package payloads are hash-bound bytes and can contain SDK JSONC.
+      const packagePayload = /^knowledge\/skills\/[^/]+\/[^/]+\/references\//u.test(normalized)
+      if (target.endsWith('.json') && !packagePayload) {
         try { JSON.parse(strFromU8(staged)) } catch { throw new Error(`备份中的 ${relativePath} 不是有效 JSON。`) }
       }
     }
@@ -468,6 +505,10 @@ export function deleteWorkspaceData(paths: AppPaths, workspace: StorageWorkspace
     rmSync(staging, { recursive: true, force: true })
   } catch (error) {
     throw new Error(`工作区数据已移除，但恢复目录未能清理：${staging}`, { cause: error })
+  }
+  if (existsSync(paths.knowledgeDir)) {
+    try { new KnowledgeSkillStore({ root: paths.knowledgeDir }).removeDeletedWorkspaceSessionReferences(stateRoot) }
+    catch (error) { throw new Error(`工作区数据已移除，但知识引用未能清理，请重试删除。${String(error)}`, { cause: error }) }
   }
   return { removedBytes }
 }

@@ -6553,7 +6553,8 @@
     {
       "path": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
       "sourcePath": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
-      "sha256": "fbb6a0e2b82db325a90ed1f491deb0972c50fe368ac9b0ca00c7181ede7e054f"
+      "sha256": "fbb6a0e2b82db325a90ed1f491deb0972c50fe368ac9b0ca00c7181ede7e054f",
+      "change": "Build-time overlay opens the recorded source evidence from each local knowledge query result, including restored history."
     },
     {
       "path": "packages/client/ui-tool/src/client/tool/toolviews/ask-question-row.tsx",

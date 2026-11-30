@@ -1,19 +1,19 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
-import type { CodingKnowledgeAction, CodingKnowledgeResult, CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@agent-desktop/desktop-protocol'
 import {
-  PROJECT_DETAIL_LONG_TEXT_LIMIT, PROJECT_DETAIL_TEXT_LIMIT,
-  type DeclarationDraft, type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch,
+  PROJECT_DETAIL_TEXT_LIMIT,
+  type HardwareDraft, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectDetails, type ProjectDetailsPatch,
 } from '../../../src/project-details'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import type { McuDesktopApi, ProjectInfo } from '../api'
 import { ProjectKnowledgeSkillsCard } from './ProjectKnowledgeSkillsCard'
-import { KnowledgeEvidenceView } from './KnowledgeEvidenceView'
+import { ProjectGeneratorCard } from './ProjectGeneratorCard'
 import styles from './ProjectWorkspaceView.module.css'
 
 interface ProjectHostView {
   hostInstanceId?: string
   snapshot?: { coding?: Pick<CodingView, 'workspaceId' | 'workspaceRoot'> & Partial<Pick<CodingView,
-    'sessionId' | 'agentPreset' | 'permissionMode' | 'planMode' | 'messages'>> }
+    'sessionId' | 'agentPreset' | 'permissionMode' | 'planMode'>> }
 }
 
 interface LocalProjectHost {
@@ -32,10 +32,31 @@ type WorkspaceState =
   | { phase: 'loading' | 'inactive' }
   | { phase: 'error'; message: string }
   | { phase: 'ready'; overview: ProjectInfo; save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>;
-    knowledge: (action: CodingKnowledgeAction) => Promise<CodingKnowledgeResult>; signal: AbortSignal }
+    signal: AbortSignal }
 
-const emptyHardware: HardwareDraft = { part: '', packageName: '', board: '', note: '', wire: false, target: false }
-const emptyDeclaration: DeclarationDraft = { sdk: '', hal: '', pack: '', macros: '', note: '' }
+const emptyHardware: HardwareDraft = { part: '', packageName: '' }
+const sourceLabels: Record<string, string> = {
+  'project-config': '工程资料', 'keil-device': 'Keil 工程', 'iar-device': 'IAR 工程', 'embedded-skill': '构建回执',
+}
+
+function detectionText(detection: McuPartDetection | undefined): string | undefined {
+  if (detection === undefined) return undefined
+  if (detection.status === 'detected') {
+    const detected = detection.detected
+    return `工程识别到 ${detected.part}（${sourceLabels[detected.source] ?? detected.source} · ${detected.evidence}）。`
+  }
+  return detection.problem
+}
+
+function hardwareCandidates(targets: readonly KnowledgeHardwareTarget[]): readonly KnowledgeHardwareTarget[] {
+  const seen = new Set<string>()
+  return targets.filter(target => {
+    const key = `${target.part}\u0000${target.packageName}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+}
 
 function sameRoot(left: string, right: string): boolean {
   return left === right || (/^(?:[a-z]:[\\/]|\\\\)/iu.test(left)
@@ -84,7 +105,7 @@ export function ProjectWorkspaceView({ sessionId }: { sessionId: string }) {
 
 function ProjectSession({ sessionId }: { sessionId: string }) {
   const [state, setState] = useState<WorkspaceState>({ phase: 'loading' })
-  const [coding, setCoding] = useState<NonNullable<ProjectHostView['snapshot']>['coding']>()
+
   const [revision, setRevision] = useState(0)
   const refresh = (): void => setRevision(current => current + 1)
 
@@ -106,11 +127,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
       request = controller
       setState({ phase: 'loading' })
       try {
-        const result = await readProjectWorkspace(async () => {
-          const view = await host.getView()
-          if (!signal.aborted) setCoding(activeProject(view, sessionId) === undefined ? undefined : view?.snapshot?.coding)
-          return view
-        }, () => api.projectInfo(), sessionId, signal)
+        const result = await readProjectWorkspace(() => host.getView(), () => api.projectInfo(), sessionId, signal)
         if (signal.aborted) return
         if (result === undefined) {
           project = undefined
@@ -126,17 +143,6 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
             if (signal.aborted || !sameProject(latest, result.project)) throw new Error('当前会话已切换，请重新读取工程。')
             return api.saveProjectDetails({ projectRoot: overview.root, patch })
           },
-          async knowledge(action) {
-            const latest = activeProject(await host.getView(), sessionId)
-            if (signal.aborted || latest?.hostInstanceId === undefined || !sameProject(latest, result.project)) {
-              throw new Error('当前会话已切换，请重新读取工程。')
-            }
-            const response = await api.knowledge({ ...action, context: {
-              hostInstanceId: latest.hostInstanceId, workspaceId: latest.workspaceId, sessionId: latest.sessionId,
-            } })
-            if (signal.aborted) throw new Error('当前会话已切换，请重新读取工程。')
-            return response
-          },
         })
       } catch (error) {
         if (!signal.aborted) setState({ phase: 'error', message: errorMessage(error, '读取工程失败。') })
@@ -145,7 +151,6 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
 
     const unsubscribe = host.onView?.(view => {
       const next = activeProject(view, sessionId)
-      setCoding(next === undefined ? undefined : view.snapshot?.coding)
       if (project !== undefined && sameProject(next, project)) return
       project = next
       if (next !== undefined) {
@@ -163,7 +168,7 @@ function ProjectSession({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId, revision])
 
-  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} coding={coding} />
+  if (state.phase === 'ready') return <ProjectOverview workspace={state} refresh={refresh} />
 
   return (
     <>
@@ -183,17 +188,16 @@ interface DetailsEditor {
   draft: ProjectDetailsPatch
 }
 
-function ProjectOverview({ workspace, refresh, coding }: {
+function ProjectOverview({ workspace, refresh }: {
   workspace: Extract<WorkspaceState, { phase: 'ready' }>
   refresh: () => void
-  coding: NonNullable<ProjectHostView['snapshot']>['coding']
 }) {
   const { overview } = workspace
   const [details, setDetails] = useState(overview.details)
   const [editor, setEditor] = useState<DetailsEditor>()
   const [notice, setNotice] = useState<string>()
   const hardware = details?.hardware ?? emptyHardware
-  const declaration = details?.declaration ?? emptyDeclaration
+  const detection = detectionText(overview.mcuDetection)
 
   return (
     <>
@@ -213,75 +217,40 @@ function ProjectOverview({ workspace, refresh, coding }: {
       <section className={styles.card}>
         <div className={styles.cardHeader}>
           <h2>硬件目标</h2>
-          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { hardware } })}>核对目标信息</button>
+          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { hardware } })}>核对料号与封装</button>
         </div>
         <dl className={styles.fields}>
           <dt>完整料号</dt><dd>{hardware.part || '尚未提供'}</dd>
           <dt>封装</dt><dd>{hardware.packageName || '待确认'}</dd>
-          <dt>板卡版本</dt><dd>{hardware.board || '尚未提供'}</dd>
-          <dt>UART 接线</dt><dd>{hardware.wire ? '用户已登记核对' : '尚未核对'}</dd>
-          <dt>硬件适用范围</dt><dd>{hardware.target ? '用户已登记确认' : '尚未确认'}</dd>
-          {hardware.note === '' ? null : <><dt>更正依据</dt><dd>{hardware.note}</dd></>}
         </dl>
+        {hardware.part !== '' || detection === undefined ? null : <p className={styles.note}>{detection}</p>}
       </section>
-      <section className={styles.card}>
-        <div className={styles.cardHeader}>
-          <h2>SDK / Pack 声明</h2>
-          <button type="button" onClick={event => setEditor({ opener: event.currentTarget, draft: { declaration } })}>登记声明</button>
-        </div>
-        <dl className={styles.fields}>
-          <dt>SDK 发布版</dt><dd>{declaration.sdk || '尚未提供'}</dd>
-          <dt>HAL 组件版</dt><dd>{declaration.hal || '尚未提供'}</dd>
-          <dt>工程声明 Pack</dt><dd>{declaration.pack || '尚未提供'}</dd>
-          <dt>构建宏</dt><dd>{declaration.macros || '尚未登记'}</dd>
-          {declaration.note === '' ? null : <><dt>声明依据</dt><dd>{declaration.note}</dd></>}
-        </dl>
-        <p className={styles.note}>实际使用的 SDK、Pack 与宏以构建输入和日志为准。</p>
-      </section>
-      <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root}
-        preview={coding?.agentPreset === 'mcu' && coding.permissionMode !== undefined && coding.permissionMode !== 'read-only'
-          && coding.planMode !== true ? workspace.knowledge : undefined} />
-      <SessionKnowledgeEvidence messages={coding?.messages} run={workspace.knowledge} />
+      <ProjectGeneratorCard projectRoot={overview.root} />
+      <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root} />
       {editor === undefined ? null : (
         <ProjectDetailsDialog editor={editor} signal={workspace.signal} save={workspace.save}
+          targets={overview.hardwareTargets ?? []} detection={overview.mcuDetection}
           onDismiss={() => setEditor(undefined)}
           onSaved={saved => {
             setDetails(saved)
             setEditor(undefined)
-            setNotice(editor.draft.hardware === undefined ? 'SDK / Pack 声明已保存。' : '硬件目标信息已保存。')
+            setNotice('料号与封装已保存。')
           }} />
       )}
     </>
   )
 }
 
-function SessionKnowledgeEvidence({ messages, run }: {
-  messages: CodingView['messages'] | undefined
-  run: Extract<WorkspaceState, { phase: 'ready' }>['knowledge']
-}) {
-  const queries = (messages ?? []).flatMap(message => message.blocks.flatMap(block =>
-    block.type === 'tool-call' && block.name === 'knowledge_query' && block.knowledgeEvidence !== undefined
-      ? [{ id: `${message.id}:${block.id}`, evidence: block.knowledgeEvidence, request: block.args }] : []))
-  if (queries.length === 0) return null
-  return (
-    <section className={styles.card}>
-      <h2>当前会话的知识查询证据</h2>
-      {queries.slice(-10).reverse().map(({ id, request, evidence }) => (
-        <details key={id}>
-          <summary>{evidence.pin.skillId}@{evidence.pin.version} · {request.slice(0, 120)}</summary>
-          <KnowledgeEvidenceView evidence={evidence} read={(evidenceRef, offset) =>
-            run({ kind: 'source', binding: 'session', pin: evidence.pin, evidenceRef,
-              ...(offset === undefined ? {} : { offset }) })} />
-        </details>
-      ))}
-    </section>
-  )
+function candidateKey(candidate: KnowledgeHardwareTarget): string {
+  return `${candidate.part}\u001f${candidate.packageName}`
 }
 
-function ProjectDetailsDialog({ editor, signal, save, onDismiss, onSaved }: {
+function ProjectDetailsDialog({ editor, signal, save, targets, detection, onDismiss, onSaved }: {
   editor: DetailsEditor
   signal: AbortSignal
   save: (patch: ProjectDetailsPatch) => Promise<ProjectDetails>
+  targets: readonly KnowledgeHardwareTarget[]
+  detection?: McuPartDetection | undefined
   onDismiss: () => void
   onSaved: (details: ProjectDetails) => void
 }) {
@@ -290,7 +259,17 @@ function ProjectDetailsDialog({ editor, signal, save, onDismiss, onSaved }: {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string>()
   const titleId = useId()
-  const { hardware, declaration } = editor.draft
+  const { hardware } = editor.draft
+  const candidates = hardwareCandidates(targets)
+  const current = candidates.find(candidate => candidate.part === hardware.part && candidate.packageName === hardware.packageName)
+  const exact = detection?.status === 'detected'
+    ? candidates.filter(candidate => candidate.part.toLowerCase() === detection.detected.part.toLowerCase())
+    : []
+  const useSelect = candidates.length > 0 && (hardware.part === '' || current !== undefined)
+  const [choice, setChoice] = useState(() => current !== undefined
+    ? candidateKey(current)
+    : exact.length === 1 ? candidateKey(exact[0]!) : '')
+  const selected = candidates.find(candidate => candidateKey(candidate) === choice)
 
   useLayoutEffect(() => {
     const element = dialog.current
@@ -307,12 +286,14 @@ function ProjectDetailsDialog({ editor, signal, save, onDismiss, onSaved }: {
     if (saving.current || signal.aborted) return
     const data = new FormData(event.currentTarget)
     const field = (name: string): string => String(data.get(name) ?? '')
-    const patch: ProjectDetailsPatch = hardware === undefined
-      ? { declaration: { sdk: field('sdk'), hal: field('hal'), pack: field('pack'), macros: field('macros'), note: field('note') } }
-      : { hardware: {
-          part: field('part'), packageName: field('packageName'), board: field('board'), note: field('note'),
-          wire: data.has('wire'), target: data.has('target'),
-        } }
+    const [part, packageName] = useSelect
+      ? [selected?.part ?? '', selected?.packageName ?? '']
+      : [field('part'), field('packageName')]
+    if (part === '' || packageName === '') {
+      setError('请选择完整料号并确认封装。')
+      return
+    }
+    const patch: ProjectDetailsPatch = { hardware: { part, packageName } }
     saving.current = true
     setBusy(true)
     setError(undefined)
@@ -332,34 +313,40 @@ function ProjectDetailsDialog({ editor, signal, save, onDismiss, onSaved }: {
       event.preventDefault()
       if (!saving.current) onDismiss()
     }}>
-      <h2 id={titleId}>{hardware === undefined ? '登记 SDK / Pack 声明' : '核对硬件目标与 UART 接线'}</h2>
+      <h2 id={titleId}>核对 MCU 料号与封装</h2>
       <p className={styles.note}>保存到 <code>mcustudio.json</code>。</p>
       <form onSubmit={event => { void submit(event) }}>
         <fieldset disabled={busy}>
           <div className={styles.formGrid}>
-            {hardware === undefined ? (
-              <>
-                <DetailField label="SDK 发布版" name="sdk" value={declaration?.sdk ?? ''} />
-                <DetailField label="HAL 组件版" name="hal" value={declaration?.hal ?? ''} />
-                <DetailField label="工程声明 Pack" name="pack" value={declaration?.pack ?? ''} />
-                <DetailField label="构建宏" name="macros" value={declaration?.macros ?? ''} long />
-                <DetailField label="声明依据" name="note" value={declaration?.note ?? ''} long />
-              </>
+            {useSelect ? (
+              <label>
+                完整料号
+                <select name="part" required value={choice} onChange={event => setChoice(event.currentTarget.value)}>
+                  <option value="">请选择完整料号</option>
+                  {candidates.map(candidate => (
+                    <option key={`${candidate.skillId}\u0000${candidate.version}\u0000${candidateKey(candidate)}`} value={candidateKey(candidate)}>
+                      {candidate.part} · {candidate.packageName}
+                    </option>
+                  ))}
+                </select>
+              </label>
             ) : (
               <>
                 <DetailField label="完整料号" name="part" value={hardware.part} />
                 <DetailField label="封装" name="packageName" value={hardware.packageName} />
-                <DetailField label="板卡版本" name="board" value={hardware.board} />
-                <DetailField label="更正依据" name="note" value={hardware.note} long />
               </>
             )}
           </div>
-          {hardware === undefined ? null : (
-            <div className={styles.checks}>
-              <label><input name="target" type="checkbox" defaultChecked={hardware.target} /> 已确认硬件适用范围</label>
-              <label><input name="wire" type="checkbox" defaultChecked={hardware.wire} /> 已核对 UART 接线、共地与电平</label>
-            </div>
-          )}
+          {useSelect ? (
+            <p className={styles.note}>
+              {selected === undefined ? '选择料号后从知识包自动带出封装。' : `封装：${selected.packageName}（来自 ${selected.skillId}@${selected.version}）`}
+            </p>
+          ) : null}
+          {detection === undefined ? null : <p className={styles.note}>{detectionText(detection)}</p>}
+          <p className={styles.note}>选错料号会导致引脚图、时钟和查询结果错误；封装必须与知识包一致。</p>
+          <div className={styles.checks}>
+            <label><input name="confirm" type="checkbox" required /> 我已核对芯片丝印与封装</label>
+          </div>
         </fieldset>
         {error === undefined ? null : <p className={styles.error} role="alert">{error}</p>}
         <div className={styles.actions}>
@@ -371,11 +358,11 @@ function ProjectDetailsDialog({ editor, signal, save, onDismiss, onSaved }: {
   )
 }
 
-function DetailField({ label, name, value, long = false }: { label: string; name: string; value: string; long?: boolean }) {
+function DetailField({ label, name, value }: { label: string; name: string; value: string }) {
   return (
     <label>
       {label}
-      <input name={name} defaultValue={value} maxLength={long ? PROJECT_DETAIL_LONG_TEXT_LIMIT : PROJECT_DETAIL_TEXT_LIMIT} />
+      <input name={name} defaultValue={value} maxLength={PROJECT_DETAIL_TEXT_LIMIT} />
     </label>
   )
 }

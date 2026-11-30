@@ -89,11 +89,12 @@ export function clockModelFromView(view: HardwareClockView, device: HardwareView
     pack: view.pack,
     device,
     nodes: view.nodes.map(clockNodeModel),
+    ...(view.layout === undefined ? {} : { layout: view.layout }),
     formulas: view.formulas,
     ...(view.inputs === undefined ? {} : { inputs: view.inputs }),
     values: view.values,
     ...(view.valid === undefined ? {} : { valid: view.valid }),
     ...(view.sourceConflicts === undefined ? {} : { sourceConflicts: view.sourceConflicts }),
-    paths: (view.paths.length === 0 ? [view.selected] : view.paths).map(clockPathModel),
+    paths: (view.paths.length === 0 && view.selected != null ? [view.selected] : view.paths).map(clockPathModel),
   }
 }

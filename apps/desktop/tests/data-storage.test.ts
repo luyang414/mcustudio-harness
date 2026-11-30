@@ -7,6 +7,7 @@ import { runInNewContext } from 'node:vm'
 import { afterEach, expect, it, vi } from 'vitest'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { KnowledgeSkillStore, KNOWLEDGE_REGISTRY_FORMAT } from '@agent-desktop/desktop-host/knowledge'
 import { prepareAppPaths, resolveAppPaths, type AppPaths } from '../src/app-paths.js'
 import { applyImport, clearCache, dataStorageStatus, deleteWorkspaceData, exportData, importData, prepareImport, resetData, workspaceDraftDeletionScript, type StorageWorkspace } from '../src/data-storage.js'
 
@@ -95,6 +96,38 @@ it('rejects backup entries that escape the allowed data root', () => {
     'data/../escape.txt': strToU8('private'),
   }))
   expect(() => importData(paths, bad)).toThrow(/非法路径/u)
+})
+
+it('preserves knowledge entries and rewrites install journal targets', () => {
+  const { paths } = fixture()
+  const skill = {
+    skillId: 'kb-mcu-demo-demo', version: '0.1.0', contentFingerprint: `sha256:${'a'.repeat(64)}`,
+    manifestSha256: 'b'.repeat(64), integrity: 'docs-only', authorization: { documents: false, execute: true },
+  }
+  const registry = join(paths.knowledgeDir, 'registry.json')
+  writeFileSync(registry, JSON.stringify({ format: KNOWLEDGE_REGISTRY_FORMAT, revision: 3, skills: [skill], removing: [] }))
+  const sdkDir = join('skills', skill.skillId, skill.version, 'references', 'sources', 'sdk')
+  const vendorJsonc = '{\n  // Vendor launch configuration\n  "version": "0.2.0",\n}\n'
+  mkdirSync(join(paths.knowledgeDir, sdkDir), { recursive: true })
+  writeFileSync(join(paths.knowledgeDir, sdkDir, 'launch.json'), vendorJsonc)
+  const journalDir = join(paths.knowledgeDir, '.transactions')
+  mkdirSync(journalDir)
+  const installing = { ...skill, version: '0.2.0' }
+  const journal = join(journalDir, `${installing.skillId}@${installing.version}.json`)
+  writeFileSync(journal, JSON.stringify({ format: 'mcu-knowledge-install/0.1', entry: installing,
+    target: join(paths.knowledgeDir, 'skills', installing.skillId, installing.version) }))
+  const backup = join(paths.home, 'knowledge-backup.zip')
+  exportData(paths, backup)
+  const restored = fixture().paths
+  importData(restored, backup)
+  const store = new KnowledgeSkillStore({ root: restored.knowledgeDir })
+  expect(store.get(skill.skillId, skill.version)).toMatchObject({
+    contentFingerprint: skill.contentFingerprint, authorization: { documents: false, execute: true },
+  })
+  expect(readFileSync(join(restored.knowledgeDir, sdkDir, 'launch.json'), 'utf8')).toBe(vendorJsonc)
+  expect(JSON.parse(readFileSync(join(restored.knowledgeDir, '.transactions', `${installing.skillId}@${installing.version}.json`), 'utf8')))
+    .toMatchObject({ entry: { authorization: { documents: false, execute: true } },
+      target: join(restored.knowledgeDir, 'skills', installing.skillId, installing.version) })
 })
 
 it('restores published entries and preserves untouched data when import fails partway', () => {
@@ -215,6 +248,22 @@ it('deletes workspace state and its user-level grants while keeping the registry
   expect(existsSync(join(paths.knowledgeDir, 'history', workspace.workspaceId))).toBe(false)
   expect(existsSync(legacyBinding)).toBe(false)
   expect(existsSync(legacyHistory)).toBe(false)
+})
+
+it('drops only session knowledge references of the deleted workspace', () => {
+  const { paths, workspace } = fixture()
+  const store = new KnowledgeSkillStore({ root: paths.knowledgeDir })
+  const pins = [{ skillId: 'kb-mcu-demo-demo', version: '0.1.0', contentFingerprint: `sha256:${'a'.repeat(64)}` }]
+  const deletedSession = join(paths.workspacesDir, workspace.workspaceId, 'agent', 'sessions', 's.jsonl')
+  const otherSession = join(paths.workspacesDir, `${workspace.workspaceId}-other`, 'agent', 'sessions', 's.jsonl')
+  const project = join(workspace.path, 'mcustudio.json')
+  store.upsertReference({ kind: 'session', target: deletedSession, pins, status: 'confirmed' })
+  store.upsertReference({ kind: 'session', target: otherSession, pins, status: 'pending' })
+  store.upsertReference({ kind: 'project', target: project, pins, status: 'confirmed' })
+
+  deleteWorkspaceData(paths, workspace)
+  deleteWorkspaceData(paths, workspace)
+  expect(store.references().map(row => row.target)).toEqual([project, otherSession])
 })
 
 it('leaves grants and workspace state unchanged when a later deletion input is invalid', () => {

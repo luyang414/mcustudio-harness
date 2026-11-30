@@ -12,12 +12,14 @@ export function HardwarePage({
   pin,
   peripheral,
   clock,
+  actions,
   initialTab = 'pins',
   onTabChange,
 }: {
   readonly pin: ReactNode
   readonly peripheral: ReactNode
   readonly clock: ReactNode
+  readonly actions?: ReactNode
   readonly initialTab?: HardwarePageTab
   readonly onTabChange?: (tab: HardwarePageTab) => void
 }) {
@@ -43,6 +45,7 @@ export function HardwarePage({
             {tab.label}
           </button>
         ))}
+        {actions === undefined ? null : <div className={styles.actions}>{actions}</div>}
       </div>
       <div
         className={styles.content}

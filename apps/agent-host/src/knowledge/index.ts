@@ -8,6 +8,7 @@ export {
   verifyProjectSkill,
   PROJECT_SKILL_FORMAT,
   type ProjectSkillFile,
+  type ProjectSkillGenerator,
   type ProjectSkillManifest,
   type ProjectSkillQueryBinding,
 } from './project-skills.js'
@@ -68,11 +69,13 @@ export {
 export {
   readKnowledgeReviews,
   reviewedForQuery,
+  reviewedForGenerator,
   reviewKey,
   defaultKnowledgeReviewFile,
   KNOWLEDGE_REVIEW_FORMAT,
   type KnowledgeReview,
   type KnowledgeReviewIndex,
+  type KnowledgeReviewScope,
 } from './review.js'
 export {
   KnowledgeSourceError,
@@ -87,6 +90,7 @@ export {
 } from './source-tools.js'
 export {
   KnowledgeViewError,
+  readDevicePackage,
   readInstalledKnowledgeViews,
   readKnowledgeViewsFromSource,
   type ClockInputs,

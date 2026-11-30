@@ -13,22 +13,7 @@ function writeProject(root: string, part: string, packageName: string, skills: u
     schemaVersion: 1,
     hardware: { part, packageName },
     knowledgeSkills: skills,
-    ...(clock === undefined ? {} : { clock }),
-  }, null, 2), 'utf8')
-}
-
-function writeReview(file: string, skill: { skillId: string; version: string; contentFingerprint: string; querySha256?: string }): void {
-  writeFileSync(file, JSON.stringify({
-    format: 'mcu-desktop-knowledge-reviews/0.1',
-    reviews: [{
-      skill_id: skill.skillId,
-      version: skill.version,
-      content_fingerprint: skill.contentFingerprint,
-      query_sha256: skill.querySha256,
-      reviewed_at: '2026-11-29T00:00:00.000Z',
-      reviewer: 'test',
-      scope: 'query',
-    }],
+    clock,
   }, null, 2), 'utf8')
 }
 
@@ -396,24 +381,11 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(catalog.skills.map(skill => skill.name)).toContain('kb-mcu-demo-demo')
   })
 
-  it('executes knowledge_query for a reviewed and authorized pinned skill', async () => {
+  it('executes knowledge_query for a pinned skill without a separate authorization or review', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill(), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeFileSync(reviewFile, JSON.stringify({
-      format: 'mcu-desktop-knowledge-reviews/0.1',
-      reviews: [{
-        skill_id: installed.skillId,
-        version: installed.version,
-        content_fingerprint: installed.contentFingerprint,
-        query_sha256: installed.querySha256,
-        reviewed_at: '2026-11-29T00:00:00.000Z',
-        reviewer: 'test',
-        scope: 'query',
-      }],
-    }, null, 2), 'utf8')
+    const installed = store.install(buildQuerySkill())
     writeProject(root, 'DEMO-1', 'LQFP48', [{
       skillId: installed.skillId,
       version: installed.version,
@@ -429,7 +401,7 @@ describe('Coding knowledge snapshot persistence', () => {
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'query-1', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
       { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     const id = await service.createSession('query')
     expect(id).toBeTruthy()
@@ -444,9 +416,7 @@ describe('Coding knowledge snapshot persistence', () => {
     const installed = store.install(buildQuerySkill(`exports.query = (_root, request) => ({
       status: 'ok', packageId: request.packageId, packageVersion: request.packageVersion,
       device: request.device, package: request.package, data: { clock: request.clock },
-    })`), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
+    })`))
     const pin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
     const target = { part: 'DEMO-1', packageName: 'LQFP48' }
     const clock = { format: 'mcu-clock-config/1', ...target, values: { HSI_SRC: 8_000_000 } }
@@ -455,7 +425,7 @@ describe('Coding knowledge snapshot persistence', () => {
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'project-clock', name: 'knowledge_query', arguments: { skill: installed.skillId, request } }] },
       { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     await service.createSession('clock')
     await service.prompt('查询当前工程 RCC 频率')
@@ -481,12 +451,10 @@ describe('Coding knowledge snapshot persistence', () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill(), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
+    const installed = store.install(buildQuerySkill())
     const pin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
     writeProject(root, 'DEMO-1', 'LQFP48', [pin])
-    const service = await fixture.open(root, [], { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    const service = await fixture.open(root, [], { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     await service.createSession('preview')
     const { workspaceId, sessionId } = service.snapshot().coding!
@@ -502,66 +470,14 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(await service.setPermissionMode('read-only')).toBe(true)
     await expect(service.knowledge(request)).rejects.toThrow(/permission/u)
     expect(await service.setPermissionMode('workspace-write')).toBe(true)
-    store.setExecutionAuthorization(pin.skillId, pin.version, false)
-    await expect(service.knowledge(request)).rejects.toThrow(/not_authorized/u)
     await expect(service.knowledge({ ...request, context: { ...context, sessionId: 'old' } })).rejects.toThrow(/context/u)
-  })
-
-  it('rejects knowledge_query without execution authorization', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill())
-    writeProject(root, 'DEMO-1', 'LQFP48', [{
-      skillId: installed.skillId,
-      version: installed.version,
-      contentFingerprint: installed.contentFingerprint,
-    }])
-    const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'query-denied', name: 'knowledge_query', arguments: {
-        skill: installed.skillId,
-        request: { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo' },
-      } }] },
-      { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
-    await service.start()
-    await service.createSession('denied')
-    await service.prompt('未授权查询')
-    expect(resultOf(service, 'query-denied')).toMatch(/not_authorized/u)
-  })
-
-  it('rejects knowledge_query without a trusted review record', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill(), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeFileSync(reviewFile, JSON.stringify({ format: 'mcu-desktop-knowledge-reviews/0.1', reviews: [] }), 'utf8')
-    writeProject(root, 'DEMO-1', 'LQFP48', [{
-      skillId: installed.skillId,
-      version: installed.version,
-      contentFingerprint: installed.contentFingerprint,
-    }])
-    const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'query-unreviewed', name: 'knowledge_query', arguments: {
-        skill: installed.skillId,
-        request: { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo' },
-      } }] },
-      { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
-    await service.start()
-    await service.createSession('unreviewed')
-    await service.prompt('未审阅查询')
-    expect(resultOf(service, 'query-unreviewed')).toMatch(/not_reviewed/u)
   })
 
   it('rejects knowledge_query when the request target differs from the snapshot', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill(), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
+    const installed = store.install(buildQuerySkill())
     writeProject(root, 'DEMO-1', 'LQFP48', [{
       skillId: installed.skillId,
       version: installed.version,
@@ -573,7 +489,7 @@ describe('Coding knowledge snapshot persistence', () => {
         request: { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'OTHER', package: 'LQFP48', action: 'demo' },
       } }] },
       { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     await service.createSession('target')
     await service.prompt('错误料号查询')
@@ -585,9 +501,7 @@ describe('Coding knowledge snapshot persistence', () => {
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
     const query = 'exports.query = (root, request) => ({ status: "ok", packageId: "demo.mcu", packageVersion: "0.1.0", device: "OTHER", package: request.package, data: {} })'
-    const installed = store.install(buildQuerySkill(query), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
+    const installed = store.install(buildQuerySkill(query))
     writeProject(root, 'DEMO-1', 'LQFP48', [{
       skillId: installed.skillId,
       version: installed.version,
@@ -599,46 +513,11 @@ describe('Coding knowledge snapshot persistence', () => {
         request: { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo' },
       } }] },
       { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     await service.createSession('receipt')
     await service.prompt('回执身份查询')
     expect(resultOf(service, 'query-receipt')).toMatch(/receipt_invalid/u)
-  })
-
-  it('discards an in-flight knowledge_query after execution authorization is revoked', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const slow = [
-      'exports.query = (root, request) => {',
-      '  const end = Date.now() + 1500',
-      '  while (Date.now() < end) {}',
-      '  return { status: "ok", packageId: "demo.mcu", packageVersion: "0.1.0", device: request.device, package: request.package, data: { value: 7 } }',
-      '}',
-    ].join('\n')
-    const installed = store.install(buildQuerySkill(slow), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
-    writeProject(root, 'DEMO-1', 'LQFP48', [{
-      skillId: installed.skillId,
-      version: installed.version,
-      contentFingerprint: installed.contentFingerprint,
-    }])
-    const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'query-slow', name: 'knowledge_query', arguments: {
-        skill: installed.skillId,
-        request: { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo' },
-      } }] },
-      { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile } })
-    await service.start()
-    await service.createSession('revoke')
-    const pending = service.prompt('慢查询')
-    await new Promise(resolve => setTimeout(resolve, 350))
-    store.setExecutionAuthorization(installed.skillId, installed.version, false)
-    await pending
-    expect(resultOf(service, 'query-slow')).toMatch(/revoked/u)
   })
 
   it('searches and reads verified sources in read-only mode', async () => {
@@ -672,7 +551,7 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(resultOf(service, 'source-evidence')).toContain('ADC clock')
   })
 
-  it('verifies managed Skill references and applies document revocation to an open session', async () => {
+  it('verifies managed Skill references and rejects content changed after verification', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
@@ -685,14 +564,6 @@ describe('Coding knowledge snapshot persistence', () => {
       { text: 'done' },
       { toolCalls: [{ id: 'modified', name: 'read_skill', arguments: { name: skillId, path } }] },
       { text: 'done' },
-      { toolCalls: [
-        { id: 'revoked-skill', name: 'read_skill', arguments: { name: skillId } },
-        { id: 'revoked-search', name: 'skill_search', arguments: { query: skillId } },
-        { id: 'revoked-source', name: 'knowledge_source_read', arguments: {
-          skill: skillId, evidenceRef: { source_id: 'manual', chunk_id: 'c1' },
-        } },
-      ] },
-      { text: 'done' },
     ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
     await service.start()
     await service.createSession('docs')
@@ -701,15 +572,6 @@ describe('Coding knowledge snapshot persistence', () => {
     writeFileSync(join(store.directory(installed), path), 'unverified text', 'utf8')
     await service.prompt('重新读取文档')
     expect(resultOf(service, 'modified')).toMatch(/source_tampered|changed after verification/u)
-    store.setDocumentAuthorization(skillId, version, false, contentFingerprint)
-    await service.prompt('撤权后搜索与读取')
-    expect(resultOf(service, 'revoked-skill')).toContain('Skill unavailable')
-    expect(resultOf(service, 'revoked-search')).not.toContain(skillId)
-    expect(resultOf(service, 'revoked-source')).toContain('knowledge_documents_not_authorized')
-    const { workspaceId, sessionId } = service.snapshot().coding!
-    await expect(service.knowledge({ kind: 'source', binding: 'session', pin: { skillId, version, contentFingerprint },
-      context: { workspaceId, sessionId, hostInstanceId: 'test' }, evidenceRef: { source_id: 'manual', chunk_id: 'c1' } }))
-      .rejects.toThrow('knowledge_documents_not_authorized')
   })
 
   it('registers a session reference and removes it when the session is deleted', async () => {
@@ -796,31 +658,6 @@ describe('Coding knowledge snapshot persistence', () => {
     writeProject(root, 'DEMO-1', 'LQFP48', [])
     store.remove(installed.skillId, installed.version)
     expect(store.list()).toHaveLength(0)
-  })
-
-  it('updates knowledge_query guidance after execution authorization is revoked', async () => {
-    const root = fixture.temp()
-    const preference = fixture.temp()
-    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildQuerySkill(), { executeAuthorized: true })
-    const reviewFile = join(preference, 'knowledge-reviews.json')
-    writeReview(reviewFile, installed)
-    writeProject(root, 'DEMO-1', 'LQFP48', [{
-      skillId: installed.skillId,
-      version: installed.version,
-      contentFingerprint: installed.contentFingerprint,
-    }])
-    const requests: unknown[] = []
-    const service = await fixture.open(root, [{ text: 'first' }, { text: 'second' }] as never, {
-      env: { MCU_PREFERENCE_DIR: preference, MCU_KNOWLEDGE_REVIEWS: reviewFile }, requests,
-    })
-    await service.start()
-    await service.createSession('revoked-guidance')
-    await service.prompt('first')
-    expect(JSON.stringify(requests.at(-1))).toContain('and knowledge_query for contract facts')
-    store.setExecutionAuthorization(installed.skillId, installed.version, false)
-    await service.prompt('second')
-    expect(JSON.stringify(requests.at(-1))).toContain('knowledge_query is unavailable')
   })
 
   it('accepts a first-message skill command from the newly pinned catalog', async () => {

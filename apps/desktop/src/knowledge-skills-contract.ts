@@ -1,4 +1,4 @@
-/** 项目知识库：用户级内容库、工程锁与执行授权。 */
+/** 项目知识库：用户级内容库与工程锁。 */
 
 export interface KnowledgeTarget {
   readonly domain: string
@@ -21,15 +21,14 @@ export interface KnowledgeSkillView {
   readonly domain?: string
   readonly target?: Record<string, unknown>
   readonly capabilities?: readonly string[]
-  readonly license?: string
-  readonly distribution?: 'local_only' | 'distributable'
-  readonly integrity: 'protected' | 'docs-only'
-  readonly documentsAuthorized: boolean
-  readonly executeAuthorized: boolean
-  readonly reviewed: boolean
-  readonly review?: {
-    readonly reviewer: string
-    readonly reviewedAt: string
+  readonly generator?: {
+    readonly runtime: 'node'
+    readonly entry: string
+    readonly protocol: 'project-generate/1'
+    readonly engineVersion: string
+    readonly entrySha256: string
+    readonly profiles: readonly string[]
+    readonly data: string
   }
   readonly pinned: boolean
   readonly installedAt: string
@@ -46,8 +45,19 @@ export interface KnowledgeSkillsView {
     readonly pins: readonly KnowledgeSkillPin[]
   }[]
   readonly recoveryProblem?: string
-  readonly reviewProblem?: string
   readonly lockProblem?: string
+}
+
+export interface KnowledgeSkillInstallPreview {
+  readonly token: string
+  readonly source: 'directory' | 'zip'
+  readonly title: string
+  readonly skillId: string
+  readonly version: string
+  readonly packageId?: string
+  readonly target?: string
+  readonly parts?: readonly string[]
+  readonly capabilities: readonly string[]
 }
 
 export interface KnowledgeSkillPinInput {
@@ -57,11 +67,6 @@ export interface KnowledgeSkillPinInput {
   readonly contentFingerprint: string
 }
 
-export type KnowledgeSkillAuthorizeInput = KnowledgeSkillPinInput & (
-  | { readonly execute: boolean }
-  | { readonly documents: boolean }
-)
-
 export interface KnowledgeSkillRemoveInput {
   readonly projectRoot: string
   readonly skillId: string
@@ -70,11 +75,12 @@ export interface KnowledgeSkillRemoveInput {
 
 export interface KnowledgeSkillsApi {
   list(): Promise<KnowledgeSkillsView>
-  installDirectory(): Promise<KnowledgeSkillsView | null>
-  installZip(): Promise<KnowledgeSkillsView | null>
+  installDirectory(): Promise<KnowledgeSkillInstallPreview | null>
+  installZip(): Promise<KnowledgeSkillInstallPreview | null>
+  confirmInstall(token: string): Promise<KnowledgeSkillsView>
+  cancelInstall(token: string): Promise<void>
   pin(input: KnowledgeSkillPinInput): Promise<KnowledgeSkillsView>
   unpin(input: { readonly projectRoot: string; readonly skillId: string }): Promise<KnowledgeSkillsView>
-  authorize(input: KnowledgeSkillAuthorizeInput): Promise<KnowledgeSkillsView>
   remove(input: KnowledgeSkillRemoveInput): Promise<KnowledgeSkillsView>
   forgetOfflineProject(input: { readonly projectRoot: string; readonly opId: string }): Promise<KnowledgeSkillsView | null>
 }

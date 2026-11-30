@@ -176,7 +176,7 @@
   gap: 4px;
 }
 
-.formGrid input {
+.formGrid :is(input, select) {
   min-width: 0;
   padding: 6px 9px;
   border: 1px solid var(--line);

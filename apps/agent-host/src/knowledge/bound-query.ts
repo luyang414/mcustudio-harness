@@ -1,6 +1,5 @@
 import { readProjectClockInputs, type KnowledgeSkillPin, type KnowledgeSnapshot } from './project-lock.js'
 import { buildKnowledgeQueryBundle, runKnowledgeQuery, type KnowledgeQueryReceipt } from './query-executor.js'
-import { readKnowledgeReviews, reviewedForQuery } from './review.js'
 import type { KnowledgeSkillStore } from './skill-store.js'
 
 export function sameKnowledgePin(left: KnowledgeSkillPin | undefined, right: KnowledgeSkillPin): boolean {
@@ -17,7 +16,6 @@ export function installedKnowledgePin(store: KnowledgeSkillStore, pin: Knowledge
 
 interface BoundQuery {
   readonly store: KnowledgeSkillStore
-  readonly reviewFile: string
   readonly workspaceRoot: string
   readonly binding: KnowledgeSnapshot
   readonly pin: KnowledgeSkillPin
@@ -40,14 +38,10 @@ function withProjectClock(request: Record<string, unknown>, workspaceRoot: strin
   return { ...request, clock: { ...clock, values: inputs.values } }
 }
 
-export async function executeBoundKnowledgeQuery({ store, reviewFile, workspaceRoot, binding, pin, request, preview, signal, allowed }: BoundQuery): Promise<KnowledgeQueryReceipt> {
+export async function executeBoundKnowledgeQuery({ store, workspaceRoot, binding, pin, request, preview, signal, allowed }: BoundQuery): Promise<KnowledgeQueryReceipt> {
   signal?.throwIfAborted()
   if (!allowed()) throw new Error('knowledge_query_permission: a writable MCU session is required')
   const entry = installedKnowledgePin(store, pin)
-  if (!entry.authorization.execute) throw new Error(`knowledge_query_not_authorized: ${pin.skillId}@${pin.version}`)
-  const reviews = readKnowledgeReviews(reviewFile)
-  if (reviews.problem !== undefined) throw new Error(`knowledge_query_review_unavailable: ${reviews.problem}`)
-  if (reviewedForQuery(reviews, entry) === undefined) throw new Error(`knowledge_query_not_reviewed: ${pin.skillId}@${pin.version}`)
   if (binding.part === undefined || binding.packageName === undefined) {
     throw new Error('knowledge_query_target_missing: project part and package are required')
   }
@@ -68,7 +62,7 @@ export async function executeBoundKnowledgeQuery({ store, reviewFile, workspaceR
     try {
       const latest = store.get(pin.skillId, pin.version)
       return allowed() && latest?.contentFingerprint === pin.contentFingerprint
-        && latest.authorization.execute && store.revision() === startedRevision
+        && store.revision() === startedRevision
     } catch { return false }
   }
   let poll: ReturnType<typeof setInterval> | undefined
@@ -80,9 +74,7 @@ export async function executeBoundKnowledgeQuery({ store, reviewFile, workspaceR
     poll = setInterval(() => { if (!current()) abort() }, 200)
     const result = await runKnowledgeQuery(bundle, { request: { ...query, ...expected }, signal: controller.signal })
     signal?.throwIfAborted()
-    if (controller.signal.aborted || !current() || reviewedForQuery(readKnowledgeReviews(reviewFile), entry) === undefined) {
-      throw new Error(revocation)
-    }
+    if (controller.signal.aborted || !current()) throw new Error(revocation)
     if (result.status !== 'ok') throw new Error(`knowledge_query_failed (${result.code}): ${result.message}`)
     for (const [field, value] of Object.entries(expected)) {
       if (result.receipt[field] !== value) throw new Error(`knowledge_query_receipt_invalid: ${field}`)

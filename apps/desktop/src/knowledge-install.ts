@@ -1,37 +1,32 @@
 import type { InstalledKnowledgeSkill, KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
-/** Native desktop confirmation and its matching, verified installation. */
-export function prepareKnowledgeSkillInstall(store: Pick<KnowledgeSkillStore, 'inspect' | 'install'>, sourceDirectory: string, zipSha256?: string): {
-  readonly detail: string
+export interface PreparedKnowledgeSkillInstall {
+  readonly preview: Omit<KnowledgeSkillInstallPreview, 'token' | 'source'>
   readonly install: () => InstalledKnowledgeSkill
-} {
+}
+
+/** Inspect a local package and bind the returned install action to that inspection. */
+export function prepareKnowledgeSkillInstall(
+  store: Pick<KnowledgeSkillStore, 'inspect' | 'install'>,
+  sourceDirectory: string,
+): PreparedKnowledgeSkillInstall {
   const inspection = store.inspect(sourceDirectory)
-  const { manifest, coverage } = inspection
-  const { kind, vendor, series, part, parts } = manifest.target
-  const targetParts = Array.isArray(parts) ? parts.join(', ') : typeof part === 'string' ? part : undefined
-  const target = [kind, vendor, series].filter(value => typeof value === 'string').join(' · ')
-  const coverageDetails = coverage === undefined ? [] : [
-    ...coverage.items.flatMap(item => [
-      [item.ipType, item.status, item.parts.join(', '), item.scope].join(' · '),
-      ...item.gaps.map(gap => `  · ${gap}`),
-    ]),
-    ...coverage.gaps.map(gap => `  · ${gap}`),
-  ]
-  const detail = [
-    `${manifest.title} · ${manifest.version}`,
-    `${manifest.skill_id} / ${manifest.package_id}`,
-    `内容指纹  ${inspection.contentFingerprint}`,
-    `目标  ${target}`,
-    ...(targetParts === undefined ? [] : [`料号  ${targetParts}`]),
-    `覆盖外设  ${manifest.capabilities.join(', ')}`,
-    ...coverageDetails,
-    `许可与分发  ${manifest.license} · ${manifest.distribution}`,
-    ...(manifest.distribution === 'local_only' ? ['仅限本机使用，请勿再分发。'] : []),
-    zipSha256 === undefined ? '来源  本地目录' : `ZIP SHA-256  ${zipSha256}`,
-    ...(inspection.querySha256 === undefined ? [] : [`query.cjs SHA-256  ${inspection.querySha256}`]),
-  ].join('\n')
+  const { manifest } = inspection
+  const { kind, series, part, parts } = manifest.target
+  const targetParts = Array.isArray(parts) ? parts.filter((value): value is string => typeof value === 'string') : []
+  if (typeof part === 'string' && targetParts.length === 0) targetParts.push(part)
+  const target = [kind, series ?? part].filter((value): value is string => typeof value === 'string' && value !== '').join(' · ')
   return {
-    detail,
+    preview: {
+      title: manifest.title,
+      skillId: manifest.skill_id,
+      version: manifest.version,
+      packageId: manifest.package_id,
+      ...(target === '' ? {} : { target }),
+      ...(targetParts.length === 0 ? {} : { parts: targetParts }),
+      capabilities: manifest.capabilities,
+    },
     install: () => store.install(inspection.directory, { expectedInspection: inspection }),
   }
 }

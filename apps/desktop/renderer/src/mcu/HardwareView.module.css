@@ -3,7 +3,6 @@
   --label: var(--dsw-alias-label-primary, CanvasText);
   --muted: var(--dsw-alias-label-secondary, GrayText);
   --line: var(--dsw-alias-stroke-base, ButtonBorder);
-  --accent: var(--dsw-alias-state-business-primary, #4d6bfe);
   --green: #12b76a;
   --blue: var(--dsw-static-blue-500, #3b82f6);
   --red: var(--dsw-alias-state-error-primary, #c62828);
@@ -20,34 +19,8 @@
   line-height: 1.5;
 }
 
-.header,
-.headerActions,
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px 12px;
-  flex-wrap: wrap;
-}
-
-.header {
-  flex: none;
-  justify-content: space-between;
-  padding: clamp(12px, 2.5vw, 24px) clamp(12px, 2.5vw, 24px) 0;
-}
-
-.header h1 {
-  margin: 0;
-  font-size: 21px;
-  font-weight: 650;
-}
-
-.subtitle,
 .muted {
   color: var(--muted);
-}
-
-.subtitle {
-  margin: 2px 0 0;
 }
 
 .source {
@@ -56,6 +29,14 @@
   border-radius: 999px;
   color: var(--muted);
   font-size: 12px;
+  white-space: nowrap;
+}
+
+.pageMeta {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pinPanel {
@@ -103,20 +84,6 @@
 
 .toolbar select {
   width: min(160px, 22vw);
-}
-
-.header button {
-  padding: 4px 9px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
-
-.header button:hover {
-  border-color: var(--accent);
 }
 
 .workspace {

@@ -9,8 +9,8 @@ import { extractKnowledgeZip } from '../src/knowledge-zip.ts'
 // Opt in with MCU_KNOWLEDGE_ACCEPTANCE_ZIP=<absolute path>.
 // Use the reviewed release archive. Update both pins when accepting a new release artifact.
 const zipPath = process.env.MCU_KNOWLEDGE_ACCEPTANCE_ZIP
-const expectedZipSha = 'd547402e2f7512db480d35e0087d4c34b1ee8b2fbec0392c0f5cda496f1ea43a'
-const expectedContentFingerprint = 'sha256:bcbd597606388f83fbb3c708c7733535d3a621207a9d716bf512de12c6807f88'
+const expectedZipSha = '375dcd2a37c208e68c7df5550950c115cd88e399bd55db329d514689aff9d628'
+const expectedContentFingerprint = 'sha256:7a1462693bfa64a8180d0f4f455f41ee8e74acc68e277753d5bf9fcd76c95239'
 
 it.skipIf(zipPath === undefined)('imports the pinned PY32F072E release ZIP with the desktop confirmation contract', () => {
   const temporary = mkdtempSync(join(tmpdir(), 'knowledge-release-'))
@@ -19,23 +19,25 @@ it.skipIf(zipPath === undefined)('imports the pinned PY32F072E release ZIP with 
     const store = new KnowledgeSkillStore({ root: library })
     const extracted = extractKnowledgeZip(zipPath!, join(temporary, 'unpacked'))
     expect(extracted.sha256).toBe(expectedZipSha)
-    const pending = prepareKnowledgeSkillInstall(store, extracted.directory, extracted.sha256)
-    expect(pending.detail).toContain('kb-mcu-puya-py32f072e / puya.py32f072e')
-    expect(pending.detail).toContain(expectedContentFingerprint)
-    expect(pending.detail).toContain(expectedZipSha)
-    expect(pending.detail).toContain('PY32F072C1BT7-E, PY32F072C1BU7-E, PY32F072K3BU7-E, PY32F072R1BT7-E')
-    expect(pending.detail).toMatch(/ADC · partial · .*ADC1 regular single-channel/u)
-    expect(pending.detail).toContain('Vendor terms accompany the local original. · local_only')
-    expect(pending.detail).toMatch(/query\.cjs SHA-256  [a-f0-9]{64}/u)
+    const pending = prepareKnowledgeSkillInstall(store, extracted.directory)
+    expect(pending.preview).toMatchObject({
+      title: '普冉 PY32F072E MCU 知识库',
+      skillId: 'kb-mcu-puya-py32f072e',
+      version: '0.1.17',
+      packageId: 'puya.py32f072e',
+      target: expect.stringContaining('PY32F072E'),
+    })
+    expect(pending.preview.parts).toEqual([
+      'PY32F072C1BT7-E', 'PY32F072C1BU7-E', 'PY32F072K3BU7-E', 'PY32F072R1BT7-E',
+    ])
     expect(existsSync(library)).toBe(false)
 
     const installed = pending.install()
     expect(installed).toMatchObject({
       skillId: 'kb-mcu-puya-py32f072e',
-      version: '0.1.0',
+      version: '0.1.17',
       contentFingerprint: expectedContentFingerprint,
       distribution: 'local_only',
-      authorization: { documents: true, execute: false },
     })
     expect(store.list()).toHaveLength(1)
     expect(store.verify(installed).sources).toHaveLength(3)

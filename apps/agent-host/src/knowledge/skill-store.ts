@@ -16,6 +16,7 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -53,13 +54,13 @@ export interface KnowledgeSkillEntry {
   readonly contentFingerprint: string
   readonly manifestSha256: string
   readonly querySha256?: string
+  readonly generatorSha256?: string
   readonly treeFingerprint: string
   readonly integrity: 'protected' | 'docs-only'
   readonly installedAt: string
   readonly source: string
   readonly license?: string
   readonly distribution?: 'local_only' | 'distributable'
-  readonly authorization: { readonly documents: boolean; readonly execute: boolean }
 }
 
 export interface KnowledgeRemovingEntry {
@@ -126,11 +127,11 @@ export interface KnowledgeSkillInspection {
   readonly contentFingerprint: string
   readonly manifestSha256: string
   readonly querySha256?: string
+  readonly generatorSha256?: string
   readonly coverage?: ProjectSkillCoverage
 }
 
 export interface InstallKnowledgeSkillOptions {
-  readonly executeAuthorized?: boolean
   readonly expectedInspection?: Pick<KnowledgeSkillInspection, 'contentFingerprint' | 'manifestSha256'>
 }
 
@@ -299,12 +300,15 @@ function inspectDirectory(directory: string): KnowledgeSkillInspection {
   const checked = validateManifest(inspection.manifest)
   const queryEntry = checked.query?.entry
   const queryFile = queryEntry === undefined ? undefined : checked.files.find(file => file.path === queryEntry)
+  const generatorEntry = checked.generator?.entry
+  const generatorFile = generatorEntry === undefined ? undefined : checked.files.find(file => file.path === generatorEntry)
   return {
     directory: root,
     manifest: checked,
     contentFingerprint: checked.content_fingerprint,
     manifestSha256: inspection.manifestSha256,
     ...(queryFile === undefined ? {} : { querySha256: queryFile.sha256 }),
+    ...(generatorFile === undefined ? {} : { generatorSha256: generatorFile.sha256 }),
     ...(inspection.coverage === undefined ? {} : { coverage: inspection.coverage }),
   }
 }
@@ -360,13 +364,21 @@ export class KnowledgeSkillStore {
       left.skillId === right.skillId ? left.version.localeCompare(right.version) : left.skillId.localeCompare(right.skillId))
   }
 
-  /** registry revision；撤权/安装/卸载都会递增，供在途查询复核。 */
+  /** registry revision；安装、卸载和恢复都会递增，供在途查询复核。 */
   revision(): number {
     return this.readRegistry().revision
   }
 
   get(skillId: string, version: string): KnowledgeSkillEntry | undefined {
     return this.readRegistry().skills.find(entry => entry.skillId === skillId && entry.version === version)
+  }
+
+  requireAvailable(pin: KnowledgeReferencePin): KnowledgeSkillEntry {
+    const entry = this.get(pin.skillId, pin.version)
+    if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) {
+      fail('skill_unavailable', `knowledge Skill is unavailable: ${pin.skillId}@${pin.version}`)
+    }
+    return entry
   }
 
   directory(entry: Pick<KnowledgeSkillEntry, 'skillId' | 'version'>): string {
@@ -410,13 +422,13 @@ export class KnowledgeSkillStore {
         contentFingerprint: inspection.contentFingerprint,
         manifestSha256: inspection.manifestSha256,
         ...(inspection.querySha256 === undefined ? {} : { querySha256: inspection.querySha256 }),
+        ...(inspection.generatorSha256 === undefined ? {} : { generatorSha256: inspection.generatorSha256 }),
         treeFingerprint: inspection.contentFingerprint,
         integrity: 'docs-only',
         installedAt: timestamp(this.now),
         source: inspection.directory,
         ...(manifest.license === undefined ? {} : { license: manifest.license }),
         ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
-        authorization: { documents: true, execute: options.executeAuthorized === true },
       }
       const stagingRoot = join(this.root, '.staging')
       mkdirSync(stagingRoot, { recursive: true })
@@ -464,37 +476,6 @@ export class KnowledgeSkillStore {
     }
     if (manifest.content_fingerprint !== entry.contentFingerprint) fail('skill_tampered', 'installed fingerprint does not match registry')
     return manifest
-  }
-
-  /** 用户对某个已安装指纹的执行授权；受信审阅由调用方另行核对。 */
-  setExecutionAuthorization(skillId: string, version: string, execute: boolean, fingerprint?: string): KnowledgeSkillEntry {
-    return this.setAuthorization(skillId, version, 'execute', execute, fingerprint)
-  }
-
-  setDocumentAuthorization(skillId: string, version: string, documents: boolean, fingerprint: string): KnowledgeSkillEntry {
-    return this.setAuthorization(skillId, version, 'documents', documents, fingerprint)
-  }
-
-  private setAuthorization(skillId: string, version: string, capability: 'execute' | 'documents', permitted: boolean, fingerprint?: string): KnowledgeSkillEntry {
-    return this.withLock(() => {
-      this.recoverLocked()
-      const registry = this.readRegistry()
-      const entry = registry.skills.find(row => row.skillId === skillId && row.version === version)
-      if (entry === undefined) fail('skill_unavailable', `skill is not installed: ${skillId}@${version}`)
-      if (fingerprint !== undefined && entry.contentFingerprint !== fingerprint) fail('skill_fingerprint_mismatch', 'installed fingerprint changed')
-      if (capability === 'execute' && permitted && entry.querySha256 === undefined) fail('query_missing', `skill has no query entry: ${skillId}@${version}`)
-      if (entry.authorization[capability] === permitted) return entry
-      const next: KnowledgeSkillEntry = {
-        ...entry,
-        authorization: { ...entry.authorization, [capability]: permitted },
-      }
-      this.writeRegistry({
-        ...registry,
-        revision: registry.revision + 1,
-        skills: registry.skills.map(row => row === entry ? next : row),
-      })
-      return next
-    })
   }
 
   /** 引用只用于阻止误卸载；pending 一律按引用保留，崩溃不会少引用。 */
@@ -604,6 +585,20 @@ export class KnowledgeSkillStore {
     })
   }
 
+  removeDeletedWorkspaceSessionReferences(stateRoot: string): void {
+    this.withLock(() => {
+      if (lstatSync(stateRoot, { throwIfNoEntry: false }) !== undefined) {
+        fail('reference_invalid', 'workspace state still exists')
+      }
+      const sessions = join(stateRoot, 'agent', 'sessions')
+      const index = this.readReferences()
+      const entries = index.entries.filter(entry => entry.kind !== 'session' || relative(sessions, dirname(entry.target)) !== '')
+      if (entries.length !== index.entries.length) {
+        this.writeReferences({ ...index, revision: index.revision + 1, entries })
+      }
+    })
+  }
+
   private removeReferenceLocked(target: string, kind?: KnowledgeReferenceKind): boolean {
     const index = this.readReferences()
     const resolved = resolve(target)
@@ -631,7 +626,8 @@ export class KnowledgeSkillStore {
       mkdirSync(leases, { recursive: true })
       writeFileSync(file, JSON.stringify(referencePinAt(pin, 'query reference')), { encoding: 'utf8', flag: 'wx', mode: 0o600 })
     })
-    return () => this.withLock(() => rmSync(file, { force: true }))
+    // Each query owns a unique lease. Cleanup can remove it during a registry write.
+    return () => rmSync(file, { force: true })
   }
 
   private activeQueryReferencesLocked(): readonly KnowledgeReferencePin[] {
@@ -647,7 +643,13 @@ export class KnowledgeSkillStore {
         rmSync(path, { force: true })
         return []
       }
-      return [referencePinAt(JSON.parse(readFileSync(path, 'utf8')), 'query reference')]
+      let source: string
+      try { source = readFileSync(path, 'utf8') }
+      catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return []
+        throw error
+      }
+      return [referencePinAt(JSON.parse(source), 'query reference')]
     })
   }
 
@@ -804,9 +806,7 @@ export class KnowledgeSkillStore {
       if (!isRecord(row) || typeof row['skillId'] !== 'string' || typeof row['version'] !== 'string'
         || typeof row['contentFingerprint'] !== 'string' || !SHA.test(row['contentFingerprint'])
         || typeof row['manifestSha256'] !== 'string' || !HEX.test(row['manifestSha256'])
-        || row['integrity'] !== 'protected' && row['integrity'] !== 'docs-only'
-        || !isRecord(row['authorization']) || typeof row['authorization']['documents'] !== 'boolean'
-        || typeof row['authorization']['execute'] !== 'boolean') {
+        || row['integrity'] !== 'protected' && row['integrity'] !== 'docs-only') {
         fail('registry_invalid', `invalid skill entry ${index}`)
       }
       return row as unknown as KnowledgeSkillEntry
@@ -885,17 +885,80 @@ export class KnowledgeSkillStore {
   }
 
   private withLock<T>(action: () => T): T {
-    const release = this.acquireLock()
+    mkdirSync(this.root, { recursive: true })
+    const deadline = Date.now() + this.lockWaitMs
+    const release = this.acquireDirectoryLock(deadline)
     try {
-      return action()
+      // Older builds still use the regular lock file. Acquire it while holding
+      // the directory lock so current writers cannot race while reclaiming it.
+      const releaseLegacy = this.acquireLegacyLock(deadline)
+      try {
+        return action()
+      } finally {
+        releaseLegacy()
+      }
     } finally {
       release()
     }
   }
 
-  private acquireLock(): () => void {
-    mkdirSync(this.root, { recursive: true })
-    const deadline = Date.now() + this.lockWaitMs
+  private acquireDirectoryLock(deadline: number): () => void {
+    const directory = `${this.lockFile}.d`
+    const owner = `${process.pid}-${randomUUID()}`
+    const staging = mkdtempSync(`${directory}-`)
+    const removeEmptyLock = () => {
+      try { rmdirSync(directory) }
+      catch (error) {
+        const code = (error as NodeJS.ErrnoException).code
+        if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'EBUSY'
+          && code !== 'EPERM' && code !== 'EACCES') throw error
+      }
+    }
+    try {
+      writeFileSync(join(staging, owner), '', { flag: 'wx', mode: 0o600 })
+      for (;;) {
+        try {
+          // Publish a non-empty directory in one rename. An active owner
+          // cannot be replaced by another contender.
+          renameSync(staging, directory)
+          return () => {
+            rmSync(join(directory, owner), { force: true })
+            removeEmptyLock()
+          }
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code
+          if (code !== 'EEXIST' && code !== 'ENOTEMPTY' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw error
+        }
+        const contents = lstatSync(directory, { throwIfNoEntry: false })
+        if (contents !== undefined) {
+          if (!contents.isDirectory()) fail('store_busy', 'knowledge lock is not a directory')
+          let markers: string[]
+          try { markers = readdirSync(directory) }
+          catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+            markers = []
+          }
+          for (const marker of markers) {
+            const pid = Number(/^(\d+)-[\da-f-]{36}$/u.exec(marker)?.[1])
+            if (Number.isSafeInteger(pid) && pid > 0 && pid <= 0x7fffffff && !processAlive(pid)) {
+              rmSync(join(directory, marker), { force: true })
+            }
+          }
+          // Removing an empty directory cannot unlink a newer owner's marker.
+          removeEmptyLock()
+        }
+        if (Date.now() >= deadline) fail('store_busy', 'another knowledge store operation is in progress')
+        sleepSync(25)
+      }
+    } finally {
+      try {
+        rmSync(join(staging, owner), { force: true })
+        rmdirSync(staging)
+      } catch { /* A staging name is private to this attempt and never grants ownership. */ }
+    }
+  }
+
+  private acquireLegacyLock(deadline: number): () => void {
     for (;;) {
       try {
         const fd = openSync(this.lockFile, 'wx')
@@ -909,7 +972,7 @@ export class KnowledgeSkillStore {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
           fail('store_busy', `cannot create the knowledge registry lock: ${(error as Error).message}`)
         }
-        if (this.reclaimDeadLock()) continue
+        if (this.reclaimLegacyLock()) continue
         if (Date.now() >= deadline) {
           fail('store_busy', 'another knowledge store operation is in progress')
         }
@@ -927,7 +990,7 @@ export class KnowledgeSkillStore {
     }
   }
 
-  private reclaimDeadLock(): boolean {
+  private reclaimLegacyLock(): boolean {
     let raw: string
     try {
       raw = readFileSync(this.lockFile, 'utf8')

@@ -85,7 +85,7 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
       }
       return chars === 0 ? JSON.stringify({ omitted: notice }) : JSON.stringify({ omitted: true, preview: clip(text, chars) })
     }
-    const fallback: CodingJournalRecord = { ...row, event: { ...row.event, data: { ...identity, ...(message === undefined ? {} : { message }), omitted: true,
+    let fallback: CodingJournalRecord = { ...row, event: { ...row.event, data: { ...identity, ...(message === undefined ? {} : { message }), omitted: true,
       ...(row.event.type === 'user/message' ? { content } : {}),
       ...(row.event.type === 'assistant/message' ? { stream: [] } : {}),
       ...(row.event.type === 'tool/call' ? { arguments: argumentsPreview(String(row.event.data['arguments'] ?? ''), 0, row.event.data['name'], identity['localContent']) } : {}),
@@ -93,6 +93,12 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
       ...(row.event.data['failure'] === undefined ? {} : { failure: { code: 'UNKNOWN', message: notice } }),
       ...(row.event.data['reason'] === undefined ? {} : { reason: { kind: 'error', error: { code: 'UNKNOWN', message: notice } } }),
       omission: 'record content omitted because it exceeds display limit' } } }
+    if (meta?.localToolName === 'knowledge_query' && object(rawMeta) && object(rawMeta['knowledgeEvidence'])) {
+      const withEvidence = { ...fallback, event: { ...fallback.event, data: { ...fallback.event.data,
+        meta: { ...meta, knowledgeEvidence: rawMeta['knowledgeEvidence'] },
+      } } }
+      if (fits(withEvidence)) fallback = withEvidence
+    }
     const preview = (chars: number): CodingJournalRecord => {
       const blocks = Array.isArray(sourceContent) ? sourceContent.map(block => {
         if (typeof block !== 'object' || block === null) return block

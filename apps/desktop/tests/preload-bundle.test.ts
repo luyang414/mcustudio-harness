@@ -111,7 +111,7 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'hardware', 'knowledge', 'knowledgeSkills', 'projectInfo', 'saveProjectDetails',
+        'hardware', 'knowledge', 'knowledgeSkills', 'projectGenerator', 'projectInfo', 'saveProjectDetails',
       ])
       await mcu.projectInfo()
       await mcu.knowledgeSkills.list()

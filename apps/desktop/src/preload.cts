@@ -7,6 +7,7 @@ import type {
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeSkillsApi } from './knowledge-skills-contract.js'
+import type { ProjectGeneratorApi } from './project-generator-contract.js'
 import type { HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
@@ -287,11 +288,20 @@ const api = Object.freeze({
       list: () => ipcRenderer.invoke('desktop:knowledge-skills-list'),
       installDirectory: () => ipcRenderer.invoke('desktop:knowledge-skills-install-directory'),
       installZip: () => ipcRenderer.invoke('desktop:knowledge-skills-install-zip'),
+      confirmInstall: token => ipcRenderer.invoke('desktop:knowledge-skills-confirm-install', token),
+      cancelInstall: token => ipcRenderer.invoke('desktop:knowledge-skills-cancel-install', token),
       pin: input => ipcRenderer.invoke('desktop:knowledge-skills-pin', input),
       unpin: input => ipcRenderer.invoke('desktop:knowledge-skills-unpin', input),
-      authorize: input => ipcRenderer.invoke('desktop:knowledge-skills-authorize', input),
       remove: input => ipcRenderer.invoke('desktop:knowledge-skills-remove', input),
       forgetOfflineProject: input => ipcRenderer.invoke('desktop:knowledge-skills-forget-offline-project', input),
+    }),
+    projectGenerator: Object.freeze<ProjectGeneratorApi>({
+      chooseProjectRoot: () => ipcRenderer.invoke('desktop:project-generator-choose-project-root'),
+      chooseSdkRoot: () => ipcRenderer.invoke('desktop:project-generator-choose-sdk-root'),
+      plan: input => ipcRenderer.invoke('desktop:project-generator-plan', input),
+      create: input => ipcRenderer.invoke('desktop:project-generator-create', input),
+      import: input => ipcRenderer.invoke('desktop:project-generator-import', input),
+      applyImport: input => ipcRenderer.invoke('desktop:project-generator-apply-import', input),
     }),
     hardware: Object.freeze<HardwareViewsApi>({
       views: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-views', { sessionId }) as Promise<HardwareViews>,

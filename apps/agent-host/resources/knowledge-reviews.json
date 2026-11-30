@@ -1,4 +1,60 @@
 {
   "format": "mcu-desktop-knowledge-reviews/0.1",
-  "reviews": []
+  "reviews": [
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.0",
+      "content_fingerprint": "sha256:bcbd597606388f83fbb3c708c7733535d3a621207a9d716bf512de12c6807f88",
+      "query_sha256": "1ddda6a571a3e248469d1eb1e7a36904c5afaca66a6ec0d364e05c7de6e60d1b",
+      "reviewed_at": "2026-11-29T00:00:00.000Z",
+      "reviewer": "manual-review",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.1",
+      "content_fingerprint": "sha256:4beb860d4af52686354a414ac2b491fbe346e7dcab2e9b1bfbc64aab53049022",
+      "query_sha256": "34efbe906a44056d0c435f27335150c7814e1b408226803d09741a365fc06242",
+      "reviewed_at": "2026-11-29T00:00:00.000Z",
+      "reviewer": "manual-review",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.14",
+      "content_fingerprint": "sha256:fbfbcbd1df0a64a915f3c5bf474663845ffc7cf604e6af0b663fba7c7e01c951",
+      "query_sha256": "e00ae470095e3fca13d5f382c7c64a6d1bf98837007261d8d4617805c1b7d77f",
+      "reviewed_at": "2026-11-30T10:20:00.000Z",
+      "reviewer": "agent-query-verification",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.15",
+      "content_fingerprint": "sha256:43912c522269666b966fe08319fa38568af15f28c1ad346281f49501b511d4f3",
+      "query_sha256": "3ff6f5f588235df963154a7417e1e8a1e25126403e51141ad6baad9d1d562333",
+      "reviewed_at": "2026-11-30T10:35:00.000Z",
+      "reviewer": "agent-query-verification",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.16",
+      "content_fingerprint": "sha256:64f9fabd82ab2db96d00ec7b3c3746bbdcb2bc22b136300893d150820be101b7",
+      "query_sha256": "991f7dfddf93a77a8adc42d8067fadaee3f7ce0b3f9a21e10a7be8da00df431c",
+      "reviewed_at": "2026-11-30T10:50:00.000Z",
+      "reviewer": "agent-query-verification",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.17",
+      "content_fingerprint": "sha256:7a1462693bfa64a8180d0f4f455f41ee8e74acc68e277753d5bf9fcd76c95239",
+      "query_sha256": "77a2faba1cb08e47302289d3c55cba26108e7c08c1b98f86aaf5e67dcf5b5942",
+      "generator_sha256": "3324973109c3a5624ad85e65e8d6a0f7162b4dee5f0f4d70548115bda449eb2a",
+      "reviewed_at": "2026-11-30T11:30:00.000Z",
+      "reviewer": "agent-query-generator-verification",
+      "scope": "all"
+    }
+  ]
 }

@@ -13,6 +13,7 @@ function views(): HardwareViews {
     source: 'session',
     sessionId: 'workspace:session',
     projectRoot: 'D:\\project',
+    sourceEvidence: { status: 'not-detected', instance: 'USART1', files: [], matches: [] },
     peripheral: {
       pack: { skillId: 'kb-mcu-puya-py32f072e', version: '0.1.0', fingerprint: 'sha256:test' },
       instances: [{

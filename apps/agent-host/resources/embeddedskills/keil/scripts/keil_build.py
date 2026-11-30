@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import shutil
@@ -71,6 +72,110 @@ GENERATED_OUTPUT_SUFFIXES = {
     ".lnp",
     ".iex",
 }
+
+SOURCE_MANIFEST_SUFFIXES = {".c", ".h", ".s", ".ld", ".icf", ".uvprojx", ".ewp"}
+SOURCE_MANIFEST_SKIP = {
+    ".git", ".embeddedskills", "MDK-ARM", "EWARM", "EIDE", "Output", "output",
+    "Objects", "Listings", "RTE", "build", "dist", "node_modules", "__pycache__",
+}
+
+
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _project_referenced_inputs(project_path: Path) -> list[Path]:
+    """Returns files/directories referenced by the selected Keil project."""
+    found: list[Path] = []
+    try:
+        tree = ET.parse(project_path)
+    except (ET.ParseError, OSError):
+        return found
+    base = project_path.parent
+    for element in tree.iter():
+        tag = element.tag.rsplit("}", 1)[-1]
+        value = (element.text or "").strip()
+        if value == "":
+            continue
+        if tag == "FilePath":
+            candidate = (base / value.replace("\\", "/")).resolve()
+            if candidate.is_file():
+                found.append(candidate)
+        elif tag == "IncludePath":
+            for item in value.split(";"):
+                item = item.strip()
+                if item == "":
+                    continue
+                candidate = (base / item.replace("\\", "/")).resolve()
+                if candidate.is_file():
+                    found.append(candidate)
+                elif candidate.is_dir():
+                    found.append(candidate)
+    return found
+
+
+def source_manifest_sha256(workspace: str, project: str) -> str:
+    """Hash selected project inputs, including files outside the workspace root."""
+    root = Path(workspace).resolve()
+    project_path = Path(project).resolve()
+    referenced = _project_referenced_inputs(project_path)
+    candidates: list[Path] = [project_path, *referenced]
+    if root.is_dir():
+        candidates.extend(path for path in root.rglob("*") if path.is_file())
+    explicit = {project_path, *(path.resolve() for path in referenced)}
+    entries: list[str] = []
+    seen: set[Path] = set()
+    for path in candidates:
+        try:
+            resolved = path.resolve()
+        except OSError:
+            continue
+        if resolved in seen or not resolved.is_file() or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES:
+            continue
+        if resolved == project_path:
+            relative = f"project:{resolved.name}"
+        else:
+            try:
+                relative = resolved.relative_to(root).as_posix()
+            except ValueError:
+                # External Drivers/IncludePath input: use the project-relative
+                # path so a copied sample keeps the same digest at a new root.
+                relative = f"external:{Path(os.path.relpath(resolved, project_path.parent.parent)).as_posix()}"
+            if resolved not in explicit and any(part in SOURCE_MANIFEST_SKIP for part in Path(relative).parts):
+                continue
+        seen.add(resolved)
+        entries.append(f"{_sha256_file(resolved)}  {relative}")
+    # Include source files in referenced IncludePath directories even when the
+    # project file lists only the directory.
+    for candidate in _project_referenced_inputs(project_path):
+        if not candidate.is_dir():
+            continue
+        for path in candidate.rglob("*"):
+            resolved = path.resolve()
+            if not resolved.is_file() or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES or resolved in seen:
+                continue
+            relative = f"external:{Path(os.path.relpath(resolved, project_path.parent.parent)).as_posix()}"
+            seen.add(resolved)
+            entries.append(f"{_sha256_file(resolved)}  {relative}")
+    entries.sort()
+    return "sha256:" + hashlib.sha256("\n".join(entries).encode("utf-8")).hexdigest()
+
+
+def artifact_sha256(artifacts: dict) -> dict:
+    """Hash produced binaries so the receipt can be tied to an actual build artifact."""
+    result: dict[str, str] = {}
+    for name in ("axf_file", "elf_file", "hex_file", "bin_file", "flash_file"):
+        value = artifacts.get(name)
+        if not value:
+            continue
+        path = Path(str(value)).resolve()
+        if path.is_file():
+            result[name] = "sha256:" + _sha256_file(path)
+    return result
 
 
 def parse_log(log_path: str) -> dict:
@@ -320,7 +425,7 @@ def _extract_uv4_error(action: str, proc: subprocess.CompletedProcess[str], log_
     }
 
 
-def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, clean_first: bool = False) -> dict:
+def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, clean_first: bool = False, workspace: str = "") -> dict:
     project_path = Path(project).resolve()
     if not project_path.exists():
         return {
@@ -339,6 +444,11 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
     log_path = Path(log_dir).resolve()
     log_path.mkdir(parents=True, exist_ok=True)
     log_file = log_path / f"{project_path.stem}-{target or 'default'}-{action}.log"
+    # A stale log must not make an absent build look successful.
+    try:
+        log_file.unlink()
+    except FileNotFoundError:
+        pass
 
     flag = ACTION_FLAG[action]
     if action == "rebuild" and clean_first:
@@ -347,6 +457,11 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
     cmd = [uv4_exe, flag, str(project_path), "-j0", "-o", str(log_file)]
     if target:
         cmd.extend(["-t", target])
+
+    # Capture the inputs before UV4 starts; a source edit during compilation
+    # must invalidate the artifact even if both post-run hashes agree.
+    source_manifest = source_manifest_sha256(workspace or str(project_path.parent.parent), str(project_path))
+    build_started = time.time()
 
     try:
         proc = subprocess.run(
@@ -377,19 +492,48 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
     else:
         cleanup_details = {}
 
+    log_present = log_file.is_file()
     metrics = parse_log(str(log_file))
     _, errorlevel_desc = ERRORLEVEL_MAP.get(proc.returncode, ("error", f"未知返回码: {proc.returncode}"))
-    status = "error" if proc.returncode >= 2 or metrics["errors"] > 0 else "ok"
+    status = "error" if not log_present or proc.returncode >= 2 or metrics["errors"] > 0 else "ok"
 
+    source_manifest_after = source_manifest_sha256(workspace or str(project_path.parent.parent), str(project_path))
+    artifacts = _collect_target_artifacts(project_path, target)
+    stale_artifacts: list[str] = []
+    if action in ("build", "rebuild") and status == "ok":
+        for key in ("axf_file", "hex_file", "bin_file"):
+            value = artifacts.get(key)
+            if not value:
+                continue
+            artifact_path = Path(str(value))
+            try:
+                if not artifact_path.is_file() or artifact_path.stat().st_mtime < build_started - 2:
+                    stale_artifacts.append(key)
+            except OSError:
+                stale_artifacts.append(key)
+        if not any(artifacts.get(key) for key in ("axf_file", "hex_file", "bin_file")):
+            stale_artifacts.append("missing_output")
     details = {
         "project": str(project_path),
         "target": target,
         "log_file": str(log_file.resolve()),
+        "command": " ".join(cmd),
+        "source_manifest_sha256": source_manifest,
+        "source_manifest_after": source_manifest_after,
         "errorlevel": proc.returncode,
         "errorlevel_desc": errorlevel_desc,
-        **_collect_target_artifacts(project_path, target),
+        **artifacts,
         **cleanup_details,
     }
+    if not log_present:
+        status = "error"
+        details["log_missing"] = True
+    if source_manifest_after != source_manifest:
+        status = "error"
+        details["source_changed_during_build"] = True
+    if stale_artifacts:
+        status = "error"
+        details["stale_artifacts"] = stale_artifacts
 
     result = {
         "status": status,
@@ -397,7 +541,9 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
         "metrics": metrics,
         "details": details,
     }
-    if status == "error":
+    if details.get("source_changed_during_build"):
+        result["error"] = {"code": "source_changed_during_build", "message": "构建期间源码摘要发生变化，构建回执不可归属"}
+    elif status == "error":
         result["error"] = _extract_uv4_error(action, proc, log_file, errorlevel_desc)
 
     return result
@@ -548,6 +694,7 @@ def main() -> None:
         target=target or "",
         log_dir=log_dir,
         clean_first=args.clean_first,
+        workspace=str(workspace),
     )
     elapsed_ms = (time.time() - started_ts) * 1000
 
@@ -577,6 +724,9 @@ def main() -> None:
             output_dir=details.get("output_dir"),
             log_file=details.get("log_file"),
         )
+        artifact_hashes = artifact_sha256(artifacts)
+        details["artifact_sha256"] = artifact_hashes
+        details["target"] = target or ""
         summary = _build_summary(args.action, raw_result["status"], raw_result["metrics"])
         state_info = None
         if args.action in ("build", "rebuild") and raw_result["status"] == "ok":
@@ -588,6 +738,9 @@ def main() -> None:
                     "project": project,
                     "target": target,
                     "log_dir": log_dir,
+                    "source_manifest_sha256": details.get("source_manifest_sha256"),
+                    "command": details.get("command"),
+                    "artifact_sha256": artifact_hashes,
                     "artifacts": artifacts,
                     **artifacts,
                 },

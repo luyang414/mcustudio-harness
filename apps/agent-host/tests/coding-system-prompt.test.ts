@@ -187,6 +187,7 @@ it('知识关闭时无知识块；知识开启只有一句路由，不含完整�
   expect(on.match(/<knowledge_policy>/gu)).toHaveLength(1)
   expect(on).toContain('<knowledge_policy>')
   expect(on).toContain('kb-*')
+  expect(on).toContain('authoritative for device, package, pin and alternate-function facts')
   expect(on).not.toContain('mcu-peripheral-config')
   // Detailed flows live in Skills/References, not the static prefix.
   expect(on).not.toContain('BRR')

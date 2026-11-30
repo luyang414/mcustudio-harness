@@ -156,28 +156,26 @@ describe('知识库 ZIP 导入', () => {
     expect(() => extractKnowledgeZip(file, join(roots.at(-1)!, 'unsafe'))).toThrow(/不安全路径/u)
   })
 
-  it('确认前只读展示实际 ZIP 和脚本摘要、覆盖范围及料号', () => {
+  it('确认前只读展示安装身份、目标和覆盖能力', () => {
     const files = bundle()
     const file = zip(files.map(({ name, data }) => ({ name: `${skillId}/${name}`, data })))
     const root = roots.at(-1)!
     const store = new KnowledgeSkillStore({ root: join(root, 'library') })
     const archive = extractKnowledgeZip(file, join(root, 'out'))
-    const pending = prepareKnowledgeSkillInstall(store, archive.directory, archive.sha256)
+    const pending = prepareKnowledgeSkillInstall(store, archive.directory)
 
-    expect(pending.detail).toContain('kb-mcu-demo-demo / demo.mcu')
-    expect(pending.detail).toContain('0.1.0')
-    expect(pending.detail).toContain('DEMO-1, DEMO-2')
-    expect(pending.detail).toContain('USART · partial · DEMO-1 · Polling RX')
-    expect(pending.detail).toContain('DMA unavailable')
-    expect(pending.detail).toContain('Other IP types are outside this sample')
-    expect(pending.detail).toContain('Vendor terms · local_only')
-    expect(pending.detail).toContain('请勿再分发')
-    expect(pending.detail).toContain(`ZIP SHA-256  ${sha256(readFileSync(file))}`)
-    expect(pending.detail).toContain(`query.cjs SHA-256  ${sha256(query)}`)
+    expect(pending.preview).toMatchObject({
+      title: 'Demo MCU',
+      skillId: 'kb-mcu-demo-demo',
+      version: '0.1.0',
+      packageId: 'demo.mcu',
+      target: 'mcu-series · DEMO',
+      parts: ['DEMO-1', 'DEMO-2'],
+      capabilities: ['usart'],
+    })
     expect(existsSync(join(root, 'library', 'registry.json'))).toBe(false)
     const installed = pending.install()
-    expect(installed.authorization).toEqual({ documents: true, execute: false })
-    expect(pending.detail).toContain(installed.contentFingerprint)
+    expect(installed.contentFingerprint).toContain('sha256:')
     expect(store.list()).toHaveLength(1)
   })
 

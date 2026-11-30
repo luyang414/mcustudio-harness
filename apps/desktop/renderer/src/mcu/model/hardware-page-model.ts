@@ -100,6 +100,7 @@ export interface HardwareClockModel {
   readonly pack: HardwarePackModel
   readonly device: HardwareDeviceModel
   readonly nodes: readonly HardwareClockNodeModel[]
+  readonly layout?: { readonly trunk: string; readonly buses?: readonly string[] }
   readonly formulas: Readonly<Record<string, string>>
   readonly inputs?: Readonly<Record<string, string | number>>
   readonly values?: Readonly<Record<string, number | null>>

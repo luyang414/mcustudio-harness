@@ -1,12 +1,11 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react'
-import type { CodingKnowledgeAction, CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
-import type { KnowledgeSkillView, KnowledgeSkillsView } from '../../../src/knowledge-skills-contract.js'
+import { createPortal } from 'react-dom'
+import type { KnowledgeSkillInstallPreview, KnowledgeSkillView, KnowledgeSkillsView } from '../../../src/knowledge-skills-contract.js'
 import type { McuDesktopApi } from '../api'
-import { KnowledgeQueryPreview } from './KnowledgeQueryPreview'
 import css from './WorkspacePanels.module.css'
 
 export type KnowledgeSkillsApi = Pick<McuDesktopApi['mcu'], 'knowledgeSkills'>
-type KnowledgeSkillOperation = 'install' | 'pin' | 'unpin' | 'authorize' | 'remove' | 'forget-project'
+type KnowledgeSkillOperation = 'install' | 'pin' | 'unpin' | 'remove' | 'forget-project'
 
 export type KnowledgeSkillsState =
   | { phase: 'loading' }
@@ -17,6 +16,8 @@ export type KnowledgeSkillsState =
     busy?: KnowledgeSkillOperation
     error?: string
     notice?: string
+    install?: KnowledgeSkillInstallPreview
+    removing?: KnowledgeSkillView
   }
 
 function errorMessage(prefix: string, cause: unknown): string {
@@ -28,16 +29,11 @@ function hasPin(view: KnowledgeSkillsView, skill: Pick<KnowledgeSkillView, 'skil
     && pin.contentFingerprint === skill.contentFingerprint)
 }
 
-function installed(view: KnowledgeSkillsView, skill: Pick<KnowledgeSkillView, 'skillId' | 'version'>): KnowledgeSkillView | undefined {
-  return view.installed.find(row => row.skillId === skill.skillId && row.version === skill.version)
-}
-
 export function createKnowledgeSkillsActions(
   projectRoot: string,
   api: Partial<KnowledgeSkillsApi>,
   signal: AbortSignal,
   render: (state: KnowledgeSkillsState) => void,
-  confirm: (message: string) => boolean = message => typeof window !== 'undefined' && window.confirm(message),
 ) {
   let state: KnowledgeSkillsState | undefined
   function update(next: KnowledgeSkillsState): void {
@@ -59,14 +55,29 @@ export function createKnowledgeSkillsActions(
     return false
   }
 
+  async function prepareInstall(source: KnowledgeSkillInstallPreview['source']): Promise<void> {
+    if (state === undefined || state.phase !== 'ready' || state.busy !== undefined || state.install !== undefined
+      || state.removing !== undefined || signal.aborted || unavailable()) return
+    const view = state.view
+    update({ phase: 'ready', view, busy: 'install' })
+    try {
+      const preview = source === 'zip'
+        ? await api.knowledgeSkills!.installZip()
+        : await api.knowledgeSkills!.installDirectory()
+      if (signal.aborted) return
+      update(preview === null ? { phase: 'ready', view } : { phase: 'ready', view, install: preview })
+    } catch (cause) {
+      if (signal.aborted) return
+      update({ phase: 'ready', view, error: errorMessage('读取安装内容失败', cause) })
+    }
+  }
+
   async function mutate(
     operation: KnowledgeSkillOperation,
     action: (client: NonNullable<Partial<KnowledgeSkillsApi>['knowledgeSkills']>) => Promise<KnowledgeSkillsView>,
-    confirmMessage?: string,
   ): Promise<boolean> {
     if (state === undefined || state.phase !== 'ready' || state.busy !== undefined || signal.aborted || unavailable()) return false
     const view = state.view
-    if (confirmMessage !== undefined && !confirm(confirmMessage)) return false
     update({ phase: 'ready', view, busy: operation })
     try {
       const result = await action(api.knowledgeSkills!)
@@ -94,15 +105,36 @@ export function createKnowledgeSkillsActions(
     },
 
     async installZip(): Promise<void> {
-      const view = currentView()
-      if (view === undefined) return
-      await mutate('install', async client => (await client.installZip()) ?? view)
+      await prepareInstall('zip')
     },
 
     async installDirectory(): Promise<void> {
-      const view = currentView()
-      if (view === undefined) return
-      await mutate('install', async client => (await client.installDirectory()) ?? view)
+      await prepareInstall('directory')
+    },
+
+    async confirmInstall(): Promise<void> {
+      if (state === undefined || state.phase !== 'ready' || state.busy !== undefined || state.install === undefined) return
+      const view = state.view
+      const install = state.install
+      update({ phase: 'ready', view, busy: 'install', install })
+      try {
+        const result = await api.knowledgeSkills!.confirmInstall(install.token)
+        if (signal.aborted) return
+        update({ phase: 'ready', view: result, notice: `已安装 ${install.title}。` })
+      } catch (cause) {
+        if (signal.aborted) return
+        update({ phase: 'ready', view, install, error: errorMessage('安装失败', cause) })
+      }
+    },
+
+    async cancelInstall(): Promise<void> {
+      if (state === undefined || state.phase !== 'ready' || state.install === undefined) return
+      const install = state.install
+      const view = state.view
+      update({ phase: 'ready', view })
+      try {
+        await api.knowledgeSkills!.cancelInstall(install.token)
+      } catch { /* The pending install expires on its own. */ }
     },
 
     async pin(skill: KnowledgeSkillView): Promise<void> {
@@ -132,57 +164,39 @@ export function createKnowledgeSkillsActions(
       }
     },
 
-    async authorize(skill: KnowledgeSkillView, execute: boolean): Promise<void> {
-      if (execute && !skill.reviewed) {
-        const view = currentView()
-        if (view === undefined) return
-        update({ phase: 'ready', view, error: '该版本没有受信审阅记录，只能读取文档，不能执行查询。' })
-        return
-      }
-      const ok = await mutate('authorize', client => client.authorize({
-        projectRoot, skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint, execute,
-      }), execute
-        ? `确认允许 ${skill.skillId}@${skill.version} 执行 query.cjs？查询以当前用户权限运行，请先核对版本、指纹和许可。`
-        : `撤销 ${skill.skillId}@${skill.version} 的执行授权？新查询会立即被拒绝。`)
-      if (!ok) return
-      const after = currentView()
-      if (after === undefined) return
-      const row = installed(after, skill)
-      if (row !== undefined) {
-        update({
-          phase: 'ready', view: after,
-          notice: row.executeAuthorized === execute
-            ? (execute ? '已授权执行；新会话查询前仍会核对受信审阅记录。' : '已撤销执行授权。')
-            : '执行授权回执未确认，请重新读取。',
-        })
-      }
-    },
-
-    async authorizeDocuments(skill: KnowledgeSkillView, documents: boolean): Promise<void> {
-      await mutate('authorize', client => client.authorize({
-        projectRoot, skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint, documents,
-      }), documents ? `允许读取 ${skill.skillId}@${skill.version} 的文档？`
-        : `撤销 ${skill.skillId}@${skill.version} 的文档读取授权？后续文档和证据读取会被拒绝。`)
-    },
-
     async remove(skill: KnowledgeSkillView): Promise<void> {
       const view = currentView()
-      if (view === undefined) return
+      if (view === undefined || state?.phase !== 'ready' || state.busy !== undefined
+        || state.install !== undefined || state.removing !== undefined) return
       if (hasPin(view, skill)) {
         update({ phase: 'ready', view, error: '请先解除当前工程的版本锁定，再移除本机内容。' })
         return
       }
-      const ok = await mutate('remove', client => client.remove({
-        projectRoot, skillId: skill.skillId, version: skill.version,
-      }), `从本机内容库移除 ${skill.skillId}@${skill.version}？会话快照仍引用时不应卸载。`)
-      if (!ok) return
-      const after = currentView()
-      if (after !== undefined && state?.phase === 'ready' && state.error === undefined) {
+      update({ phase: 'ready', view, removing: skill })
+    },
+
+    async confirmRemove(): Promise<void> {
+      if (state === undefined || state.phase !== 'ready' || state.busy !== undefined || state.removing === undefined) return
+      const view = state.view
+      const skill = state.removing
+      update({ phase: 'ready', view, busy: 'remove', removing: skill })
+      try {
+        const result = await api.knowledgeSkills!.remove({ projectRoot, skillId: skill.skillId, version: skill.version })
+        if (signal.aborted) return
         update({
-          phase: 'ready', view: after,
-          notice: installed(after, skill) === undefined ? '已从本机内容库移除。' : '移除回执未确认，请重新读取。',
+          phase: 'ready', view: result,
+          notice: result.installed.some(row => row.skillId === skill.skillId && row.version === skill.version)
+            ? '移除回执未确认，请重新读取。' : '已从本机内容库移除。',
         })
+      } catch (cause) {
+        if (signal.aborted) return
+        update({ phase: 'ready', view, removing: skill, error: errorMessage('移除失败', cause) })
       }
+    },
+
+    async cancelRemove(): Promise<void> {
+      if (state === undefined || state.phase !== 'ready' || state.removing === undefined) return
+      update({ phase: 'ready', view: state.view })
     },
 
     async forgetOfflineProject(opId: string): Promise<void> {
@@ -209,14 +223,81 @@ function capabilityText(skill: KnowledgeSkillView): string | undefined {
   return skill.capabilities === undefined || skill.capabilities.length === 0 ? undefined : skill.capabilities.join(', ')
 }
 
-type Preview = (action: CodingKnowledgeAction) => Promise<CodingKnowledgeResult>
+function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfirm }: {
+  preview: KnowledgeSkillInstallPreview
+  busy: boolean
+  error: string | undefined
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const titleId = useId()
+  const target = [preview.target, preview.parts?.join(', ')].filter(value => value !== undefined && value !== '').join(' · ')
+  return createPortal(
+    <div className={css.modalBackdrop}
+      onMouseDown={event => { if (event.target === event.currentTarget && !busy) onCancel() }}
+      onKeyDown={event => { if (event.key === 'Escape' && !busy) onCancel() }}>
+      <section className={css.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <p className={css.modalEyebrow}>知识库 Skill</p>
+        <h3 id={titleId}>安装 {preview.title}</h3>
+        <p className={css.modalLead}>安装到本机用户目录，当前工程不会自动锁定。</p>
+        <dl className={css.modalMeta}>
+          <dt>Skill</dt><dd><code>{preview.skillId}@{preview.version}</code></dd>
+          {preview.packageId === undefined ? null : <><dt>知识包</dt><dd><code>{preview.packageId}</code></dd></>}
+          {target === '' ? null : <><dt>目标</dt><dd>{target}</dd></>}
+          {preview.capabilities.length === 0 ? null : <><dt>覆盖能力</dt><dd>{preview.capabilities.join(' · ')}</dd></>}
+          <dt>来源</dt><dd>{preview.source === 'zip' ? 'ZIP 文件' : '本地目录'}</dd>
+        </dl>
+        <p className={css.modalStatus}><span className={css.modalCheck} aria-hidden="true">✓</span> 内容校验通过</p>
+        {error === undefined ? null : <p className={css.detailsError} role="alert">{error}</p>}
+        <div className={css.modalActions}>
+          <button type="button" disabled={busy} onClick={onCancel} autoFocus>取消</button>
+          <button type="button" className={css.primary} disabled={busy} onClick={onConfirm}>
+            {busy ? '安装中…' : '安装'}
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  )
+}
 
-function SkillRow({ skill, view, busy, actions, preview }: {
+function KnowledgeRemoveDialog({ skill, busy, error, onCancel, onConfirm }: {
+  skill: KnowledgeSkillView
+  busy: boolean
+  error: string | undefined
+  onCancel: () => void
+  onConfirm: () => void
+}) {
+  const titleId = useId()
+  return createPortal(
+    <div className={css.modalBackdrop}
+      onMouseDown={event => { if (event.target === event.currentTarget && !busy) onCancel() }}
+      onKeyDown={event => { if (event.key === 'Escape' && !busy) onCancel() }}>
+      <section className={css.modal} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <p className={css.modalEyebrow}>本机内容库</p>
+        <h3 id={titleId}>移除 {skill.title ?? skill.skillId}？</h3>
+        <p className={css.modalLead}>从本机用户目录删除这个版本，不会修改工程文件。工程或会话仍在引用时，Host 会拒绝移除。</p>
+        <dl className={css.modalMeta}>
+          <dt>Skill</dt><dd><code>{skill.skillId}@{skill.version}</code></dd>
+        </dl>
+        {error === undefined ? null : <p className={css.detailsError} role="alert">{error}</p>}
+        <div className={css.modalActions}>
+          <button type="button" disabled={busy} onClick={onCancel} autoFocus>取消</button>
+          <button type="button" className={css.danger} disabled={busy} onClick={onConfirm}>
+            {busy ? '移除中…' : '移除'}
+          </button>
+        </div>
+      </section>
+    </div>,
+    document.body,
+  )
+}
+
+function SkillRow({ skill, view, busy, actions }: {
   skill: KnowledgeSkillView
   view: KnowledgeSkillsView
   busy: KnowledgeSkillOperation | undefined
   actions: ReturnType<typeof createKnowledgeSkillsActions>
-  preview: Preview | undefined
 }) {
   const pinned = hasPin(view, skill)
   const working = busy !== undefined
@@ -224,60 +305,33 @@ function SkillRow({ skill, view, busy, actions, preview }: {
     <article className={css.skillRow}>
       <div className={css.skillTitle}>
         <h3>{skill.title ?? skill.skillId}</h3>
-        <span className={css.skillBadges}>
-          {pinned ? <span className={`${css.badge} ${css.badgeOk}`}>工程已锁定</span> : null}
-          <span className={css.badge}>{skill.documentsAuthorized ? '已授权读取文档' : '文档读取已撤权'}</span>
-          {skill.executeAuthorized
-            ? <span className={`${css.badge} ${css.badgeOk}`}>已授权执行</span>
-            : <span className={`${css.badge} ${css.badgeWarn}`}>未授权执行</span>}
-          {skill.reviewed
-            ? <span className={`${css.badge} ${css.badgeOk}`}>受信审阅已命中</span>
-            : <span className={`${css.badge} ${css.badgeWarn}`}>无受信审阅</span>}
-          {skill.integrity === 'docs-only' ? <span className={css.badge}>目录未加写保护</span> : null}
-        </span>
+        {pinned ? (
+          <span className={css.skillBadges}>
+            <span className={`${css.badge} ${css.badgeOk}`}>工程已锁定</span>
+          </span>
+        ) : null}
       </div>
       <dl className={css.definition}>
         <dt>Skill</dt><dd><code>{skill.skillId}@{skill.version}</code></dd>
         {skill.packageId === undefined ? null : <><dt>知识包</dt><dd><code>{skill.packageId}</code></dd></>}
-        <dt>内容指纹</dt><dd><code>{skill.contentFingerprint}</code></dd>
         {targetText(skill) === undefined ? null : <><dt>目标</dt><dd>{targetText(skill)}</dd></>}
         {capabilityText(skill) === undefined ? null : <><dt>覆盖能力</dt><dd>{capabilityText(skill)}</dd></>}
-        {skill.license === undefined ? null : <><dt>许可</dt><dd>{skill.license}</dd></>}
-        {skill.review === undefined ? null : (
-          <><dt>受信审阅</dt><dd>{skill.review.reviewer} · {new Date(skill.review.reviewedAt).toLocaleString()}</dd></>
-        )}
-        <dt>分发</dt><dd>{skill.distribution === 'local_only' ? '仅限本机使用' : '可分发'}</dd>
         <dt>安装时间</dt><dd>{new Date(skill.installedAt).toLocaleString()}</dd>
       </dl>
       {skill.problem === undefined ? null : <p className={css.detailsError}>安装内容校验失败：{skill.problem}</p>}
       <div className={css.skillActions}>
-        <button type="button" disabled={working || skill.problem !== undefined && !skill.documentsAuthorized}
-          onClick={() => void actions.authorizeDocuments(skill, !skill.documentsAuthorized)}>
-          {skill.documentsAuthorized ? '撤销文档授权' : '授权读取文档'}
-        </button>
         {pinned ? (
           <button type="button" disabled={working} onClick={() => void actions.unpin(skill)}>解除工程锁定</button>
         ) : (
           <button type="button" disabled={working || skill.problem !== undefined} onClick={() => void actions.pin(skill)}>锁定到当前工程</button>
         )}
-        {skill.executeAuthorized ? (
-          <button type="button" disabled={working} onClick={() => void actions.authorize(skill, false)}>撤销执行授权</button>
-        ) : (
-          <button type="button" disabled={working || !skill.reviewed || skill.problem !== undefined}
-            onClick={() => void actions.authorize(skill, true)}>
-            授权执行查询
-          </button>
-        )}
         <button type="button" disabled={working || pinned} onClick={() => void actions.remove(skill)}>从本机移除</button>
       </div>
-      {pinned && skill.executeAuthorized && skill.reviewed && skill.problem === undefined && preview !== undefined
-        ? <KnowledgeQueryPreview pin={{ skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint }} run={preview} />
-        : null}
     </article>
   )
 }
 
-export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRoot: string | undefined; preview?: Preview | undefined }) {
+export function ProjectKnowledgeSkillsCard({ projectRoot }: { projectRoot: string | undefined }) {
   const [state, setState] = useState<KnowledgeSkillsState>({ phase: 'loading' })
   const actions = useRef<ReturnType<typeof createKnowledgeSkillsActions>>()
   const headingId = useId()
@@ -285,8 +339,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRo
   useLayoutEffect(() => {
     if (projectRoot === undefined) return
     const abort = new AbortController()
-    const controller = createKnowledgeSkillsActions(projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, setState,
-      message => window.confirm(message))
+    const controller = createKnowledgeSkillsActions(projectRoot, window.mcuDesktop?.mcu ?? {}, abort.signal, setState)
     actions.current = controller
     void controller.load()
     return () => {
@@ -297,6 +350,8 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRo
 
   const view = state.phase === 'ready' ? state.view : undefined
   const busy = state.phase === 'ready' ? state.busy : undefined
+  const install = state.phase === 'ready' ? state.install : undefined
+  const removing = state.phase === 'ready' ? state.removing : undefined
   const working = busy !== undefined
 
   return (
@@ -318,11 +373,9 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRo
         : state.phase === 'loading' ? <p className={css.subtle} role="status">正在读取本机知识库 Skill…</p>
           : state.phase === 'error' ? <p className={css.detailsError} role="alert">{state.message}</p>
             : null}
-      {state.phase === 'ready' && state.error !== undefined ? <p className={css.detailsError} role="alert">{state.error}</p> : null}
+      {state.phase === 'ready' && state.error !== undefined && install === undefined && removing === undefined
+        ? <p className={css.detailsError} role="alert">{state.error}</p> : null}
       {state.phase === 'ready' && state.notice !== undefined ? <p className={css.subtle} role="status">{state.notice}</p> : null}
-      {view?.reviewProblem === undefined ? null : (
-        <p className={css.detailsError}>受信审阅记录不可用：{view.reviewProblem} 所有版本只能读取文档，不能执行查询。</p>
-      )}
       {view?.lockProblem === undefined ? null : (
         <p className={css.detailsError}>工程知识锁不可用：{view.lockProblem}</p>
       )}
@@ -339,7 +392,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRo
             <div className={css.skillList}>
               {view.installed.map(skill => (
                 <SkillRow key={`${skill.skillId}@${skill.version}`} skill={skill} view={view} busy={busy}
-                  actions={actions.current!} preview={preview} />
+                  actions={actions.current!} />
               ))}
             </div>
           )}
@@ -360,9 +413,27 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, preview }: { projectRo
             </div>
           )}
           <p className={css.subtle}>
-            卸载只在本机内容库执行；工程锁定、会话快照或在途查询仍引用该版本时应先解除引用。仅文档授权不代表允许执行 <code>query.cjs</code>。
+            卸载只在本机内容库执行；工程锁定、会话快照或在途查询仍引用该版本时应先解除引用。
           </p>
         </>
+      )}
+      {install === undefined ? null : (
+        <KnowledgeInstallDialog
+          preview={install}
+          busy={busy === 'install'}
+          error={state.phase === 'ready' ? state.error : undefined}
+          onCancel={() => void actions.current?.cancelInstall()}
+          onConfirm={() => void actions.current?.confirmInstall()}
+        />
+      )}
+      {removing === undefined ? null : (
+        <KnowledgeRemoveDialog
+          skill={removing}
+          busy={busy === 'remove'}
+          error={state.phase === 'ready' ? state.error : undefined}
+          onCancel={() => void actions.current?.cancelRemove()}
+          onConfirm={() => void actions.current?.confirmRemove()}
+        />
       )}
     </section>
   )

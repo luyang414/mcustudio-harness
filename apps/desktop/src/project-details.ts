@@ -1,28 +1,32 @@
 export interface HardwareDraft {
   part: string
   packageName: string
-  board: string
-  note: string
-  wire: boolean
-  target: boolean
 }
 
-export interface DeclarationDraft {
-  sdk: string
-  hal: string
-  pack: string
-  macros: string
-  note: string
+export type McuPartSource = 'project-config' | 'keil-device' | 'iar-device' | 'embedded-skill'
+
+export interface DetectedMcuPart {
+  readonly part: string
+  readonly source: McuPartSource
+  readonly evidence: string
+}
+
+export type McuPartDetection =
+  | { readonly status: 'detected'; readonly detected: DetectedMcuPart; readonly candidates: readonly DetectedMcuPart[] }
+  | { readonly status: 'missing'; readonly problem: string; readonly candidates: readonly DetectedMcuPart[] }
+  | { readonly status: 'conflict'; readonly problem: string; readonly candidates: readonly DetectedMcuPart[] }
+
+export interface KnowledgeHardwareTarget {
+  readonly skillId: string
+  readonly version: string
+  readonly part: string
+  readonly packageName: string
 }
 
 export interface ProjectDetails {
   hardware?: HardwareDraft
-  declaration?: DeclarationDraft
 }
 
-export type ProjectDetailsPatch =
-  | { hardware: HardwareDraft; declaration?: never }
-  | { declaration: DeclarationDraft; hardware?: never }
+export type ProjectDetailsPatch = { hardware: HardwareDraft }
 
 export const PROJECT_DETAIL_TEXT_LIMIT = 256
-export const PROJECT_DETAIL_LONG_TEXT_LIMIT = 1024

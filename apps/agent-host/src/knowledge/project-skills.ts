@@ -35,6 +35,16 @@ export interface ProjectSkillQueryBinding {
   readonly response: readonly string[]
 }
 
+export interface ProjectSkillGenerator {
+  readonly runtime: 'node'
+  readonly entry: string
+  readonly protocol: 'project-generate/1'
+  readonly engineVersion: string
+  readonly entrySha256: string
+  readonly profiles: readonly string[]
+  readonly data: string
+}
+
 export interface ProjectSkillManifest {
   readonly format: typeof PROJECT_SKILL_FORMAT
   readonly skill_id: string
@@ -52,6 +62,7 @@ export interface ProjectSkillManifest {
     readonly protocol: string
     readonly binding?: ProjectSkillQueryBinding
   }
+  readonly generator?: ProjectSkillGenerator
   readonly capabilities: readonly string[]
   readonly license?: string
   readonly distribution?: 'local_only' | 'distributable'
@@ -169,6 +180,28 @@ export function readProjectSkillManifest(directory: string): ReadProjectSkillMan
   }
   if (!files.some(file => file.path === 'SKILL.md')) fail('SKILL.md must be declared in files[]')
   if (value['query'] !== undefined && !isRecord(value['query'])) fail('query must be an object')
+  let generator: ProjectSkillGenerator | undefined
+  if (value['generator'] !== undefined) {
+    const row = value['generator']
+    if (!isRecord(row)) fail('generator must be an object')
+    if (row['runtime'] !== 'node') fail('generator.runtime must be node')
+    if (!isText(row['entry']) || !isProjectSkillRelativePath(row['entry'])) fail('generator.entry is invalid')
+    if (row['protocol'] !== 'project-generate/1') fail('generator.protocol is invalid')
+    if (!isText(row['engineVersion'])) fail('generator.engineVersion is missing')
+    if (typeof row['entrySha256'] !== 'string' || !SHA.test(row['entrySha256'])) fail('generator.entrySha256 is invalid')
+    if (!isTextList(row['profiles']) || row['profiles'].length === 0) fail('generator.profiles is invalid')
+    if (!isText(row['data']) || !isProjectSkillRelativePath(row['data'])) fail('generator.data is invalid')
+    if (!files.some(file => file.path === row['entry'])) fail('generator.entry must be declared in files[]')
+    generator = {
+      runtime: 'node',
+      entry: row['entry'],
+      protocol: 'project-generate/1',
+      engineVersion: row['engineVersion'],
+      entrySha256: row['entrySha256'],
+      profiles: [...row['profiles']],
+      data: row['data'],
+    }
+  }
   const sources = value['sources']
   if (sources !== undefined && (!Array.isArray(sources) || !sources.every(isRecord))) fail('sources must be an object array')
   if (typeof value['content_fingerprint'] !== 'string' || !SHA.test(value['content_fingerprint'])) {
@@ -189,6 +222,7 @@ export function readProjectSkillManifest(directory: string): ReadProjectSkillMan
     target: value['target'],
     entry: 'SKILL.md',
     ...(query === undefined ? {} : { query }),
+    ...(generator === undefined ? {} : { generator }),
     capabilities,
     ...(typeof value['license'] === 'string' ? { license: value['license'] } : {}),
     ...(value['distribution'] === 'local_only' || value['distribution'] === 'distributable'

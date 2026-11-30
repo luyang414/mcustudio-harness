@@ -24,7 +24,6 @@ export function knowledgeViewOptions(input: Pick<KnowledgeViewWorkerData, 'part'
   return {
     part: input.part,
     packageName: input.packageName,
-    instance: 'USART1',
     ...(input.clockInputs === undefined ? {} : { clockInputs: input.clockInputs }),
   }
 }

@@ -74,17 +74,22 @@ export function collectKnowledgeEvidence(receipt: Record<string, unknown>): Know
       return
     }
     const row = value as Record<string, unknown>
-    if (row['evidence_status'] === 'missing') missing = true
-    if (Array.isArray(row['evidence_refs'])) {
-      for (const raw of row['evidence_refs']) {
-        if (refs.size === 32) break
+    const status = row['evidence_status']
+    if (status === 'missing' || (typeof status === 'object' && status !== null
+      && Object.values(status).includes('missing'))) missing = true
+    const locators = row['evidence_refs']
+    const groups = Array.isArray(locators) ? [locators] : typeof locators === 'object' && locators !== null
+      ? Object.values(locators).filter(Array.isArray) : []
+    for (const group of groups) {
+      for (const raw of group) {
+        if (refs.size === 32 || --remaining < 0) break
         try {
           const ref = knowledgeEvidenceAt(raw)
           refs.set(JSON.stringify(ref), ref)
         } catch { /* An unrecognized locator cannot open a source. */ }
       }
     }
-    for (const [key, item] of Object.entries(row)) if (key !== 'evidence_refs') visit(item, depth + 1)
+    for (const [key, item] of Object.entries(row)) if (key !== 'evidence_refs' && key !== 'evidence_status') visit(item, depth + 1)
   }
   visit(receipt, 0)
   return { refs: [...refs.values()], missing }

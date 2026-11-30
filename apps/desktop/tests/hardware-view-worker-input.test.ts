@@ -21,7 +21,6 @@ const entry: KnowledgeSkillEntry = {
   integrity: 'protected',
   installedAt: '2026-11-29T00:00:00.000Z',
   source: 'test',
-  authorization: { documents: true, execute: false },
 }
 
 function projectWithClock(clock: Record<string, unknown>): string {
@@ -54,7 +53,6 @@ describe('knowledge view worker input', () => {
     expect(knowledgeViewOptions(workerData)).toEqual({
       part: 'PY32F072R1BT7-E',
       packageName: 'LQFP64',
-      instance: 'USART1',
       clockInputs: clock,
     })
   })

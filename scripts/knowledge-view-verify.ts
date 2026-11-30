@@ -63,9 +63,9 @@ console.log(JSON.stringify({
   summary: {
     pins: views.pin.pins.length,
     instances: views.peripheral.instances.length,
-    consumerPath: views.clock.selected.consumerPath,
-    activePath: views.clock.selected.activePath,
-    values: views.clock.selected.values,
+    consumerPath: views.clock.selected?.consumerPath ?? [],
+    activePath: views.clock.selected?.activePath ?? null,
+    values: views.clock.values,
   },
 }, null, 2))
 

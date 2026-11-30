@@ -4,6 +4,22 @@ import { ClockView, formatFrequency } from '../src/mcu/ClockView'
 import { hardwareClockFixture } from '../src/mcu/fixtures/hardware-page-fixture'
 import { clockModelFromView } from '../src/mcu/model/hardware-view-adapter'
 
+const nativeClockNodes = [
+  { id: 'IRC_SRC', kind: 'source', label: 'IRC' },
+  { id: 'FRO_MUL', kind: 'multiplier', label: 'FRO PLL', inid: 'IRC_SRC', fixedFactor: 4 },
+  { id: 'MAIN_SEL', kind: 'mux', label: 'MAINSEL', options: [
+    { value: 'fro', label: 'FRO PLL', source: 'FRO_MUL' },
+    { value: 'irc', label: 'IRC', source: 'IRC_SRC' },
+  ] },
+  { id: 'CPU_CLK', kind: 'output', label: 'CPU', inid: 'MAIN_SEL' },
+  { id: 'FAST_DIV', kind: 'divider', inid: 'CPU_CLK', fixedFactor: 1 },
+  { id: 'FAST_CLK', kind: 'output', label: 'FAST', inid: 'FAST_DIV' },
+  { id: 'SLOW_DIV', kind: 'divider', inid: 'CPU_CLK', fixedFactor: 2 },
+  { id: 'SLOW_CLK', kind: 'output', label: 'SLOW', inid: 'SLOW_DIV' },
+  { id: 'UART0_CLK', kind: 'output', label: 'UART0', inid: 'SLOW_CLK' },
+  { id: 'I3C0_CLK', kind: 'output', label: 'I3C0', inid: 'FAST_CLK' },
+]
+
 describe('ClockView', () => {
   it('formats frequencies from Hz without losing unknown values', () => {
     expect(formatFrequency(8_000_000)).toBe('8.00 MHz')
@@ -58,6 +74,44 @@ describe('ClockView', () => {
     expect(html).toContain('data-clock-wire="HCLK_CLK:APB2_DIV"')
     expect(html).toMatch(/data-node-id="PCLK1_CLK"[^>]*>.*?6\.00 MHz/)
     expect(html).toMatch(/data-node-id="PCLK2_CLK"[^>]*>.*?3\.00 MHz/)
+  })
+
+  it('uses declared native node IDs to render the main line and two independent bus branches', () => {
+    const { device, pack } = hardwareClockFixture
+    const model = clockModelFromView({
+      pack, nodes: nativeClockNodes, formulas: {}, values: {},
+      layout: { trunk: 'CPU_CLK', buses: ['FAST_CLK', 'SLOW_CLK'] },
+      paths: [], selected: null,
+    }, device)
+    const html = renderToStaticMarkup(<ClockView model={model} />)
+    const overview = html.split('外设与输出时钟')[0]
+
+    expect(overview).toContain('data-clock-wire="MAIN_SEL:CPU_CLK"')
+    expect(overview).toContain('data-clock-fork="CPU_CLK"')
+    expect(overview).toContain('data-clock-wire="CPU_CLK:FAST_DIV"')
+    expect(overview).toContain('data-clock-wire="CPU_CLK:SLOW_DIV"')
+    expect(overview).toContain('data-node-id="FRO_MUL"')
+    expect(html).toContain('data-clock-source="SLOW_CLK"')
+    expect(html).not.toContain('data-clock-wire="SLOW_CLK:UART0_CLK"')
+  })
+
+  it('infers the shared system chain for native IDs when layout hints are absent', () => {
+    const model = {
+      ...hardwareClockFixture,
+      nodes: nativeClockNodes,
+      paths: [
+        { instance: 'I3C0', consumerPath: ['MAIN_SEL', 'CPU_CLK', 'FAST_DIV', 'FAST_CLK', 'I3C0_CLK'], activePath: null, values: {} },
+        { instance: 'UART0', consumerPath: ['MAIN_SEL', 'CPU_CLK', 'SLOW_DIV', 'SLOW_CLK', 'UART0_CLK'], activePath: null, values: {} },
+      ],
+    }
+    const html = renderToStaticMarkup(<ClockView model={model} />)
+    const overview = html.split('外设与输出时钟')[0]
+
+    expect(overview).toContain('data-clock-wire="MAIN_SEL:CPU_CLK"')
+    expect(overview).not.toContain('data-node-id="UART0_CLK"')
+    expect(overview).not.toContain('data-node-id="I3C0_CLK"')
+    expect(html).toContain('data-node-id="UART0_CLK"')
+    expect(html).toContain('data-node-id="I3C0_CLK"')
   })
 
   it('identifies the PLL prescaler selector by name even when PLLSRC calls the option HSE', () => {

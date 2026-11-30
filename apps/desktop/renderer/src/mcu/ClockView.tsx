@@ -32,6 +32,28 @@ function traceInputs(byId: ClockNodes, id: string, stop?: string): HardwareClock
   return path.reverse()
 }
 
+function inferTrunkId(byId: ClockNodes, paths: HardwareClockModel['paths']): string | undefined {
+  const consumers = new Set<string>()
+  for (const path of paths) {
+    const id = path.consumerPath.at(-1)
+    if (id !== undefined && byId.has(id)) consumers.add(id)
+  }
+  const inputs = new Set([...byId.values()].map(node => node.inid))
+  const endpoints = consumers.size > 0
+    ? consumers
+    : [...byId.values()].filter(node => node.kind === 'output' && !inputs.has(node.id)).map(node => node.id)
+  const candidates = new Map<string, { depth: number; count: number }>()
+  for (const id of endpoints) {
+    const chain = traceInputs(byId, id)
+    if (consumers.has(id) && chain.length > 1) chain.pop()
+    for (const [depth, node] of chain.entries()) {
+      const previous = candidates.get(node.id)
+      candidates.set(node.id, { depth, count: (previous?.count ?? 0) + 1 })
+    }
+  }
+  return [...candidates].sort(([, a], [, b]) => b.count - a.count || b.depth - a.depth)[0]?.[0]
+}
+
 function localBranches(nodes: readonly HardwareClockNodeModel[]) {
   const pending = new Set(nodes.map(node => node.id))
   const children = new Map<string, HardwareClockNodeModel[]>()
@@ -175,19 +197,27 @@ export function ClockView({ model }: { readonly model: HardwareClockModel }) {
   }
 
   const byId = new Map(model.nodes.map(node => [node.id, node]))
-  const sources = model.nodes.filter(node => node.kind === 'source')
-  const trunkId = ['HCLK_CLK', 'SYSCLK_CLK', 'SYSCLK_SEL'].find(id => byId.has(id))
+  const trunkId = [model.layout?.trunk, 'HCLK_CLK', 'SYSCLK_CLK', 'SYSCLK_SEL']
+    .find(id => id !== undefined && byId.has(id)) ?? inferTrunkId(byId, model.paths)
   const trunk = trunkId === undefined ? [] : traceInputs(byId, trunkId)
   const trunkIds = new Set(trunk.map(node => node.id))
-  const pll = traceInputs(byId, 'PLL_MUL').filter(node => !trunkIds.has(node.id))
+  const sources = model.nodes.filter(node => node.kind === 'source' && !trunkIds.has(node.id))
+  const pll = trunk.flatMap(node => node.kind === 'mux' ? (node.options ?? []) : [])
+    .map(option => option.source === undefined ? [] : traceInputs(byId, option.source))
+    .find(path => path.some(node => node.kind === 'multiplier'))
+    ?.filter(node => node.kind !== 'source' && !trunkIds.has(node.id)) ?? []
   const pllNodeIds = new Set(pll.map(node => node.id))
   const pllInputIds = new Set(pll.flatMap(node => node.options?.map(option => option.source) ?? []))
   const pllInputs = model.nodes.filter(node => node.kind === 'mux' && pllInputIds.has(node.id)
     && !pllNodeIds.has(node.id) && !trunkIds.has(node.id))
-  const buses = trunkId === undefined ? [] : model.nodes
-    .filter(node => /^PCLK\d*_CLK$/u.test(node.id))
-    .map(node => traceInputs(byId, node.id, trunkId))
-    .filter(path => path[0]?.inid === trunkId)
+  const busIds = model.layout?.buses ?? model.nodes.filter(node => /^PCLK\d*_CLK$/u.test(node.id)).map(node => node.id)
+  const buses: HardwareClockNodeModel[][] = []
+  for (const id of busIds) {
+    if (trunkId === undefined || trunkIds.has(id)) continue
+    const path = traceInputs(byId, id, trunkId)
+    const first = path[0]
+    if (first?.inid === trunkId && !buses.some(bus => bus[0]?.id === first.id)) buses.push(path)
+  }
 
   const inOverview = new Set([...sources, ...trunk, ...pllInputs, ...pll, ...buses.flat()].map(node => node.id))
   const { chains, groups } = localBranches(model.nodes.filter(node => !inOverview.has(node.id)))

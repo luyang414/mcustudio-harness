@@ -5,7 +5,7 @@ exports[`静态前缀逐变体稳定：同一输入字节一致，content hash �
   "danger-full-access": "sha256:a75c558aef7f1da6e93a00ae23d8b9a706fecd1573eac61988157023657bc05b",
   "read-only": "sha256:d4f52f6a2615290a8aa53b7f301035e05d499cf1fea4ae17d65f643af1da2f26",
   "workspace-write": "sha256:637d9dd98c8551775e3bc966ffb89dbb50b38684fb1c7c40a819c30874f74b2b",
-  "workspace-write+knowledge": "sha256:5e7639a9507d37bfdda202fc7db3bf99a318decf8a38323ee545b57276e366e5",
+  "workspace-write+knowledge": "sha256:67af21c9162e68fb63a1124a1ea6f0f0bbf335fd931f097097102397f29ef42a",
   "workspace-write+plan": "sha256:fde7fcb78dbe01e4a1bffc60300110a2a78d99b23155cf134c614951eccd83d0",
   "workspace-write+subagents": "sha256:40cd01f5f2b16993f1b720cba31be9ffc10af390e4a5292390a5c041fb8e1186",
 }

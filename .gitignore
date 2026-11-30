@@ -32,3 +32,4 @@ dist/desktop/
 !.env.example
 .DS_Store
 Thumbs.db
+reports/

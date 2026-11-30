@@ -25,6 +25,20 @@ describe('HardwarePage', () => {
     expect(html).toContain('aria-selected="true"')
   })
 
+  it('renders actions inside the tab bar when provided', () => {
+    const html = renderToStaticMarkup(
+      <HardwarePage
+        pin={<span>PINS</span>}
+        peripheral={<span>PERIPHERALS</span>}
+        clock={<span>CLOCK</span>}
+        actions={<span>ACTIONS</span>}
+      />,
+    )
+    expect(html).toContain('ACTIONS')
+    expect(html.indexOf('ACTIONS')).toBeGreaterThan(html.indexOf('id="hardware-tab-clock"'))
+    expect(html.indexOf('ACTIONS')).toBeLessThan(html.indexOf('id="hardware-panel-pins"'))
+  })
+
   it('renders the panel with a stable tab relation', () => {
     const html = renderToStaticMarkup(
       <HardwarePage pin={<span>PINS</span>} peripheral={<span>PERIPHERALS</span>} clock={<span>CLOCK</span>} initialTab="peripherals" />,

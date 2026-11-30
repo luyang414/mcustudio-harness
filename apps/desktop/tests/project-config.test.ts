@@ -1,8 +1,9 @@
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
+import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -21,7 +22,10 @@ const VALID = {
 }
 
 describe('工程资料持久化', () => {
-  const hardware = { part: 'PY32F072', packageName: '', board: 'Rev. B', note: '板卡丝印', wire: false, target: true }
+  const hardware = { part: 'PY32F072R1BT7-E', packageName: 'LQFP64' }
+  const legacyHardware = {
+    part: 'PY32F072R1BT7-E', packageName: 'LQFP64', board: 'Rev. B', note: '板卡丝印', wire: true, target: true,
+  }
   const declaration = { sdk: 'Firmware V1.1.4', hal: '', pack: 'Pack 1.2.6', macros: 'USE_HAL_DRIVER', note: '' }
   let fixture: string
   let root: string
@@ -36,22 +40,20 @@ describe('工程资料持久化', () => {
 
   afterEach(() => rmSync(fixture, { recursive: true, force: true }))
 
-  it('按工程保存并重读两类资料，清除字段时不改动另一类资料', () => {
+  it('按工程保存并重读料号与封装', () => {
     writeFileSync(file, JSON.stringify(VALID))
     const other = join(fixture, 'other')
     mkdirSync(other)
     writeFileSync(projectConfigPath(other), JSON.stringify(VALID))
 
     expect(readProjectDetails(root)).toEqual({})
-    expect(saveProjectDetails(root, { hardware: { ...hardware, part: ' PY32F072 ' } })).toEqual({ hardware })
-    expect(saveProjectDetails(root, { declaration })).toEqual({ hardware, declaration })
-    expect(readProjectDetails(root)).toEqual({ hardware, declaration })
+    expect(saveProjectDetails(root, { hardware: { ...hardware, part: ' PY32F072R1BT7-E ' } })).toEqual({ hardware })
+    expect(readProjectDetails(root)).toEqual({ hardware })
     expect(readProjectDetails(other)).toEqual({})
-    const updated = { ...hardware, part: '', target: false }
-    expect(saveProjectDetails(root, { hardware: updated })).toEqual({ hardware: updated, declaration })
+    expect(saveProjectDetails(root, { hardware: { part: '', packageName: '' } })).toEqual({ hardware: { part: '', packageName: '' } })
   })
 
-  it('保留未知数据与其它节，写入不丢失大整数精度', () => {
+  it('保留未知数据、旧声明节，写入不丢失大整数精度', () => {
     const buildConfigs = [{ ...VALID.buildConfigs[0], future: { flags: ['-O2'] } }]
     const original = { ...VALID, buildConfigs, vendor: { profile: '\\lab', enabled: true } }
     const source = JSON.stringify(original).replace('"enabled":true', '"enabled":true,"large":9007199254740993')
@@ -65,27 +67,35 @@ describe('工程资料持久化', () => {
     expect(readFileSync(file, 'utf8')).toBe(saved)
   })
 
-  it('只接受单个已知节和完整、有界的封闭字段集', () => {
+  it('旧版六字段硬件目标可读，下一次保存收敛为两字段并保留旧声明', () => {
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware: legacyHardware, declaration }))
+    expect(readProjectDetails(root)).toEqual({ hardware })
+    expect(saveProjectDetails(root, { hardware })).toEqual({ hardware })
+    const saved = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>
+    expect(saved['hardware']).toEqual(hardware)
+    expect(saved['declaration']).toEqual(declaration)
+  })
+
+  it('只接受单个硬件节和两个有界字段', () => {
     const source = JSON.stringify(VALID)
     writeFileSync(file, source)
     const invalid = [
       null, [], {}, { hardware, declaration }, { hardware, root: fixture }, { hardware: [] },
       { hardware: { part: 'PY32' } }, { hardware: { ...hardware, pin: 'PA2' } },
-      { hardware: { ...hardware, wire: 'true' } }, { hardware: { ...hardware, part: ' '.repeat(2048) } },
-      { declaration: { ...declaration, note: 'x'.repeat(4096) } }, { declaration: { ...declaration, sdk: 'text\u0000' } },
+      { hardware: { ...hardware, part: 1 } }, { hardware: { ...hardware, part: ' '.repeat(2048) } },
+      { hardware: { ...hardware, packageName: 'LQFP64\u0000' } },
+      { declaration }, { declaration: { ...declaration, sdk: 'text\u0000' } },
     ]
     for (const input of invalid) expect(() => saveProjectDetails(root, input)).toThrow()
     expect(readFileSync(file, 'utf8')).toBe(source)
   })
 
-  it('忽略无效的可选节，保留它的原始值与另一个可读节', () => {
-    const malformed = { ...hardware, wire: 1 }
+  it('忽略无效的旧硬件节，并保留其他字段', () => {
+    const malformed = { ...legacyHardware, wire: 1 }
     writeFileSync(file, JSON.stringify({ ...VALID, hardware: malformed, declaration }))
-    expect(readProjectDetails(root)).toEqual({ declaration })
-    const updated = { ...declaration, note: '来自工程说明' }
-    expect(saveProjectDetails(root, { declaration: updated })).toEqual({ declaration: updated })
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ hardware: malformed, declaration: updated })
-    expect(saveProjectDetails(root, { hardware })).toEqual({ hardware, declaration: updated })
+    expect(readProjectDetails(root)).toEqual({})
+    expect(saveProjectDetails(root, { hardware })).toEqual({ hardware })
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ hardware, declaration })
   })
 
   it('按需新建资料文件', () => {
@@ -95,17 +105,50 @@ describe('工程资料持久化', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, hardware })
   })
 
+  it('writes a complete merged descriptor', () => {
+    const descriptor = {
+      schemaVersion: 1,
+      hardware,
+      project: { name: 'demo', library: 'HAL', origin: 'configurator' },
+      clock: {
+        format: 'mcu-clock-config/1',
+        part: hardware.part,
+        packageName: hardware.packageName,
+        values: { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1' },
+      },
+      knowledgeSkills: [],
+    }
+    saveProjectConfig(root, descriptor)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(descriptor)
+  })
+
+  it('binds a full config write to the previewed base hash', () => {
+    const descriptor = {
+      schemaVersion: 1,
+      hardware,
+      project: { name: 'demo', library: 'HAL', origin: 'configurator' },
+      knowledgeSkills: [],
+    }
+    saveProjectConfig(root, descriptor)
+    const base = `sha256:${createHash('sha256').update(readFileSync(file)).digest('hex')}`
+    expect(saveProjectConfig(root, descriptor, { expectedSha256: base })).toEqual(descriptor)
+    const changed = { ...descriptor, displayName: 'changed elsewhere' }
+    writeFileSync(file, JSON.stringify(changed))
+    expect(() => saveProjectConfig(root, descriptor, { expectedSha256: base })).toThrow(/预览过期/u)
+    expect(readFileSync(file, 'utf8')).toBe(JSON.stringify(changed))
+    expect(() => saveProjectConfig(root, descriptor, { expectedSha256: null })).toThrow(/预览过期/u)
+  })
+
   it('读取顶层 clock 的 mcu-clock-config/1 工程时钟输入并保留其他字段', () => {
-    const targetHardware = { ...hardware, part: 'PY32F072R1BT7-E', packageName: 'LQFP64' }
     const clock = {
       format: 'mcu-clock-config/1',
       part: 'PY32F072R1BT7-E',
       packageName: 'LQFP64',
       values: { HSI_SRC: 24_000_000, SYSCLK_SEL: 'HSISYS', AHB_DIV: 'div4', APB_DIV: 'div1' },
     }
-    writeFileSync(file, JSON.stringify({ ...VALID, hardware: targetHardware, clock }))
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware, clock }))
     expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toEqual(clock)
-    saveProjectDetails(root, { hardware: targetHardware })
+    saveProjectDetails(root, { hardware: { ...hardware, part: 'PY32F072R1BT7-E' } })
     expect(readProjectClockInputs(root, 'PY32F072R1BT7-E', 'LQFP64')).toEqual(clock)
   })
 
@@ -140,22 +183,21 @@ describe('工程资料持久化', () => {
   })
 
   it('reports a stable clock revision for stale-view checks', () => {
-    const clockHardware = { ...hardware, part: 'PY32F072R1BT7-E', packageName: 'LQFP64' }
-    const readClock = () => readProjectClockSnapshot(root, clockHardware.part, clockHardware.packageName)
-    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware }))
+    const readClock = () => readProjectClockSnapshot(root, hardware.part, hardware.packageName)
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware }))
     expect(readClock()).toEqual({ inputs: undefined, revision: null })
     const clock = { format: 'mcu-clock-config/1', part: 'PY32F072R1BT7-E', packageName: 'LQFP64', values: { HSI_SRC: 24_000_000 } }
-    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware, clock }))
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware, clock }))
     const first = readClock()
     expect(first.inputs).toEqual(clock)
     expect(first.revision).toMatch(/^sha256:[a-f0-9]{64}$/u)
     expect(readClock()).toEqual(first)
     const updated = { ...clock, values: { HSI_SRC: 16_000_000 } }
-    writeFileSync(file, JSON.stringify({ ...VALID, hardware: clockHardware, clock: updated }))
+    writeFileSync(file, JSON.stringify({ ...VALID, hardware, clock: updated }))
     const second = readClock()
     expect(second.inputs).toEqual(updated)
     expect(second.revision).not.toBe(first.revision)
-    saveProjectDetails(root, { hardware: { ...clockHardware, part: 'PY32F072C1BT7-E', packageName: 'LQFP48' } })
+    saveProjectDetails(root, { hardware: { part: 'PY32F072C1BT7-E', packageName: 'LQFP48' } })
     const afterTargetChange = readClock()
     expect(afterTargetChange.inputs).toBeUndefined()
     expect(afterTargetChange.revision).not.toBe(second.revision)
@@ -204,9 +246,9 @@ describe('工程资料持久化', () => {
 
   it('拒绝覆盖非法 JSON 与不支持的 schemaVersion', () => {
     expect(readProjectDetails(root)).toEqual({})
-    for (const source of ['{', JSON.stringify({ ...VALID, schemaVersion: 2, declaration })]) {
+    for (const source of ['{', JSON.stringify({ ...VALID, schemaVersion: 2 })]) {
       writeFileSync(file, source)
-      expect(() => saveProjectDetails(root, { declaration })).toThrow()
+      expect(() => saveProjectDetails(root, { hardware })).toThrow()
       expect(readProjectDetails(root)).toEqual({})
       expect(readFileSync(file, 'utf8')).toBe(source)
     }
@@ -229,7 +271,7 @@ describe('工程资料持久化', () => {
     writeFileSync(outside, source)
     linkSync(outside, file)
     expect(readProjectDetails(root)).toEqual({})
-    expect(() => saveProjectDetails(root, { declaration })).toThrow()
+    expect(() => saveProjectDetails(root, { hardware })).toThrow()
     expect(readFileSync(outside, 'utf8')).toBe(source)
     expect(readFileSync(file, 'utf8')).toBe(source)
   })

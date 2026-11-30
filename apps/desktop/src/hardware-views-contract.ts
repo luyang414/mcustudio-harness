@@ -118,13 +118,32 @@ export interface HardwareClockSelection {
 export interface HardwareClockView {
   readonly pack: HardwareViewPack
   readonly nodes: readonly HardwareClockNode[]
+  readonly layout?: { readonly trunk: string; readonly buses?: readonly string[] }
   readonly formulas: Readonly<Record<string, string>>
   readonly inputs?: Readonly<Record<string, string | number>>
   readonly values: Readonly<Record<string, number | null>>
   readonly valid?: Readonly<Record<string, boolean | null>>
   readonly sourceConflicts?: Readonly<Record<string, string>>
-  readonly selected: HardwareClockSelection
+  readonly selected: HardwareClockSelection | null
   readonly paths: readonly HardwareClockSelection[]
+}
+
+export interface HardwareSourceEvidenceMatch {
+  readonly path: string
+  readonly line: number
+  readonly text: string
+}
+
+export interface HardwareSourceEvidence {
+  readonly status: 'detected' | 'not-detected' | 'unavailable'
+  readonly instance: 'USART1'
+  readonly files: readonly string[]
+  readonly matches: readonly HardwareSourceEvidenceMatch[]
+  readonly baudRate?: number
+  readonly txPin?: string
+  readonly rxPin?: string
+  readonly buildTarget?: string
+  readonly problem?: string
 }
 
 export interface HardwarePinView {
@@ -140,6 +159,7 @@ export interface HardwarePinView {
 export interface HardwareViews extends HardwarePinView {
   readonly peripheral: HardwarePeripheralView
   readonly clock: HardwareClockView
+  readonly sourceEvidence: HardwareSourceEvidence
   /** Project clock-section revision used to reject stale view responses. */
   readonly clockRevision?: string | null
   /** 当前工程锁指向的包；仅用于会话快照与工程版本的对照。 */
