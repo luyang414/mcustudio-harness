@@ -80,12 +80,13 @@ import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveReques
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
-import { collectKnowledgeEvidence, knowledgeEvidenceAt, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
+import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { PUYA_PROJECT_SKILL, SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
 import { defaultKnowledgeReviewFile } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
 import { readVerifiedSkillText } from './knowledge/source-tools.js'
+import { withKnowledgeDocuments } from './knowledge/document-tools.js'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
 import {
   KnowledgeSkillStore,
@@ -94,13 +95,8 @@ import {
   readKnowledgeSnapshotFromSessionFile,
   syncProjectKnowledgeReference,
   resolveKnowledgeSnapshot,
-  KnowledgeSourceError,
   readKnowledgeEvidence,
-  readKnowledgeSource,
-  searchKnowledgeSources,
   KNOWLEDGE_SNAPSHOT_FORMAT,
-  type KnowledgeSourceReadOptions,
-  type KnowledgeSourceSearchOptions,
   type KnowledgeSkillEntry,
   type KnowledgeSnapshot,
   type ClockInputs,
@@ -726,7 +722,7 @@ function readOnlyRootsOf(env: NodeJS.ProcessEnv): string[] {
   })
 }
 
-const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files', 'knowledge_source_search', 'knowledge_source_read'] as const
+const READ_ONLY_SUBAGENT_TOOL_NAMES = ['read_file', 'list_files', 'find_files', 'search_files'] as const
 
 function subagentMaxConcurrent(env: NodeJS.ProcessEnv): 1 | 2 {
   const raw = env.MCU_CODING_SUBAGENTS_MAX_CONCURRENT?.trim()
@@ -1736,175 +1732,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (path !== manifest.entry) readVerifiedSkillText(directory, manifest, manifest.entry)
       return { ...readVerifiedSkillText(directory, manifest, path), filePath: join(directory, manifest.entry) }
     }
-    const knowledgeSourceTools = (): readonly ToolDefinition[] => {
-      if (knowledgeStore === undefined || knowledgeSnapshot === undefined || knowledgeEntries.length === 0) return []
-      const store = knowledgeStore
-      const snapshot = knowledgeSnapshot
-      const pinned = (skill: string) => {
-        const pin = snapshot.skills.find(item => item.skillId === skill)
-        if (pin === undefined) throw new Error(`knowledge_source_skill_not_in_snapshot: ${skill}`)
-        const entry = store.get(pin.skillId, pin.version)
-        if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) {
-          throw new Error(`knowledge_source_skill_unavailable: ${pin.skillId}@${pin.version}`)
-        }
-        const manifest = store.manifest(entry)
-        return { entry, manifest, directory: store.directory(entry) }
-      }
-      const fieldString = (value: unknown, field: string): string | undefined => {
-        if (value === undefined) return undefined
-        if (typeof value !== 'string' || value === '') throw new Error(`${field} must be a non-empty string`)
-        return value
-      }
-      const fieldInteger = (value: unknown, field: string, minimum: number, maximum: number): number | undefined => {
-        if (value === undefined) return undefined
-        if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < minimum || value > maximum) {
-          throw new Error(`${field} must be an integer between ${minimum} and ${maximum}`)
-        }
-        return value
-      }
-      return [{
-        name: 'knowledge_source_search',
-        label: 'Search Knowledge Sources',
-        description: 'Search the pinned Skill manual chunks or managed SDK originals. Returns chunk or file locations; every returned source file is verified against the Skill manifest before reading.',
-        parameters: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['skill', 'scope', 'query'],
-          properties: {
-            skill: { type: 'string', minLength: 1, maxLength: 128 },
-            scope: { type: 'string', enum: ['manual', 'sdk', 'all'] },
-            query: { type: 'string', minLength: 1, maxLength: 256 },
-            limit: { type: 'integer', minimum: 1, maximum: 50 },
-            path: { type: 'string', minLength: 1, maxLength: 512 },
-          },
-        } as never,
-        async execute(_toolCallId, input, signal) {
-          signal?.throwIfAborted()
-          const params = recordOf(input)
-          const skill = fieldString(params?.['skill'], 'skill')
-          const query = fieldString(params?.['query'], 'query')
-          const scope = params?.['scope']
-          if (skill === undefined || query === undefined
-            || (scope !== 'manual' && scope !== 'sdk' && scope !== 'all')) {
-            throw new Error('knowledge_source_search requires skill, scope and query.')
-          }
-          const limit = fieldInteger(params?.['limit'], 'limit', 1, 50)
-          const path = fieldString(params?.['path'], 'path')
-          const target = pinned(skill)
-          signal?.throwIfAborted()
-          try {
-            const options: KnowledgeSourceSearchOptions = {
-              directory: target.directory,
-              manifest: target.manifest,
-              scope,
-              query,
-              ...(limit === undefined ? {} : { limit }),
-              ...(path === undefined ? {} : { path }),
-            }
-            const result = searchKnowledgeSources(options)
-            return {
-              content: [{
-                type: 'text' as const,
-                text: `Skill: ${target.entry.skillId}@${target.entry.version}\nContent fingerprint: ${target.entry.contentFingerprint}\n${JSON.stringify(result, null, 2)}`,
-              }],
-              details: {
-                skillId: target.entry.skillId,
-                version: target.entry.version,
-                contentFingerprint: target.entry.contentFingerprint,
-                result,
-              },
-            }
-          } catch (error) {
-            if (error instanceof KnowledgeSourceError) {
-              throw new Error(`knowledge_source_search_failed (${error.code}): ${error.message}`)
-            }
-            throw error
-          }
-        },
-      }, {
-        name: 'knowledge_source_read',
-        label: 'Read Knowledge Source',
-        description: 'Read a verified source. Pass evidenceRef from a query result, or use scope with a manual chunk/section or a managed SDK path. The source file is verified against the pinned Skill manifest.',
-        parameters: {
-          type: 'object',
-          additionalProperties: false,
-          required: ['skill'],
-          properties: {
-            skill: { type: 'string', minLength: 1, maxLength: 128 },
-            scope: { type: 'string', enum: ['manual', 'sdk'] },
-            evidenceRef: { type: 'object', additionalProperties: true, required: ['source_id'], properties: {
-              source_id: { type: 'string' }, chunk_id: { type: 'string' }, section_slug: { type: 'string' },
-              sdk_path: { type: 'string' }, line: { type: 'integer', minimum: 1 },
-            } },
-            chunkId: { type: 'string', minLength: 1, maxLength: 128 },
-            sectionSlug: { type: 'string', minLength: 1, maxLength: 256 },
-            ordinal: { type: 'integer', minimum: 0, maximum: 100_000 },
-            path: { type: 'string', minLength: 1, maxLength: 512 },
-            line: { type: 'integer', minimum: 1, maximum: 10_000_000 },
-            offset: { type: 'integer', minimum: 0, maximum: 10_000_000 },
-            limit: { type: 'integer', minimum: 1, maximum: 1_000 },
-          },
-        } as never,
-        async execute(_toolCallId, input, signal) {
-          signal?.throwIfAborted()
-          const params = recordOf(input)
-          const skill = fieldString(params?.['skill'], 'skill')
-          const scope = params?.['scope']
-          if (skill === undefined) throw new Error('knowledge_source_read requires skill.')
-          const evidenceRef = params?.['evidenceRef'] === undefined ? undefined : knowledgeEvidenceAt(params['evidenceRef'])
-          if (evidenceRef !== undefined && ['scope', 'chunkId', 'sectionSlug', 'ordinal', 'path', 'line'].some(key => params?.[key] !== undefined)) {
-            throw new Error('knowledge_source_read requires a single source locator.')
-          }
-          const chunkId = fieldString(params?.['chunkId'], 'chunkId')
-          const sectionSlug = fieldString(params?.['sectionSlug'], 'sectionSlug')
-          const path = fieldString(params?.['path'], 'path')
-          const ordinal = fieldInteger(params?.['ordinal'], 'ordinal', 0, 100_000)
-          const line = fieldInteger(params?.['line'], 'line', 1, 10_000_000)
-          const offset = fieldInteger(params?.['offset'], 'offset', 0, 10_000_000)
-          const limit = fieldInteger(params?.['limit'], 'limit', 1, 1_000)
-          const target = pinned(skill)
-          signal?.throwIfAborted()
-          try {
-            const page = { ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }) }
-            const explicitTarget = (): KnowledgeSourceReadOptions => {
-              const resolvedScope = scope === 'manual' || scope === 'sdk'
-                ? scope
-                : chunkId !== undefined || sectionSlug !== undefined ? 'manual' : undefined
-              if (resolvedScope === undefined) throw new Error('knowledge_source_read requires scope, chunkId/sectionSlug, or evidenceRef.')
-              return {
-              directory: target.directory,
-              manifest: target.manifest,
-              scope: resolvedScope,
-              ...(chunkId === undefined ? {} : { chunkId }),
-              ...(sectionSlug === undefined ? {} : { sectionSlug }),
-              ...(ordinal === undefined ? {} : { ordinal }),
-              ...(path === undefined ? {} : { path }),
-              ...(line === undefined ? {} : { line }),
-              ...page,
-              }
-            }
-            const result = evidenceRef === undefined ? readKnowledgeSource(explicitTarget()) : readKnowledgeEvidence(target, evidenceRef, page)
-            return {
-              content: [{
-                type: 'text' as const,
-                text: `Skill: ${target.entry.skillId}@${target.entry.version}\nContent fingerprint: ${target.entry.contentFingerprint}\n${JSON.stringify(result, null, 2)}`,
-              }],
-              details: {
-                skillId: target.entry.skillId,
-                version: target.entry.version,
-                contentFingerprint: target.entry.contentFingerprint,
-                result,
-              },
-            }
-          } catch (error) {
-            if (error instanceof KnowledgeSourceError) {
-              throw new Error(`knowledge_source_read_failed (${error.code}): ${error.message}`)
-            }
-            throw error
-          }
-        },
-      }]
-    }
+    const documentPins = knowledgeEntries.length === 0 ? undefined : () => knowledgeSnapshot?.skills
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
@@ -1944,9 +1772,9 @@ const settleFinalizing = async (): Promise<void> => {
             return current !== undefined && current.contentFingerprint === entry.contentFingerprint
           })
           const tools = queryAvailable
-            ? 'Use knowledge_source_search/read to verify manual and SDK evidence, and knowledge_query for contract facts.'
-            : 'Use knowledge_source_search/read to verify manual and SDK evidence. knowledge_query is unavailable in this session because it is read-only or in plan mode; state the gap instead of inventing facts.'
-          return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Do not substitute another version by name.`
+            ? 'Use knowledge_query for structured facts.'
+            : 'knowledge_query is unavailable in this mode.'
+          return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Use find_files, search_files and read_file under knowledge://<skillId>/sdk and /manual for original evidence. Map sdk_path and line to a path under /sdk and a 1-based offset; map chunk_id to a .md file under /manual. Prefer these tools if a bundled Skill uses older source-tool names. Do not substitute another version by name.`
         }
         const guidance = knowledgeGuidance()
         return [
@@ -2029,7 +1857,7 @@ const settleFinalizing = async (): Promise<void> => {
               ...(trustedPath === undefined ? {} : { trustedPath }),
               ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
             })
-            return [...tools, ...knowledgeSourceTools()].filter(tool => names.has(tool.name))
+            return withKnowledgeDocuments(tools.filter(tool => names.has(tool.name)), knowledgeStore, documentPins)
           },
         },
       } : {}),
@@ -2269,7 +2097,6 @@ const settleFinalizing = async (): Promise<void> => {
             }
           },
         })
-        tools.push(...knowledgeSourceTools())
         if (goal !== null && canMutate) tools.push({
           name: 'update_goal', label: 'Update Goal', description: 'Report the active goal complete, or blocked with a concrete reason. This records the model report; it is not independent verification.',
           parameters: { type: 'object', properties: { status: { type: 'string', enum: ['complete', 'blocked'] }, reason: { type: 'string', maxLength: 2048 } }, required: ['status'], additionalProperties: false } as never,
@@ -2287,7 +2114,7 @@ const settleFinalizing = async (): Promise<void> => {
             return { content: [{ type: 'text' as const, text: `Goal ${goal.phase}.` }], details: { goal } }
           },
         })
-        return tools.map(tool => !writeTools.has(tool.name) && !tool.name.startsWith('mcp__') ? tool : {
+        return withKnowledgeDocuments(tools, knowledgeStore, documentPins).map(tool => !writeTools.has(tool.name) && !tool.name.startsWith('mcp__') ? tool : {
           ...tool,
           execute(...args) {
             if (!allowsTool(tool.name) || args[2]?.aborted) throw new Error('Tool is not available in the current permission mode')

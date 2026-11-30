@@ -43,7 +43,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
     '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
-    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then use knowledge_query when available or knowledge_source_search/read; if no skill matches, state the gap instead of inventing a Skill name.'] : []),
+    ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then use knowledge_query when available or search_files and read_file for manual or SDK evidence; if no skill matches, state the gap instead of inventing a Skill name.'] : []),
     '</examples>',
 
     '<working_rules>',
@@ -64,13 +64,13 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     ...(knowledgeEnabled ? [
       '<knowledge_policy>',
-      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series; otherwise state the gap instead of inventing a Skill name. Follow the skill and its references for the detailed steps; use knowledge_query when the session provides it, otherwise use knowledge_source_search/read for manual or SDK evidence. The bound package\'s `pins` candidates are authoritative for device, package, pin and alternate-function facts; do not re-verify them by searching the datasheet. `rcc` results with `frequencyHz`, `derivation` and mapped evidence are authoritative for clock arithmetic; do not re-read the same manual or SDK pages just to re-derive them. `nvic` and `dma` results are authoritative for IRQ numbers, shared instances, requests and channel candidates; do not re-read the SDK or startup files just to verify them. Use source tools for electrical, timing, register or usage details the structured query does not cover, for missing inputs or unsupported paths, or when it reports a specific conflict. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
+      'For MCU facts, load the matching project knowledge skill (kb-*) with read_skill when one matches the project vendor/series; otherwise state the gap instead of inventing a Skill name. Follow the skill and its references for the detailed steps; use knowledge_query when the session provides it, and use find_files, search_files and read_file for manual or SDK evidence under the pinned knowledge paths. The bound package\'s `pins` candidates are authoritative for device, package, pin and alternate-function facts; do not re-verify them by searching the datasheet. `rcc` results with `frequencyHz`, `derivation` and mapped evidence are authoritative for clock arithmetic; do not re-read the same manual or SDK pages just to re-derive them. `nvic` and `dma` results are authoritative for IRQ numbers, shared instances, requests and channel candidates; do not re-read the SDK or startup files just to verify them. Read source documents for electrical, timing, register or usage details the structured query does not cover, for missing inputs or unsupported paths, or when it reports a specific conflict. Ask only for a specific fact or decision that blocks the requested step and cannot be confirmed from available evidence, and describe any gap in engineering terms.',
       '</knowledge_policy>',
     ] : []),
 
     ...(writable ? [
       '<edit_policy>',
-      'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File tools remain inside the workspace in every permission mode.',
+      'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File edits stay inside the workspace in every permission mode.',
       '',
       'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and do not use it during planning; the plan belongs in exit_plan_mode.',
       '</edit_policy>',
@@ -160,7 +160,7 @@ export function buildStandardCodingSystemPrompt(mode: CodingPermissionMode, plan
 
     ...(writable ? [
       '<edit_policy>',
-      'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File tools remain inside the workspace in every permission mode.',
+      'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File edits stay inside the workspace in every permission mode.',
       '',
       'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and do not use it during planning; the plan belongs in exit_plan_mode.',
       '</edit_policy>',

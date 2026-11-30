@@ -41,6 +41,8 @@ export interface KnowledgeSourceSearchOptions {
   readonly query: string
   readonly limit?: number
   readonly path?: string
+  readonly ignoreCase?: boolean
+  readonly includesPath?: (path: string) => boolean
 }
 
 export interface KnowledgeSourceSearchHit {
@@ -51,8 +53,8 @@ export interface KnowledgeSourceSearchHit {
   readonly sectionSlug?: string
   readonly ordinal?: number
   readonly title?: string
-  readonly path?: string
-  readonly line?: number
+  readonly path: string
+  readonly line: number
   readonly snippet: string
 }
 
@@ -87,6 +89,7 @@ export type KnowledgeSourceReadResult =
     readonly sourceSha256: string
     readonly chunkId: string
     readonly sectionSlug: string
+    readonly sectionPath?: string
     readonly ordinal: number
     readonly title: string
     readonly page?: number
@@ -112,6 +115,7 @@ interface ChunkRecord {
   readonly source_id?: unknown
   readonly source_sha256?: unknown
   readonly section_slug?: unknown
+  readonly section_path?: unknown
   readonly title?: unknown
   readonly text?: unknown
   readonly peripheral?: unknown
@@ -161,10 +165,9 @@ export function readVerifiedSkillText(directory: string, manifest: Pick<Knowledg
   return { text, version: file.sha256 }
 }
 
-function normalizeQuery(query: string): string {
-  const value = query.trim().toLowerCase()
-  if (value === '') fail('query_invalid', 'source query must not be empty')
-  return value
+function normalizeQuery(query: string, ignoreCase: boolean): string {
+  if (query.trim() === '') fail('query_invalid', 'source query must not be empty')
+  return ignoreCase ? query.toLowerCase() : query
 }
 
 function bound(value: number | undefined, fallback: number, maximum: number): number {
@@ -201,24 +204,48 @@ function chunkText(chunk: ChunkRecord): string | undefined {
   return typeof chunk.text === 'string' ? chunk.text : undefined
 }
 
-function searchManual(directory: string, manifest: KnowledgeSkillManifest, query: string, limit: number): {
+const manualPath = (chunkId: string): string => `manual/${encodeURIComponent(chunkId)}.md`
+
+export function listKnowledgeSourcePaths(
+  directory: string, manifest: KnowledgeSkillManifest, scope: KnowledgeSourceSearchOptions['scope'],
+): string[] {
+  const paths: string[] = []
+  if (scope !== 'sdk' && manifest.files.some(file => file.path === MANUAL_CHUNKS)) {
+    for (const row of parseChunks(directory, manifest)) {
+      if (typeof row.chunk_id === 'string' && row.chunk_id !== '') paths.push(manualPath(row.chunk_id))
+    }
+  }
+  if (scope !== 'manual') {
+    for (const { path } of manifest.files) {
+      if (path.startsWith(SDK_PREFIX) && isTextFile(path) && sdkSourceId(manifest, path) !== undefined) {
+        paths.push(path.slice('references/sources/'.length))
+      }
+    }
+  }
+  return paths.sort()
+}
+
+function searchManual(options: KnowledgeSourceSearchOptions, query: string, limit: number): {
   hits: KnowledgeSourceSearchHit[]
   total: number
   scanned: number
 } {
+  const { directory, manifest, includesPath, ignoreCase = true } = options
+  if (!manifest.files.some(file => file.path === MANUAL_CHUNKS)) return { hits: [], total: 0, scanned: 0 }
   const rows = parseChunks(directory, manifest)
   const hits: KnowledgeSourceSearchHit[] = []
   let total = 0
   for (const chunk of rows) {
     const text = chunkText(chunk)
-    if (text === undefined) continue
-    const index = text.toLowerCase().indexOf(query)
+    const chunkId = typeof chunk.chunk_id === 'string' ? chunk.chunk_id : ''
+    const path = manualPath(chunkId)
+    if (text === undefined || includesPath?.(path) === false) continue
+    const index = (ignoreCase ? text.toLowerCase() : text).indexOf(query)
     if (index < 0) continue
     total += 1
     if (hits.length >= limit) continue
     const sourceId = typeof chunk.source_id === 'string' ? chunk.source_id : ''
     const sourceSha256 = typeof chunk.source_sha256 === 'string' ? chunk.source_sha256 : ''
-    const chunkId = typeof chunk.chunk_id === 'string' ? chunk.chunk_id : ''
     const sectionSlug = typeof chunk.section_slug === 'string' ? chunk.section_slug : ''
     const title = typeof chunk.title === 'string' ? chunk.title : undefined
     const ordinal = typeof chunk.ordinal === 'number' ? chunk.ordinal : undefined
@@ -233,6 +260,8 @@ function searchManual(directory: string, manifest: KnowledgeSkillManifest, query
       ...(sectionSlug === '' ? {} : { sectionSlug }),
       ...(ordinal === undefined ? {} : { ordinal }),
       ...(title === undefined ? {} : { title }),
+      path,
+      line: text.slice(0, index).split(/\r?\n/u).length,
       snippet: snippet(text, index, query.length),
     })
   }
@@ -266,18 +295,20 @@ function sdkSourceId(manifest: KnowledgeSkillManifest, path: string): { sourceId
   return undefined
 }
 
-function searchSdk(directory: string, manifest: KnowledgeSkillManifest, query: string, limit: number, pathFilter: string | undefined): {
+function searchSdk(options: KnowledgeSourceSearchOptions, query: string, limit: number): {
   hits: KnowledgeSourceSearchHit[]
   total: number
   truncated: boolean
   scannedFiles: number
   scannedBytes: number
 } {
-  const normalizedFilter = normalizeSdkPath(pathFilter)
+  const { directory, manifest, includesPath, ignoreCase = true } = options
+  const normalizedFilter = normalizeSdkPath(options.path)
   const files = new Map(manifest.files.map(file => [file.path, file]))
   const candidates = [...files.keys()]
     .filter(path => path.startsWith(SDK_PREFIX) && isTextFile(path)
-      && (normalizedFilter === undefined || path.startsWith(normalizedFilter)))
+      && (normalizedFilter === undefined || path === normalizedFilter || path.startsWith(`${normalizedFilter}/`))
+      && includesPath?.(path.slice('references/sources/'.length)) !== false)
     .sort((left, right) => left.localeCompare(right))
   const hits: KnowledgeSourceSearchHit[] = []
   let total = 0
@@ -289,11 +320,8 @@ function searchSdk(directory: string, manifest: KnowledgeSkillManifest, query: s
     if (scannedFiles >= MAX_SDK_FILES || scannedBytes >= MAX_SDK_TOTAL_BYTES) { truncated = true; break }
     const file = files.get(path)
     if (file === undefined) continue
-    if (file.bytes > MAX_SDK_FILE_BYTES) { truncated = true; continue }
-    const bytes = readFileSync(join(directory, ...path.split('/')))
-    if (bytes.length !== file.bytes || sha256(bytes) !== file.sha256) {
-      fail('source_tampered', `${path} changed after verification`)
-    }
+    if (file.bytes > MAX_SDK_FILE_BYTES || scannedBytes + file.bytes > MAX_SDK_TOTAL_BYTES) { truncated = true; continue }
+    const bytes = readVerified(directory, manifest, path)
     let text: string
     try {
       text = decodeUtf8(bytes, path)
@@ -305,7 +333,7 @@ function searchSdk(directory: string, manifest: KnowledgeSkillManifest, query: s
     const meta = sdkSourceId(manifest, path)
     if (meta === undefined) fail('source_invalid', `SDK file has no declared source: ${path}`)
     for (const [index, line] of text.split(/\r?\n/u).entries()) {
-      const position = line.toLowerCase().indexOf(query)
+      const position = (ignoreCase ? line.toLowerCase() : line).indexOf(query)
       if (position < 0) continue
       total += 1
       if (hits.length >= limit) { truncated = true; break }
@@ -323,7 +351,7 @@ function searchSdk(directory: string, manifest: KnowledgeSkillManifest, query: s
 }
 
 export function searchKnowledgeSources(options: KnowledgeSourceSearchOptions): KnowledgeSourceSearchResult {
-  const query = normalizeQuery(options.query)
+  const query = normalizeQuery(options.query, options.ignoreCase ?? true)
   const limit = bound(options.limit, DEFAULT_SEARCH_LIMIT, MAX_SEARCH_LIMIT)
   let hits: KnowledgeSourceSearchHit[] = []
   let total = 0
@@ -332,7 +360,7 @@ export function searchKnowledgeSources(options: KnowledgeSourceSearchOptions): K
   let sdkFiles = 0
   let sdkBytes = 0
   if (options.scope === 'manual' || options.scope === 'all') {
-    const manual = searchManual(options.directory, options.manifest, query, limit)
+    const manual = searchManual(options, query, limit)
     hits = [...manual.hits]
     total += manual.total
     truncated ||= manual.total > manual.hits.length
@@ -343,7 +371,7 @@ export function searchKnowledgeSources(options: KnowledgeSourceSearchOptions): K
     if (remaining <= 0) {
       truncated = true
     } else {
-      const sdk = searchSdk(options.directory, options.manifest, query, remaining, options.path)
+      const sdk = searchSdk(options, query, remaining)
       hits = [...hits, ...sdk.hits]
       total += sdk.total
       truncated ||= sdk.truncated
@@ -370,57 +398,66 @@ function manualChunk(rows: readonly ChunkRecord[], options: KnowledgeSourceReadO
   fail('source_target_missing', 'manual source read requires chunkId or sectionSlug')
 }
 
-export function readKnowledgeSource(options: KnowledgeSourceReadOptions): KnowledgeSourceReadResult {
-  if (options.scope === 'manual') {
-    const rows = parseChunks(options.directory, options.manifest)
-    const chunk = manualChunk(rows, options)
-    const text = chunkText(chunk)
-    if (text === undefined) fail('source_invalid', 'manual chunk has no text')
-    const sourceId = typeof chunk.source_id === 'string' ? chunk.source_id : ''
-    const sourceSha256 = typeof chunk.source_sha256 === 'string' ? chunk.source_sha256 : ''
-    const chunkId = typeof chunk.chunk_id === 'string' ? chunk.chunk_id : ''
-    const sectionSlug = typeof chunk.section_slug === 'string' ? chunk.section_slug : ''
-    const ordinal = typeof chunk.ordinal === 'number' ? chunk.ordinal : 0
-    if (sourceId === '' || sourceSha256 === '' || chunkId === '') {
-      fail('source_invalid', 'manual chunk is missing source_id, source_sha256 or chunk_id')
-    }
-    const offset = Number.isSafeInteger(options.offset) && options.offset! >= 0 ? options.offset! : 0
-    const limit = bound(options.limit, DEFAULT_READ_CHARS, MAX_READ_CHARS)
-    const end = Math.min(text.length, offset + limit)
-    const page = typeof chunk.page === 'number' ? chunk.page : undefined
-    return {
-      scope: 'manual',
-      sourceId,
-      sourceSha256,
-      chunkId,
-      sectionSlug,
-      ordinal,
-      title: typeof chunk.title === 'string' ? chunk.title : sectionSlug,
-      ...(page === undefined ? {} : { page }),
-      text: text.slice(offset, end),
-      offset,
-      ...(end < text.length ? { nextOffset: end } : {}),
-      truncated: end < text.length,
-    }
+function manualDocument(options: KnowledgeSourceReadOptions) {
+  const rows = parseChunks(options.directory, options.manifest)
+  const chunk = manualChunk(rows, options)
+  const text = chunkText(chunk)
+  if (text === undefined) fail('source_invalid', 'manual chunk has no text')
+  const sourceId = typeof chunk.source_id === 'string' ? chunk.source_id : ''
+  const sourceSha256 = typeof chunk.source_sha256 === 'string' ? chunk.source_sha256 : ''
+  const chunkId = typeof chunk.chunk_id === 'string' ? chunk.chunk_id : ''
+  const sectionSlug = typeof chunk.section_slug === 'string' ? chunk.section_slug : ''
+  const sectionPath = typeof chunk.section_path === 'string' ? chunk.section_path.trim() : ''
+  const ordinal = typeof chunk.ordinal === 'number' ? chunk.ordinal : 0
+  if (sourceId === '' || sourceSha256 === '' || chunkId === '') {
+    fail('source_invalid', 'manual chunk is missing source_id, source_sha256 or chunk_id')
   }
+  const page = typeof chunk.page === 'number' ? chunk.page : undefined
+  return {
+    scope: 'manual' as const,
+    sourceId, sourceSha256, chunkId, sectionSlug, ordinal,
+    ...(sectionPath !== '' ? { sectionPath } : {}),
+    title: typeof chunk.title === 'string' ? chunk.title : sectionSlug,
+    ...(page === undefined ? {} : { page }),
+    text,
+  }
+}
 
+function sdkDocument(options: KnowledgeSourceReadOptions) {
   if (options.path === undefined || options.path.trim() === '') fail('source_target_missing', 'SDK source read requires path')
   const path = normalizeSdkPath(options.path)
   if (path === undefined || !path.startsWith(SDK_PREFIX)) fail('source_path_invalid', `invalid SDK path: ${options.path}`)
   const meta = sdkSourceId(options.manifest, path)
   if (meta === undefined) fail('source_invalid', `SDK file has no declared source: ${path}`)
+  if (declared(options.manifest, path).bytes > MAX_SDK_FILE_BYTES) fail('source_not_text', 'SDK file exceeds the text size limit')
   const bytes = readVerified(options.directory, options.manifest, path)
-  const lines = decodeUtf8(bytes, path).split(/\r?\n/u)
+  return { scope: 'sdk' as const, sourceId: meta.sourceId, sourceSha256: `sha256:${sha256(bytes)}`, path, text: decodeUtf8(bytes, path) }
+}
+
+export function readKnowledgeDocument(options: KnowledgeSourceReadOptions) {
+  return options.scope === 'manual' ? manualDocument(options) : sdkDocument(options)
+}
+
+export function readKnowledgeSource(options: KnowledgeSourceReadOptions): KnowledgeSourceReadResult {
+  const document = readKnowledgeDocument(options)
+  if (document.scope === 'manual') {
+    const offset = Number.isSafeInteger(options.offset) && options.offset! >= 0 ? options.offset! : 0
+    const limit = bound(options.limit, DEFAULT_READ_CHARS, MAX_READ_CHARS)
+    const end = Math.min(document.text.length, offset + limit)
+    return {
+      ...document, text: document.text.slice(offset, end), offset,
+      ...(end < document.text.length ? { nextOffset: end } : {}),
+      truncated: end < document.text.length,
+    }
+  }
+  const lines = document.text.split(/\r?\n/u)
   const offset = options.line !== undefined
     ? Math.max(0, options.line - 1)
     : Number.isSafeInteger(options.offset) && options.offset! >= 0 ? options.offset! : 0
   const limit = bound(options.limit, DEFAULT_READ_LINES, MAX_READ_LINES)
   const end = Math.min(lines.length, offset + limit)
   return {
-    scope: 'sdk',
-    sourceId: meta.sourceId,
-    sourceSha256: `sha256:${sha256(bytes)}`,
-    path,
+    ...document,
     lineStart: offset + 1,
     lineEnd: end,
     text: lines.slice(offset, end).join('\n'),

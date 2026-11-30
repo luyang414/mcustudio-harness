@@ -13,7 +13,7 @@
 ## 安装与使用
 
 - manifest 必须声明 `skill_id`、`version`、`target`、`capabilities`、`license`、`distribution`、`files`、`content_fingerprint`；MCU 查询还需 `query.binding`。
-- 安装完成即可读取文档、执行 `query.cjs` 和使用 `project-generate.mjs`；不再要求单独的文档、执行或生成器授权。
+- 安装完成即可读取文档和执行 `query.cjs`。已安装包的工程生成器按下述审阅与确认流程使用。
 - ZIP 或目录自带的 `queryReviewed` 只用于展示，不参与执行判定。
 - 导入应用数据会保留已安装内容和指纹；安装事务恢复后的版本直接可用。
 - 执行和生成前仍按 manifest 核对内容指纹、脚本哈希和实际文件；项目文件不能改变已安装内容。
@@ -39,7 +39,7 @@
 
 - 工具：`knowledge_query({ skill, request })`。模型从该 Skill 的 `SKILL.md` 读取请求字段，不传路径。
 - MCU 的 `rcc`、`resolve`、`verify` 查询在请求省略 `clock.values` 时使用匹配目标的工程值，保留请求显式传入的值。仅查结构可用 `rcc` 的 `includeFrequency: false` 并省略 `clock`。`clock.measured` 的实测值只用于当次查询，回执保留与工程推导值的差异。
-- `pins`/`pin`、`rcc`、`nvic`、`dma` 返回的引脚、时钟、IRQ 和 DMA 结构化数据是这些事实的权威来源；不要求再查数据手册、SDK 头文件或启动文件复核。`knowledge_source_search/read` 只用于电气参数、时序、寄存器语义、用法、缺失输入、不支持路径，或结构化查询明确报告的冲突。
+- `pins`/`pin`、`rcc`、`nvic`、`dma` 返回的引脚、时钟、IRQ 和 DMA 结构化数据是这些事实的权威来源；不要求再查数据手册、SDK 头文件或启动文件复核。电气参数、时序、寄存器语义和 SDK 用法可查原文。结构化查询缺输入、未覆盖或报告冲突时，也可查对应资料。
 - 只在 `mcu` 预设、可写权限、非计划模式的主会话注册；`standard`、只读、计划模式和只读子智能体不注册。Host 在执行时复核本轮工程绑定、完整性和权限闭包。
 - 请求的 `packageId`、`packageVersion`、`device`、`package` 必须与本轮工程绑定和 manifest 一致；`target.parts` 只证明包支持该料号。封装缺失返回 `knowledge_query_target_missing`，不借用同系列其他封装。
 - 执行前读取 `query.cjs` 与 `references/knowledge/`，按 manifest 逐文件核对大小和 SHA-256，把内容交给子进程的虚拟只读文件系统；子进程不拿到用户库路径，也不允许 `child_process`、网络等模块。
@@ -50,9 +50,9 @@
 
 ## 取证
 
-- `knowledge_source_search({ skill, scope, query, limit?, path? })`：`manual` 扫描 `chunks.jsonl`，`sdk` 扫描受管 SDK 文本，`all` 合并；返回 chunk 或 `path + line` 定位和片段。
-- `knowledge_source_read({ skill, scope, chunkId? | sectionSlug? | path? + line?/offset?, limit? })`：手册按 chunk 分页，SDK 按行范围读取；支持 evidence-map 的 `sdk_path` 与 1-based `line`。
-- 每次读取都按 manifest 核对实际文件大小和 SHA-256；篡改返回 `source_tampered`。搜索结果不伪造页码，当前 chunks 没有页码映射。
+- `find_files`、`search_files`、`read_file` 接受 `knowledge://<skillId>/sdk` 和 `knowledge://<skillId>/manual`。Host 用本轮锁定的版本和指纹解析路径。SDK 路径对应受管源码，手册路径对应从 `chunks.jsonl` 投影的逐片段 Markdown 文件。
+- `find_files` 按 glob 列路径，`search_files` 按字面文本检索并返回路径和行号，支持 glob 与大小写选项。用 `read_file` 从指定行读原文。回执中的 `sdk_path` 和 `line` 对应 SDK 文件和起始行，`chunk_id` 对应手册中同名的 `.md` 文件。
+- 每次读取都按 manifest 核对实际文件大小和 SHA-256；内容被修改时返回完整性错误。搜索结果不伪造页码，当前 chunks 没有页码映射。
 - 页面和会话读取引脚候选的证据数组及 RCC 的字段分组定位。带 `missing` 的字段会显示证据缺口。
 - 在会话的 `knowledge_query` 回执上展开「手册与 SDK 证据」，历史回执也按记录中的版本和指纹读取。
 - 硬件视图读取前和发布前都复核当前版本与指纹。在工程锁预览中，版本锁、料号或封装变化会使在途视图过期。

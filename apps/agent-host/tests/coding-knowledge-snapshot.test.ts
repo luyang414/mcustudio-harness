@@ -136,7 +136,7 @@ function buildSourceSkill(): string {
   const chunks = [
     JSON.stringify({
       chunk_id: 'c1', ordinal: 0, source_id: 'manual', source_sha256: manualSha,
-      section_slug: 'adc', title: 'ADC clock', text: 'The ADC clock is PCLK divided by adcDiv.',
+      section_slug: 'adc', section_path: '16.3.4', title: 'ADC clock', text: 'The ADC clock is PCLK divided by adcDiv.',
     }),
     JSON.stringify({
       chunk_id: 'c2', ordinal: 1, source_id: 'manual', source_sha256: manualSha,
@@ -489,25 +489,52 @@ describe('Coding knowledge snapshot persistence', () => {
       version: installed.version,
       contentFingerprint: installed.contentFingerprint,
     }])
+    const mount = `knowledge://${installed.skillId}`
+    const sdk = `${mount}/sdk/PY32F072E_Firmware_V1.1.2/Drivers/adc.c`
+    writeFileSync(join(root, 'local.txt'), 'workspace file', 'utf8')
+    const requests: unknown[] = []
     const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'source-search', name: 'knowledge_source_search', arguments: {
-        skill: installed.skillId, scope: 'manual', query: 'ADC clock',
+      { toolCalls: [{ id: 'source-search', name: 'search_files', arguments: {
+        path: `${mount}/manual`, pattern: 'ADC clock',
       } }] },
-      { toolCalls: [{ id: 'source-read', name: 'knowledge_source_read', arguments: {
-        skill: installed.skillId, scope: 'manual', chunkId: 'c1', limit: 1000,
+      { toolCalls: [{ id: 'source-read', name: 'read_file', arguments: {
+        path: `${mount}/manual/c1.md`,
       } }] },
-      { toolCalls: [{ id: 'source-evidence', name: 'knowledge_source_read', arguments: {
-        skill: installed.skillId, evidenceRef: { source_id: 'manual', chunk_id: 'c1', section_slug: 'adc' },
+      { toolCalls: [{ id: 'source-find', name: 'find_files', arguments: {
+        path: `${mount}/sdk`, pattern: '**/*.c',
       } }] },
+      { toolCalls: [{ id: 'source-sdk', name: 'read_file', arguments: { path: sdk, offset: 2, limit: 1 } }] },
+      { toolCalls: [{ id: 'source-sdk-search', name: 'search_files', arguments: {
+        path: sdk, glob: '*.c', pattern: 'ADC clock', ignoreCase: false,
+      } }] },
+      { toolCalls: [{ id: 'source-other-chunk', name: 'search_files', arguments: {
+        path: `${mount}/manual/c2.md`, pattern: 'ADC clock',
+      } }] },
+      { toolCalls: [{ id: 'source-bad-path', name: 'read_file', arguments: {
+        path: `${mount}/sdk/../SKILL.md`,
+      } }] },
+      { toolCalls: [{ id: 'source-unbound', name: 'find_files', arguments: {
+        path: 'knowledge://kb-mcu-other-other/sdk', pattern: '*.c',
+      } }] },
+      { toolCalls: [{ id: 'workspace-read', name: 'read_file', arguments: { path: 'local.txt' } }] },
       { text: 'done' },
-    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference }, requests })
     await service.start()
     await service.createSession('sources')
     expect(await service.setPermissionMode('read-only')).toBe(true)
     await service.prompt('查手册原文')
-    expect(resultOf(service, 'source-search')).toContain('"chunkId": "c1"')
-    expect(resultOf(service, 'source-read')).toContain('ADC clock')
-    expect(resultOf(service, 'source-evidence')).toContain('ADC clock')
+    expect(resultOf(service, 'source-search')).toContain(`${mount}/manual/c1.md:1`)
+    expect(resultOf(service, 'source-read')).toContain('16.3.4 ADC clock')
+    expect(resultOf(service, 'source-read')).toContain('1: The ADC clock is PCLK divided by adcDiv.')
+    expect(resultOf(service, 'source-find')).toContain(sdk)
+    expect(resultOf(service, 'source-sdk')).toContain('2:   /* ADC clock from PCLK */')
+    expect(resultOf(service, 'source-sdk')).toContain('offset=3')
+    expect(resultOf(service, 'source-sdk-search')).toContain(`${sdk}:2`)
+    expect(resultOf(service, 'source-other-chunk')).toContain('No matches')
+    expect(resultOf(service, 'source-bad-path')).toContain('Invalid knowledge path')
+    expect(resultOf(service, 'source-unbound')).toContain('not in this session')
+    expect(resultOf(service, 'workspace-read')).toContain('workspace file')
+    expect(JSON.stringify(requests)).not.toMatch(/"name":"knowledge_source_(search|read)"/u)
   })
 
   it('verifies managed Skill references and rejects content changed after verification', async () => {

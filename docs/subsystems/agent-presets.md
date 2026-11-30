@@ -11,7 +11,7 @@ Agent 预设是**会话级固定组合**，只决定系统提示词、随附工�
 | 预设 | 用途 | 组合 |
 |---|---|---|
 | `standard` | 通用 Coding | 通用提示词、通用文件/搜索/命令/计划/目标/后台任务工具；不追加随附嵌入式 Skill、项目知识库查询/取证、外设编辑或 MCU 证据 |
-| `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、项目知识库 `knowledge_query` / `knowledge_source_search` / `knowledge_source_read`、MCU 证据和烧录前构建门禁 |
+| `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、[项目知识库](knowledge-skills.md)、MCU 证据和烧录前构建门禁 |
 
 `knowledge`、`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。安装默认预设为 `mcu`；用户可在设置页将 `standard` 或 `mcu` 设为新会话默认，偏好存于用户级 `preferences.json`，Host 只读。名册中恰好一项标记为默认。
 

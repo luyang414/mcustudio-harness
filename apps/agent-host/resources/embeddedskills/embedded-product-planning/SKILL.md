@@ -67,7 +67,7 @@ metadata:
 
 1. 用 `skill_search` 或会话提供的 Skill 目录发现 `kb-*`，不要扫描 `.agent` 或用户库目录。
 2. 按当前会话快照和工程目标匹配：MCU 使用会话料号/封装，其他领域读 `knowledgeTargets[]`；优先精确器件，其次系列/模块，最后领域通用。
-3. 用 `read_skill` 加载匹配 Skill 的 `SKILL.md`，记录 `skill_id@version`；后续事实通过 `knowledge_query` 和该 Skill 的请求契约获取，需要核对手册或 SDK 原文时用 `knowledge_source_search` / `knowledge_source_read`，不直接读包内 JSON，也不替换成别的版本。
+3. 用 `read_skill` 加载匹配 Skill 的 `SKILL.md`，记录 `skill_id@version`；后续事实通过 `knowledge_query` 和该 Skill 的请求契约获取，需要核对手册或 SDK 原文时用当前会话的 `knowledge://` 路径配合 `find_files`、`search_files` 与 `read_file`，不直接读包内 JSON，也不替换成别的版本。
 4. 多领域分别加载；同一领域多个同优先级候选时列给用户选择。
 5. 没有匹配 Skill 时说明建议安装的 `skill_id` 和缺失领域。`knowledge_query` 不可用时从工程资料、原理图、源码和实测取证，仍无法确认就写“未知”，不得用经验补器件事实。
 
