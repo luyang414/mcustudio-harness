@@ -105,5 +105,5 @@ export interface KnowledgeCatalogView {
 export interface KnowledgeLibraryApi extends Pick<KnowledgeSkillsApi, 'list' | 'installDirectory' | 'installZip' | 'confirmInstall' | 'cancelInstall'> {
   catalog(): Promise<KnowledgeCatalogView>
   download(input: KnowledgeSkillPin): Promise<KnowledgeSkillInstallPreview | null>
-  remove(input: KnowledgeSkillPin): Promise<KnowledgeSkillsView>
+  remove(input: KnowledgeSkillPin): Promise<KnowledgeSkillsView | null>
 }

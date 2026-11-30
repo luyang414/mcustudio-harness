@@ -184,13 +184,11 @@ export function KnowledgePackagesPage({ returnToSession }: { returnToSession: (s
           <div className={css.actions}>
             {skill === undefined ? <button className={css.button} type="button" disabled={busy || view === undefined || row.conflict}
               onClick={() => void prepareInstall(() => api.download(pin))}>{row.conflict ? '版本内容冲突' : '下载并安装'}</button> : <>
-              <button className={css.button} type="button" disabled={busy} onClick={() => {
-                if (window.confirm(`卸载 ${row.title} ${row.version}？`)) void update(async () => {
-                  const next = await api.remove(pin)
-                  refreshProjectKnowledgeLibrary()
-                  return next
-                })
-              }}>卸载</button>
+              <button className={css.button} type="button" disabled={busy} onClick={() => void update(async () => {
+                const next = await api.remove(pin)
+                if (next !== null) refreshProjectKnowledgeLibrary()
+                return next
+              })}>卸载</button>
             </>}
           </div>
         </article>

@@ -50,6 +50,7 @@ import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
 import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
+import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
 import { extractKnowledgeZip } from './knowledge-zip.js'
 import type { KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
@@ -2331,19 +2332,33 @@ if (!gotLock) {
       store.remove(input.skillId, input.version)
       return knowledgeSkillsView(projectRoot)
     })
-    ipcMain.handle('desktop:knowledge-library-remove', (event, raw: unknown) => {
+    ipcMain.handle('desktop:knowledge-library-remove', async (event, raw: unknown) => {
       requireKnowledgeLibraryFrame(event)
       const pin = generatorPin(raw)
+      const owner = window
+      const frame = event.senderFrame
+      if (owner === undefined || frame === null) return null
       const store = knowledgeSkillStore()
-      const entry = store.get(pin.skillId, pin.version)
-      if (entry === undefined || entry.contentFingerprint !== pin.contentFingerprint) throw new Error('知识包版本或指纹已变化')
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot !== undefined) {
-        const lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
-        if (lock.status === 'invalid') throw new Error(lock.problem ?? '无法核对当前工程知识锁')
+      const syncCurrentProject = () => {
+        const projectRoot = buildProjectForSender(event)
+        if (projectRoot !== undefined) syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot))
       }
-      registeredProjectKnowledgeReferences(store)
-      store.remove(pin.skillId, pin.version)
+      syncCurrentProject()
+      const removal = prepareKnowledgeLibraryRemoval(store, pin)
+      const referenced = removal.projectRoots.length > 0
+      const { response } = await dialog.showMessageBox(owner, {
+        title: '卸载知识包',
+        type: referenced ? 'warning' : 'question',
+        message: `卸载 ${removal.title} ${pin.version}？`,
+        detail: referenced
+          ? ['以下工程绑定了此版本。卸载后，这些工程将暂时无法使用该知识包，可重新安装原包或换绑其他版本。', '', ...removal.projectRoots].join('\n')
+          : '此版本将从本机知识库移除。',
+        buttons: ['取消', '卸载'], cancelId: 0, defaultId: 0,
+      })
+      if (response !== 1 || owner !== window || event.senderFrame !== frame) return null
+      requireKnowledgeLibraryFrame(event)
+      syncCurrentProject()
+      removal.remove()
       return knowledgeSkillsView()
     })
     ipcMain.handle('desktop:knowledge-skills-forget-offline-project', async (event, raw: unknown) => {

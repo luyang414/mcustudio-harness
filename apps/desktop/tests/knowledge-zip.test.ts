@@ -3,10 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KnowledgeSkillStore } from '../../agent-host/src/knowledge/skill-store.ts'
-import { projectSkillDigest } from '../../agent-host/src/knowledge/project-skills.ts'
+import { KnowledgeSkillStore, projectSkillDigest } from '@agent-desktop/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall } from '../src/knowledge-install.ts'
 import { extractKnowledgeZip } from '../src/knowledge-zip.ts'
+import { prepareKnowledgeLibraryRemoval } from '../src/knowledge-library.ts'
 
 const roots: string[] = []
 afterEach(() => {
@@ -238,4 +238,45 @@ describe('知识库 ZIP 导入', () => {
     expect(() => store.inspect(directory)).toThrow(message)
     expect(store.list()).toEqual([])
   })
+})
+
+
+it('allows confirmed uninstall of a referenced package and keeps the project bindings', () => {
+  const root = mkdtempSync(join(tmpdir(), 'knowledge-removal-'))
+  roots.push(root)
+  const store = new KnowledgeSkillStore({ root: join(root, 'library') })
+  const directory = join(root, 'package')
+  writeBundle(directory, bundle({}, true))
+  const { skillId, version, contentFingerprint } = store.install(directory)
+  const pin = { skillId, version, contentFingerprint }
+  const projectRoot = join(root, 'project')
+  mkdirSync(projectRoot)
+  const config = join(projectRoot, 'mcustudio.json')
+  const configText = JSON.stringify({ schemaVersion: 1, knowledgeSkills: [pin] })
+  writeFileSync(config, configText)
+  store.upsertReference({ kind: 'project', target: config, status: 'confirmed', pins: [pin] })
+  const offline = store.upsertReference({
+    kind: 'project', target: join(root, 'offline', 'mcustudio.json'), status: 'confirmed', pins: [pin],
+  })
+
+  const preview = prepareKnowledgeLibraryRemoval(store, pin)
+  expect(preview.projectRoots).toEqual([join(root, 'offline'), projectRoot])
+  expect(store.get(skillId, version)).toBeDefined()
+  expect(() => store.remove(skillId, version)).toThrow(/still referenced/u)
+
+  const release = store.acquireQueryReference(pin)
+  try { expect(() => preview.remove()).toThrow(/轮次/u) }
+  finally { release() }
+
+  const newProject = store.upsertReference({
+    kind: 'project', target: join(root, 'another-project', 'mcustudio.json'), status: 'confirmed', pins: [pin],
+  })
+  expect(() => preview.remove()).toThrow(/引用已变化/u)
+  expect(store.get(skillId, version)).toBeDefined()
+
+  prepareKnowledgeLibraryRemoval(store, pin).remove()
+  expect(store.get(skillId, version)).toBeUndefined()
+  expect(readFileSync(config, 'utf8')).toBe(configText)
+  expect(store.references()).toEqual(expect.arrayContaining([offline, newProject]))
+  expect(store.install(directory).contentFingerprint).toBe(contentFingerprint)
 })

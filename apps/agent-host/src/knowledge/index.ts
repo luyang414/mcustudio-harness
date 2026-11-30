@@ -15,6 +15,7 @@ export {
 export {
   KnowledgeSkillStore,
   KnowledgeSkillStoreError,
+  KnowledgeSkillReferencedError,
   KNOWLEDGE_REFERENCES_FORMAT,
   KNOWLEDGE_REGISTRY_FORMAT,
   KNOWLEDGE_SKILL_ID,

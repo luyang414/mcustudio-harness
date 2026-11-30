@@ -152,6 +152,15 @@ export class KnowledgeSkillStoreError extends Error {
   }
 }
 
+export class KnowledgeSkillReferencedError extends KnowledgeSkillStoreError {
+  constructor(
+    blocking: readonly string[],
+    readonly running: boolean,
+  ) {
+    super('refused/referenced_skill', `skill is still referenced: ${blocking.join(', ')}`)
+  }
+}
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -671,19 +680,27 @@ export class KnowledgeSkillStore {
 
   remove(skillId: string, version: string, options: {
     references?: readonly string[] | (() => readonly string[])
+    expectedContentFingerprint?: string
+    acknowledgedProjectTargets?: readonly string[]
   } = {}): void {
     this.withLock(() => {
       this.recoverLocked()
       const references = typeof options.references === 'function' ? options.references() : options.references
-      const internal = this.referencesFor(skillId, version).map(entry => `${entry.kind}:${entry.target}`)
+      const acknowledged = new Set(options.acknowledgedProjectTargets)
+      const internal = this.referencesFor(skillId, version)
+        .filter(entry => entry.kind !== 'project' || !acknowledged.has(entry.target))
+        .map(entry => `${entry.kind}:${entry.target}`)
       const queries = this.activeQueryReferencesLocked().some(pin => pin.skillId === skillId && pin.version === version)
       const blocking = [...new Set([...(references ?? []), ...internal, ...(queries ? ['query:running'] : [])])]
       if (blocking.length > 0) {
-        fail('refused/referenced_skill', `skill is still referenced: ${blocking.join(', ')}`)
+        throw new KnowledgeSkillReferencedError(blocking, queries)
       }
       const registry = this.readRegistry()
       const entry = registry.skills.find(row => row.skillId === skillId && row.version === version)
       if (entry === undefined) fail('skill_unavailable', `skill is not installed: ${skillId}@${version}`)
+      if (options.expectedContentFingerprint !== undefined && entry.contentFingerprint !== options.expectedContentFingerprint) {
+        fail('skill_fingerprint_mismatch', 'installed knowledge Skill fingerprint changed')
+      }
       const removing: KnowledgeRemovingEntry = {
         skillId: entry.skillId,
         version: entry.version,
