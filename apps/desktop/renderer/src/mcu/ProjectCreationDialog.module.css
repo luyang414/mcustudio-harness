@@ -135,6 +135,30 @@
   font-size: 13px;
 }
 
+.headerReceipt {
+  position: relative;
+  max-width: min(520px, 46vw);
+  font-size: 12px;
+}
+
+.headerReceipt summary {
+  cursor: pointer;
+  color: var(--dsw-alias-brand-primary, #3b6ef5);
+  white-space: nowrap;
+}
+
+.headerReceipt .receipt {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  z-index: 20;
+  width: min(520px, 70vw);
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--dsw-alias-bg-base, #fff);
+  box-shadow: 0 12px 36px rgb(0 0 0 / 18%);
+}
+
 .receipt h3 {
   margin: 0 0 8px;
 }

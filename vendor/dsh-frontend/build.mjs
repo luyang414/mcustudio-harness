@@ -35,6 +35,7 @@ const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/Hardware
 const knowledgePackages = resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx')
 const projectCreationDialog = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.tsx')
 const projectCreationDialogCss = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.module.css')
+const projectCreationReceipt = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationReceiptPanel.tsx')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
@@ -66,6 +67,7 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   knowledgePackages,
   projectCreationDialog,
   projectCreationDialogCss,
+  projectCreationReceipt,
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.module.css'),
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
@@ -351,12 +353,20 @@ function browserInputs({ shell = false } = {}) {
   for (const target of ['session', 'sessionHeader'] as const) {`)
       }
       if (file === 'packages/client/ui-open-in-app/src/client/index.ts') {
-        const text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
+        let text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
           'iconUrl: appId => (globalThis as any).__DSH_NATIVE_OPEN__?.icon(appId) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`')
-        return replaceOnce(text, "  ctx.slots.inject('sidebar.right.tab.files.actions'", `  if ('localDshHost' in globalThis) ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
-    name: 'conversation.session.header.utilities', id: 'open-in-app', order: -10, locale: NS,
-    inject: (sessionId) => ({ ...directoryInjected(), absolutePath: ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd ?? '' }),
-  }, OpenInAppAction))
+        text = replaceOnce(text, "import { createOpenInAppToastSource, OpenInAppToast } from './open-toast.tsx'",
+          `import { createOpenInAppToastSource, OpenInAppToast } from './open-toast.tsx'\nimport { ProjectCreationReceiptAction } from ${JSON.stringify(normalize(projectCreationReceipt))}`)
+        return replaceOnce(text, "  ctx.slots.inject('sidebar.right.tab.files.actions'", `  if ('localDshHost' in globalThis) {
+    ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+      name: 'conversation.session.header.utilities', id: 'open-in-app', order: -10, locale: NS,
+      inject: (sessionId) => ({ ...directoryInjected(), absolutePath: ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd ?? '' }),
+    }, OpenInAppAction))
+    ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+      name: 'conversation.session.header.utilities', id: 'mcu-project-receipt', order: -20,
+      inject: (sessionId) => ({ workspaceRoot: ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd ?? '' }),
+    }, ProjectCreationReceiptAction))
+  }
   ctx.slots.inject('sidebar.right.tab.files.actions'`)
       }
       if (file === 'packages/client/ui-workspace/src/client/rows/Rows.tsx') {

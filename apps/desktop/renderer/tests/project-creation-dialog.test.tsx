@@ -11,6 +11,7 @@ import {
   templatesFor,
   visibleStudioAssets,
 } from '../src/mcu/ProjectCreationDialog'
+import { ProjectCreationReceiptAction, ProjectCreationReceiptPanel } from '../src/mcu/ProjectCreationReceiptPanel'
 import type { ProjectCreationPreview, ProjectCreationReceipt, StudioAssetRow } from '../../src/project-creation-ui'
 
 const knowledge: StudioAssetRow = {
@@ -90,5 +91,15 @@ describe('新建工程 UI', () => {
     const api = { readReceipt: async () => receipt }
     await expect(loadProjectCreationReceipt(api, receipt.projectRoot)).resolves.toEqual(receipt)
     await expect(loadProjectCreationReceipt(undefined, receipt.projectRoot)).resolves.toBeNull()
+  })
+
+  it('工程视图和会话顶部都能渲染同一份结构化回执', () => {
+    const panel = renderToStaticMarkup(<ProjectCreationReceiptPanel projectRoot={receipt.projectRoot} receipt={receipt} />)
+    const header = renderToStaticMarkup(<ProjectCreationReceiptAction workspaceRoot={receipt.projectRoot} receipt={receipt} />)
+    expect(panel).toContain('工程已创建')
+    expect(panel).toContain('D:/work/demo')
+    expect(header).toContain('创建回执')
+    expect(header).toContain('D:/work/demo')
+    expect(header).toContain('Core/main.c')
   })
 })
