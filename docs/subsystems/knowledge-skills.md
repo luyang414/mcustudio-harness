@@ -10,6 +10,13 @@
 - 安装来源包括本地目录、ZIP 和应用配置的 HTTPS 发布目录。在线下载匹配分发许可、包版本、内容指纹和 ZIP 摘要，再进入同一安装预览。确认后先复核 manifest 和全树哈希，再复制到 `.staging`、复验、原子改名；同名同版本不同指纹拒绝安装。
 - `integrity: docs-only` 表示安装目录没有 OS 写保护；文档读取仍逐文件核对清单，查询执行由内存包保证。
 
+## 工程模板库
+
+- 工程模板与知识包分开存放：模板在 `<MCU_PREFERENCE_DIR>/project-templates/<templateId>/<version>/`，知识包在 `<MCU_PREFERENCE_DIR>/knowledge/skills/<skill_id>/<version>/`。
+- `template-manifest/1` 声明模板 ID、版本、分类、支持组合、Skill 入口与引用、生成器入口、文件清单和内容指纹；安装前逐文件核对大小、SHA-256、生成器入口和内容指纹，额外文件、链接和路径穿越失败关闭。
+- 模板按版本原子登记；同 ID、版本、指纹复用，同版本不同内容拒绝。移除模板不删除工程文件，已有工程仍可编译；重新预览需要重新获取对应版本。
+- 模板执行受应用随附的 `knowledge-reviews.json` 审阅记录约束：记录绑定模板 ID、版本、内容指纹和生成器入口摘要；`plan` 前和执行 `create` 前都复核，未命中不执行。知识包内的 SDK 由清单 `references/sources/manifest.json` 的 `contents.sdk` 提供，模板与知识包版本都进入创建预览。
+
 ## 安装与使用
 
 - manifest 必须声明 `skill_id`、`version`、`target`、`capabilities`、`license`、`distribution`、`files`、`content_fingerprint`；MCU 查询还需 `query.binding`。
@@ -19,10 +26,10 @@
 - 执行和生成前仍按 manifest 核对内容指纹、脚本哈希和实际文件；项目文件不能改变已安装内容。
 
 - `manifest.generator` 为可选生成器段：`runtime`、`entry`、`protocol`、`engineVersion`、`entrySha256`、`profiles`、`data`。安装预览显示这些字段；未知字段不影响安装。
-- MCU 会话的 `mcu_project` 以空工作区为目标，按料号选择内置厂商模板，或显式选择带受信审阅记录的已安装兼容生成器。`plan` 固定目标、SDK、工具链与文件计划，`create` 绑定本轮预览哈希发出确认。确认后复核目录、来源指纹、入口哈希与文件计划。
+- MCU 会话的 `mcu_project` 以空工作区为目标，按料号选择已安装工程模板和覆盖该型号的知识包，或显式选择带受信审阅记录的已安装兼容生成器。`plan` 固定目标、包内 SDK、工具链与文件计划，`create` 绑定本轮预览哈希发出确认。确认后复核目录、模板与知识包指纹、入口哈希与文件计划。
 - 生成器以 Electron-as-Node 启动，固定 cwd、无 shell、最小环境变量和超时；包内脚本不继承完整应用环境。
 - 生成器的 `import` 默认 dry-run，只返回 `projectDescriptor`；应用写回必须携带预览时的 `mcustudio.json` 与配置器摘要，任一文件变化即拒绝，保留现有知识锁、时钟和未知字段。
-- 工程通过静态校验后，Host 排他写入 `mcustudio.json`。厂商模板记录模板来源，由用户按需在项目页绑定知识包。兼容生成器记录对应版本的工程锁，下一轮读取。
+- 工程通过静态校验后，创建服务排他写入 `mcustudio.json`：`projectTemplate` 固定模板 ID、版本和内容指纹，`knowledgeSkills[]` 固定选中的知识包版本，`projectCreation` 保存创建回执。新建工程与选中的知识包一次确认、一次写入；下一轮按工程锁读取。兼容生成器按已有版本引用登记。
 
 ## 工程锁与轮次版本
 

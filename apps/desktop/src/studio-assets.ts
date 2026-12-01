@@ -3,7 +3,9 @@
  * 这里只做目录解析、下载与本地状态合并；安装动作由模板库/知识包库负责。
  */
 import { createHash } from 'node:crypto'
+import { copyFileSync, readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import type { KnowledgeContentsView } from './knowledge-skills-contract.js'
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/u
@@ -167,7 +169,8 @@ function archiveAt(value: unknown): StudioAssetArchive {
   } catch {
     parsed = undefined
   }
-  if (parsed !== undefined && (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '')) {
+  const local = parsed?.protocol === 'file:' && process.env.MCU_STUDIO_ASSET_ALLOW_FILE === '1'
+  if (parsed !== undefined && !local && (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '')) {
     throw new Error('资源目录附件必须使用 HTTPS')
   }
   return { url: parsed?.href ?? url, archiveFormat: 'zip', sha256, bytes }
@@ -326,7 +329,9 @@ function receiveHttps(
 export async function fetchStudioAssetCatalog(url: URL, fetcher = fetch): Promise<readonly StudioAssetCatalogEntry[]> {
   const chunks: Uint8Array[] = []
   const size = await receiveHttps(url, CATALOG_BYTES, 15_000, fetcher, async chunk => { chunks.push(chunk) })
-  return parseStudioAssetCatalog(JSON.parse(Buffer.concat(chunks, size).toString('utf8')))
+  const body = JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown
+  const data = record(body)['data'] ?? body
+  return parseStudioAssetCatalog(data)
 }
 
 /** 调用方拥有临时目录；目录 URL 用于解析附件固定地址。 */
@@ -337,6 +342,14 @@ export async function fetchStudioAssetArchive(
   fetcher = fetch,
 ): Promise<void> {
   const url = new URL(entry.archive.url, catalogUrl)
+  if (url.protocol === 'file:') {
+    if (process.env.MCU_STUDIO_ASSET_ALLOW_FILE !== '1') throw new Error('资源目录附件必须使用 HTTPS')
+    copyFileSync(fileURLToPath(url), destination)
+    const bytes = readFileSync(destination)
+    if (bytes.length !== entry.archive.bytes) throw new Error('归档大小与目录不符')
+    if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== entry.archive.sha256) throw new Error('归档 SHA-256 与目录不符')
+    return
+  }
   const file = await open(destination, 'wx')
   const hash = createHash('sha256')
   try {

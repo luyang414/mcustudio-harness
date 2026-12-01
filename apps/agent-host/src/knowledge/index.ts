@@ -114,6 +114,7 @@ export {
   type PinViewItem,
 } from './view-reader.js'
 export { createProjectGenerator, generatorEntry, type ProjectGeneratorManifest } from './project-generator.js'
+export { publishNewProjectConfig } from './project-config-write.js'
 export {
   TEMPLATE_FORMAT,
   TEMPLATE_ID,

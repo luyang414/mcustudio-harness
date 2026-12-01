@@ -12,6 +12,8 @@ Electron 进程、preload、Host 生命周期、工作区注册表和切换规�
 
 路径先做词法校验，再做 realpath 边界核对；拒绝越界、符号链接/联接绕过、`.git` / `.mcu-desktop` / `.env*` 保护路径、Windows ADS 及尾点空格别名。编辑检查原内容，撤回只处理本轮可还原修改，用户并发编辑产生冲突时不覆盖。
 
+新建工程只接受已存在父目录下的单段工程名称；预览和写入前分别核对目标目录身份、空目录状态和链接跳转，目标缺失时才由创建服务排他创建。资源目录只使用配置的 HTTPS 来源和受控重定向，归档校验大小、SHA-256、ZIP 条目数、解包上限和路径；模板逐文件核对清单和内容指纹，并在 `plan`、`create` 前匹配应用随附的受信审阅记录。未通过校验的模板不执行；下载失败、取消、安装失败或静态校验失败不写工程配置，清理只移除本次创建且未被改动的文件和空目录。
+
 Coding 的 `list_files` 最多返回 1000 项并显式标记截断；`delete_file` 支持文件或空目录，拒绝工作区根目录及非空目录，空目录撤回保留类型并检查并发冲突。Coding 的 `find_files` 使用受控 `rg --files` 做路径 glob，`search_files` 使用 `rg --json` 做内容搜索，支持 glob、context、limit 和大小写；结果区分完整、不完整、不可用、失败和取消，无匹配不伪造剩余数量。旧会话搜索仍保留原有 16 MiB/4000 项/1 MiB 单文件边界。
 
 Coding 系统提示词由 [coding-system-prompt.ts](../apps/agent-host/src/coding-system-prompt.ts) 按 DSH 的分段职责组装：身份、工具操作、证据与交流要求；只读和计划模式省略写入与执行指引。计划模式不暴露写入与执行工具，计划正文只走 `exit_plan_mode`。[coding-resources.ts](../packages/runtime-pi/src/coding-resources.ts) 通过 Pi `DefaultResourceLoader` 和 `before_agent_start` 形成四类上下文：`project_context` 保存项目指令；`runtime_context` 保存平台、工作区、模型和本轮有效权限；`skills` 保存实际目录的摘要；`time_context` 保存 UTC 时间、本机时区与本地时间。时间在新一轮用户请求时采样，长轮次工具完成后每隔至少 10 分钟追加一条 Pi 隐藏时间消息，不逐步骤改动静态前缀。Pi 的分段系统消息与边界条目负责落盘、恢复和压缩，不另建消息真源。桌面从 Pi 已记录的系统分段和隐藏时间消息提取 `contextInjections`，在相邻真实消息前投影为 DSH 原版上下文节点，保留增量修改及清除记录；实时 journal 与历史分页共用此投影，不将这些节点计作用户输入或模型步骤。来源结构通过 Pi 非模型 custom 条目记录，包含指令文件变更、技能目录条目、环境与时间分节；它不作为额外系统提示发送给模型。实时与只读历史共用同一归一化函数，旧日志缺少来源时保留通用展示。显式 Pi 技能展开投影为独立 `skill-invocation` 上下文，模型 `read_skill` 的 details 区分正文与引用；没有调用记录不能推断正文已加载。运行中提升权限不提前改变有效权限，下一轮重建工具集后生效；目标与计划按请求的当前状态追加，上下文不替代工具端授权。

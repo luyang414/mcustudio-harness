@@ -135,6 +135,7 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   const api = window.mcuDesktop?.mcu.knowledgeLibrary
   const backend = backendApis()
   const creation = projectCreation ?? backend.creation
+  const downloadKnowledge = backend.studioAssets?.download ?? api?.download
   const [source, setSource] = useState(origin)
   const [query, setQuery] = useState(source?.part ?? '')
   const [kind, setKind] = useState<'all' | 'knowledge' | 'project-template'>('all')
@@ -301,8 +302,8 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
             {row.contents?.documents.length ? <p className={css.muted}>资料：{row.contents.documents.map(doc => doc.title).join('、')}</p> : null}
           </div>
           <div className={css.actions}>
-            {row.kind === 'knowledge' && row.installed !== true && row.localOnly !== true && api !== undefined ? <button className={css.button}
-              type="button" disabled={busy || row.conflict === true} onClick={() => void prepareInstall(() => api.download(pin))}>
+            {row.kind === 'knowledge' && row.installed !== true && row.localOnly !== true && downloadKnowledge !== undefined ? <button className={css.button}
+              type="button" disabled={busy || row.conflict === true} onClick={() => void prepareInstall(() => downloadKnowledge(pin))}>
               {row.conflict === true ? '版本内容冲突' : '下载并安装'}
             </button> : null}
             {row.kind === 'knowledge' && row.installed === true && api !== undefined ? <button className={css.button} type="button" disabled={busy}

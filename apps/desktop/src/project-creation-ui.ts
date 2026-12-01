@@ -2,6 +2,8 @@
  * 会话 5 的 UI 合同。正式 IPC 形状由会话 4 的 project-creation 协议提供；
  * 这里保留同构类型，便于独立工作树用测试替身推进，集成时替换为共享协议。
  */
+import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
+
 export type ProjectCreationKind = 'knowledge' | 'project-template'
 
 export interface StudioAssetSupport {
@@ -62,4 +64,6 @@ export type {
 
 export interface StudioAssetCatalogApi {
   catalog(): Promise<readonly StudioAssetRow[]>
+  download(input: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string }):
+    Promise<KnowledgeSkillInstallPreview | null>
 }

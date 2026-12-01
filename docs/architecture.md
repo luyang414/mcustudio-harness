@@ -17,12 +17,12 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | 路径 | 职责 |
 |---|---|
 | `vendor/dsh-frontend/` | 固定 DSH 的 HTML、完整前端来源、注册依赖图、资产、构建覆盖与来源 hash |
-| `apps/desktop/src/` | Electron main / preload、Host 客户端、工程窗登记与任务首页、本地 DSH 入口、工作区注册与用户终端 |
+| `apps/desktop/src/` | Electron main / preload、Host 客户端、工程创建服务与资源目录、工程窗登记与任务首页、本地 DSH 入口、工作区注册与用户终端 |
 | `apps/desktop/renderer/src/adapters/desktop-client/` | DSH 客户端与本地协议适配，保持浏览器边界 |
 | `apps/desktop/renderer/src/` 其余部分 | 显式兼容 renderer；供兼容入口与 E2E 使用，停止扩建 |
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；装配项目知识库 Skill、查询与取证 |
 | `apps/agent-host/src/agent-presets/` | 内置 Agent 预设注册表、会话组合边界与默认预设 |
-| `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
+| `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程模板库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
 | `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射、资源接入与受控只读子智能体 |
@@ -32,6 +32,8 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `packages/verifier` / `proposal-store` / `approval-service` / `policy-engine` / `tool-registry` | 仍运行的兼容 task 契约、不可变提案、审批、权限与工具注册；不作为 Coding 前置 |
 | `packages/mcp-client` | Coding / 兼容 Host 的可信 MCP 客户端 |
 | `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和 CI |
+
+新建工程由 Main 的创建服务完成：`studio-asset-catalog/1` 目录解析、模板/知识包下载与 ZIP 校验在 Main；模板存入 `<home>/project-templates/<templateId>/<version>/`，知识包进入既有用户库；预览绑定最终路径、模板/知识包版本与指纹、包内 SDK 和 `planHash`，用户一次确认后才安装、生成、静态校验并写 `mcustudio.json`。Coding Host 在工程创建完成后按新工作区启动，模板 Skill 从模板库提供，知识包按工程锁加载。
 
 工作区状态根为 `<home>/workspaces/<workspaceId>/`，其中 `<home>` 默认为 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。旧 `<workspace>/.mcu-desktop` 不自动导入 stateRoot，目录保留但新应用不读写；MCP 配置默认在 stateRoot 的 `mcp.json`，信任仍保存在 `<home>/mcp-trust.json`。状态根必须是 `<workspacesDir>/<workspaceId>` 本身，Main 绑定阶段拒绝 junction/symlink，查询、导出和子智能体复用同一检查。Pi 的 `~/.pi/agent` 只作为资源与凭据来源，不写会话状态。
 

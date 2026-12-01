@@ -41,6 +41,8 @@ export interface CreationKnowledgeResource {
   readonly preview: ProjectCreationKnowledgeInfo
   readonly sdk: ProjectCreationSdkInfo
   readonly install: () => void | Promise<void>
+  /** 在线下载的暂存目录；安装在创建成功后仍要保留到生成结束。 */
+  readonly dispose?: () => void
 }
 
 export interface ProjectCreationResources {
@@ -218,6 +220,7 @@ export class ProjectCreationService {
   async preview(request: ProjectCreationRequest, context: ProjectCreationContext): Promise<ProjectCreationPreviewResult> {
     if (context.readOnly === true) return failure('preview', new Error('当前为只读模式，不能创建工程。'))
     let target: TargetState | undefined
+    let preparedKnowledge: CreationKnowledgeResource | undefined
     try {
       if (!isAbsolute(request.parentDirectory)) throw new Error('父目录必须是绝对路径。')
       const parentInfo = lstatSync(request.parentDirectory)
@@ -233,6 +236,7 @@ export class ProjectCreationService {
       }
       this.resources.verifyTemplate(request.template)
       const knowledge = await this.resources.prepareKnowledge(request.knowledge)
+      preparedKnowledge = knowledge
       if (knowledge.pin.skillId !== request.knowledge.skillId || knowledge.pin.version !== request.knowledge.version
         || knowledge.pin.contentFingerprint !== request.knowledge.contentFingerprint) {
         throw new Error('知识包身份与请求不一致。')
@@ -284,6 +288,7 @@ export class ProjectCreationService {
         },
       }
     } catch (error) {
+      preparedKnowledge?.dispose?.()
       return failure('preview', error, target?.path)
     }
   }
@@ -321,11 +326,16 @@ export class ProjectCreationService {
     if (preview === undefined) return false
     if (context !== undefined && (preview.windowId !== context.windowId || preview.frameId !== context.frameId)) return false
     this.previews.delete(previewId)
+    preview.knowledge.dispose?.()
     return true
   }
 
   invalidateWindow(windowId: number): void {
-    for (const [id, preview] of this.previews) if (preview.windowId === windowId) this.previews.delete(id)
+    for (const [id, preview] of this.previews) {
+      if (preview.windowId !== windowId) continue
+      preview.knowledge.dispose?.()
+      this.previews.delete(id)
+    }
   }
 
   private async execute(preview: PreviewState, context: ProjectCreationContext): Promise<ProjectCreationResult> {
@@ -415,6 +425,8 @@ export class ProjectCreationService {
     } catch (error) {
       if (generatedFiles.length > 0 || installed) cleanup(preview.projectRoot, preview.target, ['mcustudio.json', ...generatedFiles])
       return failure(stage, error, preview.projectRoot)
+    } finally {
+      preview.knowledge.dispose?.()
     }
   }
 

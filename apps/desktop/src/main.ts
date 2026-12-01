@@ -49,13 +49,14 @@ import { detectProjectMcuPart } from './project-mcu.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
+import { createStudioProjectRuntime } from './studio-project-runtime.js'
 import { scanUsart1Source } from './mcu-usart-source.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
-import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
+import { fetchKnowledgeArchive, fetchKnowledgeCatalog, type KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
 import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
@@ -117,6 +118,8 @@ let workspaceRoot = initialWorkspaceRoot()
 /** 初始 Host 使用稳定的真实路径；之后即使 junction 改指，旧 Host 也不会写到新目标。 */
 const initialHostRoot = workspaceRealPath(workspaceRoot)
 const appPaths = resolveAppPaths({ appData: app.getPath('appData'), argv: process.argv })
+const studioProjectRuntime = createStudioProjectRuntime({ home: appPaths.home, knowledgeDir: appPaths.knowledgeDir })
+setProjectCreationHost(studioProjectRuntime.host)
 
 function assertWorkspaceRootAllowed(root: string): void {
   // E2E 夹具仍把临时 profile 放在工程内；这是测试隔离目录，不是真实用户数据。
@@ -2213,6 +2216,37 @@ if (!gotLock) {
         () => rmSync(temporary, { recursive: true, force: true }),
         release === undefined ? undefined : { archiveSha256: archive.sha256, release })
     }
+    ipcMain.handle('desktop:studio-assets-catalog', async event => {
+      requireKnowledgeLibraryFrame(event)
+      return studioProjectRuntime.catalog()
+    })
+    ipcMain.handle('desktop:studio-assets-download', async (event, raw: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('无效的桌面资源下载请求')
+      const input = raw as Record<string, unknown>
+      const skillId = input['skillId']
+      const version = input['version']
+      const contentFingerprint = input['contentFingerprint']
+      if (typeof skillId !== 'string' || typeof version !== 'string' || typeof contentFingerprint !== 'string') {
+        throw new Error('无效的桌面资源下载请求')
+      }
+      const archive = await studioProjectRuntime.knowledgeArchive({ skillId, version, contentFingerprint })
+      try {
+        const release = {
+          skillId, version, contentFingerprint,
+          title: archive.entry.title, vendor: archive.entry.vendor,
+          series: typeof archive.entry.target?.['series'] === 'string' ? archive.entry.target['series'] : '',
+          parts: Array.isArray(archive.entry.target?.['parts'])
+            ? archive.entry.target['parts'].filter((value): value is string => typeof value === 'string') : [],
+          capabilities: [], license: archive.entry.license ?? '',
+          archive: 'studio-asset.zip', sha256: archive.entry.archive.sha256, bytes: archive.entry.archive.bytes,
+        } satisfies KnowledgeCatalogEntry
+        return beginKnowledgeZipInstall(event, 'library', archive.temporary, archive.file, release)
+      } catch (error) {
+        rmSync(archive.temporary, { recursive: true, force: true })
+        throw error
+      }
+    })
     for (const [prefix, scope] of [['knowledge-skills', 'project'], ['knowledge-library', 'library']] as const) {
       ipcMain.handle('desktop:' + prefix + '-install-directory', async event => {
         const projectRoot = installScope(event, scope)
