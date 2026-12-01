@@ -15,7 +15,7 @@ const MAX_TOTAL_BYTES = 512 * 1024 * 1024
 const MAX_FILE_BYTES = 256 * 1024 * 1024
 
 function fail(message: string): never {
-  throw new Error(`知识库 ZIP 无效：${message}`)
+  throw new Error(`ZIP 无效：${message}`)
 }
 
 function u16(buffer: Buffer, offset: number): number {
@@ -36,8 +36,12 @@ function safeEntry(name: string): boolean {
     && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/iu.test(part))
 }
 
-/** 解压到 destination，返回技能根目录及本次解压所用的 ZIP 摘要。 */
-export function extractKnowledgeZip(zipFile: string, destination: string): { readonly directory: string; readonly sha256: string } {
+/** 解压到 destination，返回含指定清单文件的唯一根目录及 ZIP 摘要。 */
+export function extractZipArchive(
+  zipFile: string,
+  destination: string,
+  manifestNames: readonly string[],
+): { readonly directory: string; readonly sha256: string } {
   if (!isAbsolute(zipFile) || !isAbsolute(destination)) fail('必须使用绝对路径')
   const source = lstatSync(zipFile)
   if (!source.isFile() || source.isSymbolicLink()) fail('必须使用普通 ZIP 文件')
@@ -128,9 +132,19 @@ export function extractKnowledgeZip(zipFile: string, destination: string): { rea
   }
 
   const digest = createHash('sha256').update(zip).digest('hex')
-  if (existsSync(join(root, 'manifest.json'))) return { directory: root, sha256: digest }
+  if (manifestNames.some(name => existsSync(join(root, name)))) return { directory: root, sha256: digest }
   const directories = readdirSync(root, { withFileTypes: true }).filter(entry => entry.isDirectory())
-  const candidates = directories.filter(entry => existsSync(join(root, entry.name, 'manifest.json')))
-  if (candidates.length !== 1) fail('ZIP 必须包含唯一的知识 Skill 根目录')
+  const candidates = directories.filter(entry => manifestNames.some(name => existsSync(join(root, entry.name, name))))
+  if (candidates.length !== 1) fail('ZIP 必须包含唯一的资源根目录')
   return { directory: join(root, candidates[0]!.name), sha256: digest }
+}
+
+/** 知识包 ZIP：根目录或唯一子目录含 manifest.json。 */
+export function extractKnowledgeZip(zipFile: string, destination: string): { readonly directory: string; readonly sha256: string } {
+  return extractZipArchive(zipFile, destination, ['manifest.json'])
+}
+
+/** 工程模板 ZIP：根目录或唯一子目录含 template.json/manifest.json。 */
+export function extractTemplateZip(zipFile: string, destination: string): { readonly directory: string; readonly sha256: string } {
+  return extractZipArchive(zipFile, destination, ['template.json', 'manifest.json'])
 }

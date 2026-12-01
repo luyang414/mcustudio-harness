@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { KnowledgeSkillStore, projectSkillDigest } from '@agent-desktop/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall } from '../src/knowledge-install.ts'
-import { extractKnowledgeZip } from '../src/knowledge-zip.ts'
+import { extractKnowledgeZip, extractTemplateZip } from '../src/knowledge-zip.ts'
 import { prepareKnowledgeLibraryRemoval } from '../src/knowledge-library.ts'
 
 const roots: string[] = []
@@ -142,6 +142,16 @@ describe('知识库 ZIP 导入', () => {
     const extracted = extractKnowledgeZip(file, destination)
     expect(extracted).toEqual({ directory: join(destination, 'kb-mcu-demo-demo'), sha256: sha256(readFileSync(file)) })
     expect(readFileSync(join(extracted.directory, 'SKILL.md'), 'utf8')).toBe('# Demo\n')
+  })
+
+  it('模板 ZIP 以 template.json 为根标记', () => {
+    const file = zip([
+      { name: 'puya/template.json', data: '{"format":"template-manifest/1"}' },
+      { name: 'puya/SKILL.md', data: '# Demo\n' },
+    ])
+    const destination = join(roots.at(-1)!, 'template-out')
+    const extracted = extractTemplateZip(file, destination)
+    expect(extracted).toEqual({ directory: join(destination, 'puya'), sha256: sha256(readFileSync(file)) })
   })
 
   it('拒绝路径穿越和非 UTF-8 条目名', () => {

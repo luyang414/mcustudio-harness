@@ -1,4 +1,4 @@
-import type { InstalledKnowledgeSkill, KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { readKnowledgeContents, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
 import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
@@ -25,6 +25,7 @@ export function prepareKnowledgeSkillInstall(
   const targetParts = Array.isArray(parts) ? parts.filter((value): value is string => typeof value === 'string') : []
   if (typeof part === 'string' && targetParts.length === 0) targetParts.push(part)
   const target = [kind, series ?? part].filter((value): value is string => typeof value === 'string' && value !== '').join(' · ')
+  const contents = readKnowledgeContents(inspection.directory, manifest)
   return {
     preview: {
       title: manifest.title,
@@ -35,6 +36,9 @@ export function prepareKnowledgeSkillInstall(
       ...(target === '' ? {} : { target }),
       ...(targetParts.length === 0 ? {} : { parts: targetParts }),
       capabilities: manifest.capabilities,
+      ...(manifest.license === undefined ? {} : { license: manifest.license }),
+      ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
+      ...(contents === undefined ? {} : { contents }),
     },
     install: () => store.install(inspection.directory, { expectedInspection: inspection }),
   }
