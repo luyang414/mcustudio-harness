@@ -2,23 +2,46 @@ import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
 import type { ApprovalGate } from '@agent-desktop/runtime-contracts'
-import { PROJECT_TEMPLATES } from '@agent-desktop/desktop-protocol'
 import { createProjectGenerator, generatorEntry } from './project-generator.js'
 import type { ProjectGeneratorPin, ProjectGeneratorRequest } from './project-generator-contract.js'
 import { publishNewProjectConfig } from './project-config-write.js'
-import { builtInProjectTemplate } from './project-template.js'
 import { readProjectKnowledgeLock } from './project-lock.js'
 import { readKnowledgeReviews, reviewedForGenerator } from './review.js'
 import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { readVerifiedSkillText } from './source-tools.js'
+import { readKnowledgeContents, type KnowledgeContents } from './knowledge-contents.js'
+import type { ProjectSkillManifest } from './project-skills.js'
+import { readTemplateSkillText, type InstalledTemplate, type TemplateStore } from './template-store.js'
 
 export const SESSION_PROJECT_TOOL = 'mcu_project'
 const TOOLCHAINS = ['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'] as const
 const SHA256 = /^sha256:[0-9a-f]{64}$/u
 const SDK_DIRECTORY = 'references/sources/sdk/'
-export const PUYA_PROJECT_SKILL = 'mcu-project-puya'
 
-type ProjectSource = { readonly templateId: string } | { readonly pin: ProjectGeneratorPin }
+type ProjectSource =
+  | { readonly template: InstalledTemplate; readonly pin?: ProjectGeneratorPin }
+  | { readonly pin: ProjectGeneratorPin }
+
+interface PackSdk {
+  readonly entry: KnowledgeSkillEntry
+  readonly pin: ProjectGeneratorPin
+  readonly manifest: ProjectSkillManifest
+  readonly contents: KnowledgeContents & { readonly sdk: NonNullable<KnowledgeContents['sdk']> }
+  readonly sdkRoot: string
+}
+
+interface RuntimeSource {
+  readonly directory: string
+  readonly manifest: ProjectSkillManifest
+  readonly entry: { readonly path: string; readonly sha256: string }
+  readonly vendor: string
+  readonly contentFingerprint: string
+  readonly template?: InstalledTemplate
+  readonly pack?: PackSdk
+  readonly pin?: ProjectGeneratorPin
+  readonly sdkRoot?: string
+  readonly sdkVersion?: string
+}
 
 function record(value: unknown): Record<string, unknown> | undefined {
   return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
@@ -41,15 +64,38 @@ function projectFiles(receipt: Record<string, unknown>): string[] {
   })
 }
 
+function samePart(left: string, right: string): boolean {
+  return left.toUpperCase() === right.toUpperCase()
+}
+
+function templateManifest(template: InstalledTemplate): ProjectSkillManifest {
+  return {
+    ...template.manifest,
+    format: 'mcustudio-knowledge-skill/0.1',
+    skill_id: template.templateId,
+    package_id: template.templateId,
+    version: template.version,
+    title: template.manifest.title ?? template.templateId,
+    domain: 'mcu',
+    vendor: template.manifest.vendor,
+    subject: 'project-template',
+    target: {},
+    entry: 'SKILL.md',
+    capabilities: [],
+    content_fingerprint: template.contentFingerprint,
+  } as unknown as ProjectSkillManifest
+}
+
 export function sessionProjectTool(options: {
   readonly workspaceRoot: string
   readonly store?: KnowledgeSkillStore | undefined
+  readonly templateStore?: TemplateStore | undefined
   readonly reviewFile: string
   readonly approval: ApprovalGate
   readonly approvalTimeoutMs: number
   readonly activeTurn: () => string | undefined
 }) {
-  const { store, workspaceRoot } = options
+  const { store, templateStore, workspaceRoot } = options
   const generator = createProjectGenerator()
   let planRevision = 0
   let selection: { turn: string; source: ProjectSource; vendor: string } | undefined
@@ -73,6 +119,16 @@ export function sessionProjectTool(options: {
     return { path, dev: stat.dev, ino: stat.ino }
   }
 
+  function reviewTemplate(template: InstalledTemplate) {
+    const review = reviewedForGenerator(readKnowledgeReviews(options.reviewFile), {
+      skillId: template.templateId,
+      version: template.version,
+      contentFingerprint: template.contentFingerprint,
+      generatorSha256: template.entry.sha256.replace(/^sha256:/u, ''),
+    })
+    if (review === undefined) throw new Error('此模板版本缺少受信的生成器审阅记录。')
+  }
+
   function trustedGenerator(pin: ProjectGeneratorPin) {
     if (store === undefined) throw new Error('知识包用户库不可用。')
     const entry = store.resolve(pin.skillId, pin.version, pin.contentFingerprint)
@@ -81,61 +137,175 @@ export function sessionProjectTool(options: {
     }
     const directory = store.directory(entry)
     const manifest = store.manifest(entry)
-    return { directory, manifest, entry: generatorEntry(directory, manifest), vendor: manifest.vendor }
+    return {
+      directory,
+      manifest,
+      entry: generatorEntry(directory, manifest),
+      vendor: manifest.vendor,
+      contentFingerprint: manifest.content_fingerprint,
+      pin,
+    } satisfies RuntimeSource
   }
 
-  function trustedSource(source: ProjectSource) {
-    return 'templateId' in source ? builtInProjectTemplate(source.templateId) : trustedGenerator(source.pin)
+  function packSdk(entry: KnowledgeSkillEntry): PackSdk | undefined {
+    if (store === undefined) return undefined
+    const manifest = store.manifest(entry)
+    let contents: KnowledgeContents | undefined
+    try {
+      contents = readKnowledgeContents(store.directory(entry), manifest)
+    } catch {
+      return undefined
+    }
+    if (contents?.sdk === undefined) return undefined
+    return {
+      entry,
+      pin: pinOf(entry),
+      manifest,
+      contents: { ...contents, sdk: contents.sdk },
+      sdkRoot: join(store.directory(entry), ...contents.sdk.root.split('/')),
+    }
   }
 
-  function resolveTarget(input: Record<string, unknown>, turn: string) {
-    const part = field(input, 'part')
+  function templateRuntime(template: InstalledTemplate, pack?: PackSdk): RuntimeSource {
+    reviewTemplate(template)
+    const manifest = templateManifest(template)
+    return {
+      directory: template.directory,
+      manifest,
+      entry: template.entry,
+      vendor: template.manifest.vendor,
+      contentFingerprint: template.contentFingerprint,
+      template,
+      ...(pack === undefined ? {} : { pack, pin: pack.pin, sdkRoot: pack.sdkRoot, sdkVersion: pack.contents.sdk.version }),
+    }
+  }
+
+  function trustedSource(source: ProjectSource): RuntimeSource {
+    if ('template' in source) {
+      if (templateStore === undefined) throw new Error('工程模板库不可用。')
+      const template = templateStore.resolve(source.template.templateId, source.template.version, source.template.contentFingerprint)
+      const pack = source.pin === undefined ? undefined : store?.resolve(source.pin.skillId, source.pin.version, source.pin.contentFingerprint)
+      if (source.pin !== undefined && pack === undefined) throw new Error('知识包用户库不可用。')
+      const packSdkValue = pack === undefined ? undefined : packSdk(pack)
+      return templateRuntime(template, packSdkValue)
+    }
+    return trustedGenerator(source.pin)
+  }
+
+  function templateSummaries() {
+    return (templateStore?.list() ?? []).slice(0, 20).map(template => ({
+      templateId: template.templateId,
+      vendor: template.manifest.vendor,
+      version: template.version,
+      supports: template.manifest.supports,
+    }))
+  }
+
+  function packCandidates(part: string, sdkVersion?: string) {
+    if (store === undefined) return []
+    return store.list().flatMap(entry => {
+      try {
+        const manifest = store.manifest(entry)
+        const parts = Array.isArray(manifest.target['parts']) ? manifest.target['parts'] as string[] : []
+        if (!parts.some(value => samePart(value, part))) return []
+        const sdk = packSdk(entry)
+        if (sdk === undefined || (sdkVersion !== undefined && sdk.contents.sdk.version !== sdkVersion)) return []
+        return [{ sdk, pin: sdk.pin, parts, sdkVersion: sdk.contents.sdk.version }]
+      } catch {
+        return []
+      }
+    })
+  }
+
+  function resolvePack(input: Record<string, unknown>, part: string, sdkVersion: string): PackSdk | { readonly status: 'needs_input' | 'sdk_missing'; readonly message?: string; readonly candidates?: readonly unknown[]; readonly missing?: readonly string[] } {
+    if (store === undefined) return { status: 'sdk_missing', message: '知识包用户库不可用，请先安装带 SDK 的知识包。' }
     const skillId = field(input, 'skillId')
     const version = field(input, 'version')
     const fingerprint = field(input, 'contentFingerprint')
-    const templateId = field(input, 'templateId')
-    if (templateId !== undefined && (skillId !== undefined || version !== undefined || fingerprint !== undefined)) {
-      throw new Error('工程模板和知识包生成器只能选择一个。')
+    if (skillId !== undefined || version !== undefined || fingerprint !== undefined) {
+      if (skillId === undefined || version === undefined || fingerprint === undefined) {
+        return { status: 'needs_input', missing: ['skillId', 'version', 'contentFingerprint'] }
+      }
+      const entry = store.resolve(skillId, version, fingerprint)
+      const sdk = packSdk(entry)
+      if (sdk === undefined) return { status: 'sdk_missing', message: '所选知识包没有声明的包内 SDK。' }
+      if (sdk.contents.sdk.version !== sdkVersion) return { status: 'sdk_missing', message: `知识包 SDK ${sdk.contents.sdk.version} 与模板要求的 ${sdkVersion} 不一致。` }
+      const parts = Array.isArray(sdk.manifest.target['parts']) ? sdk.manifest.target['parts'] as string[] : []
+      if (!parts.some(value => samePart(value, part))) return { status: 'needs_input', message: '所选知识包不覆盖该型号。', missing: ['skillId', 'version'] }
+      return sdk
     }
-    const template = templateId === undefined
-      ? (part === undefined || skillId !== undefined || version !== undefined || fingerprint !== undefined ? undefined
-        : PROJECT_TEMPLATES.find(candidate => candidate.series.some(series => series.parts.some(value => value.toUpperCase() === part.toUpperCase()))))
-      : PROJECT_TEMPLATES.find(candidate => candidate.id === templateId)
-    if (templateId !== undefined && template === undefined) throw new Error('此厂商工程模板不可用。')
-    if (template !== undefined) {
-      const parts = template.series.flatMap(series => series.parts)
-      if (part === undefined) return { status: 'needs_input', templateId: template.id, missing: ['part'], candidates: parts } as const
-      const canonicalPart = parts.find(value => value.toUpperCase() === part.toUpperCase())
-      if (canonicalPart === undefined) return { status: 'unsupported_part', templateId: template.id, part } as const
-      return resolveProfile(input, turn, { templateId: template.id }, canonicalPart)
+    const candidates = packCandidates(part, sdkVersion)
+    if (candidates.length === 0) return { status: 'sdk_missing', message: `没有已安装知识包提供该模板所需的 SDK ${sdkVersion}。` }
+    if (candidates.length > 1) {
+      return { status: 'needs_input', missing: ['skillId', 'version'], candidates: candidates.slice(0, 20).map(row => row.pin) }
     }
-    const matches = store === undefined ? [] : store.list().filter(entry => (skillId === undefined || skillId === entry.skillId)
-      && (version === undefined || version === entry.version)
-      && (fingerprint === undefined || fingerprint === entry.contentFingerprint))
-      .flatMap(entry => {
-        try { return [{ entry, pin: pinOf(entry), manifest: store.manifest(entry) }] }
-        catch { return [] }
-      })
-      .filter(({ manifest }) => manifest.target['kind'] === 'mcu-series' && Array.isArray(manifest.target['parts'])
-        && (part === undefined || (manifest.target['parts'] as string[]).some(value => value.toUpperCase() === part.toUpperCase())))
-    const choices = (entries: typeof matches) => entries.slice(0, 20).map(({ pin, manifest }) => ({ ...pin, parts: manifest.target['parts'] }))
-    if (part === undefined) return { status: 'needs_input', missing: ['part'], templates: PROJECT_TEMPLATES, candidates: choices(matches) } as const
-    if (matches.length === 0) return { status: 'package_missing', part, message: '内置模板和已安装知识包均不支持该料号。' } as const
-    const withGenerator = matches.filter(({ entry }) => entry.generatorSha256 !== undefined)
-    if (withGenerator.length === 0) return { status: 'generator_unavailable', part, candidates: choices(matches) } as const
-    const reviews = readKnowledgeReviews(options.reviewFile)
-    const candidates = withGenerator.filter(({ entry }) => reviewedForGenerator(reviews, entry) !== undefined)
-    if (candidates.length === 0) return { status: 'generator_not_authorized', part, candidates: choices(withGenerator),
-      message: '此版本缺少受信的工程生成器审阅记录。' } as const
-    if (candidates.length !== 1) return { status: 'needs_input', missing: ['skillId', 'version'], candidates: choices(candidates) } as const
-
-    const { pin, manifest } = candidates[0]!
-    const canonicalPart = (manifest.target['parts'] as string[]).find(value => value.toUpperCase() === part.toUpperCase())!
-    return resolveProfile(input, turn, { pin }, canonicalPart)
+    return candidates[0]!.sdk
   }
 
-  function resolveProfile(input: Record<string, unknown>, turn: string, source: ProjectSource, part: string) {
-    const { directory, manifest, entry, vendor } = trustedSource(source)
+  function resolveTemplate(input: Record<string, unknown>, turn: string, template: InstalledTemplate) {
+    const part = field(input, 'part')
+    const supports = template.manifest.supports.filter(support => part !== undefined && samePart(support.part, part))
+    if (part === undefined) {
+      return {
+        status: 'needs_input', templateId: template.templateId, missing: ['part'],
+        candidates: [...new Set(template.manifest.supports.map(support => support.part))],
+      } as const
+    }
+    if (supports.length === 0) return { status: 'unsupported_part', templateId: template.templateId, part } as const
+    const series = field(input, 'series')
+    const packageName = field(input, 'package')
+    const narrowed = supports.filter(support => (series === undefined || support.series === series)
+      && (packageName === undefined || support.packageName === packageName))
+    if (narrowed.length === 0) return { status: 'unsupported_combo', templateId: template.templateId, part } as const
+    const distinct = new Map(narrowed.map(support => [`${support.series}\u0000${support.packageName}`, support]))
+    if (distinct.size > 1 && series === undefined) {
+      return { status: 'needs_input', templateId: template.templateId, missing: ['series'], candidates: [...new Set(narrowed.map(support => support.series))] } as const
+    }
+    const support = narrowed[0]!
+    const pack = resolvePack(input, part, support.sdkVersion)
+    if ('status' in pack) return { ...pack, templateId: template.templateId, part, sdkVersion: support.sdkVersion }
+    const runtime = templateRuntime(template, pack)
+    const metadata = runtime.manifest.generator!
+    const profiles = metadata.profiles.flatMap(seriesName => {
+      if (!/^[A-Za-z0-9_-]+$/u.test(seriesName)) throw new Error('生成器 profile 名称无效。')
+      const path = `${metadata.data}/project/profiles/${seriesName}.json`
+      const profile = record(JSON.parse(readVerifiedSkillText(template.directory, runtime.manifest, path).text))
+      const partConfig = record(record(profile?.['parts'])?.[part])
+      const sdk = record(profile?.['sdk'])
+      return partConfig === undefined || sdk === undefined ? [] : [{ series: seriesName, partConfig, sdk }]
+    }).filter(profile => series === undefined || profile.series === series)
+    if (profiles.length === 0) return { status: 'unsupported_part', templateId: template.templateId, part } as const
+    if (profiles.length !== 1) {
+      return { status: 'needs_input', templateId: template.templateId, missing: ['series'], candidates: profiles.map(profile => profile.series) } as const
+    }
+    const { series: profileSeries, partConfig, sdk } = profiles[0]!
+    const profilePackage = field(partConfig, 'package')
+    const sdkVersion = field(sdk, 'version')
+    if (profilePackage === undefined || sdkVersion === undefined) throw new Error('生成器 profile 缺少封装或 SDK 版本。')
+    if (support.packageName !== profilePackage || support.series !== profileSeries || support.sdkVersion !== sdkVersion) {
+      return { status: 'unsupported_combo', templateId: template.templateId, part, message: '模板清单与生成器 profile 不一致。' } as const
+    }
+    if (packageName !== undefined && packageName !== profilePackage) throw new Error(`料号 ${part} 的封装为 ${profilePackage}。`)
+    if (pack.contents.sdk.version !== sdkVersion) {
+      return { status: 'sdk_missing', templateId: template.templateId, part, message: `知识包 SDK ${pack.contents.sdk.version} 与模板 profile ${sdkVersion} 不一致。` } as const
+    }
+    const root = rootIdentity()
+    if (readdirSync(root.path).length > 0) throw new Error('当前工作区非空，请打开空目录创建工程。')
+    selection = { turn, source: { template, pin: pack.pin }, vendor: template.manifest.vendor }
+    const guide = template.manifest.files.some(file => file.path === 'references/project/README.md') ? 'references/project/README.md' : undefined
+    const receipt = {
+      status: 'ready', templateId: template.templateId, templateVersion: template.version,
+      templateContentFingerprint: template.contentFingerprint,
+      skillId: pack.pin.skillId, version: pack.pin.version, contentFingerprint: pack.pin.contentFingerprint,
+      guide, part, vendor: template.manifest.vendor, series: profileSeries, package: profilePackage,
+      sdkVersion, vendorSkill: template.skillName,
+    } as const
+    return { status: 'ready', receipt, source: { template, pin: pack.pin } as ProjectSource,
+      directory: template.directory, manifest: runtime.manifest, entry: runtime.entry, sdk, root, sdkRoot: pack.sdkRoot } as const
+  }
+
+  function legacyResolveProfile(input: Record<string, unknown>, turn: string, pin: ProjectGeneratorPin, part: string) {
+    const { directory, manifest, entry, vendor } = trustedGenerator(pin)
     const metadata = manifest.generator!
     const profiles = metadata.profiles.flatMap(series => {
       if (!/^[A-Za-z0-9_-]+$/u.test(series)) throw new Error('生成器 profile 名称无效。')
@@ -154,11 +324,53 @@ export function sessionProjectTool(options: {
     if (field(input, 'package') !== undefined && field(input, 'package') !== packageName) throw new Error(`料号 ${part} 的封装为 ${packageName}。`)
     const root = rootIdentity()
     if (readdirSync(root.path).length > 0) throw new Error('当前工作区非空，请打开空目录创建工程。')
-    selection = { turn, source, vendor }
+    selection = { turn, source: { pin }, vendor }
     const guide = manifest.files.some(file => file.path === 'references/project/README.md') ? 'references/project/README.md' : undefined
-    const vendorSkill = vendor === 'puya' ? PUYA_PROJECT_SKILL : undefined
-    const receipt = { status: 'ready', ...source, guide, part, vendor, series, package: packageName, sdkVersion, vendorSkill } as const
-    return { status: 'ready', receipt, source, directory, manifest, entry, sdk, root } as const
+    const receipt = { status: 'ready', ...pin, guide, part, vendor, series, package: packageName, sdkVersion } as const
+    return { status: 'ready', receipt, source: { pin } as ProjectSource, directory, manifest, entry, sdk, root } as const
+  }
+
+  function resolveTarget(input: Record<string, unknown>, turn: string) {
+    const part = field(input, 'part')
+    const templateId = field(input, 'templateId')
+    const templateVersion = field(input, 'templateVersion')
+    const skillId = field(input, 'skillId')
+    const version = field(input, 'version')
+    const fingerprint = field(input, 'contentFingerprint')
+    if (templateId !== undefined) {
+      if (templateStore === undefined) throw new Error('工程模板库不可用。')
+      const template = templateStore.get(templateId, templateVersion)
+      if (template === undefined) throw new Error('此厂商工程模板不可用。')
+      return resolveTemplate(input, turn, template)
+    }
+    if (templateStore !== undefined && part !== undefined && skillId === undefined && version === undefined && fingerprint === undefined) {
+      const candidates = templateStore.list().filter(template => template.manifest.supports.some(support => samePart(support.part, part)))
+      if (candidates.length === 1) return resolveTemplate(input, turn, candidates[0]!)
+      if (candidates.length > 1) {
+        return { status: 'needs_input', missing: ['templateId'], templates: templateSummaries() } as const
+      }
+    }
+    const matches = store === undefined ? [] : store.list().filter(entry => (skillId === undefined || skillId === entry.skillId)
+      && (version === undefined || version === entry.version)
+      && (fingerprint === undefined || fingerprint === entry.contentFingerprint))
+      .flatMap(entry => {
+        try { return [{ entry, pin: pinOf(entry), manifest: store.manifest(entry) }] } catch { return [] }
+      })
+      .filter(({ manifest }) => manifest.target['kind'] === 'mcu-series' && Array.isArray(manifest.target['parts'])
+        && (part === undefined || (manifest.target['parts'] as string[]).some(value => samePart(value, part))))
+    const choices = (entries: typeof matches) => entries.slice(0, 20).map(({ pin, manifest }) => ({ ...pin, parts: manifest.target['parts'] }))
+    if (part === undefined) return { status: 'needs_input', missing: ['part'], templates: templateSummaries(), candidates: choices(matches) } as const
+    if (matches.length === 0) return { status: 'package_missing', part, message: '没有已安装模板或知识包支持该料号。' } as const
+    const withGenerator = matches.filter(({ entry }) => entry.generatorSha256 !== undefined)
+    if (withGenerator.length === 0) return { status: 'generator_unavailable', part, candidates: choices(matches) } as const
+    const reviews = readKnowledgeReviews(options.reviewFile)
+    const candidates = withGenerator.filter(({ entry }) => reviewedForGenerator(reviews, entry) !== undefined)
+    if (candidates.length === 0) return { status: 'generator_not_authorized', part, candidates: choices(withGenerator),
+      message: '此版本缺少受信的工程生成器审阅记录。' } as const
+    if (candidates.length !== 1) return { status: 'needs_input', missing: ['skillId', 'version'], candidates: choices(candidates) } as const
+    const { pin, manifest } = candidates[0]!
+    const canonicalPart = (manifest.target['parts'] as string[]).find(value => samePart(value, part))!
+    return legacyResolveProfile(input, turn, pin, canonicalPart)
   }
 
   async function plan(input: Record<string, unknown>, turn: string, signal?: AbortSignal) {
@@ -173,13 +385,20 @@ export function sessionProjectTool(options: {
     const bundledSdkRoots = system === undefined ? [] : [...new Set(manifest.files.flatMap(({ path }) =>
       path.startsWith(SDK_DIRECTORY) && path.endsWith(`/${system}`)
         ? [join(directory, path.slice(0, -system.length - 1))] : []))]
-    const sdkRoot = field(input, 'sdkRoot') ?? (bundledSdkRoots.length === 1 ? bundledSdkRoots[0] : undefined)
+    const resolvedSdkRoot = 'sdkRoot' in resolved && typeof resolved.sdkRoot === 'string' ? resolved.sdkRoot : undefined
+    const sdkRoot = field(input, 'sdkRoot') ?? resolvedSdkRoot
+      ?? (bundledSdkRoots.length === 1 ? bundledSdkRoots[0] : undefined)
     const library = field(input, 'library')
     const toolchain = TOOLCHAINS.find(value => value === field(input, 'toolchain'))
     if (sdkRoot === undefined || (library !== 'HAL' && library !== 'LL') || toolchain === undefined) return {
       status: 'needs_input', ...selectedPackage, part, package: packageName, sdkVersion, bundledSdkRoots,
       missing: [...(sdkRoot === undefined ? ['sdkRoot'] : []), ...(library === 'HAL' || library === 'LL' ? [] : ['library']),
         ...(toolchain === undefined ? ['toolchain'] : [])],
+    }
+    if ('template' in source) {
+      const support = source.template.manifest.supports.find(value => samePart(value.part, part)
+        && value.packageName === packageName && value.library === library && value.toolchain === toolchain)
+      if (support === undefined) return { status: 'unsupported_combo', ...selectedPackage, part, package: packageName, library, toolchain }
     }
     if (!isAbsolute(sdkRoot)) throw new Error('SDK 路径必须是绝对路径。')
     const driverCopy = field(input, 'driverCopy')
@@ -215,7 +434,11 @@ export function sessionProjectTool(options: {
     selection = undefined
     const revision = planRevision
     const { source, request, fingerprint, planHash, entrySha256 } = selected
-    const pin = 'pin' in source ? source.pin : undefined
+    const pin = source.pin
+    const templatePin = 'template' in source ? {
+      id: source.template.templateId, version: source.template.version,
+      contentFingerprint: source.template.contentFingerprint,
+    } : undefined
     const assertRoot = () => {
       const current = rootIdentity()
       if (current.path !== selected.rootIdentity.path || current.dev !== selected.rootIdentity.dev || current.ino !== selected.rootIdentity.ino) {
@@ -223,14 +446,16 @@ export function sessionProjectTool(options: {
       }
     }
     const target = trustedSource(source)
-    if (target.manifest.content_fingerprint !== fingerprint || target.entry.sha256 !== entrySha256) {
+    if (target.contentFingerprint !== fingerprint || target.entry.sha256 !== entrySha256) {
       throw new Error('工程模板或知识包已变化，请重新预览。')
     }
     const expiresAt = Date.now() + options.approvalTimeoutMs
     const filesToWrite = ['mcustudio.json', ...selected.files]
     const actualInput = { ...request, contractVersion: 'project-generate/1', expectedPlanHash: planHash }
     const inputHash = createHash('sha256').update(JSON.stringify({ source, fingerprint, entrySha256, actualInput })).digest('hex')
-    const origin = 'templateId' in source ? `工程模板：${source.templateId}` : `知识包：${source.pin.skillId}@${source.pin.version}`
+    const origin = templatePin !== undefined
+      ? `工程模板：${templatePin.id}@${templatePin.version}`
+      : pin === undefined ? '工程模板' : `知识包：${pin.skillId}@${pin.version}`
     const decision = await options.approval.request({
       toolCallId, toolName: SESSION_PROJECT_TOOL, inputHash, proposalId: null, diff: '', diffHash: inputHash,
       paths: filesToWrite.slice(0, 30),
@@ -241,7 +466,7 @@ export function sessionProjectTool(options: {
     }, signal)
     if (decision.status !== 'approved') return { status: decision.status, projectRoot: request.projectRoot }
     const assertApproved = () => {
-      if (trustedSource(source).manifest.content_fingerprint !== fingerprint) throw new Error('工程模板或知识包已变化，请重新预览。')
+      if (trustedSource(source).contentFingerprint !== fingerprint) throw new Error('工程模板或知识包已变化，请重新预览。')
       if (signal?.aborted || options.activeTurn() !== turn || Date.now() >= expiresAt || planRevision !== revision) throw new Error('工程生成确认已失效。')
       assertRoot()
       if (readdirSync(request.projectRoot).length > 0) throw new Error('工作区已变化，请重新预览。')
@@ -257,20 +482,25 @@ export function sessionProjectTool(options: {
     }
     const projectRoot = request.projectRoot
     const files = projectFiles(created)
-    const result = { projectRoot, files: files.slice(0, 30), fileCount: files.length, ...source, buildCommand: created['buildCommand'] }
+    const result = {
+      projectRoot, files: files.slice(0, 30), fileCount: files.length,
+      ...(templatePin === undefined ? {} : { templateId: templatePin.id, templateVersion: templatePin.version }),
+      ...(pin === undefined ? {} : { knowledgeSkill: pin }),
+      buildCommand: created['buildCommand'],
+    }
     const assertProjectLock = () => {
       assertRoot()
+      if (pin === undefined) return
       const lock = readProjectKnowledgeLock(projectRoot)
-      if (pin === undefined || lock.status !== 'locked' || lock.part !== request.part || lock.packageName !== request.package || lock.skills.length !== 1
+      if (lock.status !== 'locked' || lock.part !== request.part || lock.packageName !== request.package || lock.skills.length !== 1
         || !lock.skills.some(value => value.skillId === pin.skillId && value.version === pin.version && value.contentFingerprint === pin.contentFingerprint)) {
         throw new Error('工程知识锁与生成计划不一致。')
       }
-      return lock
     }
     let configWritten = false
     try {
       signal?.throwIfAborted()
-      if (trustedSource(source).manifest.content_fingerprint !== fingerprint) throw new Error('工程模板或知识包已变化，请重新预览。')
+      if (trustedSource(source).contentFingerprint !== fingerprint) throw new Error('工程模板或知识包已变化，请重新预览。')
       assertRoot()
       const verification = await generator.verify(target.directory, target.manifest, request, planHash)
       if (verification['status'] !== 'ok' || verification['projectRoot'] !== projectRoot || verification['planHash'] !== planHash) {
@@ -278,20 +508,23 @@ export function sessionProjectTool(options: {
       }
       signal?.throwIfAborted()
       if (options.activeTurn() !== turn) throw new Error('当前会话轮次已结束。')
-      if ('templateId' in source) {
-        const template = PROJECT_TEMPLATES.find(candidate => candidate.id === source.templateId)!
-        const config = { ...selected.descriptor, projectTemplate: { id: template.id, version: template.version, contentFingerprint: fingerprint }, knowledgeSkills: [] }
+      const config = {
+        ...selected.descriptor,
+        ...(templatePin === undefined ? {} : { projectTemplate: templatePin }),
+        knowledgeSkills: pin === undefined ? [] : [pin],
+      }
+      if (pin === undefined) {
         publishNewProjectConfig(projectRoot, `${JSON.stringify(config, null, 2)}\n`, assertRoot)
+        configWritten = true
         return { status: 'ok', ...result, configWritten: true, verification }
       }
       if (store === undefined) throw new Error('知识包用户库不可用。')
-      const { pin } = source
       store.updateProjectReference(join(projectRoot, 'mcustudio.json'), () => {
         if (store.get(pin.skillId, pin.version)?.contentFingerprint !== pin.contentFingerprint) {
           throw new Error('生成工程所用的知识包已不可用。')
         }
         return { previous: [], next: [pin], save() {
-          publishNewProjectConfig(projectRoot, `${JSON.stringify({ ...selected.descriptor, knowledgeSkills: [pin] }, null, 2)}\n`, assertRoot)
+          publishNewProjectConfig(projectRoot, `${JSON.stringify(config, null, 2)}\n`, assertRoot)
           configWritten = true
           assertProjectLock()
         } }
@@ -305,11 +538,12 @@ export function sessionProjectTool(options: {
   const tool = {
     name: SESSION_PROJECT_TOOL,
     label: '创建 MCU 工程',
-    description: 'Create an MCU project in the current empty workspace. Read firmware-workflow, use resolve to select a vendor template or an installed legacy generator, then plan and create with the current turn’s planHash. Create requests bound user approval.',
+    description: 'Create an MCU project in the current empty workspace. Read firmware-workflow, use resolve to select an installed project template and compatible knowledge package, then plan and create with the current turn’s planHash. Create requests bound user approval.',
     parameters: {
       type: 'object', additionalProperties: false, required: ['action'],
       properties: {
         action: { type: 'string', enum: ['resolve', 'plan', 'create'] }, planHash: { type: 'string' }, templateId: { type: 'string' },
+        templateVersion: { type: 'string' },
         part: { type: 'string' }, package: { type: 'string' }, series: { type: 'string' },
         skillId: { type: 'string' }, version: { type: 'string' }, contentFingerprint: { type: 'string' }, sdkRoot: { type: 'string' },
         library: { type: 'string', enum: ['HAL', 'LL'] }, toolchain: { type: 'string', enum: TOOLCHAINS },
@@ -337,11 +571,20 @@ export function sessionProjectTool(options: {
   }
   return {
     tool,
-    selectedPin: () => selection !== undefined && selection.turn === options.activeTurn() && 'pin' in selection.source ? selection.source.pin : undefined,
-    canReadPuyaSkill: () => {
-      if (selection?.vendor !== 'puya' || selection.turn !== options.activeTurn()) return false
-      trustedSource(selection.source)
-      return true
+    selectedPin: () => selection !== undefined && selection.turn === options.activeTurn() ? selection.source.pin : undefined,
+    readTemplateSkill: (name: string, path: string) => {
+      if (selection === undefined || selection.turn !== options.activeTurn() || !('template' in selection.source)) return undefined
+      const template = selection.source.template
+      if (template.skillName !== name) return undefined
+      reviewTemplate(template)
+      const text = readTemplateSkillText(template.directory, template.manifest, path)
+      return {
+        text: text.text,
+        filePath: join(template.directory, ...path.split('/')),
+        version: text.version,
+        skillName: template.skillName,
+        hostSelected: true as const,
+      }
     },
   }
 }

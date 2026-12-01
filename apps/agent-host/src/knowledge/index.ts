@@ -113,4 +113,28 @@ export {
   type PinViewData,
   type PinViewItem,
 } from './view-reader.js'
-export { createProjectGenerator, generatorEntry } from './project-generator.js'
+export { createProjectGenerator, generatorEntry, type ProjectGeneratorManifest } from './project-generator.js'
+export {
+  TEMPLATE_FORMAT,
+  TEMPLATE_ID,
+  TEMPLATE_VERSION,
+  TemplateStore,
+  TemplateStoreError,
+  inspectTemplate,
+  readTemplateSkillText,
+  toGeneratorManifest,
+  type InstalledTemplate,
+  type TemplateFile,
+  type TemplateManifest,
+  type TemplateSkillEntry,
+  type TemplateSupport,
+} from './template-store.js'
+export {
+  KNOWLEDGE_CONTENTS_FILE,
+  KnowledgeContentsError,
+  readKnowledgeContents,
+  type KnowledgeContents,
+  type KnowledgeDevicePack,
+  type KnowledgeDocument,
+  type KnowledgeSdk,
+} from './knowledge-contents.js'
