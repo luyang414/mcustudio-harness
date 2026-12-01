@@ -1,5 +1,11 @@
 /** Electron main：单实例、最小 preload、IPC 转发；Host 在独立 utilityProcess 里。 */
 
+/** 资源库接线由集成会话注入；未注入时创建 IPC 明确失败而不是静默回退。 */
+let projectCreationHost: ProjectCreationHost | undefined
+export function setProjectCreationHost(host: ProjectCreationHost | undefined): void {
+  projectCreationHost = host
+}
+
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
@@ -42,6 +48,7 @@ import { readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowle
 import { detectProjectMcuPart } from './project-mcu.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
+import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
 import { scanUsart1Source } from './mcu-usart-source.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
@@ -2084,6 +2091,15 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改项目知识库')
       return projectRoot
     }
+    registerProjectCreationIpc(ipcMain, {
+      host: () => projectCreationHost,
+      requireFrame: requireKnowledgeLibraryFrame,
+      context: event => ({
+        windowId: event.sender.id,
+        frameId: event.frameId,
+        readOnly: process.env.MCU_SANDBOX_MODE === 'read-only',
+      }),
+    })
     const generatorPin = (value: unknown): ProjectGeneratorPin => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器绑定格式无效')
       const row = value as Record<string, unknown>
