@@ -2,6 +2,7 @@
  * Main 创建服务：无会话预览、一次确认、安装知识包、生成骨架、写工程配置。
  * 资源解析和配置写入通过依赖注入，便于 Main 接线和单项故障测试。
  */
+import type { StudioAssetSupport } from './project-creation-ui.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
@@ -33,6 +34,7 @@ export interface CreationTemplateResource {
   readonly title?: string
   readonly skillName: string
   readonly directory: string
+  readonly supports: readonly StudioAssetSupport[]
   readonly generatorManifest: GeneratorManifest
 }
 
@@ -40,6 +42,7 @@ export interface CreationKnowledgeResource {
   readonly pin: ProjectCreationKnowledgePin
   readonly preview: ProjectCreationKnowledgeInfo
   readonly sdk: ProjectCreationSdkInfo
+  readonly directory: string
   readonly install: () => void | Promise<void>
   /** 在线下载的暂存目录；安装在创建成功后仍要保留到生成结束。 */
   readonly dispose?: () => void
@@ -89,6 +92,7 @@ interface PreviewState {
   readonly target: TargetState
   readonly template: CreationTemplateResource
   readonly knowledge: CreationKnowledgeResource
+  readonly generatorRequest: ProjectGeneratorRequest
   readonly planHash: string
   readonly files: readonly string[]
   readonly warnings: readonly string[]
@@ -205,8 +209,11 @@ export class ProjectCreationService {
   private readonly now: () => number
   private readonly ttlMs: number
   private readonly previews = new Map<string, PreviewState>()
-  private readonly completed = new Map<string, ProjectCreationResult>()
-  private readonly pending = new Map<string, Promise<ProjectCreationResult>>()
+  private readonly attempts = new Map<string, {
+    readonly windowId: number
+    readonly frameId: number
+    readonly result: Promise<ProjectCreationResult>
+  }>()
   private readonly activeTargets = new Set<string>()
 
   constructor(options: ProjectCreationServiceOptions) {
@@ -242,10 +249,20 @@ export class ProjectCreationService {
         throw new Error('知识包身份与请求不一致。')
       }
       if (knowledge.sdk.root === '' || !isAbsolute(knowledge.sdk.root)) throw new Error('知识包 SDK 路径无效。')
+      const sdk = knowledge.preview.contents?.sdk
+      if (sdk?.libraries?.includes(request.library) === false || sdk?.toolchains?.includes(request.toolchain) === false) {
+        throw new Error('知识包不支持所选库类型或工具链。')
+      }
+      if (!template.supports.some(support => support.part === request.part && support.packageName === request.package
+        && (request.series === undefined || support.series === request.series) && support.sdkVersion === knowledge.sdk.version
+        && support.library === request.library && support.toolchain === request.toolchain)) {
+        throw new Error('工程模板不支持所选型号、SDK、库类型和工具链的组合。')
+      }
       const generatorRequest: ProjectGeneratorRequest = {
         projectRoot: root,
         sdkRoot: knowledge.sdk.root,
         sdkVersion: knowledge.sdk.version,
+        ...(template.generatorManifest.generator?.dataSource === 'knowledge' ? { knowledgeDirectory: knowledge.directory } : {}),
         part: request.part,
         package: request.package,
         ...(request.series === undefined ? {} : { series: request.series }),
@@ -272,7 +289,7 @@ export class ProjectCreationService {
       const warnings = warningsOf(planned)
       this.previews.set(previewId, {
         previewId, windowId: context.windowId, frameId: context.frameId, request, projectRoot: root, target,
-        template, knowledge, planHash, files, warnings, expiresAt,
+        template, knowledge, generatorRequest, planHash, files, warnings, expiresAt,
       })
       return {
         status: 'ok',
@@ -294,30 +311,30 @@ export class ProjectCreationService {
   }
 
   create(previewId: string, context: ProjectCreationContext): Promise<ProjectCreationResult> {
-    const done = this.completed.get(previewId)
-    if (done !== undefined) return Promise.resolve(done)
-    const existing = this.pending.get(previewId)
-    if (existing !== undefined) return existing
     if (context.readOnly === true) return Promise.resolve(failure('preview', new Error('当前为只读模式，不能创建工程。')))
+    const attempt = this.attempts.get(previewId)
     const preview = this.previews.get(previewId)
-    if (preview === undefined) return Promise.resolve({ status: 'preview_expired', message: '预览已过期，请重新预览。' })
-    if (preview.windowId !== context.windowId || preview.frameId !== context.frameId) {
-      return Promise.resolve({ status: 'preview_expired', message: '预览不属于当前窗口，请重新预览。' })
+    const owner = attempt ?? preview
+    if (owner === undefined || owner.windowId !== context.windowId || owner.frameId !== context.frameId) {
+      return Promise.resolve({ status: 'preview_expired', message: '创建请求已过期或不属于当前窗口。' })
     }
-    if (this.now() >= preview.expiresAt) {
-      this.previews.delete(previewId)
-      return Promise.resolve({ status: 'preview_expired', message: '预览已过期，请重新预览。' })
+    if (attempt !== undefined) return attempt.result
+    if (preview === undefined || this.now() >= preview.expiresAt) {
+      this.cancelPreview(previewId)
+      return Promise.resolve({ status: 'preview_expired', message: '创建请求已过期，请重新提交。' })
     }
     if (this.activeTargets.has(preview.projectRoot)) {
       return Promise.resolve({ status: 'target_busy', message: '同一目标已有创建任务在进行。' })
     }
     this.previews.delete(previewId)
     this.activeTargets.add(preview.projectRoot)
-    const run = this.execute(preview, context).finally(() => {
+    const run = this.execute(preview, context).then(result => {
+      if (result.status !== 'ok') this.attempts.delete(previewId)
+      return result
+    }).finally(() => {
       this.activeTargets.delete(preview.projectRoot)
-      this.pending.delete(previewId)
     })
-    this.pending.set(previewId, run)
+    this.attempts.set(previewId, { windowId: preview.windowId, frameId: preview.frameId, result: run })
     return run
   }
 
@@ -352,16 +369,12 @@ export class ProjectCreationService {
       installed = true
       stage = 'generate'
       progress('generate')
-      const request: ProjectGeneratorRequest = {
-        projectRoot: preview.projectRoot, sdkRoot: preview.knowledge.sdk.root, sdkVersion: preview.knowledge.sdk.version,
-        part: preview.request.part, package: preview.request.package,
-        ...(preview.request.series === undefined ? {} : { series: preview.request.series }),
-        library: preview.request.library, toolchain: preview.request.toolchain, projectName: preview.request.projectName,
-      }
+      const request = preview.generatorRequest
       const confirmation: ProjectGeneratorConfirmation = {
         packFingerprint: preview.template.pin.contentFingerprint,
         entrySha256: this.templateEntrySha(preview.template),
         planHash: preview.planHash, projectRoot: preview.projectRoot, sdkRoot: request.sdkRoot, toolchain: request.toolchain,
+        ...(request.knowledgeDirectory === undefined ? {} : { knowledgeDirectory: request.knowledgeDirectory }),
       }
       const created = await this.generator.create(preview.template.directory, preview.template.generatorManifest, {
         request, confirmation,
@@ -391,6 +404,7 @@ export class ProjectCreationService {
         part: preview.request.part, package: preview.request.package,
         library: preview.request.library, toolchain: preview.request.toolchain,
         planHash: preview.planHash, files, warnings: preview.warnings, createdAt,
+        ...(preview.request.buildAfterCreate === true ? { buildAfterCreate: true } : {}),
       }
       const descriptor = created['projectDescriptor']
       if (descriptor === null || typeof descriptor !== 'object' || Array.isArray(descriptor)) throw new Error('生成器缺少工程描述。')
@@ -419,9 +433,7 @@ export class ProjectCreationService {
           warnings.push(`知识包引用登记失败：${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`)
         }
       }
-      const result: ProjectCreationResult = { status: 'ok', receipt, warnings }
-      this.completed.set(preview.previewId, result)
-      return result
+      return { status: 'ok', receipt, warnings }
     } catch (error) {
       if (generatedFiles.length > 0 || installed) cleanup(preview.projectRoot, preview.target, ['mcustudio.json', ...generatedFiles])
       return failure(stage, error, preview.projectRoot)

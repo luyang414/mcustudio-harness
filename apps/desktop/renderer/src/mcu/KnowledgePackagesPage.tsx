@@ -1,13 +1,16 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
-import type { KnowledgeCatalogRelease, KnowledgeCatalogView, KnowledgeSkillInstallPreview, KnowledgeSkillPin, KnowledgeSkillsView, KnowledgeSkillView } from '../../../src/knowledge-skills-contract'
-import type { ProjectCreationApi, ProjectCreationReceipt, StudioAssetCatalogApi, StudioAssetRow } from '../../../src/project-creation-ui'
+import type { KnowledgeCatalogRelease, KnowledgeSkillInstallPreview, KnowledgeSkillPin, KnowledgeSkillsView, KnowledgeSkillView } from '../../../src/knowledge-skills-contract'
+import type { ProjectCreationApi, ProjectCreationReceipt, StudioAssetRow } from '../../../src/project-creation-ui'
 import { KnowledgeInstallDialog } from './ProjectKnowledgeSkillsCard'
 import { refreshProjectKnowledgeLibrary } from './project-store'
 import {
   ProjectCreationDialog,
   ProjectCreationReceiptView,
-  creationPrefill,
+  canUseKnowledgeForCreation,
+  canCreateFromKnowledge,
   studioAssetParts,
+  studioAssetTitle,
+  studioVendorName,
   visibleStudioAssets,
   type CreationPrefill,
 } from './ProjectCreationDialog'
@@ -53,11 +56,11 @@ export function visibleKnowledgePackages(installed: readonly KnowledgeSkillView[
 
 type Origin = { part: string; sessionId: string }
 let origin: Origin | undefined
-let pendingCreation: CreationPrefill | undefined
+let pendingCreation: CreationPrefill | null | undefined
 
 if (typeof window !== 'undefined') {
   window.addEventListener(OPEN_PROJECT_CREATION, event => {
-    pendingCreation = (event as CustomEvent<CreationPrefill | null>).detail ?? undefined
+    pendingCreation = (event as CustomEvent<CreationPrefill | null>).detail ?? null
   })
 }
 
@@ -66,7 +69,7 @@ export function openKnowledgePackages(source?: Origin) {
 }
 
 export function requestProjectCreation(prefill?: CreationPrefill) {
-  pendingCreation = prefill
+  openKnowledgePackages()
   window.dispatchEvent(new CustomEvent(OPEN_PROJECT_CREATION, { detail: prefill ?? null }))
 }
 
@@ -92,8 +95,8 @@ export function ProjectKnowledgePackageLink({ sessionId, meta }: { sessionId: st
     onClick={() => openKnowledgePackages({ part, sessionId })}>查找 {part} 知识包</button>
 }
 
-function knowledgeAssetRows(view: KnowledgeSkillsView | undefined, catalog: KnowledgeCatalogView | undefined): StudioAssetRow[] {
-  return visibleKnowledgePackages(view?.installed ?? [], catalog?.releases ?? [], '', false).map(row => ({
+function knowledgeAssetRows(view: KnowledgeSkillsView | undefined): StudioAssetRow[] {
+  return visibleKnowledgePackages(view?.installed ?? [], [], '', true).map(row => ({
     assetId: row.skillId,
     skillId: row.skillId,
     kind: 'knowledge',
@@ -102,7 +105,6 @@ function knowledgeAssetRows(view: KnowledgeSkillsView | undefined, catalog: Know
     vendor: row.vendor,
     contentFingerprint: row.contentFingerprint,
     distribution: row.installed?.distribution ?? 'distributable',
-    ...(row.installed?.distribution === 'local_only' ? { localOnly: true } : {}),
     ...(row.license === undefined ? {} : { license: row.license }),
     tags: [],
     target: {
@@ -111,18 +113,8 @@ function knowledgeAssetRows(view: KnowledgeSkillsView | undefined, catalog: Know
       parts: row.parts,
     },
     ...(row.installed === undefined ? {} : { installed: true }),
-    ...(row.conflict === true ? { conflict: true } : {}),
+    localOnly: true,
   }))
-}
-
-function backendApis(): { creation?: ProjectCreationApi; studioAssets?: StudioAssetCatalogApi } {
-  const desktop = window.mcuDesktop as unknown as {
-    mcu?: { projectCreation?: ProjectCreationApi; studioAssets?: StudioAssetCatalogApi }
-  } | undefined
-  return {
-    ...(desktop?.mcu?.projectCreation === undefined ? {} : { creation: desktop.mcu.projectCreation }),
-    ...(desktop?.mcu?.studioAssets === undefined ? {} : { studioAssets: desktop.mcu.studioAssets }),
-  }
 }
 
 export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject }: {
@@ -132,21 +124,24 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   readonly pickDirectory?: () => Promise<string | null>
   readonly openProject?: (receipt: ProjectCreationReceipt) => Promise<void>
 }) {
-  const api = window.mcuDesktop?.mcu.knowledgeLibrary
-  const backend = backendApis()
-  const creation = projectCreation ?? backend.creation
-  const downloadKnowledge = backend.studioAssets?.download ?? api?.download
+  const mcu = window.mcuDesktop?.mcu
+  const api = mcu?.knowledgeLibrary
+  const creation = projectCreation ?? mcu?.projectCreation
+  const studioAssets = mcu?.studioAssets
+  const downloadKnowledge = studioAssets?.download
+  const removeTemplate = studioAssets?.removeTemplate
   const [source, setSource] = useState(origin)
   const [query, setQuery] = useState(source?.part ?? '')
   const [kind, setKind] = useState<'all' | 'knowledge' | 'project-template'>('all')
   const [installedOnly, setInstalledOnly] = useState(false)
   const [view, setView] = useState<KnowledgeSkillsView>()
-  const [catalog, setCatalog] = useState<KnowledgeCatalogView>()
   const [assets, setAssets] = useState<readonly StudioAssetRow[] | undefined>(assetProp)
   const [error, setError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const [install, setInstall] = useState<KnowledgeSkillInstallPreview>()
   const [creationOpen, setCreationOpen] = useState(false)
+  const creationOpenRef = useRef(false)
+  creationOpenRef.current = creationOpen
   const [creationPrefillState, setCreationPrefillState] = useState<CreationPrefill>()
   const [createdReceipt, setCreatedReceipt] = useState<ProjectCreationReceipt>()
   const pending = useRef<KnowledgeSkillInstallPreview | undefined>()
@@ -158,11 +153,12 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
 
   useEffect(() => {
     if (pendingCreation !== undefined) {
-      setCreationPrefillState(pendingCreation)
+      setCreationPrefillState(pendingCreation ?? undefined)
       setCreationOpen(true)
       pendingCreation = undefined
     }
     const onCreation = (event: Event) => {
+      if (creationOpenRef.current) { pendingCreation = undefined; return }
       const value = (event as CustomEvent<CreationPrefill | null>).detail ?? undefined
       setCreationPrefillState(value)
       setCreationOpen(true)
@@ -177,9 +173,6 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
       let current = true
       attached.current = true
       void api.list().then(value => { if (current) setView(value) }).catch((cause: unknown) => { if (current) setError(String(cause)) })
-      void api.catalog().then(value => { if (current) setCatalog(value) }).catch(() => {
-        if (current) setCatalog({ releases: [], problem: '在线目录暂时不可用。' })
-      })
       const unlisten = listenForKnowledgePackagesOpen(next => { setSource(next); setQuery(next?.part ?? ''); setInstalledOnly(false) })
       return () => {
         current = false
@@ -194,20 +187,23 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   }, [api])
 
   useEffect(() => {
-    if (assetProp !== undefined || backend.studioAssets === undefined) return
+    if (assetProp !== undefined || studioAssets === undefined) return
     let current = true
-    void backend.studioAssets.catalog().then(value => { if (current) setAssets(value) }).catch((cause: unknown) => {
+    void studioAssets.catalog().then(value => { if (current) setAssets(value) }).catch((cause: unknown) => {
       if (current) setError(cause instanceof Error ? cause.message : String(cause))
     })
     return () => { current = false }
-  }, [assetProp, backend.studioAssets])
+  }, [assetProp, studioAssets])
 
   async function update(action: () => Promise<KnowledgeSkillsView | null>) {
     setBusy(true)
     setError(undefined)
     try {
       const next = await action()
-      if (next !== null) setView(next)
+      if (next !== null) {
+        setView(next)
+        if (assetProp === undefined && studioAssets !== undefined) setAssets(await studioAssets.catalog())
+      }
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
     finally { setBusy(false) }
   }
@@ -244,17 +240,8 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   }
 
   if (api === undefined && assets === undefined && creation === undefined) return <p role="alert">当前桌面未提供知识库管理接口。</p>
-  const rows: readonly StudioAssetRow[] = assets !== undefined
-    ? visibleStudioAssets(assets, query, kind, installedOnly)
-    : visibleKnowledgePackages(view?.installed ?? [], catalog?.releases ?? [], query, installedOnly)
-      .filter(() => kind !== 'project-template')
-      .map(row => ({
-        assetId: row.skillId, skillId: row.skillId, kind: 'knowledge' as const, version: row.version, title: row.title,
-        vendor: row.vendor, contentFingerprint: row.contentFingerprint,
-        distribution: row.installed?.distribution ?? 'distributable' as const,
-        tags: [], ...(row.installed === undefined ? {} : { installed: true }), ...(row.conflict === true ? { conflict: true } : {}),
-        ...(row.license === undefined ? {} : { license: row.license }), target: { vendor: row.vendor, series: row.series, parts: row.parts },
-      }))
+  const rows = visibleStudioAssets(assets ?? knowledgeAssetRows(view), query, kind, installedOnly)
+  const creationAssets = (assets ?? []).filter(row => row.localOnly !== true)
   return <main className={css.page} aria-labelledby="knowledge-packages-title">
     <header className={css.header}>
       <h1 id="knowledge-packages-title">知识库</h1>
@@ -263,43 +250,65 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
           try { returnToSession(source.sessionId); origin = undefined; setSource(undefined) }
           catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
         }}>返回会话继续</button>}
-        <button className={css.primary} type="button" disabled={busy || api === undefined} onClick={() => void prepareInstall(api!.installZip)}>导入 ZIP</button>
-        <button className={css.button} type="button" disabled={busy || api === undefined} onClick={() => void prepareInstall(api!.installDirectory)}>导入目录</button>
       </div>
     </header>
-    <div className={css.actions} aria-label="知识库筛选">
-      <button className={css.tab} type="button" aria-pressed={kind === 'all'} onClick={() => setKind('all')}>全部</button>
-      <button className={css.tab} type="button" aria-pressed={kind === 'knowledge'} onClick={() => setKind('knowledge')}>器件知识</button>
-      <button className={css.tab} type="button" aria-pressed={kind === 'project-template'} onClick={() => setKind('project-template')}>工程模板</button>
-      <button className={css.tab} type="button" aria-pressed={installedOnly} onClick={() => setInstalledOnly(value => !value)}>已安装</button>
+    <div className={css.filters}>
+      <div className={css.tabs} role="group" aria-label="资源类型">
+        <button className={css.tab} type="button" aria-pressed={kind === 'all'} onClick={() => setKind('all')}>全部</button>
+        <button className={css.tab} type="button" aria-pressed={kind === 'knowledge'} onClick={() => setKind('knowledge')}>芯片</button>
+        <button className={css.tab} type="button" aria-pressed={kind === 'project-template'} onClick={() => setKind('project-template')}>工程模板</button>
+      </div>
+      <label className={css.installedToggle}>
+        <input type="checkbox" checked={installedOnly} onChange={event => setInstalledOnly(event.currentTarget.checked)} />
+        已安装
+      </label>
     </div>
     <input className={css.search} type="search" value={query} placeholder="搜索厂商、系列、型号或模板" aria-label="搜索厂商、系列、型号或模板"
       onChange={event => setQuery(event.currentTarget.value)} />
     {busy ? <p role="status">正在处理知识库…</p> : null}
-    {catalog?.problem === undefined ? null : <p role="status" className={css.muted}>{catalog.problem}</p>}
     {error === undefined ? null : <p role="alert">{error}</p>}
     {view === undefined && assets === undefined && error === undefined ? <p role="status" className={css.muted}>正在读取资源…</p> : null}
-    {rows.length === 0 ? <p className={css.empty}>{query.trim() ? '没有匹配的资源' : '暂无资源，可导入知识包 ZIP 或目录。'}</p> : null}
+    {rows.length === 0 && assets !== undefined ? <div className={css.empty}>
+      <p>{query.trim() ? '没有匹配的资源' : installedOnly ? '暂无已安装资源。' : '暂无已发布资源。'}</p>
+      {query.trim() !== '' || installedOnly || kind !== 'all' ? <button className={css.button} type="button"
+        onClick={() => { setQuery(''); setInstalledOnly(false); setKind('all') }}>清除筛选</button> : null}
+    </div> : null}
     {rows.map((row, index) => {
       const pin = { skillId: row.skillId ?? row.assetId, version: row.version, contentFingerprint: row.contentFingerprint }
       const previous = rows[index - 1]
       const parts = studioAssetParts(row)
+      const target = parts.length === 0 ? '' : `适用型号 ${parts.join('、')}`
+      const contents = row.contents
+      const missingSdk = row.kind === 'knowledge' && row.localOnly !== true && row.conflict !== true && !canUseKnowledgeForCreation(row)
+      const packs = contents?.devicePacks.map(pack => `${pack.id} ${pack.version}`) ?? []
+      const documents = contents?.documents.map(doc =>
+        doc.version === undefined ? doc.title : `${doc.title} ${doc.version}`).join('、') ?? ''
+      const hasDetails = documents !== '' || contents?.sdk !== undefined || packs.length > 0 || row.license !== undefined
       return <Fragment key={`${row.kind}:${row.assetId}@${row.version}`}>
         {previous?.kind !== row.kind || previous.vendor !== row.vendor ? <h2 className={css.group}>
-          {[row.kind === 'project-template' ? '工程模板' : '器件知识', row.vendor].join(' · ')}
+          {[row.kind === 'project-template' ? '工程模板' : '芯片', studioVendorName(row)].join(' · ')}
         </h2> : null}
         <article className={css.row}>
           <div>
-            <h3>{row.title} <span className={css.muted}>{row.version}</span></h3>
-            {parts.length > 0 ? <p>{parts.join('、')}</p> : null}
-            <p className={css.muted}>{[
-              row.kind === 'project-template' ? (row.templateKind === 'reference' ? '参考工程' : '基础工程') : '器件知识',
-              row.installed === true ? '已安装' : row.localOnly === true ? '仅本机' : '可获取',
-              ...(row.conflict === true ? ['版本内容冲突'] : []),
-              ...(row.license === undefined ? [] : [row.license]),
-              ...(row.distribution === 'local_only' ? ['仅限本机使用'] : []),
-            ].join(' · ')}</p>
-            {row.contents?.documents.length ? <p className={css.muted}>资料：{row.contents.documents.map(doc => doc.title).join('、')}</p> : null}
+            <h3>{studioAssetTitle(row)} <span className={css.muted}>{row.version}</span></h3>
+            {target === '' ? null : <p>{target}</p>}
+            <div className={css.badges} role="group" aria-label="资源状态">
+              {row.kind === 'project-template' ? <span className={css.badge}>
+                {row.templateKind === 'reference' ? '参考工程' : '基础工程'}</span> : null}
+              {row.installed === true ? <span className={`${css.badge} ${css.badgeOk}`}>已安装</span>
+                : row.localOnly === true || row.distribution === 'local_only' ? <span className={css.badge}>仅本机</span> : null}
+              {row.conflict === true ? <span className={`${css.badge} ${css.badgeError}`}>版本内容冲突</span> : null}
+              {missingSdk ? <span className={`${css.badge} ${css.badgeWarn}`}>缺少新建工程所需的 SDK 信息</span> : null}
+            </div>
+            {hasDetails ? <details className={css.details}>
+              <summary className={css.detailsSummary}>资料 · SDK · Pack</summary>
+              <dl className={css.detailsBody}>
+                {documents === '' ? null : <><dt>资料</dt><dd>{documents}</dd></>}
+                {contents?.sdk === undefined ? null : <><dt>SDK</dt><dd>{contents.sdk.version}</dd></>}
+                {packs.length === 0 ? null : <><dt>器件 Pack</dt><dd>{packs.join('、')}</dd></>}
+                {row.license === undefined ? null : <><dt>许可</dt><dd>{row.license}</dd></>}
+              </dl>
+            </details> : null}
           </div>
           <div className={css.actions}>
             {row.kind === 'knowledge' && row.installed !== true && row.localOnly !== true && downloadKnowledge !== undefined ? <button className={css.button}
@@ -312,8 +321,15 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
                 if (next !== null) refreshProjectKnowledgeLibrary()
                 return next
               })}>卸载</button> : null}
-            {creation === undefined ? null : <button className={css.primary} type="button" disabled={busy || row.conflict === true}
-              onClick={() => { setCreationPrefillState(creationPrefill(row)); setCreationOpen(true) }}>创建工程</button>}
+            {row.kind === 'project-template' && row.installed === true && removeTemplate !== undefined ? <button className={css.button}
+              type="button" disabled={busy} aria-label={`卸载 ${studioAssetTitle(row)} ${row.version}`}
+              onClick={() => void update(async () => {
+                const next = await removeTemplate({ templateId: row.assetId, version: row.version, contentFingerprint: row.contentFingerprint })
+                if (next !== null) setAssets(next)
+                return null
+              })}>卸载</button> : null}
+            {creation === undefined || !canCreateFromKnowledge(creationAssets, row) ? null : <button className={css.createAction} type="button" disabled={busy}
+              onClick={() => { setCreationPrefillState({ knowledge: row }); setCreationOpen(true) }}>创建工程</button>}
           </div>
         </article>
       </Fragment>
@@ -323,14 +339,19 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
       onCancel={() => void finishInstall(false)} onConfirm={() => void finishInstall(true)} />}
     <ProjectCreationDialog
       open={creationOpen}
-      assets={assets ?? knowledgeAssetRows(view, catalog)}
+      assets={creationAssets}
       prefill={creationPrefillState}
       api={creation}
       pickDirectory={pickDirectory}
       onClose={() => { setCreationOpen(false); setCreationPrefillState(undefined) }}
       onCreated={async receipt => {
-        if (openProject !== undefined) await openProject(receipt)
-        setCreatedReceipt(receipt)
+        if (openProject !== undefined) {
+          await openProject(receipt)
+          setCreationOpen(false)
+          setCreationPrefillState(undefined)
+        } else {
+          setCreatedReceipt(receipt)
+        }
       }}
     />
   </main>

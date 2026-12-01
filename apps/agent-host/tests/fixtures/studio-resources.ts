@@ -1,11 +1,12 @@
 /** 测试夹具：把供应商目录整理成 template-manifest/1 模板和带包内 SDK 的知识包。 */
 import { createHash } from 'node:crypto'
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { KnowledgeSkillStore, TemplateStore, projectSkillDigest } from '../../src/knowledge/index.ts'
 
 const PUYA_TEMPLATE = join(import.meta.dirname, 'project-templates-puya')
+const SERIES_PROFILE = 'references/knowledge/project/profiles/PY32F072E.json'
 const PUYA_SKILL = join(import.meta.dirname, '..', '..', 'resources', 'embeddedskills', 'firmware-workflow', 'vendors', 'puya', 'SKILL.md')
 
 function sha256(content: string | Buffer): string {
@@ -18,7 +19,7 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(target, content, 'utf8')
 }
 
-export function buildPuyaTemplateSource(): string {
+export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): string {
   const root = mkdtempSync(join(tmpdir(), 'template-puya-'))
   cpSync(PUYA_TEMPLATE, root, { recursive: true })
   const skill = readFileSync(PUYA_SKILL, 'utf8')
@@ -29,7 +30,12 @@ export function buildPuyaTemplateSource(): string {
   }
   delete (old as Record<string, unknown>)['content_fingerprint']
   delete (old as Record<string, unknown>)['origin']
-  const files = old.files.filter(file => file.path !== 'SKILL.md')
+  const files = old.files.filter(file => file.path !== 'SKILL.md'
+    && (!seriesProfileInKnowledge || !file.path.startsWith('references/knowledge/')))
+  if (seriesProfileInKnowledge) {
+    rmSync(join(root, 'references', 'knowledge'), { recursive: true })
+    Object.assign(old.generator, { dataSource: 'knowledge', profiles: ['PY32F072E', 'PY32F420'] })
+  }
   files.push({ path: 'SKILL.md', sha256: sha256(skill), bytes: Buffer.byteLength(skill) })
   for (const name of ['NOTICE.md', 'LICENSE-BSD-3-Clause.txt']) {
     const content = readFileSync(join(root, name))
@@ -38,7 +44,7 @@ export function buildPuyaTemplateSource(): string {
   const manifest: Record<string, unknown> = {
     format: 'template-manifest/1',
     templateId: 'puya',
-    version: '0.1.0',
+    version: seriesProfileInKnowledge ? '0.2.0' : '0.1.0',
     vendor: 'puya',
     title: '普冉模板',
     templateKind: 'starter',
@@ -57,28 +63,43 @@ export function buildPuyaTemplateSource(): string {
   return root
 }
 
-export function buildPuyaKnowledgeSource(): string {
+export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileInKnowledge = false): string {
   const root = mkdtempSync(join(tmpdir(), 'knowledge-puya-'))
   const skill = '---\nname: kb-mcu-puya-py32f072e\ndescription: Demo PY32F072E knowledge.\n---\n# Demo\n'
-  const contents = JSON.stringify({
+  const sdkSource = {
+    kind: 'sdk', version: '1.1.2', original: 'sdk/PY32F072E_Firmware_V1.1.2',
+  }
+  const datasheet = { kind: 'datasheet', version: '1.2', original: 'originals/PY32F072E.pdf' }
+  const sdkPath = `references/sources/${sdkSource.original}`
+  const datasheetPath = `references/sources/${datasheet.original}`
+  const contents = JSON.stringify(legacyContents ? {
+    series: 'PY32F072E', sources: { 'sdk-v1.1.2': sdkSource, 'datasheet-v1.2': datasheet },
+  } : {
     contents: {
       documents: [
         { kind: 'datasheet', title: 'PY32F072E 数据手册', version: '1.2' },
         { kind: 'reference-manual', title: 'PY32F072E 参考手册', version: '0.2' },
       ],
-      sdk: { version: '1.1.2', root: 'references/sources/sdk/PY32F072E_Firmware_V1.1.2' },
+      sdk: { version: '1.1.2', root: sdkPath, libraries: ['HAL', 'LL'], toolchains: ['MDK-ARM', 'IAR'] },
       devicePacks: [],
     },
   }, null, 2)
-  const sdk = '1.1.2\n'
-  write(root, 'SKILL.md', skill)
-  write(root, 'references/sources/manifest.json', contents)
-  write(root, 'references/sources/sdk/PY32F072E_Firmware_V1.1.2/version.txt', sdk)
-  const files = [
-    { path: 'SKILL.md', sha256: sha256(skill), bytes: Buffer.byteLength(skill) },
-    { path: 'references/sources/manifest.json', sha256: sha256(contents), bytes: Buffer.byteLength(contents) },
-    { path: 'references/sources/sdk/PY32F072E_Firmware_V1.1.2/version.txt', sha256: sha256(sdk), bytes: Buffer.byteLength(sdk) },
-  ]
+  const fixtureFiles = {
+    'SKILL.md': skill,
+    'references/sources/manifest.json': contents,
+    [`${sdkPath}/version.txt`]: '1.1.2\n',
+    ...(seriesProfileInKnowledge ? { [SERIES_PROFILE]: readFileSync(join(PUYA_TEMPLATE, SERIES_PROFILE), 'utf8') } : {}),
+    ...(legacyContents ? {
+      [datasheetPath]: 'datasheet',
+      [`${sdkPath}/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack`]: 'device pack',
+    } : {}),
+  }
+  const files = Object.entries(fixtureFiles).map(([path, content]) => {
+    write(root, path, content)
+    return { path, sha256: sha256(content), bytes: Buffer.byteLength(content) }
+  })
+  const sdkTree = files.filter(file => file.path.startsWith(`${sdkPath}/`))
+    .map(file => `${file.path.slice(sdkPath.length + 1)}\t${file.bytes}\t${file.sha256}\n`).sort().join('')
   const manifest: Record<string, unknown> = {
     format: 'mcustudio-knowledge-skill/0.1',
     skill_id: 'kb-mcu-puya-py32f072e',
@@ -96,8 +117,10 @@ export function buildPuyaKnowledgeSource(): string {
     sources: [
       { source_id: 'py32f072e-contents', kind: 'reference', version: '1', path: 'references/sources/manifest.json',
         sha256: `sha256:${sha256(contents)}`, license: 'Vendor terms', distribution: 'local_only' },
-      { source_id: 'py32f072e-sdk', kind: 'sdk', version: '1.1.2', path: 'references/sources/sdk/PY32F072E_Firmware_V1.1.2/version.txt',
-        sha256: `sha256:${sha256(sdk)}`, license: 'Vendor terms', distribution: 'local_only' },
+      { source_id: 'py32f072e-sdk', ...sdkSource, path: sdkPath, sha256: `sha256-tree:${sha256(sdkTree)}`,
+        license: 'Vendor terms', distribution: 'local_only' },
+      ...(legacyContents ? [{ source_id: 'py32f072e-datasheet', ...datasheet, path: datasheetPath,
+        sha256: `sha256:${sha256('datasheet')}`, license: 'Vendor terms', distribution: 'local_only' }] : []),
     ],
     files,
   }
@@ -106,11 +129,11 @@ export function buildPuyaKnowledgeSource(): string {
   return root
 }
 
-export function installStudioResources(preferences: string): { readonly reviewFile: string; readonly template: ReturnType<TemplateStore['install']> } {
+export function installStudioResources(preferences: string, seriesProfileInKnowledge = false): { readonly reviewFile: string; readonly template: ReturnType<TemplateStore['install']> } {
   const templateStore = new TemplateStore({ root: join(preferences, 'project-templates') })
-  const template = templateStore.install(buildPuyaTemplateSource())
+  const template = templateStore.install(buildPuyaTemplateSource(seriesProfileInKnowledge))
   const knowledgeStore = new KnowledgeSkillStore({ root: join(preferences, 'knowledge') })
-  knowledgeStore.install(buildPuyaKnowledgeSource())
+  knowledgeStore.install(buildPuyaKnowledgeSource(false, seriesProfileInKnowledge))
   const reviewFile = join(preferences, 'knowledge-reviews.json')
   writeFileSync(reviewFile, JSON.stringify({
     format: 'mcu-desktop-knowledge-reviews/0.1',

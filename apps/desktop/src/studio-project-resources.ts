@@ -10,21 +10,14 @@ import {
   type KnowledgeSkillStore,
   type ProjectGeneratorManifest,
 } from '@agent-desktop/desktop-host/knowledge'
-import { prepareKnowledgeSkillInstall, type PreparedKnowledgeSkillInstall } from './knowledge-install.js'
+import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill, type PreparedKnowledgeSkillInstall } from './knowledge-install.js'
 import { extractTemplateZip } from './knowledge-zip.js'
 import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
-export interface KnowledgePackageRelease {
-  readonly skillId: string
-  readonly version: string
-  readonly contentFingerprint: string
-  readonly archiveSha256: string
-  readonly distribution?: 'local_only' | 'distributable'
-}
-
 export interface PreparedKnowledgePackage extends PreparedKnowledgeSkillInstall {
   readonly preview: Omit<KnowledgeSkillInstallPreview, 'token' | 'source'>
+  readonly directory: string
   readonly sdk?: { readonly version: string; readonly root: string }
 }
 
@@ -47,21 +40,13 @@ export function generatorManifestOf(
 export function prepareKnowledgePackage(
   store: Pick<KnowledgeSkillStore, 'inspect' | 'install' | 'manifest' | 'directory'>,
   sourceDirectory: string,
-  release?: KnowledgePackageRelease,
+  downloaded?: DownloadedKnowledgeSkill,
 ): PreparedKnowledgePackage {
-  const prepared = prepareKnowledgeSkillInstall(store, sourceDirectory)
-  const preview = prepared.preview
-  if (release !== undefined) {
-    if (preview.skillId !== release.skillId || preview.version !== release.version
-      || preview.contentFingerprint !== release.contentFingerprint
-      || (release.distribution !== undefined && release.distribution !== 'distributable')) {
-      throw new Error('知识包身份、许可或摘要与发布目录不符')
-    }
-    if (preview.distribution !== 'distributable') throw new Error('知识包不允许分发')
-  }
-  const contents = preview.contents
+  const prepared = prepareKnowledgeSkillInstall(store, sourceDirectory, downloaded)
+  const contents = prepared.preview.contents
   return {
     ...prepared,
+    directory: sourceDirectory,
     ...(contents?.sdk === undefined ? {} : {
       sdk: {
         version: contents.sdk.version,
@@ -86,7 +71,7 @@ export function prepareDownloadedKnowledgePackage(
   sourceDirectory: string,
   downloaded: { readonly archiveSha256: string; readonly release: KnowledgeCatalogEntry },
 ): PreparedKnowledgePackage {
-  return prepareKnowledgeSkillInstall(store, sourceDirectory, downloaded)
+  return prepareKnowledgePackage(store, sourceDirectory, downloaded)
 }
 
 export type { InstalledKnowledgeSkill }

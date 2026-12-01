@@ -30,9 +30,20 @@ export function generatorEntry(directory: string, manifest: ProjectGeneratorMani
   return { path, sha256: digest }
 }
 
-function runGenerator(path: string, directory: string, command: string, request: unknown): Promise<Record<string, unknown>> {
+function runGenerator(path: string, directory: string, command: string,
+  request: (ProjectGeneratorRequest & { readonly expectedPlanHash?: string }) | ProjectGeneratorImportRequest, manifest: ProjectGeneratorManifest): Promise<Record<string, unknown>> {
   return new Promise((resolvePromise, reject) => {
-    const payload = { ...(request as Record<string, unknown>), contractVersion: 'project-generate/1' }
+    const { knowledgeDirectory, ...parameters } = request as ProjectGeneratorRequest
+    const payload = { ...parameters, contractVersion: 'project-generate/1' }
+    const args = [path, command, '--request', JSON.stringify(payload), '--pack', directory]
+    if (command !== 'import' && manifest.generator?.dataSource === 'knowledge') {
+      if (knowledgeDirectory === undefined || !isAbsolute(knowledgeDirectory)) {
+        throw new Error('工程模板需要绑定的系列知识包资料。')
+      }
+      const dataRoot = resolve(knowledgeDirectory, manifest.generator.data)
+      if (!inside(knowledgeDirectory, dataRoot)) throw new Error('生成资料路径超出知识包目录。')
+      args.push('--data', dataRoot)
+    }
     const env: NodeJS.ProcessEnv = {
       SystemRoot: process.env.SystemRoot,
       WINDIR: process.env.WINDIR,
@@ -41,7 +52,7 @@ function runGenerator(path: string, directory: string, command: string, request:
       PATH: process.env.PATH,
       ...(process.versions.electron === undefined ? {} : { ELECTRON_RUN_AS_NODE: '1' }),
     }
-    const child = spawn(process.execPath, [path, command, '--request', JSON.stringify(payload), '--pack', directory], {
+    const child = spawn(process.execPath, args, {
       cwd: directory,
       shell: false,
       windowsHide: true,
@@ -96,6 +107,7 @@ function requireConfirmation(
     || confirmation.planHash !== planHash
     || confirmation.projectRoot !== request.projectRoot
     || confirmation.sdkRoot !== request.sdkRoot
+    || confirmation.knowledgeDirectory !== request.knowledgeDirectory
     || confirmation.toolchain !== request.toolchain) {
     throw new Error('generator confirmation does not match the current pack, entry, plan or target')
   }
@@ -106,11 +118,11 @@ export function createProjectGenerator() {
   return {
     async plan(directory: string, manifest: ProjectGeneratorManifest, request: ProjectGeneratorRequest): Promise<Record<string, unknown>> {
       const entry = generatorEntry(directory, manifest)
-      return runGenerator(entry.path, directory, 'plan', request)
+      return runGenerator(entry.path, directory, 'plan', request, manifest)
     },
     async verify(directory: string, manifest: ProjectGeneratorManifest, request: ProjectGeneratorRequest, planHash: string): Promise<Record<string, unknown>> {
       const entry = generatorEntry(directory, manifest)
-      return runGenerator(entry.path, directory, 'verify', { ...request, expectedPlanHash: planHash })
+      return runGenerator(entry.path, directory, 'verify', { ...request, expectedPlanHash: planHash }, manifest)
     },
     async create(directory: string, manifest: ProjectGeneratorManifest, input: {
       readonly request: ProjectGeneratorRequest
@@ -118,18 +130,18 @@ export function createProjectGenerator() {
       readonly beforeCreate?: () => void
     }): Promise<Record<string, unknown>> {
       const entry = generatorEntry(directory, manifest)
-      const planned = await runGenerator(entry.path, directory, 'plan', input.request)
+      const planned = await runGenerator(entry.path, directory, 'plan', input.request, manifest)
       const planHash = planned['planHash']
       if (typeof planHash !== 'string') throw new Error('plan receipt is missing planHash')
       requireConfirmation(input, manifest, entry.sha256, planHash, input.request)
       input.beforeCreate?.()
       const freshEntry = generatorEntry(directory, manifest)
-      return runGenerator(freshEntry.path, directory, 'create', { ...input.request, expectedPlanHash: planHash })
+      return runGenerator(freshEntry.path, directory, 'create', { ...input.request, expectedPlanHash: planHash }, manifest)
     },
     async import(directory: string, manifest: ProjectGeneratorManifest, request: ProjectGeneratorImportRequest): Promise<Record<string, unknown>> {
       const entry = generatorEntry(directory, manifest)
       // Desktop writes mcustudio.json only through the explicit apply-import path.
-      return runGenerator(entry.path, directory, 'import', { ...request, write: false })
+      return runGenerator(entry.path, directory, 'import', { ...request, write: false }, manifest)
     },
   }
 }

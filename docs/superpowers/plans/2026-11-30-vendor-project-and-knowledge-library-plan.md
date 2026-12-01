@@ -1,95 +1,96 @@
-# 厂商建工程与知识包管理实施计划
+# 知识库管理与新建工程实施计划
 
-> 执行时按 `superpowers:executing-plans` 逐项验证。每个任务先固定预期和回归用例，再接入实现。
+**目标**　从全局「新建」菜单或知识库条目打开同一个弹窗。用户选定知识包版本、型号、工具链和目标位置，桌面使用包内 SDK 匹配模板并展示预览。点击一次「创建」后生成工程，随后打开 MCU 会话继续开发。
 
-**目标**　在零知识包的桌面会话中创建可编译工程，并让用户在没有打开工程时也能搜索、下载和管理系列知识包。
+**首版范围**　团队发布普冉器件知识包和工程模板，桌面按需下载 ZIP。知识包版本提供创建所用的 SDK。第二厂商、SDK 示例复制、独立 SDK 资产、本地模板导入、7z 和第三方发布纳入后续。
 
-**架构**　内置 `embedded-product-planning` 编排问答和创建，按完整料号加载厂商建工程 Skill。厂商资产和系列知识包各自版本化，工程创建与知识包安装共用现有的确认、校验和本机存储能力。
+**入口**　[产品与验收](../../product.md)、[桌面呈现](../../subsystems/desktop-renderer.md)、[知识库 Skill](../../subsystems/knowledge-skills.md)、[生成引擎和工程骨架](2026-11-30-knowledge-pack-generator-plan.md)。发布接口及字段以 `mcu-studio` 提交 `0bce1cd4eccf7026c8d60bf0bc1372e953abd221` 中的 `docs/桌面资源发布设计.md` 为准。
 
-**技术**　DSH React 注册入口、TypeScript / Electron IPC、Pi Skill 目录、`project-generate/1`、`KnowledgeSkillStore`。
+## 1. 知识库与创建弹窗
 
-**依据**　[产品与验收](../../product.md)、[既有工程生成计划](2026-11-30-knowledge-pack-generator-plan.md)、[工程锁与轮次版本](../../subsystems/knowledge-skills.md#工程锁与轮次版本)。本计划调整既有生成计划中「随系列包装载生成能力」的首选路径，复用已有生成协议、预览绑定和已发布包的兼容路径。
+- 保留 DSH 全局「新会话」、原快捷键、无障碍名称和工程组内新建会话。全局「新建」菜单增加「新建工程」。
+- 工作区列表上方提供一个「知识库」面板，按「器件知识」「工程模板」筛选。两类资源各有版本和本地状态。支持创建的条目提供「创建工程」。目录离线时可浏览本机资源、导入知识包 ZIP 或目录，并使用已缓存的资源创建。
+- 从「普冉 · PY32F072E」发起时预填厂商、知识包版本及已选料号，候选限于该包覆盖范围。工程模板条目预填模板，并按兼容的知识包和型号收敛选项。在线未安装的知识包也可发起。
 
-## 首版范围
-
-| 入口 | 首版交付 |
+| 表单字段 | 选择方式 |
 | --- | --- |
-| DSH「新建」菜单 →「新建工程」，或会话自然语言 | 选空目录、会话问答、生成预览、确认卡和回执。样板为普冉 `PY32F072R1BT7-E / LQFP64 / HAL / MDK-ARM`。 |
-| 会话「从示例工程创建」 | 从已选 SDK 的匹配清单或用户指定路径选取一个完整工程，确认后复制到空目录。首版用同料号、同库、同工具链的 Keil 例程验收。 |
-| DSH 左栏「知识包」 | 全局列表，按厂商、系列分组，支持按厂商、系列或完整料号搜索，以及筛选已安装、从已配置源下载并安装、本地 ZIP 导入。 |
-| 右栏「项目」 | 显示本工程的版本绑定，支持选择已安装版本、换版和解锁。新建工程的入口迁入会话流程。 |
+| 厂商、器件知识包 | 按厂商筛选 MCU 知识包，显示版本、来源和本地状态。 |
+| 具体型号、库、工具链 | 按包覆盖范围和模板支持组合联动。唯一候选自动选中。默认匹配基础模板，参考模板需要明确选择。 |
+| 资料、SDK、器件 Pack | 知识包详情列出数据手册、参考手册、SDK 和器件 Pack 的实际版本。创建预览只读显示所用 SDK 与工具链要求的 Pack，区分包内附带与 Keil 编译前置。 |
+| 模板 | 显示名称和版本。多个匹配项时由用户选择。包内 SDK 缺失或无兼容模板时提示缺项，用户可更换知识包版本。 |
+| 父目录、工程名称 | 选择已存在的父目录并输入工程名称，预览最终路径。目标允许尚未存在或已存在且为空。 |
 
-首版覆盖一个可编译组合。厂商 Skill 可承载多个库和工具链组合，具体器件的设备宏、内存、startup、linker 和 SDK 路径继续来自已验证的 profile 与实际 SDK。开发以桌面启动所在的主 checkout 为集成基线。跨仓库资产以固定源版本同步，保留来源和许可声明。
-
-## 流程与状态
+## 2. Main 预览、确认与生成
 
 ```mermaid
 flowchart TD
-  A["新建工程菜单或会话请求"] --> B["内置 Skill 补齐料号、库和工具链"]
-  B --> C["匹配厂商 Skill、模板和 SDK"]
-  C -->|支持| D["工程预览与确认"]
-  C -->|可用示例| E["用户选择示例并预览复制"]
-  E --> D
-  C -->|缺 SDK 或缺匹配项| F["显示缺项和可用来源"]
-  D --> G["创建、静态校验、记录来源"]
-  H["左栏知识包页"] --> I["搜索、下载或导入、安装"]
-  G --> J["在项目中选择知识包版本"]
-  I --> J
-  J --> K["按工程锁使用系列知识包"]
+  A["全局新建菜单或知识库条目"] --> B["新建工程弹窗"]
+  B --> C["Main 准备软件包并生成预览"]
+  C --> D["展示最终路径、所用版本和文件摘要"]
+  D -->|点击创建| E["Main 消费确认、安装知识包并生成"]
+  E --> F["校验通过后写工程配置并返回回执"]
+  F --> G["Renderer 登记并打开工作区"]
+  G --> H["开启 MCU 会话并展示创建回执"]
 ```
 
-- 当前工作区为空时直接使用它。没有工程时，菜单复用目录选择和新会话入口。已打开非空工程时，让用户另选空目录。预览前可读取当前目录状态，候选来源限定在厂商条目、所选 SDK、已安装包和用户显式指定的路径。
-- 「创建一个 MDK 工程」已包含工具链。第一张问答卡只补完整料号和库，工程名默认取目录名。缺 SDK 时展示可用来源，用户明确给出的路径优先，其次为用户已登记的适配 SDK 或已选包的随包 SDK。首版零知识包用独立 SDK 目录验收。
-- `mcu_project` 保留 `plan`、`create`。预览返回目标、厂商 Skill 与版本、SDK 版本、文件摘要及 `planHash`。用户确认后 Host 复核实际输入。来源变化、目标变为非空或审批取消时结束本次写入，旧预览失效。
-- 安装进入用户级内容库。生成时若用户已明确选用兼容知识包，可沿用创建后的工程锁和同会话绑定。单独安装发生后，项目绑定仍由用户从项目入口选择，版本变动按现有轮次规则生效。
+Main 进程内的创建服务持有预览、在途操作和回执，复用桌面已有的生成器接口调用受审生成器子进程。预览调用可在空桌面执行，目标路径由请求显式提供。Coding Host 仍通过工作区切换流程启动，工程创建完成后才使用新工程的 `workspaceId`、根路径与 `stateRoot`。
 
-## 文件与职责
-
-| 位置 | 职责 |
+| 通道 | 输入与结果 |
 | --- | --- |
-| 设计仓 `vendors/puya/project-generate/` | 维护厂商生成器与厂商共用模板，发布独立的厂商创建资产。原型的实编译基线来自旧 v3 生成的同料号空工程。 |
-| Harness `apps/agent-host/resources/embeddedskills/embedded-product-planning/` | 创建任务触发与 `references/project-create.md`，串接问答、预览、确认和回执。 |
-| Harness `apps/agent-host/resources/embeddedskills/puya-project-create/` | 普冉 Skill、支持表、同步的运行时和模板资源。随桌面交付，空会话可按需发现。 |
-| Harness `apps/agent-host/src/knowledge/session-project.ts` 与现有生成器服务 | 解析来源、计划与确认、写入工程配置和可选知识绑定。以工作树已验证入口对照主 checkout 增量接入。 |
-| Harness `apps/desktop/src/knowledge-catalog.ts`、`knowledge-install.ts`、`main.ts`、`preload.cts` | 目录投影、下载及安装、无工程的全局 IPC。 |
-| Harness `apps/desktop/renderer/src/mcu/KnowledgeLibraryPage.tsx`、`ProjectWorkspaceView.tsx`、`vendor/dsh-frontend/build.mjs` | 全局知识包列表、工程绑定、DSH 页签或菜单注册。 |
+| `previewProject` | 弹窗经 preload 传入父目录、工程名、完整料号、知识包版本、库、工具链与已选模板。Main 验证发起窗口和主 frame，解析实际包内 SDK，按需下载和暂存，调用生成器 `plan`。返回短期 `previewId`、有效期、最终路径、实际资源版本及文件摘要。下载阶段报告进度，支持取消，取消后清理暂存。 |
+| `createProject` | 弹窗确认已展示的 `previewId`。Main 从该窗口的预览取回并消费原计划，报告安装、生成和校验进度，成功返回 `projectRoot` 和创建回执。重复提交关联同一次创建；对同一规范化目标的独立创建请求，服务只允许一个写入，其余返回目标创建中或目标已占用。 |
+| `mcu_project` | 空工作区中由会话发起的创建仍用现有审批卡。共用解析、生成和校验逻辑，审批仍由 `activeTurn` 与 `ApprovalGate` 约束。 |
 
-## 任务 1 · 提取并验证普冉厂商创建资产
+- 预览绑定发起窗口和主 frame、最终目录及其状态、创建参数、知识包与模板版本和指纹、生成器入口摘要、包内 SDK 输入及 `planHash`。字段变化、取消、过期、窗口换绑或关闭、Main 重启使未消费的预览失效。创建前复核权限和实际输入，遵守全局只读限制。
+- 预览以规范化父目录和单段工程名称计算最终路径，拒绝路径穿越、符号链接和 junction 跳转。已存在目标复核目录身份和空目录状态。目标缺失时保持缺失，确认后由 Main 排他创建并核对实际身份。失败仅清理能确认由本次产生且未被用户改动的文件和空目录。
+- 生成器按固定的 `project-generate/1` 计划生成并静态校验。成功后排他写入 `mcustudio.json`，记录型号、封装、工具链、所用 SDK 和 `projectTemplate { id, version, contentFingerprint }`，在同一份配置中写入现有 `knowledgeSkills[]` 的 `skillId`、`version` 和 `contentFingerprint`，以及 `projectCreation` 成功回执。用 `KnowledgeSkillStore.updateProjectReference` 包住配置发布，以规范工程根下的 `mcustudio.json` 为目标更新现有 `references.json`。配置发布前登记 `pending`，发布后确认。中断后按实际配置复用 `syncProjectKnowledgeReference` 对账。配置已发布但引用确认失败时保留工程文件，重试引用对账和打开。
 
-- [ ] 在设计仓将经 Keil 实测的 Core 骨架和原生 Keil 工程模板归到厂商生成器资产。复用现有 profile 的 `parts`、startup、linker 和 SDK 约束，从新目录选取该模板。厂商支持表以完整料号及 `library + toolchain` 匹配。共用模板只有一份，变更文件清单和模板版本进入预览哈希。
-- [ ] 在设计仓增加 `vendors/puya/project-generate/build-vendor-skill.mjs`，复用现有打包器输出 `puya-project-create/`，包含 `SKILL.md`、模板、筛选后的 profile、生成器、版本和来源清单。以可重现快照同步到 Harness，更新 `scripts/embeddedskills-files.json` 和对应来源记录。Harness 的日常构建从同步快照取资源。
-- [ ] 使用独立 SDK 目录和新建空工程目录运行 `plan → create → verify`，对照现有 `vendors/puya/project-generate/tests/create.test.mjs`。用同一模板生成两个不同名称，断言相对引用全部存在，`main.c` 保留 HAL → RCC → GPIO 顺序，更改模板后旧计划失效。给出一个未验证的同厂商料号，断言返回 `not_covered`。
-- [ ] 设计仓运行 `pnpm generator:test`。用实际 Keil 重编译生成工程，记录 UV4 退出码、原生日志中的错误与警告数、新产生的 AXF 和 HEX。
+## 3. 知识包、模板与打开工程
 
-## 任务 2 · 从空会话完成创建或复制
+- 缺少知识包时，Main 在预览阶段暂存下载并复用 `prepareKnowledgeSkillInstall`。它的已校验安装动作和清理归同一个 `previewId` 持有。扩展 `KnowledgeSkillInstallPreview` 和 `prepareKnowledgeSkillInstall`，从验包后的清单返回可选 `license`、`distribution`，从已校验的包内资料清单返回 `contents`。在线目录用于下载前展示，安装确认以验包后的字段为准。弹窗的资源摘要显示名称、版本、来源、分发和可用的许可说明及资料版本。一次「创建」确认同时消费安装与生成预览，从知识库页面单独导入时沿用现有安装确认。
+- 创建先复核知识包指纹、`target.parts` 和实际器件封装，再将已准备的包登记到本机资源库。生成与校验完成前保留同一份暂存 SDK 输入，保持 `planHash` 一致。取消、安装失败或生成校验失败时，工程配置和绑定尚未发布。已安装成功的知识包可供重试复用。
+- SDK 取自所选知识包清单指定的唯一包内 SDK 根目录，由生成器检查版本及所需文件。只复制工程用到的驱动、头文件、启动文件和链接输入等，保留随文件提供的许可声明。验收清理暂存区后编译。知识包详情中未声明的资料或 Pack 版本按缺失显示，Keil 安装与所需器件 Pack 在验收环境准备。
+- 模板缓存在 `<MCU_PREFERENCE_DIR>/project-templates/<templateId>/<version>/`，暂存校验通过后以原子改名登记。首版本地列表可由已校验的清单得出。下载命中同 ID、版本、指纹时复用，内容冲突时报告错误。模板移除后已有工程可编译，模板资料缺失时允许重新获取对应版本。
+- 成功回执交给 Renderer，调用现有 `ctx.workspaces.create({ path: projectRoot })` 取得 `workspaceId`，通过既有工作区桥接选择工作区并启动 MCU 会话。登记或打开失败只重试打开，按已落盘的成功回执和配置复核工程归属，生成只执行一次。
+- 新工作区的 Coding Host 按 `mcustudio.json` 读取固定的知识包和模板版本，从模板库给该会话提供 `SKILL.md` 和清单声明的引用文件。`read_skill` 拒绝未声明路径。创建结果卡先展示，模型首轮从用户的开发请求开始。
 
-- [ ] 以主 checkout 现有的 `apps/desktop/src/project-generator.ts` 和工作树的 `session-project.ts`、`coding-project-create.test.ts` 为对照，复用一个生成器执行入口。按完整料号和所选组合选择厂商 Skill。预览绝对路径由 Host 持有，模型提交料号、库、工具链、工程名及显式选定的来源。
-- [ ] 在 `embedded-product-planning/SKILL.md` 添加「创建 MCU/MDK/Keil 空工程」触发项和唯一流程引用。`firmware-workflow` 保留构建入口，遇到创建请求链接回产品规划 Skill。先验证相邻意图，若运行时仍选错 Skill，再评估增加一句系统提示路由。
-- [ ] 将示例复制纳入同一 `plan/create` 确认链。计划记录源目录、相对文件集合及内容摘要，排除构建缓存、用户布局和 VCS 元数据。校验 Keil 工程文件指向有效的输入，源工程依赖在所选目录内能解析后才提供复制。创建时对选定来源重算哈希，拒绝写入已被占用的目标。复用排他写入及失败清理，只回滚本次创建的文件。
-- [ ] 工程生成回执包含来源、料号、封装、实际 SDK 版本与工具链。将它们写入现有 `mcustudio.json` 工程描述。厂商来源记 Skill 版本与模板标识，示例来源记 SDK 例程相对位置或显式选定目录。只有完成知识包绑定时写对应锁条目。
-- [ ] 测试在零知识包注册表中提交「创建一个 MDK 工程」，验证问答只补料号和库，预览列明厂商来源。覆盖缺 SDK、无匹配、合适例程、非空目录、拒绝、预览过期、创建后打开工程以及已有 MDK 工程的编译路由。运行 `pnpm exec vitest run apps/agent-host/tests/coding-project-create.test.ts apps/desktop/tests/project-generator.test.ts apps/desktop/tests/project-config.test.ts`、`pnpm test:skills` 和 `pnpm verify:vendor`。
+在 `packages/desktop-protocol` 定义 `ProjectCreationReceipt`。Main 成功结果返回规范化 `projectRoot` 与回执，回执含 `planHash`、模板 ID、版本、指纹及来源、知识包 ID、Skill ID、版本、指纹、SDK 版本与包内相对路径、工具链和 `warnings`。成功回执存到 `mcustudio.json.projectCreation`，目录路径由 Main 按当前工作区解析。失败结果经 IPC 返回 `stage`、`message`、可用的计划摘要与警告，创建弹窗直接展示。登记或打开失败保留已生成工程的成功回执。
 
-## 任务 3 · 全局目录与安装
+DSH 在工程会话顶部用一个只读结果卡展示回执。首次使用创建结果，重开时通过工作区项目视图读取 `projectCreation`。回执描述创建时的输入与结果，后续项目换包仍可看原始版本。旧工程或无回执工程省略该卡。
 
-- [ ] 消费设计仓打包输出的 `mcustudio-knowledge-catalog/0.1`。条目使用已有 `skill_id`、`version`、`target`、`distribution`、`content_fingerprint`、`archive` 和 `sha256`。目录按配置源读取，默认从本机安装记录构建可搜索列表。目录条目按包和版本合并安装状态，用户指定完整料号时用 `target.parts` 精确判断支持。普通搜索同时匹配标题、厂商、系列和料号。
-- [ ] Main 下载到临时文件，按发布目录校验 ZIP 摘要，再用现有解包与检查流程验证 manifest 的身份、版本和指纹。通过现有安装确认将该检查结果绑定到写入，复用 `KnowledgeSkillStore` 的逐文件复核、原子写入和版本冲突处理。失败或取消时清理临时文件，保留现有安装。安装回执刷新全局列表和工程候选。
-- [ ] 全局列表与安装 IPC 校验发起窗口及主 frame，适用于尚未打开工程的状态。工程绑定和解锁继续走已有的工程归属检查。目录的 `queryReviewed` 沿用展示语义，实际执行授信仍读取应用审阅表。
-- [ ] 用可控目录源测试厂商名、系列与完整料号搜索，覆盖重复版本、下载失败、摘要不符、manifest 指纹不符、取消以及无工程 ZIP 导入。当前 PY32F072E 归档标记为 `local_only`，用本地 ZIP 或许可允许的内部验证源验收。用户可下载条目来自实际配置且允许分发的目录源。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/knowledge-catalog.test.ts apps/desktop/tests/knowledge-zip.test.ts apps/agent-host/tests/knowledge-skill-store.test.ts`。核对安装前后工程锁与活跃会话快照跨工程保持原版本。
+## 4. 实施顺序
 
-## 任务 4 · 接入 DSH 并验收闭环
+### A · 实现 Main 创建服务
 
-- [ ] 在现有 DSH 左栏注册全局「知识包」页，沿用应用级导航、搜索框、筛选和列表样式。页面包含「全部／已安装」、厂商和系列分组、版本与安装状态、下载动作及「导入 ZIP」。空列表区分无安装、无匹配和来源暂不可用。当前工程绑定保留在右侧「项目」。
-- [ ] 将「新建工程」接入 DSH「新建」入口，选择工程目标后复用会话，不保留独立建工程表单。支持在会话中自然语言发起同一流程。知识包页从任何会话进入，返回时保留当前会话和已经填写的建工程信息。
-- [ ] 在 `apps/desktop/renderer/tests/knowledge-library-page.test.tsx` 覆盖未打开工程、精确料号搜索、安装取消和安装后刷新。在会话的验收用例中验证创建后可继续编译。把正式能力更新到 [产品与验收](../../product.md) 与 [桌面渲染器](../../subsystems/desktop-renderer.md)、[项目知识库 Skill](../../subsystems/knowledge-skills.md) 的对应章节。运行 `pnpm typecheck`、`pnpm desktop:dsh:build` 和 `pnpm verify:docs`。
-- [ ] 桌面端到端按[仓库检查规则](../../testing.md#测试与检查)执行。在独立应用数据目录记录桌面实际启动源码路径、会话工具调用、包安装回执和 Keil 日志。原始输入使用「创建一个 MDK 工程」。
+- [ ] 从 `apps/agent-host/src/knowledge/session-project.ts` 提取共用的解析、生成器调用和配置写入，使用桌面已有的 `project-generator.ts` 接口。弹窗通道与回执类型放入 `packages/desktop-protocol`，经 `apps/desktop/src/main.ts`、`preload.cts` 连接。通过 `apps/agent-host/src/knowledge/index.ts` 导出 `publishNewProjectConfig`，Main 从 `@agent-desktop/desktop-host/knowledge` 复用排他发布。
+- [ ] 覆盖空桌面预览、窗口换绑与重启后旧预览失效、重复确认、目录竞态、路径穿越与链接、取消和失败清理。
 
-## 验收清单
+### B · 发布首版资源并迁移模板
 
-| 场景 | 通过证据 |
+- [ ] 从设计仓 `vendors/puya/project-generate/` 打包普冉 ZIP，按后台设计落地模板清单、目录样例和包内 SDK 相对路径。用固定普冉组合及真实 SDK 执行一次发布前 `plan` 检查，记录结果。
+- [ ] 在 `packages/desktop-protocol` 定义 `studio-asset-catalog/1` 的 `kind` 区分联合类型。桌面新增 `studio-assets` 目录解析模块，验证 `entries[]`，并把目录与本机记录投影成统一知识库行。旧 `knowledge-catalog.ts` 保留 `mcustudio-knowledge-catalog/0.1` 解析和既有下载调用。新目录接首方 HTTPS 附件和受控跳转，共用 ZIP 校验。覆盖两种格式、已发布过滤、同版本冲突、类别与标签。
+- [ ] 在共享模板模块提供 `toGeneratorManifest(templateManifest): ProjectGeneratorManifest`，只接收已验包的模板。映射 `contentFingerprint → content_fingerprint`，复用完整 `generator`，保留入口摘要的 `sha256:` 前缀。Main 与会话工具共用适配，使用同一普冉样例跑通 `plan/create/verify`。
+- [ ] 按后台设计将首版模板审阅记录加入 `apps/agent-host/resources/knowledge-reviews.json`。复用 `reviewedForGenerator`，传入模板 ID、版本、指纹与去掉前缀的入口摘要。`plan` 和 `create` 都要匹配。检查正式产物由 `defaultKnowledgeReviewFile()` 读取审阅记录，开发覆盖变量不作为发布验收前置。
+- [ ] 让 `session-project.ts` 和 `project-template.ts` 从用户级模板库解析模板。迁出 `apps/agent-host/resources/project-templates/puya` 并更新打包清单，替换生产路径中的 `PROJECT_TEMPLATES` / `builtInProjectTemplate`。调整 `coding-project-create.test.ts` 使用受管模板夹具，验证从缓存或下载版解析。
+- [ ] 将 `prepareKnowledgeSkillInstall` 的安装动作接入创建预览。验证仅使用包内 SDK、SDK 缺失或不匹配、取消和安装失败时无工程配置或绑定，暂存清理后生成结果仍可编译。覆盖引用确认中断后对账、卸载前显示绑定工程、确认卸载后工程显示缺包，以及同版本重新下载。
+
+### C · 接入 DSH 与会话交接
+
+- [ ] 在 `vendor/dsh-frontend/build.mjs` 保留 `KNOWLEDGE_PACKAGES_PANEL`，移除 `PROJECT_TEMPLATES_PANEL` 及旧 `pickDirectory → startSession(prompt)` 回调。合并两页的列表能力。在 `EntryMenuContent.tsx` 的本地桌面覆盖中接入「新建工程」，与知识库条目共用一个弹窗。保留 `SidebarRoot.tsx` 与工作区 `Rows.tsx` 的会话入口。
+- [ ] 用回执完成工作区登记、切换和会话启动。替换 `coding-service.ts` 中 `mcu-project-puya` / `canReadPuyaSkill` 的硬编码读取。测试首轮可读实际模板、未声明文件被拒绝、打开失败可单独重试。
+- [ ] 更新 `firmware-workflow/references/project-create.md` 和 `embedded-product-planning/SKILL.md` 的创建指引，使会话入口也按首版包内 SDK 和受管模板走，SDK 示例列入后续。资源路径以 `apps/agent-host/resources/embeddedskills/` 为基准。
+- [ ] 交付时同步 [产品与验收](../../product.md)、[桌面呈现](../../subsystems/desktop-renderer.md)、[知识库 Skill](../../subsystems/knowledge-skills.md)、[架构](../../architecture.md)、[安全](../../security.md) 和 [测试与检查](../../testing.md#测试与检查)。记录结果卡的数据来源与重开行为、Main 创建职责、创建路径和链接检查、只读限制、下载复核以及交付证据。
+
+## 5. 首版验收
+
+固定 `PY32F072R1BT7-E / LQFP64 / HAL / MDK-ARM`、知识包内的 `PY32F072E_Firmware_V1.1.2` 和 `Puya.PY32F0xx_DFP.1.2.6`。测试记录填写实际知识包与模板版本、目录 URL、附件摘要和 Keil 版本。现有 `0.1.23` 标记为 `local_only`，可用本地知识包导入验证。在线验收需要团队发布带兼容 SDK 且允许分发的知识包。
+
+| 场景 | 验收证据 |
 | --- | --- |
-| 零知识包建工程 | 确认卡前目标为空。确认后生成 Core、驱动与 Keil 文件，并写入工程描述。会话记录显示厂商 Skill 和实际 SDK，Keil 原生日志与 AXF/HEX 可复核。 |
-| 示例创建 | 选定匹配 SDK 例程，预览后得到一个相对引用可解析的独立工程，实编译通过。 |
-| 无工程管理知识包 | 全局页能按完整料号定位系列包，完成下载安装或 ZIP 导入，重开页面仍显示对应版本已安装。 |
-| 创建后补绑知识包 | 项目页选择兼容版本；按工程锁在新轮次查询一次 TIM14，验证包版本及指纹。之前的构建和创建回执可读。 |
-| 取消或来源变动 | 取消时目录仍为空。预览失效和安装校验失败都有明确回执，原工程、已安装版本和引用仍可读取。 |
+| 空桌面创建并编译 | 使用空应用数据目录，从菜单进入。回执证明模板来自下载版本，SDK 来自所选知识包。一次确认且重复提交只生成一次。检查工程目录、分组、配置、创建回执、UV4 实际退出码、原生日志错误与警告数、AXF/HEX。暂存清理后可编译。 |
+| 知识库入口与兼容提示 | 从未安装的器件知识条目和工程模板条目分别进入，验证预填、唯一匹配、多个模板候选、缺 SDK 或无模板提示及详情版本。参考模板仅由用户显式选择。一次确认前可看到所选资源的分发信息及存在的许可说明。取消或安装失败时无工程配置或绑定。 |
+| 预览失效和路径变化 | 验证下载取消、窗口换绑、应用重启、目标原本不存在或已存在空目录、目标被占用或含链接。旧预览无法触发写入，同目标并发只生成一次，并发用户内容保留。 |
+| 会话与重试 | 登记或打开失败时只重试打开。首轮可读取版本对应的模板 Skill，并按工程配置访问知识包。重开工程会话仍显示原创建回执，首个模型轮次来自用户输入。通用 Coding 的「新会话」及快捷键仍可使用。 |
+| 目录和本机缓存 | 验证草稿、发布、下架，以及离线命中本地模板和知识包。验证旧目录下载、本地知识包导入、重开工程按固定版本查询 TIM14。模板移除后工程仍可编译，所需模板版本可重新获取。知识包卸载显示引用工程，确认卸载后保留工程引用并提示缺包。正式产物使用默认审阅记录完成模板校验。 |
+
+实现后运行覆盖创建服务、IPC、资源库、归档与 renderer 的定向测试及 `pnpm verify:docs`。桌面端到端按[仓库测试规则](../../testing.md#测试与检查)执行。

@@ -3,7 +3,7 @@
 - 状态：P0a—P3 已落地；H5 桌面端到端待用户授权
 - 日期：2026-11-30
 - 设计依据：设计仓 `docs/mcu-studio/knowledge/知识库Skill模板与工程骨架生成设计.md`
-- 范围：知识库 Skill 正文、参考资料、查询契约；厂商级工程骨架生成器源；系列知识包打包；交付检查与 Harness 集成
+- 范围：知识库 Skill 与生成器集成。 [模板发布](2026-11-30-vendor-project-and-knowledge-library-plan.md)
 - 不在本次：外设代码生成、`USER CODE`、二次生成/prune、厂商级知识包、Host 的 vendor-level Skill 契约
 
 ## 0. 评审结论

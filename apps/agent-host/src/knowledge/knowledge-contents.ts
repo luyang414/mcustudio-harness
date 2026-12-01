@@ -1,6 +1,6 @@
 /** 知识包内资料清单的只读投影：数据手册、参考手册、SDK 和随包器件 Pack。 */
 import { existsSync, lstatSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, posix } from 'node:path'
 import { isProjectSkillRelativePath, type ProjectSkillManifest } from './project-skills.js'
 
 export const KNOWLEDGE_CONTENTS_FILE = 'references/sources/manifest.json'
@@ -14,6 +14,8 @@ export interface KnowledgeDocument {
 export interface KnowledgeSdk {
   readonly version: string
   readonly root: string
+  readonly libraries?: readonly string[]
+  readonly toolchains?: readonly string[]
 }
 
 export interface KnowledgeDevicePack {
@@ -70,9 +72,60 @@ function devicePacksAt(value: unknown): KnowledgeDevicePack[] {
   })
 }
 
+function sdkOptions(value: unknown, field: string): readonly string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.some(option => text(option) === undefined)) {
+    throw new KnowledgeContentsError(`知识包 SDK ${field} 无效`)
+  }
+  return value
+}
+
+function sdkAt(value: unknown, manifest: ProjectSkillManifest): KnowledgeSdk | undefined {
+  if (value === undefined) return undefined
+  if (!isRecord(value)) throw new KnowledgeContentsError('知识包 SDK 信息无效')
+  const version = text(value['version'])
+  const root = text(value['root'])
+  if (version === undefined || root === undefined || !isProjectSkillRelativePath(root)) {
+    throw new KnowledgeContentsError('知识包 SDK 信息无效')
+  }
+  if (!manifest.files.some(file => file.path.startsWith(`${root}/`))) {
+    throw new KnowledgeContentsError('知识包 SDK 根目录没有随包文件')
+  }
+  const libraries = sdkOptions(value['libraries'], 'libraries')
+  const toolchains = sdkOptions(value['toolchains'], 'toolchains')
+  return { version, root, ...(libraries === undefined ? {} : { libraries }), ...(toolchains === undefined ? {} : { toolchains }) }
+}
+
+function legacyContents(manifest: ProjectSkillManifest): KnowledgeContents {
+  const sources = manifest.sources ?? []
+  const sdkSources = sources.filter(source => source['kind'] === 'sdk')
+  if (sdkSources.length > 1) throw new KnowledgeContentsError('知识包声明了多个 SDK')
+  const sdkSource = sdkSources[0]
+  const sdk = sdkSource === undefined ? undefined
+    : sdkAt({ version: sdkSource['version'], root: sdkSource['path'] }, manifest)
+
+  const documents = sources.flatMap((source): KnowledgeDocument[] => {
+    const kind = source['kind']
+    const path = text(source['path'])
+    const version = text(source['version'])
+    if ((kind !== 'datasheet' && kind !== 'reference') || !path?.startsWith('references/sources/originals/')
+      || version === undefined) return []
+    return [{ kind: kind === 'reference' ? 'reference-manual' : kind, title: posix.basename(path), version }]
+  })
+  const devicePacks = sdk === undefined ? [] : manifest.files.flatMap(({ path }) => {
+    const prefix = `${sdk.root}/Packs/`
+    if (!path.startsWith(prefix)) return []
+    const packPath = path.slice(prefix.length)
+    const match = /^MDK\/([^/]+)\.(\d+\.\d+\.\d+)\.pack$/u.exec(packPath)
+      ?? /^IAR\/([^/]+?)[_-][vV]?(\d+\.\d+\.\d+)\.zip$/u.exec(packPath)
+    return match?.[1] === undefined || match[2] === undefined ? [] : [{ id: match[1], version: match[2] }]
+  })
+  return { documents, ...(sdk === undefined ? {} : { sdk }), devicePacks }
+}
+
 /**
  * 读取知识包内 `references/sources/manifest.json` 的 contents。
- * 兼容 `{ contents: ... }` 和直接对象两种写法；文件不存在时返回 undefined。
+ * 旧包从根清单 sources 和 files 读取相同资料，包内文件保持原样。
  */
 export function readKnowledgeContents(directory: string, manifest: ProjectSkillManifest): KnowledgeContents | undefined {
   const declared = manifest.files.some(file => file.path === KNOWLEDGE_CONTENTS_FILE)
@@ -88,20 +141,11 @@ export function readKnowledgeContents(directory: string, manifest: ProjectSkillM
     throw new KnowledgeContentsError(`知识包资料清单不可读：${error instanceof Error ? error.message : String(error)}`)
   }
   if (!isRecord(raw)) throw new KnowledgeContentsError('知识包资料清单格式无效')
+  if (raw['contents'] === undefined && isRecord(raw['sources']) && raw['sdk'] === undefined) {
+    return legacyContents(manifest)
+  }
   const value = isRecord(raw['contents']) ? raw['contents'] : raw
   const documents = documentsAt(value['documents'])
-  let sdk: KnowledgeSdk | undefined
-  if (value['sdk'] !== undefined) {
-    if (!isRecord(value['sdk'])) throw new KnowledgeContentsError('知识包 SDK 信息无效')
-    const version = text(value['sdk']['version'])
-    const root = text(value['sdk']['root'])
-    if (version === undefined || root === undefined || !isProjectSkillRelativePath(root)) {
-      throw new KnowledgeContentsError('知识包 SDK 信息无效')
-    }
-    const prefix = `${root.replace(/\/+$/u, '')}/`
-    const files = manifest.files.filter(file => file.path.startsWith(prefix))
-    if (files.length === 0) throw new KnowledgeContentsError('知识包 SDK 根目录没有随包文件')
-    sdk = { version, root }
-  }
+  const sdk = sdkAt(value['sdk'], manifest)
   return { documents, ...(sdk === undefined ? {} : { sdk }), devicePacks: devicePacksAt(value['devicePacks']) }
 }

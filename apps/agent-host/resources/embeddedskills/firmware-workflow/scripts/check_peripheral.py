@@ -22,7 +22,9 @@ IRQ_ENABLE = re.compile(rf"\b(?:HAL_|LL_)?NVIC_EnableIRQ\s*\(\s*({IDENTIFIER})_I
 INIT = re.compile(rf"\bvoid\s+(Studio_({IDENTIFIER})_Init)\s*\(\s*(?:void)?\s*\)\s*\{{")
 MSP = re.compile(rf"\bvoid\s+HAL_{IDENTIFIER}_MspInit\s*\([^;{{}}]*\)\s*\{{")
 INSTANCE_GUARD = re.compile(rf"\bif\s*\(\s*{IDENTIFIER}->Instance\s*==\s*({IDENTIFIER})\s*\)\s*\{{")
-DMA_SETUP = re.compile(r"\b(?:HAL_DMA_Init|LL_DMA_Init|HAL_DMA_ChannelMap|__HAL_LINKDMA)\s*\(")
+DMA_SETUP = re.compile(r"\b(?:HAL_DMA_Init|HAL_DMA_ChannelMap|__HAL_LINKDMA|LL_DMA_Init|LL_DMA_ConfigTransfer"
+                       r"|LL_DMA_SetDataTransferDirection|LL_DMA_ConfigAddresses|LL_SYSCFG_SetDMARemap)\s*\(")
+DMA_CLOCK = re.compile(r"\b(?:__HAL_RCC_DMA1?_CLK_ENABLE\s*\(|LL_AHB1_GRP1_EnableClock\s*\([^;]*\bLL_AHB1_GRP1_PERIPH_DMA1?\b)")
 MAIN = re.compile(r"\bmain\s*\([^;{}]*\)\s*\{")
 
 
@@ -262,9 +264,15 @@ def check(root, args, diagnostics):
         if path.suffix.lower() != ".c" or not path.is_file():
             continue
         path = project_path(root, display(path))
-        if any(registered.get(path, [])):
+        entries = registered.get(path, [])
+        if any(entries):
             active.append(sources.get(path) or read(path))
-        elif path not in registered and path not in changed and path not in drivers:
+        elif path in changed or path in drivers:
+            continue
+        elif entries:
+            add("excluded-core-source", display(path),
+                f"C source has no enabled C build entry in MDK target {args.target!r}", severity="warning")
+        else:
             add("unregistered-core-source", display(path),
                 f"C source is absent from MDK target {args.target!r}", severity="warning")
 
@@ -358,6 +366,12 @@ def check_irqs(sources, startup, root, add):
             add("conditional-irq-pair", path, f"Check active branches for the NVIC enable and {symbol}", line, "warning")
 
 
+def needs_shared_dma(code, start):
+    """DMA setup in this block that is not preceded by its own DMA clock enable."""
+    setup = DMA_SETUP.search(code, start, block_end(code, start))
+    return bool(setup) and not DMA_CLOCK.search(code, start, setup.start())
+
+
 def dma_initializers(sources):
     for source in sources:
         code = source.code
@@ -366,10 +380,10 @@ def dma_initializers(sources):
         for msp in MSP.finditer(code):
             end = block_end(code, msp.end())
             for guard in INSTANCE_GUARD.finditer(code, msp.end(), end):
-                if DMA_SETUP.search(code, guard.end(), block_end(code, guard.end())):
+                if needs_shared_dma(code, guard.end()):
                     msp_instances.add(guard[1])
         for init in INIT.finditer(code):
-            if init[2] in msp_instances or DMA_SETUP.search(code, init.end(), block_end(code, init.end())):
+            if init[2] in msp_instances or needs_shared_dma(code, init.end()):
                 yield init[1]
 
 

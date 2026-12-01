@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   fetchStudioAssetArchive,
   fetchStudioAssetCatalog,
@@ -41,6 +41,17 @@ const knowledge = {
 const catalog = (...entries: unknown[]) => ({ format: 'studio-asset-catalog/1', entries })
 
 describe('studio-asset-catalog/1', () => {
+  it('向后台声明支持两种归档格式，并保留 7z 格式', async () => {
+    const url = new URL('https://studio.example.test/app-api/studio-assets/v1/catalog')
+    const fetcher: typeof fetch = async input => {
+      expect(new URL(String(input)).searchParams.get('archiveFormats')).toBe('7z,zip')
+      return Response.json(catalog({ ...knowledge, archive: { ...archive, archiveFormat: '7z' } }, template))
+    }
+    const entries = await fetchStudioAssetCatalog(url, fetcher)
+    expect(entries.map(entry => entry.archive.archiveFormat)).toEqual(['7z', 'zip'])
+    expect(url.search).toBe('')
+  })
+
   it('解析两种资源、跳过不可分发条目并保留支持组合和 contents', () => {
     const entries = parseStudioAssetCatalog(catalog(template, knowledge, { ...knowledge, version: '0.1.24', distribution: 'local_only' }))
     expect(entries).toHaveLength(2)
@@ -52,6 +63,28 @@ describe('studio-asset-catalog/1', () => {
       kind: 'knowledge', skillId: 'kb-mcu-puya-py32f072e',
       contents: { sdk: { version: '1.1.2' }, documents: [{ kind: 'datasheet' }] },
     })
+  })
+
+  it('保留厂商显示名、SDK 库类型与工具链，并识别 STD 模板', () => {
+    const sdk = { ...knowledge.contents.sdk, libraries: ['STD'], toolchains: ['IAR'] }
+    const entries = parseStudioAssetCatalog(catalog(
+      { ...template, supports: [{ ...template.supports[0], library: 'STD', toolchain: 'IAR' }] },
+      { ...knowledge, vendorDisplayName: '厂商名', contents: { ...knowledge.contents, sdk } },
+    ))
+    expect(entries[0]?.supports?.[0]).toMatchObject({ library: 'STD', toolchain: 'IAR' })
+    expect(entries[1]).toMatchObject({ vendorDisplayName: '厂商名', contents: { sdk } })
+  })
+
+  it('目录不接收仅限本机的发布记录或 file 附件', () => {
+    const localCatalog = new URL('file:///fixtures/catalog.json')
+    const input = catalog(
+      { ...template, distribution: 'local_only', archive: { ...archive, url: './template.zip' } },
+      { ...knowledge, distribution: 'local_only' },
+    )
+    expect(parseStudioAssetCatalog(input)).toEqual([])
+    expect(parseStudioAssetCatalog(input, localCatalog)).toEqual([])
+    expect(() => parseStudioAssetCatalog(catalog({ ...template, archive: { ...archive, url: 'file:///fixtures/template.zip' } })))
+      .toThrow(/HTTPS/u)
   })
 
   it('拒绝同版本不同指纹/摘要', () => {
@@ -109,6 +142,61 @@ describe('studio-asset-catalog/1', () => {
     }
     const entries = await fetchStudioAssetCatalog(new URL('https://example.test/catalog.json'), fetcher)
     expect(entries).toHaveLength(1)
+  })
+
+  it('HTTP 200 中的业务错误保留后台错误码', async () => {
+    const url = new URL('https://studio.example.test/app-api/studio-assets/v1/catalog')
+    await expect(fetchStudioAssetCatalog(url, async () => Response.json({ code: 500, msg: 'The system is busy' })))
+      .rejects.toThrow(/500.*The system is busy/u)
+  })
+
+  it('读取本机后台目录并解析同源附件，拒绝其他 HTTP 源', async () => {
+    const url = new URL('http://localhost:8000/app-api/studio-assets/v1/catalog')
+    const path = '/app-api/studio-assets/v1/releases/1/archive'
+    const row = { ...template, archive: { ...archive, url: path } }
+    const fetcher = vi.fn(async () => Response.json({ code: 200, data: catalog(row, { ...knowledge, distribution: 'local_only' }) }))
+    const entries = await fetchStudioAssetCatalog(url, fetcher)
+    expect(entries).toMatchObject([{ archive: { url: `http://localhost:8000${path}` } }])
+    await expect(fetchStudioAssetCatalog(url, async () => Response.json(catalog({ ...row,
+      archive: { ...archive, url: 'http://localhost:8001/archive' },
+    })))).rejects.toThrow(/HTTPS/u)
+  })
+
+  it('仅从回环后台接收直接提供的 local_only ZIP', async () => {
+    const url = new URL('http://localhost:8000/app-api/studio-assets/v1/catalog')
+    const path = '/app-api/studio-assets/v1/releases/1/archive'
+    const localTemplate = { ...template, distribution: 'local_only', archive: { ...archive, url: path } }
+    const input = catalog(localTemplate, { ...localTemplate, version: '0.1.1', archive })
+    const entries = parseStudioAssetCatalog(input, url)
+    expect(entries).toMatchObject([{ archive: { url: `http://localhost:8000${path}` } }])
+    expect(parseStudioAssetCatalog(input, new URL('https://studio.example.test/app-api/studio-assets/v1/catalog'))).toEqual([])
+    const root = await mkdtemp(join(tmpdir(), 'studio-local-assets-'))
+    try {
+      await expect(fetchStudioAssetArchive(url, entries[0]!, join(root, 'redirect.zip'),
+        async () => new Response(null, { status: 302, headers: { location: archive.url } }))).rejects.toThrow(/同源后台/u)
+    } finally { await rm(root, { recursive: true, force: true }) }
+  })
+
+  it.each(['http', 'https'])('读取 %s 网关的目录并下载同源附件', async (scheme) => {
+    const base = `${scheme}://studio.example.test/stage-api`
+    const url = new URL(`${base}/app-api/studio-assets/v1/catalog`)
+    const path = '/app-api/studio-assets/v1/releases/1/archive'
+    const expectedArchiveUrl = `${base}${path}`
+    const row = { ...template, archive: { ...archive, url: path } }
+    const entries = await fetchStudioAssetCatalog(url, async () => Response.json(catalog(row)))
+    expect(entries).toMatchObject([{ archive: { url: expectedArchiveUrl } }])
+    const root = await mkdtemp(join(tmpdir(), 'studio-gateway-assets-'))
+    try {
+      const output = join(root, 'demo.zip')
+      await fetchStudioAssetArchive(url, entries[0]!, output, async (input) => {
+        expect(String(input)).toBe(expectedArchiveUrl)
+        return new Response(bytes)
+      })
+      await expect(readFile(output)).resolves.toEqual(bytes)
+      await expect(fetchStudioAssetArchive(url, entries[0]!, join(root, 'redirect.zip'), async () =>
+        new Response(null, { status: 302, headers: { location: 'http://other.example.test/demo.zip' } })))
+        .rejects.toThrow(/HTTPS/u)
+    } finally { await rm(root, { recursive: true, force: true }) }
   })
 })
 

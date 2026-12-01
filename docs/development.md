@@ -17,13 +17,14 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 |---|---|
 | `pnpm desktop:dsh:host` | 构建并启动 MCU Studio。默认打开 DSH 工作区，从左侧选择工程和会话，通过右侧「项目」与顶部「构建」操作。显式 `MCU_MODEL_*` 配置可覆盖默认模型。 |
 
-桌面资源目录使用 `MCU_STUDIO_ASSET_CATALOG_URL` 指向 `studio-asset-catalog/1` 的 HTTPS 目录；本地联调可设 `MCU_STUDIO_ASSET_CATALOG_FILE=<catalog.json>` 并只在受控环境设 `MCU_STUDIO_ASSET_ALLOW_FILE=1`。模板执行审阅记录默认读应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指向本地记录。
 | `pnpm desktop:dsh:dev` | 开发模式：初始构建后监视源码，渲染层与 DSH 变更自动刷新页面，Host 变更自动重启 Host，Main/preload 变更自动重启 Electron。 |
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH |
+
+在 `.env` 中通过 `MCU_ACCOUNT_API_BASE` 设置账号和桌面资源共用的后台地址。桌面将 `/app-api/studio-assets/v1/catalog` 附加到该地址，并保留 `/stage-api` 等网关前缀。该地址支持 HTTP 和 HTTPS。使用 HTTP 时，可从配置的后台同源下载附件。本机联调时把后台绑定到 `127.0.0.1` 并启用 `studio-assets.local-catalog.enabled=true`，桌面可以从同源 HTTP 接口下载后台存储的本机测试 ZIP。模板执行审阅记录默认读取应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指定记录。
 
 `pnpm desktop:dsh:dev` 只用于本地开发，首次运行先完成 TypeScript 与 DSH 前端构建。之后 `apps/desktop/renderer/src`、`vendor/dsh-frontend/source` 与注入 DSH 的 `apps/desktop/src` 契约文件变更会重建 DSH 并刷新页面；`packages/*/src`、`apps/agent-host/src` 变更重编译后重启 Host，忙碌时跳过；Main 直接引用的 Host 模块和 `apps/desktop/src`（Main/preload）变更重编译 preload 并重启 Electron。开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，因此重建改变资源文件名后刷新仍能加载；打包版本继续使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后仍需先同步 `manifest.json` 的 hash。
 

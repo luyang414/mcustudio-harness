@@ -39,7 +39,7 @@ describe('Main 创建服务的资源接口', () => {
       version: '0.1.23',
       license: 'Vendor terms',
       distribution: 'local_only',
-      contents: { sdk: { version: '1.1.2' } },
+      contents: { sdk: { version: '1.1.2', libraries: ['HAL', 'LL'], toolchains: ['MDK-ARM', 'IAR'] } },
     })
     expect(prepared.sdk).toMatchObject({ version: '1.1.2' })
     expect(existsSync(join(prepared.sdk!.root, 'version.txt'))).toBe(true)
@@ -48,13 +48,30 @@ describe('Main 创建服务的资源接口', () => {
     expect(store.list()).toHaveLength(1)
   })
 
+  it('旧清单只声明 sources 时仍能定位包内 SDK', () => {
+    const store = new KnowledgeSkillStore({ root: temp() })
+    const source = buildPuyaKnowledgeSource(true)
+    const prepared = prepareKnowledgePackage(store, source)
+    const sdkPath = 'references/sources/sdk/PY32F072E_Firmware_V1.1.2'
+
+    expect(prepared.preview.contents).toEqual({
+      documents: [{ kind: 'datasheet', title: 'PY32F072E.pdf', version: '1.2' }],
+      sdk: { version: '1.1.2', root: sdkPath },
+      devicePacks: [{ id: 'Puya.PY32F0xx_DFP', version: '1.2.7' }],
+    })
+    expect(prepared.sdk).toEqual({ version: '1.1.2', root: join(source, ...sdkPath.split('/')) })
+  })
+
   it('发布目录身份或分发标记不符时拒绝安装准备', () => {
     const root = temp()
     const store = new KnowledgeSkillStore({ root })
     const source = buildPuyaKnowledgeSource()
     expect(() => prepareKnowledgePackage(store, source, {
-      skillId: 'kb-mcu-puya-py32f072e', version: '0.1.23',
-      contentFingerprint: `sha256:${'0'.repeat(64)}`, archiveSha256: '0'.repeat(64), distribution: 'distributable',
+      release: {
+        skillId: 'kb-mcu-puya-py32f072e', version: '0.1.23',
+        contentFingerprint: store.inspect(source).contentFingerprint, sha256: `sha256:${'0'.repeat(64)}`,
+      },
+      archiveSha256: '0'.repeat(64),
     })).toThrow(/身份、许可或摘要/u)
   })
 })

@@ -43,6 +43,7 @@ export interface ProjectSkillGenerator {
   readonly entrySha256: string
   readonly profiles: readonly string[]
   readonly data: string
+  readonly dataSource?: 'knowledge'
 }
 
 export interface ProjectSkillManifest {

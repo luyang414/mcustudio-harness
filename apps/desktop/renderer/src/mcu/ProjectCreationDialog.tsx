@@ -1,17 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type {
   ProjectCreationApi,
-  ProjectCreationPreview,
-  ProjectCreationReceipt,
   ProjectCreationRequest,
+  ProjectCreationReceipt,
   ProjectCreationResult,
+  StudioAssetSupport,
   StudioAssetRow,
 } from '../../../src/project-creation-ui'
 import css from './ProjectCreationDialog.module.css'
 
 export interface CreationPrefill {
-  readonly template?: StudioAssetRow
-  readonly knowledge?: StudioAssetRow
+  readonly knowledge: StudioAssetRow
 }
 
 export interface ProjectCreationDialogProps {
@@ -28,6 +27,8 @@ export function studioAssetParts(row: StudioAssetRow | undefined): string[] {
   if (row === undefined) return []
   const target = row.target
   if (target !== undefined && Array.isArray(target['parts'])) return target['parts'].filter((value): value is string => typeof value === 'string')
+  if (typeof target?.['part'] === 'string') return [target['part']]
+  if (Array.isArray(target?.['part'])) return target['part'].filter((value): value is string => typeof value === 'string')
   return row.supports?.map(support => support.part) ?? []
 }
 
@@ -36,17 +37,29 @@ export function templatesFor(
   knowledge: StudioAssetRow | undefined,
   part: string,
 ): StudioAssetRow[] {
-  return assets.filter(row => row.kind === 'project-template' && (knowledge === undefined || row.vendor === knowledge.vendor)
-    && (part === '' || (row.supports ?? []).some(support => support.part.toUpperCase() === part.toUpperCase())))
+  const sdk = knowledge?.contents?.sdk
+  if (knowledge === undefined || sdk === undefined || part === '') return []
+  return assets.filter(row => row.kind === 'project-template' && row.vendor === knowledge.vendor
+    && row.localOnly !== true && row.conflict !== true && matchingSupports(row, sdk, part).length > 0)
 }
 
-export function knowledgeForTemplate(
-  assets: readonly StudioAssetRow[],
-  template: StudioAssetRow | undefined,
-  part: string,
-): StudioAssetRow[] {
-  return assets.filter(row => row.kind === 'knowledge' && (template === undefined || row.vendor === template.vendor)
-    && (part === '' || studioAssetParts(row).some(value => value.toUpperCase() === part.toUpperCase())))
+export function studioVendorName(row: Pick<StudioAssetRow, 'vendor' | 'vendorDisplayName'>): string {
+  return row.vendorDisplayName ?? (row.vendor.toLowerCase() === 'puya' ? '普冉' : row.vendor)
+}
+
+export function studioAssetTitle(row: StudioAssetRow): string {
+  const series = row.target?.['series']
+  if (row.kind !== 'knowledge' || typeof series !== 'string' || series === '') return row.title
+  const vendor = studioVendorName(row)
+  const standard = `${vendor} ${series} 知识包`
+  return row.title === `${series} 知识包` || row.title === `${vendor} ${series} MCU 知识库` ? standard : row.title
+}
+
+function isChip(row: StudioAssetRow): boolean {
+  const category = row.category?.toLowerCase()
+  const targetKind = row.target?.['kind']
+  return row.kind === 'knowledge' && (category === undefined || category === 'mcu')
+    && (targetKind === undefined || targetKind === 'mcu' || targetKind === 'mcu-series' || targetKind === 'mcu-device')
 }
 
 export function visibleStudioAssets(
@@ -56,27 +69,78 @@ export function visibleStudioAssets(
   installedOnly: boolean,
 ): StudioAssetRow[] {
   const terms = query.trim().toLowerCase().split(/\s+/u).filter(Boolean)
-  return assets.filter(row => (kind === 'all' || row.kind === kind)
-    && (!installedOnly || row.installed === true)
+  return assets.filter(row => (row.kind === 'project-template' || isChip(row)) && (kind === 'all' || row.kind === kind)
+    && (installedOnly ? row.installed === true : row.localOnly !== true)
     && terms.every(term => {
-      const haystack = [row.title, row.vendor, row.category, row.assetId, ...row.tags,
+      const haystack = [row.title, studioAssetTitle(row), row.vendor, studioVendorName(row), row.category, row.assetId, row.target?.['series'], ...row.tags,
         ...(row.supports ?? []).flatMap(support => [support.series, support.part]),
         ...studioAssetParts(row)].join(' ').toLowerCase()
       return haystack.includes(term)
     }))
 }
 
-export function creationPrefill(row: StudioAssetRow): CreationPrefill {
-  return row.kind === 'project-template' ? { template: row } : { knowledge: row }
+export function canCreateFromKnowledge(assets: readonly StudioAssetRow[], row: StudioAssetRow): boolean {
+  return canUseKnowledgeForCreation(row) && studioAssetParts(row).some(part => templatesFor(assets, row, part).length > 0)
 }
 
-function defaultSupport(template: StudioAssetRow | undefined) {
-  return template?.supports?.[0]
+export function canUseKnowledgeForCreation(row: StudioAssetRow): boolean {
+  return isChip(row) && row.localOnly !== true && row.conflict !== true && row.contents?.sdk !== undefined
 }
 
-export function projectCreationFailureMessage(result: ProjectCreationResult): string {
-  if (result.status === 'ok') return ''
-  return result.message
+function matchingSupports(
+  template: StudioAssetRow, sdk: NonNullable<NonNullable<StudioAssetRow['contents']>['sdk']>, part: string,
+): readonly StudioAssetSupport[] {
+  return (template.supports ?? []).filter(support => support.part.toUpperCase() === part.toUpperCase()
+    && support.sdkVersion === sdk.version && (sdk.libraries?.includes(support.library) ?? true)
+    && (sdk.toolchains?.includes(support.toolchain) ?? true))
+}
+
+function rowKey(row: StudioAssetRow): string {
+  return `${row.assetId}@${row.version}`
+}
+
+function latestVersionOfFirstAsset(rows: readonly StudioAssetRow[]): StudioAssetRow | undefined {
+  const assetId = rows[0]?.assetId
+  return rows.filter(row => row.assetId === assetId)
+    .sort((left, right) => right.version.localeCompare(left.version, undefined, { numeric: true }))[0]
+}
+
+export function creationBlocker(input: {
+  readonly api: ProjectCreationApi | undefined
+  readonly knowledge: StudioAssetRow | undefined
+  readonly template: StudioAssetRow | undefined
+  readonly support: StudioAssetSupport | undefined
+  readonly projectPath: string
+}): string | undefined {
+  if (input.api === undefined) return '当前桌面未提供新建工程接口。'
+  if (input.knowledge === undefined) return '请先选择可用芯片与知识包。'
+  if (input.template === undefined) return '请先选择工程模板。'
+  if (input.support === undefined) return '当前组合没有可用的库与工具链，请更换型号或模板。'
+  if (input.projectPath === '') return '请先选择保存位置并填写工程名称。'
+  return undefined
+}
+
+export function projectPathPreview(parent: string, name: string): string {
+  if (parent === '' || name.trim() === '') return ''
+  const separator = parent.includes('\\') ? '\\' : '/'
+  return `${parent.replace(/[\\/]+$/u, '')}${separator}${name}`
+}
+
+export async function createFromForm(
+  api: Pick<ProjectCreationApi, 'preview' | 'create' | 'cancelPreview'>,
+  request: ProjectCreationRequest,
+): Promise<ProjectCreationResult> {
+  const result = await api.preview(request)
+  if (result.status !== 'ok') return result
+  const { previewId } = result.preview
+  let created = false
+  try {
+    const creation = await api.create(previewId)
+    created = creation.status === 'ok'
+    return creation
+  } finally {
+    if (!created) await api.cancelPreview(previewId).catch(() => undefined)
+  }
 }
 
 /** 打开失败保留同一回执，调用方只重试打开，不重新生成。 */
@@ -90,10 +154,6 @@ export async function openCreatedProject(
   } catch (cause) {
     return { receipt, openError: cause instanceof Error ? cause.message : String(cause) }
   }
-}
-
-export function creationCanSubmit(busy: boolean, preview: ProjectCreationPreview | undefined): boolean {
-  return !busy && preview !== undefined
 }
 
 export async function loadProjectCreationReceipt(
@@ -115,137 +175,117 @@ export function ProjectCreationReceiptView({ receipt }: { receipt: ProjectCreati
     <p className={css.muted}>{receipt.template.templateId} {receipt.template.version} · {receipt.knowledge.skillId} {receipt.knowledge.version}</p>
     <p className={css.muted}>SDK {receipt.sdk.version} · {receipt.toolchain} · {receipt.files.length} 个文件</p>
     {receipt.knowledge.license === undefined ? null : <p className={css.muted}>许可：{receipt.knowledge.license}</p>}
+    <h4>生成文件</h4>
     <ul>{receipt.files.map(file => <li key={file}>{file}</li>)}</ul>
-    {receipt.warnings.length === 0 ? null : <ul>{receipt.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>}
+    {receipt.warnings.length === 0 ? null : <>
+      <h4>警告</h4>
+      <ul>{receipt.warnings.map(warning => <li key={warning}>{warning}</li>)}</ul>
+    </>}
   </section>
 }
 
 export function ProjectCreationDialog({ open, assets, prefill, api, pickDirectory, onClose, onCreated }: ProjectCreationDialogProps) {
-  const prefillKey = [prefill?.template?.assetId, prefill?.template?.version, prefill?.knowledge?.assetId, prefill?.knowledge?.version].join('|')
+  const prefillKey = prefill === undefined ? '' : rowKey(prefill.knowledge)
   const [vendor, setVendor] = useState('')
   const [knowledgeId, setKnowledgeId] = useState('')
   const [templateId, setTemplateId] = useState('')
   const [part, setPart] = useState('')
-  const [library, setLibrary] = useState<'HAL' | 'LL'>('HAL')
-  const [toolchain, setToolchain] = useState<ProjectCreationRequest['toolchain']>('MDK-ARM')
+  const [library, setLibrary] = useState<StudioAssetSupport['library']>()
+  const [toolchain, setToolchain] = useState<StudioAssetSupport['toolchain']>()
   const [parent, setParent] = useState('')
   const [name, setName] = useState('')
-  const [preview, setPreview] = useState<ProjectCreationPreview>()
+  const [buildAfterCreate, setBuildAfterCreate] = useState(true)
   const [receipt, setReceipt] = useState<ProjectCreationReceipt>()
   const [error, setError] = useState<string>()
   const [openError, setOpenError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const dialog = dialogRef.current
+    if (dialog !== null && !dialog.open) dialog.showModal()
+    return () => { if (dialog?.open) dialog.close() }
+  }, [open])
 
-  const vendors = useMemo(() => [...new Set(assets.map(row => row.vendor))], [assets])
-  const knowledgeRows = useMemo(() => assets.filter(row => row.kind === 'knowledge' && (vendor === '' || row.vendor === vendor)), [assets, vendor])
-  const knowledge = knowledgeRows.find(row => `${row.assetId}@${row.version}` === knowledgeId) ?? knowledgeRows[0]
-  const parts = useMemo(() => [...new Set(studioAssetParts(knowledge))], [knowledge])
-  const effectivePart = parts.includes(part) ? part : parts[0] ?? ''
-  const templateRows = useMemo(() => templatesFor(assets, knowledge, effectivePart), [assets, knowledge, effectivePart])
-  const template = templateRows.find(row => `${row.assetId}@${row.version}` === templateId) ?? templateRows[0]
-  const support = defaultSupport(template)
-  const effectiveLibrary = support?.library ?? library
-  const effectiveToolchain = support?.toolchain ?? toolchain
+  const chips = assets.filter(canUseKnowledgeForCreation)
+  const vendors = new Map(chips.map(row => [row.vendor, studioVendorName(row)]))
+  const preferredVendor = prefill?.knowledge.vendor
+  const effectiveVendor = vendors.has(vendor) ? vendor
+    : preferredVendor !== undefined && vendors.has(preferredVendor) ? preferredVendor : vendors.keys().next().value ?? ''
+  const knowledgeRows = chips.filter(row => row.vendor === effectiveVendor)
+  const knowledge = knowledgeRows.find(row => rowKey(row) === knowledgeId)
+    ?? knowledgeRows.find(row => rowKey(row) === prefillKey) ?? latestVersionOfFirstAsset(knowledgeRows)
+  const parts = [...new Set(studioAssetParts(knowledge))]
+  const effectivePart = parts.includes(part) ? part
+    : parts.find(value => templatesFor(assets, knowledge, value).length > 0) ?? parts[0] ?? ''
+  const templateRows = templatesFor(assets, knowledge, effectivePart)
+  const templateAssetIds = new Set(templateRows.map(row => row.assetId))
+  const onlyTemplate = templateAssetIds.size === 1 ? latestVersionOfFirstAsset(templateRows) : undefined
+  const template = templateRows.find(row => rowKey(row) === templateId)
+    ?? (onlyTemplate?.templateKind === 'reference' ? undefined : onlyTemplate)
+  const sdk = knowledge?.contents?.sdk
+  const supports = sdk === undefined ? [] : (template === undefined ? templateRows : [template])
+    .flatMap(row => matchingSupports(row, sdk, effectivePart))
+  const libraries = [...new Set(supports.map(support => support.library))]
+  const preferredSupports = supports.filter(support => support.toolchain === 'MDK-ARM')
+  const defaultSupports = preferredSupports.length > 0 ? preferredSupports : supports
+  const defaultLibrary = defaultSupports.find(support => support.library === 'HAL')?.library ?? defaultSupports[0]?.library
+  const effectiveLibrary = library !== undefined && libraries.includes(library) ? library
+    : defaultLibrary
+  const librarySupports = supports.filter(support => support.library === effectiveLibrary)
+  const toolchains = [...new Set(librarySupports.map(support => support.toolchain))]
+  const effectiveToolchain = toolchain !== undefined && toolchains.includes(toolchain) ? toolchain
+    : toolchains.includes('MDK-ARM') ? 'MDK-ARM' : toolchains[0]
+  const support = template === undefined ? undefined : librarySupports.find(row => row.toolchain === effectiveToolchain)
+  const projectPath = projectPathPreview(parent, name)
 
   useEffect(() => {
     if (!open) return
-    setPreview(undefined)
+    setBuildAfterCreate(true)
     setReceipt(undefined)
     setError(undefined)
     setOpenError(undefined)
     setBusy(false)
     busyRef.current = false
-    const preferredVendor = prefill?.knowledge?.vendor ?? prefill?.template?.vendor ?? vendors[0] ?? ''
-    setVendor(preferredVendor)
-    const preferredKnowledge = prefill?.knowledge
-    const preferredTemplate = prefill?.template
-    setKnowledgeId(preferredKnowledge === undefined ? '' : `${preferredKnowledge.assetId}@${preferredKnowledge.version}`)
-    setTemplateId(preferredTemplate === undefined ? '' : `${preferredTemplate.assetId}@${preferredTemplate.version}`)
-    setPart(preferredKnowledge === undefined ? '' : studioAssetParts(preferredKnowledge)[0] ?? '')
-    setLibrary(preferredTemplate?.supports?.[0]?.library ?? 'HAL')
-    setToolchain(preferredTemplate?.supports?.[0]?.toolchain ?? 'MDK-ARM')
+    setVendor(preferredVendor ?? '')
+    setKnowledgeId(prefill?.knowledge === undefined ? '' : rowKey(prefill.knowledge))
+    setTemplateId('')
+    setPart('')
+    setLibrary(undefined)
+    setToolchain(undefined)
     setParent('')
     setName('')
   }, [open, prefillKey])
 
   if (!open) return null
 
-  const selectVendor = (next: string) => {
-    setVendor(next)
-    setKnowledgeId('')
+  const clearError = () => setError(undefined)
+
+  const resetTemplate = () => {
     setTemplateId('')
-    setPart('')
-    setPreview(undefined)
-    setReceipt(undefined)
-  }
-
-  const selectKnowledge = (next: StudioAssetRow | undefined) => {
-    setKnowledgeId(next === undefined ? '' : `${next.assetId}@${next.version}`)
-    setPart(studioAssetParts(next)[0] ?? '')
-    setTemplateId('')
-    setPreview(undefined)
-    setReceipt(undefined)
-  }
-
-  const selectTemplate = (next: StudioAssetRow | undefined) => {
-    setTemplateId(next === undefined ? '' : `${next.assetId}@${next.version}`)
-    const value = defaultSupport(next)
-    if (value !== undefined) {
-      setLibrary(value.library)
-      setToolchain(value.toolchain)
-    }
-    setPreview(undefined)
-    setReceipt(undefined)
-  }
-
-  const selectPart = (next: string) => {
-    setPart(next)
-    setTemplateId('')
-    setPreview(undefined)
-    setReceipt(undefined)
-  }
-
-  const close = () => {
-    if (preview !== undefined && api !== undefined) void api.cancelPreview(preview.previewId).catch(() => undefined)
-    onClose()
-  }
-
-  const doPreview = async () => {
-    if (api === undefined) { setError('工程创建接口不可用。'); return }
-    if (knowledge === undefined || template === undefined || support === undefined || parent === '' || name === '') {
-      setError('请先补齐知识包、模板、型号、父目录和工程名称。')
-      return
-    }
-    setBusy(true)
-    setError(undefined)
-    setOpenError(undefined)
-    setReceipt(undefined)
-    try {
-      const result = await api.preview({
-        parentDirectory: parent, projectName: name,
-        template: { templateId: template.assetId, version: template.version, contentFingerprint: template.contentFingerprint },
-        knowledge: { skillId: knowledge.skillId ?? knowledge.assetId, version: knowledge.version, contentFingerprint: knowledge.contentFingerprint },
-        part: effectivePart, package: support.packageName, series: support.series,
-        library: effectiveLibrary, toolchain: effectiveToolchain,
-      })
-      if (result.status === 'ok') setPreview(result.preview)
-      else setError(result.message)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : String(cause))
-    } finally { setBusy(false) }
+    setLibrary(undefined)
+    setToolchain(undefined)
+    clearError()
   }
 
   const doCreate = async () => {
-    if (api === undefined || preview === undefined || busyRef.current) return
+    if (busyRef.current) return
+    const blocker = creationBlocker({ api, knowledge, template, support, projectPath })
+    if (blocker !== undefined) { setError(blocker); return }
+    if (api === undefined || knowledge === undefined || template === undefined || support === undefined) return
     busyRef.current = true
     setBusy(true)
     setError(undefined)
-    setOpenError(undefined)
     try {
-      const result = await api.create(preview.previewId)
-      if (result.status !== 'ok') { setPreview(undefined); setError(projectCreationFailureMessage(result)); return }
-      setPreview(undefined)
+      const result = await createFromForm(api, {
+        parentDirectory: parent, projectName: name,
+        template: { templateId: template.assetId, version: template.version, contentFingerprint: template.contentFingerprint },
+        knowledge: { skillId: knowledge.skillId ?? knowledge.assetId, version: knowledge.version, contentFingerprint: knowledge.contentFingerprint },
+        part: support.part, package: support.packageName, series: support.series,
+        library: support.library, toolchain: support.toolchain, buildAfterCreate,
+      })
+      if (result.status !== 'ok') { setError(result.message); return }
       setReceipt(result.receipt)
       const opened = await openCreatedProject(result.receipt, onCreated)
       setOpenError(opened.openError)
@@ -259,66 +299,132 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
 
   const retryOpen = async () => {
     if (receipt === undefined || busyRef.current) return
+    busyRef.current = true
     setBusy(true)
     setOpenError(undefined)
     try {
       const opened = await openCreatedProject(receipt, onCreated)
       setOpenError(opened.openError)
-    } finally { setBusy(false) }
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
   }
 
-  return <div className={css.backdrop} role="presentation">
-    <section className={css.dialog} role="dialog" aria-modal="true" aria-labelledby="project-creation-title">
+  return <dialog ref={dialogRef} className={css.dialog} aria-labelledby="project-creation-title"
+    onCancel={event => {
+      event.preventDefault()
+      if (!busyRef.current) onClose()
+    }}
+    onClick={event => {
+      if (event.target === dialogRef.current && !busyRef.current) onClose()
+    }}>
       <header className={css.header}>
         <h2 id="project-creation-title">新建工程</h2>
-        <button type="button" className={css.close} onClick={close} aria-label="关闭">×</button>
+        <button type="button" className={css.close} onClick={onClose} disabled={busy} aria-label="关闭">×</button>
       </header>
       {receipt === undefined ? <>
-        <div className={css.grid}>
-          <label>厂商<select value={vendor} onChange={event => selectVendor(event.currentTarget.value)}>
-            {vendors.map(value => <option key={value} value={value}>{value}</option>)}
+      <div className={css.sections}>
+        <fieldset className={css.section}>
+          <legend className={css.legend}>资源</legend>
+          <div className={css.grid}>
+            <label>厂商<select value={effectiveVendor} disabled={busy || vendors.size === 0} onChange={event => {
+            setVendor(event.currentTarget.value)
+            setKnowledgeId('')
+            setPart('')
+            resetTemplate()
+          }}>
+            {vendors.size === 0 && <option value="">暂无可用厂商</option>}
+            {[...vendors].map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select></label>
-          <label>器件知识<select value={knowledgeId || (knowledge === undefined ? '' : `${knowledge.assetId}@${knowledge.version}`)}
-            onChange={event => selectKnowledge(knowledgeRows.find(row => `${row.assetId}@${row.version}` === event.currentTarget.value))}>
-            {knowledgeRows.map(row => <option key={`${row.assetId}@${row.version}`} value={`${row.assetId}@${row.version}`}>
-              {row.title} {row.version}{row.installed === true ? ' · 已安装' : ''}
+          <label>芯片<select value={knowledge === undefined ? '' : rowKey(knowledge)} disabled={busy || knowledgeRows.length === 0}
+            onChange={event => {
+              setKnowledgeId(event.currentTarget.value)
+              setPart('')
+              resetTemplate()
+            }}>
+            {knowledgeRows.length === 0 && <option value="">暂无可用芯片</option>}
+            {knowledgeRows.map(row => <option key={rowKey(row)} value={rowKey(row)}>
+              {studioAssetTitle(row)} {row.version}{row.installed === true ? ' · 已安装' : ''}
             </option>)}
           </select></label>
-          <label>具体型号<select value={effectivePart} onChange={event => selectPart(event.currentTarget.value)}>
+          <label>具体型号<select value={effectivePart} disabled={busy || parts.length === 0} onChange={event => {
+            setPart(event.currentTarget.value)
+            resetTemplate()
+          }}>
+            {parts.length === 0 && <option value="">请先选择芯片</option>}
             {parts.map(value => <option key={value} value={value}>{value}</option>)}
           </select></label>
-          <label>工程模板<select value={templateId || (template === undefined ? '' : `${template.assetId}@${template.version}`)}
-            onChange={event => selectTemplate(templateRows.find(row => `${row.assetId}@${row.version}` === event.currentTarget.value))}>
-            {templateRows.map(row => <option key={`${row.assetId}@${row.version}`} value={`${row.assetId}@${row.version}`}>
+        </div>
+        </fieldset>
+        <fieldset className={css.section}>
+          <legend className={css.legend}>配置</legend>
+          <div className={css.grid}>
+            <label>工程模板<select value={template === undefined ? '' : rowKey(template)} disabled={busy || templateRows.length === 0}
+            onChange={event => { setTemplateId(event.currentTarget.value); clearError() }}>
+            {template === undefined && <option value="" disabled>{templateRows.length > 0 ? '请选择工程模板'
+              : effectivePart === '' ? '请先选择型号' : '当前型号没有可用的工程模板'}</option>}
+            {templateRows.map(row => <option key={rowKey(row)} value={rowKey(row)}>
               {row.title} {row.version} · {row.templateKind === 'reference' ? '参考工程' : '基础工程'}
             </option>)}
           </select></label>
-          <label>库类型<input value={effectiveLibrary} readOnly /></label>
-          <label>工具链<input value={effectiveToolchain} readOnly /></label>
-          <label>父目录<div className={css.pathRow}><input value={parent} readOnly placeholder="选择父目录" />
+          <label>库类型<select value={effectiveLibrary ?? ''} disabled={busy || libraries.length === 0} onChange={event => {
+            setLibrary(libraries.find(value => value === event.currentTarget.value))
+            setToolchain(undefined)
+            clearError()
+          }}>
+            {libraries.length === 0 && <option value="">暂无可用库</option>}
+            {libraries.map(value => <option key={value} value={value}>{value}</option>)}
+          </select></label>
+          <label>工具链<select value={effectiveToolchain ?? ''} disabled={busy || toolchains.length === 0} onChange={event => {
+            setToolchain(toolchains.find(value => value === event.currentTarget.value))
+            clearError()
+          }}>
+            {toolchains.length === 0 && <option value="">暂无可用工具链</option>}
+            {toolchains.map(value => <option key={value} value={value}>{value}</option>)}
+          </select></label>
+        </div>
+        </fieldset>
+        <fieldset className={css.section}>
+          <legend className={css.legend}>位置</legend>
+          <div className={css.grid}>
+            <label>保存位置<div className={css.pathRow}><input value={parent} readOnly placeholder="选择保存位置" />
             <button type="button" className={css.button} disabled={busy || pickDirectory === undefined}
-              onClick={() => { void pickDirectory?.().then(value => { if (value !== null) { setParent(value); setPreview(undefined) } }) }}>选择</button></div></label>
-          <label>工程名称<input value={name} onChange={event => { setName(event.currentTarget.value); setPreview(undefined) }} placeholder="例如 PY32F072E-Demo" /></label>
-        </div>
-        <div className={css.resources}>
-          <p>SDK {preview?.sdk.version ?? knowledge?.contents?.sdk?.version ?? '待匹配'} · 来源 {knowledge?.vendor ?? '—'}</p>
-          <p className={css.muted}>分发 {knowledge?.distribution ?? '—'} · 许可 {knowledge?.license ?? '未声明'}</p>
-          <p className={css.muted}>器件 Pack {preview?.knowledge.contents?.devicePacks.map(pack => `${pack.id} ${pack.version}`).join('、')
-            || knowledge?.contents?.devicePacks.map(pack => `${pack.id} ${pack.version}`).join('、') || '未随包提供'} · 模板前置 {support?.devicePack ?? '按工具链检查'}</p>
-          {knowledge?.contents?.documents.length === 0 ? null : <p className={css.muted}>资料：{(knowledge?.contents?.documents ?? []).map(doc => `${doc.title}${doc.version === undefined ? '' : ` ${doc.version}`}`).join('、')}</p>}
-          {preview === undefined ? null : <>
-            <p>{preview.projectRoot}</p>
-            <p className={css.muted}>{preview.fileCount} 个文件 · {preview.planHash.slice(0, 18)}… · 有效期至 {new Date(preview.expiresAt).toLocaleTimeString()}</p>
-            <ul>{preview.files.map(file => <li key={file}>{file}</li>)}</ul>
-          </>}
-        </div>
+              onClick={() => { void pickDirectory?.().then(value => {
+                if (value !== null) { setParent(value); clearError() }
+              }).catch(cause => setError(cause instanceof Error ? cause.message : String(cause))) }}>选择</button></div></label>
+            <label>工程名称<input value={name} disabled={busy} onChange={event => { setName(event.currentTarget.value); clearError() }} placeholder="例如 PY32F072E-Demo" /></label>
+          </div>
+        </fieldset>
+      </div>
+        <details className={css.details}>
+          <summary className={css.detailsSummary}>
+            <span className={css.detailsLabel}>资源摘要</span>
+            <span className={css.detailsHint}>{[
+              `SDK ${sdk?.version ?? '待匹配'}`,
+              knowledge === undefined ? '' : studioVendorName(knowledge),
+              knowledge?.license === undefined ? '' : '含许可条款',
+            ].filter(Boolean).join(' · ')}</span>
+          </summary>
+          <dl className={css.summary}>
+            {projectPath === '' ? null : <><dt>工程路径</dt><dd className={css.path}>{projectPath}</dd></>}
+            <dt>SDK</dt><dd>{sdk?.version ?? '待匹配'}</dd>
+            <dt>来源</dt><dd>{knowledge === undefined ? '—' : studioVendorName(knowledge)}</dd>
+            <dt>分发</dt><dd>{knowledge?.distribution ?? '—'}</dd>
+            <dt>许可</dt><dd>{knowledge?.license ?? '未声明'}</dd>
+            <dt>器件 Pack</dt><dd>{knowledge?.contents?.devicePacks.map(pack => `${pack.id} ${pack.version}`).join('、') || '未随包提供'}</dd>
+            <dt>模板前置</dt><dd>{support?.devicePack ?? '按工具链检查'}</dd>
+            {!knowledge?.contents?.documents.length ? null : <>
+              <dt>资料</dt><dd>{(knowledge?.contents?.documents ?? []).map(doc => `${doc.title}${doc.version === undefined ? '' : ` ${doc.version}`}`).join('、')}</dd>
+            </>}
+          </dl>
+        </details>
+        <label className={css.buildOption}><input type="checkbox" checked={buildAfterCreate} disabled={busy}
+          onChange={event => setBuildAfterCreate(event.currentTarget.checked)} />创建后让助手编译一次</label>
         {error === undefined ? null : <p role="alert">{error}</p>}
         <footer className={css.footer}>
-          <button type="button" className={css.button} disabled={busy} onClick={close}>取消</button>
-          <button type="button" className={css.button} disabled={busy || preview !== undefined} onClick={() => void doPreview()} aria-label="预览工程">
-            {busy ? '正在准备…' : '预览'}
-          </button>
-          <button type="button" className={css.primary} disabled={busy || preview === undefined} onClick={() => void doCreate()}>
+          <button type="button" className={css.button} disabled={busy} onClick={onClose}>取消</button>
+          <button type="button" className={css.primary} disabled={busy} aria-label="创建工程" onClick={() => void doCreate()}>
             {busy ? '正在创建…' : '创建'}
           </button>
         </footer>
@@ -326,10 +432,9 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
         <ProjectCreationReceiptView receipt={receipt} />
         {openError === undefined ? null : <p role="alert">已创建但打开失败：{openError}</p>}
         <footer className={css.footer}>
-          {openError === undefined ? <button type="button" className={css.primary} onClick={close}>完成</button>
+          {openError === undefined ? <button type="button" className={css.primary} onClick={onClose}>完成</button>
             : <button type="button" className={css.primary} disabled={busy} onClick={() => void retryOpen()}>重试打开</button>}
         </footer>
       </>}
-    </section>
-  </div>
+  </dialog>
 }

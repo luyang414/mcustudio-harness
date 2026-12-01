@@ -3,6 +3,7 @@
  * 这里保留同构类型，便于独立工作树用测试替身推进，集成时替换为共享协议。
  */
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
+import type { ProjectCreationContents, ProjectCreationLibrary, ProjectCreationTemplatePin, ProjectCreationToolchain } from '@agent-desktop/desktop-protocol'
 
 export type ProjectCreationKind = 'knowledge' | 'project-template'
 
@@ -10,21 +11,13 @@ export interface StudioAssetSupport {
   readonly series: string
   readonly part: string
   readonly packageName: string
-  readonly library: 'HAL' | 'LL'
-  readonly toolchain: 'MDK-ARM' | 'IAR' | 'EIDE' | 'Makefile' | 'CMake'
+  readonly library: ProjectCreationLibrary
+  readonly toolchain: ProjectCreationToolchain
   readonly sdkVersion: string
   readonly devicePack?: string
 }
 
-export interface StudioAssetContents {
-  readonly documents: readonly {
-    readonly kind: 'datasheet' | 'reference-manual' | 'manual' | 'other'
-    readonly title: string
-    readonly version?: string
-  }[]
-  readonly sdk?: { readonly version: string; readonly root: string }
-  readonly devicePacks: readonly { readonly id: string; readonly version: string }[]
-}
+export type StudioAssetContents = ProjectCreationContents
 
 export interface StudioAssetRow {
   readonly assetId: string
@@ -33,6 +26,7 @@ export interface StudioAssetRow {
   readonly version: string
   readonly title: string
   readonly vendor: string
+  readonly vendorDisplayName?: string
   readonly contentFingerprint: string
   readonly distribution: 'local_only' | 'distributable'
   readonly license?: string
@@ -64,6 +58,7 @@ export type {
 
 export interface StudioAssetCatalogApi {
   catalog(): Promise<readonly StudioAssetRow[]>
+  removeTemplate(input: ProjectCreationTemplatePin): Promise<readonly StudioAssetRow[] | null>
   download(input: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string }):
     Promise<KnowledgeSkillInstallPreview | null>
 }

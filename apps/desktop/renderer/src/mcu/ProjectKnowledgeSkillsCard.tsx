@@ -64,7 +64,7 @@ export function createKnowledgeSkillsActions(
     const view = state.view
     update({ phase: 'ready', view, busy: 'install' })
     try {
-      const preview = source === 'zip'
+      const preview = source === 'zip' || source === '7z'
         ? await api.knowledgeSkills!.installZip()
         : await api.knowledgeSkills!.installDirectory()
       if (signal.aborted) return
@@ -257,7 +257,7 @@ export function KnowledgeInstallDialog({ preview, busy, error, onCancel, onConfi
           {target === '' ? null : <><dt>目标</dt><dd>{target}</dd></>}
           {preview.capabilities.length === 0 ? null : <><dt>覆盖能力</dt><dd>{preview.capabilities.join(' · ')}</dd></>}
           {preview.contentFingerprint === undefined ? null : <><dt>内容指纹</dt><dd><code>{preview.contentFingerprint}</code></dd></>}
-          <dt>来源</dt><dd>{preview.source === 'download' ? '在线目录' : preview.source === 'zip' ? 'ZIP 文件' : '本地目录'}</dd>
+          <dt>来源</dt><dd>{preview.source === 'download' ? '在线目录' : preview.source === 'zip' || preview.source === '7z' ? '归档文件' : '本地目录'}</dd>
         </dl>
         <p className={css.modalStatus}><span className={css.modalCheck} aria-hidden="true">✓</span> 内容校验通过</p>
         {error === undefined ? null : <p className={css.detailsError} role="alert">{error}</p>}
@@ -392,7 +392,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, view: sharedView, onVi
             <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
               onClick={() => void actions?.installDirectory()}>安装目录</button>
             <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
-              onClick={() => void actions?.installZip()}>安装 ZIP</button>
+              onClick={() => void actions?.installZip()}>安装归档</button>
             <button type="button" disabled={actions === undefined || working || state.phase === 'loading'}
               onClick={() => void actions?.load()}>重新读取</button>
           </div>
@@ -417,7 +417,7 @@ export function ProjectKnowledgeSkillsCard({ projectRoot, view: sharedView, onVi
             内容安装在本机用户目录；工程只在 <code>mcustudio.json</code> 保存版本锁定。安装后需单独锁定到当前工程，新会话才会使用该版本。
             {view.targets.length === 0 ? '' : ` 当前工程声明了 ${view.targets.length} 个知识目标。`}
           </p>
-          {view.installed.length === 0 ? <p className={css.subtle}>本机尚未安装知识库 Skill。可以选择包含 <code>manifest.json</code> 的目录或 ZIP 安装。</p> : (
+          {view.installed.length === 0 ? <p className={css.subtle}>本机尚未安装知识库 Skill。可以选择包含 <code>manifest.json</code> 的目录、7z 或 ZIP 安装。</p> : (
             <div className={css.skillList}>
               {view.installed.map(skill => (
                 <SkillRow key={`${skill.skillId}@${skill.version}`} skill={skill} view={view} busy={busy}

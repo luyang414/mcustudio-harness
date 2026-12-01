@@ -249,6 +249,46 @@ class CheckPeripheralTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(result["status"], "ok")
 
+    def test_callback_excluded_from_build_without_changed_argument(self):
+        callback = "Core/SRC/app_tim.c"
+        self.write(callback, "void HAL_TIM_PeriodElapsedCallback(void *timer) {}\n")
+        self.write_project([self.main, self.source, self.driver, callback], excluded=(callback,))
+        code, result = self.check(module=False)
+        self.assertEqual(code, 0)
+        self.assertEqual(result["status"], "needs_review")
+        self.assertEqual(self.rules(result), {("warning", "excluded-core-source")})
+        self.assertEqual(result["details"]["diagnostics"][0]["path"], callback)
+        code, result = self.check("--changed", callback, module=False)
+        self.assertEqual(code, 1)
+        self.assertEqual(self.rules(result), {("error", "excluded-from-build")})
+
+    def configure_ll_dma_timer(self, body, init_order):
+        timer = "Core/SRC/tim.c"
+        dma = "Core/SRC/dma.c"
+        self.write(self.main, '#include "usart.h"\nint main(void) {\n'
+                   '    Studio_USART1_Init();\n    ' + init_order + '\n}\n')
+        self.write(timer, "void Studio_TIM14_Init(void)\n{\n" + body + "}\n")
+        self.write(dma, "void Studio_DMA_Init(void) { LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1); }\n")
+        self.write_project([self.main, self.source, self.driver, timer, dma])
+
+    def test_ll_dma_configuration_requires_earlier_shared_dma_init(self):
+        config = ("    LL_SYSCFG_SetDMARemap(DMA1, LL_DMA_CHANNEL_1, LL_SYSCFG_DMA_MAP_TIM14_CH1);\n"
+                  "    LL_DMA_ConfigTransfer(DMA1, LL_DMA_CHANNEL_1, LL_DMA_DIRECTION_MEMORY_TO_PERIPH);\n")
+        clock = "    LL_AHB1_GRP1_EnableClock(LL_AHB1_GRP1_PERIPH_DMA1);\n"
+        cases = (
+            ("late shared init", config, "Studio_TIM14_Init(); Studio_DMA_Init();", {("warning", "dma-init-order")}),
+            ("local clock after setup", config + clock, "Studio_TIM14_Init(); Studio_DMA_Init();",
+             {("warning", "dma-init-order")}),
+            ("shared init first", config, "Studio_DMA_Init(); Studio_TIM14_Init();", set()),
+            ("local clock before setup", clock + config, "Studio_TIM14_Init();", set()),
+        )
+        for name, body, order, expected in cases:
+            with self.subTest(name):
+                self.configure_ll_dma_timer(body, order)
+                code, result = self.check()
+                self.assertEqual(code, 0)
+                self.assertEqual(self.rules(result), expected)
+
     def test_disabled_startup_yields_review_instead_of_wrong_vector_error(self):
         self.configure_dma_timer()
         project = self.root / self.project

@@ -14,6 +14,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   renameSync,
   rmSync,
 } from 'node:fs'
@@ -33,7 +34,7 @@ const SHA = /^sha256:[a-f0-9]{64}$/u
 const HEX = /^[a-f0-9]{64}$/u
 const MANIFEST_FILES = ['template.json', 'manifest.json'] as const
 const TOOLCHAINS = new Set(['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'])
-const LIBRARIES = new Set(['HAL', 'LL'])
+const LIBRARIES = new Set(['HAL', 'LL', 'STD'])
 const TEMPLATE_KINDS = new Set(['starter', 'reference'])
 const MAX_ENTRIES = 10_000
 const MAX_FILE_BYTES = 256 * 1024 * 1024
@@ -49,7 +50,7 @@ export interface TemplateSupport {
   readonly series: string
   readonly part: string
   readonly packageName: string
-  readonly library: 'HAL' | 'LL'
+  readonly library: 'HAL' | 'LL' | 'STD'
   readonly toolchain: 'MDK-ARM' | 'IAR' | 'EIDE' | 'Makefile' | 'CMake'
   readonly sdkVersion: string
   readonly devicePack?: string
@@ -161,7 +162,7 @@ function supportAt(value: unknown, index: number): TemplateSupport {
     series,
     part,
     packageName,
-    library: library as 'HAL' | 'LL',
+    library: library as TemplateSupport['library'],
     toolchain: toolchain as TemplateSupport['toolchain'],
     sdkVersion,
     ...(devicePack === undefined ? {} : { devicePack }),
@@ -190,10 +191,12 @@ function generatorAt(value: unknown): ProjectSkillGenerator {
   const entrySha256 = value['entrySha256']
   const profiles = value['profiles']
   const data = text(value['data'])
+  const dataSource = value['dataSource']
   if (entry === undefined || !isProjectSkillRelativePath(entry) || engineVersion === undefined
     || typeof entrySha256 !== 'string' || !SHA.test(entrySha256) || !Array.isArray(profiles) || profiles.length === 0
     || !profiles.every(profile => typeof profile === 'string' && /^[A-Za-z0-9_-]+$/u.test(profile))
-    || data === undefined || !isProjectSkillRelativePath(data)) {
+    || data === undefined || !isProjectSkillRelativePath(data)
+    || (dataSource !== undefined && dataSource !== 'knowledge')) {
     fail('template_invalid', 'generator is invalid')
   }
   return {
@@ -204,6 +207,7 @@ function generatorAt(value: unknown): ProjectSkillGenerator {
     entrySha256,
     profiles: [...profiles],
     data,
+    ...(dataSource === undefined ? {} : { dataSource }),
   }
 }
 
@@ -382,6 +386,9 @@ export class TemplateStore {
   }
 
   directory(templateId: string, version: string): string {
+    if (!TEMPLATE_ID.test(templateId) || !TEMPLATE_VERSION.test(version)) {
+      fail('template_invalid', 'invalid template id or version')
+    }
     return join(this.root, templateId, version)
   }
 
@@ -451,8 +458,18 @@ export class TemplateStore {
     }
   }
 
-  remove(templateId: string, version: string): void {
-    rmSync(this.directory(templateId, version), { recursive: true, force: true })
+  remove(templateId: string, version: string, expectedContentFingerprint?: string): void {
+    const directory = this.directory(templateId, version)
+    if (!existsSync(directory)) return
+    const target = realpathSync(directory)
+    if (lstatSync(this.root).isSymbolicLink() || !lstatSync(directory).isDirectory()
+      || target !== join(realpathSync(this.root), templateId, version)) {
+      fail('template_invalid', 'template removal target is outside the template store or linked')
+    }
+    if (expectedContentFingerprint !== undefined && inspectTemplate(target).contentFingerprint !== expectedContentFingerprint) {
+      fail('template_fingerprint_mismatch', '模板内容已变化，请刷新列表后重新确认卸载')
+    }
+    rmSync(target, { recursive: true, force: true })
   }
 
   readSkill(templateId: string, version: string, contentFingerprint: string, path: string): {

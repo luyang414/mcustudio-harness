@@ -2,6 +2,7 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import type {
   ProjectCreationPreviewResult,
+  ProjectCreationReceipt,
   ProjectCreationRequest,
   ProjectCreationResult,
 } from '@agent-desktop/desktop-protocol'
@@ -11,13 +12,14 @@ export interface ProjectCreationHost {
   preview(input: ProjectCreationRequest, context: ProjectCreationContext): Promise<ProjectCreationPreviewResult>
   create(previewId: string, context: ProjectCreationContext): Promise<ProjectCreationResult>
   cancelPreview(previewId: string, context: Pick<ProjectCreationContext, 'windowId' | 'frameId'>): boolean
-  readReceipt(projectRoot: string): Promise<unknown>
+  readReceipt(projectRoot: string): Promise<ProjectCreationReceipt | null>
 }
 
 export interface ProjectCreationIpcOptions {
   readonly host: () => ProjectCreationHost | undefined
   readonly requireFrame: (event: IpcMainInvokeEvent) => void
   readonly context: (event: IpcMainInvokeEvent) => ProjectCreationContext
+  readonly onCreated: (event: IpcMainInvokeEvent, receipt: ProjectCreationReceipt) => void
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -40,7 +42,9 @@ export function registerProjectCreationIpc(ipcMain: Pick<IpcMain, 'handle'>, opt
     options.requireFrame(event)
     const previewId = record(raw)['previewId']
     if (typeof previewId !== 'string' || previewId === '') throw new Error('无效的预览 ID')
-    return host(options).create(previewId, options.context(event))
+    const result = await host(options).create(previewId, options.context(event))
+    if (result.status === 'ok') options.onCreated(event, result.receipt)
+    return result
   })
   ipcMain.handle('desktop:project-creation-cancel', (event, raw: unknown) => {
     options.requireFrame(event)

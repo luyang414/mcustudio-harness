@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -115,6 +115,20 @@ describe('用户级工程模板库', () => {
     store.remove('demo', '0.1.0')
     expect(store.list()).toHaveLength(0)
     expect(existsSync(installed.directory)).toBe(false)
+  })
+
+  it('卸载拒绝越界路径和指向模板库外的目录链接', () => {
+    const root = temp()
+    const library = join(root, 'library')
+    const external = join(root, '0.1.0')
+    mkdirSync(library)
+    writeFile(external, 'marker.txt', 'outside template library')
+    symlinkSync(root, join(library, 'linked'), 'junction')
+    const store = new TemplateStore({ root: library })
+
+    expect(() => store.remove('..', '0.1.0')).toThrow()
+    expect(() => store.remove('linked', '0.1.0')).toThrow()
+    expect(existsSync(join(external, 'marker.txt'))).toBe(true)
   })
 
   it('安装后可按模板 ID/版本重新获取，且指纹不匹配时拒绝', () => {

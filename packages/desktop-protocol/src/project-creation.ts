@@ -1,6 +1,6 @@
 /** 新建工程弹窗与 Main 创建服务之间的协议。 */
 
-export type ProjectCreationLibrary = 'HAL' | 'LL'
+export type ProjectCreationLibrary = 'HAL' | 'LL' | 'STD'
 export type ProjectCreationToolchain = 'MDK-ARM' | 'IAR' | 'EIDE' | 'Makefile' | 'CMake'
 
 export interface ProjectCreationTemplatePin {
@@ -21,7 +21,12 @@ export interface ProjectCreationContents {
     readonly title: string
     readonly version?: string
   }[]
-  readonly sdk?: { readonly version: string; readonly root: string }
+  readonly sdk?: {
+    readonly version: string
+    readonly root: string
+    readonly libraries?: readonly string[]
+    readonly toolchains?: readonly string[]
+  }
   readonly devicePacks: readonly { readonly id: string; readonly version: string }[]
 }
 
@@ -47,6 +52,7 @@ export interface ProjectCreationRequest {
   readonly series?: string
   readonly library: ProjectCreationLibrary
   readonly toolchain: ProjectCreationToolchain
+  readonly buildAfterCreate?: boolean
 }
 
 export interface ProjectCreationPreview {
@@ -87,6 +93,7 @@ export interface ProjectCreationReceipt {
   readonly files: readonly string[]
   readonly warnings: readonly string[]
   readonly createdAt: string
+  readonly buildAfterCreate?: boolean
 }
 
 export interface ProjectCreationFailure {

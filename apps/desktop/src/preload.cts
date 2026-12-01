@@ -327,6 +327,7 @@ const api = Object.freeze({
     }),
     studioAssets: Object.freeze<StudioAssetCatalogApi>({
       catalog: () => ipcRenderer.invoke('desktop:studio-assets-catalog'),
+      removeTemplate: input => ipcRenderer.invoke('desktop:studio-assets-remove-template', input),
       download: input => ipcRenderer.invoke('desktop:studio-assets-download', input),
     }),
     hardware: Object.freeze<HardwareViewsApi>({

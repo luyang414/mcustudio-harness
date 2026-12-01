@@ -23,7 +23,7 @@
 | 15 | [2026-11-30-clock-tree-view-plan.md](plans/2026-11-30-clock-tree-view-plan.md) | 时钟树整图与 clock 契约计划（T0–T5 完成） |
 | 16 | [2026-11-30-peripheral-configuration-plan.md](plans/2026-11-30-peripheral-configuration-plan.md) | 外设配置、SDK 参数与查询 |
 | 17 | [2026-11-30-project-panel-shared-knowledge-plan.md](plans/2026-11-30-project-panel-shared-knowledge-plan.md) | 项目侧栏与共享知识版本计划 |
-| 18 | [2026-11-30-vendor-project-and-knowledge-library-plan.md](plans/2026-11-30-vendor-project-and-knowledge-library-plan.md) | 零知识包建工程、厂商模板与全局知识包管理 |
+| 18 | [2026-11-30-vendor-project-and-knowledge-library-plan.md](plans/2026-11-30-vendor-project-and-knowledge-library-plan.md) | 知识库管理与新建工程 |
 
 ## 阅读顺序
 

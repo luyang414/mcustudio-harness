@@ -47,6 +47,8 @@ SOFTWARE.
 
 ## npm 运行时依赖
 
+- `7z-wasm` 提供 7-Zip 的 WebAssembly 解码器。`License.txt` 和 `unRarLicense.txt` 随依赖进入安装包。源码和构建脚本见 [7z-wasm](https://github.com/use-strict/7z-wasm)。
+
 `react`、`react-dom`、`diff`、`clsx` 等生产依赖的许可文本由各自 npm 包内的 LICENSE 文件提供；
 打包时由 electron-builder 随 `node_modules` 一并收集，不在此重复。
 

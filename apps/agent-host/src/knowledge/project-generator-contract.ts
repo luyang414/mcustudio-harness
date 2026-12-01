@@ -1,5 +1,5 @@
 export type ProjectGeneratorToolchain = 'MDK-ARM' | 'IAR' | 'EIDE' | 'Makefile' | 'CMake'
-export type ProjectGeneratorLibrary = 'HAL' | 'LL'
+export type ProjectGeneratorLibrary = 'HAL' | 'LL' | 'STD'
 
 export interface ProjectGeneratorPin {
   readonly skillId: string
@@ -10,6 +10,7 @@ export interface ProjectGeneratorPin {
 export interface ProjectGeneratorRequest {
   readonly projectRoot: string
   readonly sdkRoot: string
+  readonly knowledgeDirectory?: string
   readonly sdkVersion: string
   readonly part: string
   readonly package: string
@@ -29,6 +30,7 @@ export interface ProjectGeneratorConfirmation {
   readonly planHash: string
   readonly projectRoot: string
   readonly sdkRoot: string
+  readonly knowledgeDirectory?: string
   readonly toolchain: string
 }
 

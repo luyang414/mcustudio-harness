@@ -1,18 +1,21 @@
 import { renderToStaticMarkup } from 'react-dom/server'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
+  creationBlocker,
   ProjectCreationDialog,
   ProjectCreationReceiptView,
-  creationCanSubmit,
-  creationPrefill,
+  canCreateFromKnowledge,
+  createFromForm,
   loadProjectCreationReceipt,
   openCreatedProject,
+  projectPathPreview,
   studioAssetParts,
   templatesFor,
   visibleStudioAssets,
 } from '../src/mcu/ProjectCreationDialog'
-import { ProjectCreationReceiptAction, ProjectCreationReceiptPanel } from '../src/mcu/ProjectCreationReceiptPanel'
-import type { ProjectCreationPreview, ProjectCreationReceipt, StudioAssetRow } from '../../src/project-creation-ui'
+import { ProjectCreationReceiptPanel } from '../src/mcu/ProjectCreationReceiptPanel'
+import { KnowledgePackagesPage } from '../src/mcu/KnowledgePackagesPage'
+import type { ProjectCreationApi, ProjectCreationPreview, ProjectCreationReceipt, ProjectCreationRequest, StudioAssetRow } from '../../src/project-creation-ui'
 
 const knowledge: StudioAssetRow = {
   assetId: 'kb-mcu-puya-py32f072e', skillId: 'kb-mcu-puya-py32f072e', kind: 'knowledge', version: '0.1.23',
@@ -41,23 +44,191 @@ describe('新建工程 UI', () => {
     expect(visibleStudioAssets([knowledge, template], '', 'knowledge', true)).toEqual([knowledge])
     expect(studioAssetParts(knowledge)).toEqual(['PY32F072R1BT7-E'])
     expect(templatesFor([knowledge, template], knowledge, 'PY32F072R1BT7-E')).toEqual([template])
-    expect(creationPrefill(knowledge)).toEqual({ knowledge })
-    expect(creationPrefill(template)).toEqual({ template })
+    expect(canCreateFromKnowledge([knowledge, template], knowledge)).toBe(true)
+    expect(canCreateFromKnowledge([knowledge, template], template)).toBe(false)
+    expect(canCreateFromKnowledge([knowledge], knowledge)).toBe(false)
+    expect(canCreateFromKnowledge([knowledge, template], { ...knowledge, category: 'temperature-sensor' })).toBe(false)
+    expect(canCreateFromKnowledge([knowledge, template], { ...knowledge, localOnly: true })).toBe(false)
+    expect(canCreateFromKnowledge([knowledge, template], { ...knowledge, conflict: true })).toBe(false)
+  })
+
+  it('知识库只在可创建的芯片卡片显示创建工程入口', () => {
+    vi.stubGlobal('window', {})
+    try {
+      const unsupported = { ...knowledge, assetId: 'unsupported', title: '其他 MCU',
+        target: { ...knowledge.target, parts: ['PY32F072C1BT7-E'] } }
+      const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}}
+        assets={[knowledge, template, unsupported]} projectCreation={{} as ProjectCreationApi} />)
+      expect(html.match(/>创建工程<\/button>/gu)).toHaveLength(1)
+      expect(html).toMatch(/<article[^>]*>(?:(?!<\/article>).)*普冉 PY32F072E 知识包(?:(?!<\/article>).)*>创建工程<\/button>/u)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('知识库条目把料号标为适用型号，次要信息默认折叠', () => {
+    vi.stubGlobal('window', {})
+    try {
+      const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}}
+        assets={[knowledge]} />)
+      expect(html).toContain('适用型号 PY32F072R1BT7-E')
+      expect(html).not.toContain('系列 PY32F072E')
+      expect(html).toContain('资料 · SDK · Pack')
+      expect(html).not.toMatch(/<details[^>]*open/u)
+      expect(html).toContain('Vendor terms')
+      expect(html).not.toContain('>可获取<')
+      expect(html).not.toContain('仅限本机使用')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('仅在已安装的工程模板版本显示卸载按钮', () => {
+    vi.stubGlobal('window', { mcuDesktop: { mcu: { studioAssets: { removeTemplate: vi.fn() } } } })
+    try {
+      const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}}
+        assets={[{ ...template, installed: true }, { ...template, version: '0.2.0' }]} />)
+      expect(html).toContain('aria-label="卸载 普冉模板 0.1.0"')
+      expect(html).not.toContain('aria-label="卸载 普冉模板 0.2.0"')
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('仅在已安装筛选中显示后台目录没有的本机版本', () => {
+    const localTemplate: StudioAssetRow = { ...template, version: '0.1.1', installed: true, localOnly: true }
+    const rows = [knowledge, template, localTemplate]
+
+    expect(visibleStudioAssets(rows, '', 'all', false)).toEqual([knowledge, template])
+    expect(visibleStudioAssets(rows, 'puya', 'project-template', false)).toEqual([template])
+    expect(visibleStudioAssets(rows, '', 'all', true)).toEqual([knowledge, localTemplate])
   })
 
   it('渲染创建弹窗的字段、资源和参考模板标识', () => {
     const html = renderToStaticMarkup(<ProjectCreationDialog
-      open assets={[knowledge, template]} prefill={{ knowledge, template }}
+      open assets={[knowledge, template]} prefill={{ knowledge }}
       api={undefined} onClose={() => {}} onCreated={async () => {}} />
     )
-    expect(html).toContain('role="dialog"')
+    expect(html).toContain('<dialog')
     expect(html).toContain('新建工程')
-    expect(html).toContain('器件知识')
+    expect(html).toContain('<details')
+    expect(html).not.toContain('<details open')
+    expect(html).toContain('含许可条款')
+    expect(html).toContain('芯片')
+    expect(html).toContain('保存位置')
+    expect(html).toMatch(/>普冉<\/option>/u)
+    expect(html).toContain('普冉 PY32F072E 知识包')
     expect(html).toContain('工程模板')
     expect(html).toContain('基础工程')
-    expect(html).toContain('SDK 1.1.2')
-    expect(html).toContain('许可 Vendor terms')
+    expect(html).toMatch(/SDK<\/dt>(?:<!-- -->)?<dd>1\.1\.2/u)
+    expect(html).toContain('创建后让助手编译一次')
+    expect(html).toMatch(/type="checkbox"[^>]*checked=""/u)
+    expect(html).not.toContain('预览工程')
+    expect(html).toMatch(/许可<\/dt>(?:<!-- -->)?<dd>Vendor terms/u)
     expect(html).toContain('Puya.PY32F0xx_DFP.1.2.6')
+  })
+
+  it('按知识包约束过滤模板组合并默认使用 MDK-ARM', () => {
+    const source: StudioAssetRow = {
+      ...knowledge, contents: { ...knowledge.contents!, sdk: {
+        ...knowledge.contents!.sdk!, libraries: ['HAL'], toolchains: ['IAR', 'MDK-ARM'],
+      } },
+    }
+    const mdk = template.supports![0]!
+    const multi: StudioAssetRow = { ...template, supports: [
+      { ...mdk, toolchain: 'IAR' }, { ...mdk, library: 'LL' }, { ...mdk, toolchain: 'EIDE' }, mdk,
+    ] }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={[source, multi]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain('value="MDK-ARM" selected=""')
+    expect(html).toContain('value="IAR"')
+    expect(html).not.toContain('value="LL"')
+    expect(html).not.toContain('value="EIDE"')
+    expect(html).toContain('value="puya@0.1.0" selected=""')
+  })
+
+  it('只列出 MCU 并在可用组合中优先选择 MDK-ARM', () => {
+    const sensor: StudioAssetRow = { ...knowledge, assetId: 'sensor', category: 'temperature-sensor', title: '温度传感器' }
+    const support = template.supports![0]!
+    const multi: StudioAssetRow = { ...template, supports: [
+      { ...support, toolchain: 'IAR' }, { ...support, library: 'LL' },
+    ] }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={[sensor, knowledge, multi]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain('value="LL" selected=""')
+    expect(html).toContain('value="MDK-ARM" selected=""')
+    expect(html).not.toContain('温度传感器')
+    expect(visibleStudioAssets([sensor, knowledge], '', 'knowledge', false)).toEqual([knowledge])
+  })
+
+  it('保存位置和工程名称组成最终路径', () => {
+    expect(projectPathPreview('C:\\', 'Demo')).toBe('C:\\Demo')
+    expect(projectPathPreview('\\\\host\\share\\', 'Demo')).toBe('\\\\host\\share\\Demo')
+    expect(projectPathPreview('/workspace/', 'demo')).toBe('/workspace/demo')
+    expect(projectPathPreview('/workspace/', ' ')).toBe('')
+  })
+
+  it('同一组合有多个模板时等待选择，按钮不禁用', () => {
+    const other: StudioAssetRow = { ...template, assetId: 'puya-example', templateKind: 'reference' }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={[knowledge, template, other]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain('请选择工程模板')
+    expect(html).not.toMatch(/<button[^>]+disabled=""[^>]+aria-label="创建工程"/u)
+  })
+
+  it('同一模板覆盖多个料号时展示当前料号的配置', () => {
+    const part = 'PY32F072C1BT7-E'
+    const otherKnowledge = { ...knowledge, target: { ...knowledge.target, parts: [part, 'PY32F072R1BT7-E'] } }
+    const multiPartTemplate: StudioAssetRow = { ...template, supports: [template.supports![0]!,
+      { series: 'PY32F072E', part, packageName: 'LQFP48', library: 'HAL', toolchain: 'MDK-ARM', sdkVersion: '1.1.2' },
+    ] }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={[otherKnowledge, multiPartTemplate]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain('普冉模板 0.1.0')
+    expect(html).toMatch(/模板前置<\/dt>(?:<!-- -->)?<dd>按工具链检查/u)
+  })
+
+  it('缺项时按缺失顺序给出提示，齐全时返回 undefined', () => {
+    const api = {} as ProjectCreationApi
+    const support = template.supports![0]!
+    const complete = { api, knowledge, template, support, projectPath: 'D:/work/demo' }
+    expect(creationBlocker(complete)).toBeUndefined()
+    expect(creationBlocker({ ...complete, api: undefined })).toContain('未提供新建工程接口')
+    expect(creationBlocker({ ...complete, knowledge: undefined })).toContain('选择可用芯片')
+    expect(creationBlocker({ ...complete, template: undefined })).toContain('选择工程模板')
+    expect(creationBlocker({ ...complete, support: undefined })).toContain('库与工具链')
+    expect(creationBlocker({ ...complete, projectPath: '' })).toContain('选择保存位置')
+  })
+
+  it('当前型号没有模板时提示原因，按钮不禁用', () => {
+    const unsupported = { ...knowledge, target: { ...knowledge.target, parts: ['PY32F072C1BT7-E'] } }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={[unsupported, template]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain('当前型号没有可用的工程模板')
+    expect(html).not.toMatch(/<button[^>]+disabled=""[^>]+aria-label="创建工程"/u)
+  })
+
+  it('保留旧版知识包时，新建工程选用含 SDK 信息的版本', () => {
+    const { contents: _contents, ...legacy } = knowledge
+    const current: StudioAssetRow = { ...knowledge, version: '0.1.24' }
+    const html = renderToStaticMarkup(<ProjectCreationDialog open
+      assets={[{ ...legacy, localOnly: true }, current, template]}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain(`value="${current.assetId}@0.1.24" selected=""`)
+    expect(html).not.toContain(`value="${legacy.assetId}@0.1.23"`)
+  })
+
+  it('同一资源有多个发布版本时默认选最新版，并保留知识库条目的预填版本', () => {
+    const newerKnowledge = { ...knowledge, version: '0.1.27' }
+    const newerTemplate = { ...template, version: '0.2.1' }
+    const assets = [knowledge, newerKnowledge, template, newerTemplate]
+    const html = renderToStaticMarkup(<ProjectCreationDialog open assets={assets}
+      onClose={() => {}} onCreated={async () => {}} />)
+    expect(html).toContain(`value="${newerKnowledge.assetId}@0.1.27" selected=""`)
+    expect(html).toContain(`value="${newerTemplate.assetId}@0.2.1" selected=""`)
+    const prefilled = renderToStaticMarkup(<ProjectCreationDialog open assets={assets}
+      prefill={{ knowledge }} onClose={() => {}} onCreated={async () => {}} />)
+    expect(prefilled).toContain(`value="${knowledge.assetId}@0.1.23" selected=""`)
   })
 
   it('渲染可重读的创建回执', () => {
@@ -81,10 +252,34 @@ describe('新建工程 UI', () => {
     expect(retried.receipt).toBe(receipt)
     expect(retried.openError).toBeUndefined()
     expect(attempts).toBe(2)
-    const preview = {} as ProjectCreationPreview
-    expect(creationCanSubmit(false, undefined)).toBe(false)
-    expect(creationCanSubmit(true, preview)).toBe(false)
-    expect(creationCanSubmit(false, preview)).toBe(true)
+
+  })
+
+  it('一次提交先预检再按同一预览 ID 创建，预检失败时停止', async () => {
+    const request = { projectName: 'demo', buildAfterCreate: true } as ProjectCreationRequest
+    const calls: string[] = []
+    const api = {
+      preview: async (input: ProjectCreationRequest) => {
+        expect(input).toBe(request)
+        calls.push('preview')
+        return { status: 'ok', preview: { previewId: 'attempt' } as ProjectCreationPreview } as const
+      },
+      cancelPreview: vi.fn(async () => true),
+      create: async (id: string) => {
+        calls.push(id)
+        return { status: 'ok', receipt, warnings: [] } as const
+      },
+    }
+    await expect(createFromForm(api, request)).resolves.toMatchObject({ status: 'ok', receipt })
+    expect(calls).toEqual(['preview', 'attempt'])
+    const failure = { status: 'failed', stage: 'preview', message: '目标目录非空' } as const
+    await expect(createFromForm({ ...api, preview: async () => failure }, request)).resolves.toBe(failure)
+    expect(calls).toEqual(['preview', 'attempt'])
+    expect(api.cancelPreview).not.toHaveBeenCalled()
+
+    const busy = { status: 'target_busy', message: '目标正被使用' } as const
+    await expect(createFromForm({ ...api, create: async () => busy }, request)).resolves.toBe(busy)
+    expect(api.cancelPreview).toHaveBeenCalledExactlyOnceWith('attempt')
   })
 
   it('重开时从项目视图读取创建回执，接口缺失返回 null', async () => {
@@ -93,13 +288,10 @@ describe('新建工程 UI', () => {
     await expect(loadProjectCreationReceipt(undefined, receipt.projectRoot)).resolves.toBeNull()
   })
 
-  it('工程视图和会话顶部都能渲染同一份结构化回执', () => {
+  it('工程视图渲染结构化创建回执', () => {
     const panel = renderToStaticMarkup(<ProjectCreationReceiptPanel projectRoot={receipt.projectRoot} receipt={receipt} />)
-    const header = renderToStaticMarkup(<ProjectCreationReceiptAction workspaceRoot={receipt.projectRoot} receipt={receipt} />)
     expect(panel).toContain('工程已创建')
     expect(panel).toContain('D:/work/demo')
-    expect(header).toContain('创建回执')
-    expect(header).toContain('D:/work/demo')
-    expect(header).toContain('Core/main.c')
+    expect(panel).toContain('Core/main.c')
   })
 })

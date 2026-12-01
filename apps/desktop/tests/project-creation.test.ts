@@ -32,6 +32,8 @@ const template = {
   title: '普冉模板',
   skillName: 'mcu-project-puya',
   directory: temp(),
+  supports: [{ series: 'PY32F072E', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
+    sdkVersion: '1.1.2', library: 'HAL', toolchain: 'MDK-ARM' }],
   generatorManifest: {
     content_fingerprint: fingerprint,
     generator: {
@@ -49,6 +51,7 @@ const knowledge = (): CreationKnowledgeResource & { installs: number } => ({
     contents: { documents: [], sdk: { version: '1.1.2', root: 'sdk' }, devicePacks: [] },
   },
   sdk: { version: '1.1.2', root: sdkRoot },
+  directory: sdkRoot,
   installs: 0,
   install() { this.installs += 1 },
 })
@@ -129,7 +132,7 @@ describe('Main 工程创建服务', () => {
   it('预览缺失目标，一次确认后生成、写配置并返回可重读回执', async () => {
     const parent = temp()
     const { service, config } = setup()
-    const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    const preview = await service.preview({ ...request(parent), buildAfterCreate: true }, { windowId: 1, frameId: 1 })
     expect(preview).toMatchObject({ status: 'ok', preview: { projectRoot: join(parent, 'demo'), sdk: { version: '1.1.2' } } })
     if (preview.status !== 'ok') throw new Error('preview failed')
     expect(existsSync(preview.preview.projectRoot)).toBe(false)
@@ -140,8 +143,10 @@ describe('Main 工程创建服务', () => {
     expect(existsSync(join(parent, 'demo', 'Core', 'main.c'))).toBe(true)
     expect(config.published).toBe(1)
     expect(config.references).toBe(1)
-    expect(readProjectCreationReceipt(join(parent, 'demo'))).toMatchObject({ projectRoot: join(parent, 'demo'), planHash })
+    expect(readProjectCreationReceipt(join(parent, 'demo'))).toMatchObject({ projectRoot: join(parent, 'demo'), planHash, buildAfterCreate: true })
     expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })).toEqual(created)
+    expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 2 })).toMatchObject({ status: 'preview_expired' })
+    expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1, readOnly: true })).toMatchObject({ status: 'failed' })
   })
 
   it('已存在空目录可直接创建，保留目录', async () => {
@@ -168,6 +173,24 @@ describe('Main 工程创建服务', () => {
     const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
     if (preview.status !== 'ok') throw new Error(preview.message)
     expect(await service.create(preview.preview.previewId, { windowId: 2, frameId: 1 })).toMatchObject({ status: 'preview_expired' })
+  })
+
+  it('按实际模板和知识包校验库类型与工具链，组合不兼容时不运行生成器', async () => {
+    const target = request(temp())
+    const ctx = { windowId: 1, frameId: 1 }
+    const generator = fakeGenerator({ onPlan: () => { throw new Error('unexpected plan') } })
+    const { service } = setup({ generator })
+    await expect(service.preview({ ...target, toolchain: 'IAR' }, ctx)).resolves.toMatchObject({
+      status: 'failed', stage: 'preview', message: expect.stringContaining('工程模板不支持'),
+    })
+    const pack = knowledge()
+    const restricted = setup({ generator, knowledge: { ...pack, preview: {
+      ...pack.preview, contents: { documents: [], devicePacks: [],
+        sdk: { version: '1.1.2', root: 'sdk', libraries: ['LL'] } },
+    } } })
+    await expect(restricted.service.preview(target, ctx)).resolves.toMatchObject({
+      status: 'failed', stage: 'preview', message: expect.stringContaining('知识包不支持'),
+    })
   })
 
   it('过期预览不能创建，且可取消', async () => {
@@ -239,6 +262,8 @@ describe('Main 工程创建服务', () => {
     if (first.status !== 'ok' || second.status !== 'ok') throw new Error('preview failed')
     const running = service.create(first.preview.previewId, { windowId: 1, frameId: 1 })
     await Promise.resolve()
+    expect(await service.create(first.preview.previewId, { windowId: 2, frameId: 1 }))
+      .toMatchObject({ status: 'preview_expired' })
     expect(await service.create(second.preview.previewId, { windowId: 1, frameId: 1 }))
       .toMatchObject({ status: 'target_busy' })
     release()

@@ -172,6 +172,7 @@ function verifyStage() {
     '@agent-desktop/desktop-protocol',
     '@earendil-works/pi-coding-agent',
     'koffi',
+    '7z-wasm',
     'node-pty',
     '@xterm/headless',
     '@xterm/addon-serialize',

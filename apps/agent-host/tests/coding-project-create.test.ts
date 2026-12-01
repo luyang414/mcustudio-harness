@@ -40,6 +40,29 @@ describe('conversation project creation', () => {
     expect(service.knowledgeBinding()?.skills).toEqual([])
   })
 
+  it('loads only the selected series profile from the installed knowledge pack', async () => {
+    const workspace = fixture.temp()
+    const preferences = fixture.temp()
+    const { reviewFile } = installStudioResources(preferences, true)
+    const service = await fixture.open(workspace, [
+      { toolCalls: [{ id: 'resolve-split-template', name: 'mcu_project', arguments: {
+        action: 'resolve', templateId: 'puya', part: 'PY32F072R1BT7-E',
+      } }] },
+      { text: '工程参数已找到。' },
+    ], { env: {
+      MCU_PREFERENCE_DIR: preferences,
+      MCU_STATE_ROOT: join(preferences, 'state'),
+      MCU_KNOWLEDGE_REVIEWS: reviewFile,
+    } })
+    await service.start()
+    await service.prompt('查找普冉模板和 PY32F072E 工程参数')
+    const result = service.snapshot().coding?.toolCalls.find(call => call.id === 'resolve-split-template')?.result
+    expect(JSON.parse(result!)).toMatchObject({
+      status: 'ready', templateVersion: '0.2.0', series: 'PY32F072E', package: 'LQFP64', sdkVersion: '1.1.2',
+    })
+    expect(readdirSync(workspace)).toEqual([])
+  })
+
   it('rejects an installed template without a matching review record', async () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()

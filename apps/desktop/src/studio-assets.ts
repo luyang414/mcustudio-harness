@@ -3,35 +3,45 @@
  * 这里只做目录解析、下载与本地状态合并；安装动作由模板库/知识包库负责。
  */
 import { createHash } from 'node:crypto'
-import { copyFileSync, readFileSync } from 'node:fs'
 import { open } from 'node:fs/promises'
-import { fileURLToPath } from 'node:url'
 import type { KnowledgeContentsView } from './knowledge-skills-contract.js'
+import type { StudioAssetSupport } from './project-creation-ui.js'
+import type { StudioArchiveFormat } from './knowledge-archive.js'
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/u
 const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/iu
 const VERSION = /^[0-9][0-9A-Za-z._+-]{0,63}$/u
 const CATALOG_BYTES = 2 * 1024 * 1024
 const ARCHIVE_BYTES = 512 * 1024 * 1024
-const LIBRARIES = new Set(['HAL', 'LL'])
+const LIBRARIES = new Set(['HAL', 'LL', 'STD'])
 const TOOLCHAINS = new Set(['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'])
 const TEMPLATE_KINDS = new Set(['starter', 'reference'])
+const STUDIO_ASSET_API_PATH = '/app-api/studio-assets/v1'
+const STUDIO_ASSET_ARCHIVE_PATH = /^\/app-api\/studio-assets\/v1\/releases\/\d+\/archive$/u
+export const STUDIO_ASSET_CATALOG_PATH = `${STUDIO_ASSET_API_PATH}/catalog`
+
+function loopbackHttpOrigin(url: URL | undefined): string | undefined {
+  return url?.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ? url.origin : undefined
+}
+
+function allowedNetworkUrl(url: URL, catalogUrl: URL | undefined): boolean {
+  return url.username === '' && url.password === ''
+    && (url.protocol === 'https:' || (url.protocol === 'http:' && url.origin === catalogUrl?.origin))
+}
+
+function resolveArchiveUrl(url: string, catalogUrl: URL | undefined): URL {
+  if (catalogUrl?.pathname.endsWith(STUDIO_ASSET_CATALOG_PATH) && url.startsWith(`${STUDIO_ASSET_API_PATH}/`)) {
+    const prefix = catalogUrl.pathname.slice(0, -STUDIO_ASSET_CATALOG_PATH.length)
+    return new URL(`${prefix}${url}`, catalogUrl)
+  }
+  return new URL(url, catalogUrl)
+}
 
 export type StudioAssetKind = 'knowledge' | 'project-template'
 
-export interface StudioAssetSupport {
-  readonly series: string
-  readonly part: string
-  readonly packageName: string
-  readonly library: 'HAL' | 'LL'
-  readonly toolchain: 'MDK-ARM' | 'IAR' | 'EIDE' | 'Makefile' | 'CMake'
-  readonly sdkVersion: string
-  readonly devicePack?: string
-}
-
 export interface StudioAssetArchive {
   readonly url: string
-  readonly archiveFormat: 'zip'
+  readonly archiveFormat: StudioArchiveFormat
   readonly sha256: string
   readonly bytes: number
 }
@@ -44,6 +54,7 @@ export interface StudioAssetCatalogEntry {
   readonly version: string
   readonly title: string
   readonly vendor: string
+  readonly vendorDisplayName?: string
   readonly contentFingerprint: string
   readonly distribution: 'local_only' | 'distributable'
   readonly license?: string
@@ -116,11 +127,19 @@ function supportAt(value: unknown): StudioAssetSupport | undefined {
     || (row['devicePack'] !== undefined && devicePack === undefined)) return undefined
   return {
     series, part, packageName,
-    library: library as 'HAL' | 'LL',
+    library: library as StudioAssetSupport['library'],
     toolchain: toolchain as StudioAssetSupport['toolchain'],
     sdkVersion,
     ...(devicePack === undefined ? {} : { devicePack }),
   }
+}
+
+function sdkOptions(value: unknown, field: string): readonly string[] | undefined {
+  if (value === undefined || value === null) return undefined
+  if (!Array.isArray(value) || value.some(option => text(option) === undefined)) {
+    throw new Error(`资源目录 contents.sdk.${field} 无效`)
+  }
+  return value
 }
 
 function contentsAt(value: unknown): KnowledgeContentsView | undefined {
@@ -136,13 +155,15 @@ function contentsAt(value: unknown): KnowledgeContentsView | undefined {
       || (doc['version'] !== undefined && version === undefined)) return []
     return [{ kind: kind as KnowledgeContentsView['documents'][number]['kind'], title, ...(version === undefined ? {} : { version }) }]
   })
-  let sdk: { version: string; root: string } | undefined
+  let sdk: KnowledgeContentsView['sdk']
   if (row['sdk'] !== undefined) {
     const value = record(row['sdk'])
     const version = text(value['version'])
     const root = text(value['root'])
     if (version === undefined || root === undefined) throw new Error('资源目录 contents.sdk 无效')
-    sdk = { version, root }
+    const libraries = sdkOptions(value['libraries'], 'libraries')
+    const toolchains = sdkOptions(value['toolchains'], 'toolchains')
+    sdk = { version, root, ...(libraries === undefined ? {} : { libraries }), ...(toolchains === undefined ? {} : { toolchains }) }
   }
   const devicePacks = (Array.isArray(row['devicePacks']) ? row['devicePacks'] : []).flatMap(item => {
     const pack = record(item)
@@ -153,36 +174,36 @@ function contentsAt(value: unknown): KnowledgeContentsView | undefined {
   return { documents, ...(sdk === undefined ? {} : { sdk }), devicePacks }
 }
 
-function archiveAt(value: unknown): StudioAssetArchive {
+function archiveAt(value: unknown, catalogUrl?: URL): StudioAssetArchive {
   const row = record(value)
   const url = text(row['url'])
   const archiveFormat = row['archiveFormat']
   const sha256 = row['sha256']
   const bytes = row['bytes']
-  if (url === undefined || archiveFormat !== 'zip' || typeof sha256 !== 'string' || !SHA256.test(sha256)
+  if (url === undefined || (archiveFormat !== 'zip' && archiveFormat !== '7z') || typeof sha256 !== 'string' || !SHA256.test(sha256)
     || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > ARCHIVE_BYTES) {
     throw new Error('资源目录附件信息无效')
   }
   let parsed: URL | undefined
   try {
-    parsed = new URL(url)
+    parsed = resolveArchiveUrl(url, catalogUrl)
   } catch {
     parsed = undefined
   }
-  const local = parsed?.protocol === 'file:' && process.env.MCU_STUDIO_ASSET_ALLOW_FILE === '1'
-  if (parsed !== undefined && !local && (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '')) {
-    throw new Error('资源目录附件必须使用 HTTPS')
+  if (parsed !== undefined && !allowedNetworkUrl(parsed, catalogUrl)) {
+    throw new Error('资源目录附件须使用 HTTPS 或与配置后台同源的 HTTP')
   }
-  return { url: parsed?.href ?? url, archiveFormat: 'zip', sha256, bytes }
+  return { url: parsed?.href ?? url, archiveFormat, sha256, bytes }
 }
 
-function entryAt(value: unknown): StudioAssetCatalogEntry | undefined {
+function entryAt(value: unknown, catalogUrl?: URL): StudioAssetCatalogEntry | undefined {
   const row = record(value)
   const assetId = text(row['assetId'])
   const kind = row['kind']
   const version = text(row['version'])
   const title = text(row['title'])
   const vendor = text(row['vendor'])
+  const vendorDisplayName = text(row['vendorDisplayName'])
   const contentFingerprint = row['contentFingerprint']
   const distribution = row['distribution']
   const license = row['license'] === undefined ? undefined : text(row['license'])
@@ -196,8 +217,9 @@ function entryAt(value: unknown): StudioAssetCatalogEntry | undefined {
     || (row['license'] !== undefined && license === undefined)
     || (templateKind !== undefined && (typeof templateKind !== 'string' || !TEMPLATE_KINDS.has(templateKind)))
     || (row['category'] !== undefined && category === undefined)) return undefined
-  if (distribution !== 'distributable') return undefined
-  const archive = archiveAt(row['archive'])
+  if (distribution === 'local_only' && (loopbackHttpOrigin(catalogUrl) === undefined
+    || !STUDIO_ASSET_ARCHIVE_PATH.test(text(record(row['archive'])['url']) ?? ''))) return undefined
+  const archive = archiveAt(row['archive'], catalogUrl)
   const template = kind === 'project-template'
   let supports: StudioAssetSupport[] | undefined
   if (template) {
@@ -213,6 +235,7 @@ function entryAt(value: unknown): StudioAssetCatalogEntry | undefined {
   return {
     assetId, ...(skillId === undefined ? {} : { skillId }), ...(packageId === undefined ? {} : { packageId }),
     kind, version, title, vendor, contentFingerprint, distribution,
+    ...(vendorDisplayName === undefined ? {} : { vendorDisplayName }),
     ...(license === undefined ? {} : { license }),
     ...(templateKind === undefined ? {} : { templateKind: templateKind as 'starter' | 'reference' }),
     ...(category === undefined ? {} : { category }), tags,
@@ -223,12 +246,12 @@ function entryAt(value: unknown): StudioAssetCatalogEntry | undefined {
   }
 }
 
-export function parseStudioAssetCatalog(input: unknown): readonly StudioAssetCatalogEntry[] {
+export function parseStudioAssetCatalog(input: unknown, catalogUrl?: URL): readonly StudioAssetCatalogEntry[] {
   const { format, entries } = record(input)
   if (format !== 'studio-asset-catalog/1' || !Array.isArray(entries)) throw new Error('资源目录格式无效')
   const rows = new Map<string, StudioAssetCatalogEntry>()
   for (const value of entries) {
-    const entry = entryAt(value)
+    const entry = entryAt(value, catalogUrl)
     if (entry === undefined) continue
     const key = JSON.stringify([entry.kind, entry.assetId, entry.version])
     const previous = rows.get(key)
@@ -285,42 +308,57 @@ export function mergeStudioAssetRows(
     : left.kind.localeCompare(right.kind))
 }
 
-function receiveHttps(
+function receiveResource(
   url: URL,
+  catalogUrl: URL,
   limit: number,
   timeout: number,
   fetcher: typeof fetch,
   consume: (chunk: Uint8Array) => Promise<void>,
+  allowRedirect = true,
 ): Promise<number> {
   return (async () => {
     let current = url
     for (let hop = 0; hop <= 3; hop += 1) {
-      if (current.protocol !== 'https:' || current.username !== '' || current.password !== '') throw new Error('资源源必须使用 HTTPS')
-      const response = await fetcher(current, { signal: AbortSignal.timeout(timeout), redirect: 'manual' })
-      if ([301, 302, 303, 307, 308].includes(response.status)) {
-        const location = response.headers.get('location')
-        if (location === null || location === '') throw new Error('资源源返回了空重定向')
-        const next = new URL(location, current)
-        if (next.protocol !== 'https:' || next.username !== '' || next.password !== '') throw new Error('资源重定向必须使用 HTTPS')
-        current = next
-        continue
-      }
-      if (!response.ok || response.body === null) throw new Error(`资源源不可用 (${response.status})`)
-      const reader = response.body.getReader()
-      let size = 0
+      if (!allowedNetworkUrl(current, catalogUrl)) throw new Error('资源地址须使用 HTTPS 或与配置后台同源的 HTTP')
+      const controller = new AbortController()
+      const timer = setTimeout(() => {
+        controller.abort(new DOMException('资源下载长时间无进度', 'TimeoutError'))
+      }, timeout)
+      timer.unref()
       try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          size += value.byteLength
-          if (size > limit) throw new Error('下载内容超过声明大小')
-          await consume(value)
+        const response = await fetcher(current, { signal: controller.signal, redirect: 'manual' })
+        if ([301, 302, 303, 307, 308].includes(response.status)) {
+          await response.body?.cancel().catch(() => undefined)
+          if (!allowRedirect) throw new Error('仅本机资源须由同源后台直接提供')
+          const location = response.headers.get('location')
+          if (location === null || location === '') throw new Error('资源源返回了空重定向')
+          const next = new URL(location, current)
+          if (!allowedNetworkUrl(next, current.protocol === 'https:' ? undefined : catalogUrl)) throw new Error('资源重定向须使用 HTTPS 或与配置后台同源的 HTTP')
+          current = next
+          continue
         }
+        if (!response.ok || response.body === null) throw new Error(`资源源不可用 (${response.status})`)
+        timer.refresh()
+        const reader = response.body.getReader()
+        let size = 0
+        try {
+          while (true) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value.byteLength > 0) timer.refresh()
+            size += value.byteLength
+            if (size > limit) throw new Error('下载内容超过声明大小')
+            await consume(value)
+          }
+        } finally {
+          await reader.cancel().catch(() => undefined)
+          reader.releaseLock()
+        }
+        return size
       } finally {
-        await reader.cancel().catch(() => undefined)
-        reader.releaseLock()
+        clearTimeout(timer)
       }
-      return size
     }
     throw new Error('资源重定向次数超过限制')
   })()
@@ -328,10 +366,15 @@ function receiveHttps(
 
 export async function fetchStudioAssetCatalog(url: URL, fetcher = fetch): Promise<readonly StudioAssetCatalogEntry[]> {
   const chunks: Uint8Array[] = []
-  const size = await receiveHttps(url, CATALOG_BYTES, 15_000, fetcher, async chunk => { chunks.push(chunk) })
+  const request = new URL(url)
+  if (request.pathname.endsWith(STUDIO_ASSET_CATALOG_PATH)) request.searchParams.set('archiveFormats', '7z,zip')
+  const size = await receiveResource(request, url, CATALOG_BYTES, 15_000, fetcher, async chunk => { chunks.push(chunk) })
   const body = JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown
-  const data = record(body)['data'] ?? body
-  return parseStudioAssetCatalog(data)
+  const { code, msg, data } = record(body)
+  if (code !== undefined && code !== 200) {
+    throw new Error(`后台资源目录请求失败 (${String(code)})${typeof msg === 'string' && msg !== '' ? ` ${msg}` : ''}`)
+  }
+  return parseStudioAssetCatalog(data ?? body, url)
 }
 
 /** 调用方拥有临时目录；目录 URL 用于解析附件固定地址。 */
@@ -341,22 +384,18 @@ export async function fetchStudioAssetArchive(
   destination: string,
   fetcher = fetch,
 ): Promise<void> {
-  const url = new URL(entry.archive.url, catalogUrl)
-  if (url.protocol === 'file:') {
-    if (process.env.MCU_STUDIO_ASSET_ALLOW_FILE !== '1') throw new Error('资源目录附件必须使用 HTTPS')
-    copyFileSync(fileURLToPath(url), destination)
-    const bytes = readFileSync(destination)
-    if (bytes.length !== entry.archive.bytes) throw new Error('归档大小与目录不符')
-    if (`sha256:${createHash('sha256').update(bytes).digest('hex')}` !== entry.archive.sha256) throw new Error('归档 SHA-256 与目录不符')
-    return
+  const url = resolveArchiveUrl(entry.archive.url, catalogUrl)
+  const localOnly = entry.distribution === 'local_only'
+  if (localOnly && url.origin !== loopbackHttpOrigin(catalogUrl)) {
+    throw new Error('仅本机资源须由同源后台直接提供')
   }
   const file = await open(destination, 'wx')
   const hash = createHash('sha256')
   try {
-    const size = await receiveHttps(url, entry.archive.bytes, 180_000, fetcher, async chunk => {
+    const size = await receiveResource(url, catalogUrl, entry.archive.bytes, 180_000, fetcher, async chunk => {
       await file.writeFile(chunk)
       hash.update(chunk)
-    })
+    }, !localOnly)
     if (size !== entry.archive.bytes) throw new Error('归档大小与目录不符')
     if (`sha256:${hash.digest('hex')}` !== entry.archive.sha256) throw new Error('归档 SHA-256 与目录不符')
   } finally {

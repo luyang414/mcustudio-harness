@@ -1,4 +1,5 @@
 /** 项目知识库：用户级内容库与工程锁。 */
+import type { ProjectCreationContents } from '@agent-desktop/desktop-protocol'
 
 export interface KnowledgeTarget {
   readonly domain: string
@@ -57,13 +58,13 @@ export interface KnowledgeDocumentView {
 
 export interface KnowledgeContentsView {
   readonly documents: readonly KnowledgeDocumentView[]
-  readonly sdk?: { readonly version: string; readonly root: string }
+  readonly sdk?: NonNullable<ProjectCreationContents['sdk']>
   readonly devicePacks: readonly { readonly id: string; readonly version: string }[]
 }
 
 export interface KnowledgeSkillInstallPreview {
   readonly token: string
-  readonly source: 'directory' | 'zip' | 'download'
+  readonly source: 'directory' | 'zip' | '7z' | 'download'
   readonly title: string
   readonly skillId: string
   readonly version: string

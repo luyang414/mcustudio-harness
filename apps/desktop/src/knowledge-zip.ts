@@ -28,7 +28,7 @@ function u32(buffer: Buffer, offset: number): number {
   return buffer.readUInt32LE(offset)
 }
 
-function safeEntry(name: string): boolean {
+export function safeArchiveEntry(name: string): boolean {
   if (name === '' || name.length > 1024 || /[<>:"|?*\\]/u.test(name) || name.startsWith('/')) return false
   // oxlint-disable-next-line no-control-regex -- ZIP entry names must not contain terminal control characters.
   if (/[\u0000-\u001f\u007f]/u.test(name)) return false
@@ -87,7 +87,7 @@ export function extractZipArchive(
     if (offset > zip.length) fail('中央目录越界')
     const directoryEntry = name.endsWith('/')
     const path = directoryEntry ? name.slice(0, -1) : name
-    if (!safeEntry(path)) fail(`不安全路径：${name}`)
+    if (!safeArchiveEntry(path)) fail(`不安全路径：${name}`)
     const key = path.toLowerCase()
     if (seen.has(key)) fail(`重复条目：${name}`)
     seen.add(key)

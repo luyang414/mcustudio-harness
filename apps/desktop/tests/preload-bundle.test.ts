@@ -111,7 +111,8 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectGenerator', 'projectInfo', 'saveProjectDetails',
+        'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectCreation',
+        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'studioAssets',
       ])
       await mcu.projectInfo()
       await mcu.knowledgeSkills.list()
@@ -132,6 +133,14 @@ describe('sandbox preload bundle', () => {
         ['desktop:hardware-project-views', { projectRoot: 'D:\\project' }],
         ['desktop:hardware-project-source-evidence', { projectRoot: 'D:\\project' }],
       ])
+      const template = { templateId: 'puya', version: '0.1.0', contentFingerprint: 'sha256:fixture' }
+      await mcu.studioAssets!.removeTemplate(template)
+      expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])
+      expect(mcu.projectCreation).toBeDefined()
+      const projectRoot = 'D:\\project'
+      expect(Object.keys(mcu.projectCreation!)).toEqual(['preview', 'create', 'cancelPreview', 'readReceipt'])
+      await mcu.projectCreation!.readReceipt(projectRoot)
+      expect(requests.at(-1)).toEqual(['desktop:project-creation-receipt', { projectRoot }])
     }
   })
 })

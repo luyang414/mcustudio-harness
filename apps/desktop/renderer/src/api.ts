@@ -6,6 +6,7 @@ import type {
 import type { KnowledgeHardwareTarget, McuPartDetection, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot } from '../../src/project-details.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
+import type { ProjectCreationApi, StudioAssetCatalogApi } from '../../src/project-creation-ui.js'
 import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
 
 export interface ApprovalAction {
@@ -91,6 +92,8 @@ export interface McuDesktopApi {
     knowledgeSkills: KnowledgeSkillsApi
     knowledgeLibrary: KnowledgeLibraryApi
     projectGenerator: ProjectGeneratorApi
+    projectCreation?: ProjectCreationApi
+    studioAssets?: StudioAssetCatalogApi
     knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
     hardware: HardwareViewsApi
   }

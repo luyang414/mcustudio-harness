@@ -1,77 +1,110 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { join, resolve } from 'node:path'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { KnowledgeSkillStore, TemplateStore } from '@agent-desktop/desktop-host/knowledge'
+import { buildPuyaTemplateSource } from '../../agent-host/tests/fixtures/studio-resources.ts'
 import { createStudioProjectRuntime } from '../src/studio-project-runtime.ts'
-import { extractKnowledgeZip, extractTemplateZip } from '../src/knowledge-zip.ts'
 
-const root = process.env.MCU_STUDIO_ASSETS_ROOT
-const artifacts = root === undefined ? undefined : {
-  template: join(root, 'template', 'puya-0.1.0.zip'),
-  knowledge: join(root, 'knowledge', 'kb-mcu-puya-py32f072e-0.1.23.zip'),
-  reviews: join(root, 'knowledge-reviews.fragment.json'),
-  catalog: join(root, 'catalog.json'),
-}
+const testApi = process.env.MCU_STUDIO_ASSETS_TEST_API
 const roots: string[] = []
+afterEach(() => vi.unstubAllEnvs())
 afterAll(() => {
   for (const value of roots.splice(0)) rmSync(value, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-describe.skipIf(artifacts === undefined)('真实普冉发布产物到 Main 创建服务', () => {
-  it('安装固定模板/知识包后可预览、生成、校验并写回执', async () => {
-    if (artifacts === undefined) return
+it('每次读取都查询账号后台的在线目录，并保留网关前缀', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-api-'))
+  roots.push(home)
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://studio.example.test/stage-api/')
+  vi.stubEnv('MCU_STUDIO_ASSET_CATALOG_FILE', join(home, 'obsolete.json'))
+  vi.stubEnv('MCU_STUDIO_ASSET_CATALOG_URL', 'https://obsolete.example.test/')
+  const fetchMock = vi.fn(async () => Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [] } }))
+  vi.stubGlobal('fetch', fetchMock)
+  try {
+    const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
+    expect(await runtime.catalog()).toEqual([])
+    expect(await runtime.catalog()).toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    for (const call of [1, 2]) {
+      expect(fetchMock).toHaveBeenNthCalledWith(call, new URL('https://studio.example.test/stage-api/app-api/studio-assets/v1/catalog?archiveFormats=7z%2Czip'), expect.anything())
+    }
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('卸载只移除已确认的本机模板版本', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'studio-remove-template-'))
+  const oldSource = buildPuyaTemplateSource()
+  const newSource = buildPuyaTemplateSource(true)
+  roots.push(home, oldSource, newSource)
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
+  const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
+  const old = templateStore.install(oldSource)
+  const current = templateStore.install(newSource)
+  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { templateStore })
+  const pin = { templateId: old.templateId, version: old.version, contentFingerprint: old.contentFingerprint }
+  const removal = runtime.prepareTemplateRemoval(pin)
+  expect(removal.title).toBe('普冉模板')
+  expect(templateStore.get(old.templateId, old.version)).toBeDefined()
+  expect(removal.remove().map(row => row.version)).toEqual([current.version])
+  expect(templateStore.get(old.templateId, old.version)).toBeUndefined()
+  expect(templateStore.get(current.templateId, current.version)?.contentFingerprint).toBe(current.contentFingerprint)
+})
+
+describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务', () => {
+  it('从空库读取后台目录，经 HTTP 获取固定资源并创建带回执的工程', async () => {
+    if (testApi === undefined) return
+    vi.stubEnv('MCU_ACCOUNT_API_BASE', testApi)
     const home = mkdtempSync(join(tmpdir(), 'studio-runtime-'))
     const parent = mkdtempSync(join(tmpdir(), 'studio-parent-'))
     roots.push(home, parent)
     const knowledgeStore = new KnowledgeSkillStore({ root: join(home, 'knowledge') })
     const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
-    const templateDir = extractTemplateZip(artifacts.template, join(home, 'template-content')).directory
-    const knowledgeDir = extractKnowledgeZip(artifacts.knowledge, join(home, 'knowledge-content')).directory
-    const template = templateStore.install(templateDir)
-    const skill = knowledgeStore.install(knowledgeDir)
-    const reviewFile = join(home, 'reviews.json')
-    const fragment = JSON.parse(readFileSync(artifacts.reviews, 'utf8')) as { reviews: unknown[] }
-    const existing = JSON.parse(readFileSync('apps/agent-host/resources/knowledge-reviews.json', 'utf8')) as { format: string; reviews: unknown[] }
-    const key = (row: unknown) => {
-      const value = row as Record<string, unknown>
-      return [value['skill_id'], value['version'], value['content_fingerprint'], value['query_sha256'] ?? '', value['generator_sha256'] ?? ''].join('|')
-    }
-    const reviews = [...existing.reviews]
-    const seen = new Set(reviews.map(key))
-    for (const row of fragment.reviews) if (!seen.has(key(row))) { reviews.push(row); seen.add(key(row)) }
-    writeFileSync(reviewFile, JSON.stringify({ format: existing.format, reviews }, null, 2), 'utf8')
+    const reviewFile = resolve('apps/agent-host/resources/knowledge-reviews.json')
 
     const runtime = createStudioProjectRuntime(
       { home, knowledgeDir: join(home, 'knowledge') },
-      { reviewFile, catalogFile: artifacts.catalog },
+      { reviewFile, templateStore, knowledgeStore },
     )
-    const catalog = await runtime.catalog()
-    expect(catalog).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'project-template', assetId: template.templateId, installed: true }),
-      expect.objectContaining({ kind: 'knowledge', skillId: skill.skillId, installed: true }),
-    ]))
+    const catalog = [...await runtime.catalog()].reverse()
+    const template = catalog.find(row => row.kind === 'project-template' && row.assetId === 'puya'
+      && row.supports?.some(support => support.part === 'PY32F072R1BT7-E'
+        && support.packageName === 'LQFP64' && support.library === 'HAL'
+        && support.toolchain === 'MDK-ARM' && support.sdkVersion === '1.1.2'))
+    const knowledge = catalog.find(row => row.kind === 'knowledge' && row.assetId === 'puya.py32f072e'
+      && row.contents?.sdk?.version === '1.1.2')
+    if (template?.archive === undefined || knowledge?.archive === undefined || knowledge.skillId === undefined) {
+      throw new Error('后台缺少支持 PY32F072R1BT7-E / HAL / MDK-ARM / SDK 1.1.2 的可下载资源')
+    }
+    expect(template.installed).toBeUndefined()
+    expect(knowledge.installed).toBeUndefined()
+    const knowledgeId = knowledge.skillId
     const preview = await runtime.host.preview({
       parentDirectory: parent, projectName: 'runtime-fixture',
-      template: { templateId: template.templateId, version: template.version, contentFingerprint: template.contentFingerprint },
-      knowledge: { skillId: skill.skillId, version: skill.version, contentFingerprint: skill.contentFingerprint },
+      template: { templateId: template.assetId, version: template.version, contentFingerprint: template.contentFingerprint },
+      knowledge: { skillId: knowledgeId, version: knowledge.version, contentFingerprint: knowledge.contentFingerprint },
       part: 'PY32F072R1BT7-E', package: 'LQFP64', series: 'PY32F072E', library: 'HAL', toolchain: 'MDK-ARM',
     }, { windowId: 1, frameId: 1 })
-    expect(preview.status).toBe('ok')
     if (preview.status !== 'ok') throw new Error(preview.message)
     expect(preview.preview.files.length).toBeGreaterThan(0)
     const created = await runtime.host.create(preview.preview.previewId, { windowId: 1, frameId: 1 })
-    expect(created.status).toBe('ok')
     if (created.status !== 'ok') throw new Error(created.message)
     expect(created.receipt.projectRoot).toBe(join(parent, 'runtime-fixture'))
-    expect(created.receipt.knowledge.skillId).toBe(skill.skillId)
-    expect(created.receipt.template.templateId).toBe(template.templateId)
+    expect(created.receipt.knowledge.skillId).toBe(knowledgeId)
+    expect(created.receipt.template.templateId).toBe(template.assetId)
+    expect(created.receipt).toMatchObject({ part: 'PY32F072R1BT7-E', package: 'LQFP64' })
+    expect(await runtime.catalog()).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'project-template', assetId: template.assetId, installed: true }),
+      expect.objectContaining({ kind: 'knowledge', skillId: knowledgeId, installed: true }),
+    ]))
     const receipt = await runtime.host.readReceipt(created.receipt.projectRoot)
     expect(receipt).toMatchObject({ projectRoot: created.receipt.projectRoot, planHash: created.receipt.planHash })
     expect(JSON.parse(readFileSync(join(created.receipt.projectRoot, 'mcustudio.json'), 'utf8'))).toMatchObject({
       schemaVersion: 1,
-      projectTemplate: { id: template.templateId, version: template.version },
-      knowledgeSkills: [{ skillId: skill.skillId, version: skill.version }],
+      projectTemplate: { id: template.assetId, version: template.version },
+      knowledgeSkills: [{ skillId: knowledgeId, version: knowledge.version }],
     })
   }, 180_000)
 })

@@ -1,0 +1,11 @@
+UI/UX Pro Max — local install notice
+
+Source: https://github.com/nextlevelbuilder/ui-ux-pro-max-skill
+Installed with: npx ui-ux-pro-max-cli@latest init --ai universal
+Install date: 2026-12-01
+License: MIT (see LICENSE in this directory; upstream copyright (c) 2024 Next Level Builder)
+Upstream bundle note: the CLI also installed banner-design, brand, design,
+design-system, slides and ui-styling. Those were removed because they are
+marketing/asset-generation skills and their SKILL.md files reference scripts
+that live in ui-ux-pro-max/scripts/, which fails pnpm skills:audit in this repo.
+Only ui-ux-pro-max was retained.

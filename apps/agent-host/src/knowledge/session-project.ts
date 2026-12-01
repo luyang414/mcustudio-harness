@@ -28,6 +28,7 @@ interface PackSdk {
   readonly manifest: ProjectSkillManifest
   readonly contents: KnowledgeContents & { readonly sdk: NonNullable<KnowledgeContents['sdk']> }
   readonly sdkRoot: string
+  readonly directory: string
 }
 
 interface RuntimeSource {
@@ -150,9 +151,10 @@ export function sessionProjectTool(options: {
   function packSdk(entry: KnowledgeSkillEntry): PackSdk | undefined {
     if (store === undefined) return undefined
     const manifest = store.manifest(entry)
+    const directory = store.directory(entry)
     let contents: KnowledgeContents | undefined
     try {
-      contents = readKnowledgeContents(store.directory(entry), manifest)
+      contents = readKnowledgeContents(directory, manifest)
     } catch {
       return undefined
     }
@@ -162,7 +164,8 @@ export function sessionProjectTool(options: {
       pin: pinOf(entry),
       manifest,
       contents: { ...contents, sdk: contents.sdk },
-      sdkRoot: join(store.directory(entry), ...contents.sdk.root.split('/')),
+      directory,
+      sdkRoot: join(directory, ...contents.sdk.root.split('/')),
     }
   }
 
@@ -266,10 +269,13 @@ export function sessionProjectTool(options: {
     if ('status' in pack) return { ...pack, templateId: template.templateId, part, sdkVersion: support.sdkVersion }
     const runtime = templateRuntime(template, pack)
     const metadata = runtime.manifest.generator!
-    const profiles = metadata.profiles.flatMap(seriesName => {
+    const hasSeriesData = metadata.dataSource === 'knowledge'
+    const profileDirectory = hasSeriesData ? pack.directory : template.directory
+    const profileManifest = hasSeriesData ? pack.manifest : runtime.manifest
+    const profiles = metadata.profiles.filter(profileSeries => !hasSeriesData || profileSeries === support.series).flatMap(seriesName => {
       if (!/^[A-Za-z0-9_-]+$/u.test(seriesName)) throw new Error('生成器 profile 名称无效。')
       const path = `${metadata.data}/project/profiles/${seriesName}.json`
-      const profile = record(JSON.parse(readVerifiedSkillText(template.directory, runtime.manifest, path).text))
+      const profile = record(JSON.parse(readVerifiedSkillText(profileDirectory, profileManifest, path).text))
       const partConfig = record(record(profile?.['parts'])?.[part])
       const sdk = record(profile?.['sdk'])
       return partConfig === undefined || sdk === undefined ? [] : [{ series: seriesName, partConfig, sdk }]
@@ -301,7 +307,9 @@ export function sessionProjectTool(options: {
       sdkVersion, vendorSkill: template.skillName,
     } as const
     return { status: 'ready', receipt, source: { template, pin: pack.pin } as ProjectSource,
-      directory: template.directory, manifest: runtime.manifest, entry: runtime.entry, sdk, root, sdkRoot: pack.sdkRoot } as const
+      directory: template.directory, manifest: runtime.manifest, entry: runtime.entry, sdk, root, sdkRoot: pack.sdkRoot,
+      ...(metadata.dataSource === 'knowledge' ? { knowledgeDirectory: pack.directory } : {}),
+    } as const
   }
 
   function legacyResolveProfile(input: Record<string, unknown>, turn: string, pin: ProjectGeneratorPin, part: string) {
@@ -405,6 +413,8 @@ export function sessionProjectTool(options: {
     if (driverCopy !== undefined && driverCopy !== 'need' && driverCopy !== 'all') throw new Error('driverCopy 必须是 need 或 all。')
     const request: ProjectGeneratorRequest = {
       projectRoot: root.path, sdkRoot: realpathSync.native(sdkRoot), sdkVersion, part, package: packageName, series,
+      ...('knowledgeDirectory' in resolved && typeof resolved.knowledgeDirectory === 'string'
+        ? { knowledgeDirectory: resolved.knowledgeDirectory } : {}),
       library, toolchain, projectName: field(input, 'projectName') ?? basename(root.path),
       ...(driverCopy === undefined ? {} : { driverCopy }),
     }
@@ -474,7 +484,9 @@ export function sessionProjectTool(options: {
     assertApproved()
     const created = await generator.create(target.directory, target.manifest, {
       request, confirmation: { packFingerprint: fingerprint, entrySha256, planHash,
-        projectRoot: request.projectRoot, sdkRoot: request.sdkRoot, toolchain: request.toolchain },
+        projectRoot: request.projectRoot, sdkRoot: request.sdkRoot, toolchain: request.toolchain,
+        ...(request.knowledgeDirectory === undefined ? {} : { knowledgeDirectory: request.knowledgeDirectory }),
+      },
       beforeCreate: assertApproved,
     })
     if (created['status'] !== 'ok' || created['projectRoot'] !== request.projectRoot || created['planHash'] !== planHash) {

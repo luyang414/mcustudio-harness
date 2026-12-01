@@ -1,23 +1,36 @@
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1200;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  background: rgb(0 0 0 / 42%);
-}
-
 .dialog {
+  /* Token aliases: --mcu-* comes from mcu-theme.css; the DSH aliases keep the
+   * dialog readable in the compat renderer, where that layer may be absent. */
+  --surface: var(--mcu-surface, var(--dsw-alias-bg-layer-1, #fff));
+  --field: var(--mcu-field, var(--dsw-alias-bg-layer-1, #fff));
+  --ink: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
+  --ink-2: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary, #5f6672));
+  --line: var(--mcu-line, var(--dsw-alias-border-l2, #d8dbe2));
+  --line-subtle: var(--mcu-line-subtle, var(--dsw-alias-border-l1, #eceef1));
+  --accent: var(--mcu-accent, var(--dsw-alias-link, #3b6ef5));
+  --accent-soft: var(--mcu-accent-soft, color-mix(in srgb, var(--accent) 10%, transparent));
+  --radius: var(--mcu-radius-sm, 8px);
+  --radius-md: var(--mcu-radius-md, 12px);
+  --shadow: var(--mcu-shadow, 0 18px 60px rgb(0 0 0 / 22%));
+
+  box-sizing: border-box;
   width: min(760px, 100%);
   max-height: min(760px, 92vh);
   overflow: auto;
+  margin: auto;
   padding: 20px;
-  border: 1px solid var(--dsw-alias-border-l2, #d8dbe2);
-  border-radius: 14px;
-  background: var(--dsw-alias-bg-base, #fff);
-  color: var(--dsw-alias-label-primary, #1f2329);
-  box-shadow: 0 18px 60px rgb(0 0 0 / 22%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-family: var(--dsh-font-family, inherit);
+  font-size: var(--mcu-font-body, 14px);
+  line-height: 1.5;
+}
+
+.dialog::backdrop {
+  background: var(--dsw-alias-bg-mask-3, rgb(0 0 0 / 42%));
 }
 
 .header {
@@ -31,15 +44,40 @@
 .header h2 {
   margin: 0;
   font-size: 18px;
+  font-weight: 600;
 }
 
 .close {
   border: 0;
+  border-radius: var(--radius);
   background: transparent;
-  color: inherit;
+  color: var(--ink);
   cursor: pointer;
   font-size: 22px;
   line-height: 1;
+}
+
+.close:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+.sections {
+  display: grid;
+  gap: 16px;
+}
+
+.section {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.legend {
+  padding: 0 0 2px;
+  color: var(--ink);
+  font-size: var(--mcu-font-secondary, 13px);
+  font-weight: 600;
 }
 
 .grid {
@@ -51,19 +89,22 @@
 .grid label {
   display: grid;
   gap: 5px;
-  font-size: 12px;
-  color: var(--dsw-alias-label-secondary, #5f6672);
+  min-width: 0;
+  color: var(--ink-2);
+  font-size: var(--mcu-font-caption, 12px);
 }
 
 .grid input,
 .grid select {
-  min-height: 32px;
+  min-width: 0;
+  min-height: var(--mcu-control, 28px);
   padding: 5px 8px;
-  border: 1px solid var(--dsw-alias-border-l2, #d8dbe2);
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
   font: inherit;
+  font-size: var(--mcu-font-secondary, 13px);
 }
 
 .pathRow {
@@ -75,27 +116,83 @@
   flex: 1;
 }
 
-.resources {
-  margin-top: 14px;
-  padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l2, #d8dbe2);
-  border-radius: 9px;
-  font-size: 12px;
+.details {
+  margin-top: 12px;
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--radius);
+  background: var(--field);
+  font-size: var(--mcu-font-secondary, 13px);
 }
 
-.resources p {
-  margin: 3px 0;
+.detailsSummary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 9px 12px;
+  cursor: pointer;
+  list-style: none;
 }
 
-.resources ul {
-  max-height: 120px;
-  overflow: auto;
-  margin: 6px 0 0;
-  padding-left: 18px;
+.detailsSummary::-webkit-details-marker {
+  display: none;
+}
+
+.detailsSummary::before {
+  content: '+';
+  flex: none;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.details[open] .detailsSummary::before {
+  content: '−';
+}
+
+.details[open] .detailsSummary {
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.detailsLabel {
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.detailsHint {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.details .summary {
+  padding: 10px 12px 12px;
+}
+
+.summary {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 5px 12px;
+  margin: 0;
+  font-size: var(--mcu-font-secondary, 13px);
+}
+
+.summary dt {
+  color: var(--ink-2);
+}
+
+.summary dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.path {
+  font-family: var(--mcu-mono, var(--dsh-font-family-code-block, Consolas, monospace));
+  font-size: var(--mcu-font-caption, 12px);
+  font-variant-numeric: tabular-nums;
 }
 
 .muted {
-  color: var(--dsw-alias-label-tertiary, #7c8491);
+  color: var(--ink-2);
 }
 
 .footer {
@@ -107,69 +204,94 @@
 
 .button,
 .primary {
-  min-height: 32px;
+  min-height: var(--mcu-control, 28px);
   padding: 5px 14px;
-  border: 1px solid var(--dsw-alias-border-l2, #d8dbe2);
-  border-radius: 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
   background: transparent;
-  color: inherit;
+  color: var(--ink);
   cursor: pointer;
+  font: inherit;
+  font-size: var(--mcu-font-secondary, 13px);
 }
 
+.button:hover:not(:disabled) {
+  background: var(--accent-soft);
+}
+
+/* Same token pair as ProjectWorkspaceView.module.css .primaryButton: the fill
+ * and its inverted label swap together, so dark mode never gets white-on-white. */
 .primary {
-  border-color: var(--dsw-alias-brand-primary, #3b6ef5);
-  background: var(--dsw-alias-brand-primary, #3b6ef5);
-  color: #fff;
+  border-color: var(--dsw-alias-button-primary-fill, var(--accent));
+  background: var(--dsw-alias-button-primary-fill, var(--accent));
+  color: var(--dsw-alias-label-primary-inverted, #fff);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover, var(--accent));
+}
+
+.button:focus-visible,
+.primary:focus-visible,
+.close:focus-visible,
+.grid input:focus-visible,
+.grid select:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .button:disabled,
 .primary:disabled {
   cursor: not-allowed;
-  opacity: 0.55;
+  opacity: 0.45;
 }
 
 .receipt {
   padding: 12px;
-  border: 1px solid var(--dsw-alias-border-l2, #d8dbe2);
-  border-radius: 9px;
-  font-size: 13px;
-}
-
-.headerReceipt {
-  position: relative;
-  max-width: min(520px, 46vw);
-  font-size: 12px;
-}
-
-.headerReceipt summary {
-  cursor: pointer;
-  color: var(--dsw-alias-brand-primary, #3b6ef5);
-  white-space: nowrap;
-}
-
-.headerReceipt .receipt {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 20;
-  width: min(520px, 70vw);
-  max-height: 60vh;
-  overflow: auto;
-  background: var(--dsw-alias-bg-base, #fff);
-  box-shadow: 0 12px 36px rgb(0 0 0 / 18%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--field);
+  font-size: var(--mcu-font-secondary, 13px);
+  overflow-wrap: anywhere;
 }
 
 .receipt h3 {
   margin: 0 0 8px;
 }
 
+.receipt h4 {
+  margin: 10px 0 4px;
+  color: var(--ink-2);
+  font-size: var(--mcu-font-caption, 12px);
+  font-weight: 600;
+}
+
 .receipt ul {
-  margin: 8px 0 0;
+  margin: 6px 0 0;
   padding-left: 18px;
+}
+
+@container (max-width: 420px) {
+  .summary {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+
+  .summary dd {
+    margin-bottom: 4px;
+  }
 }
 
 @media (max-width: 680px) {
   .grid {
     grid-template-columns: 1fr;
   }
+}
+
+.buildOption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 12px;
+  color: var(--ink-2);
 }

@@ -56,11 +56,11 @@ import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
-import { fetchKnowledgeArchive, fetchKnowledgeCatalog, type KnowledgeCatalogEntry } from './knowledge-catalog.js'
-import { prepareKnowledgeSkillInstall } from './knowledge-install.js'
+import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
+import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill } from './knowledge-install.js'
 import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
-import { extractKnowledgeZip } from './knowledge-zip.js'
+import { extractStudioArchive, type StudioArchiveFormat } from './knowledge-archive.js'
 import type { KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
 import type { HardwareViews } from './hardware-views-contract.js'
 import { hardwareKnowledgeTarget, projectPackFor } from './hardware-knowledge-target.js'
@@ -2094,6 +2094,7 @@ if (!gotLock) {
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改项目知识库')
       return projectRoot
     }
+    const createdProjectRoots = new WeakMap<Electron.WebFrameMain, string>()
     registerProjectCreationIpc(ipcMain, {
       host: () => projectCreationHost,
       requireFrame: requireKnowledgeLibraryFrame,
@@ -2102,6 +2103,12 @@ if (!gotLock) {
         frameId: event.frameId,
         readOnly: process.env.MCU_SANDBOX_MODE === 'read-only',
       }),
+      onCreated(event, receipt) {
+        const frame = event.senderFrame
+        if (frame !== null && isStudioFrame(event)) {
+          createdProjectRoots.set(frame, receipt.projectRoot)
+        }
+      },
     })
     const generatorPin = (value: unknown): ProjectGeneratorPin => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器绑定格式无效')
@@ -2204,21 +2211,47 @@ if (!gotLock) {
       clearTimeout(pending.timer)
       return pending
     }
-    const beginKnowledgeZipInstall = (
+    const beginKnowledgeArchiveInstall = async (
       event: Electron.IpcMainInvokeEvent,
       scope: 'project' | 'library',
       temporary: string,
       file: string,
-      release?: Parameters<typeof fetchKnowledgeArchive>[1],
+      format: StudioArchiveFormat,
+      downloaded?: Omit<DownloadedKnowledgeSkill, 'archiveSha256'>,
     ) => {
-      const archive = extractKnowledgeZip(file, join(temporary, 'content'))
-      return beginKnowledgeSkillInstall(event, archive.directory, release === undefined ? 'zip' : 'download', scope,
+      const frame = event.senderFrame
+      const projectRoot = installScope(event, scope)
+      const archive = await extractStudioArchive(file, join(temporary, 'content'), 'knowledge', format)
+      if (event.senderFrame !== frame || installScope(event, scope) !== projectRoot) throw new Error('安装窗口或工程已变化')
+      return beginKnowledgeSkillInstall(event, archive.directory, downloaded === undefined ? format : 'download', scope,
         () => rmSync(temporary, { recursive: true, force: true }),
-        release === undefined ? undefined : { archiveSha256: archive.sha256, release })
+        downloaded === undefined ? undefined : { ...downloaded, archiveSha256: archive.sha256 })
     }
     ipcMain.handle('desktop:studio-assets-catalog', async event => {
       requireKnowledgeLibraryFrame(event)
       return studioProjectRuntime.catalog()
+    })
+    ipcMain.handle('desktop:studio-assets-remove-template', async (event, raw: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('无效的工程模板卸载请求')
+      const { templateId, version, contentFingerprint } = raw as Record<string, unknown>
+      if (typeof templateId !== 'string' || typeof version !== 'string' || typeof contentFingerprint !== 'string') {
+        throw new Error('无效的工程模板卸载请求')
+      }
+      const owner = window
+      const frame = event.senderFrame
+      if (owner === undefined || frame === null) return null
+      const removal = studioProjectRuntime.prepareTemplateRemoval({ templateId, version, contentFingerprint })
+      const { response } = await dialog.showMessageBox(owner, {
+        title: '卸载工程模板',
+        type: 'question',
+        message: `卸载 ${removal.title} ${version}？`,
+        detail: '此版本将从本机移除。已生成的工程仍可打开和编译。',
+        buttons: ['取消', '卸载'], cancelId: 0, defaultId: 0,
+      })
+      if (response !== 1 || owner !== window || event.senderFrame !== frame) return null
+      requireKnowledgeLibraryFrame(event)
+      return removal.remove()
     })
     ipcMain.handle('desktop:studio-assets-download', async (event, raw: unknown) => {
       requireKnowledgeLibraryFrame(event)
@@ -2232,16 +2265,10 @@ if (!gotLock) {
       }
       const archive = await studioProjectRuntime.knowledgeArchive({ skillId, version, contentFingerprint })
       try {
-        const release = {
-          skillId, version, contentFingerprint,
-          title: archive.entry.title, vendor: archive.entry.vendor,
-          series: typeof archive.entry.target?.['series'] === 'string' ? archive.entry.target['series'] : '',
-          parts: Array.isArray(archive.entry.target?.['parts'])
-            ? archive.entry.target['parts'].filter((value): value is string => typeof value === 'string') : [],
-          capabilities: [], license: archive.entry.license ?? '',
-          archive: 'studio-asset.zip', sha256: archive.entry.archive.sha256, bytes: archive.entry.archive.bytes,
-        } satisfies KnowledgeCatalogEntry
-        return beginKnowledgeZipInstall(event, 'library', archive.temporary, archive.file, release)
+        return await beginKnowledgeArchiveInstall(event, 'library', archive.temporary, archive.file, archive.entry.archive.archiveFormat, {
+          release: { skillId, version, contentFingerprint, sha256: archive.entry.archive.sha256 },
+          distribution: archive.entry.distribution,
+        })
       } catch (error) {
         rmSync(archive.temporary, { recursive: true, force: true })
         throw error
@@ -2263,15 +2290,15 @@ if (!gotLock) {
         const owner = window
         if (owner === undefined) return null
         const selected = await dialog.showOpenDialog(owner, {
-          title: '选择知识库 Skill ZIP', properties: ['openFile'],
-          filters: [{ name: '知识库 ZIP', extensions: ['zip'] }],
+          title: '选择知识库归档', properties: ['openFile'],
+          filters: [{ name: '知识库归档', extensions: ['7z', 'zip'] }],
         })
         const file = selected.filePaths[0]
         if (selected.canceled || file === undefined || owner !== window || !isStudioFrame(event)) return null
         if (installScope(event, scope) !== projectRoot) return null
         const temporary = mkdtempSync(join(tmpdir(), 'kb-import-'))
         try {
-          return beginKnowledgeZipInstall(event, scope, temporary, file)
+          return await beginKnowledgeArchiveInstall(event, scope, temporary, file, /\.7z$/iu.test(file) ? '7z' : 'zip')
         } catch (error) {
           rmSync(temporary, { recursive: true, force: true })
           throw error
@@ -2324,7 +2351,7 @@ if (!gotLock) {
         await fetchKnowledgeArchive(url, release, file)
         if (owner !== window || !isStudioFrame(event)) return null
         requireKnowledgeLibraryFrame(event)
-        const preview = beginKnowledgeZipInstall(event, 'library', temporary, file, release)
+        const preview = await beginKnowledgeArchiveInstall(event, 'library', temporary, file, 'zip', { release })
         handedOff = true
         return preview
       } finally {
@@ -2449,8 +2476,13 @@ if (!gotLock) {
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
         const requestedPath = input['path']
         if (typeof requestedPath === 'string') assertWorkspaceRootAllowed(requestedPath)
+        const frame = event.senderFrame
+        const createdRoot = frame === null ? undefined : createdProjectRoots.get(frame)
+        const createdHere = typeof requestedPath === 'string' && requestedPath === createdRoot
+          && workspaceRealPath(requestedPath) === createdRoot
         const entry = typeof requestedPath === 'string'
-          ? registry().adopt(requestedPath, workspaceRoot) : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
+          ? (createdHere ? registry().registerActive(requestedPath, workspaceRoot) : registry().adopt(requestedPath, workspaceRoot))
+          : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
         if (entry === undefined) throw new Error('Unknown workspace')
         assertWorkspaceRootAllowed(entry.path)
         // 持久化 ID 来自 workspaces.json；别名与真实路径共享 canonical ID。

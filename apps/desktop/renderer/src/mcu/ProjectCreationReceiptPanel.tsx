@@ -1,29 +1,26 @@
 import { useEffect, useState } from 'react'
 import type { ProjectCreationApi, ProjectCreationReceipt } from '../../../src/project-creation-ui'
 import { ProjectCreationReceiptView, loadProjectCreationReceipt } from './ProjectCreationDialog'
-import css from './ProjectCreationDialog.module.css'
 
 function desktopCreationApi(): ProjectCreationApi | undefined {
   if (typeof window === 'undefined') return undefined
-  const desktop = window.mcuDesktop as unknown as { mcu?: { projectCreation?: ProjectCreationApi } } | undefined
-  return desktop?.mcu?.projectCreation
+  return window.mcuDesktop?.mcu.projectCreation
 }
 
 export function useProjectCreationReceipt(
   projectRoot: string | undefined,
   api: ProjectCreationApi | undefined = desktopCreationApi(),
 ): ProjectCreationReceipt | null {
-  const [receipt, setReceipt] = useState<ProjectCreationReceipt | null>(null)
+  const [loaded, setLoaded] = useState<{ projectRoot: string; receipt: ProjectCreationReceipt | null }>()
   useEffect(() => {
+    if (projectRoot === undefined || projectRoot === '' || api === undefined) return
     let current = true
-    if (projectRoot === undefined || projectRoot === '' || api === undefined) {
-      setReceipt(null)
-      return () => { current = false }
-    }
-    void loadProjectCreationReceipt(api, projectRoot).then(value => { if (current) setReceipt(value) })
+    void loadProjectCreationReceipt(api, projectRoot).then(receipt => {
+      if (current) setLoaded({ projectRoot, receipt })
+    })
     return () => { current = false }
   }, [projectRoot, api])
-  return receipt
+  return loaded !== undefined && loaded.projectRoot === projectRoot ? loaded.receipt : null
 }
 
 /** 工程页重开时从 mcustudio.json 回执读取。 */
@@ -36,19 +33,4 @@ export function ProjectCreationReceiptPanel({ projectRoot, api, receipt: provide
   const loaded = useProjectCreationReceipt(projectRoot, api)
   const receipt = provided === undefined ? loaded : provided
   return receipt === null ? null : <ProjectCreationReceiptView receipt={receipt} />
-}
-
-/** DSH 会话顶部的紧凑回执入口，展开后显示与工程页相同的结构化回执。 */
-export function ProjectCreationReceiptAction({ workspaceRoot, api, receipt: provided }: {
-  readonly workspaceRoot?: string
-  readonly api?: ProjectCreationApi | undefined
-  readonly receipt?: ProjectCreationReceipt | null | undefined
-}) {
-  const loaded = useProjectCreationReceipt(workspaceRoot, api)
-  const receipt = provided === undefined ? loaded : provided
-  if (receipt === null) return null
-  return <details className={css.headerReceipt}>
-    <summary>创建回执</summary>
-    <ProjectCreationReceiptView receipt={receipt} />
-  </details>
 }
