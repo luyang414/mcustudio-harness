@@ -7,6 +7,7 @@ import type { DesktopView } from '@agent-desktop/desktop-protocol'
 import type { ProjectInfo } from '../api'
 import { ProjectKnowledgeSkillsCard } from './ProjectKnowledgeSkillsCard'
 import { ProjectGeneratorCard } from './ProjectGeneratorCard'
+import { ProjectCreationReceiptPanel } from './ProjectCreationReceiptPanel'
 import { HardwareView } from './HardwareView'
 import {
   invalidateProjectData, projectDataSnapshot, refreshProjectData, saveProjectDetails, updateProjectKnowledge, useProjectData,
@@ -237,6 +238,7 @@ function ProjectOverview({ overview, knowledge, save, signal, onKnowledgeChange 
       </section>
       <ProjectGeneratorCard projectRoot={overview.root} knowledge={knowledge} />
       <ProjectKnowledgeSkillsCard key={overview.root} projectRoot={overview.root} view={knowledge} onViewChange={onKnowledgeChange} />
+      <ProjectCreationReceiptPanel projectRoot={overview.root} />
       {editor === undefined ? null : (
         <ProjectDetailsDialog editor={editor} signal={signal} save={save}
           targets={overview.hardwareTargets ?? []} detection={overview.mcuDetection}
