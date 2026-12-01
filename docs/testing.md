@@ -2,7 +2,7 @@
 
 ## 测试与检查
 
-内置 embeddedskills 的离线 Python 用例使用 `pnpm test:skills`。CI 在 Windows 和 Ubuntu 运行同一测试入口，异步 SSH 测试依赖 `asyncssh`。打包脚本在暂存和最终产物中核对随附的 Skill 文件。
+内置 embeddedskills 的离线 Python 用例使用 `pnpm test:skills`。CI 在 Windows 和 Ubuntu 运行同一测试入口，异步 SSH 测试依赖 `asyncssh`。打包脚本在暂存和最终产物中核对随附的 Skill 文件。外设接入检查的离线用例覆盖 MDK 启动向量不匹配、IRQ 定义与使能不成对、DMA 初始化顺序，以及未登记到当前目标的回调文件。外设代码能否编译由原生构建验证，串口输出和 PWM 波形由板上验证。
 
 本页定义检查矩阵、证据层级和 E2E 授权规则；实现细节见[总架构](architecture.md)与[子系统](subsystems/README.md)。
 

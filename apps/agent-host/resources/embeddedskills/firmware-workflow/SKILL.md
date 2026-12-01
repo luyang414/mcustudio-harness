@@ -1,7 +1,7 @@
 ---
 name: firmware-workflow
 description: >-
-  Entry point for creating an MCU project and for embedded build, flash, or firmware debugging.
+  Entry point for MCU project creation, peripheral code integration checks, and embedded build, flash, or firmware debugging.
   For an empty project or a vendor template, read references/project-create.md and use mcu_project.
   Identifies the project and firmware, checks local tools and probes, recommends the build/flash/debug
   combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture.
@@ -10,7 +10,7 @@ description: >-
   specific Skill for a single build, flash/debug, or serial task. For product-stage planning, next-step
   choices, or multi-stage requirements use embedded-product-planning.
 metadata:
-  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,HardFault,bootloader,OTA,invalid header,crash scene,工程,探针,多阶段,编译这个工程,烧进去,启动失败,固件调试"
+  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,HardFault,bootloader,OTA,invalid header,crash scene,工程,探针,多阶段,外设接入,外设代码生成,编译这个工程,烧进去,启动失败,固件调试"
 argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 
@@ -23,6 +23,7 @@ argument-hint: "[plan|diagnose|doctor|recommend] ..."
 先确认请求属于哪一类，再决定读取哪些内容：
 
 - **创建 MCU 工程**：读取 [会话内新建工程](references/project-create.md)。
+- **在已有工程接入外设代码**：按系列知识包和 SDK 增量修改，读取 [外设接入后的工程检查](references/peripheral-integration.md) 后检查并用当前目标编译。
 - **只要求编译或构建**：读取 [会话内执行构建](references/session-build.md)，按工程入口加载对应 Skill。
 - **只要求检查、诊断或制定计划**：运行下面的 `plan`/`diagnose`。两条命令只读，不执行构建。
 - **串联多个阶段**：读取 [执行与结果交接](references/execute.md)，按阶段加载 Skill 后逐步执行并核对结果。

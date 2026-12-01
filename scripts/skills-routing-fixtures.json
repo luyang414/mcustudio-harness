@@ -1,6 +1,8 @@
 {
   "schemaVersion": 1,
   "queries": [
+    { "query": "已有工程的外设接入，生成 TIM14 PWM 再编译", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "外设代码生成后检查 USART 初始化和驱动文件登记", "expect": ["firmware-workflow"], "mode": "top1" },
     { "query": "我想做一个带屏幕和报警的采集设备", "expect": ["embedded-product-planning"], "mode": "top1" },
     { "query": "需求分析", "expect": ["embedded-product-planning"], "mode": "top1" },
     { "query": "硬件选型", "expect": ["embedded-product-planning"], "mode": "top1" },
