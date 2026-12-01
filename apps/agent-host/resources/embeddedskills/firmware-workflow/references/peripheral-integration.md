@@ -7,7 +7,7 @@
 3. 修正 `error`。对于 `warning`，核对实际宏、构建分支、资源初始化顺序和中断分派。再按[构建指南](session-build.md)用同一目标原生编译链接。需要确认通信、采样或波形时，按任务做板上验证。
 
 ```console
-python -B <skill-dir>/scripts/check_peripheral.py --workspace . --project MDK-ARM/example.uvprojx --target example --module usart:Studio_USART1_Init --hal-config Core/INC/py32f072e_hal_conf.h --hal-module HAL_UART_MODULE_ENABLED --driver Drivers/PY32F072E_HAL_Driver/Src/py32f072e_hal_uart.c
+python -B <skill-dir>/scripts/check_peripheral.py --workspace . --project MDK-ARM/example.uvprojx --target example --check-ide --module usart:Studio_USART1_Init --hal-config Core/INC/py32f072e_hal_conf.h --hal-module HAL_UART_MODULE_ENABLED --driver Drivers/PY32F072E_HAL_Driver/Src/py32f072e_hal_uart.c
 ```
 
 - `--module <文件名>:<初始化函数>` 可重复，检查 `Core/SRC/<文件名>.c`、`Core/INC/<文件名>.h`、`main.c` 的 include 和直接初始化调用。同一外设组可传入多个实例。只改其他文件时，用 `--changed <文件>` 指定改动。
@@ -16,5 +16,11 @@ python -B <skill-dir>/scripts/check_peripheral.py --workspace . --project MDK-AR
 - `--changed`、`--driver` 可重复。显式指定的源文件须存在、登记在选定目标且参与构建；改动源码同时检查模板占位符。
 - HAL 用 `--hal-config` 和可重复的 `--hal-module` 提供预期模块开关。LL 列出所需驱动源。普冉 F072E 调用 `LL_TIM_Init` 等完整 LL 驱动 API 时，在当前目标定义 `USE_FULL_LL_DRIVER`。HAL 工程混用 LL 时同时保留 `USE_HAL_DRIVER`。检查路径相对于工程根。
 - 默认输出 JSON。`details` 包含目标与诊断，诊断带严重级别、规则、文件和可定位时的行号。退出码 `0` 为 `ok` 或 `needs_review`，`1` 为检查发现错误，`2` 为输入或工程文件无效。
+
+## 检查 MDK 工程文件
+
+- 新建后保留生成器输出的 `plan` JSON，用 `--generation-plan <文件>` 核对同一工程和目标。检查分组和启用文件、include 搜索顺序、define、器件与 Pack、scatter 的 ROM/RAM 区域、Flash 算法和 HEX 输出。
+- 改已有工程用 `--check-ide`。它按当前目标检查文件类型、路径、重复登记、include 路径、宏冲突、显式 scatter 和 Flash 覆盖范围。用可重复的 `--require-define NAME[=value]` 声明此次改动依赖的目标宏。分组或单文件覆盖、编译参数中的宏和 include、复杂 scatter 或非单一 Pack Flash 算法需按实际配置复核。
+- 烧录前可加 `--pack-root <Keil Pack 目录>`，令脚本按 `PackID` 查本机已安装的 PDSC 与 `.FLM`，核对器件声明和算法地址范围。缺 Pack 会提示环境缺项。检查后的烧录与校验仍按原生工具回执确认。
 
 脚本只读，适用于标准 `Core/SRC`、`Core/INC` 布局和明确的 C 接入写法。同目录另有 EWARM `.ewp` 时，按 IAR 所选配置单独登记新增源文件与驱动，再用 IAR 验证。复杂宏和运行时分支按实际构建入口核对，硬件行为由板测验证。

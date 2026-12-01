@@ -10,6 +10,8 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+from mdk_configuration import COMPILED_TYPES, check_mdk_configuration
+
 
 IDENTIFIER = r"[A-Za-z_][A-Za-z_0-9]*"
 TOKEN = re.compile(r"""//[^\n]*|/\*[\s\S]*?\*/|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'""")
@@ -126,21 +128,29 @@ def project_path(root, value):
     return path
 
 
-def mdk_files(project, target_name):
-    targets = [target for target in ET.parse(project).findall("./Targets/Target")
+def mdk_target(project, target_name):
+    tree = ET.parse(project)
+    if tree.getroot().tag != "Project":
+        raise ValueError("Expected MDK Project root node")
+    targets = [target for target in tree.findall("./Targets/Target")
                if target.findtext("TargetName") == target_name]
     if len(targets) != 1:
         raise ValueError(f"Expected one MDK target named {target_name!r}, found {len(targets)}")
+    return targets[0]
+
+
+def mdk_files(project, target):
     files = defaultdict(list)
-    for group in targets[0].findall("./Groups/Group"):
-        group_enabled = group.findtext("./GroupOption/CommonProperty/IncludeInBuild") != "0"
+    for group in target.findall("./Groups/Group"):
+        group_enabled = group.findtext("./GroupOption/CommonProperty/IncludeInBuild", "").strip() != "0"
         for file in group.findall("./Files/File"):
             value = file.findtext("FilePath", "").strip()
             if value:
                 path = (project.parent / value.replace("\\", "/")).resolve()
-                enabled = group_enabled and file.findtext("./FileOption/CommonProperty/IncludeInBuild") != "0"
+                enabled = group_enabled and file.findtext("./FileOption/CommonProperty/IncludeInBuild", "").strip() != "0"
                 file_type = file.findtext("FileType", "1").strip()
-                build_types = ("2",) if path.suffix.lower() in (".s", ".asm") else ("1", "8")
+                suffix = path.suffix.lower()
+                build_types = ("1", "8") if suffix == ".c" else (COMPILED_TYPES.get(suffix, "2" if suffix == ".asm" else file_type),)
                 files[path].append(enabled and file_type in build_types)
     return files
 
@@ -169,7 +179,10 @@ def check(root, args, diagnostics):
     project = project_path(root, args.project)
     if project.suffix.lower() not in (".uvprojx", ".uvproj"):
         raise ValueError("--project must identify an MDK .uvprojx or .uvproj file")
-    registered = mdk_files(project, args.target)
+    target = mdk_target(project, args.target)
+    registered = mdk_files(project, target)
+    if args.check_ide or args.generation_plan or args.require_define or args.pack_root:
+        check_mdk_configuration(root, project, target, registered, args, add)
     modules = []
     changed = {project_path(root, value) for value in args.changed}
     drivers = {project_path(root, value) for value in args.driver}
@@ -400,6 +413,10 @@ def main():
     parser.add_argument("--hal-config", help="HAL config header relative to the workspace")
     parser.add_argument("--hal-module", action="append", default=[], help="Expected enabled HAL module macro")
     parser.add_argument("--driver", action="append", default=[], help="Required SDK C source relative to the workspace")
+    parser.add_argument("--check-ide", action="store_true", help="Check the selected MDK target configuration")
+    parser.add_argument("--generation-plan", type=Path, help="Compare a fresh project against its generator plan JSON")
+    parser.add_argument("--require-define", action="append", default=[], help="Required target C macro, optionally NAME=value")
+    parser.add_argument("--pack-root", type=Path, help="Keil Pack root containing vendor/pack/version folders")
     parser.add_argument("--json", action="store_true", help="Emit the JSON receipt (default)")
     args = None
     diagnostics = []

@@ -44,7 +44,7 @@ class CheckPeripheralTests(unittest.TestCase):
             mdk_path = "..\\" + path.replace("/", "\\")
             option = "<FileOption><CommonProperty><IncludeInBuild>0</IncludeInBuild></CommonProperty></FileOption>" if path in excluded else ""
             file_type = 2 if path.endswith(".s") else 1
-            files.append(f"<File><FileType>{file_type}</FileType><FilePath>{escape(mdk_path)}</FilePath>{option}</File>")
+            files.append(f"<File><FileName>{escape(Path(path).name)}</FileName><FileType>{file_type}</FileType><FilePath>{escape(mdk_path)}</FilePath>{option}</File>")
         return "<Files>" + "".join(files) + "</Files>"
 
     def write_project(self, paths, excluded=(), excluded_group=(), release_extra=()):
@@ -260,6 +260,105 @@ class CheckPeripheralTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.rules(result), {("warning", "startup-vectors-unverified")})
 
+    def configure_ide(self):
+        self.write_project([self.main, self.source, self.driver])
+        project = self.root / self.project
+        xml = project.read_text(encoding="utf-8").replace(
+            "<TargetName>Debug</TargetName>",
+            """<TargetName>Debug</TargetName><TargetOption><TargetCommonOption>
+            <Device>TestChip</Device><PackID>Vendor.Chip_DFP.1.0.0</PackID>
+            <Cpu>IROM(0x08000000,0x20000) IRAM(0x20000000,0x4000)</Cpu>
+            <FlashDriverDll>UL2CM3(-FN1 -FF0Chip -FS08000000 -FL020000 -FP0($$Device:TestChip$CMSIS\\Flash\\Chip.FLM))</FlashDriverDll>
+            <OutputDirectory>Objects</OutputDirectory><OutputName>Debug</OutputName>
+            <CreateExecutable>1</CreateExecutable><CreateHexFile>1</CreateHexFile>
+            </TargetCommonOption><TargetArmAds>
+            <Cads><VariousControls><Define>TEST_CHIP,USE_HAL_DRIVER</Define>
+            <IncludePath>../Core/INC;../Drivers/Inc</IncludePath></VariousControls></Cads>
+            <LDads><umfTarg>0</umfTarg><useFile>1</useFile><ScatterFile>demo.sct</ScatterFile></LDads>
+            </TargetArmAds></TargetOption>""", 1).replace("<Group><Files>", "<Group><GroupName>Application</GroupName><Files>", 1)
+        self.write(self.project, xml)
+        self.write("Drivers/Inc/sdk.h", "/* header */\n")
+        self.write("MDK-ARM/demo.sct", "LR_IROM1 0x08000000 0x20000 {\n"
+                   " ER_IROM1 0x08000000 0x20000 { * (RESET, +First) }\n"
+                   " RW_IRAM1 0x20000000 0x4000 { .ANY (+RW +ZI) }\n}\n")
+        plan = {
+            "status": "ok", "command": "plan", "modelFormat": "mcu-generation-model/1",
+            "projectRoot": str(self.root), "request": {"projectName": "Debug"},
+            "target": {"device": "TestChip", "memory": {"flashBytes": 0x20000, "ramBytes": 0x4000}},
+            "ide": {"id": "MDK-ARM", "projectFile": self.project},
+            "groups": [{"name": "Application", "files": ["../" + x for x in
+                        [self.main, self.source, self.driver, self.startup]]}],
+            "includes": ["../Core/INC", "../Drivers/Inc"], "defines": ["TEST_CHIP", "USE_HAL_DRIVER"],
+            "files": [{"role": "linker", "target": "MDK-ARM/demo.sct", "params": {
+                "loadRegion": "LR_IROM1", "rom": {"base": "0x08000000", "size": 0x20000},
+                "ram": {"base": "0x20000000", "size": 0x4000}}}],
+            "codegen": {"mdk": {"packId": "Vendor.Chip_DFP.1.0.0",
+                                "flashAlgorithm": "CMSIS/Flash/Chip.FLM", "flashBytes": 0x20000}},
+        }
+        self.write("plan.json", json.dumps(plan))
+        return xml
+
+    def test_mdk_strict_check_matches_generation_plan(self):
+        self.configure_ide()
+        code, result = self.check("--generation-plan", str(self.root / "plan.json"), module=False)
+        self.assertEqual((code, result["status"]), (0, "ok"), result)
+
+    def test_mdk_generation_checks_group_order_paths_macros_and_flash(self):
+        xml = self.configure_ide()
+        cases = (
+            ("<GroupName>Application</GroupName>", "<GroupName>Wrong</GroupName>", "mdk-plan-groups"),
+            ("../Core/INC;../Drivers/Inc", "../Drivers/Inc;../Core/INC", "mdk-plan-includes"),
+            ("TEST_CHIP,USE_HAL_DRIVER", "OTHER_CHIP,USE_HAL_DRIVER", "mdk-plan-defines"),
+            ("Chip.FLM", "Other.FLM", "mdk-plan-flash-algorithm"),
+            ("-FF0Chip", "-FF0Other", "mdk-flash-label"),
+            ("<FileName>startup_demo.s", "<FileName>wrong.s", "mdk-source-name"),
+            ("<useFile>1</useFile>", "<useFile>0</useFile>", "mdk-linker-config"),
+            ("<CreateHexFile>1</CreateHexFile>", "<CreateHexFile>0</CreateHexFile>", "mdk-output"),
+            ("<Define>TEST_CHIP", "<Define>{{device}}", "mdk-placeholder"),
+        )
+        for old, new, rule in cases:
+            with self.subTest(rule=rule):
+                self.write(self.project, xml.replace(old, new))
+                code, result = self.check("--generation-plan", str(self.root / "plan.json"), module=False)
+                self.assertEqual(code, 1)
+                self.assertIn(("error", rule), self.rules(result))
+
+    def test_mdk_existing_check_finds_missing_include_macro_and_flash_coverage(self):
+        xml = self.configure_ide()
+        self.write(self.project, xml.replace("../Drivers/Inc", "../Drivers/Wrong")
+                   .replace("-FL020000", "-FL010000"))
+        code, result = self.check("--check-ide", "--require-define", "USE_FULL_LL_DRIVER", module=False)
+        self.assertEqual(code, 1)
+        self.assertTrue({("error", "mdk-include-path"), ("error", "mdk-required-define"),
+                         ("error", "mdk-flash-coverage")} <= self.rules(result))
+
+    def test_mdk_scatter_regions_have_to_match_plan_and_memory(self):
+        self.configure_ide()
+        self.write("MDK-ARM/demo.sct", "LR_IROM1 0x08100000 0x20000 {\n"
+                   " ER_IROM1 0x08100000 0x20000 { * (RESET, +First) }\n"
+                   " RW_IRAM1 0x20000000 0x4000 { .ANY (+RW +ZI) }\n}\n")
+        code, result = self.check("--generation-plan", str(self.root / "plan.json"), module=False)
+        self.assertEqual(code, 1)
+        self.assertTrue({("error", "mdk-plan-scatter"), ("error", "mdk-flash-coverage")} <= self.rules(result))
+
+    def test_mdk_pack_validates_algorithm_metadata_and_reports_missing_install(self):
+        self.configure_ide()
+        pack = str(self.root / "Packs")
+        install = "Packs/Vendor/Chip_DFP/1.0.0/"
+        args = ("--check-ide", "--pack-root", pack)
+        code, result = self.check(*args, module=False)
+        self.assertEqual((code, self.rules(result)), (0, {("warning", "mdk-pack-unavailable")}))
+        pdsc = install + "Vendor.Chip_DFP.pdsc"
+        self.write(install + "CMSIS/Flash/Chip.FLM", "test fixture")
+        declaration = ('<package><vendor>Vendor</vendor><name>Chip_DFP</name><devices><family>'
+                       '<device Dname="TestChip"><algorithm name="CMSIS/Flash/Chip.FLM" '
+                       'start="0x08000000" size="0x20000"/></device></family></devices></package>')
+        self.write(pdsc, declaration)
+        code, result = self.check(*args, module=False)
+        self.assertEqual((code, result["status"]), (0, "ok"), result)
+        self.write(pdsc, declaration.replace('Dname="TestChip"', 'Dname="OtherChip"'))
+        code, result = self.check(*args, module=False)
+        self.assertEqual((code, self.rules(result)), (1, {("error", "mdk-pack-algorithm")}))
 
 if __name__ == "__main__":
     unittest.main()
