@@ -135,3 +135,4 @@ export type {
   ProviderStatusView,
 } from './provider.js'
 export * from './project-templates.js'
+export * from './project-creation.js'
