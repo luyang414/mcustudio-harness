@@ -1,0 +1,247 @@
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, describe, expect, it } from 'vitest'
+import type { ProjectCreationRequest } from '@agent-desktop/desktop-protocol'
+import {
+  ProjectCreationService,
+  readProjectCreationReceipt,
+  type CreationKnowledgeResource,
+  type CreationTemplateResource,
+  type ProjectCreationConfigWriter,
+  type ProjectCreationResources,
+} from '../src/project-creation.ts'
+
+const roots: string[] = []
+afterAll(() => {
+  for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+function temp(): string {
+  const root = mkdtempSync(join(tmpdir(), 'project-creation-'))
+  roots.push(root)
+  return root
+}
+
+const hash = (value: string) => createHash('sha256').update(value).digest('hex')
+const planHash = `sha256:${'a'.repeat(64)}`
+const fingerprint = `sha256:${'b'.repeat(64)}`
+const template = {
+  pin: { templateId: 'puya', version: '0.1.0', contentFingerprint: fingerprint },
+  title: '普冉模板',
+  skillName: 'mcu-project-puya',
+  directory: temp(),
+  generatorManifest: {
+    content_fingerprint: fingerprint,
+    generator: {
+      runtime: 'node', entry: 'project-generate.mjs', protocol: 'project-generate/1', engineVersion: '0.1.0',
+      entrySha256: `sha256:${hash('generator')}`, profiles: ['PY32F072E'], data: 'references/knowledge',
+    },
+  },
+} as unknown as CreationTemplateResource
+const sdkRoot = temp()
+const knowledgePin = { skillId: 'kb-mcu-puya-py32f072e', version: '0.1.23', contentFingerprint: `sha256:${'c'.repeat(64)}` }
+const knowledge = (): CreationKnowledgeResource & { installs: number } => ({
+  pin: knowledgePin,
+  preview: {
+    ...knowledgePin, title: 'PY32F072E 知识包', license: 'Vendor terms', distribution: 'local_only',
+    contents: { documents: [], sdk: { version: '1.1.2', root: 'sdk' }, devicePacks: [] },
+  },
+  sdk: { version: '1.1.2', root: sdkRoot },
+  installs: 0,
+  install() { this.installs += 1 },
+})
+const request = (parent: string, name = 'demo'): ProjectCreationRequest => ({
+  parentDirectory: parent, projectName: name, template: template.pin, knowledge: knowledgePin,
+  part: 'PY32F072R1BT7-E', package: 'LQFP64', library: 'HAL', toolchain: 'MDK-ARM',
+})
+
+function fakeGenerator(options: {
+  onPlan?: (request: { projectRoot: string }) => void
+  onCreate?: (request: { projectRoot: string }) => void
+  verifyStatus?: string
+} = {}) {
+  const descriptor = (projectRoot: string) => ({
+    schemaVersion: 1,
+    hardware: { part: 'PY32F072R1BT7-E', packageName: 'LQFP64' },
+    projectRoot,
+  })
+  return {
+    plan: async (_directory: string, _manifest: unknown, requestSpec: { projectRoot: string }) => {
+      options.onPlan?.(requestSpec)
+      return {
+        status: 'ok', projectRoot: requestSpec.projectRoot, planHash,
+        projectDescriptor: descriptor(requestSpec.projectRoot),
+        files: [{ path: 'Core/main.c' }], warnings: ['fixture warning'],
+      }
+    },
+    create: async (_directory: string, _manifest: unknown, input: { request: { projectRoot: string } }) => {
+      options.onCreate?.(input.request)
+      mkdirSync(join(input.request.projectRoot, 'Core'), { recursive: true })
+      writeFileSync(join(input.request.projectRoot, 'Core', 'main.c'), 'int main(void) { return 0; }\n')
+      return {
+        status: 'ok', projectRoot: input.request.projectRoot, planHash,
+        projectDescriptor: descriptor(input.request.projectRoot),
+        files: [{ path: 'Core/main.c' }],
+      }
+    },
+    verify: async (_directory: string, _manifest: unknown, input: { projectRoot: string }) => ({
+      status: options.verifyStatus ?? 'ok', projectRoot: input.projectRoot, planHash,
+    }),
+  } as never
+}
+
+function fakeConfig(): ProjectCreationConfigWriter & { published: number; references: number; reconciled: number } {
+  return {
+    published: 0, references: 0, reconciled: 0,
+    publish({ projectRoot, config, assertCurrent }) {
+      assertCurrent()
+      writeFileSync(join(projectRoot, 'mcustudio.json'), JSON.stringify(config, null, 2))
+      this.published += 1
+    },
+    registerReference() { this.references += 1 },
+    reconcileReference() { this.reconciled += 1 },
+  }
+}
+
+function setup(options: {
+  generator?: ReturnType<typeof fakeGenerator>
+  knowledge?: CreationKnowledgeResource
+  config?: ProjectCreationConfigWriter
+  now?: () => number
+} = {}) {
+  const calls = { verify: 0 }
+  const resources: ProjectCreationResources = {
+    resolveTemplate: () => template,
+    prepareKnowledge: async () => options.knowledge ?? knowledge(),
+    verifyTemplate: () => { calls.verify += 1 },
+  }
+  const config = options.config ?? fakeConfig()
+  const service = new ProjectCreationService({
+    resources, config, generator: (options.generator ?? fakeGenerator()) as never,
+    ...(options.now === undefined ? {} : { now: options.now }),
+  })
+  return { service, config: config as ProjectCreationConfigWriter & { published?: number; references?: number; reconciled?: number }, calls }
+}
+
+describe('Main 工程创建服务', () => {
+  it('预览缺失目标，一次确认后生成、写配置并返回可重读回执', async () => {
+    const parent = temp()
+    const { service, config } = setup()
+    const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    expect(preview).toMatchObject({ status: 'ok', preview: { projectRoot: join(parent, 'demo'), sdk: { version: '1.1.2' } } })
+    if (preview.status !== 'ok') throw new Error('preview failed')
+    expect(existsSync(preview.preview.projectRoot)).toBe(false)
+    const created = await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })
+    expect(created.status).toBe('ok')
+    if (created.status !== 'ok') throw new Error(created.message)
+    expect(created.receipt.files).toContain('Core/main.c')
+    expect(existsSync(join(parent, 'demo', 'Core', 'main.c'))).toBe(true)
+    expect(config.published).toBe(1)
+    expect(config.references).toBe(1)
+    expect(readProjectCreationReceipt(join(parent, 'demo'))).toMatchObject({ projectRoot: join(parent, 'demo'), planHash })
+    expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })).toEqual(created)
+  })
+
+  it('已存在空目录可直接创建，保留目录', async () => {
+    const parent = temp()
+    mkdirSync(join(parent, 'demo'))
+    const { service, config } = setup()
+    const preview = await service.preview(request(parent), { windowId: 2, frameId: 1 })
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(preview.preview.projectRoot).toBe(join(parent, 'demo'))
+    const created = await service.create(preview.preview.previewId, { windowId: 2, frameId: 1 })
+    expect(created.status).toBe('ok')
+    expect(existsSync(join(parent, 'demo'))).toBe(true)
+    expect(config.published).toBe(1)
+  })
+
+  it('拒绝只读、非法名称、非空目标和窗口不匹配', async () => {
+    const parent = temp()
+    const { service } = setup()
+    expect(await service.preview(request(parent), { windowId: 1, frameId: 1, readOnly: true })).toMatchObject({ status: 'failed', stage: 'preview' })
+    expect(await service.preview(request(parent, '../escape'), { windowId: 1, frameId: 1 })).toMatchObject({ status: 'failed', stage: 'preview' })
+    mkdirSync(join(parent, 'occupied'))
+    writeFileSync(join(parent, 'occupied', 'user.txt'), 'x')
+    expect(await service.preview(request(parent, 'occupied'), { windowId: 1, frameId: 1 })).toMatchObject({ status: 'failed', stage: 'preview' })
+    const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(await service.create(preview.preview.previewId, { windowId: 2, frameId: 1 })).toMatchObject({ status: 'preview_expired' })
+  })
+
+  it('过期预览不能创建，且可取消', async () => {
+    const parent = temp()
+    let now = 1_000
+    const { service } = setup({ now: () => now })
+    const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    now += 11 * 60 * 1000
+    expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })).toMatchObject({ status: 'preview_expired' })
+    const again = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (again.status !== 'ok') throw new Error(again.message)
+    expect(service.cancelPreview(again.preview.previewId)).toBe(true)
+    expect(service.cancelPreview(again.preview.previewId)).toBe(false)
+  })
+
+  it('安装失败不写配置，生成/校验/配置失败清理本次文件', async () => {
+    const parent = temp()
+    const brokenKnowledge = { ...knowledge(), install: () => { throw new Error('install failed') } }
+    const installFailure = setup({ knowledge: brokenKnowledge })
+    const preview = await installFailure.service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(await installFailure.service.create(preview.preview.previewId, { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'failed', stage: 'install' })
+    expect(installFailure.config.published).toBe(0)
+
+    const parent2 = temp()
+    const verifyFailure = setup({ generator: fakeGenerator({ verifyStatus: 'failed' }) })
+    const verifyPreview = await verifyFailure.service.preview(request(parent2), { windowId: 1, frameId: 1 })
+    if (verifyPreview.status !== 'ok') throw new Error(verifyPreview.message)
+    expect(await verifyFailure.service.create(verifyPreview.preview.previewId, { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'failed', stage: 'verify' })
+    expect(existsSync(join(parent2, 'demo'))).toBe(false)
+    expect(verifyFailure.config.published).toBe(0)
+
+    const parent3 = temp()
+    const failingConfig = fakeConfig()
+    failingConfig.publish = () => { throw new Error('config failed') }
+    const configFailure = setup({ config: failingConfig })
+    const configPreview = await configFailure.service.preview(request(parent3), { windowId: 1, frameId: 1 })
+    if (configPreview.status !== 'ok') throw new Error(configPreview.message)
+    expect(await configFailure.service.create(configPreview.preview.previewId, { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'failed', stage: 'config' })
+    expect(existsSync(join(parent3, 'demo'))).toBe(false)
+  })
+
+  it('引用登记失败走对账并返回警告', async () => {
+    const parent = temp()
+    const config = fakeConfig()
+    config.registerReference = () => { throw new Error('reference failed') }
+    const { service } = setup({ config })
+    const preview = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    const created = await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })
+    expect(created.status).toBe('ok')
+    if (created.status !== 'ok') throw new Error(created.message)
+    expect(created.warnings.some(warning => warning.includes('对账'))).toBe(true)
+    expect(config.reconciled).toBe(1)
+  })
+
+  it('同目标并发只允许一个创建任务', async () => {
+    const parent = temp()
+    let release!: () => void
+    const gate = new Promise<void>(resolve => { release = resolve })
+    const delayed = { ...knowledge(), install: () => gate }
+    const { service } = setup({ knowledge: delayed })
+    const first = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    const second = await service.preview(request(parent), { windowId: 1, frameId: 1 })
+    if (first.status !== 'ok' || second.status !== 'ok') throw new Error('preview failed')
+    const running = service.create(first.preview.previewId, { windowId: 1, frameId: 1 })
+    await Promise.resolve()
+    expect(await service.create(second.preview.previewId, { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'target_busy' })
+    release()
+    expect(await running).toMatchObject({ status: 'ok' })
+  })
+})

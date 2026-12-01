@@ -16,6 +16,8 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | 命令 | 用途 |
 |---|---|
 | `pnpm desktop:dsh:host` | 构建并启动 MCU Studio。默认打开 DSH 工作区，从左侧选择工程和会话，通过右侧「项目」与顶部「构建」操作。显式 `MCU_MODEL_*` 配置可覆盖默认模型。 |
+
+桌面资源目录使用 `MCU_STUDIO_ASSET_CATALOG_URL` 指向 `studio-asset-catalog/1` 的 HTTPS 目录；本地联调可设 `MCU_STUDIO_ASSET_CATALOG_FILE=<catalog.json>` 并只在受控环境设 `MCU_STUDIO_ASSET_ALLOW_FILE=1`。模板执行审阅记录默认读应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指向本地记录。
 | `pnpm desktop:dsh:dev` | 开发模式：初始构建后监视源码，渲染层与 DSH 变更自动刷新页面，Host 变更自动重启 Host，Main/preload 变更自动重启 Electron。 |
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |

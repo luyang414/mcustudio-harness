@@ -82,9 +82,11 @@ import { sessionFeedback } from './coding-feedback.js'
 import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
-import { PUYA_PROJECT_SKILL, SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
-import { defaultKnowledgeReviewFile } from './knowledge/review.js'
+import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
+import { defaultKnowledgeReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
+import { readProjectTemplatePin } from './knowledge/project-template.js'
+import { TemplateStore, readTemplateSkillText } from './knowledge/template-store.js'
 import { readVerifiedSkillText } from './knowledge/source-tools.js'
 import { withKnowledgeDocuments } from './knowledge/document-tools.js'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
@@ -773,6 +775,11 @@ export function createCodingService(
   const evidenceKeyDir = absoluteEnvPath(env, 'MCU_EVIDENCE_KEY_DIR') ?? preferenceDir
   const knowledgeStoreRoot = preferenceDir !== undefined && !pathInsideOrUnknown(workspaceRoot, preferenceDir)
     ? join(preferenceDir, 'knowledge') : undefined
+  const templateStoreRoot = preferenceDir !== undefined && !pathInsideOrUnknown(workspaceRoot, preferenceDir)
+    ? join(preferenceDir, 'project-templates') : undefined
+  const openTemplateStore = (): TemplateStore | undefined =>
+    templateStoreRoot === undefined ? undefined : new TemplateStore({ root: templateStoreRoot })
+  const knowledgeReviewFile = env.MCU_KNOWLEDGE_REVIEWS || defaultKnowledgeReviewFile()
   const openKnowledgeStore = (): KnowledgeSkillStore | undefined =>
     knowledgeStoreRoot === undefined ? undefined : new KnowledgeSkillStore({ root: knowledgeStoreRoot })
   const discardSessionKnowledge = (id: string, store = openKnowledgeStore()): void => {
@@ -1712,16 +1719,41 @@ const settleFinalizing = async (): Promise<void> => {
       const entry = installedKnowledgePin(knowledgeStore, managed)
       return readVerifiedSkillText(knowledgeStore.directory(entry), knowledgeStore.manifest(entry), path)
     }
+    const templateStoreForProject = openTemplateStore()
+    const projectTemplatePin = readProjectTemplatePin(workspaceRoot)
+    const projectTemplateEntry = (() => {
+      if (templateStoreForProject === undefined || projectTemplatePin === undefined) return undefined
+      try {
+        const template = templateStoreForProject.get(projectTemplatePin.id, projectTemplatePin.version)
+        return template?.contentFingerprint === projectTemplatePin.contentFingerprint ? template : undefined
+      } catch {
+        return undefined
+      }
+    })()
+    const readProjectTemplateSkill = (name: string, path: string) => {
+      if (projectTemplateEntry === undefined || projectTemplateEntry.skillName !== name) return undefined
+      const review = reviewedForGenerator(readKnowledgeReviews(knowledgeReviewFile), {
+        skillId: projectTemplateEntry.templateId,
+        version: projectTemplateEntry.version,
+        contentFingerprint: projectTemplateEntry.contentFingerprint,
+        generatorSha256: projectTemplateEntry.entry.sha256.replace(/^sha256:/u, ''),
+      })
+      if (review === undefined) throw new Error('此模板版本缺少受信的生成器审阅记录。')
+      const text = readTemplateSkillText(projectTemplateEntry.directory, projectTemplateEntry.manifest, path)
+      return {
+        text: text.text,
+        filePath: join(projectTemplateEntry.directory, ...path.split('/')),
+        version: text.version,
+        skillName: projectTemplateEntry.skillName,
+        hostSelected: true as const,
+      }
+    }
     let project: ReturnType<typeof sessionProjectTool> | undefined
     const readSessionSkill = (name: string, path: string) => {
-      if (name === PUYA_PROJECT_SKILL) {
-        if (session !== handle || disposed || !project?.canReadPuyaSkill() || path !== 'SKILL.md') {
-          throw new Error('Skill unavailable; select a Puya project template or compatible generator for this creation turn first.')
-        }
-        const filePath = join(embeddedSkillsRoot, 'firmware-workflow', 'vendors', 'puya', 'SKILL.md')
-        const text = readFileSync(filePath, 'utf8')
-        return { text, filePath, version: createHash('sha256').update(text).digest('hex'), hostSelected: true as const }
-      }
+      const selectedTemplate = session === handle && !disposed ? project?.readTemplateSkill(name, path) : undefined
+      if (selectedTemplate !== undefined) return selectedTemplate
+      const installedTemplate = session === handle && !disposed ? readProjectTemplateSkill(name, path) : undefined
+      if (installedTemplate !== undefined) return installedTemplate
       if (knowledgeStore === undefined || session !== handle || disposed) return undefined
       const selected = project?.selectedPin()
       const pin = selected?.skillId === name && /^references\/project\/.+\.md$/u.test(path) ? selected : undefined
@@ -1870,11 +1902,13 @@ const settleFinalizing = async (): Promise<void> => {
       readSessionSkill,
       skillPaths: embeddedSkills ? [
         embeddedSkillsRoot,
+        ...(projectTemplateEntry === undefined ? [] : [projectTemplateEntry.directory]),
         ...knowledgePaths,
       ] : [],
       skillCatalogPriorityPaths: embeddedSkills ? [
         ...['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
           .map(name => join(embeddedSkillsRoot, name)),
+        ...(projectTemplateEntry === undefined ? [] : [projectTemplateEntry.directory]),
         ...knowledgePaths,
       ] : [],
       codingTools: (ledger): readonly ToolDefinition[] => {
@@ -1969,7 +2003,7 @@ const settleFinalizing = async (): Promise<void> => {
         })
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
-            workspaceRoot, store: knowledgeStore, reviewFile: env.MCU_KNOWLEDGE_REVIEWS || defaultKnowledgeReviewFile(), approval: approvals,
+            workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, approval: approvals,
             approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
             activeTurn: () => session === handle && allowsTool(SESSION_PROJECT_TOOL) ? run?.turnId : undefined,
           })

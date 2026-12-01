@@ -49,6 +49,18 @@ export interface KnowledgeSkillsView {
   readonly lockProblem?: string
 }
 
+export interface KnowledgeDocumentView {
+  readonly kind: 'datasheet' | 'reference-manual' | 'manual' | 'other'
+  readonly title: string
+  readonly version?: string
+}
+
+export interface KnowledgeContentsView {
+  readonly documents: readonly KnowledgeDocumentView[]
+  readonly sdk?: { readonly version: string; readonly root: string }
+  readonly devicePacks: readonly { readonly id: string; readonly version: string }[]
+}
+
 export interface KnowledgeSkillInstallPreview {
   readonly token: string
   readonly source: 'directory' | 'zip' | 'download'
@@ -60,6 +72,9 @@ export interface KnowledgeSkillInstallPreview {
   readonly target?: string
   readonly parts?: readonly string[]
   readonly capabilities: readonly string[]
+  readonly license?: string
+  readonly distribution?: 'local_only' | 'distributable'
+  readonly contents?: KnowledgeContentsView
 }
 
 export interface KnowledgeSkillPinInput {

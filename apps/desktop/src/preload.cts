@@ -3,10 +3,11 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
+import type { StudioAssetCatalogApi } from './project-creation-ui.js'
 import type { ProjectGeneratorApi } from './project-generator-contract.js'
 import type { HardwareSourceEvidence, HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
@@ -317,6 +318,16 @@ const api = Object.freeze({
     projectGenerator: Object.freeze<ProjectGeneratorApi>({
       import: input => ipcRenderer.invoke('desktop:project-generator-import', input),
       applyImport: input => ipcRenderer.invoke('desktop:project-generator-apply-import', input),
+    }),
+    projectCreation: Object.freeze<ProjectCreationApi>({
+      preview: input => ipcRenderer.invoke('desktop:project-creation-preview', input),
+      create: previewId => ipcRenderer.invoke('desktop:project-creation-create', { previewId }),
+      cancelPreview: previewId => ipcRenderer.invoke('desktop:project-creation-cancel', { previewId }),
+      readReceipt: projectRoot => ipcRenderer.invoke('desktop:project-creation-receipt', { projectRoot }),
+    }),
+    studioAssets: Object.freeze<StudioAssetCatalogApi>({
+      catalog: () => ipcRenderer.invoke('desktop:studio-assets-catalog'),
+      download: input => ipcRenderer.invoke('desktop:studio-assets-download', input),
     }),
     hardware: Object.freeze<HardwareViewsApi>({
       views: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-views', { sessionId }) as Promise<HardwareViews>,

@@ -55,6 +55,33 @@
       "reviewed_at": "2026-11-30T11:30:00.000Z",
       "reviewer": "agent-query-generator-verification",
       "scope": "all"
+    },
+    {
+      "skill_id": "puya",
+      "version": "0.1.0",
+      "content_fingerprint": "sha256:0f1ac51fd2769e58217112476df208ddc2633dc80fab8480180c0748289c9db0",
+      "generator_sha256": "3ccaea6788a77e35cbae46fcd9d6d3d320cde1e70e38dfd7cfe1d2db319159fa",
+      "reviewed_at": "2026-12-01T02:34:10.488Z",
+      "reviewer": "agent-puya-studio-assets",
+      "scope": "generator"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.23",
+      "content_fingerprint": "sha256:ca66431cd1ba308748a55b303c146237050900b431e65c0b7c41b1a0f5e91d9e",
+      "query_sha256": "38ce5f717c6132c09dd43c0704b3ae7ddd27fd0b7a5c53c1010eedf5587e3570",
+      "reviewed_at": "2026-12-01T02:34:10.488Z",
+      "reviewer": "agent-puya-studio-assets",
+      "scope": "query"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.23",
+      "content_fingerprint": "sha256:ca66431cd1ba308748a55b303c146237050900b431e65c0b7c41b1a0f5e91d9e",
+      "generator_sha256": "3ccaea6788a77e35cbae46fcd9d6d3d320cde1e70e38dfd7cfe1d2db319159fa",
+      "reviewed_at": "2026-12-01T02:34:10.488Z",
+      "reviewer": "agent-puya-studio-assets",
+      "scope": "generator"
     }
   ]
 }
