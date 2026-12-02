@@ -147,12 +147,17 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
     if (nonEmbeddedOnly) return { skill, score: 0 }
     const name = words(skill.name)
     const description = words(skill.description)
-    const keywords = skill.keywords ?? readSkillKeywords(skill.filePath)
-    const keywordText = keywords.join(' ').normalize('NFKC').toLowerCase()
+    const keywords = (skill.keywords ?? readSkillKeywords(skill.filePath))
+      .map(keyword => keyword.normalize('NFKC').toLowerCase())
+    const keywordText = keywords.join(' ')
     const keywordWords = words(keywordText)
+    // 中文请求可能没有空格。让句中的完整关键词获得短语分，单个主题词仍按原规则排序。
+    const keywordPhrases = keywords.filter(keyword => /^\p{Script=Han}{4,}$/u.test(keyword))
     const summary = `${skill.description} ${keywordText}`.normalize('NFKC').toLowerCase()
     const score = terms.reduce((sum, term) => sum + (name.has(term) ? 5 : description.has(term) || keywordWords.has(term) ? 1 : 0), 0)
-      + meaningfulPhrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
+      + meaningfulPhrases.reduce((sum, phrase) => sum + (
+        summary.includes(phrase) || keywordPhrases.some(keyword => phrase.includes(keyword)) ? 3 : 0
+      ), 0)
       + features.reduce((sum, feature) => sum + (summary.includes(feature) ? 1 : 0), 0)
       + (topicWeights.get(skill.name) ?? 0)
       + (explicitWeights.get(skill.name) ?? 0)

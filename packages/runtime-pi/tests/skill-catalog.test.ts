@@ -13,6 +13,19 @@ it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
   expect(candidates('烧进去然后断在 main')).toContain('firmware-workflow')
 })
 
+it('区分固件新增串口输出与电脑端抓日志', () => {
+  expect(candidates('做个串口打印中文')[0]).toBe('firmware-workflow')
+  expect(candidates('帮我做个串口打印中文')[0]).toBe('firmware-workflow')
+  expect(candidates('帮我新增串口打印')[0]).toBe('firmware-workflow')
+  expect(candidates('帮我抓一下 COM3 串口日志')[0]).toBe('serial')
+  expect(candidates('先看看串口输出有没有乱码')[0]).toBe('serial')
+})
+
+it('PWM 和 ADC 的固件实现请求也进入通用流程', () => {
+  expect(candidates('加个 PWM 输出')[0]).toBe('firmware-workflow')
+  expect(candidates('增加 ADC1 采样')[0]).toBe('firmware-workflow')
+})
+
 it('阶段、串口会话与探针边界保持主路径 top-1', () => {
   expect(candidates('我想做一个带屏幕和报警的采集设备')[0]).toBe('embedded-product-planning')
   expect(candidates('编译并烧录')[0]).toBe('firmware-workflow')

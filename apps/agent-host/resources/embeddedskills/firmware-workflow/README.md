@@ -1,17 +1,32 @@
-# Workflow
+# 规划与诊断命令
 
-Workflow 在 Windows 和 Linux 上用 Python 3.10+ 执行只读规划和诊断。每一步返回可核对的原生工具参数数组，或返回缺项及候选。调用方确认后另行执行相应步骤。
+使用 Python 3.10+ 在 Windows 或 Linux 上运行。会话中按 `read_skill` 回执的目录定位 `scripts/workflow.py`。命令只读。需要实际构建、烧录或调试时，按 [执行与结果交接](references/execute.md) 加载后端 Skill。
 
 ```console
-python scripts/workflow.py plan --workspace /path/to/project --build-backend gcc --build-profile debug --json
-python scripts/workflow.py diagnose --workspace /path/to/project --json
+python -B "<skill-dir>/scripts/workflow.py" plan --workspace . --json
+python -B "<skill-dir>/scripts/workflow.py" diagnose --workspace . --json
+python -B "<skill-dir>/scripts/workflow.py" recommend --workspace . --no-hardware --json
 ```
 
-工作区 `.embeddedskills/config.json` 示例：
+| 命令 | 使用时机和结果 |
+| --- | --- |
+| `plan` | 需要查看构建、烧录、调试、观测的候选和前置条件。读 `details.steps` 中的 `ready`、`blocked`、`commands` 和 `requires`。 |
+| `diagnose` | 需要定位工程、产物或本机程序和 Python 模块缺项。读 `details.issues` 和 `details.environment`。 |
+| `recommend` / `doctor` | 需要结合工具、探针、CMSIS Pack 和串口选择构建、烧录、调试和观测组合。两条命令提供相同发现与推荐。读 `details.hardware` 和 `details.recommendation`，其中包括备选组合及 `upgrade` 缺项。使用 `--no-hardware` 跳过探针和串口扫描。 |
+
+`plan` 和 `diagnose` 的工程发现覆盖 Keil、CMake/GCC 和 EIDE。其他工程入口按 [会话内执行构建](references/session-build.md) 读取对应 Skill。收到 `eide_legacy_json` 时，请用户用 VS Code 的 EIDE 扩展升级为 `.eide/eide.yml`，再重新发现。
+
+使用推荐结果时复用同次发现的 `details.recommendation.context` 中的 `pack`、`probes` 和 `serial_ports`，连接状态变化时重新发现。CMSIS-DAP/DAPLink 探针、目标、Pack 和 pyOCD 均可用时，推荐 `pyocd`。使用已有 Pack 路径。CH340、CP210 或 FTDI 等标识可缩小端口候选，仍须核对目标板实际连接的端口和接线。
+
+## 参数与工作区配置
+
+`plan` 和 `diagnose` 可通过 `--project`、`--build-profile`、`--firmware`、`--elf` 及各阶段的 `--*-backend` 提供规划参数。调用前用 `--help` 核对可选后端。用 `--tool-config` 指定用户级工具路径 JSON，省略时读取 Skill 目录的 `config.json`。
+
+脚本从工作区 `.embeddedskills/config.json` 的 `workflow` 段读取默认值。
 
 ```json
 {
-  "firmware-workflow": {
+  "workflow": {
     "build_backend": "gcc",
     "flash_backend": "probe-rs",
     "debug_backend": "probe-rs",
@@ -26,4 +41,8 @@ python scripts/workflow.py diagnose --workspace /path/to/project --json
 
 Keil 可设置 `keil.project` 和 `keil.target`。EIDE 可设置 `eide.project`、`eide.config` 和已生成的 `eide.params_file`。OpenOCD 使用 `openocd.board`，或 `openocd.interface` 与 `openocd.target`。J-Link 烧录使用 `jlink.command_file`，RTT/SWO 观测由 `jlink.observe_argv` 描述对应原生客户端命令。工具路径在 Skill 本机配置的 `tools` 段设置，参见 [配置示例](config.example.json)。
 
-计划输出 `details.steps`。每项通过 `status` 区分 `ready` 和 `blocked`，并提供 `commands` 或 `requires`。调试服务器步骤的 `background: true` 表示调用方应启动服务器、等待其就绪，再运行后续命令。诊断输出 `details.issues`。若有步骤待补齐，总体结果仍表示只读检查请求本身执行成功。
+用 `pyocd` 规划烧录或调试需要 `workflow.pyocd.target` 和 `workflow.pyocd.pack`。可选项包括 `probe`、`frequency`、`gdb_port`。目标取当前工程器件，Keil 工程可读取所选 Target 的 `<Device>`。
+
+## 回执
+
+`--json` 输出 UTF-8 JSON，包含 `status`、`action`、`summary` 和 `details`。总体 `status` 表示只读命令是否运行成功。读取各阶段状态来判断能否继续。调试步骤带 `background: true` 时，执行阶段要等服务器就绪后再运行下一条命令。

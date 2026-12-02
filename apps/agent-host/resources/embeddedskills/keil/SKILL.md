@@ -4,10 +4,10 @@ description: >-
   Keil MDK build tool for scanning .uvprojx/.uvproj/.uvmpw projects, enumerating Targets, running
   build/rebuild/clean and parsing build logs, and returning artifact paths reusable by jlink/openocd. The
   flash subcommand is kept only as a compatibility entry. Use when the user mentions Keil, MDK, uVision,
-  UV4, Target enumeration, build, rebuild, clean, flash, or download firmware. For other build entries use
+  UV4, Target enumeration, ARMCC5 diagnostics such as #870-D, build, rebuild, clean, flash, or download firmware. For other build entries use
   the matching build Skill; use a probe Skill for flashing or debugging and a serial Skill for serial traffic.
 metadata:
-  keywords: "Keil,MDK,uVision,UV4,uvprojx,Target,编译,重建,清理,烧录,下载固件,flash"
+  keywords: "Keil,MDK,uVision,UV4,uvprojx,Target,编译,重建,清理,烧录,下载固件,flash,ARMCC5,#870-D,L6218E"
 argument-hint: "[scan|targets|build|rebuild|clean|flash] ..."
 ---
 
@@ -155,4 +155,4 @@ python <skill-dir>/scripts/keil_build.py <build|rebuild|clean|flash> \
 
 ## 参考
 
-遇到编译器相关问题时可查阅 `references/compiler-notes.md`。
+遇到 `#870-D`、ARMCC5 字符串转义异常或 `L6218E` 未定义符号时，先读 [编译器诊断参考](references/compiler-notes.md) 取证，再判断修法。
