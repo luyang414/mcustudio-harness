@@ -537,6 +537,44 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(JSON.stringify(requests)).not.toMatch(/"name":"knowledge_source_(search|read)"/u)
   })
 
+  it('writes an intact SDK file from the active knowledge snapshot through write_file', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSourceSkill())
+    const { skillId, version, contentFingerprint } = installed
+    writeProject(root, 'DEMO-1', 'LQFP48', [{ skillId, version, contentFingerprint }])
+    const base = `knowledge://${skillId}`
+    const sdk = 'sdk/PY32F072E_Firmware_V1.1.2/Drivers/adc.c'
+    const original = join(store.directory(installed), 'references', 'sources', sdk)
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'manual-copy', name: 'write_file', arguments: { path: 'manual.txt', sourcePath: `${base}/manual/c1.md` } },
+        { id: 'outside-copy', name: 'write_file', arguments: { path: 'invalid.c', sourcePath: `${base}/sdk/../SKILL.md` } },
+        { id: 'unbound-copy', name: 'write_file', arguments: { path: 'unbound.c', sourcePath: `knowledge://kb-mcu-unbound/${sdk}` } },
+        { id: 'both-inputs', name: 'write_file', arguments: { path: 'ambiguous.c', content: 'replacement', sourcePath: `${base}/${sdk}` } },
+        { id: 'sdk-copy', name: 'write_file', arguments: { path: 'Drivers/adc.c', sourcePath: `${base}/${sdk}` } },
+      ] },
+      { text: 'done' },
+      { toolCalls: [{ id: 'changed-sdk-copy', name: 'write_file', arguments: { path: 'Drivers/adc.c', sourcePath: `${base}/${sdk}` } }] },
+      { text: 'done' },
+    ] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    await service.createSession('SDK copy')
+    await service.prompt('接入 ADC 驱动')
+    const expected = readFileSync(original)
+    expect(resultOf(service, 'sdk-copy')).toContain('wrote Drivers/adc.c')
+    expect(readFileSync(join(root, 'Drivers', 'adc.c'))).toEqual(expected)
+    expect(resultOf(service, 'manual-copy')).toContain('SDK')
+    expect(resultOf(service, 'outside-copy')).toContain('Invalid knowledge path')
+    expect(resultOf(service, 'unbound-copy')).toContain('not in this session')
+    expect(resultOf(service, 'both-inputs')).toContain('exactly one')
+    writeFileSync(original, 'changed SDK bytes')
+    await service.prompt('重新复制驱动')
+    expect(resultOf(service, 'changed-sdk-copy')).toMatch(/changed after verification|tampered/u)
+    expect(readFileSync(join(root, 'Drivers', 'adc.c'))).toEqual(expected)
+  })
+
   it('verifies managed Skill references and rejects content changed after verification', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()

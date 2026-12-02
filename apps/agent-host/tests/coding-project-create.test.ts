@@ -85,6 +85,7 @@ describe('conversation project creation', () => {
   it('serves the project template Skill from the managed template store', async () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
+    const requests: unknown[] = []
     const { reviewFile, template } = installStudioResources(preferences)
     writeFileSync(join(workspace, 'mcustudio.json'), JSON.stringify({
       schemaVersion: 1,
@@ -96,13 +97,14 @@ describe('conversation project creation', () => {
       { toolCalls: [{ id: 'read-project-skill', name: 'read_skill', arguments: { name: 'mcu-project-puya' } }] },
       { toolCalls: [{ id: 'read-undeclared-skill-path', name: 'read_skill', arguments: { name: 'mcu-project-puya', path: 'project-generate.mjs' } }] },
       { text: '继续。' },
-    ], { env: {
+    ], { requests, env: {
       MCU_PREFERENCE_DIR: preferences,
       MCU_STATE_ROOT: join(preferences, 'state'),
       MCU_KNOWLEDGE_REVIEWS: reviewFile,
     } })
     await service.start()
     await service.prompt('继续开发')
+    expect(JSON.stringify(requests[0])).toContain(`Pinned project template Skill: ${template.skillName}@${template.version}.`)
     const result = service.snapshot().coding?.toolCalls.find(call => call.id === 'read-project-skill')?.result
     expect(result).toContain('普冉建工程')
     const undeclared = service.snapshot().coding?.toolCalls.find(call => call.id === 'read-undeclared-skill-path')?.result

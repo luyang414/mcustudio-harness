@@ -17,7 +17,7 @@
 - 模板按版本原子登记；同 ID、版本、指纹复用，同版本不同内容拒绝。移除模板不删除工程文件，已有工程仍可编译；重新预览需要重新获取对应版本。
 - 模板执行受应用随附的 `knowledge-reviews.json` 审阅记录约束：记录绑定模板 ID、版本、内容指纹和生成器入口摘要；`plan` 前和执行 `create` 前都复核，未命中不执行。知识包内的 SDK 由清单 `references/sources/manifest.json` 的 `contents.sdk` 提供，模板与知识包版本都进入创建预览。生成器声明 `dataSource: "knowledge"` 时，Main 将已校验的系列资料根通过 `--data` 传给生成器，预览、创建和验证使用同一目录。会话中的 `mcu_project` 也从选中知识包读取该系列的 profile。省略 `dataSource` 的已发布模板继续使用模板内的资料。
 
-工程会话通过 `mcustudio.json.projectTemplate` 发现匹配版本的模板 Skill，读取时复核审阅记录，只开放 `SKILL.md` 和 `skill.references[]`。系列 Skill 通过本轮 `knowledgeSkills[]` 发现。涉及模板布局或生成流程时读取前者，涉及芯片事实或 SDK 用法时读取后者。
+工程会话通过 `mcustudio.json.projectTemplate` 发现匹配版本的模板 Skill，在会话上下文提供清单中的 Skill 名称与版本。读取时复核审阅记录，只开放 `SKILL.md` 和 `skill.references[]`。系列 Skill 通过本轮 `knowledgeSkills[]` 发现。涉及模板布局或生成流程时读取前者，涉及芯片事实或 SDK 用法时读取后者。
 
 ## 安装与使用
 
@@ -61,6 +61,7 @@
 
 - `find_files`、`search_files`、`read_file` 接受 `knowledge://<skillId>/sdk` 和 `knowledge://<skillId>/manual`。Host 用本轮锁定的版本和指纹解析路径。SDK 路径对应受管源码，手册路径对应从 `chunks.jsonl` 投影的逐片段 Markdown 文件。
 - `find_files` 按 glob 列路径，`search_files` 按字面文本检索并返回路径和行号，支持 glob 与大小写选项。用 `read_file` 从指定行读原文。回执中的 `sdk_path` 和 `line` 对应 SDK 文件和起始行，`chunk_id` 对应手册中同名的 `.md` 文件。
+- 写入模式下，`write_file` 可用 `sourcePath` 代替 `content`。传入由 `find_files` 返回的完整 `knowledge://<skillId>/sdk/…` 路径，Host 按会话绑定校验 UTF-8 SDK 文件及其 SHA-256，并按普通工作区写入流程原样复制。回执记录知识包身份和来源摘要。
 - 每次读取都按 manifest 核对实际文件大小和 SHA-256；内容被修改时返回完整性错误。搜索结果不伪造页码，当前 chunks 没有页码映射。
 - 页面和会话读取引脚候选的证据数组及 RCC 的字段分组定位。带 `missing` 的字段会显示证据缺口。
 - 在会话的 `knowledge_query` 回执上展开「手册与 SDK 证据」，历史回执也按记录中的版本和指纹读取。

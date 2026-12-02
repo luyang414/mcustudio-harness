@@ -1,26 +1,57 @@
-# 外设接入后的工程检查
+# 外设分析与接入
 
-为已有 Studio 布局的 MDK 工程新增或调整外设时，先确认实际料号、封装、SDK、工程库和目标。根据该系列知识包的代码接入指南与 SDK 写增量改动，并检查改动中涉及的 RCC、GPIO、DMA 和 IRQ。一个外设类型共用一对源文件和头文件，各实例保留自己的初始化入口。默认沿用工程库，用户需要时按外设组选择 HAL 或 LL。
+适用于已有 MCU 工程中的外设分析或代码修改。先区分用户要分析方案、修改固件、编译，还是观测设备。仅编译走 [构建指南](session-build.md)，仅观测串口走 `serial`。工程读写、执行和硬件操作沿用 Host 的权限、Diff 和确认流程，Skill 不授予额外权限。
 
-1. 修改已有源码和当前构建目标，保留用户代码、共享 IRQ 分派和时基。
-2. 用 `read_skill` 返回的 `firmware-workflow` 目录定位下列脚本，经 `exec_command` 运行。传入本次涉及的外设入口、其他变更文件和用到的 SDK 驱动。
-3. 修正 `error`。对于 `warning`，核对实际宏、构建分支、资源初始化顺序和中断分派。再按[构建指南](session-build.md)用同一目标原生编译链接。需要确认通信、采样或波形时，按任务做板上验证。
+## 确认目标和查明条件
+
+1. 核对当前工程的完整料号、封装、SDK、库类型和构建目标。沿用工程已有的库、时钟、初始化方式和目标。库类型不明确时先查源码、驱动与目标宏。
+2. 按用户目标识别实例和模式，检查必要的逻辑信号、引脚复用、参数、时钟及 GPIO、NVIC、DMA 等相关资源。核对现有资源占用和接入点，保留工程与 SDK 的原生名称。
+3. 已确定外设类型且绑定系列 Skill 提供专项页时，先读对应一页，再判断方案或提问。共享资源资料按需读取，复用本轮已确认的条件。对于 SDK API，先看工程实际使用的声明、实现和例程。资料有影响实现的差异时，记录各自版本、符号或章节和适用条件。
+
+Markdown 相对链接指向同一 Skill 的资料。调用 `read_skill` 时，用该 Skill 的精确 `name` 和从其根目录起算的 `path`。跨 Skill 时切换到目标 Skill 的名称和路径，按 Host 可读的文件范围访问。查询返回的数据相对路径按系列入口说明换算。
+
+## 澄清和接入
+
+- 先使用工程、知识包和 SDK 能确定的事实。合并询问影响接线、兼容性或验收且无法推断的条件。工程已有约定或有合适的可逆默认值时，直接采用并简短说明。例如用户说「帮我做个串口打印中文」，先核对串口与引脚，只确认未知接线和已有终端的硬性要求。简单低频日志可用轮询、常用波特率和 UTF-8，不要求用户选择底层发送 API。有吞吐、时延或 CPU 约束时再评估中断或 DMA。
+- 资源有冲突时，说明已有用途和位置，给出可行选项，等待用户决定后再改动冲突资源。区分芯片的引脚候选和实际板级接线。仅缺硬件观测条件时，继续完成已有依据支持的分析、改码与编译。
+- 修改由模板创建的工程前，从会话 Skill 目录找到已绑定工程模板，按其精确名称读取 `SKILL.md`，确认模块、回调和 IDE 分组的归属。无绑定或模板资料缺失时，沿用工程实际约定。
+- 按工程职责做最小增量改动，维护调用顺序、共享中断、时基、用户代码和实际构建目标。检查新增源码、include、define 和驱动依赖。缺少当前知识包提供的 SDK 源文件时，用 `find_files` 找到原文件的 `knowledge://…/sdk/…` 地址，再用 `write_file(path, sourcePath)` 将原文件复制到工程并登记到当前构建目标。只分析时给出方案和依据。接入后用当前目标运行适用检查和原生构建。用户限定只改代码时按指定范围执行。烧录和观测按各自授权入口执行。
+
+## 适用时运行 MDK 检查
+
+检查器适用于标准 `Core/SRC`、`Core/INC` 布局和它能识别的 C 初始化写法。由 `read_skill` 回执定位 Skill 目录，经 Host 执行。厂商模板和系列接入资料给出具体参数。其他 IDE 使用实际工程入口检查与构建。
 
 ```console
-python -B <skill-dir>/scripts/check_peripheral.py --workspace . --project MDK-ARM/example.uvprojx --target example --check-ide --module usart:Studio_USART1_Init --hal-config Core/INC/py32f072e_hal_conf.h --hal-module HAL_UART_MODULE_ENABLED --driver Drivers/PY32F072E_HAL_Driver/Src/py32f072e_hal_uart.c
+python -B <skill-dir>/scripts/check_peripheral.py --workspace . --project <project.uvprojx> --target <target> --check-ide --module <source-stem>:<init-function>
 ```
 
-- `--module <文件名>:<初始化函数>` 可重复，检查 `Core/SRC/<文件名>.c`、`Core/INC/<文件名>.h`、`main.c` 的 include 和直接初始化调用。同一外设组可传入多个实例。只改其他文件时，用 `--changed <文件>` 指定改动。
-- 只传工程与目标时，脚本会扫描 `Core/SRC`，提示未登记或已登记但不参与当前目标构建的 C 源文件，包括只有回调的文件。另检查参与构建的 Core 代码中可见的外部 IRQ 定义与直接的 `HAL_NVIC_EnableIRQ(X_IRQn)` 或 CMSIS `NVIC_EnableIRQ(X_IRQn)` 调用。向量名以当前目标启用的 ARMASM startup 的 `__Vectors` 至 `__Vectors_End` 间的 `DCD` 为准；缺少明确向量表或成对调用时提示核对。
-- 已识别的 DMA 初始化依赖会检查 `main()` 是否先直接调用 `Studio_DMA_Init()`。首版在实例初始化函数和 HAL MSP 内按 `handle->Instance == 外设实例` 的分支中识别 `HAL_DMA_Init`、`HAL_DMA_ChannelMap`、`__HAL_LINKDMA`、`LL_DMA_Init`、`LL_DMA_ConfigTransfer`、`LL_DMA_SetDataTransferDirection`、`LL_DMA_ConfigAddresses` 和 `LL_SYSCFG_SetDMARemap`。同一段代码在这些调用前已打开 DMA 时钟时，不要求先调用 `Studio_DMA_Init()`。宏、间接调用和运行时分支需要结合源码核对。仅分配 DMA 通道时按实际传输方式决定是否启用 DMA IRQ。
-- `--changed`、`--driver` 可重复。显式指定的源文件须存在、登记在选定目标且参与构建；改动源码同时检查模板占位符。
-- HAL 用 `--hal-config` 和可重复的 `--hal-module` 提供预期模块开关。LL 列出所需驱动源。普冉 F072E 调用 `LL_TIM_Init` 等完整 LL 驱动 API 时，在当前目标定义 `USE_FULL_LL_DRIVER`。HAL 工程混用 LL 时同时保留 `USE_HAL_DRIVER`。检查路径相对于工程根。
-- 默认输出 JSON。`details` 包含目标与诊断，诊断带严重级别、规则、文件和可定位时的行号。退出码 `0` 为 `ok` 或 `needs_review`，`1` 为检查发现错误，`2` 为输入或工程文件无效。
+- `--module` 使用源码中的实际初始化符号，可按实例重复。用 `--changed` 和 `--driver` 指定本次源码与驱动。按需用 `--hal-config`、`--hal-module`、`--require-define` 检查真实构建依赖，路径相对工程根。
+- 检查覆盖源码登记、文件分组、include、define、显式链接与 Flash 配置，以及能识别的启动向量、IRQ 配对和 DMA 初始化顺序。用 `--generation-plan` 可与同目标的生成计划核对。烧录前可用 `--pack-root` 检查已安装的 Pack 与算法。复杂宏、间接调用和其他 IDE 目标按实际工程复核。
+- 读取 JSON 的 `status` 与诊断。退出码 `0` 可能是 `ok` 或 `needs_review`，`1` 表示检查发现错误，`2` 表示输入或工程无效。核对诊断后按 [构建指南](session-build.md) 用实际目标编译。硬件行为依据真实观测单独汇报。
 
-## 检查 MDK 工程文件
+## 汇报结果
 
-- 新建后保留生成器输出的 `plan` JSON，用 `--generation-plan <文件>` 核对同一工程和目标。检查分组和启用文件、include 搜索顺序、define、器件与 Pack、scatter 的 ROM/RAM 区域、Flash 算法和 HEX 输出。
-- 改已有工程用 `--check-ide`。它按当前目标检查文件类型、路径、重复登记、include 路径、宏冲突、显式 scatter 和 Flash 覆盖范围。用可重复的 `--require-define NAME[=value]` 声明此次改动依赖的目标宏。分组或单文件覆盖、编译参数中的宏和 include、复杂 scatter 或非单一 Pack Flash 算法需按实际配置复核。
-- 烧录前可加 `--pack-root <Keil Pack 目录>`，令脚本按 `PackID` 查本机已安装的 PDSC 与 `.FLM`，核对器件声明和算法地址范围。缺 Pack 会提示环境缺项。检查后的烧录与校验仍按原生工具回执确认。
+最终答复按下面的标题和顺序填写，每栏可用一句话。无改动或未验证的项目简短说明。
 
-脚本只读，适用于标准 `Core/SRC`、`Core/INC` 布局和明确的 C 接入写法。同目录另有 EWARM `.ewp` 时，按 IAR 所选配置单独登记新增源文件与驱动，再用 IAR 验证。复杂宏和运行时分支按实际构建入口核对，硬件行为由板测验证。
+```markdown
+## 结论状态
+## 工程与配置
+## 方案依据
+## 代码改动
+## 验证结果
+## 待确认/未验证
+```
+
+在「方案依据」写关键选值及其工程、SDK 或知识来源定位。「验证结果」按实际执行记录查询、脚本检查、原生构建目标与退出码、日志产物及有工具回执的板上观测。人工反馈标明「用户报告」和观测内容。
+
+| 状态 | 用法 |
+| --- | --- |
+| 待确认 | 代码方案所需的用户决定未定，相关改动尚未执行 |
+| 分析完成 | 用户要求的分析已完成 |
+| 代码已修改 | 请求的代码改动已完成，构建不属于本次请求 |
+| 编译通过 | 请求内的代码工作完成，指定原生构建目标成功 |
+| 硬件验证通过 | 本轮工具回执支持实际板上观测，且达到约定结果 |
+| 部分完成 | 必要步骤受环境或前置条件阻塞 |
+| 验证失败 | 必要验证已执行并失败 |
+
+先按必要目标判定总体状态。代码方案被关键决定阻断时用「待确认」。必要验证失败时用「验证失败」，必要步骤受环境或前置条件阻塞时用「部分完成」。必要目标全部完成时按达到的阶段报告。可选检查未执行或失败只记录在验证结果。编译失败时仍列出已改文件，未执行的验证说明原因。

@@ -1787,6 +1787,9 @@ const settleFinalizing = async (): Promise<void> => {
       dynamicSuffix: [
         ...(knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
           : [`Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. Use these exact values for knowledge_query; do not infer them from the project name.`]),
+        ...(!embeddedSkills || projectTemplateEntry === undefined ? [] : [
+          `Pinned project template Skill: ${projectTemplateEntry.skillName}@${projectTemplateEntry.version}. For firmware changes that depend on project layout, callbacks or build groups, use read_skill with name=${JSON.stringify(projectTemplateEntry.skillName)} before editing.`,
+        ]),
         ...codingRuntimeContext(workspaceRoot, executionModelId, executionMode),
         ...(canMutate && embeddedSkills ? [python === undefined
           ? 'Embeddedskills Python 3.10+ was not found on startup. Use a matching native tool if available or report the missing interpreter and MCU_PYTHON override.'

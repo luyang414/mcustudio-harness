@@ -1,7 +1,8 @@
 ---
 name: firmware-workflow
 description: >-
-  Entry point for MCU project creation, peripheral code integration checks, and embedded build, flash, or firmware debugging.
+  Entry point for MCU project creation, adding or changing peripheral firmware (such as UART logging, timer PWM or ADC sampling),
+  and coordinated build, flash or firmware debugging. Use serial for viewing or diagnosing serial output from the host.
   For an empty project or a vendor template, read references/project-create.md and use mcu_project.
   Identifies the project and firmware, checks local tools and probes, recommends the build/flash/debug
   combination, and chains compile, flash, break-at-main, breakpoint stepping, and crash-scene capture.
@@ -23,7 +24,7 @@ argument-hint: "[plan|diagnose|doctor|recommend] ..."
 先确认请求属于哪一类，再决定读取哪些内容：
 
 - **创建 MCU 工程**：读取 [会话内新建工程](references/project-create.md)。
-- **在已有工程接入外设代码**：按系列知识包和 SDK 增量修改，读取 [外设接入后的工程检查](references/peripheral-integration.md) 后检查并用当前目标编译。
+- **分析已有 MCU 工程的外设方案，或接入、调整外设代码**：先读取 [外设分析与接入](references/peripheral-integration.md)，再按实际目标和外设加载系列资料。只观察电脑端串口输出时使用 `serial`。
 - **只要求编译或构建**：读取 [会话内执行构建](references/session-build.md)，按工程入口加载对应 Skill。
 - **只要求检查、诊断或制定计划**：运行下面的 `plan`/`diagnose`。两条命令只读，不执行构建。
 - **串联多个阶段**：读取 [执行与结果交接](references/execute.md)，按阶段加载 Skill 后逐步执行并核对结果。

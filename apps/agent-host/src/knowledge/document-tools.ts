@@ -65,7 +65,47 @@ export function withKnowledgeDocuments(
   tools: ToolDefinition[], store: KnowledgeSkillStore | undefined, pins: (() => readonly KnowledgeReferencePin[] | undefined) | undefined,
 ): ToolDefinition[] {
   if (store === undefined || pins === undefined) return tools
+  const resolveTarget = (skillId: string) => {
+    const pin = pins()?.find(item => item.skillId === skillId)
+    if (pin === undefined) throw new Error(`Knowledge Skill is not in this session: ${skillId}`)
+    const entry = store.requireAvailable(pin)
+    return {
+      identity: { skillId, version: entry.version, contentFingerprint: entry.contentFingerprint },
+      target: { directory: store.directory(entry), manifest: store.manifest(entry) },
+    }
+  }
   return tools.map(tool => {
+    if (tool.name === 'write_file') return {
+      ...tool,
+      description: `${tool.description} To copy a pinned SDK text file byte-for-byte, pass its full knowledge://<skillId>/sdk/... URI as sourcePath instead of content. Use a path returned by find_files. No shell command is needed.`,
+      promptSnippet: 'write_file(path, content or sourcePath) - write text or copy from a pinned SDK into the workspace',
+      parameters: {
+        ...tool.parameters,
+        properties: {
+          path: { type: 'string' },
+          content: { type: 'string' },
+          sourcePath: { type: 'string', description: 'Full knowledge://<skillId>/sdk/... file path. Mutually exclusive with content.' },
+        },
+        required: ['path'],
+      },
+      async execute(...args) {
+        const [callId, input, signal, onUpdate, context] = args
+        const { path, content, sourcePath } = (input ?? {}) as Record<string, unknown>
+        if ((typeof content === 'string') === (typeof sourcePath === 'string')) {
+          throw new Error('Provide exactly one of content or sourcePath.')
+        }
+        if (typeof sourcePath !== 'string') return tool.execute(...args)
+        signal?.throwIfAborted()
+        if (!sourcePath.startsWith(PREFIX)) throw new Error('sourcePath must be a full knowledge SDK file URI.')
+        const { skillId, scope, segments } = knowledgePath(sourcePath)
+        if (scope !== 'sdk' || segments.length === 0) throw new Error('sourcePath must identify an SDK file.')
+        const { identity, target } = resolveTarget(skillId)
+        const { text, sourceSha256 } = readKnowledgeDocument({ ...target, scope, path: `sdk/${segments.join('/')}` })
+        if (text.includes('\0')) throw new Error('Knowledge SDK file is not a text file.')
+        const result = await tool.execute(callId, { path, content: text }, signal, onUpdate, context)
+        return { ...result, details: { ...result.details as object, sourcePath, sourceSha256, knowledgePin: identity } }
+      },
+    }
     if (!DOCUMENT_TOOL_NAMES.has(tool.name)) return tool
     const search = tool.name === 'search_files'
     return {
@@ -79,14 +119,10 @@ export function withKnowledgeDocuments(
         if (typeof path !== 'string' || !path.startsWith(PREFIX) || params === undefined) return tool.execute(...args)
         signal?.throwIfAborted()
         const { skillId, scope, segments } = knowledgePath(path)
-        const pin = pins()?.find(item => item.skillId === skillId)
-        if (pin === undefined) throw new Error(`Knowledge Skill is not in this session: ${skillId}`)
-        const entry = store.requireAvailable(pin)
-        const target = { directory: store.directory(entry), manifest: store.manifest(entry) }
+        const { target, identity } = resolveTarget(skillId)
         const base = `${PREFIX}${skillId}`
-        const identity = { skillId, version: entry.version, contentFingerprint: entry.contentFingerprint }
         const reply = (text: string, details: object) => ({
-          content: [{ type: 'text' as const, text: `${base}@${entry.version} (${entry.contentFingerprint})\n${text}` }],
+          content: [{ type: 'text' as const, text: `${base}@${identity.version} (${identity.contentFingerprint})\n${text}` }],
           details: { ...identity, ...details },
         })
         if (tool.name === 'read_file') {

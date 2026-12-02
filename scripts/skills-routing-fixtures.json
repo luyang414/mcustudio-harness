@@ -3,6 +3,13 @@
   "queries": [
     { "query": "已有工程的外设接入，生成 TIM14 PWM 再编译", "expect": ["firmware-workflow"], "mode": "top1" },
     { "query": "外设代码生成后检查 USART 初始化和驱动文件登记", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "帮我做个串口打印中文", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "现有工程加上 USART1 日志输出", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "看串口输出和乱码", "expect": ["serial"], "mode": "top1" },
+    { "query": "串口打印乱码怎么排查", "expect": ["serial"], "mode": "top1" },
+    { "query": "用 TIM14 新增一路 PWM", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "工程里接入 ADC1 单通道采样", "expect": ["firmware-workflow"], "mode": "top1" },
+    { "query": "C 语言 printf 如何输出中文？", "expect": ["firmware-workflow"], "mode": "not-first" },
     { "query": "我想做一个带屏幕和报警的采集设备", "expect": ["embedded-product-planning"], "mode": "top1" },
     { "query": "需求分析", "expect": ["embedded-product-planning"], "mode": "top1" },
     { "query": "硬件选型", "expect": ["embedded-product-planning"], "mode": "top1" },

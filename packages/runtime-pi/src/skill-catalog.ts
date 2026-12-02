@@ -25,7 +25,9 @@ const nonEmbeddedContext = /\b(?:react|javascript|typescript|css|html|saas|tutor
 
 const topicSkills: readonly TopicSkill[] = [
   { pattern: /串口|串行口|串行通信/u, target: 'serial' },
-  { pattern: /\buart\b/iu, target: 'serial' },
+  { pattern: /\b(?:usart|uart)\d*\b/iu, target: 'serial' },
+  { pattern: /(?:做|写|加|实现|配置).{0,12}串口(?:打印|日志)|\b(?:add|implement|configure)\b.{0,24}\b(?:uart|usart)\d*\b/iu, target: 'firmware-workflow', weight: 8 },
+  { pattern: /(?:接入|添加|加上|新增|实现|生成).{0,24}(?:外设|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b)|(?:外设|串口|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b).{0,12}(?:初始化代码|接入代码)/iu, target: 'firmware-workflow', weight: 9 },
   { pattern: /\bssh\b|远程登录|远程\s*shell|远程终端/iu, target: 'terminal-session', weight: 5 },
   { pattern: /(保持|交互|attach).*(串口|会话)|(串口|会话).*(保持|交互|attach)|串口.*会话|持续发命令/iu, target: 'terminal-session', weight: 6 },
   { pattern: /(persistent|interactive|keep|attach|maintain).*(serial|session)|(serial|session).*(persistent|interactive|attach)/iu, target: 'terminal-session', weight: 6 },
