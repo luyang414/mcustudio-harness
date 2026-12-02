@@ -368,7 +368,7 @@ export async function fetchStudioAssetCatalog(url: URL, fetcher = fetch): Promis
   const chunks: Uint8Array[] = []
   const request = new URL(url)
   if (request.pathname.endsWith(STUDIO_ASSET_CATALOG_PATH)) request.searchParams.set('archiveFormats', '7z,zip')
-  const size = await receiveResource(request, url, CATALOG_BYTES, 15_000, fetcher, async chunk => { chunks.push(chunk) })
+  const size = await receiveResource(request, url, CATALOG_BYTES, 60_000, fetcher, async chunk => { chunks.push(chunk) })
   const body = JSON.parse(Buffer.concat(chunks, size).toString('utf8')) as unknown
   const { code, msg, data } = record(body)
   if (code !== undefined && code !== 200) {

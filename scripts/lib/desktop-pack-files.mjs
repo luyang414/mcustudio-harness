@@ -1,5 +1,15 @@
-import { existsSync, lstatSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+
+export function stageDesktopAccountEnv(stage, base) {
+  if (!base?.trim()) return
+  const url = URL.parse(base.trim())
+  if (url === null || !['http:', 'https:'].includes(url.protocol)
+    || url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
+    throw new Error('MCU_ACCOUNT_API_BASE 必须是无账号、查询参数和片段的 HTTP 或 HTTPS 地址')
+  }
+  writeFileSync(join(stage, 'desktop-account.env'), `MCU_ACCOUNT_API_BASE=${url.href}\n`, { flag: 'wx' })
+}
 
 export function cleanDesktopBuild(root) {
   const repo = realpathSync.native(root)
@@ -20,7 +30,7 @@ export function cleanDesktopBuild(root) {
 export function obsoleteKnowledgeFiles(stage) {
   const host = 'node_modules/@agent-desktop/desktop-host'
   const retiredModules = [
-    ...['knowledge-browser-contract', 'knowledge-browser', 'knowledge-resources', 'project-mcu'].map(name => `lib/${name}`),
+    ...['knowledge-browser-contract', 'knowledge-browser', 'knowledge-resources'].map(name => `lib/${name}`),
     ...['assets', 'binding', 'contexts', 'executor', 'history', 'protocol', 'runtime', 'settings', 'usart-pin-edit']
       .map(name => `${host}/lib/knowledge/${name}`),
     'node_modules/@agent-desktop/desktop-protocol/lib/project-knowledge',

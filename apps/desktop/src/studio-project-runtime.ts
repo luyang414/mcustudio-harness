@@ -38,6 +38,8 @@ import {
 } from './project-creation.js'
 import type { ProjectCreationHost } from './project-creation-ipc.js'
 
+const missingCatalogBase = '未配置桌面资源目录，请设置 MCU_ACCOUNT_API_BASE。'
+
 export interface StudioProjectRuntimeOptions {
   readonly reviewFile?: string
   readonly knowledgeStore?: KnowledgeSkillStore
@@ -137,20 +139,19 @@ export function createStudioProjectRuntime(
 
   let cachedEntries: readonly StudioAssetCatalogEntry[] | undefined
 
-  async function refreshEntries(): Promise<readonly StudioAssetCatalogEntry[]> {
-    const url = catalogBase()
+  async function refreshEntries(url: URL | undefined): Promise<readonly StudioAssetCatalogEntry[]> {
     cachedEntries = url === undefined ? [] : await fetchStudioAssetCatalog(url)
     return cachedEntries
   }
 
   function requireCatalogBase(): URL {
     const url = catalogBase()
-    if (url === undefined) throw new Error('未配置桌面资源目录')
+    if (url === undefined) throw new Error(missingCatalogBase)
     return url
   }
 
   async function loadEntries(): Promise<readonly StudioAssetCatalogEntry[]> {
-    return cachedEntries ?? refreshEntries()
+    return cachedEntries ?? refreshEntries(catalogBase())
   }
 
   async function ensureTemplate(pin: ProjectCreationTemplatePin): Promise<void> {
@@ -274,7 +275,12 @@ export function createStudioProjectRuntime(
 
   return {
     host,
-    catalog: async () => catalogRows(await refreshEntries()),
+    async catalog() {
+      const url = catalogBase()
+      const rows = catalogRows(await refreshEntries(url))
+      if (url === undefined && rows.length === 0) throw new Error(missingCatalogBase)
+      return rows
+    },
     prepareTemplateRemoval(pin) {
       const { templateId, version, contentFingerprint } = pin
       const installed = templateStore.resolve(templateId, version, contentFingerprint)

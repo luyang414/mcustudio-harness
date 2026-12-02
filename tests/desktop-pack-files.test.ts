@@ -1,7 +1,7 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles } from '../scripts/lib/desktop-pack-files.mjs'
+import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from '../scripts/lib/desktop-pack-files.mjs'
 import { createRunTemp } from '../scripts/lib/run-temp.mjs'
 
 function writeFiles(root: string, files: readonly string[]): void {
@@ -11,6 +11,19 @@ function writeFiles(root: string, files: readonly string[]): void {
     writeFileSync(file, '')
   }
 }
+
+it('stages only the explicitly configured public account endpoint', () => {
+  const run = createRunTemp('pack')
+  try {
+    const file = join(run.path, 'desktop-account.env')
+    stageDesktopAccountEnv(run.path, undefined)
+    expect(existsSync(file)).toBe(false)
+    expect(() => stageDesktopAccountEnv(run.path, 'https://user:password@studio.example.test')).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    expect(() => stageDesktopAccountEnv(run.path, 'https://studio.example.test?token=private')).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    stageDesktopAccountEnv(run.path, 'http://studio.example.test/stage-api')
+    expect(readFileSync(file, 'utf8')).toBe('MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
+  } finally { run.dispose() }
+})
 
 it('cleans generated desktop, Host and protocol outputs before a release build', () => {
   const run = createRunTemp('pack')
@@ -35,7 +48,7 @@ it('rejects retired staged files and requires the new query executor and reviews
     const host = 'node_modules/@agent-desktop/desktop-host'
     const current = [`${host}/lib/knowledge/query-executor.js`, `${host}/resources/knowledge-reviews.json`]
     expect(missingKnowledgeFiles(run.path)).toEqual(current)
-    writeFiles(run.path, [...current, `${host}/resources/embeddedskills/example/script.py`])
+    writeFiles(run.path, [...current, 'lib/project-mcu.js', `${host}/resources/embeddedskills/example/script.py`])
     expect(missingKnowledgeFiles(run.path)).toEqual([])
     expect(obsoleteKnowledgeFiles(run.path)).toEqual([])
 

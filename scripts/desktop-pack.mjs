@@ -22,7 +22,7 @@ import { fileURLToPath } from 'node:url'
 import { createRunTemp } from './lib/run-temp.mjs'
 import { missingEmbeddedSkillFiles } from './lib/embeddedskills-package.mjs'
 import { stalePreviousBuilds } from './lib/build-retention.mjs'
-import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles } from './lib/desktop-pack-files.mjs'
+import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from './lib/desktop-pack-files.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -93,6 +93,7 @@ const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
 const missing = missingKnowledgeFiles(stage)
 if (missing.length > 0) fail(`missing knowledge files in stage: ${missing.join(', ')}`)
+stageDesktopAccountEnv(stage, process.env.MCU_ACCOUNT_API_BASE)
 
 // Only route-addressable production assets are staged; no preview or source maps.
 const localAssets = join(root, '.dsh-reference', 'local-dist')

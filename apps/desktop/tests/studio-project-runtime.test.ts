@@ -34,6 +34,14 @@ it('每次读取都查询账号后台的在线目录，并保留网关前缀', a
   }
 })
 
+it('缺少账号后台地址且本机库为空时明确提示配置缺失', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-unconfigured-'))
+  roots.push(home)
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
+  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
+  await expect(runtime.catalog()).rejects.toThrow('未配置桌面资源目录')
+})
+
 it('卸载只移除已确认的本机模板版本', async () => {
   const home = mkdtempSync(join(tmpdir(), 'studio-remove-template-'))
   const oldSource = buildPuyaTemplateSource()
@@ -44,6 +52,9 @@ it('卸载只移除已确认的本机模板版本', async () => {
   const old = templateStore.install(oldSource)
   const current = templateStore.install(newSource)
   const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { templateStore })
+  expect(await runtime.catalog()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ kind: 'project-template', assetId: old.templateId, installed: true }),
+  ]))
   const pin = { templateId: old.templateId, version: old.version, contentFingerprint: old.contentFingerprint }
   const removal = runtime.prepareTemplateRemoval(pin)
   expect(removal.title).toBe('普冉模板')

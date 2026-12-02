@@ -52,6 +52,24 @@ describe('studio-asset-catalog/1', () => {
     expect(url.search).toBe('')
   })
 
+  it('允许测试后台在 45 秒后返回目录', async () => {
+    vi.useFakeTimers()
+    try {
+      const url = new URL('https://studio.example.test/app-api/studio-assets/v1/catalog')
+      const result = fetchStudioAssetCatalog(url, async (_input, init) => new Promise<Response>((resolve, reject) => {
+        const signal = init?.signal
+        const timer = setTimeout(() => resolve(Response.json(catalog(template))), 45_000)
+        signal?.addEventListener('abort', () => {
+          clearTimeout(timer)
+          reject(signal.reason)
+        }, { once: true })
+      }))
+      const receipt = result.then(entries => entries.map(entry => entry.assetId), error => error)
+      await vi.advanceTimersByTimeAsync(45_000)
+      expect(await receipt).toEqual(['puya'])
+    } finally { vi.useRealTimers() }
+  })
+
   it('解析两种资源、跳过不可分发条目并保留支持组合和 contents', () => {
     const entries = parseStudioAssetCatalog(catalog(template, knowledge, { ...knowledge, version: '0.1.24', distribution: 'local_only' }))
     expect(entries).toHaveLength(2)
