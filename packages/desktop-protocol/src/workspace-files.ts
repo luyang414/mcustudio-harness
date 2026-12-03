@@ -24,6 +24,7 @@ export interface WorkspaceFileMetadata {
 export type WorkspaceFileResult =
   | { readonly kind: 'list'; readonly path: string; readonly entries: readonly { name: string; type: 'directory' | 'file' }[]; readonly truncated: boolean }
   | { readonly kind: 'references'; readonly items: readonly { path: string; kind: 'directory' | 'file' }[] }
+  | { readonly kind: 'stat'; readonly absolutePath: string; readonly absent: true }
   | (WorkspaceFileMetadata & ({ readonly kind: 'stat' }
     | { readonly kind: 'read'; readonly offset: number; readonly text: string; readonly lines: number; readonly eof: boolean }
     | { readonly kind: 'readBytes'; readonly offset: number; readonly base64: string; readonly eof: boolean }))
@@ -69,6 +70,11 @@ export function workspaceFileResultAt(value: unknown): WorkspaceFileResult {
       if (name === '.' || name === '..' || /[/\\\0]/u.test(name)) fail(child(path, 'name'), 'expected a basename')
       return { name, type: enumAt(item['type'], child(path, 'type'), ['file', 'directory']) }
     }), truncated: boolAt(record['truncated'], 'result.truncated') }
+  if (record['absent'] !== undefined) {
+    if (kind !== 'stat' || record['absent'] !== true) fail('result.absent', 'expected true on stat only')
+    if (record['version'] !== undefined || record['bytes'] !== undefined) fail('result', 'absent stat cannot carry file metadata')
+    return { kind, absolutePath: pathAt(record['absolutePath'], 'result.absolutePath'), absent: true }
+  }
   const bytes = optionalAt(record['bytes'], 'result.bytes', (input, path) => intAt(input, path, { min: 0, max: Number.MAX_SAFE_INTEGER }))
   const metadata = { absolutePath: pathAt(record['absolutePath'], 'result.absolutePath'),
     version: stringAt(record['version'], 'result.version'), ...(bytes === undefined ? {} : { bytes }) }

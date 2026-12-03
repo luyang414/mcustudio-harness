@@ -863,6 +863,29 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return result
   }
 
+  async function watchStat(path: string, owner: LiveView, signal: AbortSignal) {
+    const deadline = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
+    let attemptedHost: string | undefined
+    for await (const view of views(deadline)) {
+      const live = liveView(view)
+      if (live === undefined) continue
+      if (live.sessionId !== owner.sessionId) return
+      if (view.snapshot?.session.status !== 'ready' || attemptedHost === live.context.hostInstanceId) continue
+      attemptedHost = live.context.hostInstanceId
+      try {
+        const result = await fileRead({ kind: 'stat', path, context: live.context }, signal)
+        if (result.kind !== 'stat') throw streamDenied()
+        return result
+      } catch {
+        // Main can reject the old IPC before the replacement view arrives.
+        // Retry only after a new ready Host proves ownership of this session.
+        signal.throwIfAborted()
+      }
+    }
+    signal.throwIfAborted()
+    throw streamDenied()
+  }
+
   async function attachmentRequest(params: unknown, signal: AbortSignal, scope = attachmentScope) {
     signal.throwIfAborted()
     const input = parseHostParams('codingAttachment', params)
@@ -1162,6 +1185,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (!input.ok) return failure('文件读取参数无效。')
           try {
             const result = await fileRead(input.value, signal)
+            if (result.kind === 'stat' && 'absent' in result) return failure('无法预览此工作区路径。')
             if (result.kind === 'readBytes') {
               const { kind: _kind, base64, ...window } = result
               return success({ ...window, data: Uint8Array.from(atob(base64), c => c.charCodeAt(0)) })
@@ -1949,20 +1973,20 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
     if (endpoint === 'workspaceFiles/changes') {
       if (request['workspaceFileScopeId'] !== start.sessionId || typeof request['path'] !== 'string') throw streamDenied()
-      const input = { kind: 'stat' as const, context: start.context, path: request['path'] }
-      const first = await fileRead(input, signal)
-      if (first.kind !== 'stat') throw streamDenied()
-      let previous: string | undefined = first.version
+      const path = request['path']
+      const first = await watchStat(path, start, signal)
+      if (first === undefined) throw streamDenied()
+      let previous = 'version' in first ? first.version : undefined
       yield { kind: 'ready' }
-      while (!signal.aborted && active(input.context)) {
+      while (!signal.aborted) {
         await pollDelay(signal)
-        if (signal.aborted || !active(input.context)) break
-        const next = await fileRead(input, signal).catch(() => undefined)
-        if (signal.aborted || !active(input.context)) break
-        const version = next?.kind === 'stat' ? next.version : undefined
+        if (signal.aborted) break
+        const next = await watchStat(path, start, signal)
+        if (next === undefined) break
+        const version = 'version' in next ? next.version : undefined
         if (version === previous) continue
         previous = version
-        yield { kind: 'change', change: { absolutePath: first.absolutePath, ...(version === undefined ? { absent: true } : { version }) } }
+        yield { kind: 'change', change: { absolutePath: next.absolutePath, ...(version === undefined ? { absent: true } : { version }) } }
       }
       return
     }

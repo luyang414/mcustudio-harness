@@ -5,13 +5,14 @@ from __future__ import annotations
 import hashlib
 import os
 import re
-import shutil
 import subprocess
 import sys
 import time
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
+
+from tool_discovery import resolve_uv4
 
 from keil_runtime import (  # noqa: E402
     build_artifacts,
@@ -657,7 +658,7 @@ def main() -> None:
 
     parameter_sources: dict[str, str] = {}
     try:
-        # uv4_exe: CLI > 环境级配置 > PATH
+        # uv4_exe: CLI > 本机配置 > 工程配置 > 自动发现
         uv4_exe, parameter_sources["uv4"] = resolve_param(
             "uv4",
             args.uv4,
@@ -667,7 +668,7 @@ def main() -> None:
         )
 
         candidate = uv4_exe or "UV4"
-        uv4_exe = shutil.which(candidate)
+        uv4_exe = resolve_uv4(candidate)
         if not uv4_exe:
             raise ValueError(f"找不到 Keil 可执行文件：{candidate}")
         if not parameter_sources["uv4"]:

@@ -48,7 +48,11 @@ DSH 文件浏览单目录最多 1000 项，UTF-8 预览最多 512 KiB、每页�
 
 兼容 Coding 入口的路径附件仅接受工作区内可见文件，图片最多 4 张、单张 5 MiB；文本只附加前 128 Ki 字符，二进制和读取失败以文字说明。此旧入口不使用 DSH 字节收据与上传限额，不作为默认附件验收路径。
 
-DSH 本地 Host 默认 `workspace-write`，显式设置 `MCU_SANDBOX_MODE=read-only` 时仅注册读取工具；三档权限可在原版菜单选择，完全权限需原版风险确认；设置页的“命令审批”可选择自动审批（默认）或逐次审批，对之后的命令生效；启用后命令直接以当前用户权限运行，无 OS 文件隔离且无需逐次审批，文件编辑工具仍受工作区边界限制。Coding Host 根据本轮生效的权限自动签发绑定实际参数和绝对执行路径的一次性授权；执行端仍校验授权、取消与消费状态。工作区模式在沙箱内直接执行项目命令（“命令审批”设置为逐次审批时每条项目命令确认）；烧录、擦除、调试器写操作、串口发送等设备写操作及临时申请当前用户权限仍需逐次确认；兼容 task 审批不变。启动环境不自动提升为完全权限；权限按会话保存在用户级 `permission-grants.json`，工作区可写的 `<stateRoot>/config/coding-capabilities.json` 不能自行授予权限（其中 `permissionMode` 被忽略）；一个会话切档不影响同工作区其它会话，新会话默认取用户偏好 `defaultPermissionMode`（设置页「默认权限」行写入，完全权限设置为一次显式风险确认，`MCU_SANDBOX_MODE=read-only` 始终是不可提升上限）。旧工作区 `permissions.json` 只做一次安全方向迁移：`read-only` 落到当时已存在的会话，`danger-full-access` 不继承并提示用户重新启用。显示名映射只用于复用原工具卡，执行仍使用 Host 原工具名与结构化参数。Diff 来自写入时的完整前后快照（合计上限 256 Ki 字符，过大或二进制时明确省略）；命令输出和退出码来自执行器，未知退出码不推断为 0。stdout / stderr 经增量 UTF-8 解码、Pi 工具更新和最多约每 50ms 一次的 Host 更新，在原版 BashRow 中实时展示；运行时没有退出码。进度只存在当前 Host、工作区、会话和轮次的暂态数据中，最终结果单次入历史；停止后保存已收到内容与取消状态，重开不重放命令。原审批卡经 Remote waterfall 回传一次性决定，绑定 Host、工作区、会话、轮次、Run 与审批 ID；通道取消、切换和过期结果不能触发执行。
+DSH 本地 Host 默认 `workspace-write`。设置页「命令审批」控制该档的普通项目命令，自动审批为默认，逐次审批对后续调用生效。烧录、擦除、调试器写操作、串口发送以及临时申请当前用户权限在该档均须逐次确认。用户确认启用完全权限后，命令以当前用户权限运行，无 OS 文件隔离。Host 按该档自动授权权限范围内的命令（含设备写操作），文件编辑工具仍受工作区边界限制。授权绑定实际参数与绝对执行路径，仅能消费一次，执行端重校验授权和取消状态。兼容 task 沿用其审批流程。
+
+启动环境不自动提升为完全权限；权限按会话保存在用户级 `permission-grants.json`，工作区可写的 `<stateRoot>/config/coding-capabilities.json` 不能自行授予权限（其中 `permissionMode` 被忽略）；一个会话切档不影响同工作区其它会话，新会话默认取用户偏好 `defaultPermissionMode`（设置页「默认权限」行写入，完全权限设置为一次显式风险确认，`MCU_SANDBOX_MODE=read-only` 始终是不可提升上限）。旧工作区 `permissions.json` 只做一次安全方向迁移：`read-only` 落到当时已存在的会话，`danger-full-access` 不继承并提示用户重新启用。权限选择立即持久化到当前会话。运行中降权取消当前轮次并撤销待审批动作，升权从下一轮起生效。空闲时立即重建工具集。
+
+显示名映射只用于复用原工具卡，执行仍使用 Host 原工具名与结构化参数。Diff 来自写入时的完整前后快照（合计上限 256 Ki 字符，过大或二进制时明确省略）；命令输出和退出码来自执行器，未知退出码不推断为 0。stdout / stderr 经增量 UTF-8 解码、Pi 工具更新和最多约每 50ms 一次的 Host 更新，在原版 BashRow 中实时展示；运行时没有退出码。进度只存在当前 Host、工作区、会话和轮次的暂态数据中，最终结果单次入历史；停止后保存已收到内容与取消状态，重开不重放命令。原审批卡经 Remote waterfall 回传一次性决定，绑定 Host、工作区、会话、轮次、Run 与审批 ID；通道取消、切换和过期结果不能触发执行。
 
 命令默认超时 30000 ms，`exec_command.timeoutMs` 可逐次设置为 1–600000 的整数；`run_in_background=true` 使用 24 小时后台执行时限，需要确认时审批卡显示该实际后台时限和 `job_output`/`job_kill` 提示；Host 描述与执行端共同校验，审批展示实际执行时限并绑定完整参数，覆盖只影响该次调用，ACL、当前用户与兼容执行路径均保留取消和清理。`command` 只填可执行文件，参数放在 `args` 数组；把整条 shell 命令放入 `command` 时会给出格式提示。
 
@@ -74,7 +78,9 @@ DSH Coding Host 与兼容 Host 使用显式可信的 stdio MCP 服务器（`MCU_
 
 漏洞报告方式见 [SECURITY.md](../SECURITY.md)。
 
-DSH 模型菜单复用原模型/推理等级两层交互。**设置里不再单列“模型”分区**（原 `ui-settings-models` 从保留注册图移除）：模型选择/推理等级走 composer 菜单，provider 密钥与自定义服务器走“设置 → 提供方”。会话模型目录接 Pi 真实 provider 目录：列出所有在 `auth.json` 有凭据的 provider 及其模型（内置 provider 与 `models.json` 自定义服务器），推理等级取自模型真实 `thinkingLevelMap`（并带 `defaultEffort`），当前模型即便不在目录中也保留显示。选择另一目录模型时按空闲校验：轮次未运行才切换，构建新 `ModelProviderConfig` 重建会话（历史在会话文件中，重开恢复），运行中拒绝；同一模型只调整推理等级。选择以完整路由（provider/model/api/baseUrl）与显式 effort 写入会话自定义条目 `desktop.model-selection`（v2）；旧 v1 仅 effort 记录继续按当前模型解释。每次成功选择同时由 Electron Main 写入全局 `defaultModelSelection`，之后的新会话默认沿用；没有会话或全局 effort 时按模型目录 `defaultEffort`（无推理能力则 `off`）。绑定优先使用 Pi 真实目录（保留 reasoning/凭据关联），只有显式覆盖 baseUrl/api 才注册单模型。助手历史保留 provider/model 与精确 input/output/cacheRead/cacheWrite/total 计费桶，原版本轮用量和实验统计视图据此显示；未收到合法用量时隐藏，不估算补数。缺少的性能计时指标保持未知；Pi 全零用量占位不作为实测 0 展示。
+Pi `ModelRuntime.login` 将凭据写入 Agent 目录的 `auth.json`。自定义服务器写入 `models.json` 的 `providers.<id>`。提供方列表只暴露 `hasKey`。设置状态读取使用独立于会话 binding 的只读 `ModelRuntime`，禁用创建时刷新。
+
+模型与推理等级从 composer 菜单选择。通过「设置 → 提供方」管理密钥与自定义服务器，通过独立的[模型设置](subsystems/desktop-renderer.md#模型高级配置)管理模型可见性和能力覆盖。会话模型目录接 Pi 真实 provider 目录：列出所有在 `auth.json` 有凭据的 provider 及其模型（内置 provider 与 `models.json` 自定义服务器），推理等级取自模型真实 `thinkingLevelMap`（并带 `defaultEffort`），当前模型即便不在目录中也保留显示。选择另一目录模型时按空闲校验：轮次未运行才切换，构建新 `ModelProviderConfig` 重建会话（历史在会话文件中，重开恢复），运行中拒绝；同一模型只调整推理等级。选择以完整路由（provider/model/api/baseUrl）与显式 effort 写入会话自定义条目 `desktop.model-selection`（v2）；旧 v1 仅 effort 记录继续按当前模型解释。每次成功选择同时由 Electron Main 写入全局 `defaultModelSelection`，之后的新会话默认沿用；没有会话或全局 effort 时按模型目录 `defaultEffort`（无推理能力则 `off`）。绑定优先使用 Pi 真实目录（保留 reasoning/凭据关联），只有显式覆盖 baseUrl/api 才注册单模型。助手历史保留 provider/model 与精确 input/output/cacheRead/cacheWrite/total 计费桶，原版本轮用量和实验统计视图据此显示；未收到合法用量时隐藏，不估算补数。缺少的性能计时指标保持未知；Pi 全零用量占位不作为实测 0 展示。
 
 轨迹中的模型结束时间取自 Pi 持久化助手条目的追加时间，工具结束时间取自持久化工具结果；模型、工具和总耗时据此显示，重载后区间不变。旧历史缺少结束时间时保持未知，首 token、解码耗时和生成速度因没有持久化采样仍留空。回复期间追加消息关联到其正式用户条目后，原版排队与引导回显随之清除。
 

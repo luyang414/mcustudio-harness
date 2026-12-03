@@ -285,12 +285,7 @@ import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(nor
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
       }
       if (file === 'packages/client/ui-sidebar/src/client/SidebarRoot.tsx') {
-        // Windows normally uses only its caption controls when collapsed. Expose the existing panel rail in this layout.
-        let text = replaceOnce(readFileSync(id, 'utf8'), '      {darwinDesktop && <div className={css.topStrip}', `      {windowsTitlebar && 'localDshHost' in globalThis && <style>{[
-        css.panelList, css.regionArea, css.footArea,
-      ].map(group => 'html[data-windows-titlebar]:has([data-build-detail-in-main]) .' + css.root + '.' + css.collapsed + ' .' + group).join(',') + '{display:flex}'}</style>}
-      {darwinDesktop && <div className={css.topStrip}`)
-        text = replaceOnce(text, "  const canStartSession = useRemoteAccess('session/create')",
+        let text = replaceOnce(readFileSync(id, 'utf8'), "  const canStartSession = useRemoteAccess('session/create')",
           "  const studio = 'localDshHost' in globalThis\n  const canStartSession = useRemoteAccess('session/create')")
         text = replaceOnce(text, '  const openNewSession = (): void => {',
           '  const openNewSession = (): void => {\n    if (studio) { requestProjectCreation(); return }')

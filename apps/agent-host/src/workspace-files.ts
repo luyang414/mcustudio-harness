@@ -22,15 +22,20 @@ function validatePart(part: string): void {
   }
 }
 
-function locate(root: string, canonicalRoot: string, input: string): string {
+function workspacePathParts(root: string, canonicalRoot: string, input: string): string[] {
   if (input.includes('\0')) throw new Error('Invalid path')
   const target = resolve(root, input)
   // A workspace may itself have been chosen via an alias. Accept either of its two names.
   let rel: string
   try { rel = inside(root, target) } catch { rel = inside(canonicalRoot, target) }
+  const parts = rel === '' ? [] : rel.split(sep)
+  for (const part of parts) validatePart(part)
+  return parts
+}
+
+function locate(canonicalRoot: string, parts: readonly string[]): string {
   let absolute = canonicalRoot
-  for (const part of rel === '' ? [] : rel.split(sep)) {
-    validatePart(part)
+  for (const part of parts) {
     absolute = join(absolute, part)
     if (lstatSync(absolute).isSymbolicLink()) throw new Error('Workspace links are not followed')
   }
@@ -116,14 +121,26 @@ function readBounded(fd: number, size: number, position: number): Buffer {
 
 export function workspaceFiles(root: string, request: WorkspaceFileRequest): WorkspaceFileResult {
   const canonicalRoot = realpathSync.native(root)
-  const from = (input: string) => locate(root, canonicalRoot, input)
+  const partsOf = (input: string) => workspacePathParts(root, canonicalRoot, input)
+  const from = (input: string) => locate(canonicalRoot, partsOf(input))
   if (request.kind === 'references') return references(request.path, from)
+  if (request.kind === 'stat') {
+    const parts = partsOf(request.path)
+    try {
+      const absolute = locate(canonicalRoot, parts)
+      const info = lstatSync(absolute)
+      if (!info.isFile() && !info.isDirectory()) throw new Error('Not a readable workspace path')
+      return { kind: 'stat', ...metadata(absolute, info) }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      return { kind: 'stat', absolutePath: join(canonicalRoot, ...parts), absent: true }
+    }
+  }
   const path = request.kind === 'readBytes' && request.baseFile !== undefined
     ? resolve(dirname(from(request.baseFile)), request.path) : request.path
   const absolute = from(path)
   const info = lstatSync(absolute)
   if (request.kind === 'list' && info.isDirectory()) return list(canonicalRoot, absolute)
-  if (request.kind === 'stat' && (info.isFile() || info.isDirectory())) return { kind: 'stat', ...metadata(absolute, info) }
   if ((request.kind !== 'read' && request.kind !== 'readBytes') || !info.isFile()) throw new Error('Not a readable workspace file')
   const fd = openSync(absolute, 'r')
   try {

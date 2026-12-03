@@ -666,9 +666,8 @@ class CodingApprovalGate implements ApprovalGate {
     if (request.toolName === 'exec_command' && request.executable !== null) {
       const requestedMode = request.sandboxMode ?? 'workspace-write'
       const staysInsideCurrentSandbox = permissionRank(requestedMode) <= permissionRank(sessionMode)
-      // DSH preset semantics: repeating or narrowing the active sandbox is not
-      // an escalation. Device writes remain explicit because no filesystem
-      // sandbox contains them.
+      // Full access is confirmed at mode selection. In workspace-write,
+      // device writes still require confirmation even with auto approval.
       if (staysInsideCurrentSandbox
         && (sessionMode === 'danger-full-access' || (this.commandApproval() === 'auto'
           && !requiresDeviceApproval({ command: request.command ?? '', args: request.args })))) {
@@ -986,9 +985,8 @@ export function createCodingService(
     try { release?.() } catch { /* A stale lease is harmless; uninstall fails closed. */ }
   }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
-  const approvals = new CodingApprovalGate(
-    () => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto',
-  )
+  const commandApproval = (): CommandApprovalPolicy => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto'
+  const approvals = new CodingApprovalGate(commandApproval)
   let mcp: McpManager | undefined
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
@@ -1886,6 +1884,9 @@ const settleFinalizing = async (): Promise<void> => {
         }
         const guidance = knowledgeGuidance()
         return [
+          ...(canMutate && executionMode === 'workspace-write' ? [commandApproval() === 'ask'
+            ? 'Project commands require per-call user confirmation.'
+            : 'Project commands normally run without per-call confirmation.'] : []),
           ...(guidance === undefined ? [] : [guidance]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),

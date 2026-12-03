@@ -91,4 +91,17 @@ describe('local workspace file previews', () => {
     expect(stat()).not.toEqual(first)
     expect(workspaceFiles(path, { kind: 'list', context, path: '' })).toMatchObject({ entries: [{ name: 'file.txt', type: 'file' }], truncated: false })
   })
+
+  it('reports a missing stat without turning protected paths or failed reads into missing files', () => {
+    const path = root()
+    const stat = (target: string) => workspaceFiles(path, { kind: 'stat', context, path: target })
+    const missing = stat('dir/file.txt')
+    expect(missing).toMatchObject({ kind: 'stat', absent: true })
+    expect(parseHostResult('workspaceFiles', missing)).toMatchObject({ ok: true, value: missing })
+    expect(parseHostResult('workspaceFiles', { ...missing, version: 'v1' }).ok).toBe(false)
+    expect(parseHostResult('workspaceFiles', { ...missing, absent: false, version: 'v1' }).ok).toBe(false)
+    expect(() => stat('dir/.env')).toThrow()
+    expect(() => stat('../missing.txt')).toThrow()
+    expect(() => workspaceFiles(path, read('dir/file.txt'))).toThrow()
+  })
 })

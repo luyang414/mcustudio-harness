@@ -12,8 +12,9 @@ from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from time import sleep
-from shutil import which
 from typing import Any
+
+from tool_discovery import resolve_uv4
 
 
 STATE_DIR_NAME = ".embeddedskills"
@@ -296,74 +297,6 @@ def _first_resolved(mapping: dict, keys: list[str]) -> tuple[Any, str | None]:
     return None, None
 
 
-def _registry_read(hive: str, key: str, value: str) -> str:
-    if sys.platform != "win32":
-        return ""
-    try:
-        import winreg
-
-        root = {
-            "HKLM": winreg.HKEY_LOCAL_MACHINE,
-            "HKCU": winreg.HKEY_CURRENT_USER,
-        }[hive]
-        with winreg.OpenKey(root, key) as handle:
-            data, _ = winreg.QueryValueEx(handle, value)
-        return str(data).strip()
-    except (KeyError, OSError, ValueError):
-        return ""
-
-
-def _uv4_candidates(value: str) -> list[str]:
-    text = os.path.expandvars(value.strip().strip('"'))
-    if not text:
-        return []
-    path = Path(text)
-    if path.name.casefold() == "uv4.exe":
-        return [str(path)]
-    return [
-        str(path / "UV4" / "UV4.exe"),
-        str(path / "UV4.exe"),
-        str(path.parent / "UV4" / "UV4.exe"),
-        str(path.parent / "UV4.exe"),
-    ]
-
-
-def _auto_detect_uv4() -> str:
-    candidates: list[str] = []
-    for name in ("MCU_UV4", "KEIL_ROOT", "KEIL_PATH"):
-        value = os.environ.get(name, "")
-        if value:
-            candidates.extend(_uv4_candidates(value))
-    candidates.extend([which("UV4.exe") or "", which("UV4") or ""])
-    for hive in ("HKLM", "HKCU"):
-        for key in (
-            r"SOFTWARE\WOW6432Node\Keil\Products\MDK",
-            r"SOFTWARE\Keil\Products\MDK",
-        ):
-            for name in ("Path", "InstallPath"):
-                value = _registry_read(hive, key, name)
-                if value:
-                    candidates.extend(_uv4_candidates(value))
-    candidates.extend(
-        [
-            str(
-                Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-                / "Keil_v5"
-                / "UV4"
-                / "UV4.exe"
-            ),
-            r"C:\Program Files (x86)\Keil_v5\UV4\UV4.exe",
-            r"C:\Program Files\Keil_v5\UV4\UV4.exe",
-            r"C:\Keil_v5\UV4\UV4.exe",
-            r"C:\Keil_v5\ARM\UV4\UV4.exe",
-        ]
-    )
-    for candidate in candidates:
-        if candidate and Path(candidate).is_file():
-            return str(Path(candidate).resolve())
-    return ""
-
-
 def resolve_param(
     name: str,
     cli_value: Any,
@@ -395,7 +328,7 @@ def resolve_param(
             if not is_missing(value):
                 source = "project:tools.uv4"
         if is_missing(value) and name == "uv4":
-            value = _auto_detect_uv4()
+            value = resolve_uv4()
             if not is_missing(value):
                 source = "auto:uv4"
     if normalize_as_path and not is_missing(value):

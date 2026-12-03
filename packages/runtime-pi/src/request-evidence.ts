@@ -28,7 +28,7 @@ const KEY_FILE = '.request-evidence-key'
 
 /**
  * 本地持久的随机密钥：不由公开会话 ID 派生，避免离线枚举。
- * keyDir 应为工作区外的私有目录（MCU_PREFERENCE_DIR）；密钥不进快照、日志、导出或模型上下文。
+ * keyDir 应为工作区外的私有目录，由 Host 按 MCU_EVIDENCE_KEY_DIR 或 MCU_PREFERENCE_DIR 解析；密钥不进快照、日志、导出或模型上下文。
  * 读取/生成失败时退回进程内随机密钥，并显式标记 keyEpoch='process-local'。
  */
 function loadKey(keyDir: string | undefined): { key: Buffer; keyEpoch: string } | undefined {

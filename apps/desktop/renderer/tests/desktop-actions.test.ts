@@ -9,8 +9,8 @@ const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', session
   agentPresets: [{ id: 'standard', isDefault: false }, { id: 'mcu', name: 'MCU 开发', isDefault: true }] }
 const session = 'ws-a:same-session'
 const approval = { id: 'approval-1', proposalId: 'approval-1', runId: 'run-1', toolCallId: 'exec-1', toolName: 'exec_command', diff: '', diffHash: 'hash', paths: [], command: 'node', args: ['--test'], executable: 'C:/node.exe', cwd: 'C:/a', external: null, expiresAt: '2099-01-01T00:00:00Z', requestedAt: '2026-01-01T00:00:00Z' }
-function view(c: CodingView, revision = 1): DesktopView {
-  return { viewRevision: revision, connection: 'connected', hostInstanceId: 'host', snapshot: {
+function view(c: CodingView, revision = 1, hostInstanceId = 'host'): DesktopView {
+  return { viewRevision: revision, connection: 'connected', hostInstanceId, snapshot: {
     connected: true, session: { mode: 'coding', status: 'ready' }, runState: 'idle', enforcement: { mode: 'read-only', level: 'denied', reasons: [] },
     transcript: [], pending: [], changedFiles: [], mcp: [], recovery: { orphanRuns: [], unknownExecutions: [] }, coding: c,
   } }
@@ -1309,6 +1309,73 @@ describe('DSH transport actions', () => {
       complete({ kind: 'stat', absolutePath: 'C:/a/file.txt', version: 'new' })
       expect(await second).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
+  })
+
+  it.each([1, 2])('keeps a workspace watch alive when the Host rejects stat request %i after restart', async (restartAt) => {
+    let push: ((next: DesktopView) => void) | undefined
+    const workspaceFiles = vi.fn(async (input: { context: { hostInstanceId: string } }): Promise<WorkspaceFileResult> => {
+      const request = workspaceFiles.mock.calls.length
+      if (request === restartAt) {
+        setTimeout(() => push?.(view(coding, 2, 'host-2')), 0)
+        throw new Error('Inactive file context')
+      }
+      if (request > restartAt) expect(input.context.hostInstanceId).toBe('host-2')
+      return { kind: 'stat' as const, absolutePath: 'C:/a/dir', version: `v${request}` }
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding),
+      onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: 'C:/a/dir' } }, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
+      expect((await stream.next()).value).toMatchObject({ kind: 'change', change: { version: 'v3' } })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('reports a watched path disappearing and reappearing without closing the watch', async () => {
+    const absolutePath = 'C:/a/dir'
+    const stat = { kind: 'stat' as const, absolutePath }
+    const workspaceFiles = vi.fn<() => Promise<WorkspaceFileResult>>()
+      .mockResolvedValueOnce({ ...stat, version: 'v1' })
+      .mockResolvedValueOnce({ ...stat, absent: true })
+      .mockResolvedValueOnce({ ...stat, version: 'v2' })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: absolutePath } }, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
+      expect((await stream.next()).value).toEqual({ kind: 'change', change: { absolutePath, absent: true } })
+      expect((await stream.next()).value).toEqual({ kind: 'change', change: { absolutePath, version: 'v2' } })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it.each([1, 2])('discards a workspace stat when its session changes during request %i', async (switchAt) => {
+    let push: ((next: DesktopView) => void) | undefined
+    const stat = { kind: 'stat' as const, absolutePath: 'C:/a/dir', version: 'v1' }
+    const workspaceFiles = vi.fn(async (): Promise<WorkspaceFileResult> => {
+      const request = workspaceFiles.mock.calls.length
+      if (request === switchAt) push?.(view({ ...coding, sessionId: 'other-session' }, 2))
+      return { ...stat, version: 'v' + request }
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding),
+      onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
+    const stop = new AbortController()
+    try {
+      await carrier.ready
+      const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: 'C:/a/dir' } }, stop.signal)
+      if (switchAt === 1) {
+        await expect(stream.next()).rejects.toThrow('当前会话不可用')
+      } else {
+        expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
+        expect((await stream.next()).done).toBe(true)
+      }
+      expect(workspaceFiles).toHaveBeenCalledTimes(switchAt)
+    } finally { stop.abort(); carrier.dispose() }
   })
 
   it('reads the model catalog and provider directory from the initialized Host view', async () => {
