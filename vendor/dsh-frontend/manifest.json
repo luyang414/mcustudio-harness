@@ -4235,7 +4235,9 @@
     {
       "path": "packages/client/ui-primitives/src/markdown/file-link.ts",
       "sourcePath": "packages/client/ui-primitives/src/markdown/file-link.ts",
-      "sha256": "2d832527c7491de412bdbfaeb042442a68759f5c90dd6599f78efedca23a39a1"
+      "sha256": "2d832527c7491de412bdbfaeb042442a68759f5c90dd6599f78efedca23a39a1",
+      "change": "Link bare local file paths in assistant prose, including Windows drive, UNC, rooted, and workspace-relative spellings, while leaving URLs and ordinary filenames inert.",
+      "localSha256": "a6e76c23e26f824f9da0378f884b77df277599923e093c0947c90ba457000024"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/highlight.ts",
@@ -4290,7 +4292,9 @@
     {
       "path": "packages/client/ui-primitives/src/markdown/parse.ts",
       "sourcePath": "packages/client/ui-primitives/src/markdown/parse.ts",
-      "sha256": "b7135566b9054d12e77cdbd1ad20d39b0223466e239d4db0beaaf57482635555"
+      "sha256": "b7135566b9054d12e77cdbd1ad20d39b0223466e239d4db0beaaf57482635555",
+      "change": "Apply the bare-local-path link vocabulary after GFM parsing so streaming and settled renders share it.",
+      "localSha256": "4382b9a0a918d2bd1f9abb7e913d1c55895b0bdda806681f902a4a6778197cbb"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/plain-text.ts",
@@ -4305,7 +4309,9 @@
     {
       "path": "packages/client/ui-primitives/src/markdown/render.tsx",
       "sourcePath": "packages/client/ui-primitives/src/markdown/render.tsx",
-      "sha256": "6683c9d1505b096b11cd7a73d538adb76588d3a4eb2ddd90b9503114e17d5773"
+      "sha256": "6683c9d1505b096b11cd7a73d538adb76588d3a4eb2ddd90b9503114e17d5773",
+      "change": "Make a standalone local path in inline code open the file preview, after the turn's file-mention vocabulary declines the token.",
+      "localSha256": "bd34525af316ed3ee0495c0d4f0f174ce71d4bb63d9558d15469be5468c18c16"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/useViewportHighlighting.ts",
@@ -7805,8 +7811,8 @@
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sourcePath": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
       "sha256": "b577b5fc4b939398ee587d6f7ecf14b38ec01269193449fb23304927e0b5d74f",
-      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status; add a model-catalog refresh action for provider-added models.",
-      "localSha256": "2d855f6c48667be51792e91f4db894f22b1b0b20e3b9f81bb990ab6ae5ab5fde"
+      "change": "Reuse the DSH model-row card for local Pi catalog settings; preserve settings document and Host restart feedback; show stateRoot MCP path and MCU_MCP_CONFIG override; add data storage actions and mark detached workspaces in storage status; add a model-catalog refresh action for provider-added models; add the per-command approval setting.",
+      "localSha256": "258501e67141d9a599e6e59792637fda2bcbe374f102d95d2aa4c206525511dc"
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuNotificationsSettings.tsx",

@@ -10,6 +10,7 @@
 
 import type { Root } from 'mdast'
 import { recoverLocalImages } from './local-image-syntax.ts'
+import { recoverLocalLinks } from './file-link.ts'
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { mathFromMarkdown } from 'mdast-util-math'
@@ -29,10 +30,10 @@ const gfmOptions = { singleTilde: false }
  * @returns The mdast root.
  */
 export function parseGfm(text: string): Root {
-  return recoverLocalImages(fromMarkdown(text, {
+  return recoverLocalLinks(recoverLocalImages(fromMarkdown(text, {
     extensions: [gfm(gfmOptions), cjkFriendlyStrong()],
     mdastExtensions: [gfmFromMarkdown(), windowsPathDestinations()],
-  }), text)
+  }), text))
 }
 
 /**
@@ -42,8 +43,8 @@ export function parseGfm(text: string): Root {
  * @returns The mdast root.
  */
 export function parseGfmWithMath(text: string): Root {
-  return recoverLocalImages(fromMarkdown(text, {
+  return recoverLocalLinks(recoverLocalImages(fromMarkdown(text, {
     extensions: [gfm(gfmOptions), cjkFriendlyStrong(), mathCompatibility(), math()],
     mdastExtensions: [gfmFromMarkdown(), mathFromMarkdown(), windowsPathDestinations()],
-  }), text)
+  }), text))
 }

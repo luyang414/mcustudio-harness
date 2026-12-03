@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
-import { readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
+import { readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@agent-desktop/desktop-protocol'
 import { readRootProjectInstructions, type ProjectResourceGrant } from '@agent-desktop/runtime-pi'
 import { assertAbsolutePath, isPathInside } from '@agent-desktop/agent-host/path-safety'
 import { sameWorkspace, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
@@ -196,6 +196,8 @@ export interface HostModelContextOverride {
 export interface HostPreferences {
   /** 新会话的默认权限；缺省时 New session 回落到 workspace-write。 */
   readonly defaultPermissionMode?: CodingPermissionMode
+  /** 工作区模式的命令审批策略；缺省为自动审批。 */
+  readonly defaultCommandApproval?: CommandApprovalPolicy
   /** 新会话的默认 Agent 预设；缺省或不可用时回落 `mcu`。 */
   readonly defaultAgentPreset?: 'standard' | 'mcu'
   /** 全局默认模型选择（最近一次 selectModel 即默认）；缺省时使用旧工作区 model.json 或自动挑选。 */
@@ -250,6 +252,7 @@ export function readHostPreferences(workspaceRoot: string | undefined, env: Node
     if (typeof raw !== 'object' || raw === null) return {}
     const record = raw as Record<string, unknown>
     const mode = record['defaultPermissionMode']
+    const commandApproval = record['defaultCommandApproval']
     const preset = record['defaultAgentPreset']
     const selection = modelSelectionOf(record['defaultModelSelection'])
     const uiModels = record['uiModels']
@@ -274,6 +277,7 @@ export function readHostPreferences(workspaceRoot: string | undefined, env: Node
     }
     return {
       ...(isPermissionMode(mode) ? { defaultPermissionMode: mode } : {}),
+      ...(commandApproval === 'auto' || commandApproval === 'ask' ? { defaultCommandApproval: commandApproval } : {}),
       ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
       ...(selection === undefined ? {} : { defaultModelSelection: selection }),
       ...(contextOverrides.length === 0 && overrides.length === 0 ? {} : { uiModels: { contextOverrides, overrides } }),

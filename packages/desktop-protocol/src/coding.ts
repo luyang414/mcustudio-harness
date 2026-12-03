@@ -12,6 +12,9 @@ export interface CodingActionContext {
 }
 
 export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
+
+/** 工作区模式下的命令审批策略；设备写操作不受此设置影响，始终确认。 */
+export type CommandApprovalPolicy = 'auto' | 'ask'
 export const AGENT_PRESET_ERROR_CODES = ['agent-preset/invalid', 'agent-preset/not-found', 'agent-preset/unavailable', 'agent-preset/locked', 'agent-preset/busy'] as const
 export type CodingAgentPresetErrorCode = (typeof AGENT_PRESET_ERROR_CODES)[number]
 export interface CodingAgentPresetError {

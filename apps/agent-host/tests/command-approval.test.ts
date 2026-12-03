@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest'
+import { requiresDeviceApproval } from '../src/command-approval.ts'
+
+describe('command approval: device writes stay explicit', () => {
+  it.each([
+    { command: 'python', args: ['-B', 'build.py'] },
+    { command: 'python', args: ['-B', 'keil_build.py', 'build'] },
+    { command: 'node', args: ['--test'] },
+    { command: 'git', args: ['status'] },
+    { command: 'python', args: ['-B', 'serial_monitor.py', '--port', 'COM3'] },
+  ])('keeps ordinary workspace command auto: $command $args', params => {
+    expect(requiresDeviceApproval(params)).toBe(false)
+  })
+
+  it.each([
+    { command: 'python', args: ['-B', 'serial_send.py', '--port', 'COM3', 'hello'] },
+    { command: 'python', args: ['-B', 'jlink_exec.py', 'flash', '--file', 'app.hex'] },
+    { command: 'python', args: ['-B', 'openocd_run.py', 'erase', '--mode', 'mass'] },
+    { command: 'python', args: ['-B', 'pyocd_tool.py', 'flash', '--file', 'app.hex'] },
+    { command: 'python', args: ['-B', 'probe_rs_exec.py', 'download'] },
+    { command: 'C:/Keil/UV4.exe', args: ['-f', 'project.uvprojx'] },
+  ])('requires confirmation for device writes: $command $args', params => {
+    expect(requiresDeviceApproval(params)).toBe(true)
+  })
+})

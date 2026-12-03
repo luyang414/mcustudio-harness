@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
-import { parseModelOverride, readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
+import { parseModelOverride, readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@agent-desktop/desktop-protocol'
 
 /** DSH `ui-theme` 命名空间对应的主题偏好。 */
 export interface ThemePreferences {
@@ -135,6 +135,8 @@ export interface DesktopPreferences {
   developerToolsEnabled: boolean
   /** 新会话默认权限；缺省时 New session 回落到 workspace-write。 */
   defaultPermissionMode?: CodingPermissionMode
+  /** 工作区模式的命令审批策略；缺省为自动审批。 */
+  defaultCommandApproval?: CommandApprovalPolicy
   /** 新会话默认 Agent 预设；缺省时 Host 使用 `mcu`。 */
   defaultAgentPreset?: 'standard' | 'mcu'
   /** 全局默认模型选择（最近一次切换即默认）。 */
@@ -346,6 +348,7 @@ function sanitizeModelSelection(raw: unknown): DefaultModelSelection | undefined
 function sanitize(raw: unknown): DesktopPreferences {
   const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {}
   const mode = record['defaultPermissionMode']
+  const commandApproval = record['defaultCommandApproval']
   const preset = record['defaultAgentPreset']
   const modelSelection = sanitizeModelSelection(record['defaultModelSelection'])
   const locale = sanitizeLocale(record['locale'])
@@ -363,6 +366,7 @@ function sanitize(raw: unknown): DesktopPreferences {
     ...(mode === 'read-only' || mode === 'workspace-write' || mode === 'danger-full-access'
       ? { defaultPermissionMode: mode }
       : {}),
+    ...(commandApproval === 'auto' || commandApproval === 'ask' ? { defaultCommandApproval: commandApproval } : {}),
     ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
     ...(modelSelection === undefined ? {} : { defaultModelSelection: modelSelection }),
     ...(locale === undefined ? {} : { locale }),
@@ -435,8 +439,13 @@ export function writePreferences(userDataPath: string, next: DesktopPreferences)
 export function validatePreferencesPatch(current: DesktopPreferences, patch: unknown): DesktopPreferences | undefined {
   if (typeof patch !== 'object' || patch === null || Array.isArray(patch)) return undefined
   const input = patch as Record<string, unknown>
-  if (!Object.keys(input).every(key => ['defaultAgentPreset', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'].includes(key))) return undefined
+  if (!Object.keys(input).every(key => ['defaultAgentPreset', 'defaultCommandApproval', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'].includes(key))) return undefined
   const next: DesktopPreferences = { ...current }
+        if ('defaultCommandApproval' in input) {
+          const approval = input['defaultCommandApproval']
+          if (approval !== 'auto' && approval !== 'ask') return undefined
+          next.defaultCommandApproval = approval
+        }
         if ('defaultAgentPreset' in input) {
           const preset = input['defaultAgentPreset']
           if (preset !== 'standard' && preset !== 'mcu') return undefined

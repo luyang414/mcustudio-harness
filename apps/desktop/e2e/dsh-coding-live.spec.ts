@@ -63,7 +63,7 @@ for (const stack of ['typescript', 'python'] as const) test(`OpenCode Go DeepSee
     const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
     await input.fill(`这是独立 ${stack} 验收工程，含明确的受控缺陷和新功能要求。${project.requirement}
 先读源文件和 tests 中的原测试，用 exec_command 执行 ${project.command} ${project.args.join(' ')} 观察真实失败，然后修改并以同一命令复测通过。
-只允许修改 ${project.editable.join('、')}，不要改测试、配置、创建新文件或安装依赖。命令的 command 必须是 ${project.command}，args 必须是 ${JSON.stringify(project.args)}，cwd 省略，每次命令会独立确认。不要主动申请无隔离执行；如遇实际权限错误先报告。完成后报告缺陷、功能与真实测试结果。`)
+只允许修改 ${project.editable.join('、')}，不要改测试、配置、创建新文件或安装依赖。命令的 command 必须是 ${project.command}，args 必须是 ${JSON.stringify(project.args)}，cwd 省略，工作区命令会在沙箱内直接执行。不要主动申请无隔离执行；如遇实际权限错误先报告。完成后报告缺陷、功能与真实测试结果。`)
     await input.press('Enter')
     let started = false
     const deadline = Date.now() + 300_000
@@ -196,7 +196,7 @@ if (process.platform === 'win32') for (const path of ['file.txt:stream', '.git./
     expect((await view()).snapshot?.coding?.model?.reasoningEffort).toBe(opencodeGoModel.reasoningEffort)
     expect((await view()).snapshot?.coding?.contextUsage?.contextWindow).toBe(1_000_000)
     const input = page.locator('[data-composer-input][contenteditable="true"]:visible')
-    await input.fill('修复这个仓库真实的 workspacePath 路径处理缺陷。先读 workspace-path.ts 与 workspace-path.test.mjs，再用 exec_command 执行 node --test --test-isolation=none workspace-path.test.mjs 复现。然后仅编辑 workspace-path.ts，使合法 ..notes 名字可用，同时继续阻止真实越界、受保护的 .git/.mcu-desktop/.env*（不分大小写）、Windows ADS 和尾点空格别名。不要改测试或其它文件，不要移除 realpath 边界检查。完成后运行同一条测试确认通过，简要报告。只能使用工作区工具，项目命令每次会出现人工确认。')
+    await input.fill('修复这个仓库真实的 workspacePath 路径处理缺陷。先读 workspace-path.ts 与 workspace-path.test.mjs，再用 exec_command 执行 node --test --test-isolation=none workspace-path.test.mjs 复现。然后仅编辑 workspace-path.ts，使合法 ..notes 名字可用，同时继续阻止真实越界、受保护的 .git/.mcu-desktop/.env*（不分大小写）、Windows ADS 和尾点空格别名。不要改测试或其它文件，不要移除 realpath 边界检查。完成后运行同一条测试确认通过，简要报告。只能使用工作区工具，项目命令会在工作区沙箱内直接执行。')
     await input.press('Enter')
     const decisions = new Set<string>()
     let started = false

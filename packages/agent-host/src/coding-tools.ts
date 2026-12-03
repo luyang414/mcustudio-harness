@@ -622,10 +622,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
       label: 'Exec Command',
       description: options.mode === 'danger-full-access'
         ? 'Run a project build, test, or check command. The user enabled full access, so commands run with the current user\'s permissions and without OS file isolation. Example: command "python", args ["-B", "tools/build.py"]; pass an executable plus args, not a single shell line.'
-        : 'Run a project build, test, or check command; each execution requires confirmation. Defaults to workspace-write; under Windows ACL a piped child process may hit EPERM—when a compatible permission is required, explicitly request sandboxMode=danger-full-access with a justification; this call then runs with the current user\'s permissions and without OS file isolation, and is never retried automatically. Example: command "python", args ["-B", "tools/build.py"]; pass an executable plus args, not a single shell line.',
+        : 'Run a project build, test, or check command. Commands in the workspace sandbox run without per-call confirmation; device writes (flash, erase, debug register/memory writes, serial send) and widening to danger-full-access require confirmation. Defaults to workspace-write; under Windows ACL a piped child process may hit EPERM—when a compatible permission is required, explicitly request sandboxMode=danger-full-access with a justification; this call then runs with the current user\'s permissions and without OS file isolation, and is never retried automatically. Example: command "python", args ["-B", "tools/build.py"]; pass an executable plus args, not a single shell line.',
       promptSnippet: options.mode === 'danger-full-access'
         ? 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; full access is enabled'
-        : 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; confirm each command',
+        : 'exec_command(command, args?, cwd?, timeoutMs?, run_in_background?, sandboxMode?, justification?) - command is an executable, args is an array; workspace commands run in the sandbox, device writes and escalation need confirmation',
       parameters: schema({
         type: 'object',
         properties: {

@@ -250,7 +250,10 @@ describe('L2 B: 宿主契约', () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'exit3.cjs'), "console.log('partial'); console.error('boom'); process.exit(3)\n")
     const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'exit-three', name: 'exec_command', arguments: { command: 'node', args: ['exit3.cjs'], timeoutMs: 5_000 } }] },
+      { toolCalls: [{ id: 'exit-three', name: 'exec_command', arguments: {
+        command: 'node', args: ['exit3.cjs'], timeoutMs: 5_000,
+        sandboxMode: 'danger-full-access', justification: '验证审批绑定实际参数',
+      } }] },
       { text: 'Command failed.' },
     ], { env: { MCU_KNOWLEDGE: '0' } })
     await service.start()
@@ -261,7 +264,7 @@ describe('L2 B: 宿主契约', () => {
       expect(pending).toMatchObject({
         command: 'node',
         args: ['exit3.cjs'],
-        sandboxMode: 'workspace-write',
+        sandboxMode: 'danger-full-access',
         timeoutMs: 5_000,
       })
       expect(pending.expiresAt).toBeDefined()
@@ -283,9 +286,13 @@ describe('L2 B: 宿主契约', () => {
     writeFileSync(join(root, 'first.cjs'), "require('node:fs').writeFileSync('first.txt','first')\n")
     writeFileSync(join(root, 'second.cjs'), "require('node:fs').writeFileSync('second.txt','second')\n")
     const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'bound-call', name: 'exec_command', arguments: { command: 'node', args: ['first.cjs'] } }] },
+      { toolCalls: [{ id: 'bound-call', name: 'exec_command', arguments: {
+        command: 'node', args: ['first.cjs'], sandboxMode: 'danger-full-access', justification: '验证同一 toolCallId 不复用审批',
+      } }] },
       { text: 'First command done.' },
-      { toolCalls: [{ id: 'bound-call', name: 'exec_command', arguments: { command: 'node', args: ['second.cjs'] } }] },
+      { toolCalls: [{ id: 'bound-call', name: 'exec_command', arguments: {
+        command: 'node', args: ['second.cjs'], sandboxMode: 'danger-full-access', justification: '验证同一 toolCallId 不复用审批',
+      } }] },
       { text: 'Second command denied.' },
     ], { env: { MCU_KNOWLEDGE: '0' } })
     await service.start()
@@ -323,7 +330,9 @@ describe('L2 B: 宿主契约', () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','ran')\n")
     const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'blocked-write', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] },
+      { toolCalls: [{ id: 'blocked-write', name: 'exec_command', arguments: {
+        command: 'node', args: ['write.cjs'], sandboxMode: 'danger-full-access', justification: '验证拒绝、超时和取消不执行',
+      } }] },
       { text: 'Stopped.' },
     ], { env: { MCU_KNOWLEDGE: '0' } })
     await service.start()

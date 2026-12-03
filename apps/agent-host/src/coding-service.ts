@@ -2,7 +2,7 @@ import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_META
 import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
 import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
   type CodingQueueRecovery, type CodingQuery, type CodingQueryResult, type CodingTurnChangesDiff,
-  type CodingTurnChangesSummary } from '@agent-desktop/desktop-protocol'
+  type CodingTurnChangesSummary, type CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
@@ -112,6 +112,7 @@ import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
 import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
+import { requiresDeviceApproval } from './command-approval.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { TurnChangesRecorder } from './turn-changes.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
@@ -654,13 +655,26 @@ class CodingApprovalGate implements ApprovalGate {
   /** 快照刷新回调：pending 集合变化时由服务通知 UI。 */
   onChange: (() => void) | undefined
 
-  request(request: ApprovalRequest, signal?: AbortSignal, fullAccess = false): Promise<ApprovalDecision> {
+  constructor(
+    private readonly commandApproval: () => CommandApprovalPolicy = () => 'auto',
+  ) {}
+
+  request(request: ApprovalRequest, signal?: AbortSignal, sessionMode: CodingPermissionMode = 'workspace-write'): Promise<ApprovalDecision> {
     if (signal?.aborted) return Promise.resolve({ status: 'aborted', reason: 'aborted before approval' })
     const remaining = request.expiresAt == null ? APPROVAL_TIMEOUT_MS : Date.parse(request.expiresAt) - Date.now()
     if (!Number.isFinite(remaining) || remaining <= 0) return Promise.resolve({ status: 'timeout', reason: 'approval expired' })
-    if (fullAccess && request.toolName === 'exec_command' && request.executable !== null) {
-      this.approvedTickets.set(request.toolCallId, request.executable)
-      return Promise.resolve({ status: 'approved' })
+    if (request.toolName === 'exec_command' && request.executable !== null) {
+      const requestedMode = request.sandboxMode ?? 'workspace-write'
+      const staysInsideCurrentSandbox = permissionRank(requestedMode) <= permissionRank(sessionMode)
+      // DSH preset semantics: repeating or narrowing the active sandbox is not
+      // an escalation. Device writes remain explicit because no filesystem
+      // sandbox contains them.
+      if (staysInsideCurrentSandbox
+        && (sessionMode === 'danger-full-access' || (this.commandApproval() === 'auto'
+          && !requiresDeviceApproval({ command: request.command ?? '', args: request.args })))) {
+        this.approvedTickets.set(request.toolCallId, request.executable)
+        return Promise.resolve({ status: 'approved' })
+      }
     }
     return new Promise<ApprovalDecision>((resolve) => {
       const id = idOf(request.toolCallId)
@@ -972,7 +986,9 @@ export function createCodingService(
     try { release?.() } catch { /* A stale lease is harmless; uninstall fails closed. */ }
   }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
-  const approvals = new CodingApprovalGate()
+  const approvals = new CodingApprovalGate(
+    () => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto',
+  )
   let mcp: McpManager | undefined
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
@@ -1488,7 +1504,7 @@ const settleFinalizing = async (): Promise<void> => {
   }
   terminal = new CodingTerminalManager(workspaceRoot, notify)
 
-  const descriptor = (mode: 'read-only' | 'workspace-write' | 'danger-full-access'): ApprovalDescriptor => ({
+  const descriptor = (mode: CodingPermissionMode): ApprovalDescriptor => ({
     describe(input: unknown, toolName: string, toolCallId: string): ApprovalRequest {
       const raw = (typeof input === 'object' && input !== null ? input : {}) as Record<string, unknown>
       const externalTool = mcp?.tools.find(entry => entry.name === toolName)
@@ -2085,7 +2101,7 @@ const settleFinalizing = async (): Promise<void> => {
               async execute(toolCallId: string, params: unknown, signal: AbortSignal | undefined) {
                 const args = structuredClone((params ?? {}) as Record<string, unknown>)
                 const request = descriptor(executionMode).describe(args, tool.name, toolCallId)
-                const decision = await approvals.request(request, signal)
+                const decision = await approvals.request(request, signal, executionMode)
                 if (decision.status !== 'approved') throw new Error(`MCP tool ${tool.name} ${decision.status}`)
                 if (!allowsTool(tool.name) || signal?.aborted || mcp !== manager || Date.parse(request.expiresAt ?? '') <= Date.now()) {
                   throw new Error(`MCP tool ${tool.name} approval is no longer valid`)
@@ -2182,7 +2198,7 @@ const settleFinalizing = async (): Promise<void> => {
       sink: {
         append: (sessionId, type, payload, options) => eventStore?.append(sessionId, type, payload, options),
       },
-      approval: { request: (request, signal) => approvals.request(request, signal, executionMode === 'danger-full-access') },
+      approval: { request: (request, signal) => approvals.request(request, signal, executionMode) },
       descriptor: descriptor(executionMode),
       hooks: {
         onApprovalRequested() {

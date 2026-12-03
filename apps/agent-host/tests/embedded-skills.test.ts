@@ -104,17 +104,8 @@ it('reads the Host-provided tool configuration under workspace-write', async ({ 
   ], { env: { MCU_KNOWLEDGE: '0', MCU_PREFERENCE_DIR: preferences, MCU_PYTHON: python } })
   await service.start()
   const turn = service.prompt('检查本机嵌入式工具环境')
-  try {
-    const approval = await vi.waitFor(() => {
-      const pending = service.snapshot().pending.find(item => item.toolCallId === 'workspace-diagnosis')
-      expect(pending).toMatchObject({ command: 'python', args, sandboxMode: 'workspace-write' })
-      return pending!
-    }, { timeout: 5000 })
-    expect(service.decide(approval.id, 'approved')).toBe(true)
-    expect(await turn).toBe(true)
-  } finally {
-    for (const pending of service.snapshot().pending) service.decide(pending.id, 'denied')
-  }
+  expect(await turn).toBe(true)
+  expect(service.snapshot().pending).toHaveLength(0)
   const result = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
     .find(block => block.type === 'tool-call' && block.toolCallId === 'workspace-diagnosis')
   expect(result).toMatchObject({ result: expect.stringContaining('python_modules') })

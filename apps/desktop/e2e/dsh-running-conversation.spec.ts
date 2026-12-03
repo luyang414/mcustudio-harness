@@ -15,7 +15,9 @@ test('回复中持久化权限并接收 steer / follow-up，真实时间线重�
   const inherited = Object.fromEntries(Object.entries(process.env).filter((entry): entry is [string, string] =>
     entry[1] !== undefined && !/^(?:ELECTRON_RUN_AS_NODE|MCU_|MCUSTUDIO_HOME|COMMAND_GO_)/u.test(entry[0])))
   const script = [
-    { text: '正在准备命令', delayMs: 12_000, toolCalls: [{ id: 'version', name: 'exec_command', arguments: { command: 'node', args: ['--version'] } }] },
+    { text: '正在准备命令', delayMs: 12_000, toolCalls: [{ id: 'version', name: 'exec_command', arguments: {
+      command: 'node', args: ['--version'], sandboxMode: 'danger-full-access', justification: '验证运行中交互与审批',
+    } }] },
     { delayMs: 180, text: '已接收当前轮引导', expectInput: ['当前轮引导 9284'], expectAbsentInput: ['后续消息 6147'] },
     { delayMs: 180, text: '后续消息处理完成', expectInput: ['当前轮引导 9284', '后续消息 6147'] },
     { toolCalls: [{ id: 'full-access-version', name: 'exec_command', arguments: { command: 'node', args: ['--version'] } }] },
@@ -36,7 +38,7 @@ test('回复中持久化权限并接收 steer / follow-up，真实时间线重�
     const approval = page.locator('[data-approval-key]')
     await expect(page.getByText('正在准备命令', { exact: true })).toBeVisible()
     const composer = page.locator('[data-composer-card]:visible')
-    await composer.getByRole('button', { name: /工作区内修改/u }).click()
+    await composer.getByRole('button', { name: /^工作区内修改$/u }).click()
     await page.getByRole('menuitem', { name: '完全权限', exact: true }).click()
     await page.getByRole('checkbox').check()
     await page.getByRole('button', { name: '启用完全权限', exact: true }).click()

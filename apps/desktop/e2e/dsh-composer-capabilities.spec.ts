@@ -110,7 +110,7 @@ test('原版加号菜单的目标、计划、权限、模型与日志均可用�
     await page.getByRole('option', { name: /^仅可查看/u }).click()
     await expect.poll(async () => (await view()).snapshot?.coding?.permissionMode).toBe('read-only')
     await add(/^权限 permission/u)
-    await page.getByRole('option', { name: /^工作区内修改/u }).click()
+    await page.getByRole('option', { name: /^工作区内修改$/u }).click()
     await expect.poll(async () => (await view()).snapshot?.coding?.permissionMode).toBe('workspace-write')
     await add(/^模型 model/u)
     await page.getByRole('option', { name: 'E2E Model', exact: true }).click()

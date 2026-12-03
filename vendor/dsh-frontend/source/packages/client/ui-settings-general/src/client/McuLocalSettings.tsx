@@ -31,6 +31,7 @@ type ComposerSize = 'compact' | 'roomy' | 'half-chat'
 interface HiddenModelRef { providerId: string; modelId: string }
 interface ModelContextOverride { providerId: string; modelId: string; contextWindow: number }
 interface LocalPreferences {
+  defaultCommandApproval?: 'auto' | 'ask'
   uiModels?: { hidden?: readonly HiddenModelRef[]; contextOverrides?: readonly ModelContextOverride[]; overrides?: readonly ModelOverride[] }
   uiTerminal?: { shell?: TerminalShell; scrollbackLines?: number }
   uiChat?: { composerSize?: ComposerSize }
@@ -103,6 +104,10 @@ const COMPOSER_OPTIONS: readonly { value: ComposerSize; label: string }[] = [
   { value: 'compact', label: '紧凑' },
   { value: 'roomy', label: '适中' },
   { value: 'half-chat', label: '半屏（默认）' },
+]
+const COMMAND_APPROVAL_OPTIONS: readonly { value: 'auto' | 'ask'; label: string }[] = [
+  { value: 'auto', label: '自动审批（默认）' },
+  { value: 'ask', label: '逐次审批' },
 ]
 
 function mergePreferences(current: LocalPreferences, patch: LocalPreferences): LocalPreferences {
@@ -618,6 +623,9 @@ export function McuLocalSettings({ section }: { section: McuLocalSection }) {
           <SectionHeading title="会话输入" hint="输入框在开始滚动前最多能增长到多高。" />
           <SegmentedRow id="mcu-composer-size" labelText="输入框大小" value={preferences.uiChat?.composerSize ?? 'half-chat'} options={COMPOSER_OPTIONS}
             onChange={setComposerSize} disabled={busy} />
+          <SectionHeading title="命令审批" hint="自动审批在工作区沙箱内直接执行项目命令；逐次审批每条项目命令都需要确认。烧录、擦除等设备写操作始终确认。" />
+          <SegmentedRow id="mcu-command-approval" labelText="命令审批" value={preferences.defaultCommandApproval ?? 'auto'} options={COMMAND_APPROVAL_OPTIONS}
+            onChange={value => { void persist({ defaultCommandApproval: value }) }} disabled={busy} />
         </section>
       ) : null}
 

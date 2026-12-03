@@ -173,7 +173,9 @@ describe('Coding 权限作用域', () => {
       await service.dispose()
 
       const reopened = await fixture.open(root, [
-        { toolCalls: [{ id: 'after-downgrade', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] },
+        { toolCalls: [{ id: 'after-downgrade', name: 'exec_command', arguments: {
+          command: 'node', args: ['write.cjs'], sandboxMode: 'danger-full-access', justification: '验证降权后仍可逐次申请当前用户权限',
+        } }] },
         { text: 'done' },
       ])
       await reopened.start()

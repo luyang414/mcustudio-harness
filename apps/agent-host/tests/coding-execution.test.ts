@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
@@ -10,7 +10,9 @@ describe('Coding 项目命令', () => {
     const root = fixture.temp()
     const service = await fixture.open(root, [
       { toolCalls: [{ id: 'bad-line', name: 'exec_command', arguments: { command: 'node --version' } }] },
-      { toolCalls: [{ id: 'timeout-request', name: 'exec_command', arguments: { command: 'node', args: ['--version'], timeoutMs: 120000 } }] },
+      { toolCalls: [{ id: 'timeout-request', name: 'exec_command', arguments: {
+        command: 'node', args: ['--version'], timeoutMs: 120000, sandboxMode: 'danger-full-access', justification: '验证审批显示实际时限',
+      } }] },
       { text: 'done' },
     ])
     await service.start()
@@ -40,7 +42,7 @@ describe('Coding 项目命令', () => {
     expect(existsSync(join(root, 'inline.txt'))).toBe(true)
   })
 
-  it('启用完全权限后命令直接执行，重开保留，退回工作区权限后恢复审批', async () => {
+  it('启用完全权限后命令直接执行，重开保留，退回工作区权限后按沙箱策略直接执行', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','full')")
     const command = (id: string) => ({ toolCalls: [{ id, name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] })
@@ -66,19 +68,42 @@ describe('Coding 项目命令', () => {
       await restored
     } finally { await reopened.abort(); await restored }
     expect(await reopened.setPermissionMode('workspace-write')).toBe(true)
+    writeFileSync(join(root, 'ran.txt'), 'before')
     const restricted = reopened.prompt('workspace access')
     try {
-      await expect.poll(() => reopened.snapshot().pending[0]?.toolCallId).toBe('workspace')
-      expect(reopened.decide(reopened.snapshot().pending[0]!.id, 'denied')).toBe(true)
       await restricted
-      expect(reopened.snapshot().coding?.toolCalls.find(call => call.id === 'workspace')?.exitCode).toBeUndefined()
+      expect(reopened.snapshot().pending).toHaveLength(0)
+      expect(reopened.snapshot().coding?.toolCalls.find(call => call.id === 'workspace')).toMatchObject({ exitCode: 0 })
+      expect(readFileSync(join(root, 'ran.txt'), 'utf8')).toBe('full')
     } finally { await reopened.abort(); await restricted }
   })
+  it('设置“命令审批=逐次审批”时普通项目命令进入审批', async () => {
+    const root = fixture.temp()
+    const preferences = fixture.temp()
+    writeFileSync(join(preferences, 'preferences.json'), '{"defaultCommandApproval":"ask"}\n')
+    writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','ask')")
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'ask-command', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] },
+      { text: 'done' },
+    ], { env: { MCU_PREFERENCE_DIR: preferences } })
+    await service.start()
+    const running = service.prompt('run with configured approval')
+    try {
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe('ask-command')
+      expect(service.snapshot().pending[0]).toMatchObject({ command: 'node', args: ['write.cjs'], sandboxMode: 'workspace-write' })
+      expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+      await running
+      expect(readFileSync(join(root, 'ran.txt'), 'utf8')).toBe('ask')
+    } finally { await service.abort(); await running }
+  })
+
   it('过期批准清理待确认项，不生成执行票据或产生磁盘副作用', async () => {
     const root = fixture.temp()
     writeFileSync(join(root, 'write.cjs'), "require('node:fs').writeFileSync('ran.txt','bad')")
     const service = await fixture.open(root, [
-      { toolCalls: [{ id: 'expired', name: 'exec_command', arguments: { command: 'node', args: ['write.cjs'] } }] },
+      { toolCalls: [{ id: 'expired', name: 'exec_command', arguments: {
+        command: 'node', args: ['write.cjs'], sandboxMode: 'danger-full-access', justification: '验证过期审批不执行',
+      } }] },
       { text: 'done' },
     ])
     await service.start()
@@ -111,11 +136,9 @@ describe('Coding 项目命令', () => {
     await service.start()
     const running = service.prompt('run normal node tests')
     try {
-      for (const id of ['fail', 'pass', 'default']) {
+      for (const id of ['fail', 'pass']) {
         await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe(id)
-        expect(service.snapshot().pending[0]).toMatchObject(id === 'default'
-          ? { sandboxMode: 'workspace-write' }
-          : { sandboxMode: 'danger-full-access', justification: elevated.justification })
+        expect(service.snapshot().pending[0]).toMatchObject({ sandboxMode: 'danger-full-access', justification: elevated.justification })
         service.decide(service.snapshot().pending[0]!.id, 'approved')
       }
       await running
@@ -123,6 +146,9 @@ describe('Coding 项目命令', () => {
       expect(calls.find(call => call.id === 'fail')).toMatchObject({ exitCode: 1 })
       expect(calls.find(call => call.id === 'fail')?.result).toContain('ERR_ASSERTION')
       expect(calls.find(call => call.id === 'pass')).toMatchObject({ exitCode: 0 })
+      // 普通 workspace-write 命令不再进入审批队列，直接在工作区沙箱执行。
+      expect(calls.find(call => call.id === 'default')).toMatchObject({ exitCode: 0 })
+      expect(service.snapshot().pending).toHaveLength(0)
       expect(service.snapshot().enforcement.mode).toBe('workspace-write')
     } finally { await service.abort(); await running }
   })
@@ -167,14 +193,8 @@ describe('Coding 项目命令', () => {
     ], { env: { MCU_COMMAND_ALLOWLIST: 'pnpm,cmd.exe,node' } })
     await service.start()
     const running = service.prompt('验证 pnpm 入口')
-    for (let index = 0; index < 100; index += 1) {
-      if (service.snapshot().pending.length > 0) break
-      await new Promise((done) => setTimeout(done, 10))
-    }
-    const pending = service.snapshot().pending[0]
-    expect(pending?.command).toBe('pnpm')
-    expect(service.decide(pending!.id, 'approved')).toBe(true)
     expect(await running).toBe(true)
+    expect(service.snapshot().pending).toHaveLength(0)
     const call = service.snapshot().coding?.toolCalls.find((item) => item.id === 'pnpm-1')
     expect(call?.exitCode).toBe(0)
     expect(call?.result ?? '').toMatch(/\d+\.\d+\.\d+/)
@@ -197,8 +217,12 @@ describe('Coding 命令输出', () => {
     ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
     await service.start()
     const running = service.prompt('stream command')
-    await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
-    expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+    if (sandboxMode === 'danger-full-access') {
+      await expect.poll(() => service.snapshot().pending[0]).toBeDefined()
+      expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+    } else {
+      expect(service.snapshot().pending).toHaveLength(0)
+    }
     const call = () => service.snapshot().coding?.toolCalls.find(item => item.id === 'stream')
     try {
       await expect.poll(() => call()?.commandOutput?.stdout, { timeout: 2500 }).toContain('stream-start')
@@ -226,13 +250,7 @@ describe('Coding 命令输出', () => {
     ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
     await service.start()
     const running = service.prompt('读取超限命令输出')
-    for (let index = 0; index < 100; index += 1) {
-      if (service.snapshot().pending.length > 0) break
-      await new Promise((done) => setTimeout(done, 10))
-    }
-    const pending = service.snapshot().pending[0]
-    expect(pending).toBeDefined()
-    expect(service.decide(pending!.id, 'approved')).toBe(true)
+    expect(service.snapshot().pending).toHaveLength(0)
     await running
     const retained = await service.readCommandOutput('large-output')
     expect(retained).toMatchObject({ exitCode: 0 })
@@ -254,13 +272,7 @@ describe('Coding 命令输出', () => {
     ], { env: { MCU_COMMAND_ALLOWLIST: 'node' } })
     await service.start()
     const running = service.prompt('运行一条命令')
-    for (let index = 0; index < 100; index += 1) {
-      if (service.snapshot().pending.length > 0) break
-      await new Promise((done) => setTimeout(done, 10))
-    }
-    const pending = service.snapshot().pending[0]
-    expect(pending).toBeDefined()
-    expect(service.decide(pending!.id, 'approved')).toBe(true)
+    expect(service.snapshot().pending).toHaveLength(0)
     await running
     const output = await service.readCommandOutput('exec-out')
     expect(output?.command).toContain('node')

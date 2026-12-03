@@ -6,7 +6,7 @@ import { preferencesFileFor, readPreferences, validatePreferencesPatch, writePre
 
 export type SettingsDocumentRequest = { op: 'open' | 'apply' | 'refresh' }
 export type SettingsDocumentResult = { opened: true; backupFileName?: string } | { applied: true; restartHostRequired: boolean; warning?: string }
-const FIELDS = ['developerToolsEnabled', 'defaultPermissionMode', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const
+const FIELDS = ['developerToolsEnabled', 'defaultPermissionMode', 'defaultCommandApproval', 'locale', 'uiTheme', 'uiConversation', 'uiModels', 'uiTerminal', 'uiChat', 'uiEnvironment', 'uiNotifications'] as const
 const UNSUPPORTED = 'Credentials, provider endpoints, MCP environments, Pi raw configuration and unknown settings are excluded. Edit them through their dedicated settings pages.'
 const MAX_DOCUMENT_BYTES = 1024 * 1024
 
@@ -96,6 +96,8 @@ export class SettingsDocument {
     if ('developerToolsEnabled' in patch && typeof patch['developerToolsEnabled'] !== 'boolean') throw new Error('Invalid developer tools field')
     const mode = patch['defaultPermissionMode']
     if ('defaultPermissionMode' in patch && mode !== 'read-only' && mode !== 'workspace-write' && mode !== 'danger-full-access') throw new Error('Invalid permission field')
+    const commandApproval = patch['defaultCommandApproval']
+    if ('defaultCommandApproval' in patch && commandApproval !== 'auto' && commandApproval !== 'ask') throw new Error('Invalid command approval field')
     const revision = document['baseRevision']
     const assertCurrent = (): void => {
       if (this.revision() !== revision) throw new Error('Preferences changed; use “备份编辑并读取当前设置”, then merge edits from the backup')
@@ -103,7 +105,7 @@ export class SettingsDocument {
     }
     assertCurrent()
     const current = readPreferences(this.userDataPath)
-    const { developerToolsEnabled: _developer, defaultPermissionMode: _mode, ...uiPatch } = patch
+    const { developerToolsEnabled: _developer, defaultPermissionMode: _mode, defaultCommandApproval: _approval, ...uiPatch } = patch
     const next = validatePreferencesPatch(current, uiPatch)
     if (next === undefined) throw new Error('Invalid settings field')
     if (typeof patch['developerToolsEnabled'] === 'boolean') next.developerToolsEnabled = patch['developerToolsEnabled']
@@ -112,6 +114,7 @@ export class SettingsDocument {
       if (mode === 'danger-full-access' && current.defaultPermissionMode !== mode && !await this.confirmFullAccess()) throw new Error('Full access confirmation cancelled')
       next.defaultPermissionMode = mode
     }
+    if (commandApproval === 'auto' || commandApproval === 'ask') next.defaultCommandApproval = commandApproval
     if (!stillTrusted() || !stillWritable()) throw new Error('Inactive settings frame')
     assertCurrent()
     const restartHostRequired = JSON.stringify(next.uiEnvironment) !== JSON.stringify(current.uiEnvironment)

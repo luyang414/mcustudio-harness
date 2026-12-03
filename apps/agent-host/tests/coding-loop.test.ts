@@ -172,18 +172,12 @@ describe('Coding 开发闭环', () => {
     expect(service.snapshot().session.status).toBe('ready')
 
     const running = service.prompt('修复 src/app.js，让测试通过')
-    // 第一次构建故意失败：批准后读取真实非零退出码，模型再修正。
-    await waitFor(() => service.snapshot().pending.length > 0)
-    const firstPending = service.snapshot().pending[0]!
-    expect(firstPending.command).toBe('node')
-    expect(service.decide(firstPending.id, 'approved')).toBe(true)
+    // 第一次构建故意失败：沙箱内直接执行并读取真实非零退出码，模型再修正。
     await waitFor(() => service.snapshot().coding?.toolCalls.some((call) => call.id === 'exec-1' && call.status === 'failed') === true)
 
     // 第二次构建在修正后通过。
-    await waitFor(() => service.snapshot().pending.length > 0)
-    const secondPending = service.snapshot().pending[0]!
-    expect(service.decide(secondPending.id, 'approved')).toBe(true)
     expect(await running).toBe(true)
+    expect(service.snapshot().pending).toHaveLength(0)
 
     expect(readFileSync(join(root, 'src', 'app.js'), 'utf8')).toContain('value = 3')
     const snapshot = service.snapshot()

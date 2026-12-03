@@ -49,12 +49,8 @@ it.each(['automatic', 'manual'] as const)('%s Pi 压缩后保留约束、修改�
     expect(compacted[0]).toMatchObject({ summary })
     const requestsBeforeContinue = fake.requests.length
     const executing = service.prompt('继续既定目标，修改并运行原测试。')
-    await expect.poll(() => service.snapshot().pending.length).toBe(1)
-    const pending = service.snapshot().pending[0]!
-    expect(pending.command).toBe('node')
-    expect(pending.args).toEqual(args)
-    expect(service.decide(pending.id, 'approved')).toBe(true)
     expect(await executing).toBe(true)
+    expect(service.snapshot().pending).toHaveLength(0)
     expect(JSON.stringify(fake.requests.slice(requestsBeforeContinue))).toContain(summary)
     expect(readFileSync(join(root, 'src/value.js'), 'utf8')).toBe('export const value = 2\n')
     expect(readFileSync(join(root, 'frozen.txt'), 'utf8')).toBe('must stay unchanged\n')

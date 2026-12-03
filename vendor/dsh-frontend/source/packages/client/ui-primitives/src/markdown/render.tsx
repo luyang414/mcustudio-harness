@@ -25,7 +25,7 @@ import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
 import type { CodeToolbarLabels } from '../CodeToolbar.tsx'
 import { CodeBlock } from './CodeBlock.tsx'
-import { isExplicitFilePath, parseFileLink } from './file-link.ts'
+import { isExplicitFilePath, parseFileLink, singleLocalPath } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
 import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
@@ -370,6 +370,13 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
             </button>
           </code>
         )
+      }
+      // A standalone local path is itself an unambiguous file reference even
+      // when the turn did not record it as produced; keep the code chrome.
+      const local = context.inLink === true ? undefined : singleLocalPath(value)
+      const file = local === undefined ? undefined : parseFileLink(local)
+      if (file !== undefined) {
+        return <code key={key}><MarkdownFileLink file={file} glyph={false}>{value}</MarkdownFileLink></code>
       }
       return <code key={key}>{value}</code>
     }

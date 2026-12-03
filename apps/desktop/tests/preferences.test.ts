@@ -59,6 +59,19 @@ it('新会话默认权限可持久化读取，非法值回退为未设置', () =
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 
+it('命令审批策略可持久化读取并拒绝非法值', () => {
+  const root = mkdtempSync(join(tmpdir(), 'prefs-command-approval-'))
+  try {
+    writePreferences(root, { developerToolsEnabled: true, defaultCommandApproval: 'ask' })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, defaultCommandApproval: 'ask' })
+    expect(validatePreferencesPatch(readPreferences(root), { defaultCommandApproval: 'auto' }))
+      .toEqual({ developerToolsEnabled: true, defaultCommandApproval: 'auto' })
+    expect(validatePreferencesPatch(readPreferences(root), { defaultCommandApproval: 'always' })).toBeUndefined()
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultCommandApproval: 'always' }), 'utf8')
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
 it('新会话默认 Agent 预设可持久化、校验并由补丁写入', () => {
   const root = mkdtempSync(join(tmpdir(), 'prefs-agent-preset-'))
   try {

@@ -1,4 +1,5 @@
 /** Local Markdown destinations accepted by the file-preview callback. */
+import type { Link, Root, RootContent } from 'mdast'
 
 /**
  * Recognize a relative, rooted, or absolute Windows path before URL parsing.
@@ -7,6 +8,101 @@
  */
 export function isExplicitFilePath(value: string): boolean {
   return /^(?:[\\/]|\.{1,2}[\\/]|[a-z]:[\\/])/i.test(value)
+}
+
+/** One path segment: no separators, URL punctuation, control characters, or CJK sentence punctuation. */
+const PATH_SEGMENT = String.raw`[^\s<>"'|?*:,#;!()\[\]{}，。；：！？（）【】「」『』《》〈〉…—\\/]+`
+
+/**
+ * Bare local paths in prose. The four alternatives cover Windows drive,
+ * UNC, slash/relative-prefixed, and workspace-relative spellings. Boundaries
+ * keep URL interiors and CJK prose from being read as paths; the caller still
+ * requires a filename extension so ordinary prose and directory names stay
+ * inert.
+ */
+const LOCAL_PATH_TEXT = new RegExp([
+  String.raw`(?<![A-Za-z0-9])[A-Za-z]:[\\/](?:${PATH_SEGMENT}[\\/])*${PATH_SEGMENT}(?::\d+(?:-\d+)?)?`,
+  String.raw`(?<![\\/])\\\\${PATH_SEGMENT}[\\/](?:${PATH_SEGMENT}[\\/])*${PATH_SEGMENT}(?::\d+(?:-\d+)?)?`,
+  String.raw`(?<![\p{L}\p{N}_.\\/-])(?:\.{1,2}[\\/]|\/)(?:${PATH_SEGMENT}[\\/])*${PATH_SEGMENT}(?::\d+(?:-\d+)?)?`,
+  String.raw`(?<![\p{L}\p{N}_.\\/-])[A-Za-z0-9_.@+-]+[\\/](?:${PATH_SEGMENT}[\\/])*${PATH_SEGMENT}(?::\d+(?:-\d+)?)?`,
+].join('|'), 'gu')
+
+const FILE_EXTENSION = /\.[A-Za-z][A-Za-z0-9]{0,11}$/u
+
+/** A path segment ending in a file extension; directories and prose stay plain. */
+function hasFileExtension(value: string): boolean {
+  const withoutLocation = value.replace(/:\d+(?:-\d+)?$/u, '')
+  const separator = Math.max(withoutLocation.lastIndexOf('/'), withoutLocation.lastIndexOf('\\'))
+  return FILE_EXTENSION.test(withoutLocation.slice(separator + 1))
+}
+
+/** Split one authored text value into plain text and local file paths. */
+export function splitLocalPathText(value: string): Array<{ kind: 'text'; value: string } | { kind: 'path'; value: string }> {
+  const parts: Array<{ kind: 'text'; value: string } | { kind: 'path'; value: string }> = []
+  let end = 0
+  for (const match of value.matchAll(LOCAL_PATH_TEXT)) {
+    let token = match[0]
+    while (token.endsWith('.')) token = token.slice(0, -1)
+    if (!hasFileExtension(token)) continue
+    if (match.index > end) parts.push({ kind: 'text', value: value.slice(end, match.index) })
+    parts.push({ kind: 'path', value: token })
+    end = match.index + token.length
+  }
+  if (parts.length === 0) return [{ kind: 'text', value }]
+  if (end < value.length) parts.push({ kind: 'text', value: value.slice(end) })
+  return parts
+}
+
+/**
+ * The local path a standalone inline-code token names, or undefined when the
+ * token is anything else. A path token must carry a filename extension.
+ * @param value - The inline-code value exactly as authored.
+ * @returns The authored path token, including any `:line` suffix, or undefined.
+ */
+export function singleLocalPath(value: string): string | undefined {
+  const parts = splitLocalPathText(value)
+  return parts.length === 1 && parts[0]?.kind === 'path' ? parts[0].value : undefined
+}
+
+/**
+ * Link bare local file paths found in a parsed document's text nodes. Explicit
+ * Markdown links keep their own handling; their labels are not scanned again.
+ * @param root - Parsed Markdown tree, modified in place.
+ * @returns The same root with local path text replaced by link nodes.
+ */
+export function recoverLocalLinks(root: Root): Root {
+  const visit = (node: Root | RootContent, inLink: boolean): void => {
+    if (!('children' in node)) return
+    const nested = inLink || node.type === 'link' || node.type === 'linkReference'
+    const children: RootContent[] = []
+    for (const child of node.children) {
+      if (child.type === 'text' && !nested) {
+        const parts = splitLocalPathText(child.value)
+        if (parts.length === 1 && parts[0]?.kind === 'text') {
+          children.push(child)
+          continue
+        }
+        for (const part of parts) {
+          if (part.kind === 'text') {
+            if (part.value !== '') children.push({ type: 'text', value: part.value })
+          } else {
+            children.push({
+              type: 'link',
+              url: part.value.replaceAll('%', '%25'),
+              title: null,
+              children: [{ type: 'text', value: part.value }],
+            } satisfies Link)
+          }
+        }
+        continue
+      }
+      visit(child, nested)
+      children.push(child)
+    }
+    ;(node as { children: RootContent[] }).children = children
+  }
+  visit(root, false)
+  return root
 }
 
 /**

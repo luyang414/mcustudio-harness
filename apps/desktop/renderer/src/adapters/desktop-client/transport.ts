@@ -78,6 +78,7 @@ export interface PromptTemplateView {
 export interface LocalDshPreferences {
   developerToolsEnabled: boolean
   defaultPermissionMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
+  defaultCommandApproval?: 'auto' | 'ask'
   defaultAgentPreset?: 'standard' | 'mcu'
   defaultModelSelection?: { providerId: string; modelId: string; api?: string; baseUrl?: string; reasoningEffort?: string }
   locale?: { preference?: string }
@@ -92,6 +93,7 @@ export interface LocalDshPreferences {
 
 /** `setPreferences` 白名单补丁；`locale.preference = null` 表示清除回跟随系统。 */
 export interface LocalDshPreferencesPatch {
+  defaultCommandApproval?: 'auto' | 'ask'
   defaultAgentPreset?: 'standard' | 'mcu'
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
