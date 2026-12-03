@@ -90,7 +90,7 @@
     "firmware-workflow/tests/test_recommend.py": {"origin":"local","sha256":"7604d6f369324946882e3ebc07427de51afec3a606150687f35bc5fcfff04be2"},
     "firmware-workflow/tests/test_tool_discovery.py": {"origin":"local","sha256":"e0d391db8f07d6b970ec10429c7dca37fa1440515d013e397f7b5128eca0b1ff"},
     "gcc/README.md": {"origin":"adapted","sha256":"77751f209be61f48f8c923167e3b4312c95b5403de706382419c20d0a3817538"},
-    "gcc/SKILL.md": {"origin":"upstream","sha256":"f70b27633b23da404cf9ceb886a688377936e1b11ad3a1d33a1962111f71267e"},
+    "gcc/SKILL.md": {"origin":"adapted","sha256":"d45817bb7dda2dc2baf8efec50c1418fc2f049397186bbec07de0f26403a2a64"},
     "gcc/config.example.json": {"origin":"upstream","sha256":"56c512863dd7cd6db65eb65978484b4c68bfdb68e98891d7b654fc0019e2eb97"},
     "gcc/scripts/gcc_build.py": {"origin":"adapted","sha256":"2eb79909f1badec91367cf0daa23ad695e38472df3cbf8ce58f1560a5cb410ee"},
     "gcc/scripts/gcc_project.py": {"origin":"upstream","sha256":"04d13874389b4d06f1e60241443990bf75c26e410846eb43851621c60c280b20"},

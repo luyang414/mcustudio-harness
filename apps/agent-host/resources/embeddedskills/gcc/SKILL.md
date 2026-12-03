@@ -93,6 +93,12 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 7. `build/rebuild` 成功后返回 `elf_file`，供 `jlink/openocd` 继续使用
 8. `size` 默认分析最近一次构建产物的 .elf 文件
 
+### Windows Ninja 构建授权
+
+在 Windows 的 `workspace-write` 会话中，先通过已选 Configure Preset 的 `generator`、已有 `CMakeCache.txt` 的 `CMAKE_GENERATOR` 或用户指定的生成器确认是否使用 Ninja（含 Ninja Multi-Config）。Ninja 启动子进程时依赖 Windows 管道，工作区隔离可能卡在 CMake 的编译器探测或实际构建。
+
+确认使用 Ninja 后，向用户简要说明原因。对实际需要的配置和构建命令分别使用 `exec_command` 的 `sandboxMode: "danger-full-access"`，在 `justification` 中写明本次配置或构建及目标工程。等待 Host 批准后再执行该条命令。用户拒绝、审批超时或取消时停止，汇报剩余步骤。若遇到已发生的隔离超时，先核对原回执与生成器，再走同一审批流程。检查工程、枚举 Preset 和查看构建结果沿用当前权限。
+
 ## 脚本调用
 
 skill 目录下有三个 Python 脚本，使用标准库实现，无额外依赖。

@@ -4,9 +4,9 @@ exports[`静态前缀逐变体稳定：同一输入字节一致，content hash �
 {
   "danger-full-access": "sha256:9eb03aeab11ac2798294bc1570360d21fb8d3782c99064cb667ff406f6e59aae",
   "read-only": "sha256:323227626131440e1156c4db10d207cf73fd7311ae4728e8175afe1c976039eb",
-  "workspace-write": "sha256:b6cc876cef53091ad87b9699b958f99f015ed2c7000e3b60166f1015084b1451",
-  "workspace-write+knowledge": "sha256:dd4ece33776e7442315beff985f87fe42bb9b15e2a93465660f8c56c8b121373",
+  "workspace-write": "sha256:fbe24851e60ed10f98e4eba9e760ed9b31916ed2ab064fd8c8c8a24615b1f1bf",
+  "workspace-write+knowledge": "sha256:da6696230f6b80b2ab2ff959ea517c5837bb6c8587eebd81b2d9f384e5e70479",
   "workspace-write+plan": "sha256:ebb0966e4e798c85a81c07ad69038abe914b3f6ebc963ceadd6edbd524572f6a",
-  "workspace-write+subagents": "sha256:ebb91f2966cf381f913c9d40fd66ec598f186bb6b3fd8e2e0c51e38f8e961fa5",
+  "workspace-write+subagents": "sha256:f17c46f15746a0f80c409f886aa1e126fb2de5416fc4d9a31c3c12037c32af9b",
 }
 `;

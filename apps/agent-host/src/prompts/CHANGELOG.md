@@ -2,6 +2,10 @@
 
 本文件记录会改变模型可见静态前缀的改动（system prompt、工具声明、技能目录描述），供 SP-14 评估与回溯。版本号是 `promptBundleVersion()` 的 content hash，不手写 semver。
 
+## 2026-12-03 — Windows Ninja 构建授权
+
+- MCU 工作区权限提示将已确认使用 Ninja 的 Windows CMake 配置与构建交给 `gcc` Skill 的命令级审批流程，避免等待已知的隔离超时。
+
 ## 2026-12-03 — 外设接入 Skill 路由
 
 - MCU 提示词将外设代码和设备端输出的改动指向 `firmware-workflow` 的 `references/peripheral-integration.md`，已给出的接线或追加编译请求仍走该入口。
