@@ -9,7 +9,7 @@ import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
 import type { StudioAssetCatalogApi } from './project-creation-ui.js'
 import type { ProjectGeneratorApi } from './project-generator-contract.js'
-import type { HardwareSourceEvidence, HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
+import type { HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
@@ -333,7 +333,6 @@ const api = Object.freeze({
     hardware: Object.freeze<HardwareViewsApi>({
       views: (sessionId: string) => ipcRenderer.invoke('desktop:hardware-views', { sessionId }) as Promise<HardwareViews>,
       projectViews: (projectRoot: string) => ipcRenderer.invoke('desktop:hardware-project-views', { projectRoot }) as Promise<HardwareViews>,
-      projectSourceEvidence: (projectRoot: string) => ipcRenderer.invoke('desktop:hardware-project-source-evidence', { projectRoot }) as Promise<HardwareSourceEvidence>,
       onChanged: (sessionId: string, listener: () => void) => {
         const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
           if (typeof payload === 'object' && payload !== null && (payload as { sessionId?: unknown }).sessionId === sessionId) listener()

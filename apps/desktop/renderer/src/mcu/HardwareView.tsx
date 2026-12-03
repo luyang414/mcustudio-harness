@@ -41,11 +41,6 @@ export function pinFunctionOptions(pins: readonly HardwarePin[]): readonly strin
   return [...new Set(pins.flatMap(pin => pin.functions.map(item => item.signal)))].sort((left, right) => left.localeCompare(right))
 }
 
-export function defaultPinFor(pins: readonly HardwarePin[]): HardwarePin | undefined {
-  return pins.find(pin => pin.number === 42 && pin.pad === 'PA9')
-    ?? pins.find(pin => pin.number === 43 && pin.pad === 'PA10')
-}
-
 export function pinsBySide(pins: readonly HardwarePin[]): Record<HardwarePin['side'], HardwarePin[]> {
   const grouped: Record<HardwarePin['side'], HardwarePin[]> = { left: [], right: [], top: [], bottom: [] }
   for (const pin of pins) grouped[pin.side].push(pin)
@@ -95,17 +90,6 @@ export function pinKindDescription(kind: HardwarePin['kind']): string {
   }
 }
 
-export function isSampleHighlight(pin: HardwarePin): boolean {
-  return (pin.number === 42 && pin.pad === 'PA9') || (pin.number === 43 && pin.pad === 'PA10')
-}
-
-/** 已分配功能：首版只读视图用 PA9/PA10 的样例路由，把外部标签和绿色脚位画出来。 */
-export function pinAssignmentLabel(pin: HardwarePin): string | undefined {
-  if (!isSampleHighlight(pin)) return undefined
-  const preferred = pin.pad === 'PA9' ? 'USART1_TX' : pin.pad === 'PA10' ? 'USART1_RX' : undefined
-  return pin.functions.find(item => item.af !== undefined && item.signal === preferred)?.signal
-}
-
 export function formatPinNumber(pin: Pick<HardwarePin, 'number'>, total: number): string {
   return String(pin.number).padStart(String(total).length, '0')
 }
@@ -115,10 +99,7 @@ export function formatPinNumber(pin: Pick<HardwarePin, 'number'>, total: number)
 const PIN_THICKNESS = 30
 const PIN_GAP = 8
 const PIN_LENGTH = 96
-const LABEL_LENGTH = 120
 const RAIL_GAP = 12
-const LABEL_GAP = 8
-const STACK_GAP = 6
 
 export interface PinDiagramLayout {
   readonly width: number
@@ -135,10 +116,10 @@ export function pinDiagramLayout(pins: readonly HardwarePin[]): PinDiagramLayout
   const sides = pinsBySide(pins)
   const maxPerSide = Math.max(1, sides.left.length, sides.right.length, sides.top.length, sides.bottom.length)
   const packageSize = Math.max(320, maxPerSide * (PIN_THICKNESS + PIN_GAP) - PIN_GAP)
-  const leftRail = PIN_LENGTH + (sides.left.some(isSampleHighlight) ? LABEL_LENGTH + LABEL_GAP : 0)
-  const rightRail = PIN_LENGTH + (sides.right.some(isSampleHighlight) ? LABEL_LENGTH + LABEL_GAP : 0)
-  const topRail = PIN_LENGTH + (sides.top.some(isSampleHighlight) ? LABEL_LENGTH + STACK_GAP : 0)
-  const bottomRail = PIN_LENGTH + (sides.bottom.some(isSampleHighlight) ? LABEL_LENGTH + STACK_GAP : 0)
+  const leftRail = PIN_LENGTH
+  const rightRail = PIN_LENGTH
+  const topRail = PIN_LENGTH
+  const bottomRail = PIN_LENGTH
   return {
     packageSize,
     leftRail,
@@ -162,7 +143,6 @@ function PinButton(props: {
   side: HardwarePin['side']
   numberLabel: string
   selected: boolean
-  highlighted: boolean
   dimmed: boolean
   onSelect: (pin: HardwarePin, anchor: PinAnchor) => void
 }) {
@@ -179,12 +159,10 @@ function PinButton(props: {
       type="button"
       data-pin-button=""
       data-pin-kind={pin.kind}
-      data-verified={props.highlighted ? '' : undefined}
       className={[
         styles.pin,
         styles[`pin_${side}`],
         props.selected ? styles.pinSelected : '',
-        props.highlighted ? styles.pinHighlighted : '',
         props.dimmed ? styles.pinDimmed : '',
       ].join(' ')}
       aria-pressed={props.selected}
@@ -211,25 +189,17 @@ function PinRecord(props: {
   signal: string
   onSelect: (pin: HardwarePin, anchor: PinAnchor) => void
 }) {
-  const label = pinAssignmentLabel(props.pin)
   const matched = pinMatchesFilter(props.pin, props.query, props.signal)
-  const labelNode = label === undefined ? null : (
-    <span className={`${styles.pinLabel} ${matched ? '' : styles.pinLabelDimmed}`}
-      data-verified={isSampleHighlight(props.pin) ? '' : undefined}>{label}</span>
-  )
   return (
     <div className={`${styles.pinRecord} ${styles[`record_${props.side}`]}`}>
-      {props.side === 'left' || props.side === 'top' ? labelNode : null}
       <PinButton
         pin={props.pin}
         side={props.side}
         numberLabel={formatPinNumber(props.pin, props.totalPins)}
         selected={props.selected?.number === props.pin.number}
-        highlighted={isSampleHighlight(props.pin)}
         dimmed={!matched}
         onSelect={props.onSelect}
       />
-      {props.side === 'right' || props.side === 'bottom' ? labelNode : null}
     </div>
   )
 }
@@ -262,20 +232,18 @@ function PinRail(props: {
 }
 
 function pinSummaryText(pin: HardwarePin): string {
-  return pinAssignmentLabel(pin)
-    ?? pinFunctionText(pin)
+  return pinFunctionText(pin)
     ?? (pin.kind === 'gpio' ? pin.port ?? 'GPIO' : pinKindLabel(pin.kind))
 }
 
 /** Pins worth showing when the full diagram cannot stay readable: matched pins
- * under a filter, otherwise the sample route, power/ground, then the first pins. */
+ * under a filter, otherwise power/ground, then the first pins. */
 export function summaryPins(
   pins: readonly HardwarePin[], query: string, signal: string, limit = 8,
 ): readonly HardwarePin[] {
   const matched = pins.filter(pin => pinMatchesFilter(pin, query, signal))
   if (query.trim() !== '' || signal !== '') return matched.slice(0, limit)
   const ordered = [
-    ...matched.filter(isSampleHighlight),
     ...matched.filter(pin => pin.kind === 'power' || pin.kind === 'ground'),
     ...matched,
   ]
@@ -326,7 +294,6 @@ export function PinSummary(props: {
                   <span className={styles.summaryNumber}>{formatPinNumber(pin, props.pins.length)}</span>
                   <span className={styles.summaryPad}>{pin.pad}</span>
                   <span className={styles.summarySignal}>{pinSummaryText(pin)}</span>
-                  {isSampleHighlight(pin) ? <span className={styles.summaryVerified} title="已核对" /> : null}
                 </button>
               </li>
             ))}
@@ -460,17 +427,13 @@ export function PinDiagram(props: {
 }
 
 export function PinDetailContent({ pin }: { readonly pin: HardwarePin }) {
-  const currentSignal = pinAssignmentLabel(pin)
   if (pin.functions.length === 0) {
     return <p className={styles.pinPopoverEmpty}>{pinKindDescription(pin.kind)}</p>
   }
   return (
     <ul className={styles.pinPopoverList}>
       {pin.functions.map(item => (
-        <li
-          key={`${item.signal}-${item.value}`}
-          className={`${styles.pinPopoverItem} ${item.signal === currentSignal ? styles.pinPopoverItemCurrent : ''}`}
-        >
+        <li key={`${item.signal}-${item.value}`} className={styles.pinPopoverItem}>
           {item.signal}
         </li>
       ))}
@@ -590,7 +553,7 @@ function PinPanel({ view, stateKey }: { readonly view: HardwareViews; readonly s
       <div className={styles.toolbar}>
         <label>
           搜索引脚/功能
-          <input type="search" value={query} placeholder="例如 PA9、USART1_TX" onChange={event => changeQuery(event.target.value)} />
+          <input type="search" value={query} placeholder="例如焊盘、引脚号或功能名" onChange={event => changeQuery(event.target.value)} />
         </label>
         <label>
           按功能过滤

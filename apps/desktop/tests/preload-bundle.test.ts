@@ -123,15 +123,13 @@ describe('sandbox preload bundle', () => {
       await mcu.knowledgeSkills.forgetOfflineProject(offlineRegistration)
       await mcu.hardware.views('workspace:session')
       await mcu.hardware.projectViews('D:\\project')
-      await mcu.hardware.projectSourceEvidence('D:\\project')
-      expect(requests.slice(-9)).toEqual([
+      expect(requests.slice(-8)).toEqual([
         ['desktop:project-info'], ['desktop:knowledge-skills-list'],
         ['desktop:knowledge-library-list'], ['desktop:knowledge-library-install-zip'],
         ['desktop:knowledge-library-cancel-install', 'library-preview'],
         ['desktop:knowledge-skills-forget-offline-project', offlineRegistration],
         ['desktop:hardware-views', { sessionId: 'workspace:session' }],
         ['desktop:hardware-project-views', { projectRoot: 'D:\\project' }],
-        ['desktop:hardware-project-source-evidence', { projectRoot: 'D:\\project' }],
       ])
       const template = { templateId: 'puya', version: '0.1.0', contentFingerprint: 'sha256:fixture' }
       await mcu.studioAssets!.removeTemplate(template)

@@ -108,7 +108,6 @@ import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
 import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
-import { parseUsartProposal } from './mcu-usart-proposal.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
@@ -2034,48 +2033,6 @@ const settleFinalizing = async (): Promise<void> => {
             })
           }
         }
-        if (presetFor(activeSessionId).capabilities.mcuTools) tools.push({
-          name: 'mcu_usart_proposal',
-          label: 'Record USART1 Proposal',
-          description: 'Record a read-only USART1 change proposal for the current turn. This does not edit files; actual writes must use the normal file-edit tools and real Diff.',
-          parameters: {
-            type: 'object',
-            additionalProperties: false,
-            required: ['instance', 'pins', 'clock', 'reason'],
-            properties: {
-              instance: { type: 'string', enum: ['USART1'] },
-              pins: {
-                type: 'object', additionalProperties: false, required: ['before', 'after'],
-                properties: {
-                  before: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 8 } },
-                  after: { type: 'array', maxItems: 4, items: { type: 'string', maxLength: 8 } },
-                },
-              },
-              clock: {
-                type: 'object', additionalProperties: false, required: ['before', 'after'],
-                properties: {
-                  before: { type: 'string', maxLength: 64 },
-                  after: { type: 'string', maxLength: 64 },
-                },
-              },
-              baud: {
-                type: 'object', additionalProperties: false, required: ['before', 'after'],
-                properties: {
-                  before: { type: 'integer', minimum: 1 },
-                  after: { type: 'integer', minimum: 1 },
-                },
-              },
-              reason: { type: 'string', minLength: 1, maxLength: 2048 },
-            },
-          } as never,
-          async execute(_toolCallId, input) {
-            const proposal = parseUsartProposal(input)
-            return {
-              content: [{ type: 'text' as const, text: `USART1 proposal recorded (read-only): ${JSON.stringify(proposal)}` }],
-              details: { usartProposal: proposal },
-            }
-          },
-        })
         // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
         if (canMutate && knowledgeStore !== undefined && knowledgeSnapshot !== undefined && knowledgeEntries.length > 0) tools.push({
           name: 'knowledge_query',

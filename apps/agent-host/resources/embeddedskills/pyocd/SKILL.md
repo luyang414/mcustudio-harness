@@ -2,11 +2,11 @@
 name: pyocd
 description: >-
   Use pyOCD over CMSIS-DAP / DAPLink probes to enumerate probes, flash, reset, and mass-erase, with the
-  target and Flash algorithm from a CMSIS Pack. Use for boards that J-Link/OpenOCD do not support (such as
-  PY32) and for on-board debuggers that expose only CMSIS-DAP. For J-Link probes use the matching probe Skill;
+  target and Flash algorithm from a CMSIS Pack. Use for boards that J-Link/OpenOCD do not support and for
+  on-board debuggers that expose only CMSIS-DAP. For J-Link probes use the matching probe Skill;
   for general OpenOCD probes use the other probe Skill; use a serial Skill for serial traffic.
 metadata:
-  keywords: "pyOCD,CMSIS-DAP,DAPLink,烧录,复位,整片擦除,CMSIS Pack,PY32,探针"
+  keywords: "pyOCD,CMSIS-DAP,DAPLink,烧录,复位,整片擦除,CMSIS Pack,探针"
 ---
 
 # pyOCD / CMSIS-DAP
@@ -15,9 +15,9 @@ metadata:
 
 ```console
 python -B <skill-dir>/scripts/pyocd_tool.py list --json
-python -B <skill-dir>/scripts/pyocd_tool.py flash --file build/app.hex --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --json
-python -B <skill-dir>/scripts/pyocd_tool.py reset --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --json
-python -B <skill-dir>/scripts/pyocd_tool.py erase --target PY32F072xB --pack <sdk>/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack --mass --json
+python -B <skill-dir>/scripts/pyocd_tool.py flash --file build/app.hex --target <target> --pack <pack> --json
+python -B <skill-dir>/scripts/pyocd_tool.py reset --target <target> --pack <pack> --json
+python -B <skill-dir>/scripts/pyocd_tool.py erase --target <target> --pack <pack> --mass --json
 ```
 
 - 先用 `list` 确认探针；`pyocd` 可能把板载 DAPLink 识别成其他开发板（例如 NUCLEO-F103RB），必须用工程 `<Device>` 或 Pack 中的准确 target 覆盖。
@@ -28,7 +28,7 @@ python -B <skill-dir>/scripts/pyocd_tool.py erase --target PY32F072xB --pack <sd
 - 一次命令完成调试采集可用同目录的 `pyocd_gdb.py`：
 
 ```console
-python -B <skill-dir>/scripts/pyocd_gdb.py run --pack <pack> --target PY32F072xB ^
+python -B <skill-dir>/scripts/pyocd_gdb.py run --pack <pack> --target <target> ^
   --probe <probe-uid> --elf <project>/MDK-ARM/Output/Project.axf ^
   --gdb-exe <arm-none-eabi-gdb> --json ^
   --commands "monitor reset halt" "break main" "continue" "info registers pc sp" "bt"

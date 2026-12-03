@@ -50,7 +50,6 @@ import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
 import { createStudioProjectRuntime } from './studio-project-runtime.js'
-import { scanUsart1Source } from './mcu-usart-source.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
@@ -2002,9 +2001,6 @@ if (!gotLock) {
       store.requireAvailable(match)
       return {
         ...views,
-        ...(projectPack === undefined ? {} : { projectPack }),
-        clockRevision,
-        sourceEvidence: scanUsart1Source(projectRoot),
         source: preview ? 'project' : 'session',
         sessionId: requestedSession,
         projectRoot,
@@ -2064,26 +2060,13 @@ if (!gotLock) {
         || latestClock.revision !== clockRevision) {
         throw new Error('硬件视图已过期：工程、知识锁或时钟配置已变化，请重试')
       }
-      const projectPack = projectPackFor(store, pins, part, packageName)
       return {
         ...views,
-        ...(projectPack === undefined ? {} : { projectPack }),
-        clockRevision,
-        sourceEvidence: scanUsart1Source(projectRoot),
         source: 'project',
         projectRoot,
       }
     }
     ipcMain.handle('desktop:hardware-project-views', event => projectHardwareViews(event))
-    ipcMain.handle('desktop:hardware-project-source-evidence', (event, input: unknown) => {
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
-      if (typeof input !== 'object' || input === null || (input as { projectRoot?: unknown }).projectRoot !== projectRoot) {
-        throw new Error('工程证据所属工作区已切换')
-      }
-      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件证据')
-      return scanUsart1Source(projectRoot)
-    })
     const requireKnowledgeLibraryFrame = (event: Electron.IpcMainInvokeEvent): void => {
       if (!isStudioFrame(event)) throw new Error('应用窗口不可用')
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改知识库')

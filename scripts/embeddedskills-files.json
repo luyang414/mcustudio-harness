@@ -171,7 +171,7 @@
     "probe-rs/scripts/probe_rs_runtime.py": {"origin":"upstream","sha256":"64df7e090155c72b904fd643eb9837178f1cfcfa885ab628ccbcc9a62a00bb3d"},
     "probe-rs/tests/test_probe_exit.py": {"origin":"local","sha256":"de4dd0856a75b203c915036d3e933acfe710f5e1a57856aa3758582e9777b6eb"},
     "probe-rs/tests/test_probe_list.py": {"origin":"upstream","sha256":"db2025255a939dfc6532616ccc2ade404d8230eb5f834ed56a021eccafbbfa54"},
-    "pyocd/SKILL.md": {"origin":"local","sha256":"17f3176ef25d5cd9fb93951ffcc3d6429d5a21b07351dcb467b771e590431c36"},
+    "pyocd/SKILL.md": {"origin":"local","sha256":"6f2b3a169bf55780fe8280410a7cb5476f13c5521a57aaf16496833e3d7b0980"},
     "pyocd/config.example.json": {"origin":"local","sha256":"3fb5a5e3e55df46ade443f07ff9d3fc6ed3d04d4e6538fc6755f258dfc6c8b95"},
     "pyocd/references/py32f072-stk.md": {"origin":"local","sha256":"865a1ade058969f3b4024229763a498a2fedbbd3c4501a7fad457fb1877e5e28"},
     "pyocd/scripts/pyocd_gdb.py": {"origin":"adapted","sha256":"6ea7244a7643cac04b6e859d19f782e61e6db4ce7f989aec9090a912a36f0e25"},

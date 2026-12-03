@@ -219,13 +219,6 @@
   white-space: nowrap;
 }
 
-.summaryVerified {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--green);
-}
-
 .summaryEmpty,
 .summaryHint {
   margin: 6px 0 0;
@@ -403,21 +396,6 @@
   background: var(--mcu-surface-hover);
 }
 
-.pinHighlighted::after {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--green);
-  content: '';
-}
-
-.pinHighlighted:hover {
-  background: var(--mcu-surface-hover);
-}
-
 .pinSelected {
   z-index: 2;
   border-color: var(--blue);
@@ -449,10 +427,6 @@
 }
 
 .pinDimmed {
-  opacity: 0.3;
-}
-
-.pinLabelDimmed {
   opacity: 0.3;
 }
 
@@ -488,46 +462,6 @@
 .pin_bottom .pinNumber {
   font-size: 11px;
   writing-mode: vertical-rl;
-}
-
-.pinLabel {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  max-width: 120px;
-  height: 30px;
-  padding: 0 10px;
-  overflow: hidden;
-  border: 1px solid var(--line);
-  border-radius: var(--mcu-radius-xs);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: var(--mcu-font-secondary);
-  line-height: 1;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pinLabel[data-verified]::before {
-  flex: none;
-  width: 5px;
-  height: 5px;
-  margin-right: 5px;
-  border-radius: 50%;
-  background: var(--green);
-  content: '';
-}
-
-.record_top .pinLabel,
-.record_bottom .pinLabel {
-  width: 30px;
-  height: 120px;
-  padding: 8px 0;
-  text-align: center;
-  writing-mode: vertical-rl;
-  white-space: nowrap;
 }
 
 .package {
@@ -733,12 +667,6 @@
 
 .pinPopoverItem:hover {
   background: var(--mcu-surface-hover);
-}
-
-.pinPopoverItemCurrent {
-  background: var(--mcu-accent-soft);
-  color: var(--mcu-accent);
-  font-weight: 600;
 }
 
 .pinPopoverEmpty {
