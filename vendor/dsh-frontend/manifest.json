@@ -2327,8 +2327,7 @@
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
       "sourcePath": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
-      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929",
-      "change": "Build-time overlay carries local MCU evidence from the committed event to the final assistant node."
+      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929"
     },
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/chat-snapshot-builder.ts",

@@ -226,7 +226,7 @@
 - 保留：历史会话中 `mcu_knowledge` / `mcu_reference` / `mcu_peripheral_edit` 回执的只读展示；不重新执行。
 - 停止交付：PDF 原件浏览、受控外设写入、旧查询重放。产品基线和发布说明必须列出。
 - 旧回执回归用一条含 3–6 个文件 Diff 的 `mcu_peripheral_edit` 历史记录；保留协议对 `fileDiffs` 数量和字段的解码，不因工具注册删除而拒绝历史。
-- 删除前审计 `mcuEvidence`、`mcu-status`、`build-gate`、`desktop-projection` 中残留旧工具名。
+- 删除前审计旧 MCU 工具名在 `mcu-status`、`build-gate`、`desktop-projection` 中的残留。
 
 ## 8. 实施顺序
 
