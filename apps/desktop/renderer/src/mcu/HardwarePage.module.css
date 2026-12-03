@@ -8,38 +8,10 @@
   font-size: var(--mcu-font-body);
 }
 
+/* Layout only: the tab strip chrome and typography come from the shared TabBar. */
 .tabBar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
   flex: none;
-  padding: 4px var(--mcu-gutter) 0;
-  border-bottom: 1px solid var(--mcu-line-subtle);
-}
-
-.tab,
-.tabActive {
-  height: 30px;
-  padding: 0 8px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: transparent;
-  color: var(--mcu-ink-secondary);
-  font: inherit;
-  font-size: 13px;
-  cursor: pointer;
-}
-
-.tab:hover {
-  color: var(--mcu-ink);
-}
-
-.tabActive {
-  border-bottom-color: var(--mcu-accent);
-  color: var(--mcu-ink);
-  font-weight: 600;
+  padding: var(--mcu-space-1) var(--mcu-gutter) 0;
 }
 
 .content {

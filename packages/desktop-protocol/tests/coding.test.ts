@@ -67,6 +67,19 @@ describe('Coding message projection', () => {
     expect(result.content).toEqual([{ type: 'text', text: envelope }, { type: 'image', attachment: image }])
     expect(result.meta).toMatchObject({ localToolName: 'read_image', path: 'C:\\work\\diagram.png' })
   })
+  it('maps local file mutations to DSH write/edit arguments for produced files', () => {
+    const write = journalToolPresentation({
+      ...call, name: 'write_file', args: JSON.stringify({ path: 'src/app.ts', content: 'export const id = 1\n' }),
+    } as never)
+    expect(write.name).toBe('write')
+    expect(JSON.parse(write.arguments)).toMatchObject({ file_path: 'src/app.ts', content: 'export const id = 1\n' })
+
+    const edit = journalToolPresentation({
+      ...call, name: 'edit_file', args: JSON.stringify({ path: 'src/app.ts', edits: [{ oldText: 'id = 1', newText: 'id = 2' }] }),
+    } as never)
+    expect(edit.name).toBe('edit')
+    expect(JSON.parse(edit.arguments)).toMatchObject({ file_path: 'src/app.ts', old_string: 'id = 1', new_string: 'id = 2' })
+  })
   it('maps run_in_background exec_command calls to the original background terminal card', () => {
     const presentation = journalToolPresentation({
       ...call,

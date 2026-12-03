@@ -175,6 +175,33 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input)) throw new RpcError('not-found', 'Coding changes context changed')
         return { git, revert }
       }
+      case 'codingTurnChangesList': {
+        const input = parsed.value as MethodParams['codingTurnChangesList']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input)) throw new RpcError('not-found', 'Inactive Coding changes context')
+        if (current.turnChangesList === undefined) throw new RpcError('not-ready', 'Turn changes are unavailable')
+        const list = await current.turnChangesList()
+        if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input)) throw new RpcError('not-found', 'Coding changes context changed')
+        return list
+      }
+      case 'codingTurnChangesSummary': {
+        const input = parsed.value as MethodParams['codingTurnChangesSummary']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input)) throw new RpcError('not-found', 'Inactive Coding changes context')
+        if (current.turnChangesSummary === undefined) throw new RpcError('not-ready', 'Turn changes are unavailable')
+        const summary = await current.turnChangesSummary(input.seq)
+        if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input)) throw new RpcError('not-found', 'Coding changes context changed')
+        return summary
+      }
+      case 'codingTurnChangesDiff': {
+        const input = parsed.value as MethodParams['codingTurnChangesDiff']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input)) throw new RpcError('not-found', 'Inactive Coding changes context')
+        if (current.turnChangesDiff === undefined) throw new RpcError('not-ready', 'Turn changes are unavailable')
+        const diff = await current.turnChangesDiff(input.seq, input.index)
+        if (!matchesCodingContext(hello?.hostInstanceId, current.snapshot().coding, input)) throw new RpcError('not-found', 'Coding changes context changed')
+        return diff
+      }
       case 'codingQuery': {
         const input = parsed.value as MethodParams['codingQuery']
         const snapshot = current.snapshot()

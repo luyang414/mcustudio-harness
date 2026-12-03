@@ -1,11 +1,10 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import type { KnowledgeCatalogRelease, KnowledgeSkillInstallPreview, KnowledgeSkillPin, KnowledgeSkillsView, KnowledgeSkillView } from '../../../src/knowledge-skills-contract'
 import type { ProjectCreationApi, ProjectCreationReceipt, StudioAssetRow } from '../../../src/project-creation-ui'
-import { KnowledgeInstallDialog } from './ProjectKnowledgeSkillsCard'
+import { KnowledgeInstallDialog } from './KnowledgeInstallDialog'
 import { refreshProjectKnowledgeLibrary } from './project-store'
 import {
   ProjectCreationDialog,
-  ProjectCreationReceiptView,
   canUseKnowledgeForCreation,
   canCreateFromKnowledge,
   studioAssetParts,
@@ -54,7 +53,7 @@ export function visibleKnowledgePackages(installed: readonly KnowledgeSkillView[
     || a.skillId.localeCompare(b.skillId) || a.version.localeCompare(b.version, undefined, { numeric: true }))
 }
 
-type Origin = { part: string; sessionId: string }
+type Origin = { part: string; sessionId?: string }
 let origin: Origin | undefined
 let pendingCreation: CreationPrefill | null | undefined
 
@@ -117,12 +116,13 @@ function knowledgeAssetRows(view: KnowledgeSkillsView | undefined): StudioAssetR
   }))
 }
 
-export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject }: {
+export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject, onProjectWarning }: {
   readonly returnToSession: (sessionId: string) => void
   readonly assets?: readonly StudioAssetRow[]
   readonly projectCreation?: ProjectCreationApi
   readonly pickDirectory?: () => Promise<string | null>
   readonly openProject?: (receipt: ProjectCreationReceipt) => Promise<void>
+  readonly onProjectWarning?: (message: string) => void
 }) {
   const mcu = window.mcuDesktop?.mcu
   const api = mcu?.knowledgeLibrary
@@ -143,7 +143,6 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   const creationOpenRef = useRef(false)
   creationOpenRef.current = creationOpen
   const [creationPrefillState, setCreationPrefillState] = useState<CreationPrefill>()
-  const [createdReceipt, setCreatedReceipt] = useState<ProjectCreationReceipt>()
   const pending = useRef<KnowledgeSkillInstallPreview | undefined>()
   const attached = useRef(false)
 
@@ -242,12 +241,13 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   if (api === undefined && assets === undefined && creation === undefined) return <p role="alert">当前桌面未提供知识库管理接口。</p>
   const rows = visibleStudioAssets(assets ?? knowledgeAssetRows(view), query, kind, installedOnly)
   const creationAssets = (assets ?? []).filter(row => row.localOnly !== true)
+  const sourceSessionId = source?.sessionId
   return <main className={css.page} aria-labelledby="knowledge-packages-title">
     <header className={css.header}>
       <h1 id="knowledge-packages-title">知识库</h1>
       <div className={css.actions}>
-        {source === undefined ? null : <button className={css.button} type="button" onClick={() => {
-          try { returnToSession(source.sessionId); origin = undefined; setSource(undefined) }
+        {sourceSessionId === undefined ? null : <button className={css.button} type="button" onClick={() => {
+          try { returnToSession(sourceSessionId); origin = undefined; setSource(undefined) }
           catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
         }}>返回会话继续</button>}
       </div>
@@ -334,7 +334,6 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
         </article>
       </Fragment>
     })}
-    {createdReceipt === undefined ? null : <ProjectCreationReceiptView receipt={createdReceipt} />}
     {install === undefined ? null : <KnowledgeInstallDialog preview={install} busy={busy} error={undefined}
       onCancel={() => void finishInstall(false)} onConfirm={() => void finishInstall(true)} />}
     <ProjectCreationDialog
@@ -344,14 +343,10 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
       api={creation}
       pickDirectory={pickDirectory}
       onClose={() => { setCreationOpen(false); setCreationPrefillState(undefined) }}
+      onWarning={onProjectWarning}
       onCreated={async receipt => {
-        if (openProject !== undefined) {
-          await openProject(receipt)
-          setCreationOpen(false)
-          setCreationPrefillState(undefined)
-        } else {
-          setCreatedReceipt(receipt)
-        }
+        if (openProject === undefined) throw new Error('打开工程接口不可用。')
+        await openProject(receipt)
       }}
     />
   </main>

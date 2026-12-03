@@ -33,8 +33,6 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `packages/mcp-client` | Coding / 兼容 Host 的可信 MCP 客户端 |
 | `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和 CI |
 
-新建工程由 Main 的创建服务完成：`studio-asset-catalog/1` 目录解析、模板/知识包下载与 ZIP 校验在 Main；模板存入 `<home>/project-templates/<templateId>/<version>/`，知识包进入既有用户库；预览绑定最终路径、模板/知识包版本与指纹、包内 SDK 和 `planHash`，用户一次确认后才安装、生成、静态校验并写 `mcustudio.json`。Coding Host 在工程创建完成后按新工作区启动，模板 Skill 从模板库提供，知识包按工程锁加载。
-
 工作区状态根为 `<home>/workspaces/<workspaceId>/`，其中 `<home>` 默认为 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。旧 `<workspace>/.mcu-desktop` 不自动导入 stateRoot，目录保留但新应用不读写；MCP 配置默认在 stateRoot 的 `mcp.json`，信任仍保存在 `<home>/mcp-trust.json`。状态根必须是 `<workspacesDir>/<workspaceId>` 本身，Main 绑定阶段拒绝 junction/symlink，查询、导出和子智能体复用同一检查。Pi 的 `~/.pi/agent` 只作为资源与凭据来源，不写会话状态。
 
 Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影。Agent Loop、Compaction、ResourceLoader 复用 Pi，不另写一套。语义事件是审计/回放依据，不能用 Pi 会话日志替代；事件追加 `fsync`、索引原子替换、单写锁与 hash 链保护完整性，不提供保密性。Coding Host 可显式启用受控只读子智能体：子会话也是 Pi `AgentSession`，但使用独立上下文和只读工具白名单，细节见[Pi 运行时边界](subsystems/runtime-pi.md#只读子智能体)。
@@ -46,6 +44,13 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 基础 Coding 组合根不装配 ProposalStore / ApprovalService / Verifier；兼容 task 的完成语义见[完成语义](product.md#完成语义)。恢复只读历史，不重新执行未知副作用。模型、会话、工具、工作区状态必须按当前实例和会话投影，迟到结果不得污染新会话。
 
 固件构建、烧录、调试与串口由 embeddedskills（workflow / keil / iar / gcc / makefile / eide、pyocd / openocd / jlink / probe-rs、gdb、serial）经受控命令执行。main 只负责 Coding 会话、窗口、权限与工程资料；编译结果以命令回执与日志为证据，不引入独立的构建操作进程、构建记录或执行可视化服务。
+
+## 工程创建与固件会话
+
+1. **读取资源。** 「知识库」读取配置后台的 `studio-asset-catalog/1`。厂商模板提供生成器、Core 骨架和 IDE 布局。系列知识包提供料号、封装、工程参数和包内 SDK，也交付手册资料和系列 Skill。桌面用目录中的 `supports[]` 匹配可创建组合。[资源目录与下载](../apps/desktop/src/studio-assets.ts)
+2. **创建工程。** 表单的一次提交依次调用 Main 预检和创建。预检校验 7z 或 ZIP 归档，可登记已验证的模板，并暂存待安装的知识包。创建服务复核目标路径、资源版本与指纹、SDK 和 `planHash`，安装待用知识包并生成、校验工程。成功后排他写入 `mcustudio.json`，保存模板与知识包引用、目标和创建回执。[资源装配](../apps/desktop/src/studio-project-runtime.ts) · [创建服务](../apps/desktop/src/project-creation.ts)
+3. **打开工程会话。** Renderer 在生成成功后登记并打开工作区。Host 按工程绑定发现模板 Skill，并在每个新轮次加载对应版本的系列 Skill。默认首轮为一次普通编译请求，由固件 Skill 接管。[桌面入口与回执](subsystems/desktop-renderer.md#工程资料与知识库) · [工程绑定与轮次](subsystems/knowledge-skills.md#工程锁与轮次版本)
+4. **增量接入外设。** Agent 基于当前工程源码、系列参数及 SDK 编辑外设文件和构建目标，按需查手册。Studio 布局的 MDK 工程可运行只读检查脚本，检查源码接入、分组、include、define、启动向量、链接与 Flash 配置，再编译当前目标。有设备行为要求时单独验证板上结果。[外设接入后的工程检查](../apps/agent-host/resources/embeddedskills/firmware-workflow/references/peripheral-integration.md)
 
 ## DSH 复用边界
 

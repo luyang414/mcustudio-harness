@@ -22,6 +22,7 @@
     "docs/subsystems/README.md",
     "docs/subsystems/desktop-shell.md",
     "docs/subsystems/desktop-renderer.md",
+    "docs/subsystems/ui-guidelines.md",
     "docs/subsystems/desktop-protocol.md",
     "docs/subsystems/agent-presets.md",
     "docs/subsystems/coding-tools.md",

@@ -14,7 +14,14 @@ import { assertStateRootPath } from './state-root.js'
 
 export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string; readonly stateRoot: string }
 const stateRootOf = (workspace: CodingQueryWorkspace): string => assertStateRootPath(workspace.stateRoot)
-export interface CodingQueryOptions { readonly signal?: AbortSignal; readonly maxScanBytes?: number; readonly maxScanMs?: number; readonly now?: () => number }
+export interface CodingQueryOptions {
+  readonly signal?: AbortSignal
+  readonly maxScanBytes?: number
+  readonly maxScanMs?: number
+  readonly now?: () => number
+  /** Turn identities whose changed-file events belong in the history projection. */
+  readonly changesBySessionId?: (sessionId: string) => ReadonlySet<string> | undefined
+}
 const MAX_SCAN_BYTES = 32 * 1024 * 1024
 const MAX_SCAN_MS = 5000
 const MAX_HISTORY_BYTES = 64 * 1024 * 1024
@@ -153,11 +160,14 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const retryEvents = existsSync(eventDir) ? SemanticEventStore.open(eventRoot).read(summary.id) : []
       const retries = restoreModelRetries(retryEvents)
       const retryHash = createHash('sha256').update(JSON.stringify([...retries])).digest('hex')
-      const signature = history.contentHash + ':' + retryHash
+      const changes = options.changesBySessionId?.(summary.id)
+      const changesHash = changes === undefined ? '' : createHash('sha256').update(JSON.stringify([...changes].sort())).digest('hex')
+      const signature = history.contentHash + ':' + retryHash + ':' + changesHash
       const cacheKey = stateRootOf(workspace) + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
-        const records = projectJournalMessages(messagesFromHistory(history, retries, true))
+        const records = projectJournalMessages(messagesFromHistory(history, retries, true),
+          undefined, changes === undefined ? {} : { changesByTurnId: changes })
         const prefixHashes: string[] = []
         const hash = createHash('sha256')
         let weight = 0

@@ -183,6 +183,79 @@ describe('提供方设置：自定义 OpenAI 兼容服务器', () => {
     await expect(probeCustomEndpoint({ baseUrl: 'http://x' }, failing)).rejects.toThrow('HTTP 401')
     await expect(probeCustomEndpoint({ baseUrl: '' })).rejects.toThrow('baseUrl')
   })
+
+  it('探测端点保留上下文档位、输出上限、推理档位与图片输入', async () => {
+    const fakeFetch = (async () => ({
+      ok: true,
+      json: async () => ({ data: [
+        {
+          id: 'auto/glm-5.3', display_name: 'GLM-5.3', context_window: 1000000, max_output_tokens: 64000,
+          modalities: { input: ['text', 'image'], output: ['text'] }, reasoning: true,
+          reasoning_levels: ['low', 'high', 'max'],
+        },
+        { id: 'workbuddy/hy4flash', context_length: 960000, max_tokens: 64000, supported_reasoning_levels: [{ effort: 'high' }] },
+        { id: 'plain' },
+      ] }),
+    })) as unknown as typeof fetch
+    const models = await probeCustomEndpoint({ baseUrl: 'http://127.0.0.1:3425/v1' }, fakeFetch)
+    expect(models[0]).toMatchObject({
+      id: 'auto/glm-5.3', contextWindow: 1000000, maxTokens: 64000, reasoning: true,
+      reasoningEfforts: ['low', 'high', 'max'], vision: true,
+    })
+    expect(models[0]?.name).toBeUndefined() // 只认 name，不把 display_name 当成展示名
+    expect(models[1]).toMatchObject({ id: 'workbuddy/hy4flash', contextWindow: 960000, maxTokens: 64000, reasoning: true, reasoningEfforts: ['high'] })
+    expect(models[1]?.vision).toBeUndefined()
+    expect(models[2]).toEqual({ id: 'plain' })
+  })
+
+  it('保存带元数据的端点写入 maxTokens 与 thinkingLevelMap，并被 Pi 目录按推理等级识别', async () => {
+    await withTempDir(async (dir) => {
+      const paths = defaultProviderPaths(dir)
+      const saved = saveCustomEndpoint(paths, {
+        name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1',
+        models: [{
+          id: 'auto/glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 64000,
+          reasoning: true, reasoningEfforts: ['low', 'high', 'max'], vision: true,
+        }],
+      })
+      const raw = JSON.parse(readFileSync(paths.modelsPath, 'utf8')) as { providers: Record<string, { models: Array<Record<string, unknown>> }> }
+      const stored = raw.providers[saved.id]!.models[0]!
+      expect(stored['maxTokens']).toBe(64000)
+      expect(stored['reasoning']).toBe(true)
+      expect(stored['thinkingLevelMap']).toMatchObject({ low: 'low', high: 'high', max: 'max' })
+      expect(stored['input']).toEqual(['text', 'image'])
+
+      const listed = listCustomEndpoints(paths)[0]!.models[0]!
+      expect(listed.reasoningEfforts).toEqual(['low', 'high', 'max'])
+      expect(listed.maxTokens).toBe(64000)
+      expect(listed.vision).toBe(true)
+
+      const runtime = await createProviderRuntime(paths)
+      expect(thinkingLevelsOf(runtime.getModels(saved.id)[0])).toEqual(['low', 'high', 'max'])
+    })
+  })
+
+  it('回环自定义服务器无需密钥也视作已连接并进入模型目录，远程无密钥不算', async () => {
+    await withTempDir(async (dir) => {
+      const paths = defaultProviderPaths(dir)
+      const local = saveCustomEndpoint(paths, {
+        name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1', models: [{ id: 'auto/glm-5.3', contextWindow: 1000000 }],
+      })
+      const remote = saveCustomEndpoint(paths, {
+        name: 'Remote', baseUrl: 'https://example.test/v1', models: [{ id: 'r1' }],
+      })
+      const runtime = await createProviderRuntime(paths)
+      const report = await listProviderStatus(runtime, paths)
+      const localRow = report.providers.find((p) => p.id === local.id)
+      expect(localRow?.configured).toBe(true)
+      expect(localRow?.kind).toBe('models-json')
+      expect(report.providers.find((p) => p.id === remote.id)?.configured).toBe(false)
+
+      const catalog = await listModelCatalog(runtime)
+      expect(catalog.some((row) => row.providerId === local.id && row.modelId === 'auto/glm-5.3')).toBe(true)
+      expect(catalog.some((row) => row.providerId === remote.id)).toBe(false)
+    })
+  })
 })
 
 describe('刷新提供方模型目录', () => {

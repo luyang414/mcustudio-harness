@@ -125,6 +125,20 @@ const DEFAULT_API = 'anthropic-messages'
 const DEFAULT_CONTEXT_WINDOW = 128_000
 const DEFAULT_MAX_TOKENS = 8_192
 
+/** 回环自定义服务器按产品约定不校验 key（见 providers.ts），Pi 的 prompt 却仍要求存在凭据对象。 */
+function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+  if (baseUrl === undefined || baseUrl.trim() === '') return false
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' || host.endsWith('.localhost')
+  } catch {
+    return false
+  }
+}
+
+/** 非机密占位值：仅让 Pi 的凭据门通过，不进入日志、快照或导出。 */
+const LOOPBACK_PLACEHOLDER_API_KEY = 'loopback'
+
 function optionalPrice(value: string | undefined, field: string): number | undefined {
   if (value === undefined || value.trim() === '') return undefined
   const parsed = Number(value)
@@ -242,6 +256,19 @@ export async function createModelBinding(config: ModelProviderConfig, opts: { ag
   // 凭据：配置显式提供的密钥注入运行时（不落盘）；否则由 Pi 读取 auth.json / 环境。
   if (config.apiKey !== undefined && config.apiKey.trim() !== '') {
     await runtime.setRuntimeApiKey(config.providerId, config.apiKey.trim())
+  }
+  // 无本地凭据的回环模型：产品把 loopback 视为免 key，但 Pi 的 prompt 在发送前会因缺少凭据对象
+  // 直接拒绝，导致首条消息未写入历史却被记为“送达未知”，且非 -free 命名的模型会被拒绑。
+  // 这里补一个非机密占位凭据，让绑定、目录展示与发送的判定一致。
+  if (config.apiKey === undefined || config.apiKey.trim() === '') {
+    const effectiveBaseUrl = config.baseUrl ?? existingModel?.baseUrl ?? existing?.baseUrl
+    if (isLoopbackBaseUrl(effectiveBaseUrl)) {
+      const credentials = await runtime.listCredentials().catch(() => [])
+      if (!runtime.getProviderAuthStatus(config.providerId).configured
+        && !credentials.some((row) => row.providerId === config.providerId)) {
+        await runtime.setRuntimeApiKey(config.providerId, LOOPBACK_PLACEHOLDER_API_KEY)
+      }
+    }
   }
   const model = runtime.getModel(config.providerId, config.modelId)
   if (model === undefined) {

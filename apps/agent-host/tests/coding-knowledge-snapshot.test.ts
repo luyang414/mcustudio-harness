@@ -241,6 +241,22 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
   })
 
+  it('reports a missing pinned knowledge version as a submission error, not a silent failure', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSkill())
+    // 工程锁定一个未安装的版本：发送必须在受理阶段给出可操作错误，而不是静默丢弃成“无法安全受理消息”。
+    writeProject(root, 'DEMO-1', 'LQFP48', [{ skillId: installed.skillId, version: '0.0.1', contentFingerprint: installed.contentFingerprint }])
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    expect(await service.createSession('stale-knowledge')).toBeTruthy()
+    expect(await service.submitRequest({ requestId: 'stale-pin', text: 'hi' })).toMatchObject({
+      accepted: false, submissionError: 'knowledge-unavailable',
+    })
+    expect(service.snapshot().coding?.queue?.recovery).toBeUndefined()
+  })
+
   it('adopts a changed project lock on the next turn', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()

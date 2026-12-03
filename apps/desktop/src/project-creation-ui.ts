@@ -1,7 +1,4 @@
-/**
- * 会话 5 的 UI 合同。正式 IPC 形状由会话 4 的 project-creation 协议提供；
- * 这里保留同构类型，便于独立工作树用测试替身推进，集成时替换为共享协议。
- */
+/** 知识库列表与新建工程表单的数据模型，共用 desktop-protocol 的创建契约。 */
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 import type { ProjectCreationContents, ProjectCreationLibrary, ProjectCreationTemplatePin, ProjectCreationToolchain } from '@agent-desktop/desktop-protocol'
 

@@ -1,20 +1,19 @@
-/**
- * 把会话 3 的资源库、会话 4 的 Main 创建服务和会话 1 的资源目录接到一起。
- * 资源通过账号后台的目录和附件接口获取，已安装版本由用户库管理。
- */
+/** 为 Main 创建服务装配资源目录、附件下载与用户级模板、知识包库。 */
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
   KnowledgeSkillStore,
   TemplateStore,
-  defaultKnowledgeReviewFile,
+  generatorReviewFile,
   publishNewProjectConfig,
   readKnowledgeContents,
   readKnowledgeReviews,
   reviewedForGenerator,
   syncProjectKnowledgeReference,
+  type InstalledTemplate,
 } from '@agent-desktop/desktop-host/knowledge'
+import { enableGeneratedProjectHook, projectHookFiles } from '@agent-desktop/desktop-host/project-hooks'
 import type { ProjectCreationContents, ProjectCreationKnowledgeInfo, ProjectCreationKnowledgePin, ProjectCreationTemplatePin } from '@agent-desktop/desktop-protocol'
 import type { AppPaths } from './app-paths.js'
 import { extractStudioArchive } from './knowledge-archive.js'
@@ -57,10 +56,6 @@ export interface StudioProjectRuntime {
     readonly file: string
     readonly entry: StudioAssetCatalogEntry
   }>
-}
-
-function reviewFileOf(options: StudioProjectRuntimeOptions): string {
-  return options.reviewFile ?? process.env.MCU_KNOWLEDGE_REVIEWS ?? defaultKnowledgeReviewFile()
 }
 
 function knowledgeInfo(preview: {
@@ -118,13 +113,24 @@ function localKnowledgeRows(store: KnowledgeSkillStore) {
   })
 }
 
+function plannedTemplateFileSha256(template: InstalledTemplate, files: readonly unknown[], target: string): string | undefined {
+  const rows = files.filter((file): file is Record<string, unknown> =>
+    typeof file === 'object' && file !== null && 'target' in file && file.target === target)
+  const row = rows[0]
+  if (rows.length !== 1 || row?.['role'] !== 'project-auxiliary' || row['kind'] !== 'file'
+    || row['render'] !== undefined || row['includeInProject'] !== false) return undefined
+  const source = row['source']
+  if (typeof source !== 'object' || source === null || !('base' in source) || source.base !== 'template'
+    || !('path' in source) || typeof source.path !== 'string') return undefined
+  return template.manifest.files.find(file => file.path === source.path)?.sha256
+}
+
 export function createStudioProjectRuntime(
   paths: Pick<AppPaths, 'home' | 'knowledgeDir'>,
   options: StudioProjectRuntimeOptions = {},
 ): StudioProjectRuntime {
   const templateStore = options.templateStore ?? new TemplateStore({ root: join(paths.home, 'project-templates') })
   const knowledgeStore = options.knowledgeStore ?? new KnowledgeSkillStore({ root: paths.knowledgeDir })
-  const reviewFile = reviewFileOf(options)
 
   function catalogBase(): URL | undefined {
     const backend = process.env.MCU_ACCOUNT_API_BASE?.trim()
@@ -179,7 +185,8 @@ export function createStudioProjectRuntime(
       if (installed.contentFingerprint !== pin.contentFingerprint) throw new Error('已安装知识包指纹与请求不一致。')
       const prepared = prepareKnowledgePackage(knowledgeStore, knowledgeStore.directory(installed))
       if (prepared.sdk === undefined) throw new Error('知识包没有包内 SDK。')
-      return { pin, directory: prepared.directory, preview: knowledgeInfo(prepared.preview, pin), sdk: prepared.sdk,
+      return { pin, vendor: prepared.manifest.vendor, target: prepared.manifest.target,
+        directory: prepared.directory, preview: knowledgeInfo(prepared.preview, pin), sdk: prepared.sdk,
         install: () => { prepared.install() } }
     }
     const catalog = await loadEntries()
@@ -200,7 +207,8 @@ export function createStudioProjectRuntime(
       if (prepared.sdk === undefined) throw new Error('知识包没有包内 SDK。')
       let disposed = false
       return {
-        pin, directory: prepared.directory, preview: knowledgeInfo(prepared.preview, pin), sdk: prepared.sdk,
+        pin, vendor: prepared.manifest.vendor, target: prepared.manifest.target,
+        directory: prepared.directory, preview: knowledgeInfo(prepared.preview, pin), sdk: prepared.sdk,
         install: () => { prepared.install() },
         dispose: () => {
           if (disposed) return
@@ -216,6 +224,8 @@ export function createStudioProjectRuntime(
 
   function verifyTemplate(pin: ProjectCreationTemplatePin): void {
     const template = templateStore.resolve(pin.templateId, pin.version, pin.contentFingerprint)
+    const reviewFile = generatorReviewFile(process.env, options.reviewFile)
+    if (reviewFile === undefined) return
     const review = reviewedForGenerator(readKnowledgeReviews(reviewFile), {
       skillId: template.templateId, version: template.version,
       contentFingerprint: template.contentFingerprint,
@@ -230,10 +240,21 @@ export function createStudioProjectRuntime(
       return {
         pin: { templateId: template.templateId, version: template.version, contentFingerprint: template.contentFingerprint },
         ...(template.manifest.title === undefined ? {} : { title: template.manifest.title }),
+        vendor: template.manifest.vendor,
         skillName: template.skillName,
         directory: template.directory,
         generatorManifest: template.generatorManifest,
         supports: template.manifest.supports,
+        prepareProjectHook(files) {
+          const published = cachedEntries?.some(entry => entry.kind === 'project-template' && entry.distribution === 'distributable'
+            && entry.assetId === template.templateId && entry.version === template.version
+            && entry.contentFingerprint === template.contentFingerprint)
+          if (published !== true) return undefined
+          const settings = plannedTemplateFileSha256(template, files, projectHookFiles.settings)
+          const script = plannedTemplateFileSha256(template, files, projectHookFiles.script)
+          if (settings === undefined || script === undefined) return undefined
+          return projectRoot => enableGeneratedProjectHook(projectRoot, paths.home, settings, script)
+        },
       } satisfies CreationTemplateResource
     },
     prepareKnowledge,

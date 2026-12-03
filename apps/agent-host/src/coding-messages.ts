@@ -147,7 +147,7 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
   const images = toolImageAttachments(result.content, anchor)
   return {
     status: subagentStatus ?? (details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed'),
-    result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
+    result: toolViewText(text + (typeof details?.['projectHookSummary'] === 'string' ? '\n' + details['projectHookSummary'] : '') + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
     ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode >= -0x8000_0000 && exitCode <= 0xffff_ffff ? { exitCode } : {}),
     ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff'], fullText) } : {}),
     ...(truncated ? { truncated: true } : {}),

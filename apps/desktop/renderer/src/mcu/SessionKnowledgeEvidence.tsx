@@ -3,6 +3,7 @@ import {
   type KnowledgeEvidenceRef, type KnowledgeQueryEvidence,
 } from '@agent-desktop/desktop-protocol'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
+import css from './WorkspacePanels.module.css'
 import { KnowledgeEvidenceView } from './KnowledgeEvidenceView'
 
 type GetView = () => Promise<{
@@ -11,6 +12,14 @@ type GetView = () => Promise<{
 } | undefined>
 
 type ReadKnowledge = (input: CodingKnowledgeRequest) => Promise<CodingKnowledgeResult>
+
+/**
+ * The `knowledge_query` evidence recap is hidden from the chat seat: it duplicates
+ * the tool row and reads inconsistently next to the think/tool flow rows. The rest
+ * of the component stays wired so flipping this to `true` restores it (the summary
+ * styling below already matches the secondary tier).
+ */
+const SHOW_SESSION_KNOWLEDGE_EVIDENCE = false
 
 export async function readSessionKnowledgeEvidence(
   sessionId: string, pin: CodingKnowledgePin, evidenceRef: KnowledgeEvidenceRef, offset: number | undefined,
@@ -28,6 +37,7 @@ export async function readSessionKnowledgeEvidence(
 }
 
 export function SessionKnowledgeEvidence({ sessionId, meta }: { sessionId: string; meta: unknown }) {
+  if (!SHOW_SESSION_KNOWLEDGE_EVIDENCE) return null
   if (typeof meta !== 'object' || meta === null || !('knowledgeEvidence' in meta)) return null
   let evidence: KnowledgeQueryEvidence
   try { evidence = knowledgeQueryEvidenceAt(meta.knowledgeEvidence, 'knowledgeEvidence') }
@@ -35,7 +45,7 @@ export function SessionKnowledgeEvidence({ sessionId, meta }: { sessionId: strin
   if (!evidence.missing && evidence.refs.length === 0) return null
   return (
     <details>
-      <summary>手册与 SDK 证据 · {evidence.pin.skillId}@{evidence.pin.version}</summary>
+      <summary className={css.evidenceSummary}>手册与 SDK 证据 · {evidence.pin.skillId}@{evidence.pin.version}</summary>
       <KnowledgeEvidenceView evidence={evidence} read={async (evidenceRef, offset) => {
         const host = (window as Window & { localDshHost?: { getView: GetView } }).localDshHost
         const api = window.mcuDesktop?.mcu

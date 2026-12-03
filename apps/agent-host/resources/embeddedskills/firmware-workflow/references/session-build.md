@@ -16,6 +16,8 @@
 
 其他构建系统沿用工程文档和原生入口，核对同样的目标、日志和产物。多阶段请求按 [执行与结果交接](execute.md) 选择后续阶段的 Skill。
 
+本机原生工具路径先运行 `workflow.py diagnose --json`。它按用户工具配置和工程 `mcustudio.json` 的 `tools`、环境变量、`PATH`、Windows 注册表和常见安装目录解析；Keil 支持 `MCU_UV4`、`KEIL_ROOT`、`KEIL_PATH`，IAR 支持 `MCU_BUILD_IAR`、`IAR_ROOT`、`EWARM_ROOT`。不要递归扫描整个磁盘查找 `UV4.exe` 或 `IarBuild.exe`；诊断仍找不到时立即停止，让用户提供完整路径，再用 `workflow.py tool --name <工具名> --path <完整路径> --json` 登记到工程 `mcustudio.json`，下次无需重查。
+
 1. 用 `exec_command` 执行对应 Skill 的脚本或原生工具，可执行文件和参数分别传入。按 `read_skill` 返回的目录解析脚本路径，按工具链指南选择工作目录。会话权限决定是否需要确认。缺少工具或配置时说明具体缺项。
 2. 检查命令回执中的退出码、超时状态、脚本返回的结果和原生日志。汇报实际工程入口与配置、首条编译或链接诊断、日志位置及本次确认生成或复用的产物。
 3. 用户追问「刚才为什么失败」或「HEX 在哪里」时，先查当前会话的原工具回执。日志输出截断时，可按工具调用编号用 `read_output` 读取已保留的输出。重新构建按用户请求执行。

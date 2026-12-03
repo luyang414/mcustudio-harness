@@ -113,6 +113,7 @@ export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type
 export { codingQueryAt, codingQueryResultAt, RECORD_CONTENT_PAGE_CHARS, type CodingRecordContentRef, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
 export { journalRecordIdentity, journalRecordText } from './record-content.js'
 export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangeOrigin, type CodingChangePreview, type CodingChangeScan, type CodingChangeScanState, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'
+export { codingTurnChangesDiffAt, codingTurnChangesEntryAt, codingTurnChangesSummaryAt, type CodingTurnChangesDiff, type CodingTurnChangesEntry, type CodingTurnChangesFile, type CodingTurnChangesHunk, type CodingTurnChangesSummary } from './coding-turn-changes.js'
 export type { DshRevertReceipt, DshRevertRequest } from './dsh-revert.js'
 export { codingQueueRecoveryAt, type CodingQueueRecovery, type CodingQueueEntry } from './coding-queue.js'
 export { boundJournalRecords, journalToolPresentation, journalToolResultPresentation, projectJournalMessages, summarizeJournalUsage,
@@ -133,5 +134,4 @@ export type {
   ProviderStatusReportView,
   ProviderStatusView,
 } from './provider.js'
-export * from './project-templates.js'
 export * from './project-creation.js'

@@ -1,21 +1,21 @@
 .page {
   /* Token aliases: --mcu-* from mcu-theme.css, DSH aliases as fallback so the
    * page keeps a coherent palette when the token layer is not loaded. */
-  --surface: var(--mcu-surface, var(--dsw-alias-bg-layer-1, #fff));
-  --field: var(--mcu-field, var(--dsw-alias-bg-layer-1, #fff));
-  --surface-selected: var(--mcu-surface-selected, var(--dsw-alias-markdown-tag, #f2f4f7));
-  --ink: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
-  --ink-2: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary, #5f6672));
-  --line: var(--mcu-line, var(--dsw-alias-border-l2, #d8dbe2));
-  --line-subtle: var(--mcu-line-subtle, var(--dsw-alias-border-l1, #eceef1));
-  --accent: var(--mcu-accent, var(--dsw-alias-link, #3b6ef5));
+  --surface: var(--mcu-surface, var(--dsw-alias-bg-layer-1));
+  --field: var(--mcu-field, var(--dsw-alias-bg-layer-1));
+  --surface-selected: var(--mcu-surface-selected, var(--dsw-alias-markdown-tag));
+  --ink: var(--mcu-ink, var(--dsw-alias-label-primary));
+  --ink-2: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary));
+  --line: var(--mcu-line, var(--dsw-alias-border-l2));
+  --line-subtle: var(--mcu-line-subtle, var(--dsw-alias-border-l1));
+  --accent: var(--mcu-accent, var(--dsw-alias-link));
   --accent-soft: var(--mcu-accent-soft, color-mix(in srgb, var(--accent) 10%, transparent));
   --primary: var(--dsw-alias-button-primary-fill, var(--ink));
-  --success: var(--mcu-success, var(--dsw-alias-state-success-primary, #22c55e));
-  --success-soft: var(--mcu-success-soft, var(--dsw-alias-state-success-tertiary, #e6faed));
-  --warning: var(--mcu-warning, var(--dsw-alias-state-warn-primary, #f79009));
-  --warning-soft: var(--dsw-alias-state-warn-tertiary, #fffaeb);
-  --error: var(--mcu-error, var(--dsw-alias-state-error-primary, #ec1913));
+  --success: var(--mcu-success, var(--dsw-alias-state-success-primary));
+  --success-soft: var(--mcu-success-soft, var(--dsw-alias-state-success-tertiary));
+  --warning: var(--mcu-warning, var(--dsw-alias-state-warn-primary));
+  --warning-soft: var(--dsw-alias-state-warn-tertiary);
+  --error: var(--mcu-error, var(--dsw-alias-state-error-primary));
   --error-soft: var(--mcu-error-soft, color-mix(in srgb, var(--error) 9%, transparent));
   --radius-xs: var(--mcu-radius-xs, 4px);
   --radius: var(--mcu-radius-sm, 8px);
@@ -53,7 +53,7 @@
 
 .header h1 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--mcu-font-large);
   font-weight: 600;
 }
 
@@ -202,7 +202,7 @@
   content: '▸';
   flex: none;
   color: var(--accent);
-  font-size: 10px;
+  font-size: var(--mcu-font-caption);
 }
 
 .details[open] .detailsSummary::before {

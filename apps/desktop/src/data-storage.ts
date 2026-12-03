@@ -71,7 +71,7 @@ const EXPORTABLE = [
 ] as const
 
 const EXCLUDED = ['credentials', 'secrets', 'cache', 'logs', 'backups'] as const
-const RESETTABLE = [...EXPORTABLE, 'credentials', 'secrets', 'cache', 'logs'] as const
+const RESETTABLE = [...EXPORTABLE, 'project-hook-grants', 'credentials', 'secrets', 'cache', 'logs'] as const
 const BACKUP_FORMAT = 'mcustudio-data-backup/1'
 const MAX_BACKUP_BYTES = 512 * 1024 * 1024
 const MAX_BACKUP_FILES = 200_000

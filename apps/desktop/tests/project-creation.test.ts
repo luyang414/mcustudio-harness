@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { ProjectCreationRequest } from '@agent-desktop/desktop-protocol'
 import {
   ProjectCreationService,
@@ -30,6 +30,7 @@ const fingerprint = `sha256:${'b'.repeat(64)}`
 const template = {
   pin: { templateId: 'puya', version: '0.1.0', contentFingerprint: fingerprint },
   title: '普冉模板',
+  vendor: 'puya',
   skillName: 'mcu-project-puya',
   directory: temp(),
   supports: [{ series: 'PY32F072E', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
@@ -52,6 +53,8 @@ const knowledge = (): CreationKnowledgeResource & { installs: number } => ({
   },
   sdk: { version: '1.1.2', root: sdkRoot },
   directory: sdkRoot,
+  vendor: 'puya',
+  target: { kind: 'mcu-series', series: 'PY32F072E', parts: ['PY32F072R1BT7-E'] },
   installs: 0,
   install() { this.installs += 1 },
 })
@@ -113,6 +116,7 @@ function setup(options: {
   knowledge?: CreationKnowledgeResource
   config?: ProjectCreationConfigWriter
   now?: () => number
+  runGitInit?: (projectRoot: string) => Promise<void>
 } = {}) {
   const calls = { verify: 0 }
   const resources: ProjectCreationResources = {
@@ -124,11 +128,109 @@ function setup(options: {
   const service = new ProjectCreationService({
     resources, config, generator: (options.generator ?? fakeGenerator()) as never,
     ...(options.now === undefined ? {} : { now: options.now }),
+    ...(options.runGitInit === undefined ? {} : { runGitInit: options.runGitInit }),
   })
   return { service, config: config as ProjectCreationConfigWriter & { published?: number; references?: number; reconciled?: number }, calls }
 }
 
 describe('Main 工程创建服务', () => {
+  const gitContext = { windowId: 1, frameId: 1 }
+
+  it('Git 初始化发生在配置落盘后，预览和重放不重复执行', async () => {
+    const runGitInit = vi.fn(async (root: string) => {
+      expect(readProjectCreationReceipt(root)).toMatchObject({ projectRoot: root })
+      mkdirSync(join(root, '.git'))
+    })
+    const { service } = setup({ runGitInit })
+    const preview = await service.preview({ ...request(temp()), initializeGit: true }, gitContext)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(runGitInit).not.toHaveBeenCalled()
+
+    const { previewId, projectRoot } = preview.preview
+    const created = await service.create(previewId, gitContext)
+    expect(created).toMatchObject({ status: 'ok', receipt: { projectRoot } })
+    expect(existsSync(join(projectRoot, '.git'))).toBe(true)
+    expect(readFileSync(join(projectRoot, '.gitignore'), 'utf8')).toContain('/build/')
+    expect(await service.create(previewId, gitContext)).toEqual(created)
+    expect(runGitInit).toHaveBeenCalledExactlyOnceWith(projectRoot)
+  })
+
+  it.each([false, undefined])('未选择初始化 Git（%s）时只生成工程', async initializeGit => {
+    const runGitInit = vi.fn(async () => {})
+    const { service } = setup({ runGitInit })
+    const input = request(temp())
+    const preview = await service.preview(initializeGit === undefined ? input : { ...input, initializeGit }, gitContext)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(await service.create(preview.preview.previewId, gitContext)).toMatchObject({ status: 'ok' })
+    expect(runGitInit).not.toHaveBeenCalled()
+  })
+
+  it.each(['directory', 'file'])('父仓库的 .git 是 %s 时沿用现有工作区', async marker => {
+    const parent = temp()
+    if (marker === 'directory') mkdirSync(join(parent, '.git'))
+    else writeFileSync(join(parent, '.git'), 'gitdir: worktree-admin\n')
+    const nested = join(parent, 'nested')
+    mkdirSync(nested)
+    const runGitInit = vi.fn(async () => {})
+    const { service } = setup({ runGitInit })
+    const preview = await service.preview({ ...request(nested), initializeGit: true }, gitContext)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(await service.create(preview.preview.previewId, gitContext)).toMatchObject({ status: 'ok' })
+    expect(existsSync(join(preview.preview.projectRoot, '.git'))).toBe(false)
+    expect(runGitInit).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    [Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' }), '未检测到 Git，版本管理未启用'],
+    [new Error('permission denied'), 'Git 初始化失败：permission denied'],
+  ])('Git 不可用时保留工程并报告原因（%s）', async (error, warning) => {
+    const { service } = setup({ runGitInit: async () => { throw error } })
+    const preview = await service.preview({ ...request(temp()), initializeGit: true }, gitContext)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    const { projectRoot, previewId } = preview.preview
+    expect(await service.create(previewId, gitContext)).toMatchObject({
+      status: 'ok', gitWarning: warning, warnings: expect.arrayContaining([warning]),
+    })
+    expect(existsSync(join(projectRoot, 'Core', 'main.c'))).toBe(true)
+    expect(readProjectCreationReceipt(projectRoot)).not.toBeNull()
+  })
+
+  it('保留模板提供的 .gitignore，取消预览时不执行 Git', async () => {
+    const runGitInit = vi.fn(async () => {})
+    const generator = fakeGenerator({ onCreate: ({ projectRoot }) => {
+      mkdirSync(projectRoot, { recursive: true })
+      writeFileSync(join(projectRoot, '.gitignore'), '/custom-output/\n')
+    } })
+    const { service } = setup({ generator, runGitInit })
+    const input = { ...request(temp()), initializeGit: true }
+    const cancelled = await service.preview(input, gitContext)
+    if (cancelled.status !== 'ok') throw new Error(cancelled.message)
+    expect(service.cancelPreview(cancelled.preview.previewId, gitContext)).toBe(true)
+    expect(runGitInit).not.toHaveBeenCalled()
+
+    const preview = await service.preview(input, gitContext)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    expect(await service.create(preview.preview.previewId, gitContext)).toMatchObject({ status: 'ok' })
+    expect(readFileSync(join(preview.preview.projectRoot, '.gitignore'), 'utf8')).toBe('/custom-output/\n')
+    expect(runGitInit).toHaveBeenCalledTimes(1)
+  })
+
+  it('拒绝料号与 SDK 相同但厂商不同的知识包', async () => {
+    const parent = temp()
+    const { service } = setup({ knowledge: { ...knowledge(), vendor: 'other-vendor' } })
+    expect(await service.preview(request(parent), { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'failed', stage: 'preview', message: expect.stringContaining('厂商') })
+    expect(existsSync(join(parent, 'demo'))).toBe(false)
+  })
+
+  it('拒绝同厂商但系列不匹配的知识包，即使料号相同', async () => {
+    const parent = temp()
+    const resource = knowledge()
+    const { service } = setup({ knowledge: { ...resource, target: { ...resource.target, series: 'OtherSeries' } } })
+    expect(await service.preview(request(parent), { windowId: 1, frameId: 1 }))
+      .toMatchObject({ status: 'failed', stage: 'preview', message: expect.stringContaining('组合') })
+  })
+
   it('预览缺失目标，一次确认后生成、写配置并返回可重读回执', async () => {
     const parent = temp()
     const { service, config } = setup()
@@ -147,6 +249,13 @@ describe('Main 工程创建服务', () => {
     expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1 })).toEqual(created)
     expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 2 })).toMatchObject({ status: 'preview_expired' })
     expect(await service.create(preview.preview.previewId, { windowId: 1, frameId: 1, readOnly: true })).toMatchObject({ status: 'failed' })
+  })
+
+  it('桌面新建默认要求全量复制驱动', async () => {
+    const planned: unknown[] = []
+    const { service } = setup({ generator: fakeGenerator({ onPlan: input => planned.push(input) }) })
+    await service.preview(request(temp()), { windowId: 1, frameId: 1 })
+    expect(planned).toEqual([expect.objectContaining({ driverCopy: 'all' })])
   })
 
   it('已存在空目录可直接创建，保留目录', async () => {

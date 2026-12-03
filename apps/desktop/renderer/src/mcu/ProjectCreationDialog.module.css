@@ -1,17 +1,17 @@
 .dialog {
   /* Token aliases: --mcu-* comes from mcu-theme.css; the DSH aliases keep the
    * dialog readable in the compat renderer, where that layer may be absent. */
-  --surface: var(--mcu-surface, var(--dsw-alias-bg-layer-1, #fff));
-  --field: var(--mcu-field, var(--dsw-alias-bg-layer-1, #fff));
-  --ink: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
-  --ink-2: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary, #5f6672));
-  --line: var(--mcu-line, var(--dsw-alias-border-l2, #d8dbe2));
-  --line-subtle: var(--mcu-line-subtle, var(--dsw-alias-border-l1, #eceef1));
-  --accent: var(--mcu-accent, var(--dsw-alias-link, #3b6ef5));
+  --surface: var(--mcu-surface, var(--dsw-alias-bg-layer-1));
+  --field: var(--mcu-field, var(--dsw-alias-bg-layer-1));
+  --ink: var(--mcu-ink, var(--dsw-alias-label-primary));
+  --ink-2: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary));
+  --line: var(--mcu-line, var(--dsw-alias-border-l2));
+  --line-subtle: var(--mcu-line-subtle, var(--dsw-alias-border-l1));
+  --accent: var(--mcu-accent, var(--dsw-alias-link));
   --accent-soft: var(--mcu-accent-soft, color-mix(in srgb, var(--accent) 10%, transparent));
   --radius: var(--mcu-radius-sm, 8px);
   --radius-md: var(--mcu-radius-md, 12px);
-  --shadow: var(--mcu-shadow, 0 18px 60px rgb(0 0 0 / 22%));
+  --shadow: var(--mcu-shadow);
 
   box-sizing: border-box;
   width: min(760px, 100%);
@@ -30,7 +30,7 @@
 }
 
 .dialog::backdrop {
-  background: var(--dsw-alias-bg-mask-3, rgb(0 0 0 / 42%));
+  background: var(--dsw-alias-bg-mask-3);
 }
 
 .header {
@@ -43,7 +43,7 @@
 
 .header h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: var(--mcu-font-large);
   font-weight: 600;
 }
 
@@ -53,7 +53,7 @@
   background: transparent;
   color: var(--ink);
   cursor: pointer;
-  font-size: 22px;
+  font-size: var(--mcu-font-large);
   line-height: 1;
 }
 
@@ -191,10 +191,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.muted {
-  color: var(--ink-2);
-}
-
 .footer {
   display: flex;
   justify-content: flex-end;
@@ -224,7 +220,7 @@
 .primary {
   border-color: var(--dsw-alias-button-primary-fill, var(--accent));
   background: var(--dsw-alias-button-primary-fill, var(--accent));
-  color: var(--dsw-alias-label-primary-inverted, #fff);
+  color: var(--dsw-alias-label-primary-inverted);
 }
 
 .primary:hover:not(:disabled) {
@@ -246,31 +242,6 @@
   opacity: 0.45;
 }
 
-.receipt {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--field);
-  font-size: var(--mcu-font-secondary, 13px);
-  overflow-wrap: anywhere;
-}
-
-.receipt h3 {
-  margin: 0 0 8px;
-}
-
-.receipt h4 {
-  margin: 10px 0 4px;
-  color: var(--ink-2);
-  font-size: var(--mcu-font-caption, 12px);
-  font-weight: 600;
-}
-
-.receipt ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
-}
-
 @container (max-width: 420px) {
   .summary {
     grid-template-columns: minmax(0, 1fr);
@@ -288,10 +259,16 @@
   }
 }
 
-.buildOption {
+.options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin-top: 12px;
+  color: var(--ink-2);
+}
+
+.options label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  margin-top: 12px;
-  color: var(--ink-2);
 }

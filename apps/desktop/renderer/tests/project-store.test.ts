@@ -122,6 +122,27 @@ describe('project data store', () => {
     })
   })
 
+  it('refreshes saved project metadata without losing the detected project information', async () => {
+    const metadata = { toolchain: 'IAR', sdkVersion: '1.1.4' }
+    const detected = { library: 'HAL' }
+    const saved = { metadata, detailsRevision: 'r2' }
+    const write = vi.fn(async () => saved)
+    vi.stubGlobal('window', { mcuDesktop: { mcu: {
+      projectInfo: async () => ({ ...projectInfo(), metadata: detected, detailsRevision: 'r1' }),
+      knowledgeSkills: { list: async () => knowledge },
+      saveProjectDetails: write,
+    } } })
+
+    await refreshProjectData(true, true)
+    const input = { projectRoot: root, patch: { project: metadata }, detailsRevision: 'r1' }
+    await saveProjectDetails(input)
+
+    expect(write).toHaveBeenCalledWith(input)
+    expect(projectDataSnapshot()).toMatchObject({
+      phase: 'ready', data: { overview: { metadata: { ...detected, ...metadata }, detailsRevision: 'r2' }, knowledge },
+    })
+  })
+
   it('invalidates other project caches when the global install list changes', async () => {
     let activeRoot = 'C:\\work\\one'
     let installedAvailable = false

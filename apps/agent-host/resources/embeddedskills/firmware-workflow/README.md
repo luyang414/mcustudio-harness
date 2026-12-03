@@ -6,6 +6,7 @@
 python -B "<skill-dir>/scripts/workflow.py" plan --workspace . --json
 python -B "<skill-dir>/scripts/workflow.py" diagnose --workspace . --json
 python -B "<skill-dir>/scripts/workflow.py" recommend --workspace . --no-hardware --json
+python -B "<skill-dir>/scripts/workflow.py" tool --workspace . --name uv4 --path "<UV4.exe>" --json
 ```
 
 | 命令 | 使用时机和结果 |
@@ -13,8 +14,11 @@ python -B "<skill-dir>/scripts/workflow.py" recommend --workspace . --no-hardwar
 | `plan` | 需要查看构建、烧录、调试、观测的候选和前置条件。读 `details.steps` 中的 `ready`、`blocked`、`commands` 和 `requires`。 |
 | `diagnose` | 需要定位工程、产物或本机程序和 Python 模块缺项。读 `details.issues` 和 `details.environment`。 |
 | `recommend` / `doctor` | 需要结合工具、探针、CMSIS Pack 和串口选择构建、烧录、调试和观测组合。两条命令提供相同发现与推荐。读 `details.hardware` 和 `details.recommendation`，其中包括备选组合及 `upgrade` 缺项。使用 `--no-hardware` 跳过探针和串口扫描。 |
+| `tool` | 用户提供完整路径后，登记到工程根 `mcustudio.json` 的 `tools` 段；后续 `diagnose` 和具体 Skill 优先读取。 |
 
 `plan` 和 `diagnose` 的工程发现覆盖 Keil、CMake/GCC 和 EIDE。其他工程入口按 [会话内执行构建](references/session-build.md) 读取对应 Skill。收到 `eide_legacy_json` 时，请用户用 VS Code 的 EIDE 扩展升级为 `.eide/eide.yml`，再重新发现。
+
+`diagnose` 同时解析本机原生工具：用户工具配置和工程 `mcustudio.json` 的 `tools`、环境变量、`PATH`、Windows 注册表和常见安装目录。Keil 支持 `MCU_UV4`、`KEIL_ROOT`、`KEIL_PATH`，IAR 支持 `MCU_BUILD_IAR`、`IAR_ROOT`、`EWARM_ROOT`。发现过程不递归扫描整个磁盘；仍找不到时停止，请用户提供完整路径，再用 `tool` 子命令登记。
 
 使用推荐结果时复用同次发现的 `details.recommendation.context` 中的 `pack`、`probes` 和 `serial_ports`，连接状态变化时重新发现。CMSIS-DAP/DAPLink 探针、目标、Pack 和 pyOCD 均可用时，推荐 `pyocd`。使用已有 Pack 路径。CH340、CP210 或 FTDI 等标识可缩小端口候选，仍须核对目标板实际连接的端口和接线。
 
@@ -39,7 +43,7 @@ python -B "<skill-dir>/scripts/workflow.py" recommend --workspace . --no-hardwar
 }
 ```
 
-Keil 可设置 `keil.project` 和 `keil.target`。EIDE 可设置 `eide.project`、`eide.config` 和已生成的 `eide.params_file`。OpenOCD 使用 `openocd.board`，或 `openocd.interface` 与 `openocd.target`。J-Link 烧录使用 `jlink.command_file`，RTT/SWO 观测由 `jlink.observe_argv` 描述对应原生客户端命令。工具路径在 Skill 本机配置的 `tools` 段设置，参见 [配置示例](config.example.json)。
+Keil 可设置 `keil.project` 和 `keil.target`。EIDE 可设置 `eide.project`、`eide.config` 和已生成的 `eide.params_file`。OpenOCD 使用 `openocd.board`，或 `openocd.interface` 与 `openocd.target`。J-Link 烧录使用 `jlink.command_file`，RTT/SWO 观测由 `jlink.observe_argv` 描述对应原生客户端命令。工具路径可设置在用户级工具配置、工程 `mcustudio.json` 的 `tools` 段或 Skill 本机配置的 `tools` 段，参见 [配置示例](config.example.json)。工程 `tools` 保存本机路径，不应提交到共享仓库。
 
 用 `pyocd` 规划烧录或调试需要 `workflow.pyocd.target` 和 `workflow.pyocd.pack`。可选项包括 `probe`、`frequency`、`gdb_port`。目标取当前工程器件，Keil 工程可读取所选 Target 的 `<Device>`。
 

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -90,5 +90,41 @@ console.log(JSON.stringify({ status: 'ok', command, contractVersion: request.con
     const generator = createProjectGenerator()
     await expect(generator.import(directory, manifest, { projectRoot: '/tmp/project', write: true }))
       .resolves.toMatchObject({ status: 'ok', command: 'import', contractVersion: 'project-generate/1', write: false })
+  })
+
+  it('copies optional middleware for an all-drivers plan and binds its files to confirmation', async () => {
+    const { directory, manifest } = temporarySkill(`import { mkdirSync } from 'node:fs'
+const command = process.argv[2]
+const request = JSON.parse(process.argv[process.argv.indexOf('--request') + 1])
+if (command === 'create') mkdirSync(request.projectRoot)
+console.log(JSON.stringify({ status: 'ok', command, projectRoot: request.projectRoot,
+  planHash: 'sha256:${'a'.repeat(64)}', driverCopy: request.driverCopy, files: [] }))
+`)
+    const sdkRoot = join(directory, 'sdk')
+    const middlewareFile = join(sdkRoot, 'Middlewares', 'Vendor', 'LICENSE.txt')
+    mkdirSync(join(sdkRoot, 'Middlewares', 'Vendor'), { recursive: true })
+    writeFileSync(middlewareFile, 'original license')
+    const projectRoot = join(directory, 'project')
+    const spec = { ...request(projectRoot), sdkRoot, driverCopy: 'all' as const }
+    const generator = createProjectGenerator()
+    const plan = await generator.plan(directory, manifest, spec)
+    expect(plan['files']).toEqual([expect.objectContaining({ target: 'Middlewares', includeInProject: false })])
+    const create = (planHash: unknown) => generator.create(directory, manifest, {
+      request: spec,
+      confirmation: {
+        packFingerprint: manifest.content_fingerprint, entrySha256: manifest.generator!.entrySha256,
+        planHash: String(planHash), projectRoot, sdkRoot, toolchain: spec.toolchain,
+      },
+    })
+    writeFileSync(middlewareFile, 'updated license')
+    await expect(create(plan['planHash'])).rejects.toThrow(/confirmation/)
+    expect(existsSync(projectRoot)).toBe(false)
+    const updated = await generator.plan(directory, manifest, spec)
+    await expect(create(updated['planHash'])).resolves.toMatchObject({ status: 'ok', planHash: updated['planHash'] })
+    const copied = join(projectRoot, 'Middlewares', 'Vendor', 'LICENSE.txt')
+    expect(readFileSync(copied, 'utf8')).toBe('updated license')
+    await expect(generator.verify(directory, manifest, spec, String(updated['planHash']))).resolves.toMatchObject({ status: 'ok' })
+    writeFileSync(copied, 'tampered')
+    await expect(generator.verify(directory, manifest, spec, String(updated['planHash']))).resolves.toMatchObject({ status: 'failed' })
   })
 })

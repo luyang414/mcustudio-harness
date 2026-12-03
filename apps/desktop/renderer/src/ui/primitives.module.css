@@ -1,0 +1,300 @@
+/* Shared first-party UI primitives. Every value comes from the token layer in
+ * styles/mcu-theme.css; no component owns a palette, size, or radius. */
+
+/* ---------- Button / IconButton ---------- */
+.button,
+.iconButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--mcu-space-1);
+  border: 1px solid transparent;
+  border-radius: var(--mcu-radius-sm);
+  background: transparent;
+  color: var(--mcu-ink);
+  font: inherit;
+  font-size: var(--mcu-font-secondary);
+  font-weight: var(--mcu-weight-medium);
+  line-height: var(--mcu-leading-caption);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.button.sm {
+  min-height: var(--mcu-control-sm);
+  padding: 0 var(--mcu-space-2);
+}
+
+.button.md {
+  min-height: var(--mcu-control);
+  padding: 0 var(--mcu-space-3);
+}
+
+.button.default {
+  border-color: var(--mcu-line);
+  background: var(--mcu-surface);
+}
+
+.button.primary {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-inverted);
+}
+
+.button.ghost {
+  border-color: transparent;
+  background: transparent;
+}
+
+.button.danger {
+  border-color: var(--mcu-line);
+  color: var(--mcu-error);
+}
+
+.button.default:hover:not(:disabled),
+.button.ghost:hover:not(:disabled) {
+  background: var(--mcu-surface-hover);
+}
+
+.button.primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.button.danger:hover:not(:disabled) {
+  background: var(--mcu-error-soft);
+}
+
+.button:disabled,
+.iconButton:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.iconButton {
+  width: var(--mcu-control);
+  height: var(--mcu-control);
+  padding: 0;
+  color: var(--mcu-ink-secondary);
+}
+
+.iconButton.sm {
+  width: var(--mcu-control-sm);
+  height: var(--mcu-control-sm);
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--mcu-surface-hover);
+  color: var(--mcu-ink);
+}
+
+/* ---------- Badge ---------- */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mcu-space-1);
+  max-width: 100%;
+  padding: 0 var(--mcu-space-2);
+  border: 1px solid var(--mcu-line-subtle);
+  border-radius: var(--mcu-radius-pill);
+  background: var(--mcu-surface-subtle);
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  line-height: var(--mcu-leading-caption);
+  white-space: nowrap;
+}
+
+.badge-success {
+  border-color: transparent;
+  background: var(--mcu-success-soft);
+  color: var(--mcu-success);
+}
+
+.badge-warning {
+  border-color: var(--mcu-warning);
+  background: transparent;
+  color: var(--mcu-warning);
+}
+
+.badge-danger {
+  border-color: transparent;
+  background: var(--mcu-error-soft);
+  color: var(--mcu-error);
+}
+
+.badge-info {
+  border-color: transparent;
+  background: var(--mcu-accent-soft);
+  color: var(--mcu-accent);
+}
+
+/* ---------- TabBar ---------- */
+.tabBar {
+  display: flex;
+  align-items: stretch;
+  gap: var(--mcu-space-1);
+  border-bottom: 1px solid var(--mcu-line-subtle);
+}
+
+.tab {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mcu-space-1);
+  margin-bottom: -1px;
+  padding: var(--mcu-space-2) var(--mcu-space-2);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: transparent;
+  color: var(--mcu-ink-secondary);
+  font: inherit;
+  font-size: var(--mcu-font-secondary);
+  font-weight: var(--mcu-weight-medium);
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--mcu-ink);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--mcu-ink);
+  border-bottom-color: var(--mcu-accent);
+}
+
+.tabIcon {
+  display: inline-flex;
+  flex: none;
+}
+
+/* ---------- Field / Inputs ---------- */
+.field {
+  display: grid;
+  gap: var(--mcu-space-1);
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-secondary);
+}
+
+.fieldLabel {
+  font-weight: var(--mcu-weight-medium);
+}
+
+.fieldHint {
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+}
+
+.fieldError {
+  color: var(--mcu-error);
+  font-size: var(--mcu-font-caption);
+}
+
+.input,
+.textarea,
+.select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--mcu-control);
+  padding: 0 var(--mcu-space-2);
+  border: 1px solid var(--mcu-line);
+  border-radius: var(--mcu-radius-sm);
+  background: var(--mcu-field);
+  color: var(--mcu-ink);
+  font: inherit;
+  font-size: var(--mcu-font-secondary);
+}
+
+.textarea {
+  min-height: var(--mcu-control-lg);
+  padding: var(--mcu-space-2);
+  line-height: var(--mcu-leading-body);
+  resize: vertical;
+}
+
+.input[aria-invalid='true'],
+.textarea[aria-invalid='true'],
+.select[aria-invalid='true'] {
+  border-color: var(--mcu-error);
+}
+
+.input:disabled,
+.textarea:disabled,
+.select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------- StatusPage / EmptyState ---------- */
+.statusPage {
+  display: grid;
+  justify-items: center;
+  gap: var(--mcu-space-3);
+  padding: var(--mcu-space-6) var(--mcu-space-4);
+  text-align: center;
+  color: var(--mcu-ink);
+}
+
+.statusTitle {
+  margin: 0;
+  font-size: var(--mcu-font-body);
+  font-weight: var(--mcu-weight-semibold);
+  line-height: var(--mcu-leading-body);
+}
+
+.statusDesc {
+  margin: 0;
+  max-width: 42ch;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
+  line-height: var(--mcu-leading-body);
+}
+
+.statusActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--mcu-space-2);
+  margin-top: var(--mcu-space-1);
+}
+
+.statusPage[data-status='error'] .statusTitle {
+  color: var(--mcu-error);
+}
+
+/* ---------- Disclosure ---------- */
+.disclosure {
+  border-top: 1px solid var(--mcu-line-subtle);
+}
+
+.disclosureSummary {
+  padding: var(--mcu-space-1) 0;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
+  font-weight: var(--mcu-weight-medium);
+  line-height: var(--mcu-leading-caption);
+  cursor: pointer;
+}
+
+.disclosureBody {
+  padding: var(--mcu-space-2) 0 var(--mcu-space-1);
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-secondary);
+}
+
+/* ---------- Focus / motion ---------- */
+.button:focus-visible,
+.iconButton:focus-visible,
+.tab:focus-visible,
+.input:focus-visible,
+.textarea:focus-visible,
+.select:focus-visible,
+.disclosureSummary:focus-visible {
+  outline: 1.5px solid var(--dsw-focus-ring-color, var(--mcu-accent));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .iconButton,
+  .tab {
+    transition: none;
+  }
+}

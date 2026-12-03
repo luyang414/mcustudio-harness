@@ -18,7 +18,7 @@ export interface CodingAgentPresetError {
   readonly code: CodingAgentPresetErrorCode
   readonly message: string
 }
-export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable'] as const
+export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable', 'knowledge-unavailable'] as const
 export type CodingSubmissionError = typeof CODING_SUBMISSION_ERRORS[number]
 
 export type CodingAction = { readonly context: CodingActionContext } & (

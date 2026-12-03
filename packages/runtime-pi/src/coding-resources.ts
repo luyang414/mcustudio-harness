@@ -44,7 +44,7 @@ export function mergeInstructionFiles(base: InstructionFiles, extraDirectories: 
       try {
         if (remaining <= 0 || !statSync(path).isFile() || statSync(path).size > MAX_SOURCE_BYTES) continue
         const content = readFileSync(path, 'utf8').replace(/^\uFEFF/u, '').trim()
-        if (!content || seen.has(content)) continue
+        if (!content || seen.has(content) || (basename(path) === 'CLAUDE.md' && content === '@AGENTS.md')) continue
         seen.add(content)
         const bytes = Buffer.byteLength(content, 'utf8')
         if (bytes <= remaining) {

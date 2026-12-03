@@ -1,8 +1,9 @@
-import { readKnowledgeContents, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { readKnowledgeContents, type KnowledgeSkillManifest, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
 import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
 export interface PreparedKnowledgeSkillInstall {
+  readonly manifest: KnowledgeSkillManifest
   readonly preview: Omit<KnowledgeSkillInstallPreview, 'token' | 'source'>
   readonly install: () => InstalledKnowledgeSkill
 }
@@ -33,6 +34,7 @@ export function prepareKnowledgeSkillInstall(
   const target = [kind, series ?? part].filter((value): value is string => typeof value === 'string' && value !== '').join(' · ')
   const contents = readKnowledgeContents(inspection.directory, manifest)
   return {
+    manifest,
     preview: {
       title: manifest.title,
       skillId: manifest.skill_id,

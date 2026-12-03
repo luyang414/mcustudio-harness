@@ -75,8 +75,20 @@ GENERATED_OUTPUT_SUFFIXES = {
 
 SOURCE_MANIFEST_SUFFIXES = {".c", ".h", ".s", ".ld", ".icf", ".uvprojx", ".ewp"}
 SOURCE_MANIFEST_SKIP = {
-    ".git", ".embeddedskills", "MDK-ARM", "EWARM", "EIDE", "Output", "output",
-    "Objects", "Listings", "RTE", "build", "dist", "node_modules", "__pycache__",
+    ".git",
+    ".embeddedskills",
+    "MDK-ARM",
+    "EWARM",
+    "EIDE",
+    "Output",
+    "output",
+    "Objects",
+    "Listings",
+    "RTE",
+    "build",
+    "dist",
+    "node_modules",
+    "__pycache__",
 }
 
 
@@ -134,7 +146,11 @@ def source_manifest_sha256(workspace: str, project: str) -> str:
             resolved = path.resolve()
         except OSError:
             continue
-        if resolved in seen or not resolved.is_file() or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES:
+        if (
+            resolved in seen
+            or not resolved.is_file()
+            or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES
+        ):
             continue
         if resolved == project_path:
             relative = f"project:{resolved.name}"
@@ -145,7 +161,9 @@ def source_manifest_sha256(workspace: str, project: str) -> str:
                 # External Drivers/IncludePath input: use the project-relative
                 # path so a copied sample keeps the same digest at a new root.
                 relative = f"external:{Path(os.path.relpath(resolved, project_path.parent.parent)).as_posix()}"
-            if resolved not in explicit and any(part in SOURCE_MANIFEST_SKIP for part in Path(relative).parts):
+            if resolved not in explicit and any(
+                part in SOURCE_MANIFEST_SKIP for part in Path(relative).parts
+            ):
                 continue
         seen.add(resolved)
         entries.append(f"{_sha256_file(resolved)}  {relative}")
@@ -156,7 +174,11 @@ def source_manifest_sha256(workspace: str, project: str) -> str:
             continue
         for path in candidate.rglob("*"):
             resolved = path.resolve()
-            if not resolved.is_file() or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES or resolved in seen:
+            if (
+                not resolved.is_file()
+                or resolved.suffix.lower() not in SOURCE_MANIFEST_SUFFIXES
+                or resolved in seen
+            ):
                 continue
             relative = f"external:{Path(os.path.relpath(resolved, project_path.parent.parent)).as_posix()}"
             seen.add(resolved)
@@ -273,7 +295,9 @@ def _collect_target_artifacts(project_path: Path, target: str) -> dict:
     if common is None:
         return {}
 
-    output_dir = _resolve_path(project_path.parent, common.findtext("OutputDirectory", default=""))
+    output_dir = _resolve_path(
+        project_path.parent, common.findtext("OutputDirectory", default="")
+    )
     output_name = common.findtext("OutputName", default="").strip() or project_path.stem
 
     candidates = {
@@ -295,7 +319,11 @@ def _collect_target_artifacts(project_path: Path, target: str) -> dict:
             (".hex", "hex_file"),
             (".bin", "bin_file"),
         ):
-            matches = sorted(output_dir.rglob(f"{output_name}*{suffix}"), key=lambda path: path.stat().st_mtime, reverse=True)
+            matches = sorted(
+                output_dir.rglob(f"{output_name}*{suffix}"),
+                key=lambda path: path.stat().st_mtime,
+                reverse=True,
+            )
             if matches:
                 details[key] = str(matches[0].resolve())
 
@@ -340,7 +368,9 @@ def _target_common_option(project_path: Path, target: str) -> tuple[Path | None,
     if common is None:
         return None, ""
 
-    output_dir = _resolve_path(project_path.parent, common.findtext("OutputDirectory", default=""))
+    output_dir = _resolve_path(
+        project_path.parent, common.findtext("OutputDirectory", default="")
+    )
     output_name = common.findtext("OutputName", default="").strip() or project_path.stem
     return output_dir if output_dir.exists() else None, output_name
 
@@ -393,7 +423,12 @@ def _next_actions(action: str, artifacts: dict) -> list[str]:
     return actions
 
 
-def _extract_uv4_error(action: str, proc: subprocess.CompletedProcess[str], log_file: Path, errorlevel_desc: str) -> dict:
+def _extract_uv4_error(
+    action: str,
+    proc: subprocess.CompletedProcess[str],
+    log_file: Path,
+    errorlevel_desc: str,
+) -> dict:
     log_tail = ""
     if log_file.exists():
         try:
@@ -402,9 +437,13 @@ def _extract_uv4_error(action: str, proc: subprocess.CompletedProcess[str], log_
         except OSError:
             log_tail = ""
 
-    combined = "\n".join(part for part in (proc.stdout, proc.stderr, log_tail) if part).strip()
+    combined = "\n".join(
+        part for part in (proc.stdout, proc.stderr, log_tail) if part
+    ).strip()
     if action == "flash":
-        flash_failed = re.search(r"(Flash Download failed\s+-\s+.+)", combined, re.IGNORECASE)
+        flash_failed = re.search(
+            r"(Flash Download failed\s+-\s+.+)", combined, re.IGNORECASE
+        )
         if flash_failed:
             return {"code": "flash_failed", "message": flash_failed.group(1).strip()}
         if re.search(r"Programming Failed!", combined, re.IGNORECASE):
@@ -425,13 +464,24 @@ def _extract_uv4_error(action: str, proc: subprocess.CompletedProcess[str], log_
     }
 
 
-def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, clean_first: bool = False, workspace: str = "") -> dict:
+def run_uv4(
+    uv4_exe: str,
+    action: str,
+    project: str,
+    target: str,
+    log_dir: str,
+    clean_first: bool = False,
+    workspace: str = "",
+) -> dict:
     project_path = Path(project).resolve()
     if not project_path.exists():
         return {
             "status": "error",
             "action": action,
-            "error": {"code": "project_not_found", "message": f"工程文件不存在: {project_path}"},
+            "error": {
+                "code": "project_not_found",
+                "message": f"工程文件不存在: {project_path}",
+            },
         }
 
     if not os.path.isfile(uv4_exe):
@@ -460,7 +510,9 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
 
     # Capture the inputs before UV4 starts; a source edit during compilation
     # must invalidate the artifact even if both post-run hashes agree.
-    source_manifest = source_manifest_sha256(workspace or str(project_path.parent.parent), str(project_path))
+    source_manifest = source_manifest_sha256(
+        workspace or str(project_path.parent.parent), str(project_path)
+    )
     build_started = time.time()
 
     try:
@@ -478,7 +530,10 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
         return {
             "status": "error",
             "action": action,
-            "error": {"code": "timeout", "message": f"UV4.exe 执行超时({UV4_TIMEOUT_SEC}s)"},
+            "error": {
+                "code": "timeout",
+                "message": f"UV4.exe 执行超时({UV4_TIMEOUT_SEC}s)",
+            },
         }
     except Exception as exc:  # pragma: no cover - 兜底异常
         return {
@@ -494,10 +549,18 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
 
     log_present = log_file.is_file()
     metrics = parse_log(str(log_file))
-    _, errorlevel_desc = ERRORLEVEL_MAP.get(proc.returncode, ("error", f"未知返回码: {proc.returncode}"))
-    status = "error" if not log_present or proc.returncode >= 2 or metrics["errors"] > 0 else "ok"
+    _, errorlevel_desc = ERRORLEVEL_MAP.get(
+        proc.returncode, ("error", f"未知返回码: {proc.returncode}")
+    )
+    status = (
+        "error"
+        if not log_present or proc.returncode >= 2 or metrics["errors"] > 0
+        else "ok"
+    )
 
-    source_manifest_after = source_manifest_sha256(workspace or str(project_path.parent.parent), str(project_path))
+    source_manifest_after = source_manifest_sha256(
+        workspace or str(project_path.parent.parent), str(project_path)
+    )
     artifacts = _collect_target_artifacts(project_path, target)
     stale_artifacts: list[str] = []
     if action in ("build", "rebuild") and status == "ok":
@@ -507,7 +570,10 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
                 continue
             artifact_path = Path(str(value))
             try:
-                if not artifact_path.is_file() or artifact_path.stat().st_mtime < build_started - 2:
+                if (
+                    not artifact_path.is_file()
+                    or artifact_path.stat().st_mtime < build_started - 2
+                ):
                     stale_artifacts.append(key)
             except OSError:
                 stale_artifacts.append(key)
@@ -542,7 +608,10 @@ def run_uv4(uv4_exe: str, action: str, project: str, target: str, log_dir: str, 
         "details": details,
     }
     if details.get("source_changed_during_build"):
-        result["error"] = {"code": "source_changed_during_build", "message": "构建期间源码摘要发生变化，构建回执不可归属"}
+        result["error"] = {
+            "code": "source_changed_during_build",
+            "message": "构建期间源码摘要发生变化，构建回执不可归属",
+        }
     elif status == "error":
         result["error"] = _extract_uv4_error(action, proc, log_file, errorlevel_desc)
 
@@ -570,7 +639,9 @@ def main() -> None:
     parser.add_argument("--log-dir", default=None, help="日志输出目录")
     parser.add_argument("--clean-first", action="store_true", help="rebuild 时先 clean")
     parser.add_argument("--config", default=None, help="skill config.json 路径")
-    parser.add_argument("--workspace", default=None, help="workspace 根目录，默认当前目录")
+    parser.add_argument(
+        "--workspace", default=None, help="workspace 根目录，默认当前目录"
+    )
     parser.add_argument("--json", action="store_true", dest="as_json")
     args = parser.parse_args()
 
@@ -592,6 +663,7 @@ def main() -> None:
             args.uv4,
             config=local_config,
             config_keys=["uv4_exe"],
+            workspace=str(workspace),
         )
 
         candidate = uv4_exe or "UV4"
@@ -634,8 +706,12 @@ def main() -> None:
             parameter_sources["target"] = "state:target"
 
         # log_dir: CLI > 工程级配置 > 环境级配置 > 默认值(.embeddedskills/build)
-        log_dir_raw = args.log_dir or project_config.get("log_dir") or local_config.get("log_dir")
-        log_dir = _resolve_workspace_path(workspace, log_dir_raw, ".embeddedskills/build")
+        log_dir_raw = (
+            args.log_dir or project_config.get("log_dir") or local_config.get("log_dir")
+        )
+        log_dir = _resolve_workspace_path(
+            workspace, log_dir_raw, ".embeddedskills/build"
+        )
         if args.log_dir:
             parameter_sources["log_dir"] = "cli"
         elif project_config.get("log_dir"):
@@ -664,7 +740,9 @@ def main() -> None:
             print(f"错误: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    if args.action == "flash" and not check_last_build_ok(log_dir, project, target or ""):
+    if args.action == "flash" and not check_last_build_ok(
+        log_dir, project, target or ""
+    ):
         result = make_result(
             status="error",
             action="flash",
@@ -727,7 +805,9 @@ def main() -> None:
         artifact_hashes = artifact_sha256(artifacts)
         details["artifact_sha256"] = artifact_hashes
         details["target"] = target or ""
-        summary = _build_summary(args.action, raw_result["status"], raw_result["metrics"])
+        summary = _build_summary(
+            args.action, raw_result["status"], raw_result["metrics"]
+        )
         state_info = None
         if args.action in ("build", "rebuild") and raw_result["status"] == "ok":
             state_info = update_state_entry(
@@ -805,7 +885,10 @@ def main() -> None:
             print(f"  Debug: {result['artifacts']['debug_file']}")
     else:
         error = result.get("error", {})
-        print(f"[{args.action}] 失败 — {error.get('message', result['summary'])}", file=sys.stderr)
+        print(
+            f"[{args.action}] 失败 — {error.get('message', result['summary'])}",
+            file=sys.stderr,
+        )
         if result.get("details", {}).get("log_file"):
             print(f"  日志: {result['details']['log_file']}", file=sys.stderr)
         sys.exit(1)

@@ -7,7 +7,7 @@ import { KnowledgeSkillStore, TemplateStore, projectSkillDigest } from '../../sr
 
 const PUYA_TEMPLATE = join(import.meta.dirname, 'project-templates-puya')
 const SERIES_PROFILE = 'references/knowledge/project/profiles/PY32F072E.json'
-const PUYA_SKILL = join(import.meta.dirname, '..', '..', 'resources', 'embeddedskills', 'firmware-workflow', 'vendors', 'puya', 'SKILL.md')
+const PUYA_SKILL = join(import.meta.dirname, 'project-template-skill-puya.md')
 
 function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex')
@@ -19,7 +19,7 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(target, content, 'utf8')
 }
 
-export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): string {
+export function buildPuyaTemplateSource(seriesProfileInKnowledge = false, sdkVersions: readonly string[] = ['1.1.2']): string {
   const root = mkdtempSync(join(tmpdir(), 'template-puya-'))
   cpSync(PUYA_TEMPLATE, root, { recursive: true })
   const skill = readFileSync(PUYA_SKILL, 'utf8')
@@ -48,10 +48,10 @@ export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): strin
     vendor: 'puya',
     title: '普冉模板',
     templateKind: 'starter',
-    supports: [{
+    supports: sdkVersions.map(sdkVersion => ({
       series: 'PY32F072E', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
-      library: 'HAL', toolchain: 'MDK-ARM', sdkVersion: '1.1.2', devicePack: 'Puya.PY32F0xx_DFP.1.2.6',
-    }],
+      library: 'HAL', toolchain: 'MDK-ARM', sdkVersion, devicePack: 'Puya.PY32F0xx_DFP.1.2.6',
+    })),
     skill: { entry: 'SKILL.md', references: [] },
     generator: old.generator,
     files,
@@ -63,7 +63,7 @@ export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): strin
   return root
 }
 
-export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileInKnowledge = false): string {
+export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileInKnowledge = false, profile?: string): string {
   const root = mkdtempSync(join(tmpdir(), 'knowledge-puya-'))
   const skill = '---\nname: kb-mcu-puya-py32f072e\ndescription: Demo PY32F072E knowledge.\n---\n# Demo\n'
   const sdkSource = {
@@ -88,7 +88,7 @@ export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileIn
     'SKILL.md': skill,
     'references/sources/manifest.json': contents,
     [`${sdkPath}/version.txt`]: '1.1.2\n',
-    ...(seriesProfileInKnowledge ? { [SERIES_PROFILE]: readFileSync(join(PUYA_TEMPLATE, SERIES_PROFILE), 'utf8') } : {}),
+    ...(seriesProfileInKnowledge ? { [SERIES_PROFILE]: profile ?? readFileSync(join(PUYA_TEMPLATE, SERIES_PROFILE), 'utf8') } : {}),
     ...(legacyContents ? {
       [datasheetPath]: 'datasheet',
       [`${sdkPath}/Packs/MDK/Puya.PY32F0xx_DFP.1.2.7.pack`]: 'device pack',
@@ -129,11 +129,11 @@ export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileIn
   return root
 }
 
-export function installStudioResources(preferences: string, seriesProfileInKnowledge = false): { readonly reviewFile: string; readonly template: ReturnType<TemplateStore['install']> } {
+export function installStudioResources(preferences: string, seriesProfileInKnowledge = false, profile?: string): { readonly reviewFile: string; readonly template: ReturnType<TemplateStore['install']> } {
   const templateStore = new TemplateStore({ root: join(preferences, 'project-templates') })
   const template = templateStore.install(buildPuyaTemplateSource(seriesProfileInKnowledge))
   const knowledgeStore = new KnowledgeSkillStore({ root: join(preferences, 'knowledge') })
-  knowledgeStore.install(buildPuyaKnowledgeSource(false, seriesProfileInKnowledge))
+  knowledgeStore.install(buildPuyaKnowledgeSource(false, seriesProfileInKnowledge, profile))
   const reviewFile = join(preferences, 'knowledge-reviews.json')
   writeFileSync(reviewFile, JSON.stringify({
     format: 'mcu-desktop-knowledge-reviews/0.1',

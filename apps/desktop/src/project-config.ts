@@ -1,17 +1,19 @@
 /**
- * 工程资料：读取并校验工程根的 `mcustudio.json` 中用户登记的硬件资料。
+ * 读取、校验并保存工程根 `mcustudio.json` 中用户登记的工程资料。
  *
- * 共享配置只包含用户登记的工程资料，不授予任何权限，也不包含本机工具路径。
- * 构建入口由 embeddedskills 执行，本模块不再读取构建定义。
+ * 共享配置只包含用户登记的工程资料，不授予任何权限；`tools` 段可保存用户确认过的
+ * 本机工具路径，离开本机时应删除或忽略。构建入口由 embeddedskills 执行，本模块不读取构建定义。
  */
 import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
 import {
-  PROJECT_DETAIL_TEXT_LIMIT,
+  PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES,
   type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch, type ProjectDetailsSaveResult, type ProjectDetailsSnapshot,
+  type ProjectMetadata, type ProjectMetadataPatch,
 } from './project-details.js'
+import { inspectProjectFiles } from './project-mcu.js'
 
 export type { HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
 export { readProjectClockInputs, readProjectClockSnapshot } from '@agent-desktop/desktop-host/knowledge'
@@ -86,12 +88,62 @@ function detailsFrom(config: Record<string, unknown>): ProjectDetails {
   return hardware === undefined ? {} : { hardware }
 }
 
+function projectMetadata(config: Record<string, unknown>): ProjectMetadata | undefined {
+  const project = isRecord(config['project']) ? config['project'] : {}
+  const sdk = isRecord(project['sdk']) ? project['sdk'] : {}
+  const label = (value: unknown) => typeof value === 'string' && value.trim() !== '' ? value.trim().slice(0, 256) : undefined
+  const displayName = label(project['name']) ?? label(config['displayName'])
+  const toolchain = label(project['toolchain'])
+  const library = label(project['library'])
+  const sdkVersion = label(sdk['version'])
+  const mode = project['libraryCopy']
+  const metadata: ProjectMetadata = {
+    ...(displayName === undefined ? {} : { displayName }),
+    ...(toolchain === undefined ? {} : { toolchain }),
+    ...(library === undefined ? {} : { library }),
+    ...(sdkVersion === undefined ? {} : { sdkVersion }),
+    ...(mode === 'all' || mode === 'need' ? { driverCopy: mode } : {}),
+  }
+  return Object.keys(metadata).length === 0 ? undefined : metadata
+}
+
 function validateDetailsPatch(input: unknown): ProjectDetailsPatch {
   if (isPlainRecord(input) && Reflect.ownKeys(input).length === 1) {
     const hardware = readHardware(Object.getOwnPropertyDescriptor(input, 'hardware')?.value)
     if (hardware !== undefined) return { hardware }
+    const project: unknown = Object.getOwnPropertyDescriptor(input, 'project')?.value
+    if (isPlainRecord(project)) return { project: validateMetadataPatch(project) }
   }
   throw new Error('工程资料格式无效，请检查料号与封装。')
+}
+
+function validateMetadataPatch(input: Record<string, unknown>): ProjectMetadataPatch {
+  const keys = Reflect.ownKeys(input)
+  const supported = ['toolchain', 'library', 'sdkVersion', 'driverCopy']
+  const invalid = () => new Error('工程信息格式无效，请检查工具链、库类型、SDK 版本和驱动文件。')
+  if (keys.length === 0 || keys.some(key => typeof key !== 'string' || !supported.includes(key))) throw invalid()
+  const fields = Object.fromEntries(keys.map(key => [key, PROJECT_DETAIL_TEXT_LIMIT]))
+  const patch = readDraft<ProjectMetadataPatch>(input, fields)
+  if (patch === undefined || Object.values(patch).some(value => value === '')
+    || (patch.library !== undefined && !PROJECT_LIBRARY_TYPES.some(value => value === patch.library))
+    || (patch.driverCopy !== undefined && patch.driverCopy !== 'all' && patch.driverCopy !== 'need')) throw invalid()
+  return patch
+}
+
+function applyMetadata(config: Record<string, unknown>, patch: ProjectMetadataPatch): Record<string, unknown> {
+  const project = config['project']
+  if (project !== undefined && !isRecord(project)) throw new Error('mcustudio.json 的 project 必须是对象。')
+  const sdk = project?.['sdk']
+  if (patch.sdkVersion !== undefined && sdk !== undefined && !isRecord(sdk)) {
+    throw new Error('mcustudio.json 的 project.sdk 必须是对象。')
+  }
+  return {
+    ...project,
+    ...(patch.toolchain === undefined ? {} : { toolchain: patch.toolchain }),
+    ...(patch.library === undefined ? {} : { library: patch.library }),
+    ...(patch.sdkVersion === undefined ? {} : { sdk: { ...(isRecord(sdk) ? sdk : {}), version: patch.sdkVersion } }),
+    ...(patch.driverCopy === undefined ? {} : { libraryCopy: patch.driverCopy }),
+  }
 }
 
 function sameFile(left: BigIntStats, right: BigIntStats): boolean {
@@ -156,9 +208,11 @@ function readDetailsConfig(projectRoot: string, allowCreate = false) {
 export function readProjectDetailsSnapshot(root: string): ProjectDetailsSnapshot {
   try {
     const current = readDetailsConfig(root, true)
+    const metadata = projectMetadata(current.config)
     return {
       details: detailsFrom(current.config),
       detailsRevision: current.file === undefined ? null : configRevision(current.source),
+      ...(metadata === undefined ? {} : { metadata }),
     }
   } catch {
     return { details: {} }
@@ -176,22 +230,29 @@ const losslessJson = JSON as JSON & {
   rawJSON(source: string): unknown
 }
 
-/** 只更新硬件资料节。调用者提供已登记的工程根，失败通过异常报告。 */
+/** 合并当前表单编辑的工程资料，保留其他配置与创建回执。 */
 export function saveProjectDetails(root: string, input: unknown, expectedRevision?: string | null): ProjectDetailsSaveResult {
   const patch = validateDetailsPatch(input)
   const current = readDetailsConfig(root, true)
   const revision = current.file === undefined ? null : configRevision(current.source)
   const stale = (): Error => new Error('mcustudio.json 已变更，请重新读取工程资料后保存。')
-  if (expectedRevision !== undefined && expectedRevision !== revision) throw stale()
+  if (('project' in patch || expectedRevision !== undefined) && expectedRevision !== revision) throw stale()
+  if ('project' in patch && patch.project.toolchain !== undefined
+    && !inspectProjectFiles(current.root).buildEntries.some(entry => entry.toolchain === patch.project.toolchain)) {
+    throw new Error('未找到所选工具链对应的工程文件，请重新读取工程信息。')
+  }
   const previousDetails = detailsFrom(current.config)
-  if (JSON.stringify(current.config['hardware']) === JSON.stringify(patch.hardware)) {
+  if ('hardware' in patch && JSON.stringify(current.config['hardware']) === JSON.stringify(patch.hardware)) {
     return expectedRevision === undefined ? previousDetails : { ...previousDetails, detailsRevision: revision }
   }
 
   const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
     typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
   )) as Record<string, unknown>
-  const next = `${JSON.stringify({ ...preserved, hardware: patch.hardware }, null, 2)}\n`
+  const updated = 'hardware' in patch
+    ? { ...preserved, hardware: patch.hardware }
+    : { ...preserved, project: applyMetadata(preserved, patch.project) }
+  const next = `${JSON.stringify(updated, null, 2)}\n`
   const assertCurrent = (): void => {
     const directory = lstatSync(current.root, { bigint: true })
     const file = lstatSync(current.path, { bigint: true, throwIfNoEntry: false })
@@ -226,8 +287,10 @@ export function saveProjectDetails(root: string, input: unknown, expectedRevisio
     try { rmSync(temporary, { force: true }) } catch { /* Preserve the write failure. */ }
     throw error
   }
+  const metadata = 'project' in patch ? projectMetadata(updated) : undefined
   return {
-    ...previousDetails, ...patch,
+    ...detailsFrom(updated),
+    ...(metadata === undefined ? {} : { metadata }),
     ...(expectedRevision === undefined ? {} : { detailsRevision: configRevision(next) }),
   }
 }
@@ -246,7 +309,7 @@ export function saveProjectConfig(
   const assertExpected = (): void => {
     if (expected === undefined) return
     if (configDigest(current.path) !== expected) {
-      throw new Error('mcustudio.json 已变化，预览过期；请重新导入。')
+      throw new Error('mcustudio.json 已变化，预览过期；请重新读取工程配置。')
     }
   }
   assertExpected()
@@ -314,6 +377,36 @@ function parseProjectKnowledgePins(value: unknown, path: string): readonly Proje
     ids.add(skillId)
     return { skillId, version, contentFingerprint }
   })
+}
+
+/** Prepare the one config update that the knowledge store journals as a project reference. */
+export function prepareProjectKnowledgeAssociation(
+  root: string, inputHardware: HardwareDraft, pin: ProjectKnowledgePin, expectedRevision: string | null,
+) {
+  const hardware = readHardware(inputHardware)
+  if (!hardware?.part || !hardware.packageName || !pin.skillId.startsWith('kb-mcu-')) {
+    throw new Error('请为当前工程选择 MCU 料号、封装与知识包。')
+  }
+  const current = readDetailsConfig(root, true)
+  const revision = current.file === undefined ? null : configRevision(current.source)
+  if (revision !== expectedRevision) throw new Error('mcustudio.json 已变化，请重新读取工程资料后关联。')
+  const previous = parseProjectKnowledgePins(current.config['knowledgeSkills'] ?? [], 'mcustudio.json:knowledgeSkills')
+  const next = parseProjectKnowledgePins(
+    [...previous.filter(value => !value.skillId.startsWith('kb-mcu-')), pin], 'mcustudio.json:knowledgeSkills',
+  )
+  const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
+    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
+  )) as Record<string, unknown>
+  return {
+    previous, next,
+    save() {
+      const directory = lstatSync(current.root, { bigint: true })
+      if (!directory.isDirectory() || !sameFile(current.directory, directory)) {
+        throw new Error('工程目录已变更，请重新读取后关联。')
+      }
+      saveProjectConfig(current.root, { ...preserved, schemaVersion: 1, hardware, knowledgeSkills: next }, { expectedSha256: revision })
+    },
+  }
 }
 
 /** 读取工程锁；文件缺失视为空锁，格式错误失败关闭。 */

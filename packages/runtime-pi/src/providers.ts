@@ -35,7 +35,10 @@ export interface CustomEndpointModelView {
   id: string
   name?: string
   contextWindow?: number | null
+  maxTokens?: number | null
   reasoning?: boolean
+  /** 模型支持的推理档位（取自端点 /models 或 models.json 的 thinkingLevelMap 回读）。 */
+  reasoningEfforts?: readonly string[]
   vision?: boolean
 }
 
@@ -92,12 +95,16 @@ export async function listProviderStatus(runtime: ModelRuntime, paths: ProviderP
     const status = runtime.getProviderAuthStatus(provider.id)
     // 新 runtime 未做可用性刷新时 getProviderAuthStatus 可能仍报 false；已存凭据（auth.json/models.json）同样是“已配置”信号。
     const credential = credentialType.get(provider.id)
-    const configured = status.configured || credential !== undefined
+    // 回环自定义服务器默认不校验 key：没有凭据也算「已连接、可直接用」。
+    const loopbackReady = credential === undefined && isLoopbackBaseUrl((provider as { baseUrl?: string }).baseUrl)
+    const configured = status.configured || credential !== undefined || loopbackReady
     const modelCount = runtime.getModels(provider.id).length
     const apiKeyLogin = Boolean(provider.auth?.apiKey?.login)
     const canLogout = credential !== undefined && (credential === 'api_key' || credential === 'oauth')
     const kind: ProviderAuthKind | undefined = configured
-      ? (status.source === undefined ? (credential === 'oauth' ? 'oauth' : 'api-key') : sourceKind(status.source))
+      ? (isCustomEndpointId(provider.id)
+        ? 'models-json'
+        : status.source === undefined ? (credential === 'oauth' ? 'oauth' : 'api-key') : sourceKind(status.source))
       : undefined
     return {
       id: provider.id,
@@ -164,6 +171,64 @@ function writeModelsJson(modelsPath: string, value: Record<string, unknown>): vo
   renameSync(temporary, modelsPath)
 }
 
+/** Pi 支持的标准推理档位（顺序即展示顺序）。 */
+const REASONING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
+
+function isReasoningLevel(value: string): boolean {
+  return (REASONING_LEVELS as readonly string[]).includes(value)
+}
+
+/** 只接受正有限数并取整，用于端点 /models 里各种别名的窗口/上限字段。 */
+function positiveInt(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.trunc(value) : undefined
+}
+
+/** 端点是否声明图片输入（OpenAI 风格 input 或 Magpie/OpenRouter 风格 modalities.input）。 */
+function inputHasImage(row: Record<string, unknown>): boolean {
+  const modalities = row['modalities']
+  if (typeof modalities === 'object' && modalities !== null) {
+    const input = (modalities as Record<string, unknown>)['input']
+    if (Array.isArray(input) && input.includes('image')) return true
+  }
+  const input = row['input']
+  return Array.isArray(input) && input.includes('image')
+}
+
+/** 回环 baseUrl 视为默认不校验 key 的本机服务（与安全文档一致），无凭据也可直接使用。 */
+function isLoopbackBaseUrl(baseUrl: string | undefined): boolean {
+  if (baseUrl === undefined || baseUrl.trim() === '') return false
+  try {
+    const host = new URL(baseUrl).hostname.toLowerCase()
+    return host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '0.0.0.0' || host.endsWith('.localhost')
+  } catch {
+    return false
+  }
+}
+
+/** 从端点 /models 的 reasoning_levels 或 supported_reasoning_levels[].effort 归一出推理档位。 */
+function reasoningEffortsFromRow(row: Record<string, unknown>): readonly string[] | undefined {
+  const found = new Set<string>()
+  const levels = row['reasoning_levels']
+  if (Array.isArray(levels)) {
+    for (const level of levels) if (typeof level === 'string' && isReasoningLevel(level)) found.add(level)
+  }
+  const supported = row['supported_reasoning_levels']
+  if (Array.isArray(supported)) {
+    for (const entry of supported) {
+      const effort = (typeof entry === 'object' && entry !== null ? entry as Record<string, unknown> : {})['effort']
+      if (typeof effort === 'string' && isReasoningLevel(effort)) found.add(effort)
+    }
+  }
+  return found.size === 0 ? undefined : REASONING_LEVELS.filter((level) => found.has(level))
+}
+
+/** 把「支持的档位」展开成 Pi 的 thinkingLevelMap：支持的原值映射到自身，其余置 null。 */
+function thinkingMapOf(levels: readonly string[]): Record<string, string | null> {
+  const map: Record<string, string | null> = Object.fromEntries(REASONING_LEVELS.map((level) => [level, null]))
+  for (const level of levels) if (isReasoningLevel(level)) map[level] = level
+  return map
+}
+
 function customEndpointFromRaw(id: string, raw: unknown): CustomEndpointView {
   const entry = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>
   const models = Array.isArray(entry['models']) ? entry['models'] : []
@@ -174,11 +239,19 @@ function customEndpointFromRaw(id: string, raw: unknown): CustomEndpointView {
     baseUrl: typeof entry['baseUrl'] === 'string' ? (entry['baseUrl'] as string) : '',
     models: models.map((model): CustomEndpointModelView => {
       const m = (typeof model === 'object' && model !== null ? model : {}) as Record<string, unknown>
+      const reasoning = m['reasoning'] === true
+      const rawMap = m['thinkingLevelMap']
+      const efforts = thinkingLevelsOf({
+        reasoning,
+        ...(rawMap === undefined ? {} : { thinkingLevelMap: rawMap as Record<string, string | null | undefined> | null }),
+      })
       return {
         id: typeof m['id'] === 'string' ? (m['id'] as string) : '',
         ...(typeof m['name'] === 'string' ? { name: m['name'] as string } : {}),
         ...(typeof m['contextWindow'] === 'number' ? { contextWindow: m['contextWindow'] as number } : {}),
-        ...(typeof m['reasoning'] === 'boolean' ? { reasoning: m['reasoning'] as boolean } : {}),
+        ...(typeof m['maxTokens'] === 'number' ? { maxTokens: m['maxTokens'] as number } : {}),
+        ...(reasoning ? { reasoning: true } : {}),
+        ...(efforts.length > 0 ? { reasoningEfforts: efforts } : {}),
         ...(Array.isArray(m['input']) && (m['input'] as unknown[]).includes('image') ? { vision: true } : {}),
       }
     }),
@@ -224,7 +297,15 @@ export function saveCustomEndpoint(paths: ProviderPaths, input: SaveCustomEndpoi
       id: model.id,
       ...(model.name === undefined ? {} : { name: model.name }),
       ...(model.contextWindow === undefined || model.contextWindow === null ? {} : { contextWindow: model.contextWindow }),
-      ...(model.reasoning === true ? { reasoning: true } : {}),
+      ...(model.maxTokens === undefined || model.maxTokens === null ? {} : { maxTokens: model.maxTokens }),
+      ...(model.reasoning === true
+        ? {
+            reasoning: true,
+            ...(model.reasoningEfforts === undefined || model.reasoningEfforts.length === 0
+              ? {}
+              : { thinkingLevelMap: thinkingMapOf(model.reasoningEfforts) }),
+          }
+        : {}),
       ...(model.vision === true ? { input: ['text', 'image'] } : {}),
     })),
   }
@@ -275,8 +356,11 @@ export async function listModelCatalog(
   const configured = new Set(credentials.map((row) => row.providerId))
   const entries: ModelCatalogEntryView[] = []
   for (const provider of runtime.getProviders()) {
-    const providerConfigured = configured.has(provider.id) || runtime.getProviderAuthStatus(provider.id).configured
-    if (!providerConfigured) continue
+    // 有凭据、Pi 判定已配置，或回环本机服务（默认不校验 key）都算“可用”。
+    const providerUsable = configured.has(provider.id)
+      || runtime.getProviderAuthStatus(provider.id).configured
+      || isLoopbackBaseUrl((provider as { baseUrl?: string }).baseUrl)
+    if (!providerUsable) continue
     for (const original of runtime.getModels(provider.id)) {
       const model = applyModelMetadata(original, metadataFor?.(provider.id, original.id))
       const originalEfforts = thinkingLevelsOf(original)
@@ -377,7 +461,19 @@ export async function probeCustomEndpoint(input: { baseUrl: string; apiKey?: str
     .map((row): CustomEndpointModelView | undefined => {
       const m = (typeof row === 'object' && row !== null ? row : {}) as Record<string, unknown>
       const id = typeof m['id'] === 'string' ? m['id'] : undefined
-      return id === undefined ? undefined : { id, ...(typeof m['name'] === 'string' ? { name: m['name'] as string } : {}) }
+      if (id === undefined) return undefined
+      const contextWindow = positiveInt(m['context_window']) ?? positiveInt(m['context_length']) ?? positiveInt(m['max_input_tokens'])
+      const maxTokens = positiveInt(m['max_output_tokens']) ?? positiveInt(m['max_tokens'])
+      const efforts = reasoningEffortsFromRow(m)
+      return {
+        id,
+        ...(typeof m['name'] === 'string' ? { name: m['name'] as string } : {}),
+        ...(contextWindow === undefined ? {} : { contextWindow }),
+        ...(maxTokens === undefined ? {} : { maxTokens }),
+        ...(m['reasoning'] === true || efforts !== undefined ? { reasoning: true } : {}),
+        ...(efforts === undefined ? {} : { reasoningEfforts: efforts }),
+        ...(inputHasImage(m) ? { vision: true } : {}),
+      }
     })
     .filter((model): model is CustomEndpointModelView => model !== undefined)
 }

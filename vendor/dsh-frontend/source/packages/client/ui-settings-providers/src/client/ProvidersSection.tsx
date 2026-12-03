@@ -29,7 +29,9 @@ export interface EndpointModelView {
   id: string
   name?: string
   contextWindow?: number | null
+  maxTokens?: number | null
   reasoning?: boolean
+  reasoningEfforts?: readonly string[]
   vision?: boolean
 }
 export interface EndpointView {
@@ -39,6 +41,16 @@ export interface EndpointView {
   models: readonly EndpointModelView[]
   hasKey: boolean
 }
+/** 自定义服务器的一键预设：只填 name + baseUrl，模型仍由「探测模型」从端点实时拉取。 */
+export interface EndpointPreset {
+  id: string
+  labelKey: ProvidersKey
+  name: string
+  baseUrl: string
+}
+export const ENDPOINT_PRESETS: readonly EndpointPreset[] = [
+  { id: 'magpie', labelKey: 'presetMagpie', name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1' },
+]
 export type ProviderRequestView =
   | { op: 'status' }
   | { op: 'setApiKey'; providerId: string; apiKey: string }
@@ -60,6 +72,20 @@ type ProvidersProps = PropsRuntime<'settings.section'> & PropsLocale<'settings.p
 function fmt(tpl: string, params?: Record<string, string | number>): string {
   if (params === undefined) return tpl
   return tpl.replace(/\{(\w+)\}/g, (_, k: string) => String(params[k] ?? `{${k}}`))
+}
+
+function formatTokens(n: number): string {
+  return n >= 1_000_000 ? `${Math.round(n / 100_000) / 10}M` : n >= 1_000 ? `${Math.round(n / 1_000)}K` : String(n)
+}
+
+/** 模型列表里的元数据后缀：上下文 / 输出上限 / 推理档位 / 视觉。 */
+function modelMetaLabel(model: EndpointModelView, t: (key: ProvidersKey) => string): string {
+  const parts: string[] = []
+  if (typeof model.contextWindow === 'number' && model.contextWindow > 0) parts.push(formatTokens(model.contextWindow))
+  if (typeof model.maxTokens === 'number' && model.maxTokens > 0) parts.push(`${t('outputLabel')} ${formatTokens(model.maxTokens)}`)
+  if (model.reasoningEfforts !== undefined && model.reasoningEfforts.length > 0) parts.push(model.reasoningEfforts.join(' / '))
+  if (model.vision === true) parts.push(t('visionLabel'))
+  return parts.length === 0 ? '' : ` · ${parts.join(' · ')}`
 }
 
 export function ProvidersSection(props: ProvidersProps) {
@@ -132,6 +158,12 @@ export function ProvidersSection(props: ProvidersProps) {
     } catch { setNotice({ tone: 'err', text: t('probeFailed') }) }
   })
 
+  const applyPreset = (preset: EndpointPreset) => {
+    const draft: EndpointDraft = { name: preset.name, baseUrl: preset.baseUrl, apiKey: '', models: [] }
+    setEditing(draft)
+    void probe(draft, setEditing)
+  }
+
   if (failed && status === undefined) {
     return <div className={css.page}>
       <p className={css.muted}>{t('loadFailed')}</p>
@@ -188,7 +220,13 @@ export function ProvidersSection(props: ProvidersProps) {
         <Button variant="outline" size="sm" disabled={busy} onClick={() => void removeEndpoint(e.id)}>{t('remove')}</Button>
       </div>)}
       {editing === undefined
-        ? <div className={css.actions}><Button variant="outline" size="sm" onClick={() => setEditing({ name: '', baseUrl: '', apiKey: '', models: [] })}>{t('addServer')}</Button></div>
+        ? <div className={css.actions}>
+          {ENDPOINT_PRESETS.map((preset) => (
+            <Button key={preset.id} variant="outline" size="sm" disabled={busy}
+              onClick={() => applyPreset(preset)}>{t('usePreset', { name: t(preset.labelKey) })}</Button>
+          ))}
+          <Button variant="outline" size="sm" onClick={() => setEditing({ name: '', baseUrl: '', apiKey: '', models: [] })}>{t('addServer')}</Button>
+        </div>
         : <EndpointEditor draft={editing} busy={busy} t={t} onChange={setEditing}
             onProbe={() => probe(editing, setEditing)} onSave={() => void saveEndpoint(editing)} onCancel={() => setEditing(undefined)} />}
       {status === undefined ? null : <p className={css.muted}>{t('paths', { modelsPath: status.modelsPath })}</p>}
@@ -230,7 +268,7 @@ function EndpointEditor(props: {
     <div className={css.field}>
       <label className={css.label}>{t('models')}</label>
       {draft.models.length === 0 ? <p className={css.muted}>{t('noModels')}</p>
-        : <ul className={css.modelList}>{draft.models.map((m) => <li key={m.id}>{m.id}</li>)}</ul>}
+        : <ul className={css.modelList}>{draft.models.map((m) => <li key={m.id}>{m.id}{modelMetaLabel(m, t)}</li>)}</ul>}
     </div>
     <div className={css.actions}>
       <Button variant="outline" size="sm" disabled={props.busy || draft.baseUrl.trim() === ''} onClick={() => void props.onProbe()}>{t('detect')}</Button>

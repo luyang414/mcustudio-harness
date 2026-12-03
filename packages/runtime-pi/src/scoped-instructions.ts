@@ -60,7 +60,7 @@ export function scopedInstructions(cwd: string, grants: ReturnType<typeof projec
         const seen = new Set<string>()
         for (const { path, content } of approved) {
           if (overridden && ['AGENTS.md', 'CLAUDE.md'].includes(basename(path))) continue
-          if (content === '' || seen.has(content)) continue
+          if (content === '' || seen.has(content) || (basename(path) === 'CLAUDE.md' && content === '@AGENTS.md')) continue
           seen.add(content)
           const escaped = path.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
           const text = `<project_instructions path="${escaped}">\n${content}\n</project_instructions>`

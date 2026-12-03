@@ -1,3 +1,9 @@
+/**
+ * Legacy compatibility renderer root. Loaded only through `renderer-dist` when
+ * the app runs with `--compat-desktop` or the compat e2e/smoke suites; the
+ * packaged product path uses the DSH shell. Do not add product UI here — new
+ * first-party surfaces belong to the DSH shell and `renderer/src/ui` primitives.
+ */
 import { useCallback, useState } from 'react'
 import type { ApprovalView, BuildView, SnapshotV1 } from '@agent-desktop/desktop-protocol'
 import type { BuildLogResult } from './api'

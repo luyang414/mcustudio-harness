@@ -213,7 +213,8 @@ export async function saveProjectDetails(input: {
       ...data,
       overview: {
         ...data.overview,
-        details: { ...saved },
+        details: saved.hardware === undefined ? {} : { hardware: saved.hardware },
+        ...(saved.metadata === undefined ? {} : { metadata: { ...data.overview.metadata, ...saved.metadata } }),
         ...(saved.detailsRevision === undefined ? {} : { detailsRevision: saved.detailsRevision }),
       },
     }

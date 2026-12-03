@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
+import { prepareProjectKnowledgeAssociation, projectConfigPath, readProjectClockInputs, readProjectClockSnapshot, readProjectDetails, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from '../src/project-config.ts'
 
 const VALID = {
   schemaVersion: 1,
@@ -40,6 +40,31 @@ describe('工程资料持久化', () => {
 
   afterEach(() => rmSync(fixture, { recursive: true, force: true }))
 
+  it('关联时一次创建料号、封装和知识包锁', () => {
+    const pin = { skillId: 'kb-mcu-puya-py32f072e', version: '1.0.0', contentFingerprint: `sha256:${'a'.repeat(64)}` }
+    prepareProjectKnowledgeAssociation(root, hardware, pin, null).save()
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, hardware, knowledgeSkills: [pin] })
+  })
+
+  it('换绑时保留用户字段，并拒绝旧确认覆盖并发写入', () => {
+    const prior = { skillId: 'kb-mcu-puya-old', version: '1.0.0', contentFingerprint: `sha256:${'b'.repeat(64)}` }
+    const accessory = { ...prior, skillId: 'kb-sensor-example-temp' }
+    const pin = { ...prior, skillId: 'kb-mcu-puya-py32f072e' }
+    const original = JSON.stringify({ ...VALID, hardware, knowledgeSkills: [prior, accessory] })
+      .replace(/}$/, ',"vendorNumber":9007199254740993}')
+    writeFileSync(file, original)
+    const revision = readProjectDetailsSnapshot(root).detailsRevision!
+    const plan = prepareProjectKnowledgeAssociation(root, hardware, pin, revision)
+    expect(plan.previous).toEqual([prior, accessory])
+    expect(plan.next).toEqual([accessory, pin])
+    plan.save()
+    const saved = readFileSync(file, 'utf8')
+    expect(saved).toContain('9007199254740993')
+    expect(JSON.parse(saved)).toMatchObject({ ...VALID, hardware, knowledgeSkills: [accessory, pin] })
+    expect(() => plan.save()).toThrow('重新读取')
+    expect(readFileSync(file, 'utf8')).toBe(saved)
+  })
+
   it('按工程保存并重读料号与封装', () => {
     writeFileSync(file, JSON.stringify(VALID))
     const other = join(fixture, 'other')
@@ -62,6 +87,31 @@ describe('工程资料持久化', () => {
     saveProjectDetails(root, { hardware }, revision)
     expect(() => saveProjectDetails(root, { hardware: changedHardware }, revision)).toThrow('重新读取')
     expect(readProjectDetails(root)).toEqual({ hardware })
+  })
+
+  it('把工程信息合并到新建工程的配置结构，保留 SDK 其他字段和创建回执', () => {
+    writeFileSync(join(root, 'demo.ewp'), '<project/>')
+    const config = { ...VALID, hardware, project: { name: 'Demo', toolchain: 'MDK-ARM',
+      sdk: { version: '1.1.2', source: 'vendor' }, library: 'HAL', memory: { flashBytes: 131072 } },
+    knowledgeSkills: [], projectCreation: { toolchain: 'MDK-ARM' } }
+    writeFileSync(file, JSON.stringify(config).replace('131072', '9007199254740993'))
+    const revision = readProjectDetailsSnapshot(root).detailsRevision
+    const patch = { project: { toolchain: 'IAR', library: 'LL', sdkVersion: ' 1.1.4 ', driverCopy: 'all' } }
+    const saved = saveProjectDetails(root, patch, revision)
+    expect(saved.metadata).toEqual({ displayName: 'Demo', toolchain: 'IAR', library: 'LL', sdkVersion: '1.1.4', driverCopy: 'all' })
+    expect(readProjectDetailsSnapshot(root)).toEqual({ metadata: saved.metadata, details: { hardware }, detailsRevision: saved.detailsRevision })
+    const text = readFileSync(file, 'utf8')
+    expect(text).toContain('9007199254740993')
+    expect(JSON.parse(text)).toMatchObject({ hardware, knowledgeSkills: [], projectCreation: config.projectCreation,
+      project: { toolchain: 'IAR', library: 'LL', libraryCopy: 'all', sdk: { version: '1.1.4', source: 'vendor' } } })
+    expect(() => saveProjectDetails(root, { project: { library: 'HAL' } }, revision)).toThrow('重新读取')
+  })
+
+  it('已有工程可补齐资料，工具链必须有对应的工程文件', () => {
+    expect(() => saveProjectDetails(root, { project: { toolchain: 'MDK-ARM' } }, null)).toThrow('工程文件')
+    expect(() => saveProjectDetails(root, { project: { library: 'custom' } }, null)).toThrow('工程信息')
+    saveProjectDetails(root, { project: { library: 'STD' } }, null)
+    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({ schemaVersion: 1, project: { library: 'STD' } })
   })
 
   it('拒绝在打开空表单后覆盖外部创建的资料', () => {

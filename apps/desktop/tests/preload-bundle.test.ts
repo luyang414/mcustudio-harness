@@ -111,8 +111,8 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectCreation',
-        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'studioAssets',
+        'associateProjectKnowledge', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectCreation',
+        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets',
       ])
       await mcu.projectInfo()
       await mcu.knowledgeSkills.list()
@@ -131,6 +131,13 @@ describe('sandbox preload bundle', () => {
         ['desktop:hardware-views', { sessionId: 'workspace:session' }],
         ['desktop:hardware-project-views', { projectRoot: 'D:\\project' }],
       ])
+      const association = {
+        projectRoot: 'D:\\project', detailsRevision: null,
+        target: { skillId: 'kb-mcu-puya-py32f072e', version: '1.0.0', contentFingerprint: 'sha256:fixture',
+          part: 'PY32F072R1BT7-E', packageName: 'LQFP64' },
+      }
+      await mcu.associateProjectKnowledge(association)
+      expect(requests.at(-1)).toEqual(['desktop:project-knowledge-associate', association])
       const template = { templateId: 'puya', version: '0.1.0', contentFingerprint: 'sha256:fixture' }
       await mcu.studioAssets!.removeTemplate(template)
       expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])

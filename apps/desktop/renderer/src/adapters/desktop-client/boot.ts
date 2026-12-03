@@ -6,6 +6,7 @@ import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
 import { createRecordContentController, mountRecordContentReader, recordContentOmitted, recordContentRef,
   subagentTaskContent } from './record-content'
+import { createTurnChangesFetch } from './turn-changes-fetch'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -20,6 +21,12 @@ const page = window as unknown as {
   __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
+// The changed-files card and review tab fetch `api/changes.*`; serve those
+// reads from the authenticated local bridge before the page CSP sees a network
+// request. Every other URL keeps the original fetch.
+const nativeFetch = globalThis.fetch.bind(globalThis)
+const turnChangesFetch = createTurnChangesFetch(page.localDshHost)
+globalThis.fetch = async (input, init) => (await turnChangesFetch(input, init)) ?? nativeFetch(input, init)
 const commandOutput = createLiveCommandOutputSource()
 page.__DSH_COMMAND_OUTPUT__ = commandOutput
 const contextPressure = createLiveContextPressure()
@@ -48,7 +55,7 @@ function updatePermissionNotice(view: import('@agent-desktop/desktop-protocol').
   notice.dataset.permissionMigrationNotice = ''
   notice.setAttribute('role', 'status')
   notice.setAttribute('aria-live', 'polite')
-  notice.style.cssText = 'position:fixed;z-index:10000;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;max-width:calc(100vw - 24px);padding:12px 14px;background:#fff8e8;color:#563b13;border:1px solid #d8b266;border-left:4px solid #b36a00;border-radius:4px;box-shadow:0 4px 16px #0002;font:13px/1.45 system-ui,sans-serif'
+  notice.style.cssText = 'position:fixed;z-index:10000;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;max-width:calc(100vw - 24px);padding:12px 14px;background:var(--mcu-warning-soft, transparent);color:var(--mcu-ink, CanvasText);border:1px solid var(--mcu-warning, currentColor);border-left:4px solid var(--mcu-warning, currentColor);border-radius:var(--mcu-radius-sm, 8px);box-shadow:var(--mcu-shadow, 0 4px 16px rgba(0,0,0,.13));font-size:var(--mcu-font-secondary, 13px);line-height:1.45;font-family:var(--dsh-font-family-text-default, system-ui, sans-serif)'
   const message = document.createElement('span')
   message.textContent = text
   const close = document.createElement('button')

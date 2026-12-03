@@ -18,6 +18,7 @@ export interface ProjectGeneratorRequest {
   readonly library: ProjectGeneratorLibrary
   readonly toolchain: ProjectGeneratorToolchain
   readonly projectName: string
+  readonly driverCopy?: 'need' | 'all'
   readonly stack?: { readonly minBytes: number }
   readonly heap?: { readonly heapBytes: number }
   readonly clock?: Record<string, unknown>

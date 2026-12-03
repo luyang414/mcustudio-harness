@@ -1,7 +1,8 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
 import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
 import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
-  type CodingQueueRecovery, type CodingQuery, type CodingQueryResult } from '@agent-desktop/desktop-protocol'
+  type CodingQueueRecovery, type CodingQuery, type CodingQueryResult, type CodingTurnChangesDiff,
+  type CodingTurnChangesSummary } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
@@ -77,13 +78,14 @@ import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPromptForPreset, codingRuntimeContext } from './coding-system-prompt.js'
 import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveRequestedAgentPreset, resolveSavedAgentPreset, type AgentPresetDefinition } from './agent-presets/index.js'
+import { createProjectHook } from './project-hooks.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { sessionFeedback } from './coding-feedback.js'
 import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
-import { defaultKnowledgeReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
+import { defaultKnowledgeReviewFile, generatorReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
 import { readProjectTemplatePin } from './knowledge/project-template.js'
 import { TemplateStore, readTemplateSkillText } from './knowledge/template-store.js'
@@ -109,6 +111,7 @@ import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResu
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
 import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
+import { TurnChangesRecorder } from './turn-changes.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
@@ -457,11 +460,15 @@ type GitSnapshotState = 'available' | 'not-repository' | 'unavailable' | 'failed
 interface GitWorktreeSnapshot {
   readonly state: GitSnapshotState
   readonly entries: ReadonlyMap<string, string>
+  /** 归一化键对应的原始路径拼写，供 Windows 大小写不敏感比较后仍按真实文件名读取。 */
+  readonly names?: ReadonlyMap<string, string>
   readonly index: ReadonlyMap<string, string>
   readonly truncated: boolean
   readonly indexTruncated: boolean
   /** 读取时的 HEAD 提交；用于识别轮次内产生的提交（撤回不能跨提交恢复）。 */
   readonly head?: string
+  /** 工作区相对仓库根的前缀；用于把状态路径还原成 `rev:path`。 */
+  readonly prefix?: string
   readonly message?: string
 }
 
@@ -494,6 +501,7 @@ function gitSnapshotFailure(error: unknown, stage: 'repository' | 'status'): Git
 function parseGitStatusSnapshot(output: string, prefix: string, truncated: boolean,
   index: ReadonlyMap<string, string> = new Map(), indexTruncated = false): GitWorktreeSnapshot {
   const entries = new Map<string, string>()
+  const names = new Map<string, string>()
   const records = output.split('\0')
   if (records.at(-1) === '') records.pop()
   else if (truncated) records.pop() // 输出在记录中间被截断，丢掉半条记录。
@@ -505,9 +513,11 @@ function parseGitStatusSnapshot(output: string, prefix: string, truncated: boole
     if (prefix !== '' && !raw.startsWith(prefix)) continue
     const path = prefix === '' ? raw : raw.slice(prefix.length)
     if (path === '' || path.length > MAX_PATH_CHARS || internalChangePath(path)) continue
-    entries.set(process.platform === 'win32' ? path.toLowerCase() : path, record.slice(0, 2))
+    const key = process.platform === 'win32' ? path.toLowerCase() : path
+    entries.set(key, record.slice(0, 2))
+    names.set(key, path)
   }
-  return { state: 'available', entries, index, truncated: capped, indexTruncated }
+  return { state: 'available', entries, names, index, truncated: capped, indexTruncated }
 }
 
 /** `ls-files --stage -z` 的索引条目（mode:object:stage），用于识别暂存内容是否在本轮变化。 */
@@ -587,7 +597,29 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
     // 索引不可读时宁可标记不完整，也不把“未跟踪”或未知状态误判成暂存变化。
     indexTruncated = true
   }
-  return { ...parseGitStatusSnapshot(statusOutput, prefix, statusTruncated, index, indexTruncated), ...(head === undefined ? {} : { head }) }
+  return { ...parseGitStatusSnapshot(statusOutput, prefix, statusTruncated, index, indexTruncated), prefix,
+    ...(head === undefined ? {} : { head }) }
+}
+
+/** Read one committed blob as bytes without filters or text conversion. */
+function readGitBlob(workspaceRoot: string, prefix: string | undefined, rev: string, path: string): Promise<Buffer | undefined> {
+  const repoPath = `${prefix ?? ''}${path.replaceAll('\\', '/')}`
+  return new Promise((resolvePromise, rejectPromise) => {
+    execFile('git', [...GIT_GLOBAL_ARGS, 'cat-file', 'blob', `${rev}:${repoPath}`], {
+      cwd: workspaceRoot, timeout: GIT_SNAPSHOT_TIMEOUT_MS, windowsHide: true, maxBuffer: 4 * 1024 * 1024,
+      env: GIT_SAFE_ENV, encoding: 'buffer',
+    }, (error, stdout) => {
+      if (error === null) {
+        resolvePromise(Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout))
+        return
+      }
+      if (/does not exist|not a valid object name|exists on disk, but not in/iu.test(gitSnapshotErrorText(error))) {
+        resolvePromise(undefined)
+        return
+      }
+      rejectPromise(error)
+    })
+  })
 }
 
 function gitScanOf(baseline: GitWorktreeSnapshot | undefined, current: GitWorktreeSnapshot): NonNullable<CodingChangePreview['scan']> {
@@ -778,7 +810,8 @@ export function createCodingService(
     ? join(preferenceDir, 'project-templates') : undefined
   const openTemplateStore = (): TemplateStore | undefined =>
     templateStoreRoot === undefined ? undefined : new TemplateStore({ root: templateStoreRoot })
-  const knowledgeReviewFile = env.MCU_KNOWLEDGE_REVIEWS || defaultKnowledgeReviewFile()
+  const knowledgeReviewFile = env.MCU_KNOWLEDGE_REVIEWS?.trim() || defaultKnowledgeReviewFile()
+  const templateReviewFile = generatorReviewFile(env, knowledgeReviewFile)
   const openKnowledgeStore = (): KnowledgeSkillStore | undefined =>
     knowledgeStoreRoot === undefined ? undefined : new KnowledgeSkillStore({ root: knowledgeStoreRoot })
   const discardSessionKnowledge = (id: string, store = openKnowledgeStore()): void => {
@@ -947,6 +980,26 @@ export function createCodingService(
   let sourceChangedAfterBuild = false
   let transcript: TranscriptMessage[] = []
   const changedFiles = new Set<string>()
+  /** Per-session changed-file summaries; like DSH they live until the Session or Host is disposed. */
+  const turnChangeRecorders = new Map<string, TurnChangesRecorder>()
+  const turnChangesFor = (sessionId: string): TurnChangesRecorder => {
+    let recorder = turnChangeRecorders.get(sessionId)
+    if (recorder === undefined) {
+      const root = workspaceRoot
+      recorder = new TurnChangesRecorder({
+        readBlob: (rev, path, prefix) => readGitBlob(root, prefix, rev, path),
+        warn: message => { console.warn(message) },
+      })
+      turnChangeRecorders.set(sessionId, recorder)
+    }
+    return recorder
+  }
+  const disposeTurnChanges = (sessionId: string): void => {
+    const recorder = turnChangeRecorders.get(sessionId)
+    if (recorder === undefined) return
+    turnChangeRecorders.delete(sessionId)
+    void recorder.dispose()
+  }
   const fileBackups = new Map<string, Buffer | null | 'directory'>()
   const fileAfterChanges = new Map<string, Buffer | null>()
   const fileConflicts = new Set<string>()
@@ -1017,11 +1070,15 @@ export function createCodingService(
   let modelConfig: ModelProviderConfig | undefined = config.model
   let status: SessionStatusView = { status: 'idle', mode: 'coding' }
   let run: CodingRunState | undefined
+  /** Pi's turn id for the active user message; `run.messageTurnId` is the message id. */
+  let activeTurnKey: string | undefined
   const runIsRunning = (): boolean => run?.state === 'running'
   let started = false
   let disposed = false
   let streamingAssistant = ''
   let history: readonly HostMessageEntry[] = []
+  /** Completed top-level turns in the active Pi session; the next prompt is one more. */
+  let historyTurnCount = 0
   let modelRetries = restoreModelRetries([])
   const attachmentDrafts = new CodingAttachmentDrafts()
   let attachmentMetadata = new Map<string, CodingPromptAttachments>()
@@ -1179,12 +1236,15 @@ const settleFinalizing = async (): Promise<void> => {
         : run?.state === 'failed'
           ? 'failed'
           : 'idle'
+    const turnChanges = turnChangeRecorders.get(activeSessionId)
     const { messages, journal } = projectSnapshot([
       history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages(),
     ], {
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
-      ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
+      ...(runState === 'running' && activeTurnKey !== undefined ? { activeMessageTurnId: activeTurnKey } : {}),
+      ...(turnChanges === undefined ? {} : { changesByTurnId: turnChanges.changedTurns, changesRevision: turnChanges.revision }),
     })
+    turnChanges?.noteSequences(journal.records)
     const todos = session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos'))
     const agentStatus = formatAgentStatus({
       permission: permissionMode,
@@ -1235,8 +1295,11 @@ const settleFinalizing = async (): Promise<void> => {
         workspaceId,
         sessionId: activeSessionId,
         ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
-        ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
-        ...(run?.settlement === undefined ? {} : { settlement: run.settlement }),
+        ...(runState === 'running' && activeTurnKey !== undefined ? { activeMessageTurnId: activeTurnKey } : {}),
+        // A settlement exists as soon as the model loop ends, but the Host still
+        // records changes and refreshes model capabilities. Publish it with the
+        // first idle view so observers cannot act on a half-finalized turn.
+        ...(run?.settlement === undefined || runState === 'running' ? {} : { settlement: run.settlement }),
         ...(modelConfig === undefined
           ? {}
           : {
@@ -1561,6 +1624,7 @@ const settleFinalizing = async (): Promise<void> => {
           const persisted = history.at(-1)
           if (persisted?.message.role === 'user') {
             run.messageTurnId = persisted.id
+            activeTurnKey = projectCodingMessages([persisted], undefined, false, [])[0]?.turnId
             try { reconcileSubmission(persisted, handle) }
             catch { status = { ...status, error: '无法保存提交回执；重试时将核对会话记录。' } }
             if (run.attachmentDisplay !== undefined) {
@@ -1724,13 +1788,12 @@ const settleFinalizing = async (): Promise<void> => {
     })()
     const readProjectTemplateSkill = (name: string, path: string) => {
       if (projectTemplateEntry === undefined || projectTemplateEntry.skillName !== name) return undefined
-      const review = reviewedForGenerator(readKnowledgeReviews(knowledgeReviewFile), {
+      if (templateReviewFile !== undefined && reviewedForGenerator(readKnowledgeReviews(templateReviewFile), {
         skillId: projectTemplateEntry.templateId,
         version: projectTemplateEntry.version,
         contentFingerprint: projectTemplateEntry.contentFingerprint,
         generatorSha256: projectTemplateEntry.entry.sha256.replace(/^sha256:/u, ''),
-      })
-      if (review === undefined) throw new Error('此模板版本缺少受信的生成器审阅记录。')
+      }) === undefined) throw new Error('此模板版本缺少受信的生成器审阅记录。')
       const text = readTemplateSkillText(projectTemplateEntry.directory, projectTemplateEntry.manifest, path)
       return {
         text: text.text,
@@ -1846,8 +1909,9 @@ const settleFinalizing = async (): Promise<void> => {
       },
       codingSettled: result => {
         if (run?.turnId === undefined || run.settlement !== undefined) return
+        // Keep the run open until turnCompletion records changes and publishes
+        // one stable turn/end + workspace/changes sequence.
         run.settlement = { turnId: run.turnId, ...result }
-        run.state = result.outcome === 'cancelled' ? 'cancelled' : 'idle'
       },
       codingTurnId: () => run?.turnId,
       skillCatalogBudget: env.MCU_CODING_SKILL_CATALOG_BUDGET !== '0',
@@ -1906,6 +1970,7 @@ const settleFinalizing = async (): Promise<void> => {
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const sharedBackgroundJobs = backgroundJobs
+        const afterFileWrite = createProjectHook(workspaceRoot, env.MCU_PREFERENCE_DIR)
         const tools: ToolDefinition[] = createCodingTools({
           workspaceRoot,
           ledger,
@@ -1935,6 +2000,8 @@ const settleFinalizing = async (): Promise<void> => {
             : { commandAllowlist: env.MCU_COMMAND_ALLOWLIST.split(',').map((item) => item.trim()).filter(Boolean) }),
           ...(trustedPath === undefined ? {} : { trustedPath }),
           ...(env.MCU_RG_PATH === undefined || env.MCU_RG_PATH.trim() === '' ? {} : { rgPath: env.MCU_RG_PATH.trim() }),
+          afterFileWrite: (tool, path, signal) => allowsTool(tool === 'Write' ? 'write_file' : 'edit_file')
+            ? afterFileWrite(tool, path, signal) : Promise.resolve(undefined),
           onFileChanged: (path) => {
             const key = fileKey(path)
             changedFiles.add(key)
@@ -1995,7 +2062,7 @@ const settleFinalizing = async (): Promise<void> => {
         })
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
-            workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, approval: approvals,
+            workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, templateReviewFile, approval: approvals,
             approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
             activeTurn: () => session === handle && allowsTool(SESSION_PROJECT_TOOL) ? run?.turnId : undefined,
           })
@@ -2149,6 +2216,7 @@ const settleFinalizing = async (): Promise<void> => {
     }
     session = handle
     history = handle.messageHistory()
+    historyTurnCount = new Set(projectCodingMessages(history, undefined, false, []).map(message => message.turnId)).size
     legacyKnowledgeSnapshot = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile).snapshot : undefined
     updateSessionSummary()
     modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
@@ -2221,6 +2289,7 @@ const settleFinalizing = async (): Promise<void> => {
       session?.dispose()
       session = undefined
       transcript = []
+      activeTurnKey = undefined
       changedFiles.clear()
       clearFileSnapshots()
       turnBaseline = undefined
@@ -2228,6 +2297,7 @@ const settleFinalizing = async (): Promise<void> => {
       liveToolCalls.clear()
       streamingAssistant = ''
       history = []
+      historyTurnCount = 0
       modelRetries = restoreModelRetries([])
       // A same-session preset rebuild keeps composer drafts and their receipts.
       if (options.preserveAttachments !== true) {
@@ -2683,7 +2753,14 @@ const settleFinalizing = async (): Promise<void> => {
       if (pendingTurnStart === start) pendingTurnStart = undefined
       return { accepted: false }
     }
-    try { knowledge = await prepareKnowledgePrompt(session) } catch { return { accepted: false } }
+    try { knowledge = await prepareKnowledgePrompt(session) } catch (error) {
+      // 工程锁定的知识包版本缺失/指纹不符属于配置问题，必须让用户看到可操作的错误，
+      // 不能退化成“当前无法安全受理消息”的静默失败。
+      if (/(?:skill_unavailable|knowledge_skill_unavailable|is not installed|knowledge store is unavailable)/iu.test(error instanceof Error ? error.message : String(error))) {
+        return { accepted: false, submissionError: 'knowledge-unavailable' }
+      }
+      return { accepted: false }
+    }
     if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
       || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) return { accepted: false }
     const sourceText = text
@@ -2714,7 +2791,16 @@ const settleFinalizing = async (): Promise<void> => {
     if (activeSessionId === startupBlankId) startupBlankClaimed = true
     transcript = [...transcript, { role: 'user', text }]
     const runId = run?.runId ?? config.runId
-    run = { runId, turnId: randomUUID(), state: 'running', startedAt: Date.now(),
+    activeTurnKey = undefined
+    const turnId = randomUUID()
+    const turnNumber = historyTurnCount
+    try {
+      await turnChangesFor(activeSessionId).start(turnId, turnNumber, workspaceRoot, baseline)
+    } catch (error) {
+      console.warn('workspace changes: failed to capture the turn baseline', error)
+    }
+    historyTurnCount = turnNumber + 1
+    run = { runId, turnId, state: 'running', startedAt: Date.now(),
       ...(prepared === undefined || identity !== undefined ? {} : { attachmentDisplay: prepared.display }) }
     changedFiles.clear()
     clearFileSnapshots()
@@ -2736,29 +2822,21 @@ const settleFinalizing = async (): Promise<void> => {
     sourceChangedAfterBuild = false
     notify()
     const promptPromise = identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)
-    const startedTurn = promptPromise.then(
-      () => {
-        if (run?.state === 'running') {
-          run.state = 'idle'
-          if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'unknown' }
-        }
-        notify()
-      },
-      (error: unknown) => {
-        turnFailure = error
-        lastError = errorText(error)
-        status = { ...status, error: lastError }
-        if (run !== undefined) {
-          run.state = 'failed'
-          if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'failed' }
-        }
-        notify()
-      },
-      )
+    // Keep the run marked running until turnCompletion records the change scan;
+    // otherwise an unrelated notify can publish turn/end before
+    // workspace/changes and shift the client's journal cursor.
+    const startedTurn = promptPromise.catch((error: unknown) => {
+      turnFailure = error
+      lastError = errorText(error)
+      status = { ...status, error: lastError }
+      if (run !== undefined) {
+        run.state = 'failed'
+        if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'failed' }
+      }
+    })
     const turnCompletion = startedTurn.finally(async () => {
       if (turnEnding !== turnCompletion) return
       releaseKnowledgeTurnLease()
-      turn = undefined
       // 结束快照作为一个独立扫描阶段；模型运行期间不设置 turnEndScan，预览不会等待整个回合。
       const endScan = (async () => {
         const endSnapshot = disposed ? undefined : await readGitWorktreeSnapshot(workspaceRoot).catch(() => undefined)
@@ -2769,7 +2847,24 @@ const settleFinalizing = async (): Promise<void> => {
       turnEndScan = endScan
       await endScan
       if (turnEnding !== turnCompletion) return
+      // The recorder's journal key is the Pi message turn id, not the Host run
+      // id. Resolve it once the turn's user message is durable.
+      const projected = projectCodingMessages(history, undefined, false, [])
+      const completedTurnId = projected.find(message => message.id === run?.messageTurnId)?.turnId
+        ?? projected.filter(message => message.role === 'user').at(-1)?.turnId
+      if (completedTurnId !== undefined && !disposed) {
+        try {
+          await turnChangesFor(originSessionId).finish(completedTurnId, turnEndSnapshot)
+        } catch (error) {
+          console.warn('workspace changes: failed to record the turn', error)
+        }
+      }
+      if (run?.state === 'running') {
+        run.state = run.settlement?.outcome === 'cancelled' ? 'cancelled' : 'idle'
+      }
+      activeTurnKey = undefined
       turnEnding = undefined
+      notify()
       const journal = submissions
       if (journal !== undefined && !disposed) {
         try {
@@ -2807,6 +2902,13 @@ const settleFinalizing = async (): Promise<void> => {
       }
       refreshModelMetadata()
       void serializeQueueOperation(drainDurableQueue)
+      notify()
+      // Keep the turn busy through the idle publication above; the prompt
+      // promise resolves only after this completion has fully settled.
+      turn = undefined
+      turnEnding = undefined
+      // Republish after releasing the turn so preset/settings locks derived
+      // from `turn` update in the same settlement.
       notify()
     })
     turn = startedTurn
@@ -3042,6 +3144,7 @@ const settleFinalizing = async (): Promise<void> => {
             if (!result.accepted) {
               const row = journal.find(input.requestId)
               if (row?.state === 'recovery_required' && row.acknowledgedAt === undefined) return recovery
+              if (result.submissionError !== undefined) return { accepted: false, submissionError: result.submissionError }
               return result.skillError === undefined ? unavailable : { accepted: false, skillError: result.skillError }
             }
           }
@@ -3336,6 +3439,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (refreshingResources || compacting || turnStarting || finalizing() || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
       const wasActive = sessionId === activeSessionId
       sessions.delete(sessionId)
+      disposeTurnChanges(sessionId)
       persistCodingSessions(stateRoot, [...sessions.values()])
       if (sessionCapabilities.delete(sessionId)) writeCapabilities()
       try {
@@ -3467,7 +3571,17 @@ const settleFinalizing = async (): Promise<void> => {
         }
         return { kind: 'skills', ...handle.skillCatalog() }
       }
-      return queryCodingSessions(trustedWorkspaces, query, signal === undefined ? {} : { signal })
+      const result = await queryCodingSessions(trustedWorkspaces, query, {
+        ...(signal === undefined ? {} : { signal }),
+        changesBySessionId: sessionId => turnChangeRecorders.get(sessionId)?.changedTurns,
+      })
+      // Paged history can carry `workspace/changes` events older than the live
+      // snapshot tail; teach the recorder their sequences before the card asks
+      // for the matching summaries.
+      if (result.kind === 'history' && query.kind === 'history') {
+        turnChangeRecorders.get(query.sessionId ?? query.context.sessionId)?.noteSequences(result.records)
+      }
+      return result
     },
     updateQueue(itemId, action): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }> {
       return serializeQueueOperation(async () => {
@@ -3654,6 +3768,15 @@ const settleFinalizing = async (): Promise<void> => {
       const entry = commandOutputs.get(toolCallId)
       if (entry === undefined) return undefined
       return { command: entry.command, exitCode: entry.exitCode, stdout: entry.stdout, stderr: entry.stderr }
+    },
+    async turnChangesList(): Promise<readonly { readonly seq: number; readonly summary: CodingTurnChangesSummary }[]> {
+      return turnChangeRecorders.get(activeSessionId)?.list() ?? []
+    },
+    async turnChangesSummary(seq: number): Promise<CodingTurnChangesSummary | undefined> {
+      return turnChangeRecorders.get(activeSessionId)?.summary(seq)
+    },
+    async turnChangesDiff(seq: number, index: number): Promise<CodingTurnChangesDiff | undefined> {
+      return turnChangeRecorders.get(activeSessionId)?.diff(seq, index)
     },
     async gitStatus() {
       const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
@@ -3878,6 +4001,8 @@ const settleFinalizing = async (): Promise<void> => {
       binding = undefined
       await mcp?.close()
       mcp = undefined
+      await Promise.all([...turnChangeRecorders.keys()].map(sessionId => turnChangeRecorders.get(sessionId)?.dispose()))
+      turnChangeRecorders.clear()
       listeners.clear()
     },
   }

@@ -3,7 +3,9 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
+  CodingTurnChangesEntry, CodingTurnChangesSummary,
+  DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
@@ -292,7 +294,9 @@ const api = Object.freeze({
       ipcRenderer.on('desktop:project-config-changed', handler)
       return () => ipcRenderer.removeListener('desktop:project-config-changed', handler)
     },
+    setProjectHookEnabled: (input: unknown): Promise<boolean> => ipcRenderer.invoke('desktop:project-hook-enable', input),
     saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
+    associateProjectKnowledge: (input: unknown): Promise<void> => ipcRenderer.invoke('desktop:project-knowledge-associate', input),
     knowledge: (input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult> => ipcRenderer.invoke('desktop:coding-knowledge', input),
     knowledgeSkills: Object.freeze<KnowledgeSkillsApi>({
       list: () => ipcRenderer.invoke('desktop:knowledge-skills-list'),
@@ -382,6 +386,12 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:dsh-coding-query', query) as Promise<CodingQueryResult>,
       codingChanges: (): Promise<CodingChangesView> =>
         ipcRenderer.invoke('desktop:dsh-coding-changes') as Promise<CodingChangesView>,
+      codingTurnChangesList: (): Promise<readonly CodingTurnChangesEntry[]> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-list') as Promise<readonly CodingTurnChangesEntry[]>,
+      codingTurnChangesSummary: (seq: number): Promise<CodingTurnChangesSummary | undefined> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-summary', seq) as Promise<CodingTurnChangesSummary | undefined>,
+      codingTurnChangesDiff: (request: { seq: number; index: number }): Promise<CodingTurnChangesDiff | undefined> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-diff', request) as Promise<CodingTurnChangesDiff | undefined>,
       revertChanges: (request: DshRevertRequest): Promise<DshRevertReceipt> =>
         ipcRenderer.invoke('desktop:dsh-revert-changes', request) as Promise<DshRevertReceipt>,
       setPreferences: (patch: PreferencesPatch): Promise<boolean> =>

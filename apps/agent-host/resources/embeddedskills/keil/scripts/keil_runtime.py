@@ -40,6 +40,7 @@ def load_local_config(script_file: str | None = None) -> dict:
     if script_file is None:
         # 获取调用者的文件路径
         import inspect
+
         frame = inspect.currentframe()
         if frame and frame.f_back:
             script_file = frame.f_back.f_globals.get("__file__", "")
@@ -53,6 +54,7 @@ def save_local_config(data: dict, script_file: str | None = None) -> Path | None
     """保存环境级配置到 skill/config.json"""
     if script_file is None:
         import inspect
+
         frame = inspect.currentframe()
         if frame and frame.f_back:
             script_file = frame.f_back.f_globals.get("__file__", "")
@@ -77,7 +79,29 @@ def load_project_config(workspace: str | None = None) -> dict:
     return data.get(SKILL_NAME, {})
 
 
-def save_project_config(workspace: str | None = None, values: dict | None = None) -> Path | None:
+def load_project_tools(workspace: str | None = None) -> dict:
+    """读取工程根 mcustudio.json 的 tools 段（用户确认过的本机工具路径）。"""
+    ws = workspace_root(workspace).resolve()
+    target = ws / "mcustudio.json"
+    if target.exists() and (
+        target.is_symlink()
+        or target.resolve().parent != ws
+        or target.stat().st_nlink != 1
+    ):
+        raise ValueError("mcustudio.json 不是工程根目录中的普通文件")
+    tools = load_json_file(target).get("tools", {})
+    if not isinstance(tools, dict):
+        return {}
+    return {
+        key: value.strip()
+        for key, value in tools.items()
+        if isinstance(key, str) and isinstance(value, str) and value.strip()
+    }
+
+
+def save_project_config(
+    workspace: str | None = None, values: dict | None = None
+) -> Path | None:
     """写回工程级配置到 workspace/.embeddedskills/config.json
 
     - 只更新本 skill 的配置部分，不覆盖其他 skill 的配置
@@ -99,10 +123,19 @@ def output_json(data: dict, *, indent: int | None = 2, stream=None) -> None:
         error = data.get("error") or {}
         if data["status"] == "error":
             message = error.get("message") or data.get("summary") or "Command failed"
-            error = {**error, "code": error.get("code") or "command_failed", "message": message}
+            error = {
+                **error,
+                "code": error.get("code") or "command_failed",
+                "message": message,
+            }
             data = {**data, "error": error}
-        data = {**data, "summary": data.get("summary") or error.get("message") or str(data.get("action", SKILL_NAME)),
-                "details": data.get("details") or {}}
+        data = {
+            **data,
+            "summary": data.get("summary")
+            or error.get("message")
+            or str(data.get("action", SKILL_NAME)),
+            "details": data.get("details") or {},
+        }
     stream = sys.stdout if stream is None else stream
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8")
@@ -130,7 +163,9 @@ def normalize_path_with_base(value: str | None, base: str | Path | None = None) 
 
 def _serialize_state_value(value: Any, workspace: Path) -> Any:
     if isinstance(value, dict):
-        return {key: _serialize_state_value(item, workspace) for key, item in value.items()}
+        return {
+            key: _serialize_state_value(item, workspace) for key, item in value.items()
+        }
     if isinstance(value, list):
         return [_serialize_state_value(item, workspace) for item in value]
     if not isinstance(value, str) or "://" in value:
@@ -176,9 +211,11 @@ def json_write_lock(path: Path):
         lock.seek(0)
         if os.name == "nt":
             import msvcrt
+
             msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
         else:
             import fcntl
+
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
@@ -186,7 +223,9 @@ def json_write_lock(path: Path):
 def save_json_file(path: str | Path, data: dict) -> None:
     file_path = Path(path)
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=file_path.parent, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=file_path.parent, delete=False
+    ) as stream:
         temporary = Path(stream.name)
         try:
             json.dump(data, stream, ensure_ascii=False, indent=2)
@@ -231,11 +270,15 @@ def get_state_entry(state: dict | None, key: str) -> dict:
     return value if isinstance(value, dict) else {}
 
 
-def update_state_entry(category: str, record: dict, workspace: str | None = None) -> dict:
+def update_state_entry(
+    category: str, record: dict, workspace: str | None = None
+) -> dict:
     ws = workspace_root(workspace)
     with json_write_lock(workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME):
         state = load_workspace_state(workspace)
-        state[category] = _serialize_state_value({**record, "timestamp": record.get("timestamp") or now_iso()}, ws)
+        state[category] = _serialize_state_value(
+            {**record, "timestamp": record.get("timestamp") or now_iso()}, ws
+        )
         file_path = save_workspace_state(state, workspace)
     return {
         "workspace": str(ws),
@@ -253,16 +296,68 @@ def _first_resolved(mapping: dict, keys: list[str]) -> tuple[Any, str | None]:
     return None, None
 
 
-def _auto_detect_uv4() -> str:
-    candidates = [
-        which("UV4.exe"),
-        which("UV4"),
-        r"C:\Keil_v5\UV4\UV4.exe",
-        r"C:\Keil_v5\ARM\UV4\UV4.exe",
+def _registry_read(hive: str, key: str, value: str) -> str:
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+
+        root = {
+            "HKLM": winreg.HKEY_LOCAL_MACHINE,
+            "HKCU": winreg.HKEY_CURRENT_USER,
+        }[hive]
+        with winreg.OpenKey(root, key) as handle:
+            data, _ = winreg.QueryValueEx(handle, value)
+        return str(data).strip()
+    except (KeyError, OSError, ValueError):
+        return ""
+
+
+def _uv4_candidates(value: str) -> list[str]:
+    text = os.path.expandvars(value.strip().strip('"'))
+    if not text:
+        return []
+    path = Path(text)
+    if path.name.casefold() == "uv4.exe":
+        return [str(path)]
+    return [
+        str(path / "UV4" / "UV4.exe"),
+        str(path / "UV4.exe"),
+        str(path.parent / "UV4" / "UV4.exe"),
+        str(path.parent / "UV4.exe"),
     ]
-    keil_root = os.environ.get("KEIL_ROOT", "")
-    if keil_root:
-        candidates.append(str(Path(keil_root) / "UV4" / "UV4.exe"))
+
+
+def _auto_detect_uv4() -> str:
+    candidates: list[str] = []
+    for name in ("MCU_UV4", "KEIL_ROOT", "KEIL_PATH"):
+        value = os.environ.get(name, "")
+        if value:
+            candidates.extend(_uv4_candidates(value))
+    candidates.extend([which("UV4.exe") or "", which("UV4") or ""])
+    for hive in ("HKLM", "HKCU"):
+        for key in (
+            r"SOFTWARE\WOW6432Node\Keil\Products\MDK",
+            r"SOFTWARE\Keil\Products\MDK",
+        ):
+            for name in ("Path", "InstallPath"):
+                value = _registry_read(hive, key, name)
+                if value:
+                    candidates.extend(_uv4_candidates(value))
+    candidates.extend(
+        [
+            str(
+                Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
+                / "Keil_v5"
+                / "UV4"
+                / "UV4.exe"
+            ),
+            r"C:\Program Files (x86)\Keil_v5\UV4\UV4.exe",
+            r"C:\Program Files\Keil_v5\UV4\UV4.exe",
+            r"C:\Keil_v5\UV4\UV4.exe",
+            r"C:\Keil_v5\ARM\UV4\UV4.exe",
+        ]
+    )
     for candidate in candidates:
         if candidate and Path(candidate).is_file():
             return str(Path(candidate).resolve())
@@ -296,6 +391,10 @@ def resolve_param(
             if not is_missing(value):
                 source = f"state:{state_key}"
         if is_missing(value) and name == "uv4":
+            value = load_project_tools(workspace).get("uv4")
+            if not is_missing(value):
+                source = "project:tools.uv4"
+        if is_missing(value) and name == "uv4":
             value = _auto_detect_uv4()
             if not is_missing(value):
                 source = "auto:uv4"
@@ -309,11 +408,17 @@ def resolve_param(
 def compact_dict(data: dict | None) -> dict:
     if not isinstance(data, dict):
         return {}
-    return {key: value for key, value in data.items() if value not in (None, "", [], {})}
+    return {
+        key: value for key, value in data.items() if value not in (None, "", [], {})
+    }
 
 
 def build_artifacts(**paths: str) -> dict:
-    return {key: normalize_path(str(value)) for key, value in paths.items() if not is_missing(value)}
+    return {
+        key: normalize_path(str(value))
+        for key, value in paths.items()
+        if not is_missing(value)
+    }
 
 
 def make_result(
@@ -330,7 +435,12 @@ def make_result(
     timing: dict | None = None,
     error: dict | None = None,
 ) -> dict:
-    result = {"status": status, "action": action, "summary": summary, "details": compact_dict(details)}
+    result = {
+        "status": status,
+        "action": action,
+        "summary": summary,
+        "details": compact_dict(details),
+    }
     optional = {
         "context": compact_dict(context),
         "artifacts": compact_dict(artifacts),
@@ -349,10 +459,20 @@ def make_result(
 
 
 def make_timing(started_at: str, elapsed_ms: int | float) -> dict:
-    return {"started_at": started_at, "finished_at": now_iso(), "elapsed_ms": int(elapsed_ms)}
+    return {
+        "started_at": started_at,
+        "finished_at": now_iso(),
+        "elapsed_ms": int(elapsed_ms),
+    }
 
 
-def parameter_context(*, provider: str, workspace: str | None = None, parameter_sources: dict | None = None, config_path: str | None = None) -> dict:
+def parameter_context(
+    *,
+    provider: str,
+    workspace: str | None = None,
+    parameter_sources: dict | None = None,
+    config_path: str | None = None,
+) -> dict:
     context = {"provider": provider, "workspace": str(workspace_root(workspace))}
     if parameter_sources:
         context["parameter_sources"] = compact_dict(parameter_sources)
@@ -364,8 +484,14 @@ def parameter_context(*, provider: str, workspace: str | None = None, parameter_
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         if "--json" in sys.argv[1:]:
-            output_json(make_result(status="error", action=Path(sys.argv[0]).stem, summary=message,
-                                    error={"code": "invalid_arguments", "message": message}))
+            output_json(
+                make_result(
+                    status="error",
+                    action=Path(sys.argv[0]).stem,
+                    summary=message,
+                    error={"code": "invalid_arguments", "message": message},
+                )
+            )
             raise SystemExit(2)
         super().error(message)
 
@@ -376,6 +502,12 @@ def run_cli(main) -> None:
     except (OSError, ValueError) as exc:
         if "--json" not in sys.argv[1:]:
             raise
-        output_json(make_result(status="error", action=Path(sys.argv[0]).stem, summary=str(exc),
-                                error={"code": "command_failed", "message": str(exc)}))
+        output_json(
+            make_result(
+                status="error",
+                action=Path(sys.argv[0]).stem,
+                summary=str(exc),
+                error={"code": "command_failed", "message": str(exc)},
+            )
+        )
         raise SystemExit(1) from exc

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changeGroups, loadChanges, revertPreview, revertReceiptMessage, scanMessage, type ChangesBridge, type ChangesView } from '../../../vendor/dsh-frontend/source/packages/client/ui-sidebar-files/src/client/git-changes.js'
+import { changeGroups, loadChanges, revertPreview, revertReceiptMessage, scanMessage, type ChangesBridge, type ChangesView } from '../renderer/src/mcu/git-changes.ts'
 
 const changes: ChangesView = {
   git: { state: 'available', status: ' M a.ts', diff: 'diff', stagedDiff: '', untracked: ['new.ts'], truncated: false },

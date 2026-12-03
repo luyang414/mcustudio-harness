@@ -27,7 +27,8 @@ function mergeUsage(prefixMeasured: boolean, prefixUsage: CodingJournalUsage | u
 
 /** Keep the completed prefix stable while Pi emits deltas in the last user turn. */
 export function createCodingSnapshotProjection() {
-  type Options = { activeTurnId?: string; activeMessageTurnId?: string }
+  type Options = { activeTurnId?: string; activeMessageTurnId?: string;
+    changesByTurnId?: ReadonlySet<string>; changesRevision?: number }
   const build = (history: ProjectionInput[0], active: boolean, metadata: ProjectionInput[4], retries: ProjectionInput[5],
     supportsImages: boolean, options: Options) => {
     let split = history.length - 1
@@ -43,8 +44,10 @@ export function createCodingSnapshotProjection() {
     // Preserve the full projector's treatment of old failed/aborted steps while
     // a new turn is active. The prefix never contains the active user message.
     const prefixRecords = projectJournalMessages(prefixMessages, undefined,
-      options.activeTurnId === undefined ? {} : { activeTurnId: options.activeTurnId })
+      { ...(options.activeTurnId === undefined ? {} : { activeTurnId: options.activeTurnId }),
+        ...(options.changesByTurnId === undefined ? {} : { changesByTurnId: options.changesByTurnId }) })
     return { history, active, metadata, retries, supportsImages, hasActiveTurn: options.activeTurnId !== undefined,
+      changesRevision: options.changesRevision,
       split, suffix, earlierCallIds, crossesBoundary, seqOffset: prefixRecords.length,
       turnOffset: new Set(prefixMessages.map(message => message.turnId)).size,
       createdAt: prefixMessages[0]?.timestamp, prefixUsage: summarizeJournalUsage(prefixMessages),
@@ -57,7 +60,8 @@ export function createCodingSnapshotProjection() {
 
   return ([history, live, active, liveCalls, metadata, retries, supportsImages = true]: ProjectionInput, options: Options) => {
     if (cache === undefined || cache.history !== history || cache.active !== active || cache.metadata !== metadata
-      || cache.retries !== retries || cache.supportsImages !== supportsImages || cache.hasActiveTurn !== (options.activeTurnId !== undefined)) {
+      || cache.retries !== retries || cache.supportsImages !== supportsImages || cache.hasActiveTurn !== (options.activeTurnId !== undefined)
+      || cache.changesRevision !== options.changesRevision) {
       cache = build(history, active, metadata, retries, supportsImages, options)
     }
     const prefix = cache

@@ -24,7 +24,7 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 | `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 构建未签名的 Windows x64 安装包，产物在 `dist/desktop/`；安装后从本地资产启动 DSH |
 
-在 `.env` 中通过 `MCU_ACCOUNT_API_BASE` 设置账号和桌面资源共用的后台地址。桌面将 `/app-api/studio-assets/v1/catalog` 附加到该地址，并保留 `/stage-api` 等网关前缀。该地址支持 HTTP 和 HTTPS。使用 HTTP 时，可从配置的后台同源下载附件。本机联调时把后台绑定到 `127.0.0.1` 并启用 `studio-assets.local-catalog.enabled=true`，桌面可以从同源 HTTP 接口下载后台存储的本机测试 ZIP。模板执行审阅记录默认读取应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指定记录。
+在 `.env` 中通过 `MCU_ACCOUNT_API_BASE` 设置账号和桌面资源共用的后台地址。桌面将 `/app-api/studio-assets/v1/catalog` 附加到该地址，并保留 `/stage-api` 等网关前缀。该地址支持 HTTP 和 HTTPS。使用 HTTP 时，可从配置的后台同源下载附件。本机联调时把后台绑定到 `127.0.0.1` 并启用 `studio-assets.local-catalog.enabled=true`，桌面可以从同源 HTTP 接口下载后台存储的本机测试 7z 或 ZIP。独立模板默认跳过审阅记录校验。配置 `MCU_REQUIRE_GENERATOR_REVIEW=1` 可启用，记录读取应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指定文件。
 
 `pnpm desktop:dsh:dev` 只用于本地开发，首次运行先完成 TypeScript 与 DSH 前端构建。之后 `apps/desktop/renderer/src`、`vendor/dsh-frontend/source` 与注入 DSH 的 `apps/desktop/src` 契约文件变更会重建 DSH 并刷新页面；`packages/*/src`、`apps/agent-host/src` 变更重编译后重启 Host，忙碌时跳过；Main 直接引用的 Host 模块和 `apps/desktop/src`（Main/preload）变更重编译 preload 并重启 Electron。开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，因此重建改变资源文件名后刷新仍能加载；打包版本继续使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后仍需先同步 `manifest.json` 的 hash。
 
@@ -36,9 +36,9 @@ Command Go 默认模型按文本能力配置。通过 `pnpm desktop:dsh:host` �
 
 ### 嵌入式工具环境
 
-通过 pnpm desktop:dsh:host 启动的会话使用内置 embeddedskills。安装 Python 3.10+ 和所用工具链。有多套 Python 时用 MCU_PYTHON 指定解释器绝对路径。可从工作区会话要求「检查本机嵌入式工具环境」，运行 workflow diagnose 查看解释器、可发现的 Python 依赖与本机程序路径。
+通过 pnpm desktop:dsh:host 启动的会话使用内置 embeddedskills。安装 Python 3.10+ 和所用工具链。有多套 Python 时用 MCU_PYTHON 指定解释器绝对路径。可从工作区会话要求「检查本机嵌入式工具环境」，运行 workflow diagnose 查看解释器、可发现的 Python 依赖与本机程序路径。工具路径按用户工具配置和工程 `mcustudio.json` 的 `tools`、环境变量、`PATH`、Windows 注册表、常见安装目录解析；Keil 支持 `MCU_UV4`、`KEIL_ROOT`、`KEIL_PATH`，IAR 支持 `MCU_BUILD_IAR`、`IAR_ROOT`、`EWARM_ROOT`。找不到时停止并要求用户提供完整路径，发现过程不递归扫描整个磁盘。
 
-需要长期保存 Keil、IAR 或探针工具路径时，按 [Workflow 配置示例](../apps/agent-host/resources/embeddedskills/firmware-workflow/config.example.json) 在 Electron 的用户数据目录中保存 embeddedskills/tools.json。诊断读取这个文件，并将核对出的路径传到具体工具。
+需要长期保存或覆盖便携版 Keil、IAR 或探针工具路径时，按 [Workflow 配置示例](../apps/agent-host/resources/embeddedskills/firmware-workflow/config.example.json) 在 Electron 的用户数据目录中保存 embeddedskills/tools.json；单个工程可用 `workflow.py tool --name <工具名> --path <完整路径>` 登记到工程根 `mcustudio.json` 的 `tools` 段。`tools` 是本机路径，不应提交到共享仓库；换机后重新登记。诊断读取这些配置，并将核对出的路径传到具体工具；Keil 构建脚本也会直接读取工程 `tools`、环境变量、注册表和默认安装目录。
 
 嵌入式 Skills 的硬件闭环先跑 `pnpm test:hil:usart -- --project all`（不接模型，直接执行 Keil/pyOCD/GDB/serial 脚本），再跑 `pnpm test:cdp:embeddedskills -- --project all`（真实模型 + CDP 会话 + 同一工作区的独立复核）。默认使用 OpenCode Go 的 `hy4-flash-free`（`high` 推理，走 Go 凭据、费用为 0）；`--model go|beam|hy4|free` 可切换 `deepseek-v4.1-flash`、`beam-free`、`hy4-flash-free` 或 OpenCode Zen 的 `deepseek-v4.1-flash-free`。加 `--discovery` 时不预写项目配置、不在 prompt 中给 COM/探针/Pack，用正常开发口吻让模型自行发现环境；默认隐藏窗口运行（`MCU_DESKTOP_HIDDEN=1`），需要观察界面时设 `MCU_DESKTOP_HIDDEN=0`。默认 SDK 为 `D:/Data/PY32F072_Firmware_V1.1.4`，可用 `MCU_USART_SDK`、`MCU_USART_PACK`、`MCU_USART_PROBE`、`MCU_USART_COM`、`MCU_PYTHON` 覆盖；脚本在临时 SDK 镜像中构建，不修改原始工程。真实模型和硬件烧录仅在用户明确要求后运行。
 

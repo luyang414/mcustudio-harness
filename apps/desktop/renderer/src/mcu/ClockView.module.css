@@ -30,7 +30,7 @@
 
 .header h1 {
   margin: 0;
-  font-size: 14px;
+  font-size: var(--mcu-font-body);
   font-weight: 600;
   line-height: 1.4;
 }
@@ -63,7 +63,7 @@
 
 .canvas h2 {
   margin: 0 0 10px;
-  font-size: 13px;
+  font-size: var(--mcu-font-secondary);
   font-weight: 600;
 }
 
@@ -127,7 +127,7 @@
 
 .nodeLabel {
   padding: 0 2px;
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
   font-weight: 500;
   text-align: center;
   white-space: nowrap;
@@ -143,7 +143,7 @@
   border-radius: var(--mcu-radius-xs);
   background: var(--surface);
   font-family: var(--mcu-mono);
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
   font-variant-numeric: tabular-nums;
   text-align: center;
   white-space: nowrap;
@@ -184,19 +184,22 @@
   grid-template-columns: 1fr 28px;
   align-items: center;
   min-height: 18px;
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
 }
 
 .optionLabel {
+  max-width: 120px;
   padding-right: 7px;
+  overflow: hidden;
   text-align: right;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .optionLabel small {
   margin-left: 5px;
   color: var(--muted);
-  font-size: 10px;
+  font-size: var(--mcu-font-caption);
 }
 
 .port {
@@ -224,6 +227,97 @@
   .schematic {
     --wire-length: 45px;
     gap: 36px;
+  }
+}
+
+/* Narrow panel: tighten the schematic so the trunk (… → AHB PRESC → HCLK) fits
+ * inside the sidebar instead of clipping at the right edge with horizontal scroll. */
+@container (max-width: 760px) {
+  .overview {
+    padding: 12px 8px;
+  }
+
+  .schematic {
+    --wire-length: 12px;
+    gap: 16px;
+    padding-right: 0;
+  }
+
+  .sources {
+    padding-right: 12px;
+  }
+
+  .sources .node {
+    grid-template-columns: minmax(44px, 1fr) minmax(62px, auto);
+    gap: 6px;
+  }
+
+  .frequency {
+    min-width: 62px;
+    padding: 4px 6px;
+  }
+
+  .factor {
+    min-width: 54px;
+  }
+
+  .pll {
+    gap: 12px;
+  }
+
+  .optionLabel {
+    max-width: 84px;
+  }
+}
+
+/* Very narrow panel: shrink further so the whole trunk fits with no horizontal scroll. */
+@container (max-width: 640px) {
+  .overview {
+    padding: 10px 6px;
+  }
+
+  .schematic {
+    --wire-length: 6px;
+    gap: 6px;
+  }
+
+  .sources {
+    padding-right: 6px;
+  }
+
+  .sources .node {
+    grid-template-columns: minmax(38px, 1fr) minmax(52px, auto);
+    gap: 4px;
+  }
+
+  .frequency {
+    min-width: 54px;
+    padding: 3px 5px;
+  }
+
+  .factor {
+    min-width: 46px;
+  }
+
+  .mux {
+    min-width: 40px;
+  }
+
+  .muxOptions li {
+    grid-template-columns: 1fr 22px;
+  }
+
+  .port {
+    margin-left: 4px;
+  }
+
+  .optionLabel {
+    max-width: 62px;
+    padding-right: 4px;
+  }
+
+  .pll {
+    gap: 8px;
   }
 }
 
@@ -338,13 +432,13 @@
   flex: none;
   margin-right: 4px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
 }
 
 .consumers h3 {
   margin: 0 0 5px;
   color: var(--muted);
-  font-size: 11px;
+  font-size: var(--mcu-font-caption);
   font-weight: 600;
 }
 
