@@ -1,12 +1,21 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { KnowledgeSkillStore, TemplateStore } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, TemplateStore, defaultKnowledgeReviewFile } from '@agent-desktop/desktop-host/knowledge'
 import { buildPuyaTemplateSource } from '../../agent-host/tests/fixtures/studio-resources.ts'
+import { codingFixture } from '../../agent-host/tests/coding-fixture.ts'
+import { extractStudioArchive } from '../src/knowledge-archive.ts'
 import { createStudioProjectRuntime } from '../src/studio-project-runtime.ts'
 
 const testApi = process.env.MCU_STUDIO_ASSETS_TEST_API
+const localRelease = process.env.MCU_STUDIO_ASSETS_LOCAL_RELEASE
+const fixture = codingFixture()
+
+function projectContext(request: unknown): string {
+  const [, context] = request as [unknown, { messages: { role: string; sections?: Record<string, string> }[] }]
+  return context.messages.filter(message => message.role === 'system').map(message => message.sections?.['project_context'] ?? '').join('\n')
+}
 const roots: string[] = []
 afterEach(() => vi.unstubAllEnvs())
 afterAll(() => {
@@ -63,6 +72,90 @@ it('卸载只移除已确认的本机模板版本', async () => {
   expect(templateStore.get(old.templateId, old.version)).toBeUndefined()
   expect(templateStore.get(current.templateId, current.version)?.contentFingerprint).toBe(current.contentFingerprint)
 })
+
+it.skipIf(localRelease === undefined)('本地 7z 模板和知识包经两条创建路径将工程规则接入首个请求', async () => {
+  const release = resolve(localRelease!)
+  const home = fixture.temp()
+  const parent = fixture.temp()
+  const knowledgeDir = join(home, 'knowledge')
+  const stateRoot = join(home, 'state')
+  symlinkSync(fixture.temp(), join(home, 'project-templates'), 'junction')
+  const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
+  const knowledgeStore = new KnowledgeSkillStore({ root: knowledgeDir })
+  const archive = (kind: string) => {
+    const dir = join(release, kind)
+    const files = readdirSync(dir).filter(name => name.endsWith('.7z'))
+    expect(files).toHaveLength(1)
+    return join(dir, files[0]!)
+  }
+  const staging = fixture.temp()
+  const template = templateStore.install((await extractStudioArchive(archive('template'), join(staging, 'template'), 'project-template', '7z')).directory)
+  const { skillId, version, contentFingerprint } = knowledgeStore.install((await extractStudioArchive(archive('knowledge'), join(staging, 'knowledge'), 'knowledge', '7z')).directory)
+  const reviewFile = defaultKnowledgeReviewFile()
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
+  const runtime = createStudioProjectRuntime({ home, knowledgeDir }, { reviewFile, knowledgeStore, templateStore })
+  const request = { part: 'PY32F072C1BT7-E', package: 'LQFP48', series: 'PY32F072E', library: 'HAL', toolchain: 'MDK-ARM' } as const
+  const templatePin = { templateId: template.templateId, version: template.version, contentFingerprint: template.contentFingerprint }
+  const context = { windowId: 1, frameId: 1 }
+  const preview = await runtime.host.preview({ ...request, parentDirectory: parent, projectName: 'desktop-rules',
+    template: templatePin, knowledge: { skillId, version, contentFingerprint } }, context)
+  if (preview.status !== 'ok') throw new Error(preview.message)
+  const created = await runtime.host.create(preview.preview.previewId, context)
+  if (created.status !== 'ok') throw new Error(created.message)
+  expect(created.warnings).not.toEqual(expect.arrayContaining([expect.stringContaining('AGENTS.md 授权未登记')]))
+  expect(created.receipt.planHash).toBe(preview.preview.planHash)
+  expect(created.receipt.files).toContain('AGENTS.md')
+
+  const env = { MCU_PREFERENCE_DIR: home, MCU_STATE_ROOT: stateRoot, MCU_KNOWLEDGE_REVIEWS: reviewFile }
+  const requests: unknown[] = []
+  const { projectRoot } = created.receipt
+  const rule = readFileSync(join(projectRoot, 'AGENTS.md'), 'utf8').split(/\r?\n/u)[0]!
+  const service = await fixture.open(projectRoot, [
+    { toolCalls: [{ id: 'reference', name: 'read_skill', arguments: { name: template.skillName, path: 'ide/project/AGENTS.md' } }] },
+    { text: 'ok' }, { text: 'ok' },
+  ], { env, requests })
+  await service.start()
+  await service.prompt('检查工程')
+  expect(projectContext(requests[0]).split(rule)).toHaveLength(2)
+  expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'reference')?.result).toContain(rule)
+  writeFileSync(join(projectRoot, 'AGENTS.md'), 'LOCAL_RULE_OVERRIDE')
+  await service.prompt('检查更新后的工程约定')
+  const latest = projectContext(requests.at(-1))
+  expect(latest.split('LOCAL_RULE_OVERRIDE')).toHaveLength(2)
+  expect(latest).not.toContain(rule)
+
+  const conversationRoot = fixture.temp()
+  const conversationRequests: unknown[] = []
+  const conversation = await fixture.open(conversationRoot, [
+    { toolCalls: [{ id: 'plan', name: 'mcu_project', arguments: { ...request, templateId: template.templateId, action: 'plan' } }] },
+    { toolCalls: [{ id: 'create', name: 'mcu_project', get arguments(): Record<string, unknown> {
+      const plan = conversation.snapshot().coding?.toolCalls.find(call => call.id === 'plan')?.result
+      const parsed = JSON.parse(plan ?? '{}') as { planHash?: string }
+      return { action: 'create', planHash: parsed.planHash }
+    } }] },
+    { text: 'ok' }, { text: 'ok' },
+  ], { env, requests: conversationRequests })
+  await conversation.start()
+  const turn = conversation.prompt('用普冉模板创建工程')
+  try {
+    const approval = await vi.waitFor(() => {
+      const pending = conversation.snapshot().pending[0]
+      expect(pending?.toolName).toBe('mcu_project')
+      return pending!
+    }, { timeout: 30_000 })
+    expect(conversation.decide(approval.id, 'approved')).toBe(true)
+  } finally {
+    for (const pending of conversation.snapshot().pending) conversation.decide(pending.id, 'denied')
+    await turn
+  }
+  expect(JSON.parse(conversation.snapshot().coding?.toolCalls.find(call => call.id === 'create')?.result ?? '{}'))
+    .toMatchObject({ status: 'ok', configWritten: true, verification: { status: 'ok' } })
+  await conversation.prompt('继续')
+  expect(projectContext(conversationRequests.at(-1)).split(rule)).toHaveLength(2)
+  expect(JSON.parse(readFileSync(join(home, 'project-resource-grants.json'), 'utf8')).workspaces).toEqual(
+    [projectRoot, conversationRoot].map(root => ({ root, files: [{ path: 'AGENTS.md' }] })),
+  )
+}, 120_000)
 
 describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务', () => {
   it('从空库读取后台目录，经 HTTP 获取固定资源并创建带回执的工程', async () => {

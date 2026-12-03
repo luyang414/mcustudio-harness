@@ -1,6 +1,12 @@
 {
   "schemaVersion": 1,
   "queries": [
+    { "query": "在空目录新建 PY32F072E 工程", "expect": ["firmware-workflow"], "mode": "contains" },
+    { "query": "做个串口打印中文", "expect": ["firmware-workflow"], "mode": "contains" },
+    { "query": "把已有 USART1 的波特率改为 115200", "expect": ["firmware-workflow"], "mode": "contains" },
+    { "query": "只看串口输出", "expect": ["serial"], "mode": "contains" },
+    { "query": "只编译当前工程", "expect": ["firmware-workflow"], "mode": "contains" },
+    { "query": "规划采样、通信与低功耗三个模块", "expect": ["embedded-product-planning"], "mode": "contains" },
     { "query": "已有工程的外设接入，生成 TIM14 PWM 再编译", "expect": ["firmware-workflow"], "mode": "top1" },
     { "query": "外设代码生成后检查 USART 初始化和驱动文件登记", "expect": ["firmware-workflow"], "mode": "top1" },
     { "query": "帮我做个串口打印中文", "expect": ["firmware-workflow"], "mode": "top1" },

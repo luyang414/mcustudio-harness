@@ -1,7 +1,7 @@
 ---
 name: firmware-workflow
 description: >-
-  Entry point for MCU project creation, adding or changing peripheral firmware (such as UART logging, timer PWM or ADC sampling),
+  Entry point for MCU project creation, designing, adding or changing peripheral firmware (such as UART logging, timer PWM or ADC sampling),
   and coordinated build, flash or firmware debugging. Use serial for viewing or diagnosing serial output from the host.
   For an empty project or a vendor template, read references/project-create.md and use mcu_project.
   Identifies the project and firmware, checks local tools and probes, recommends the build/flash/debug
@@ -11,7 +11,7 @@ description: >-
   specific Skill for a single build, flash/debug, or serial task. For product-stage planning, next-step
   choices, or multi-stage requirements use embedded-product-planning.
 metadata:
-  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,HardFault,bootloader,OTA,invalid header,crash scene,工程,探针,多阶段,外设接入,外设代码生成,编译这个工程,烧进去,启动失败,固件调试"
+  keywords: "编译,构建,固件,烧录,调试,下载,断点,break main,崩溃,HardFault,bootloader,OTA,invalid header,crash scene,工程,探针,多阶段,新建工程,创建工程,外设接入,外设代码生成,波特率修改,编译这个工程,烧进去,启动失败,固件调试"
 argument-hint: "[plan|diagnose|doctor|recommend] ..."
 ---
 
@@ -26,7 +26,7 @@ argument-hint: "[plan|diagnose|doctor|recommend] ..."
 - **创建 MCU 工程**：读取 [会话内新建工程](references/project-create.md)。
 - **分析已有 MCU 工程的外设方案，或接入、调整外设代码**：先读取 [外设分析与接入](references/peripheral-integration.md)，再按实际目标和外设加载系列资料。只观察电脑端串口输出时使用 `serial`。
 - **只要求编译或构建**：读取 [会话内执行构建](references/session-build.md)，按工程入口加载对应 Skill。
-- **只要求检查、诊断或制定计划**：运行下面的 `plan`/`diagnose`。两条命令只读，不执行构建。
+- **要求方案或检查**：按任务读工程和相关 Skill。需要生成构建、烧录、调试步骤或诊断本机工具时，可在支持命令执行的会话中运行下面的 `plan`/`diagnose`。
 - **串联多个阶段**：读取 [执行与结果交接](references/execute.md)，按阶段加载 Skill 后逐步执行并核对结果。
 
 `plan`/`diagnose` 的工程发现与构建建议只覆盖 **Keil（.uvprojx/.uvproj）、CMake/GCC、EIDE**。其他入口直接加载各自的 Skill，不要把回执里的「未发现工程」当成工程不存在：
@@ -80,6 +80,6 @@ CMSIS-DAP / DAPLink 探针（包括只提供 CMSIS-DAP 的板载调试器）使�
 
 收到「编译」或「构建」请求时，按 [会话内执行构建](references/session-build.md) 识别工程入口并加载对应 Skill。IAR、原生 Makefile、PlatformIO、ESP-IDF 直接使用各自 Skill，不受 `plan` 的工程发现范围限制。
 
-用户要求串联多个阶段时，读取 [执行与结果交接](references/execute.md)。按工程和目标分别加载对应 Skill，再逐步执行和核对结果。仅要求检查或制定计划时，使用上面的只读命令。
+用户要求串联多个阶段时，读取 [执行与结果交接](references/execute.md)。按工程和目标分别加载对应 Skill，再逐步执行和核对结果。只要求方案时，给出建议、依据和验证方式。
 
 需要选择下载后停机、附加到已有 GDB Server、跟踪断点或采集崩溃现场时，先核对目标状态，再按实际调试后端加载 `openocd`、`jlink`、`probe-rs` 或 `pyocd` 等对应 Skill。 [GDB 会话指南](references/gdb-sessions.md)

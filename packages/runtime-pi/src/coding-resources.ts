@@ -201,8 +201,8 @@ export function codingResources(getSkills: () => LoadedSkills, runtime: readonly
       return undefined
     })
     pi.on('context_with_system', (event, ctx) => {
-      const scopedMessages = scoped?.apply(event.messages, changes => {
-        pi.appendEntry('coding-scoped-instruction-sources', { changes })
+      const scopedMessages = scoped?.apply(event.messages, (changes, rootRulesIssue) => {
+        pi.appendEntry('coding-scoped-instruction-sources', { changes, ...(rootRulesIssue === undefined ? {} : { rootRulesIssue }) })
       }) ?? event.messages
       const revoked = getSkills().skills.filter(skill => admittedFiles.has(skill.filePath)
         && (!allowsSkill(skill.filePath, skill.sourceInfo.scope) || admitted(skill.filePath) === undefined))

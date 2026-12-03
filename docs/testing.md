@@ -56,6 +56,8 @@ CI 的 `static` 检查格式、类型、依赖、来源、文档、技能审计�
 
 ## Skills L3 评估
 
+模板 Skill 引用及工程规则可用 `pnpm exec vitest run apps/agent-host/tests/template-store.test.ts apps/agent-host/tests/project-instructions-grant.test.ts apps/agent-host/tests/coding-project-create.test.ts apps/agent-host/tests/coding-context.test.ts apps/desktop/tests/project-creation.test.ts` 检查。将 `MCU_STUDIO_ASSETS_LOCAL_RELEASE` 指向本地普冉 7z 发布目录，再运行 `pnpm exec vitest run apps/desktop/tests/studio-project-runtime.test.ts -t "本地 7z"`，覆盖两个创建入口、实际模板引用及 fake provider 的工程规则上下文。
+
 L3 用真实模型验证“模型是否会搜索、加载并遵循 Skill”，与 L2 的脚本化宿主契约分开。当前可执行范围是 L3a 触发语料：`scripts/skills-eval/corpus/` 保存 30 条正向和 60 条独立负向场景，72 条 tune / 18 条 holdout，覆盖 23 个 embedded Skill、128k 和 zh-CN/en-US。`pnpm skills:eval:corpus` 只做确定性预检（计数、覆盖、正向 top3），不调用模型。
 
 live 入口：

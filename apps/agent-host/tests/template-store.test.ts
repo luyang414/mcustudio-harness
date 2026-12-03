@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -117,6 +117,18 @@ describe('用户级工程模板库', () => {
     expect(existsSync(installed.directory)).toBe(false)
   })
 
+  it('通过重定向的模板库安装、重载并读取 Skill 正文和引用', () => {
+    const physicalRoot = temp()
+    const root = join(temp(), 'library')
+    symlinkSync(physicalRoot, root, 'junction')
+    const store = new TemplateStore({ root })
+    const installed = store.install(buildTemplate())
+    const reloaded = store.resolve(installed.templateId, installed.version, installed.contentFingerprint)
+
+    expect(readTemplateSkillText(installed.directory, installed.manifest, 'SKILL.md').text).toContain('Demo project creation')
+    expect(readTemplateSkillText(reloaded.directory, reloaded.manifest, 'references/project/README.md').text).toBe('# Demo guide\n')
+  })
+
   it('卸载拒绝越界路径和指向模板库外的目录链接', () => {
     const root = temp()
     const library = join(root, 'library')
@@ -129,6 +141,32 @@ describe('用户级工程模板库', () => {
     expect(() => store.remove('..', '0.1.0')).toThrow()
     expect(() => store.remove('linked', '0.1.0')).toThrow()
     expect(existsSync(join(external, 'marker.txt'))).toBe(true)
+  })
+
+  it('拒绝通过引用的上级目录链接读取摘要相同的外部文件', () => {
+    const installed = new TemplateStore({ root: temp() }).install(buildTemplate())
+    const external = temp()
+    writeFile(external, 'README.md', '# Demo guide\n')
+    const parent = join(installed.directory, 'references', 'project')
+    rmSync(join(parent, 'README.md'))
+    rmdirSync(parent)
+    symlinkSync(external, parent, 'junction')
+
+    expect(() => readTemplateSkillText(installed.directory, installed.manifest, 'references/project/README.md')).toThrow(/escapes template/u)
+  })
+
+  it('拒绝模板库内部指向其他目录的模板 ID 链接', () => {
+    const externalRoot = temp()
+    const source = buildTemplate()
+    const external = new TemplateStore({ root: externalRoot }).install(source)
+    const root = temp()
+    const store = new TemplateStore({ root })
+    symlinkSync(join(externalRoot, external.templateId), join(root, external.templateId), 'junction')
+
+    expect(store.list()).toEqual([])
+    expect(() => store.resolve(external.templateId, external.version, external.contentFingerprint)).toThrow(/aliases another path/u)
+    expect(() => store.install(buildTemplate('0.2.0'))).toThrow(/aliases another path/u)
+    expect(existsSync(join(externalRoot, external.templateId, '0.2.0'))).toBe(false)
   })
 
   it('安装后可按模板 ID/版本重新获取，且指纹不匹配时拒绝', () => {

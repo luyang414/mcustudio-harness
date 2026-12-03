@@ -86,12 +86,13 @@ import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-pr
 import { defaultKnowledgeReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
 import { readProjectTemplatePin } from './knowledge/project-template.js'
-import { TemplateStore, readTemplateSkillText } from './knowledge/template-store.js'
+import { TemplateStore, readInstalledTemplateSkill } from './knowledge/template-store.js'
 import { readVerifiedSkillText } from './knowledge/source-tools.js'
 import { withKnowledgeDocuments } from './knowledge/document-tools.js'
 import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
 import {
   KnowledgeSkillStore,
+  KnowledgeSkillStoreError,
   knowledgeSnapshotFromLock,
   readProjectClockInputs,
   readKnowledgeSnapshotFromSessionFile,
@@ -100,6 +101,7 @@ import {
   readKnowledgeEvidence,
   KNOWLEDGE_SNAPSHOT_FORMAT,
   type KnowledgeSkillEntry,
+  type KnowledgeSkillPin,
   type KnowledgeSnapshot,
   type ClockInputs,
 } from './knowledge/index.js'
@@ -928,6 +930,7 @@ export function createCodingService(
   let sessionFile = sessionFileFor(agentDir, activeSessionId)
   let knowledgeBindingView: CodingKnowledgeBindingView | undefined
   let activeKnowledgeSnapshot: KnowledgeSnapshot | undefined
+  let activeKnowledgeLeaseProblem: string | undefined
   let activeKnowledgeClock: ClockInputs | undefined
   let legacyKnowledgeSnapshot: KnowledgeSnapshot | undefined
   let knowledgeTurnLease: (() => void) | undefined
@@ -1632,8 +1635,9 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   type PreparedKnowledgeSession = { handle: HostSessionHandle; activate(): void; dispose(): void }
-  const open = async (presetOverride?: AgentPresetDefinition, pendingSnapshot?: KnowledgeSnapshot, pendingProblem?: string): Promise<PreparedKnowledgeSession | undefined> => {
-    let preparing = pendingSnapshot !== undefined
+  type PendingKnowledge = { snapshot: KnowledgeSnapshot; leasedSkills: readonly KnowledgeSkillPin[]; problem: string | undefined }
+  const open = async (presetOverride?: AgentPresetDefinition, pending?: PendingKnowledge): Promise<PreparedKnowledgeSession | undefined> => {
+    let preparing = pending !== undefined
     if (!preparing) {
       resetEnforcementSummary()
       knowledgeBindingView = undefined
@@ -1662,9 +1666,9 @@ const settleFinalizing = async (): Promise<void> => {
     let knowledgePaths: string[] = []
     let knowledgeEntries: KnowledgeSkillEntry[] = []
     let knowledgeSnapshot: KnowledgeSnapshot | undefined
-    let knowledgeProblem: string | undefined = pendingProblem
+    let knowledgeProblem = pending?.problem
     if (knowledgeEnabled) {
-      let snapshot = pendingSnapshot
+      let snapshot = pending?.snapshot
       if (snapshot === undefined) {
         try {
           snapshot = captureKnowledgeSnapshot(workspaceRoot)
@@ -1677,10 +1681,10 @@ const settleFinalizing = async (): Promise<void> => {
         if (knowledgeStore === undefined) {
           knowledgeProblem ??= 'knowledge store is unavailable'
         } else {
-          const resolved = resolveKnowledgeSnapshot(snapshot, knowledgeStore)
+          const resolved = resolveKnowledgeSnapshot(pending === undefined ? snapshot : { ...snapshot, skills: pending.leasedSkills }, knowledgeStore)
           knowledgePaths = [...resolved.paths]
           knowledgeEntries = [...resolved.entries]
-          if (resolved.problems.length > 0) knowledgeProblem = resolved.problems.join('; ')
+          if (resolved.problems.length > 0) knowledgeProblem = [...(knowledgeProblem === undefined ? [] : [knowledgeProblem]), ...resolved.problems].join('; ')
         }
       }
     }
@@ -1702,6 +1706,7 @@ const settleFinalizing = async (): Promise<void> => {
     if (!preparing) {
       knowledgeBindingView = nextKnowledgeBinding
       activeKnowledgeSnapshot = knowledgeSnapshot
+      activeKnowledgeLeaseProblem = undefined
       activeKnowledgeClock = knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined
         ? undefined
         : readProjectClockInputs(workspaceRoot, knowledgeSnapshot.part, knowledgeSnapshot.packageName)
@@ -1739,14 +1744,7 @@ const settleFinalizing = async (): Promise<void> => {
         generatorSha256: projectTemplateEntry.entry.sha256.replace(/^sha256:/u, ''),
       })
       if (review === undefined) throw new Error('此模板版本缺少受信的生成器审阅记录。')
-      const text = readTemplateSkillText(projectTemplateEntry.directory, projectTemplateEntry.manifest, path)
-      return {
-        text: text.text,
-        filePath: join(projectTemplateEntry.directory, ...path.split('/')),
-        version: text.version,
-        skillName: projectTemplateEntry.skillName,
-        hostSelected: true as const,
-      }
+      return readInstalledTemplateSkill(projectTemplateEntry, path)
     }
     let project: ReturnType<typeof sessionProjectTool> | undefined
     const readSessionSkill = (name: string, path: string) => {
@@ -1764,7 +1762,8 @@ const settleFinalizing = async (): Promise<void> => {
       if (path !== manifest.entry) readVerifiedSkillText(directory, manifest, manifest.entry)
       return { ...readVerifiedSkillText(directory, manifest, path), filePath: join(directory, manifest.entry) }
     }
-    const documentPins = knowledgeEntries.length === 0 ? undefined : () => knowledgeSnapshot?.skills
+    const availableKnowledgePins = knowledgeSnapshot?.skills.filter(pin => knowledgeEntries.some(entry => sameKnowledgePin(pin, entry))) ?? []
+    const documentPins = availableKnowledgePins.length === 0 ? undefined : () => availableKnowledgePins
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
@@ -1785,8 +1784,11 @@ const settleFinalizing = async (): Promise<void> => {
         knowledgeEnabled: preset.capabilities.knowledge !== 'none' && knowledgeEntries.length > 0,
       }),
       dynamicSuffix: [
-        ...(knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
+        ...(knowledgeEntries.length === 0 || knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
           : [`Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. Use these exact values for knowledge_query; do not infer them from the project name.`]),
+        ...(knowledgeProblem === undefined ? [] : [
+          'Some project knowledge is unavailable. If it affects the requested work, report the coverage gap and use verified project sources. Do not substitute another package version.',
+        ]),
         ...(!embeddedSkills || projectTemplateEntry === undefined ? [] : [
           `Pinned project template Skill: ${projectTemplateEntry.skillName}@${projectTemplateEntry.version}. For firmware changes that depend on project layout, callbacks or build groups, use read_skill with name=${JSON.stringify(projectTemplateEntry.skillName)} before editing.`,
         ]),
@@ -2007,6 +2009,7 @@ const settleFinalizing = async (): Promise<void> => {
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
             workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, approval: approvals,
+            preferenceDirectory: env.MCU_PREFERENCE_DIR,
             approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
             activeTurn: () => session === handle && allowsTool(SESSION_PROJECT_TOOL) ? run?.turnId : undefined,
           })
@@ -2106,7 +2109,7 @@ const settleFinalizing = async (): Promise<void> => {
             const skill = typeof params?.['skill'] === 'string' ? params['skill'] : ''
             const request = recordOf(params?.['request'])
             if (skill === '' || request === undefined) throw new Error('knowledge_query requires skill and request.')
-            const pin = knowledgeSnapshot.skills.find(item => item.skillId === skill)
+            const pin = availableKnowledgePins.find(item => item.skillId === skill)
             if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
             const receipt = await executeBoundKnowledgeQuery({
               store: knowledgeStore, workspaceRoot, binding: knowledgeSnapshot, pin, request,
@@ -2630,10 +2633,22 @@ const settleFinalizing = async (): Promise<void> => {
       ? undefined
       : readProjectClockInputs(workspaceRoot, snapshot.part, snapshot.packageName)
     const store = snapshot.skills.length > 0 ? openKnowledgeStore() : undefined
-    if (snapshot.skills.length > 0 && store === undefined) throw new Error('Knowledge store is unavailable')
     const releases: Array<() => void> = []
+    const leasedSkills: KnowledgeSkillPin[] = []
+    const leaseProblems: string[] = []
     try {
-      for (const pin of snapshot.skills) releases.push(store!.acquireQueryReference(pin))
+      if (store !== undefined) {
+        for (const pin of snapshot.skills) {
+          try {
+            releases.push(store.acquireQueryReference(pin))
+            leasedSkills.push(pin)
+          } catch (error) {
+            if (!(error instanceof KnowledgeSkillStoreError) || (error.code !== 'skill_unavailable' && error.code !== 'skill_fingerprint_mismatch')) throw error
+            leaseProblems.push(error.code === 'skill_unavailable'
+              ? `skill is not installed: ${pin.skillId}@${pin.version}` : `skill fingerprint mismatch: ${pin.skillId}@${pin.version}`)
+          }
+        }
+      }
     } catch (error) {
       // A later pin can fail after earlier leases were written; roll them back so an
       // uninstall is not blocked by a turn that never acquired the whole set.
@@ -2649,7 +2664,10 @@ const settleFinalizing = async (): Promise<void> => {
       for (const releaseOne of releases) releaseOne()
     }
 
-    const unchanged = problem === undefined && sameKnowledgeSnapshot(activeKnowledgeSnapshot, snapshot)
+    const leaseProblem = snapshot.skills.length > 0 && store === undefined ? 'knowledge store is unavailable'
+      : leaseProblems.length === 0 ? undefined : leaseProblems.join('; ')
+    const unchanged = problem === undefined && leaseProblem === activeKnowledgeLeaseProblem
+      && sameKnowledgeSnapshot(activeKnowledgeSnapshot, snapshot)
     if (unchanged) {
       releaseKnowledgeTurnLease()
       knowledgeTurnLease = release
@@ -2670,7 +2688,7 @@ const settleFinalizing = async (): Promise<void> => {
       // previous skill catalog and query tools; otherwise unlocking would leave the
       // old version executable for later turns.
       if (snapshot.skills.length > 0 || (activeKnowledgeSnapshot?.skills.length ?? 0) > 0) {
-        candidate = await open(undefined, snapshot, problem)
+        candidate = await open(undefined, { snapshot, leasedSkills, problem: problem ?? leaseProblem })
         if (candidate === undefined) throw new Error('Knowledge session could not be prepared')
       }
       return {
@@ -2681,6 +2699,7 @@ const settleFinalizing = async (): Promise<void> => {
           releaseKnowledgeTurnLease()
           knowledgeTurnLease = release
           activeKnowledgeSnapshot = snapshot
+          activeKnowledgeLeaseProblem = leaseProblem
           activeKnowledgeClock = clockInputs
           if (candidate === undefined) knowledgeBindingView = knowledgeBindingViewFromSnapshot(snapshot, sessionId, problem)
           else candidate.activate()

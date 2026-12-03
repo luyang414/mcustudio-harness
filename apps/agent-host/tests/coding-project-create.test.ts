@@ -1,12 +1,50 @@
-import { readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
-import { installStudioResources } from './fixtures/studio-resources.ts'
+import { installStudioResources, STUDIO_TEST_PLAN_HASH, STUDIO_TEST_RULE } from './fixtures/studio-resources.ts'
 
 const fixture = codingFixture()
 
 describe('conversation project creation', () => {
+  it.each(['approved', 'denied'] as const)('loads generated root rules only after %s creation', async decision => {
+    const workspace = fixture.temp()
+    const preferences = fixture.temp()
+    const { reviewFile } = installStudioResources(preferences, true, true)
+    const requests: unknown[] = []
+    const part = 'PY32F072R1BT7-E'
+    const service = await fixture.open(workspace, [
+      { toolCalls: [{ id: 'plan', name: 'mcu_project', arguments: { action: 'plan', templateId: 'puya', part, package: 'LQFP64', library: 'HAL', toolchain: 'MDK-ARM' } }] },
+      { toolCalls: [{ id: 'create', name: 'mcu_project', arguments: { action: 'create', planHash: STUDIO_TEST_PLAN_HASH } }] },
+      { text: '工程创建结果' },
+      { text: '继续' },
+    ], { requests, env: { MCU_PREFERENCE_DIR: preferences, MCU_STATE_ROOT: join(preferences, 'state'), MCU_KNOWLEDGE_REVIEWS: reviewFile } })
+    await service.start()
+    const turn = service.prompt('使用已安装模板创建工程')
+    try {
+      const approval = await vi.waitFor(() => {
+        const pending = service.snapshot().pending[0]
+        expect(pending?.toolName).toBe('mcu_project')
+        return pending!
+      }, { timeout: 5000 })
+      expect(service.decide(approval.id, decision)).toBe(true)
+    } finally {
+      for (const pending of service.snapshot().pending) service.decide(pending.id, 'denied')
+      await turn
+    }
+    const status = service.snapshot().coding?.toolCalls.find(call => call.id === 'create')?.result
+    const grants = join(preferences, 'project-resource-grants.json')
+    if (decision === 'approved') {
+      expect(JSON.parse(status!)).toMatchObject({ status: 'ok', verification: { status: 'ok' }, configWritten: true })
+      expect(JSON.parse(readFileSync(grants, 'utf8')).workspaces[0].files).toEqual([{ path: 'AGENTS.md' }])
+      await service.prompt('继续工程修改')
+      expect(JSON.stringify(requests.at(-1)).split(STUDIO_TEST_RULE)).toHaveLength(2)
+    } else {
+      expect(JSON.parse(status!)).toMatchObject({ status: 'denied' })
+      expect(existsSync(grants)).toBe(false)
+      expect(readdirSync(workspace)).toEqual([])
+    }
+  })
   it('resolves an installed template and its package SDK without a session SDK path', async () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
@@ -18,8 +56,11 @@ describe('conversation project creation', () => {
       { toolCalls: [{ id: 'unsupported-template-part', name: 'mcu_project', arguments: { action: 'resolve', templateId: 'puya', part: 'DEMO-1' } }] },
       { toolCalls: [{ id: 'resolve-template', name: 'mcu_project', arguments: { action: 'resolve', templateId: 'puya', part } }] },
       { toolCalls: [{ id: 'read-template-skill', name: 'read_skill', arguments: { name: 'mcu-project-puya' } }] },
+      { toolCalls: [{ id: 'read-template-reference', name: 'read_skill', arguments: { name: 'mcu-project-puya', path: 'ide/project/AGENTS.md' } }] },
       { toolCalls: [{ id: 'plan-template', name: 'mcu_project', arguments: { action: 'plan', templateId: 'puya', part } }] },
       { text: '请选择库和工具链。' },
+      { toolCalls: [{ id: 'expired-template-reference', name: 'read_skill', arguments: { name: 'mcu-project-puya', path: 'ide/project/AGENTS.md' } }] },
+      { text: '请重新选择模板。' },
     ], { env: {
       MCU_PREFERENCE_DIR: preferences,
       MCU_STATE_ROOT: join(preferences, 'state'),
@@ -35,9 +76,12 @@ describe('conversation project creation', () => {
       status: 'ready', templateId: 'puya', series: 'PY32F072E', package: 'LQFP64', sdkVersion: '1.1.2',
     })
     expect(result('read-template-skill')).toContain('普冉建工程')
+    expect(result('read-template-reference')).toContain('Use the active target for project changes.')
     expect(JSON.parse(result('plan-template')!)).toMatchObject({ status: 'needs_input', missing: expect.arrayContaining(['library', 'toolchain']) })
     expect(readdirSync(workspace)).toEqual([])
     expect(service.knowledgeBinding()?.skills).toEqual([])
+    await service.prompt('再读模板引用')
+    expect(result('expired-template-reference')).toContain('Skill unavailable')
   })
 
   it('loads only the selected series profile from the installed knowledge pack', async () => {
@@ -94,6 +138,7 @@ describe('conversation project creation', () => {
       knowledgeSkills: [],
     }, null, 2))
     const service = await fixture.open(workspace, [
+      { toolCalls: [{ id: 'read-project-reference', name: 'read_skill', arguments: { name: 'mcu-project-puya', path: 'ide/project/AGENTS.md' } }] },
       { toolCalls: [{ id: 'read-project-skill', name: 'read_skill', arguments: { name: 'mcu-project-puya' } }] },
       { toolCalls: [{ id: 'read-undeclared-skill-path', name: 'read_skill', arguments: { name: 'mcu-project-puya', path: 'project-generate.mjs' } }] },
       { text: '继续。' },
@@ -107,6 +152,8 @@ describe('conversation project creation', () => {
     expect(JSON.stringify(requests[0])).toContain(`Pinned project template Skill: ${template.skillName}@${template.version}.`)
     const result = service.snapshot().coding?.toolCalls.find(call => call.id === 'read-project-skill')?.result
     expect(result).toContain('普冉建工程')
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'read-project-reference')?.result)
+      .toContain('Use the active target for project changes.')
     const undeclared = service.snapshot().coding?.toolCalls.find(call => call.id === 'read-undeclared-skill-path')?.result
     expect(undeclared).toContain('not declared')
   })

@@ -109,7 +109,7 @@ export type ProjectCreationPreviewResult =
   | ProjectCreationFailure
 
 export type ProjectCreationResult =
-  | { readonly status: 'ok'; readonly receipt: ProjectCreationReceipt; readonly warnings: readonly string[] }
+  | { readonly status: 'ok'; readonly receipt: ProjectCreationReceipt; readonly warnings: readonly string[]; readonly canRetryProjectRules?: true }
   | { readonly status: 'cancelled' | 'preview_expired' | 'preview_consumed' | 'target_busy'; readonly message: string }
   | ProjectCreationFailure
 

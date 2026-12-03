@@ -8,6 +8,19 @@
  */
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
 
+function taskLoop(writable: boolean): string[] {
+  return [
+    '<task_loop>',
+    'Identify the user\'s intent and check the relevant workspace evidence before acting. Follow project instructions loaded from AGENTS.md and applicable skills. For requests limited to discussion, comparison, or design, inspect read-only and present a brief proposal without changing the workspace. Cover the goal, recommended approach, important trade-offs, and how to verify it.',
+    'If a decision would materially change the scope, user-visible behavior, hardware setup, or acceptance criteria and the available evidence cannot resolve it, use ask_user when available. Ask about the outcome or constraint the user can decide, and recommend an option when helpful. If the tool is unavailable, ask in chat. Wait for the answer before the affected work.',
+    ...(writable ? [
+      'After presenting a proposal for a design-only request, end the turn. Begin implementation when the user asks to proceed. For a clear, small change, proceed directly. Use existing conventions and state any important reversible assumptions. For authorized multi-step implementation, outline the approach in chat before editing and track the steps while working. Make the change with the dedicated tools and preserve concurrent edits. Carry authorized work through relevant verification and read the actual results.',
+    ] : []),
+    'Report the result, any checks performed, and any remaining blocker.',
+    '</task_loop>',
+  ]
+}
+
 export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean, subagents = false, knowledgeEnabled = false): string {
   const writable = mode !== 'read-only' && !planMode
   return [
@@ -21,15 +34,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
       '</delegation_policy>',
     ] : []),
 
-    '<task_loop>',
-    '1. Understand the request and gather evidence from the workspace before acting.',
-    '2. Decide a minimal plan. For multi-step implementation keep a task list while working; do not use the plan tool outside plan mode.',
-    '3. Make the change with the dedicated tools and preserve concurrent edits.',
-    '4. Run the relevant checks and read their actual exit codes and output.',
-    '5. Report the result, the checks, and any remaining blocker.',
-    '',
-    'Carry an authorized task through implementation and relevant verification. Follow project instructions loaded from AGENTS.md and applicable skills. Ask for clarification when missing information prevents a correct decision; otherwise proceed using the available evidence.',
-    '</task_loop>',
+    ...taskLoop(writable),
 
     '<skill_policy>',
     'For project-specific embedded next-step, multi-stage planning, existing-project sequencing, or unclear hardware/pin/silkscreen facts that affect multiple modules, load embedded-product-planning with read_skill before answering. Do not apply this to general software, web, SaaS, backend/frontend, or mobile product work.',
@@ -42,7 +47,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
-    '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
+    ...(writable ? ['- Code change: read the file, edit it, run the relevant check, then report the actual result.'] : []),
     ...(knowledgeEnabled ? ['- MCU fact: load the matching kb-* skill, then use knowledge_query when available or search_files and read_file for manual or SDK evidence; if no skill matches, state the gap instead of inventing a Skill name.'] : []),
     '</examples>',
 
@@ -72,7 +77,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
       '<edit_policy>',
       'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File edits stay inside the workspace in every permission mode.',
       '',
-      'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and do not use it during planning; the plan belongs in exit_plan_mode.',
+      'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and use it only during implementation.',
       '</edit_policy>',
 
       '<execution_policy>',
@@ -109,10 +114,8 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
 }
 
 /**
- * Standard Agent preset prompt. It keeps the common Coding contracts but omits
- * the MCU skill, knowledge and embedded-tool guidance. The MCU builder above is
- * intentionally left byte-stable so existing sessions and prompt hashes do not
- * change during the preset split.
+ * Standard Agent preset prompt. It keeps the common Coding contracts and omits
+ * the MCU skill, knowledge and embedded-tool guidance.
  */
 export function buildStandardCodingSystemPrompt(mode: CodingPermissionMode, planMode: boolean, subagents = false): string {
   const writable = mode !== 'read-only' && !planMode
@@ -127,19 +130,11 @@ export function buildStandardCodingSystemPrompt(mode: CodingPermissionMode, plan
       '</delegation_policy>',
     ] : []),
 
-    '<task_loop>',
-    '1. Understand the request and gather evidence from the workspace before acting.',
-    '2. Decide a minimal plan. For multi-step implementation keep a task list while working; do not use the plan tool outside plan mode.',
-    '3. Make the change with the dedicated tools and preserve concurrent edits.',
-    '4. Run the relevant checks and read their actual exit codes and output.',
-    '5. Report the result, the checks, and any remaining blocker.',
-    '',
-    'Carry an authorized task through implementation and relevant verification. Follow project instructions loaded from AGENTS.md and applicable skills. Ask for clarification when missing information prevents a correct decision; otherwise proceed using the available evidence.',
-    '</task_loop>',
+    ...taskLoop(writable),
 
     '<examples>',
     '- Missing blocking information: ask one specific question instead of guessing.',
-    '- Code change: read the file, edit it, run the relevant check, then report the actual result.',
+    ...(writable ? ['- Code change: read the file, edit it, run the relevant check, then report the actual result.'] : []),
     '</examples>',
 
     '<working_rules>',
@@ -162,7 +157,7 @@ export function buildStandardCodingSystemPrompt(mode: CodingPermissionMode, plan
       '<edit_policy>',
       'Read an existing file before changing it. Prefer edit_file for focused replacements; use write_file to create files or deliberately replace their complete contents. Use move_file or delete_file only when the task calls for it. File edits stay inside the workspace in every permission mode.',
       '',
-      'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and do not use it during planning; the plan belongs in exit_plan_mode.',
+      'Use todo_write to track multi-step implementation work: send the complete list on every call, keep at most one item in_progress for sequential work, and update statuses as work finishes. Skip it for single-step requests and use it only during implementation.',
       '</edit_policy>',
 
       '<execution_policy>',

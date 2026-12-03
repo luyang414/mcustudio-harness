@@ -16,7 +16,6 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  rmdirSync,
   rmSync,
   statSync,
   unlinkSync,
@@ -24,6 +23,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { acquireDirectoryLock, processAlive, sleepSync } from '../directory-lock.js'
 import {
   inspectProjectSkill,
   isProjectSkillRelativePath,
@@ -183,19 +183,6 @@ function fail(code: string, message: string): never {
 
 function timestamp(now: () => Date): string {
   return now().toISOString()
-}
-
-function sleepSync(milliseconds: number): void {
-  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
-}
-
-function processAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== 'ESRCH'
-  }
 }
 
 function isText(value: unknown): value is string {
@@ -904,7 +891,7 @@ export class KnowledgeSkillStore {
   private withLock<T>(action: () => T): T {
     mkdirSync(this.root, { recursive: true })
     const deadline = Date.now() + this.lockWaitMs
-    const release = this.acquireDirectoryLock(deadline)
+    const release = acquireDirectoryLock(`${this.lockFile}.d`, deadline, message => fail('store_busy', message))
     try {
       // Older builds still use the regular lock file. Acquire it while holding
       // the directory lock so current writers cannot race while reclaiming it.
@@ -916,62 +903,6 @@ export class KnowledgeSkillStore {
       }
     } finally {
       release()
-    }
-  }
-
-  private acquireDirectoryLock(deadline: number): () => void {
-    const directory = `${this.lockFile}.d`
-    const owner = `${process.pid}-${randomUUID()}`
-    const staging = mkdtempSync(`${directory}-`)
-    const removeEmptyLock = () => {
-      try { rmdirSync(directory) }
-      catch (error) {
-        const code = (error as NodeJS.ErrnoException).code
-        if (code !== 'ENOENT' && code !== 'ENOTEMPTY' && code !== 'EEXIST' && code !== 'EBUSY'
-          && code !== 'EPERM' && code !== 'EACCES') throw error
-      }
-    }
-    try {
-      writeFileSync(join(staging, owner), '', { flag: 'wx', mode: 0o600 })
-      for (;;) {
-        try {
-          // Publish a non-empty directory in one rename. An active owner
-          // cannot be replaced by another contender.
-          renameSync(staging, directory)
-          return () => {
-            rmSync(join(directory, owner), { force: true })
-            removeEmptyLock()
-          }
-        } catch (error) {
-          const code = (error as NodeJS.ErrnoException).code
-          if (code !== 'EEXIST' && code !== 'ENOTEMPTY' && code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw error
-        }
-        const contents = lstatSync(directory, { throwIfNoEntry: false })
-        if (contents !== undefined) {
-          if (!contents.isDirectory()) fail('store_busy', 'knowledge lock is not a directory')
-          let markers: string[]
-          try { markers = readdirSync(directory) }
-          catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-            markers = []
-          }
-          for (const marker of markers) {
-            const pid = Number(/^(\d+)-[\da-f-]{36}$/u.exec(marker)?.[1])
-            if (Number.isSafeInteger(pid) && pid > 0 && pid <= 0x7fffffff && !processAlive(pid)) {
-              rmSync(join(directory, marker), { force: true })
-            }
-          }
-          // Removing an empty directory cannot unlink a newer owner's marker.
-          removeEmptyLock()
-        }
-        if (Date.now() >= deadline) fail('store_busy', 'another knowledge store operation is in progress')
-        sleepSync(25)
-      }
-    } finally {
-      try {
-        rmSync(join(staging, owner), { force: true })
-        rmdirSync(staging)
-      } catch { /* A staging name is private to this attempt and never grants ownership. */ }
     }
   }
 

@@ -7,7 +7,8 @@ import { KnowledgeSkillStore, TemplateStore, projectSkillDigest } from '../../sr
 
 const PUYA_TEMPLATE = join(import.meta.dirname, 'project-templates-puya')
 const SERIES_PROFILE = 'references/knowledge/project/profiles/PY32F072E.json'
-const PUYA_SKILL = join(import.meta.dirname, '..', '..', 'resources', 'embeddedskills', 'firmware-workflow', 'vendors', 'puya', 'SKILL.md')
+export const STUDIO_TEST_RULE = 'Use the active target for project changes.'
+export const STUDIO_TEST_PLAN_HASH = `sha256:${'a'.repeat(64)}`
 
 function sha256(content: string | Buffer): string {
   return createHash('sha256').update(content).digest('hex')
@@ -19,24 +20,50 @@ function write(root: string, path: string, content: string): void {
   writeFileSync(target, content, 'utf8')
 }
 
-export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): string {
+export function buildPuyaTemplateSource(seriesProfileInKnowledge = false, useTestGenerator = false): string {
   const root = mkdtempSync(join(tmpdir(), 'template-puya-'))
   cpSync(PUYA_TEMPLATE, root, { recursive: true })
-  const skill = readFileSync(PUYA_SKILL, 'utf8')
+  const skill = '---\nname: mcu-project-puya\ndescription: 普冉建工程\n---\n# 普冉建工程\n'
+  const rules = `# Engineering rules\n${STUDIO_TEST_RULE}\n`
+  const rulesPath = 'ide/project/AGENTS.md'
   write(root, 'SKILL.md', skill)
+  write(root, rulesPath, rules)
   const old = JSON.parse(readFileSync(join(root, 'template.json'), 'utf8')) as {
     generator: Record<string, unknown>
     files: { path: string; sha256: string; bytes: number }[]
   }
   delete (old as Record<string, unknown>)['content_fingerprint']
   delete (old as Record<string, unknown>)['origin']
-  const files = old.files.filter(file => file.path !== 'SKILL.md'
+  const files = old.files.filter(file => file.path !== 'SKILL.md' && (!useTestGenerator || file.path !== 'project-generate.mjs')
     && (!seriesProfileInKnowledge || !file.path.startsWith('references/knowledge/')))
   if (seriesProfileInKnowledge) {
     rmSync(join(root, 'references', 'knowledge'), { recursive: true })
     Object.assign(old.generator, { dataSource: 'knowledge', profiles: ['PY32F072E', 'PY32F420'] })
   }
   files.push({ path: 'SKILL.md', sha256: sha256(skill), bytes: Buffer.byteLength(skill) })
+  files.push({ path: rulesPath, sha256: sha256(rules), bytes: Buffer.byteLength(rules) })
+  if (useTestGenerator) {
+    const path = 'project-generate.mjs'
+    const source = `import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+const [command, , raw] = process.argv.slice(2)
+const { projectRoot, part, package: packageName } = JSON.parse(raw)
+const rules = ${JSON.stringify(rules)}
+const files = [{ target: 'AGENTS.md', kind: 'file' }, { target: 'CLAUDE.md', kind: 'file' }]
+if (command === 'create') {
+  mkdirSync(projectRoot, { recursive: true })
+  writeFileSync(join(projectRoot, 'AGENTS.md'), rules)
+  writeFileSync(join(projectRoot, 'CLAUDE.md'), '@AGENTS.md')
+}
+console.log(JSON.stringify({ status: 'ok', projectRoot, planHash: '${STUDIO_TEST_PLAN_HASH}', files,
+  inputs: [{ target: 'AGENTS.md', sha256: 'sha256:${sha256(rules)}' }],
+  projectDescriptor: { schemaVersion: 1, hardware: { part, packageName } }
+}))
+`
+    write(root, path, source)
+    files.push({ path, sha256: sha256(source), bytes: Buffer.byteLength(source) })
+    old.generator['entrySha256'] = `sha256:${sha256(source)}`
+  }
   for (const name of ['NOTICE.md', 'LICENSE-BSD-3-Clause.txt']) {
     const content = readFileSync(join(root, name))
     files.push({ path: name, sha256: sha256(content), bytes: content.length })
@@ -52,7 +79,7 @@ export function buildPuyaTemplateSource(seriesProfileInKnowledge = false): strin
       series: 'PY32F072E', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
       library: 'HAL', toolchain: 'MDK-ARM', sdkVersion: '1.1.2', devicePack: 'Puya.PY32F0xx_DFP.1.2.6',
     }],
-    skill: { entry: 'SKILL.md', references: [] },
+    skill: { entry: 'SKILL.md', references: [rulesPath] },
     generator: old.generator,
     files,
     license: 'BSD-3-Clause',
@@ -129,11 +156,18 @@ export function buildPuyaKnowledgeSource(legacyContents = false, seriesProfileIn
   return root
 }
 
-export function installStudioResources(preferences: string, seriesProfileInKnowledge = false): { readonly reviewFile: string; readonly template: ReturnType<TemplateStore['install']> } {
+export function installStudioResources(preferences: string, seriesProfileInKnowledge = false, useTestGenerator = false) {
   const templateStore = new TemplateStore({ root: join(preferences, 'project-templates') })
-  const template = templateStore.install(buildPuyaTemplateSource(seriesProfileInKnowledge))
+  const templateSource = buildPuyaTemplateSource(seriesProfileInKnowledge, useTestGenerator)
+  const knowledgeSource = buildPuyaKnowledgeSource(false, seriesProfileInKnowledge)
   const knowledgeStore = new KnowledgeSkillStore({ root: join(preferences, 'knowledge') })
-  knowledgeStore.install(buildPuyaKnowledgeSource(false, seriesProfileInKnowledge))
+  const { template, knowledge } = (() => {
+    try { return { template: templateStore.install(templateSource), knowledge: knowledgeStore.install(knowledgeSource) } }
+    finally {
+      rmSync(templateSource, { recursive: true, force: true })
+      rmSync(knowledgeSource, { recursive: true, force: true })
+    }
+  })()
   const reviewFile = join(preferences, 'knowledge-reviews.json')
   writeFileSync(reviewFile, JSON.stringify({
     format: 'mcu-desktop-knowledge-reviews/0.1',
@@ -147,5 +181,5 @@ export function installStudioResources(preferences: string, seriesProfileInKnowl
       scope: 'generator',
     }],
   }, null, 2), 'utf8')
-  return { reviewFile, template }
+  return { reviewFile, template, knowledge }
 }

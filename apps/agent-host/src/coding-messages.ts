@@ -352,8 +352,12 @@ export function projectCodingMessages(
       const scoped = message.sections?.['scoped_instruction_sources']
       if (typeof scoped === 'string') {
         try {
-          const source = codingContextSourceAt(JSON.parse(scoped), 'context.source', true)
-          appendContext(entry, '本次请求的子目录工程规则来源已更新。', 'scoped_instruction_sources',
+          const metadata = JSON.parse(scoped) as { rootRulesIssue?: unknown; rootRulesUnavailable?: unknown }
+          const source = codingContextSourceAt(metadata, 'context.source', true)
+          let text = '本次请求的工程规则来源已更新。'
+          if (metadata.rootRulesIssue === 'budget-exceeded') text = '工程根目录的 AGENTS.md 未加载，超出 64 KiB 工程规则上下文预算。'
+          else if (metadata.rootRulesIssue === 'unavailable' || metadata.rootRulesUnavailable === true) text = '工程根目录的 AGENTS.md 未加载。'
+          appendContext(entry, text, 'scoped_instruction_sources',
             { kind: 'agent-instructions', form: 'instructions' }, { ...source, ...(source.changes === undefined ? {} : { changes: source.changes.slice(0, 128) }) })
         } catch { /* Older or incomplete metadata should not break history. */ }
       }

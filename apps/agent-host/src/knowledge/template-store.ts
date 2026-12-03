@@ -373,9 +373,24 @@ export function readTemplateSkillText(
   if (rel.startsWith('..') || isAbsolute(rel)) fail('template_path_denied', `Skill path escapes template: ${path}`)
   const info = lstatSync(full)
   if (!info.isFile() || info.isSymbolicLink() || info.size !== file.bytes) fail('template_tampered', `Skill file changed: ${path}`)
-  const bytes = readFileSync(full)
+  const root = realpathSync(directory)
+  const canonical = realpathSync(full)
+  if (relative(directory, root) !== '' || relative(root, canonical) !== rel) {
+    fail('template_path_denied', `Skill path escapes template or aliases another file: ${path}`)
+  }
+  const bytes = readFileSync(canonical)
   if (sha256(bytes) !== file.sha256) fail('template_tampered', `Skill file changed: ${path}`)
   return { text: bytes.toString('utf8'), version: manifest.contentFingerprint }
+}
+
+export function readInstalledTemplateSkill(template: InstalledTemplate, path: string) {
+  const entry = template.manifest.skill.entry
+  if (path !== entry) readTemplateSkillText(template.directory, template.manifest, entry)
+  return {
+    ...readTemplateSkillText(template.directory, template.manifest, path),
+    filePath: join(template.directory, entry),
+    hostSelected: true as const,
+  }
 }
 
 export class TemplateStore {
@@ -392,6 +407,14 @@ export class TemplateStore {
     return join(this.root, templateId, version)
   }
 
+  private canonicalStorePath(path: string): string {
+    const expected = join(realpathSync(this.root), relative(this.root, path))
+    if (relative(expected, realpathSync(path)) !== '' || lstatSync(path).isSymbolicLink()) {
+      fail('template_invalid', 'template store entry aliases another path')
+    }
+    return expected
+  }
+
   list(): readonly InstalledTemplate[] {
     if (!existsSync(this.root)) return []
     const rows: InstalledTemplate[] = []
@@ -401,7 +424,7 @@ export class TemplateStore {
       for (const versionEntry of readdirSync(templateRoot, { withFileTypes: true })) {
         if (!versionEntry.isDirectory() || versionEntry.isSymbolicLink() || !TEMPLATE_VERSION.test(versionEntry.name)) continue
         try {
-          rows.push(inspectTemplate(join(templateRoot, versionEntry.name)))
+          rows.push(inspectTemplate(this.canonicalStorePath(join(templateRoot, versionEntry.name))))
         } catch { /* An invalid installed template is not offered. */ }
       }
     }
@@ -413,7 +436,7 @@ export class TemplateStore {
   get(templateId: string, version?: string): InstalledTemplate | undefined {
     if (version !== undefined) {
       const directory = this.directory(templateId, version)
-      return existsSync(directory) ? inspectTemplate(directory) : undefined
+      return existsSync(directory) ? inspectTemplate(this.canonicalStorePath(directory)) : undefined
     }
     const rows = this.list().filter(row => row.templateId === templateId)
     return rows.at(-1)
@@ -430,16 +453,17 @@ export class TemplateStore {
     const inspected = inspectTemplate(sourceDirectory)
     const target = this.directory(inspected.templateId, inspected.version)
     if (existsSync(target)) {
-      const existing = inspectTemplate(target)
+      const existing = inspectTemplate(this.canonicalStorePath(target))
       if (existing.contentFingerprint !== inspected.contentFingerprint) {
         fail('template_conflict', `template version already exists with different content: ${inspected.templateId}@${inspected.version}`)
       }
       return { ...existing, reused: true }
     }
     mkdirSync(dirname(target), { recursive: true })
+    const targetDirectory = join(this.canonicalStorePath(dirname(target)), inspected.version)
     const stagingRoot = join(this.root, '.staging')
     mkdirSync(stagingRoot, { recursive: true })
-    const staging = mkdtempSync(join(stagingRoot, 'install-'))
+    const staging = mkdtempSync(join(this.canonicalStorePath(stagingRoot), 'install-'))
     try {
       for (const file of inspected.manifest.files) {
         const from = join(inspected.directory, ...file.path.split('/'))
@@ -450,8 +474,8 @@ export class TemplateStore {
       copyFileSync(join(inspected.directory, inspected.manifestFile), join(staging, inspected.manifestFile))
       const staged = inspectTemplate(staging)
       if (staged.contentFingerprint !== inspected.contentFingerprint) fail('template_conflict', 'staged template changed')
-      renameSync(staging, target)
-      return installResult(target, staged)
+      renameSync(staging, targetDirectory)
+      return installResult(targetDirectory, staged)
     } catch (error) {
       rmSync(staging, { recursive: true, force: true })
       throw error
@@ -490,7 +514,12 @@ export class TemplateStore {
 }
 
 function installResult(target: string, installed: InstalledTemplate): InstalledTemplate {
-  return { ...installed, directory: resolve(target), reused: false }
+  return {
+    ...installed,
+    directory: target,
+    entry: { ...installed.entry, path: join(target, installed.manifest.generator.entry) },
+    reused: false,
+  }
 }
 
 export type { ProjectSkillManifest }

@@ -2,11 +2,11 @@
 
 exports[`静态前缀逐变体稳定：同一输入字节一致，content hash 固定（SP-12/SP-14） 1`] = `
 {
-  "danger-full-access": "sha256:87e4ef830a19f2a75bc8014749ac12ebfcaa147ec91b9cb9c2c2733ef98a4f5a",
-  "read-only": "sha256:d4f52f6a2615290a8aa53b7f301035e05d499cf1fea4ae17d65f643af1da2f26",
-  "workspace-write": "sha256:96721b36eb8b0c4de6917172a18b6c843de2b28edebf6401353fb5ddbce0e5e0",
-  "workspace-write+knowledge": "sha256:c677acb0efccf770e3a034863edf874c55cd028692624d91844741dc2c99923c",
-  "workspace-write+plan": "sha256:fde7fcb78dbe01e4a1bffc60300110a2a78d99b23155cf134c614951eccd83d0",
-  "workspace-write+subagents": "sha256:322dbee2e43f6a63f8ff6f26bde426682d1fab2ec971a8489e6c7edda1615f19",
+  "danger-full-access": "sha256:1d3cf134a5f5985e00f44bf10a034c49b6bdec501d66460c22fc6c69e622af45",
+  "read-only": "sha256:6072b952d4bea6cde42b71fe70e02027f50c07c0b5ecc8d4a744a5bf1f78d162",
+  "workspace-write": "sha256:78ffaf5b7a840e3399c5e2a51a6c408d8c8334b4202f1d8c03ce5b90fa96fd4d",
+  "workspace-write+knowledge": "sha256:0f357c549592135e5132ebd4473f0f6da89a75debe45007ceeab7f94875580f3",
+  "workspace-write+plan": "sha256:dc9338212f8e68930259b7524632531484882403abc4e4e0cc3d0a77153f22e9",
+  "workspace-write+subagents": "sha256:dfbe603e0c0f248f9e8c599e96eda70d80a9a5eac459d4f759c1fbca0be644ac",
 }
 `;

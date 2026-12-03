@@ -86,7 +86,7 @@ export type {
   SubagentStatus,
   SubagentUsage,
 } from './subagents/index.js'
-export type { ProjectResourceGrant } from './project-resources.js'
+export { readRootProjectInstructions, type ProjectResourceGrant } from './project-resources.js'
 export {
   clearProviderCredential,
   createProviderRuntime,

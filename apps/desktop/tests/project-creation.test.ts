@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import type { ProjectCreationRequest } from '@agent-desktop/desktop-protocol'
 import {
   ProjectCreationService,
@@ -28,9 +28,9 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 const planHash = `sha256:${'a'.repeat(64)}`
 const fingerprint = `sha256:${'b'.repeat(64)}`
 const template = {
-  pin: { templateId: 'puya', version: '0.1.0', contentFingerprint: fingerprint },
-  title: '普冉模板',
-  skillName: 'mcu-project-puya',
+  pin: { templateId: 'fixture-vendor', version: '0.1.0', contentFingerprint: fingerprint },
+  title: '测试厂商模板',
+  skillName: 'mcu-project-fixture-vendor',
   directory: temp(),
   supports: [{ series: 'PY32F072E', part: 'PY32F072R1BT7-E', packageName: 'LQFP64',
     sdkVersion: '1.1.2', library: 'HAL', toolchain: 'MDK-ARM' }],
@@ -64,6 +64,7 @@ function fakeGenerator(options: {
   onPlan?: (request: { projectRoot: string }) => void
   onCreate?: (request: { projectRoot: string }) => void
   verifyStatus?: string
+  rules?: { readonly planned: string; readonly actual: string }
 } = {}) {
   const descriptor = (projectRoot: string) => ({
     schemaVersion: 1,
@@ -76,17 +77,20 @@ function fakeGenerator(options: {
       return {
         status: 'ok', projectRoot: requestSpec.projectRoot, planHash,
         projectDescriptor: descriptor(requestSpec.projectRoot),
-        files: [{ path: 'Core/main.c' }], warnings: ['fixture warning'],
+        files: [{ path: 'Core/main.c' }, ...(options.rules === undefined ? [] : [{ target: 'AGENTS.md', kind: 'file' }])],
+        inputs: options.rules === undefined ? [] : [{ target: 'AGENTS.md', sha256: `sha256:${hash(options.rules.planned)}` }],
+        warnings: ['fixture warning'],
       }
     },
     create: async (_directory: string, _manifest: unknown, input: { request: { projectRoot: string } }) => {
       options.onCreate?.(input.request)
       mkdirSync(join(input.request.projectRoot, 'Core'), { recursive: true })
       writeFileSync(join(input.request.projectRoot, 'Core', 'main.c'), 'int main(void) { return 0; }\n')
+      if (options.rules !== undefined) writeFileSync(join(input.request.projectRoot, 'AGENTS.md'), options.rules.actual)
       return {
         status: 'ok', projectRoot: input.request.projectRoot, planHash,
         projectDescriptor: descriptor(input.request.projectRoot),
-        files: [{ path: 'Core/main.c' }],
+        files: [{ path: 'Core/main.c' }, ...(options.rules === undefined ? [] : [{ path: 'AGENTS.md' }])],
       }
     },
     verify: async (_directory: string, _manifest: unknown, input: { projectRoot: string }) => ({
@@ -112,6 +116,7 @@ function setup(options: {
   generator?: ReturnType<typeof fakeGenerator>
   knowledge?: CreationKnowledgeResource
   config?: ProjectCreationConfigWriter
+  preferenceDirectory?: string
   now?: () => number
 } = {}) {
   const calls = { verify: 0 }
@@ -123,12 +128,95 @@ function setup(options: {
   const config = options.config ?? fakeConfig()
   const service = new ProjectCreationService({
     resources, config, generator: (options.generator ?? fakeGenerator()) as never,
+    ...(options.preferenceDirectory === undefined ? {} : { preferenceDirectory: options.preferenceDirectory }),
     ...(options.now === undefined ? {} : { now: options.now }),
   })
   return { service, config: config as ProjectCreationConfigWriter & { published?: number; references?: number; reconciled?: number }, calls }
 }
 
 describe('Main 工程创建服务', () => {
+  it.each(['matching', 'modified', 'failed verification', 'unwritable grants'] as const)(
+    'handles project rules from a %s creation', async variant => {
+      const parent = temp()
+      const preferenceDirectory = temp()
+      const grants = join(preferenceDirectory, 'project-resource-grants.json')
+      if (variant === 'unwritable grants') mkdirSync(grants)
+      const rules = { planned: 'initial rules', actual: variant === 'modified' ? 'unexpected rules' : 'initial rules' }
+      const generator = fakeGenerator({ rules, ...(variant === 'failed verification' ? { verifyStatus: 'failed' } : {}) })
+      const { service } = setup({ generator, preferenceDirectory })
+      const context = { windowId: 3, frameId: 1 }
+      const preview = await service.preview(request(parent), context)
+      if (preview.status !== 'ok') throw new Error(preview.message)
+      const result = await service.create(preview.preview.previewId, context)
+      if (variant === 'failed verification') {
+        expect(result).toMatchObject({ status: 'failed', stage: 'verify' })
+        expect(existsSync(grants)).toBe(false)
+        return
+      }
+      if (result.status !== 'ok') throw new Error(result.message)
+      expect(existsSync(join(result.receipt.projectRoot, 'mcustudio.json'))).toBe(true)
+      if (variant === 'matching') {
+        expect(JSON.parse(readFileSync(grants, 'utf8')).workspaces[0].files).toEqual([{ path: 'AGENTS.md' }])
+      } else {
+        expect(result.warnings).toEqual(expect.arrayContaining([expect.stringContaining('AGENTS.md 授权未登记')]))
+        if (variant === 'modified') expect(existsSync(grants)).toBe(false)
+        if (variant === 'unwritable grants') {
+          expect(result.canRetryProjectRules).toBe(true)
+          rmdirSync(grants)
+          expect(await service.create(preview.preview.previewId, context)).toEqual({
+            status: 'ok', receipt: result.receipt, warnings: ['fixture warning'],
+          })
+          expect(JSON.parse(readFileSync(grants, 'utf8')).workspaces[0].files).toEqual([{ path: 'AGENTS.md' }])
+        }
+      }
+    },
+  )
+
+  it('规则登记重试绑定原窗口，确认过期后保留工程并结束重试', async () => {
+    const preferenceDirectory = temp()
+    const grants = join(preferenceDirectory, 'project-resource-grants.json')
+    mkdirSync(grants)
+    let now = 1_000
+    const onCreate = vi.fn()
+    const generator = fakeGenerator({ onCreate, rules: { planned: 'initial rules', actual: 'initial rules' } })
+    const { service, config } = setup({ preferenceDirectory, generator, now: () => now })
+    const context = { windowId: 3, frameId: 1 }
+    const preview = await service.preview(request(temp()), context)
+    if (preview.status !== 'ok') throw new Error(preview.message)
+    const { previewId } = preview.preview
+    const created = await service.create(previewId, context)
+    if (created.status !== 'ok') throw new Error(created.message)
+    expect(created.canRetryProjectRules).toBe(true)
+    rmdirSync(grants)
+
+    expect(await service.create(previewId, { ...context, frameId: 2 })).toMatchObject({ status: 'preview_expired' })
+    now = Date.parse(preview.preview.expiresAt)
+    expect(await service.create(previewId, context)).toEqual({
+      status: 'ok', receipt: created.receipt,
+      warnings: ['fixture warning', '工程根 AGENTS.md 授权未登记：工程创建确认已过期。'],
+    })
+    expect(existsSync(grants)).toBe(false)
+    expect(existsSync(join(created.receipt.projectRoot, 'mcustudio.json'))).toBe(true)
+    expect(onCreate).toHaveBeenCalledTimes(1)
+    expect(config.published).toBe(1)
+  })
+
+  it('preserves both root grants when different projects are created concurrently', async () => {
+    const preferenceDirectory = temp()
+    const parent = temp()
+    const rules = { planned: 'initial rules', actual: 'initial rules' }
+    const { service } = setup({ generator: fakeGenerator({ rules }), preferenceDirectory })
+    const context = { windowId: 3, frameId: 1 }
+    const previews = await Promise.all(['first', 'second'].map(name => service.preview(request(parent, name), context)))
+    const results = await Promise.all(previews.map(preview => {
+      if (preview.status !== 'ok') throw new Error(preview.message)
+      return service.create(preview.preview.previewId, context)
+    }))
+    expect(results.map(result => result.status)).toEqual(['ok', 'ok'])
+    const grants = JSON.parse(readFileSync(join(preferenceDirectory, 'project-resource-grants.json'), 'utf8'))
+    expect(grants.workspaces).toEqual(expect.arrayContaining(['first', 'second'].map(name => ({ root: join(parent, name), files: [{ path: 'AGENTS.md' }] }))))
+    expect(grants.workspaces).toHaveLength(2)
+  })
   it('预览缺失目标，一次确认后生成、写配置并返回可重读回执', async () => {
     const parent = temp()
     const { service, config } = setup()

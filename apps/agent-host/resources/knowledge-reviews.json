@@ -173,6 +173,24 @@
       "reviewed_at": "2026-12-02T08:55:27.902Z",
       "reviewer": "agent-puya-studio-assets",
       "scope": "query"
+    },
+    {
+      "skill_id": "puya",
+      "version": "0.2.5",
+      "content_fingerprint": "sha256:3d47a83a88c59eff869e795fadf91604e439a70608f33b2ac100d81ed85a3c71",
+      "generator_sha256": "7d86143a3de44616f51f525e7a732d2cfd5fe016f21fd62848fb1ae433e4b0fd",
+      "reviewed_at": "2026-12-03T01:07:44.917Z",
+      "reviewer": "agent-puya-studio-assets",
+      "scope": "generator"
+    },
+    {
+      "skill_id": "kb-mcu-puya-py32f072e",
+      "version": "0.1.34",
+      "content_fingerprint": "sha256:f15da58c8fb59902394f265908acf2834a2a42618af960726296f07c5c8c5340",
+      "query_sha256": "38ce5f717c6132c09dd43c0704b3ae7ddd27fd0b7a5c53c1010eedf5587e3570",
+      "reviewed_at": "2026-12-03T02:21:06.680Z",
+      "reviewer": "agent-puya-studio-assets",
+      "scope": "query"
     }
   ]
 }

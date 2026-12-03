@@ -749,18 +749,30 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(resultOf(service, 'jobs-after-switch')).toContain(jobId!)
   })
 
-  it('rolls back earlier query leases when another locked pin is unavailable', async () => {
+  it('delivers a new session message when a pinned package is missing and restores it after reinstall', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildSkill())
+    const source = buildSkill()
+    const installed = store.install(source)
     const installedPin = { skillId: installed.skillId, version: installed.version, contentFingerprint: installed.contentFingerprint }
     const missingPin = { skillId: 'kb-mcu-missing-demo', version: '0.1.0', contentFingerprint: `sha256:${'b'.repeat(64)}` }
     writeProject(root, 'DEMO-1', 'LQFP48', [installedPin, missingPin])
-    const service = await fixture.open(root, [{ text: 'done' }] as never, { env: { MCU_PREFERENCE_DIR: preference } })
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [{ text: 'done' }, { text: 'missing' }, { text: 'restored' }], {
+      env: { MCU_PREFERENCE_DIR: preference }, requests,
+    })
     await service.start()
-    await service.createSession('lease-rollback')
-    expect(await service.prompt('第二个 pin 缺失')).toBe(false)
+    await service.createSession('missing-knowledge')
+    const input = { requestId: 'missing-pin', text: '第二个知识包缺失' }
+    expect(await service.submitRequest(input)).toEqual({ accepted: true })
+    await expect.poll(() => service.snapshot().runState).toBe('idle')
+    expect(await service.submitRequest(input)).toEqual({ accepted: true, duplicate: true })
+    expect(requests).toHaveLength(1)
+    expect(JSON.stringify(requests[0])).toContain('Pinned knowledge skills: kb-mcu-demo-demo@0.1.0.')
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
+      skills: [installedPin, missingPin], problem: expect.stringContaining(missingPin.skillId),
+    })
 
     const referencesFile = join(preference, 'knowledge', 'references.json')
     const references = JSON.parse(readFileSync(referencesFile, 'utf8')) as {
@@ -768,6 +780,15 @@ describe('Coding knowledge snapshot persistence', () => {
     }
     for (const entry of references.entries.filter(item => item.kind === 'project')) store.removeReference(entry.target, 'project')
     expect(() => store.remove(installedPin.skillId, installedPin.version)).not.toThrow()
+    expect(await service.prompt('两个知识包均缺失')).toBe(true)
+    expect(JSON.stringify(requests[1])).not.toContain('Pinned knowledge skills:')
+    expect(service.snapshot().coding?.knowledgeBinding?.problem).toContain(installedPin.skillId)
+
+    store.install(source)
+    expect(await service.prompt('恢复第一个知识包')).toBe(true)
+    expect(JSON.stringify(requests[2])).toContain('Pinned knowledge skills: kb-mcu-demo-demo@0.1.0.')
+    expect(service.snapshot().coding?.knowledgeBinding?.problem).toContain(missingPin.skillId)
+    expect(service.snapshot().coding?.knowledgeBinding?.problem).not.toContain(installedPin.skillId)
   })
 
   it('reads legacy session snapshot evidence without using it for new turns', async () => {

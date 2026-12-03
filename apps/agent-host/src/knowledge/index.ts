@@ -115,6 +115,7 @@ export {
 } from './view-reader.js'
 export { createProjectGenerator, generatorEntry, type ProjectGeneratorManifest } from './project-generator.js'
 export { publishNewProjectConfig } from './project-config-write.js'
+export { grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '../preferences.js'
 export {
   TEMPLATE_FORMAT,
   TEMPLATE_ID,

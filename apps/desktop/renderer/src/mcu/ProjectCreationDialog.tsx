@@ -129,7 +129,7 @@ export function projectPathPreview(parent: string, name: string): string {
 export async function createFromForm(
   api: Pick<ProjectCreationApi, 'preview' | 'create' | 'cancelPreview'>,
   request: ProjectCreationRequest,
-): Promise<ProjectCreationResult> {
+): Promise<ProjectCreationResult & { readonly retryProjectRules?: RetryProjectRules }> {
   const result = await api.preview(request)
   if (result.status !== 'ok') return result
   const { previewId } = result.preview
@@ -137,17 +137,33 @@ export async function createFromForm(
   try {
     const creation = await api.create(previewId)
     created = creation.status === 'ok'
+    if (creation.status === 'ok' && creation.canRetryProjectRules === true) {
+      return { ...creation, retryProjectRules: () => api.create(previewId) }
+    }
     return creation
   } finally {
     if (!created) await api.cancelPreview(previewId).catch(() => undefined)
   }
 }
 
-/** 打开失败保留同一回执，调用方只重试打开，不重新生成。 */
+type RetryProjectRules = () => Promise<ProjectCreationResult>
+
+interface CreatedProjectView {
+  readonly receipt: ProjectCreationReceipt
+  readonly awaitingOpen?: true
+  readonly openError?: string
+  readonly retryProjectRules?: RetryProjectRules | undefined
+}
+
+/** 展示创建后新增的警告，打开失败时保留回执供重试。 */
 export async function openCreatedProject(
   receipt: ProjectCreationReceipt,
   openProject: (receipt: ProjectCreationReceipt) => Promise<void>,
-): Promise<{ readonly receipt: ProjectCreationReceipt; readonly openError?: string }> {
+  warnings: readonly string[] = [],
+): Promise<CreatedProjectView> {
+  if (warnings.some(warning => !receipt.warnings.includes(warning))) {
+    return { receipt: { ...receipt, warnings: [...new Set([...receipt.warnings, ...warnings])] }, awaitingOpen: true }
+  }
   try {
     await openProject(receipt)
     return { receipt }
@@ -195,9 +211,10 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
   const [parent, setParent] = useState('')
   const [name, setName] = useState('')
   const [buildAfterCreate, setBuildAfterCreate] = useState(true)
-  const [receipt, setReceipt] = useState<ProjectCreationReceipt>()
+  const [created, setCreated] = useState<CreatedProjectView>()
+  const receipt = created?.receipt
+  const openError = created?.openError
   const [error, setError] = useState<string>()
-  const [openError, setOpenError] = useState<string>()
   const [busy, setBusy] = useState(false)
   const busyRef = useRef(false)
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -243,9 +260,8 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
   useEffect(() => {
     if (!open) return
     setBuildAfterCreate(true)
-    setReceipt(undefined)
+    setCreated(undefined)
     setError(undefined)
-    setOpenError(undefined)
     setBusy(false)
     busyRef.current = false
     setVendor(preferredVendor ?? '')
@@ -286,9 +302,8 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
         library: support.library, toolchain: support.toolchain, buildAfterCreate,
       })
       if (result.status !== 'ok') { setError(result.message); return }
-      setReceipt(result.receipt)
-      const opened = await openCreatedProject(result.receipt, onCreated)
-      setOpenError(opened.openError)
+      const view = await openCreatedProject(result.receipt, onCreated, result.warnings)
+      setCreated({ ...view, retryProjectRules: result.retryProjectRules })
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -297,14 +312,34 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
     }
   }
 
-  const retryOpen = async () => {
+  const retryRules = async () => {
+    if (created?.retryProjectRules === undefined || busyRef.current) return
+    busyRef.current = true
+    setBusy(true)
+    setError(undefined)
+    try {
+      const result = await created.retryProjectRules()
+      if (result.status !== 'ok') { setError(result.message); return }
+      setCreated({
+        ...created,
+        receipt: { ...result.receipt, warnings: result.warnings },
+        retryProjectRules: result.canRetryProjectRules === true ? created.retryProjectRules : undefined,
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const openProject = async () => {
     if (receipt === undefined || busyRef.current) return
     busyRef.current = true
     setBusy(true)
-    setOpenError(undefined)
+    setError(undefined)
     try {
-      const opened = await openCreatedProject(receipt, onCreated)
-      setOpenError(opened.openError)
+      setCreated(await openCreatedProject(receipt, onCreated))
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -431,9 +466,15 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
       </> : <>
         <ProjectCreationReceiptView receipt={receipt} />
         {openError === undefined ? null : <p role="alert">已创建但打开失败：{openError}</p>}
+        {error === undefined ? null : <p role="alert">{error}</p>}
         <footer className={css.footer}>
-          {openError === undefined ? <button type="button" className={css.primary} onClick={onClose}>完成</button>
-            : <button type="button" className={css.primary} disabled={busy} onClick={() => void retryOpen()}>重试打开</button>}
+          {created?.retryProjectRules === undefined ? null
+            : <button type="button" className={css.button} disabled={busy} onClick={() => void retryRules()}>重试登记</button>}
+          {created?.awaitingOpen === true || openError !== undefined
+            ? <button type="button" className={css.primary} disabled={busy} onClick={() => void openProject()}>
+              {openError === undefined ? '打开工程' : '重试打开'}
+            </button>
+            : <button type="button" className={css.primary} onClick={onClose}>完成</button>}
         </footer>
       </>}
   </dialog>

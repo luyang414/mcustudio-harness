@@ -255,6 +255,21 @@ describe('新建工程 UI', () => {
 
   })
 
+  it('创建结束时出现新警告，先展示警告再打开已生成的工程', async () => {
+    const open = vi.fn(async (_receipt: ProjectCreationReceipt) => {})
+    const warning = '工程根 AGENTS.md 授权未登记：授权文件无法写入。'
+    const created = await openCreatedProject(receipt, open, ['fixture', warning])
+
+    expect(open).not.toHaveBeenCalled()
+    expect(created.awaitingOpen).toBe(true)
+    expect(created.receipt.warnings).toEqual(['fixture', warning])
+    expect(renderToStaticMarkup(<ProjectCreationReceiptView receipt={created.receipt} />)).toContain(warning)
+
+    const opened = await openCreatedProject(created.receipt, open)
+    expect(open).toHaveBeenCalledExactlyOnceWith(created.receipt)
+    expect(opened.awaitingOpen).toBeUndefined()
+  })
+
   it('一次提交先预检再按同一预览 ID 创建，预检失败时停止', async () => {
     const request = { projectName: 'demo', buildAfterCreate: true } as ProjectCreationRequest
     const calls: string[] = []
@@ -280,6 +295,26 @@ describe('新建工程 UI', () => {
     const busy = { status: 'target_busy', message: '目标正被使用' } as const
     await expect(createFromForm({ ...api, create: async () => busy }, request)).resolves.toBe(busy)
     expect(api.cancelPreview).toHaveBeenCalledExactlyOnceWith('attempt')
+  })
+
+  it('授权登记失败后从创建表单回执只重试同一个预览', async () => {
+    const request = { projectName: 'demo' } as ProjectCreationRequest
+    const warning = '工程根 AGENTS.md 授权未登记：授权文件无法写入。'
+    const api = {
+      preview: vi.fn(async () => ({ status: 'ok', preview: { previewId: 'confirmed' } as ProjectCreationPreview }) as const),
+      cancelPreview: vi.fn(async () => true),
+      create: vi.fn()
+        .mockResolvedValueOnce({ status: 'ok', receipt, warnings: ['fixture', warning], canRetryProjectRules: true })
+        .mockResolvedValueOnce({ status: 'ok', receipt, warnings: ['fixture'] }),
+    }
+    const created = await createFromForm(api, request)
+    if (created.status !== 'ok') throw new Error(created.message)
+
+    expect(created.retryProjectRules).toBeTypeOf('function')
+    await expect(created.retryProjectRules?.()).resolves.toEqual({ status: 'ok', receipt, warnings: ['fixture'] })
+    expect(api.preview).toHaveBeenCalledExactlyOnceWith(request)
+    expect(api.create.mock.calls).toEqual([['confirmed'], ['confirmed']])
+    expect(api.cancelPreview).not.toHaveBeenCalled()
   })
 
   it('重开时从项目视图读取创建回执，接口缺失返回 null', async () => {

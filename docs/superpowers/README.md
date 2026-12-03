@@ -24,19 +24,19 @@
 | 16 | [2026-11-30-peripheral-configuration-plan.md](plans/2026-11-30-peripheral-configuration-plan.md) | 外设配置、SDK 参数与查询 |
 | 17 | [2026-11-30-project-panel-shared-knowledge-plan.md](plans/2026-11-30-project-panel-shared-knowledge-plan.md) | 项目侧栏与共享知识版本计划 |
 | 18 | [2026-11-30-vendor-project-and-knowledge-library-plan.md](plans/2026-11-30-vendor-project-and-knowledge-library-plan.md) | 知识库管理与新建工程 |
+| 19 | [2026-12-03-skill-project-instructions-plan.md](plans/2026-12-03-skill-project-instructions-plan.md) | 模板引用、工程规则加载与 Skill 分层 |
 
 ## 阅读顺序
 
 1. 先读 [2026-11-25-system-prompt-design.md](specs/2026-11-25-system-prompt-design.md) 理解设计空间，用 [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) 作为评审清单，用 [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) 安排实施。
-4. Skill 审计与重构独立阅读 [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md)。
-5. 资产质量阅读 [2026-11-26-embeddedskills-asset-quality-plan.md](plans/2026-11-26-embeddedskills-asset-quality-plan.md)，先定正文、脚本和 reference 契约。
-6. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界与阈值。
-7. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对。
-8. 会话证据和失败回归阅读 [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md)，从 USART LED 误报定首期范围。
-9. Agent 预设与模式组合阅读 [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md)，先确认阶段 1 范围。
-10. 知识库 Skill 切换阅读 [2026-11-29-knowledge-skill-cutover-plan.md](plans/2026-11-29-knowledge-skill-cutover-plan.md)，先确认用户库、工程锁和会话快照。
-11. 首版只读硬件视图阅读 [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md)，先确认 DSH React、外设、时钟与知识包验证。
-13. 时钟树整图阅读 [2026-11-30-clock-tree-view-plan.md](plans/2026-11-30-clock-tree-view-plan.md)，先确认 `mcustudio.json.clock` 契约与数据来源。
+2. 审计与资产质量按目录第 5、6 项阅读。
+3. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界与阈值。
+4. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对。
+5. 会话证据和失败回归阅读 [2026-11-27-mcu-evidence-and-eval-loop-plan.md](plans/2026-11-27-mcu-evidence-and-eval-loop-plan.md)，从 USART LED 误报定首期范围。
+6. Agent 预设与模式组合阅读 [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md)，先确认阶段 1 范围。
+7. 知识库 Skill 切换阅读 [2026-11-29-knowledge-skill-cutover-plan.md](plans/2026-11-29-knowledge-skill-cutover-plan.md)，先确认用户库、工程锁和会话快照。
+8. 首版只读硬件视图阅读 [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md)，先确认 DSH React、外设、时钟与知识包验证。
+9. 时钟树整图阅读 [2026-11-30-clock-tree-view-plan.md](plans/2026-11-30-clock-tree-view-plan.md)，先确认 `mcustudio.json.clock` 契约与数据来源。
 
 ## 范围
 

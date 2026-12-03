@@ -11,7 +11,8 @@ import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { readVerifiedSkillText } from './source-tools.js'
 import { readKnowledgeContents, type KnowledgeContents } from './knowledge-contents.js'
 import type { ProjectSkillManifest } from './project-skills.js'
-import { readTemplateSkillText, type InstalledTemplate, type TemplateStore } from './template-store.js'
+import { readInstalledTemplateSkill, type InstalledTemplate, type TemplateStore } from './template-store.js'
+import { grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '../preferences.js'
 
 export const SESSION_PROJECT_TOOL = 'mcu_project'
 const TOOLCHAINS = ['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'] as const
@@ -92,6 +93,7 @@ export function sessionProjectTool(options: {
   readonly store?: KnowledgeSkillStore | undefined
   readonly templateStore?: TemplateStore | undefined
   readonly reviewFile: string
+  readonly preferenceDirectory?: string | undefined
   readonly approval: ApprovalGate
   readonly approvalTimeoutMs: number
   readonly activeTurn: () => string | undefined
@@ -100,6 +102,7 @@ export function sessionProjectTool(options: {
   const generator = createProjectGenerator()
   let planRevision = 0
   let selection: { turn: string; source: ProjectSource; vendor: string } | undefined
+  let retryRules: { turn: string; planHash: string; grant(): Record<string, unknown> } | undefined
   let preview: {
     turn: string
     source: ProjectSource
@@ -107,6 +110,7 @@ export function sessionProjectTool(options: {
     fingerprint: string
     entrySha256: string
     planHash: string
+    instructionsSha256: string | null | undefined
     descriptor: Record<string, unknown>
     files: string[]
     warnings: string[]
@@ -431,11 +435,16 @@ export function sessionProjectTool(options: {
     if (options.activeTurn() !== turn) throw new Error('当前会话轮次已结束。')
     const files = projectFiles(receipt)
     const warnings = Array.isArray(receipt['warnings']) ? receipt['warnings'].filter((item): item is string => typeof item === 'string') : []
-    preview = { turn, source, request, fingerprint: manifest.content_fingerprint, entrySha256: entry.sha256, planHash, descriptor, files, warnings, rootIdentity: root }
+    preview = { turn, source, request, fingerprint: manifest.content_fingerprint, entrySha256: entry.sha256, planHash, descriptor, files, warnings,
+      instructionsSha256: 'template' in source ? plannedProjectInstructionsSha256(receipt) : undefined, rootIdentity: root }
     return { status: 'ok', ...selectedPackage, request, planHash, fileCount: files.length, files: files.slice(0, 30), warnings, gaps: receipt['gaps'] }
   }
 
   async function create(toolCallId: string, input: Record<string, unknown>, turn: string, signal?: AbortSignal) {
+    if (retryRules?.turn === turn && retryRules.planHash === input['planHash']) {
+      signal?.throwIfAborted()
+      return retryRules.grant()
+    }
     const selected = preview
     if (selected === undefined || selected.turn !== turn || input['planHash'] !== selected.planHash) {
       throw new Error('请先在本轮生成匹配的工程预览。')
@@ -510,6 +519,24 @@ export function sessionProjectTool(options: {
       }
     }
     let configWritten = false
+    const complete = (verification: Record<string, unknown>) => {
+      const completed = { status: 'ok', ...result, configWritten, verification }
+      const digest = selected.instructionsSha256
+      if (digest === undefined) return completed
+      if (digest === null) return { ...completed, warnings: ['工程根 AGENTS.md 授权未登记：生成预览缺少根规则的有效摘要。'] }
+      const grant = () => {
+        try {
+          if (Date.now() >= expiresAt || options.activeTurn() !== turn) throw new Error('工程创建确认已过期。')
+          grantGeneratedProjectInstructions(projectRoot, digest, options.preferenceDirectory, assertRoot)
+          retryRules = undefined
+          return completed
+        } catch (error) {
+          return { ...completed, warnings: [`工程根 AGENTS.md 授权未登记：${error instanceof Error ? error.message : String(error)}`] }
+        }
+      }
+      retryRules = { turn, planHash, grant }
+      return grant()
+    }
     try {
       signal?.throwIfAborted()
       if (trustedSource(source).contentFingerprint !== fingerprint) throw new Error('工程模板或知识包已变化，请重新预览。')
@@ -528,7 +555,7 @@ export function sessionProjectTool(options: {
       if (pin === undefined) {
         publishNewProjectConfig(projectRoot, `${JSON.stringify(config, null, 2)}\n`, assertRoot)
         configWritten = true
-        return { status: 'ok', ...result, configWritten: true, verification }
+        return complete(verification)
       }
       if (store === undefined) throw new Error('知识包用户库不可用。')
       store.updateProjectReference(join(projectRoot, 'mcustudio.json'), () => {
@@ -541,7 +568,7 @@ export function sessionProjectTool(options: {
           assertProjectLock()
         } }
       })
-      return { status: 'ok', ...result, configWritten, verification }
+      return complete(verification)
     } catch (error) {
       return { status: 'created_with_error', ...result, configWritten, message: error instanceof Error ? error.message : String(error) }
     }
@@ -573,9 +600,13 @@ export function sessionProjectTool(options: {
         planRevision++
         selection = undefined
         preview = undefined
+        retryRules = undefined
         const resolved = resolveTarget(input, turn)
         receipt = resolved.status === 'ready' ? resolved.receipt : resolved
-      } else if (action === 'plan' && input !== undefined) receipt = await plan(input, turn, signal)
+      } else if (action === 'plan' && input !== undefined) {
+        retryRules = undefined
+        receipt = await plan(input, turn, signal)
+      }
       else if (action === 'create' && input !== undefined) receipt = await create(toolCallId, input, turn, signal)
       else throw new Error('请选择 resolve、plan 或 create。')
       return { content: [{ type: 'text' as const, text: JSON.stringify(receipt) }], details: receipt }
@@ -589,14 +620,7 @@ export function sessionProjectTool(options: {
       const template = selection.source.template
       if (template.skillName !== name) return undefined
       reviewTemplate(template)
-      const text = readTemplateSkillText(template.directory, template.manifest, path)
-      return {
-        text: text.text,
-        filePath: join(template.directory, ...path.split('/')),
-        version: text.version,
-        skillName: template.skillName,
-        hostSelected: true as const,
-      }
+      return readInstalledTemplateSkill(template, path)
     },
   }
 }

@@ -6,11 +6,13 @@ import { pathWithin, type projectResources } from './project-resources.js'
 const filenames = ['AGENTS.override.md', 'AGENTS.md', 'CLAUDE.md', 'AGENTS.local.md', 'CLAUDE.local.md']
 const maxRulesBytes = 64 * 1024
 type Messages = ContextWithSystemEvent['messages']
+type RootRulesIssue = 'unavailable' | 'budget-exceeded'
 
 export function scopedInstructions(cwd: string, grants: ReturnType<typeof projectResources>) {
   const visited = new Set<string>()
   const root = resolve(cwd)
   let displayed = new Map<string, string>()
+  let lastRootRulesIssue: RootRulesIssue | undefined
   return {
     reset() { visited.clear() },
     observe(results: readonly Messages[number][]) {
@@ -44,31 +46,41 @@ export function scopedInstructions(cwd: string, grants: ReturnType<typeof projec
         }
       }
     },
-    apply(messages: Messages, record: (changes: { action: 'set' | 'replace' | 'remove'; path: string; digest: string }[]) => void): Messages {
+    apply(messages: Messages, record: (changes: { action: 'set' | 'replace' | 'remove'; path: string; digest: string }[], issue?: RootRulesIssue) => void): Messages {
       const head = messages[0]
       if (head?.role !== 'system') return messages
       const entries: string[] = []
       const sources = new Map<string, string>()
       let budget = maxRulesBytes
+      const mutableRoot = grants.hasMutableRootRules()
+      const mutableRules = mutableRoot ? grants.readMutableRootRules() : undefined
+      let rootRulesIssue: RootRulesIssue | undefined = mutableRoot && mutableRules === undefined ? 'unavailable' : undefined
       for (const dir of [root, ...visited]) {
         const approved = filenames.flatMap(name => {
           const path = join(dir, name)
-          const file = grants.read(path)
-          return file === undefined ? [] : [{ path, content: file.text.replace(/^\uFEFF/u, '').trim() }]
+          const mutable = dir === root && name === 'AGENTS.md' && mutableRoot
+          const file = mutable ? mutableRules : grants.read(path)
+          if (file === undefined) return []
+          const content = file.text.replace(/^\uFEFF/u, '').trim()
+          if (mutableRoot && dir === root && name === 'CLAUDE.md' && content === '@AGENTS.md') return []
+          return [{ path, content, mutable }]
         })
         const overridden = approved.some(file => basename(file.path) === 'AGENTS.override.md')
         const seen = new Set<string>()
-        for (const { path, content } of approved) {
+        for (const { path, content, mutable } of approved) {
           if (overridden && ['AGENTS.md', 'CLAUDE.md'].includes(basename(path))) continue
           if (content === '' || seen.has(content)) continue
           seen.add(content)
           const escaped = path.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
           const text = `<project_instructions path="${escaped}">\n${content}\n</project_instructions>`
           const bytes = Buffer.byteLength(text, 'utf8')
-          if (bytes > budget) continue
+          if (bytes > budget) {
+            if (mutable) rootRulesIssue = 'budget-exceeded'
+            continue
+          }
           entries.push(text)
           budget -= bytes
-          if (dir !== root) sources.set(path, createHash('sha256').update(content).digest('hex'))
+          if (mutable || dir !== root) sources.set(path, createHash('sha256').update(content).digest('hex'))
         }
       }
       const addenda = ['SYSTEM.md', 'APPEND_SYSTEM.md'].flatMap(name => {
@@ -80,10 +92,11 @@ export function scopedInstructions(cwd: string, grants: ReturnType<typeof projec
       const changes = [...sources].filter(([path, digest]) => displayed.get(path) !== digest)
         .map(([path, digest]) => ({ action: displayed.has(path) ? 'replace' as const : 'set' as const, path, digest }))
       const removals = [...displayed].filter(([path]) => !sources.has(path)).map(([path, digest]) => ({ action: 'remove' as const, path, digest }))
-      if (changes.length > 0 || removals.length > 0) {
-        record([...changes, ...removals])
+      if (changes.length > 0 || removals.length > 0 || (rootRulesIssue !== undefined && rootRulesIssue !== lastRootRulesIssue)) {
+        record([...changes, ...removals], rootRulesIssue)
         displayed = sources
       }
+      lastRootRulesIssue = rootRulesIssue
       const sections = { ...head.sections }
       delete sections['project_context']
       delete sections['addendum']

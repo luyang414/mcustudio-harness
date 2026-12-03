@@ -236,6 +236,22 @@ it('固定 few-shot 稳定且知识示例只在知识开启时出现（SP-10）'
   expect(off).not.toContain('load the matching kb-* skill')
 })
 
+it.each(['mcu', 'standard'] as const)('%s distinguishes proposals, consequential questions and direct implementation', (preset) => {
+  const prompt = buildCodingSystemPromptForPreset({ preset, mode: 'workspace-write', planMode: false })
+  expect(prompt).toContain('present a brief proposal without changing the workspace')
+  expect(prompt).toContain('Begin implementation when the user asks to proceed.')
+  expect(prompt).toContain('use ask_user when available')
+  expect(prompt).toContain('Wait for the answer before the affected work.')
+  expect(prompt).toContain('For a clear, small change, proceed directly.')
+  expect(prompt).toContain('outline the approach in chat before editing')
+
+  const plan = buildCodingSystemPromptForPreset({ preset, mode: 'workspace-write', planMode: true })
+  expect(plan).toContain('use ask_user when available')
+  expect(plan).toContain('present a brief proposal without changing the workspace')
+  expect(plan).not.toContain('Begin implementation when the user asks to proceed.')
+  expect(plan).not.toContain('For a clear, small change, proceed directly.')
+})
+
 it('standard prompt keeps the common Coding contracts and omits MCU-only guidance', () => {
   const prompt = buildStandardCodingSystemPrompt('workspace-write', false)
   expect(prompt).toContain('<task_loop>')

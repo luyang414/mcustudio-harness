@@ -6,7 +6,7 @@ import type { StudioAssetSupport } from './project-creation-ui.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { createProjectGenerator } from '@agent-desktop/desktop-host/knowledge'
+import { createProjectGenerator, grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '@agent-desktop/desktop-host/knowledge'
 import type {
   ProjectCreationFailure,
   ProjectCreationKnowledgeInfo,
@@ -70,6 +70,7 @@ export interface ProjectCreationContext {
 export interface ProjectCreationServiceOptions {
   readonly resources: ProjectCreationResources
   readonly config: ProjectCreationConfigWriter
+  readonly preferenceDirectory?: string
   readonly generator?: Generator
   readonly now?: () => number
   readonly ttlMs?: number
@@ -94,10 +95,21 @@ interface PreviewState {
   readonly knowledge: CreationKnowledgeResource
   readonly generatorRequest: ProjectGeneratorRequest
   readonly planHash: string
+  readonly instructionsSha256: string | null | undefined
   readonly files: readonly string[]
   readonly warnings: readonly string[]
   readonly expiresAt: number
 }
+
+interface CreationAttempt {
+  readonly windowId: number
+  readonly frameId: number
+  readonly expiresAt: number
+  result: Promise<ProjectCreationResult>
+  retryRules?: () => void
+}
+
+const RULES_WARNING = '工程根 AGENTS.md 授权未登记：'
 
 function failure(stage: ProjectCreationStage, error: unknown, projectRoot?: string, receipt?: ProjectCreationReceipt): ProjectCreationFailure {
   return {
@@ -141,7 +153,9 @@ function assertTarget(target: TargetState): void {
 function assertIdentity(target: TargetState): void {
   if (!existsSync(target.path)) throw new Error('目标目录已消失，请重新预览。')
   const info = lstatSync(target.path, { bigint: true })
-  if (info.isSymbolicLink() || !info.isDirectory()) throw new Error('目标目录已变化，请重新预览。')
+  if (info.isSymbolicLink() || !info.isDirectory() || relative(target.path, realpathSync.native(target.path)) !== '') {
+    throw new Error('目标目录已变化，请重新预览。')
+  }
   if (target.exists && (info.dev !== target.dev || info.ino !== target.ino)) {
     throw new Error('目标目录身份已变化，请重新预览。')
   }
@@ -205,20 +219,18 @@ export function readProjectCreationReceipt(projectRoot: string): ProjectCreation
 export class ProjectCreationService {
   private readonly resources: ProjectCreationResources
   private readonly config: ProjectCreationConfigWriter
+  private readonly preferenceDirectory: string | undefined
   private readonly generator: Generator
   private readonly now: () => number
   private readonly ttlMs: number
   private readonly previews = new Map<string, PreviewState>()
-  private readonly attempts = new Map<string, {
-    readonly windowId: number
-    readonly frameId: number
-    readonly result: Promise<ProjectCreationResult>
-  }>()
+  private readonly attempts = new Map<string, CreationAttempt>()
   private readonly activeTargets = new Set<string>()
 
   constructor(options: ProjectCreationServiceOptions) {
     this.resources = options.resources
     this.config = options.config
+    this.preferenceDirectory = options.preferenceDirectory
     this.generator = options.generator ?? createProjectGenerator()
     this.now = options.now ?? Date.now
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
@@ -290,6 +302,7 @@ export class ProjectCreationService {
       this.previews.set(previewId, {
         previewId, windowId: context.windowId, frameId: context.frameId, request, projectRoot: root, target,
         template, knowledge, generatorRequest, planHash, files, warnings, expiresAt,
+        instructionsSha256: plannedProjectInstructionsSha256(planned),
       })
       return {
         status: 'ok',
@@ -318,7 +331,26 @@ export class ProjectCreationService {
     if (owner === undefined || owner.windowId !== context.windowId || owner.frameId !== context.frameId) {
       return Promise.resolve({ status: 'preview_expired', message: '创建请求已过期或不属于当前窗口。' })
     }
-    if (attempt !== undefined) return attempt.result
+    if (attempt !== undefined) {
+      if (attempt.retryRules === undefined) return attempt.result
+      attempt.result = attempt.result.then(result => {
+        if (result.status !== 'ok' || attempt.retryRules === undefined) return result
+        const { canRetryProjectRules: _canRetry, ...created } = result
+        const warnings = created.warnings.filter(warning => !warning.startsWith(RULES_WARNING))
+        if (this.now() >= attempt.expiresAt) {
+          delete attempt.retryRules
+          return { ...created, warnings: [...warnings, `${RULES_WARNING}工程创建确认已过期。`] }
+        }
+        try {
+          attempt.retryRules()
+          delete attempt.retryRules
+          return { ...created, warnings }
+        } catch (error) {
+          return { ...result, warnings: [...warnings, `${RULES_WARNING}${error instanceof Error ? error.message : String(error)}`] }
+        }
+      })
+      return attempt.result
+    }
     if (preview === undefined || this.now() >= preview.expiresAt) {
       this.cancelPreview(previewId)
       return Promise.resolve({ status: 'preview_expired', message: '创建请求已过期，请重新提交。' })
@@ -328,13 +360,16 @@ export class ProjectCreationService {
     }
     this.previews.delete(previewId)
     this.activeTargets.add(preview.projectRoot)
-    const run = this.execute(preview, context).then(result => {
+    const run = this.execute(preview, context, retry => {
+      const active = this.attempts.get(previewId)
+      if (active !== undefined) active.retryRules = retry
+    }).then(result => {
       if (result.status !== 'ok') this.attempts.delete(previewId)
       return result
     }).finally(() => {
       this.activeTargets.delete(preview.projectRoot)
     })
-    this.attempts.set(previewId, { windowId: preview.windowId, frameId: preview.frameId, result: run })
+    this.attempts.set(previewId, { windowId: preview.windowId, frameId: preview.frameId, expiresAt: preview.expiresAt, result: run })
     return run
   }
 
@@ -355,7 +390,7 @@ export class ProjectCreationService {
     }
   }
 
-  private async execute(preview: PreviewState, context: ProjectCreationContext): Promise<ProjectCreationResult> {
+  private async execute(preview: PreviewState, context: ProjectCreationContext, onRulesFailure: (retry: () => void) => void): Promise<ProjectCreationResult> {
     const progress = (stage: ProjectCreationProgress['stage'], message?: string) =>
       context.onProgress?.({ previewId: preview.previewId, stage, ...(message === undefined ? {} : { message }) })
     let installed = false
@@ -387,6 +422,8 @@ export class ProjectCreationService {
         throw new Error('生成器未返回匹配的成功回执。')
       }
       generatedFiles = filesOf(created)
+      assertIdentity(preview.target)
+      const generatedTarget = targetState(preview.projectRoot)
       stage = 'verify'
       progress('verify')
       const verified = await this.generator.verify(preview.template.directory, preview.template.generatorManifest,
@@ -419,9 +456,25 @@ export class ProjectCreationService {
       progress('config')
       this.config.publish({
         projectRoot: preview.projectRoot, config,
-        assertCurrent: () => { assertIdentity(preview.target) },
+        assertCurrent: () => { assertIdentity(generatedTarget) },
       })
       const warnings = [...preview.warnings]
+      let canRetryProjectRules: true | undefined
+      const instructionsSha256 = preview.instructionsSha256
+      if (instructionsSha256 === null) {
+        warnings.push(`${RULES_WARNING}生成预览缺少根规则的有效摘要。`)
+      } else if (instructionsSha256 !== undefined) {
+        const grant = () => grantGeneratedProjectInstructions(preview.projectRoot, instructionsSha256, this.preferenceDirectory, () => assertIdentity(generatedTarget))
+        try {
+          grant()
+        } catch (error) {
+          warnings.push(`${RULES_WARNING}${error instanceof Error ? error.message : String(error)}`)
+          if (this.now() < preview.expiresAt) {
+            onRulesFailure(grant)
+            canRetryProjectRules = true
+          }
+        }
+      }
       progress('reference')
       try {
         this.config.registerReference({ projectRoot: preview.projectRoot, pin: preview.knowledge.pin })
@@ -433,7 +486,7 @@ export class ProjectCreationService {
           warnings.push(`知识包引用登记失败：${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`)
         }
       }
-      return { status: 'ok', receipt, warnings }
+      return { status: 'ok', receipt, warnings, ...(canRetryProjectRules === undefined ? {} : { canRetryProjectRules }) }
     } catch (error) {
       if (generatedFiles.length > 0 || installed) cleanup(preview.projectRoot, preview.target, ['mcustudio.json', ...generatedFiles])
       return failure(stage, error, preview.projectRoot)

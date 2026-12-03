@@ -5,12 +5,14 @@
  * 重新读取，因此不会与 Main 产生字段级并发覆盖。目录由 `MCU_PREFERENCE_DIR` 传入。
  */
 
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
-import { isAbsolute, join } from 'node:path'
+import { randomUUID } from 'node:crypto'
+import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join, relative } from 'node:path'
 import { readModelOverrides, type CodingPermissionMode, type ModelOverride } from '@agent-desktop/desktop-protocol'
-import type { ProjectResourceGrant } from '@agent-desktop/runtime-pi'
+import { readRootProjectInstructions, type ProjectResourceGrant } from '@agent-desktop/runtime-pi'
 import { assertAbsolutePath, isPathInside } from '@agent-desktop/agent-host/path-safety'
 import { sameWorkspace, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { acquireDirectoryLock } from './directory-lock.js'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */
 export const PREFERENCES_FILE = 'preferences.json'
@@ -80,30 +82,98 @@ export function writeSessionPermissionGrant(workspaceRoot: string, workspaceId: 
   renameSync(temporary, file)
 }
 
+const PROJECT_GRANTS = 'project-resource-grants.json'
+const ROOT_INSTRUCTIONS = 'AGENTS.md'
+const MAX_GRANTS_BYTES = 1024 * 1024
+
+function objectRecord(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function projectGrantDocument(root: string, directory: string): { workspaces: unknown[] } {
+  const file = join(directory, PROJECT_GRANTS)
+  const info = lstatSync(file, { throwIfNoEntry: false })
+  if (info === undefined) return { workspaces: [] }
+  if (!info.isFile() || info.nlink !== 1 || info.size > MAX_GRANTS_BYTES
+    || relative(file, realpathSync(file)) !== '' || isPathInside(root, file)) throw new Error('工程资源授权文件不可读。')
+  const data = objectRecord(JSON.parse(readFileSync(file, 'utf8')))
+  if (data === undefined || !Array.isArray(data['workspaces'])) throw new Error('工程资源授权文件格式不正确。')
+  return { ...data, workspaces: data['workspaces'] }
+}
+
 /** Workspace files cannot grant themselves model-context authority. */
 export function readProjectResourceGrants(workspace: string, env: NodeJS.ProcessEnv): readonly ProjectResourceGrant[] {
   const directory = preferenceDirectory(workspace, env)
   if (!directory) return []
   try {
     const root = realpathSync(workspace)
-    const file = realpathSync(join(directory, 'project-resource-grants.json'))
-    if (!isPathInside(directory, file) || isPathInside(root, file) || statSync(file).size > 1024 * 1024) return []
-    const data: unknown = JSON.parse(readFileSync(file, 'utf8'))
-    if (typeof data !== 'object' || data === null || !('workspaces' in data) || !Array.isArray(data.workspaces)) return []
-    for (const row of data.workspaces) {
-      if (typeof row !== 'object' || row === null || typeof row.root !== 'string'
-        || !isAbsolute(row.root) || !Array.isArray(row.files)) continue
-      let matches: boolean
-      try { matches = sameWorkspace(root, row.root) } catch { continue }
-      if (!matches) continue
-      return row.files.slice(0, 1000).flatMap((value: unknown) => {
-        if (typeof value !== 'object' || value === null || !('path' in value) || !('sha256' in value)
-          || typeof value.path !== 'string' || typeof value.sha256 !== 'string') return []
-        return [{ path: value.path, sha256: value.sha256 }]
+    for (const value of projectGrantDocument(root, realpathSync(directory)).workspaces) {
+      const row = objectRecord(value)
+      const rowRoot = row?.['root']
+      const files = row?.['files']
+      if (typeof rowRoot !== 'string' || !isAbsolute(rowRoot) || !Array.isArray(files)) continue
+      try { if (!sameWorkspace(root, rowRoot)) continue } catch { continue }
+      return files.slice(0, 1000).flatMap((value: unknown): ProjectResourceGrant[] => {
+        const entry = objectRecord(value)
+        if (entry === undefined || typeof entry['path'] !== 'string') return []
+        if (typeof entry['sha256'] === 'string') return [{ path: entry['path'], sha256: entry['sha256'] }]
+        if (!('sha256' in entry) && entry['path'] === ROOT_INSTRUCTIONS && relative(root, rowRoot) === '') return [{ path: ROOT_INSTRUCTIONS }]
+        return []
       })
     }
   } catch { /* Missing or invalid preferences mean no grants. */ }
   return []
+}
+
+/** Undefined means the template has no root rules. Null means the plan cannot prove their bytes. */
+export function plannedProjectInstructionsSha256(plan: Record<string, unknown>): string | null | undefined {
+  const matching = (items: unknown) => (Array.isArray(items) ? items : []).map(objectRecord)
+    .filter(row => row?.['target'] === ROOT_INSTRUCTIONS || row?.['path'] === ROOT_INSTRUCTIONS)
+  const files = matching(plan['files'])
+  if (files.length === 0) return undefined
+  if (files.length !== 1 || (files[0]?.['kind'] !== 'file' && files[0]?.['kind'] !== 'generated')) return null
+  const inputs = matching(plan['inputs'])
+  const input = inputs[0]
+  if (inputs.length !== 1 || input === undefined) return null
+  const digest = 'renderedSha256' in input ? input['renderedSha256'] : input['sha256']
+  return typeof digest === 'string' && /^sha256:[a-f0-9]{64}$/u.test(digest) ? digest.slice('sha256:'.length) : null
+}
+
+/** Called only after the corresponding confirmed generation and config publication succeed. */
+export function grantGeneratedProjectInstructions(projectRoot: string, expectedSha256: string, preferenceRoot: string | undefined, assertCurrent: () => void): void {
+  const root = realpathSync(projectRoot)
+  if (relative(projectRoot, root) !== '' || lstatSync(projectRoot).isSymbolicLink()) throw new Error('工程根目录已变化。')
+  const directory = preferenceDirectory(root, { MCU_PREFERENCE_DIR: preferenceRoot })
+  if (directory === undefined) throw new Error('工程外的用户授权目录不可用。')
+  mkdirSync(directory, { recursive: true })
+  const home = realpathSync(directory)
+  if (isPathInside(root, home)) throw new Error('用户授权目录必须在工程外。')
+  const file = join(home, PROJECT_GRANTS)
+  const release = acquireDirectoryLock(`${file}.lock`, Date.now() + 1000, message => { throw new Error(message) })
+  try {
+    assertCurrent()
+    if (readRootProjectInstructions(root)?.version !== expectedSha256) throw new Error('AGENTS.md 与已确认的工程预览不一致。')
+    const document = projectGrantDocument(root, home)
+    const row = document.workspaces.map(objectRecord).find(item => {
+      const current = item?.['root']
+      return typeof current === 'string' && isAbsolute(current) && sameWorkspace(root, current)
+    })
+    if (row === undefined) {
+      document.workspaces.push({ root, files: [{ path: ROOT_INSTRUCTIONS }] })
+    } else {
+      const files = row['files']
+      if (!Array.isArray(files)) throw new Error('工程资源授权记录格式不正确。')
+      const otherFiles = files.filter(value => objectRecord(value)?.['path'] !== ROOT_INSTRUCTIONS)
+      if (otherFiles.length >= 1000) throw new Error('工程资源授权记录已满。')
+      row['root'] = root
+      row['files'] = [...otherFiles, { path: ROOT_INSTRUCTIONS }]
+    }
+    const content = `${JSON.stringify(document, null, 2)}\n`
+    if (Buffer.byteLength(content) > MAX_GRANTS_BYTES) throw new Error('工程资源授权文件已满。')
+    const temporary = `${file}.${randomUUID()}.tmp`
+    writeFileSync(temporary, content, { flag: 'wx', encoding: 'utf8', mode: 0o600 })
+    try { renameSync(temporary, file) } finally { rmSync(temporary, { force: true }) }
+  } finally { release() }
 }
 
 /** 用户级默认模型选择：新会话或旧 effort-only 会话的路由来源。 */

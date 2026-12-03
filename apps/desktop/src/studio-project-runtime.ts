@@ -253,7 +253,8 @@ export function createStudioProjectRuntime(
     },
   }
 
-  const service = new ProjectCreationService({ resources, config, ...(options.generator === undefined ? {} : { generator: options.generator }) })
+  const service = new ProjectCreationService({ resources, config, preferenceDirectory: paths.home,
+    ...(options.generator === undefined ? {} : { generator: options.generator }) })
   const host: ProjectCreationHost = {
     async preview(input, context) {
       try {

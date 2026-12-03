@@ -13,6 +13,17 @@ it('内置目录的泛编译与多阶段原话能召回 workflow', () => {
   expect(candidates('烧进去然后断在 main')).toContain('firmware-workflow')
 })
 
+it.each([
+  ['在空目录新建 PY32F072E 工程', 'firmware-workflow'],
+  ['做个串口打印中文', 'firmware-workflow'],
+  ['把已有 USART1 的波特率改为 115200', 'firmware-workflow'],
+  ['只看串口输出', 'serial'],
+  ['只编译当前工程', 'firmware-workflow'],
+  ['规划采样、通信与低功耗三个模块', 'embedded-product-planning'],
+])('可以发现「%s」对应的 %s Skill', (query, skill) => {
+  expect(candidates(query)).toContain(skill)
+})
+
 it('阶段、串口会话与探针边界保持主路径 top-1', () => {
   expect(candidates('我想做一个带屏幕和报警的采集设备')[0]).toBe('embedded-product-planning')
   expect(candidates('编译并烧录')[0]).toBe('firmware-workflow')

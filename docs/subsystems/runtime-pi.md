@@ -22,6 +22,8 @@ Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skil
 
 ## 提示词变体与缓存边界
 
+有路径授权的根 `AGENTS.md` 由 `context_with_system` 在请求 Provider 前读取。上下文只包含当前正文，来源记录跟踪新增、修改和清除。文件缺失、不可读或无法放入 64 KiB 的工程规则预算时，会话的上下文详情显示未加载及对应提示。授权条件见[安全](../security.md#会话上下文与资源)。
+
 静态前缀由 `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` 生成，只包含角色、任务循环、工具策略、知识路由（仅知识开启）、编辑/执行/验证策略（仅可写模式）、不可信数据与输出策略；不含时间、权限快照、当前目标、改文件列表或状态栏。评估基线枚举 6 个代表变体：`read-only`、`workspace-write`、`workspace-write+plan`、`danger-full-access`、`workspace-write+subagents`、`workspace-write+knowledge`。同一变体重复构建字节一致；动态内容通过 `contextSuffix` 和末尾 `agent_status` 消息在缓存边界之后追加，`pnpm evaluate:system-prompt` 输出逐变体 content hash 与 token 估算。
 
 会话构建按 `firmware-workflow` 的操作指引加载工具链 Skill，通过 `exec_command` 运行相应脚本或原生工具。构建结果来自当前会话的命令回执和原生日志。 [会话构建指引](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md)

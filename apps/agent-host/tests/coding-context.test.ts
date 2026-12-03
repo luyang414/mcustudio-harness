@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
@@ -82,6 +82,80 @@ it('Host 从工作区外载入精确授权，更新文件后原授权失效', as
   await service.prompt('second')
   expect(JSON.stringify(requests[0])).toContain('APPROVED_VERSION')
   expect(JSON.stringify(requests[1])).not.toMatch(/(?:APPROVED_VERSION|UNAPPROVED_VERSION)/u)
+})
+
+it('根规则路径授权在重开和外部编辑后加载最新正文，丢失或撤权时移除', async () => {
+  const root = fixture.temp()
+  const preferences = fixture.temp()
+  const stateRoot = join(preferences, 'state')
+  const grantFile = join(preferences, 'project-resource-grants.json')
+  const path = join(root, 'AGENTS.md')
+  const grant = (files: unknown[]) => writeFileSync(grantFile, JSON.stringify({ workspaces: [{ root, files }] }))
+  grant([{ path: 'AGENTS.md' }, { path: 'CLAUDE.md' }, { path: 'nested/AGENTS.md' }])
+  writeFileSync(path, 'FIRST_ROOT_RULE\nSee extra.md.')
+  writeFileSync(join(root, 'CLAUDE.md'), '@AGENTS.md')
+  writeFileSync(join(root, 'extra.md'), 'EXTRA_REFERENCE')
+  const env = { MCU_PREFERENCE_DIR: preferences, MCU_STATE_ROOT: stateRoot }
+  const first: unknown[] = []
+  const service = await fixture.open(root, [{ text: 'ok' }], { requests: first, env })
+  await service.start()
+  await service.prompt('first')
+  expect(JSON.stringify(first[0]).match(/FIRST_ROOT_RULE/gu)).toHaveLength(1)
+  expect(JSON.stringify(first[0])).not.toMatch(/@AGENTS\.md|EXTRA_REFERENCE/u)
+  await service.dispose()
+
+  const requests: unknown[] = []
+  const reopened = await fixture.open(root, Array.from({ length: 6 }, () => ({ text: 'ok' })), { requests, env })
+  await reopened.start()
+  await reopened.prompt('reopen')
+  expect(JSON.stringify(requests[0]).match(/FIRST_ROOT_RULE/gu)).toHaveLength(1)
+  writeFileSync(path, 'EDITED_ROOT_RULE')
+  await reopened.prompt('edit')
+  expect(JSON.stringify(requests[1]).match(/EDITED_ROOT_RULE/gu)).toHaveLength(1)
+  expect(JSON.stringify(requests[1])).not.toContain('FIRST_ROOT_RULE')
+  writeFileSync(join(root, 'new.md'), 'REPLACED_ROOT_RULE')
+  renameSync(join(root, 'new.md'), path)
+  await reopened.prompt('replace')
+  expect(JSON.stringify(requests[2]).match(/REPLACED_ROOT_RULE/gu)).toHaveLength(1)
+  unlinkSync(path)
+  await reopened.prompt('delete')
+  expect(JSON.stringify(requests[3])).not.toContain('REPLACED_ROOT_RULE')
+  expect(reopened.snapshot().coding?.messages.flatMap(message => message.contextInjections ?? []))
+    .toEqual(expect.arrayContaining([expect.objectContaining({ text: expect.stringContaining('AGENTS.md 未加载') })]))
+
+  const outside = fixture.temp()
+  writeFileSync(join(outside, 'outside.md'), 'OUTSIDE_ROOT_RULE')
+  symlinkSync(outside, path, 'junction')
+  await reopened.prompt('link')
+  expect(JSON.stringify(requests[4])).not.toMatch(/OUTSIDE_ROOT_RULE|REPLACED_ROOT_RULE/u)
+  unlinkSync(path)
+  writeFileSync(path, 'REVOKED_ROOT_RULE')
+  grant([{ path: 'AGENTS.md', sha256: null }])
+  await reopened.prompt('revoke')
+  expect(JSON.stringify(requests[5])).not.toContain('REVOKED_ROOT_RULE')
+})
+
+it('根规则超出上下文预算时说明原因，缩短后下一次请求恢复加载', async () => {
+  const root = fixture.temp()
+  const preferences = fixture.temp()
+  const path = join(root, 'AGENTS.md')
+  writeFileSync(path, 'OVERSIZED_ROOT_RULE\n' + '规'.repeat(24 * 1024))
+  writeFileSync(join(preferences, 'project-resource-grants.json'), JSON.stringify({
+    workspaces: [{ root, files: [{ path: 'AGENTS.md' }] }],
+  }))
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [{ text: 'ok' }, { text: 'ok' }], {
+    requests, env: { MCU_PREFERENCE_DIR: preferences },
+  })
+  await service.start()
+  await service.prompt('检查工程规则')
+  expect(JSON.stringify(requests[0])).not.toContain('OVERSIZED_ROOT_RULE')
+  expect(service.snapshot().coding?.messages.flatMap(message => message.contextInjections ?? []))
+    .toContainEqual(expect.objectContaining({ text: expect.stringContaining('超出 64 KiB 工程规则上下文预算') }))
+
+  writeFileSync(path, 'SHORT_ROOT_RULE')
+  await service.prompt('检查修改后的工程规则')
+  expect(JSON.stringify(requests[1]).match(/SHORT_ROOT_RULE/gu)).toHaveLength(1)
 })
 
 it('上下文明细覆盖真实系统提示、工具定义和读取到的文件，重开仍可计算', async () => {

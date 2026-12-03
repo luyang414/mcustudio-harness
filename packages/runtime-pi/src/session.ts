@@ -417,7 +417,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     ...(resources === undefined ? {} : {
       agentsFilesOverride: base => {
         const result = mergeInstructionFiles(base, [resourceAgentDir, spec.cwd])
-        return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path)) }
+        return project === undefined ? result : { agentsFiles: result.agentsFiles.filter(file => project.allows(file.path) && !project.isMutableRootRules(file.path)) }
       },
       skillsOverride: base => {
         if (spec.skillPathsExclusive === true) {
