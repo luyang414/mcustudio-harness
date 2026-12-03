@@ -89,6 +89,7 @@ export interface McuDesktopApi {
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
   mcu: {
     projectInfo(): Promise<ProjectInfo>
+    listFonts(): Promise<readonly string[]>
     setProjectHookEnabled?(input: { projectRoot: string; revision: string; enabled: boolean }): Promise<boolean>
     onProjectConfigChanged(listener: (projectRoot: string) => void): () => void
     saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch; detailsRevision?: string | null }): Promise<ProjectDetailsSaveResult>

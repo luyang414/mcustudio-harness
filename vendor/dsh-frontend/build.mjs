@@ -502,6 +502,16 @@ import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(nor
   ctx.slots.inject('sidebar.right.tab.files.actions'`)
         return `import { ChangesReviewAction } from ${JSON.stringify(normalize(changesReviewAction))}\n${text}`
       }
+      if (file === 'packages/client/ui-theme/src/client/FontFamilyRow.tsx') {
+        // Give the three font-family rows an installed-font dropdown (datalist) from
+        // window.__MCU_FONT_FAMILIES__, hydrated by the local Host at boot.
+        let text = replaceOnce(readFileSync(id, 'utf8'),
+          '  const commit = (input: HTMLInputElement): void => {',
+          "  const families = (globalThis as { __MCU_FONT_FAMILIES__?: readonly string[] }).__MCU_FONT_FAMILIES__ ?? []\n  const commit = (input: HTMLInputElement): void => {")
+        text = replaceOnce(text, '        autoComplete="off"', '        autoComplete="off"\n        list={`mcu-fonts-${role}`}')
+        return replaceOnce(text, '      />\n    </div>\n  )\n}',
+          '      />\n      <datalist id={`mcu-fonts-${role}`}>{families.map(name => <option key={name} value={name} />)}</datalist>\n    </div>\n  )\n}')
+      }
       if (file === 'packages/client/ui-sidebar-files/src/client/FilesTitle.tsx') {
         // Unify the Files chip glyph with the MCU project tab: draw a monochrome folder
         // in the chip's own text color instead of the amber file-type tint.

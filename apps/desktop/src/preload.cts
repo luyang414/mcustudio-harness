@@ -285,6 +285,7 @@ const api = Object.freeze({
     ipcRenderer.invoke('desktop:build-log', input) as Promise<BuildLogResult | undefined>,
   mcu: Object.freeze({
     projectInfo: (): Promise<unknown> => ipcRenderer.invoke('desktop:project-info') as Promise<unknown>,
+    listFonts: (): Promise<readonly string[]> => ipcRenderer.invoke('desktop:list-fonts') as Promise<readonly string[]>,
     onProjectConfigChanged: (listener: (projectRoot: string) => void): (() => void) => {
       const handler = (_event: Electron.IpcRendererEvent, payload: unknown): void => {
         if (typeof payload === 'object' && payload !== null && typeof (payload as { projectRoot?: unknown }).projectRoot === 'string') {

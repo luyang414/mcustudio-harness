@@ -20,6 +20,7 @@ import { createHostClient, waitForPendingHostExits, type HostClient } from './ho
 import { startReplacementHost } from './workspace-host.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
+import { listInstalledFontFamilies } from './font-catalog.js'
 import { startDevReload } from './dev-reload.js'
 import { UserTerminals } from './user-terminals.js'
 import { parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
@@ -1067,6 +1068,11 @@ if (!gotLock) {
   ipcMain.handle('desktop:get-view', (event) => {
     if (localDsh && !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
     return client.view()
+  })
+
+  ipcMain.handle('desktop:list-fonts', (event) => {
+    if (localDsh && !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
+    return listInstalledFontFamilies()
   })
 
   if (localDsh) {

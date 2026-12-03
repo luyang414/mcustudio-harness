@@ -10,6 +10,7 @@ import { createTurnChangesFetch } from './turn-changes-fetch'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
+  mcuDesktop?: { mcu?: { listFonts?: () => Promise<readonly string[]> } }
   __DSH_TRANSPORT__?: { ownsHost: true; rpc: ReturnType<typeof createDshTransport>['rpc'] }
   __DSH_MODELS_ONBOARDING__?: { credentialOnboarding: false }
   __DSH_COMMAND_OUTPUT__?: LiveCommandOutputSource
@@ -140,4 +141,14 @@ page.__DSH_RECORD_CONTENT__ = {
     }
   },
 }
+// 字体选择器：把本机字体族注入全局，供设置页字体输入的下拉建议（datalist）使用。
+void (async () => {
+  try {
+    const fonts = await page.mcuDesktop?.mcu?.listFonts?.()
+    if (Array.isArray(fonts) && fonts.length > 0) {
+      (window as unknown as { __MCU_FONT_FAMILIES__?: readonly string[] }).__MCU_FONT_FAMILIES__ = fonts
+    }
+  } catch { /* 字体列表可选，失败不影响其它功能 */ }
+})()
+
 window.addEventListener('pagehide', () => { recordContent.close(); unmountRecordContent(); transport.dispose() }, { once: true })
