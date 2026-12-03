@@ -40,9 +40,27 @@ it('routes session builds through workflow and the executable/args contract', ()
   expect(prompt).toContain('Bundled Skill scripts under the Host read-only Skill roots can run in workspace-write')
   expect(prompt).toContain('run the firmware-workflow `diagnose` action first')
   expect(prompt).toContain('Do not recursively scan entire drives for executables')
-  expect(prompt).toContain('Request sandboxMode="danger-full-access" only after the Host rejects')
-  expect(buildCodingSystemPrompt('danger-full-access', false)).not.toContain('Request sandboxMode="danger-full-access" only after the Host rejects')
   expect(prompt).not.toContain('embed-ai-tool')
+})
+
+it('advertises the Windows CMake Ninja approval path only in writable MCU workspace-write mode', () => {
+  const compatibility = 'For Windows CMake configure and build with a confirmed Ninja generator, follow the gcc Skill and request sandboxMode="danger-full-access" before running each affected command.'
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toContain(compatibility)
+  expect(prompt).toContain('For other bundled Skill commands, try workspace-write first.')
+  expect(prompt).toContain('stop if it is denied, expires, or is cancelled')
+  expect(buildCodingSystemPrompt('workspace-write', true)).not.toContain(compatibility)
+  expect(buildCodingSystemPrompt('read-only', false)).not.toContain(compatibility)
+  expect(buildCodingSystemPrompt('danger-full-access', false)).not.toContain(compatibility)
+  expect(buildStandardCodingSystemPrompt('workspace-write', false)).not.toContain(compatibility)
+})
+
+it('routes firmware peripheral changes to the integration guide before editing', () => {
+  const guide = 'read_skill(name="firmware-workflow", path="references/peripheral-integration.md")'
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toContain(`call ${guide} before editing`)
+  expect(buildCodingSystemPrompt('read-only', true)).toContain(guide)
+  expect(buildStandardCodingSystemPrompt('workspace-write', false)).not.toContain(guide)
 })
 
 it('routes next-step and crash diagnosis to Skills and blocks unverified success claims', () => {
