@@ -78,7 +78,7 @@
     "firmware-workflow/references/execute.md": {"origin":"local","sha256":"df453c7399ac5adf04a211bf2f4f6074d66128dd9562960ed7607cc95b9a213b"},
     "firmware-workflow/references/gdb-sessions.md": {"origin":"local","sha256":"7c6cd0eff46b6d427472543046c8e23c4d0976b33a84b51db83fdfc6fd51f3a3"},
     "firmware-workflow/references/mdk-check.md": {"origin":"local","sha256":"5a7580869235e50a1f4384d77de68b1624815724c83917dca8264fa73e7e0bec"},
-    "firmware-workflow/references/peripheral-integration.md": {"origin":"local","sha256":"27e95908e5e24ddd82b4f1581de590035e399dbb19c8271cd5ab35c3a7bb3ff7"},
+    "firmware-workflow/references/peripheral-integration.md": {"origin":"local","sha256":"0d00e860e7b0b5b8de0d4dc3ff71a5d9c98e009c9ca3726159568cfbe78c694c"},
     "firmware-workflow/references/project-create.md": {"origin":"local","sha256":"62ebf514154e63f195da7fbc5b7af299027865546e003cc2265df57fb973154b"},
     "firmware-workflow/references/session-build.md": {"origin":"local","sha256":"158ec8f63bc6b11221540ba48d298a24f69f34d022052f5e5418302346c77826"},
     "firmware-workflow/scripts/check_peripheral.py": {"origin":"local","sha256":"6a2a71006cd376ccd912cabcce6dec2cc1e79a218e7b2c10055fc85a075a59fb"},

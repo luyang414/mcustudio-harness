@@ -45,6 +45,14 @@ it('routes session builds through workflow and the executable/args contract', ()
   expect(prompt).not.toContain('embed-ai-tool')
 })
 
+it('routes firmware peripheral changes to the integration guide before editing', () => {
+  const guide = 'read_skill(name="firmware-workflow", path="references/peripheral-integration.md")'
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toContain(`call ${guide} before editing`)
+  expect(buildCodingSystemPrompt('read-only', true)).toContain(guide)
+  expect(buildStandardCodingSystemPrompt('workspace-write', false)).not.toContain(guide)
+})
+
 it('routes next-step and crash diagnosis to Skills and blocks unverified success claims', () => {
   const prompt = buildCodingSystemPrompt('workspace-write', false)
   expect(prompt).toContain('load embedded-product-planning')

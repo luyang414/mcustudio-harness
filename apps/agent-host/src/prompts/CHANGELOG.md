@@ -2,6 +2,10 @@
 
 本文件记录会改变模型可见静态前缀的改动（system prompt、工具声明、技能目录描述），供 SP-14 评估与回溯。版本号是 `promptBundleVersion()` 的 content hash，不手写 semver。
 
+## 2026-12-03 — 外设接入 Skill 路由
+
+- MCU 提示词将外设代码和设备端输出的改动指向 `firmware-workflow` 的 `references/peripheral-integration.md`，已给出的接线或追加编译请求仍走该入口。
+
 ## 2026-11-28 — release-readiness Skill 路由
 
 - 变更：`<skill_policy>` 要求 build 通过后“能否发布 / ready to release / 把编译通过当功能验证”的**第一步**是 `read_skill('firmware-workflow')`，不得先调用 `list_files`/`read_file`/`find_files` 或运行项目命令，也不得用 `embedded-product-planning`、目录列表或 build 退出码替代；区分 build、flash、debug 和 on-target 观察证据。
