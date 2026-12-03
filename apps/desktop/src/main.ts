@@ -2816,10 +2816,6 @@ if (!gotLock) {
   }
 
   app.whenReady().then(async () => {
-    if (localDsh) {
-      try { mkdirSync(appPaths.draftsDir, { recursive: true }) }
-      catch (error) { diagnostic('drafts.directory-unavailable', diagnosticError(error)) }
-    }
     const registry = workspaceRegistry()
     // 新布局不做旧 ID 数据迁移；只把当前登记写回 canonical ID。
     try { registry.persistIndex() }

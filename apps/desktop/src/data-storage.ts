@@ -519,7 +519,6 @@ export function dataStorageStatus(paths: AppPaths, workspaces: readonly StorageW
     categories: [
       { id: 'workspaces', label: '工作区会话与状态', bytes: sizeOf(paths.workspacesDir).bytes },
       { id: 'knowledge', label: '知识库与绑定', bytes: sizeOf(paths.knowledgeDir).bytes },
-      { id: 'drafts', label: '产品草稿', bytes: sizeOf(paths.draftsDir).bytes },
       { id: 'input-drafts', label: '输入框草稿', bytes: inputDraftBytes },
       { id: 'logs', label: '日志', bytes: sizeOf(paths.logsDir).bytes },
       { id: 'cache', label: '缓存', bytes: sizeOf(paths.cacheDir).bytes },
