@@ -17,7 +17,7 @@ export type ReservedAgentPresetId = 'knowledge' | 'template'
 export interface AgentPresetCapabilities {
   readonly embeddedSkills: boolean
   readonly knowledge: 'none' | 'query'
-  readonly mcuEvidence: boolean
+  readonly mcuTools: boolean
 }
 
 /** One built-in composition definition. */
@@ -44,7 +44,7 @@ function presetContent(preset: AgentPresetDefinition): string {
     'capabilities:',
     `  embeddedSkills: ${preset.capabilities.embeddedSkills}`,
     `  knowledge: ${preset.capabilities.knowledge}`,
-    `  mcuEvidence: ${preset.capabilities.mcuEvidence}`,
+    `  mcuTools: ${preset.capabilities.mcuTools}`,
   ].join('\n')
 }
 
@@ -56,7 +56,7 @@ export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
     capabilities: {
       embeddedSkills: false,
       knowledge: 'none',
-      mcuEvidence: false,
+      mcuTools: false,
     },
   },
   {
@@ -67,7 +67,7 @@ export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
     capabilities: {
       embeddedSkills: true,
       knowledge: 'query',
-      mcuEvidence: true,
+      mcuTools: true,
     },
   },
 ]

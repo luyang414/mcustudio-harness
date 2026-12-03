@@ -1,6 +1,5 @@
 import { codingTodosAt, type CodingMessageBlock, type CodingMessageView, type CodingTodoItem } from './coding.js'
-import { journalRecordIdentity, withJournalContentRef } from './record-content.js'
-import type { CodingRecordContentRef } from './coding-query.js'
+import { withJournalContentRef } from './record-content.js'
 
 export interface CodingJournalEvent { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
 export interface CodingJournalRecord { readonly type: 'event'; readonly event: CodingJournalEvent }
@@ -45,7 +44,7 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
     const identity = Object.fromEntries(Object.entries(row.event.data).filter(([key]) =>
       ['id', 'role', 'source', 'turn', 'step', 'callId', 'name', 'retryId', 'timingRecorded', 'usage', 'interrupted',
         'localSourceId', 'localIndependentRetry', 'provider', 'model', 'retry', 'maxRetries', 'mode', 'delayMs', 'localDelayUnknown', 'localContent',
-        'status', 'localMcuEvidence'].includes(key)))
+        'status'].includes(key)))
     if (object(row.event.data['subagent'])) identity['subagent'] = compactJournalSubagent(row.event.data['subagent'])
     // Source catalogs can themselves exceed the wire cap. Dropping their optional
     // shape makes upstream fall back to the honest text preview, never a partial list.
@@ -255,7 +254,6 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
   for (const [turnId, rows] of turns) {
     turn++
     const latest = rows.at(-1)!
-    const receiptLinks = new Map<string, { callId: string; content: CodingRecordContentRef }>()
     append('turn/start', rows[0]!.timestamp, { turn })
     let step = 0
     for (let index = 0; index < rows.length; index++) {
@@ -275,13 +273,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       const content = message.blocks.map(blockContent)
       const time = message.completedAt ?? message.timestamp
       const stream = content.flatMap((block, blockIndex) => [{ type: 'chunk', time: message.timestamp, chunk: { type: 'block-start', index: blockIndex, blockType: block.type } }, { type: 'chunk', time: message.timestamp, chunk: { type: 'block-end', index: blockIndex, block } }])
-      const localMcuEvidence = message.observations?.map(observation => {
-        const ref = observation.evidence
-        const link = ref !== undefined && ref.turnId === turnId ? receiptLinks.get(ref.messageId) : undefined
-        return { observation, ...(link !== undefined && link.callId === ref?.toolCallId ? { details: link.content } : {}) }
-      })
       append('assistant/message', time, { ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
-        ...(localMcuEvidence === undefined ? {} : { localMcuEvidence }),
         ...(message.usage === undefined ? {} : { usage: message.usage }), ...(message.state === 'interrupted' ? { interrupted: true } : {}) }, true)
       const tools = message.blocks.filter((block): block is ToolBlock => block.type === 'tool-call')
       for (const block of tools) {
@@ -304,10 +296,6 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
         append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta,
           ...(block.name === 'Agent' ? { status: journalSubagentStatus(block), ...journalSubagent(block) } : {}),
           message: { id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
-        const resultRecord = records.at(-1)!
-        if (block.resultSourceId !== undefined) receiptLinks.set(block.resultSourceId, {
-          callId: block.toolCallId, content: { seq: resultRecord.event.seq, recordId: journalRecordIdentity(resultRecord) },
-        })
       }
       if (message.retry !== undefined) {
         const retry = message.retry

@@ -2,9 +2,6 @@ import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodos
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
-import { projectMcuEvidence } from './mcu-evidence.js'
-
-export interface McuEvidenceScope { readonly sessionId: string; readonly skillsRoot: string }
 
 type Message = HostMessageEntry['message']
 type Assistant = Extract<Message, { role: 'assistant' }>
@@ -215,10 +212,8 @@ export function projectCodingMessages(
   supportsImages = true,
   predecessorId?: string,
   fullText = false,
-  mcu?: McuEvidenceScope,
 ): readonly CodingMessageView[] {
   const messages: CodingMessageView[] = []
-  const results = mcu === undefined ? undefined : projectMcuEvidence(history, mcu.sessionId, mcu.skillsRoot)
   const unresolved = new Map<string, { turnId: string; block: ToolBlock }>()
   let previous = predecessorId
   let turnId = 'root'
@@ -318,7 +313,6 @@ export function projectCodingMessages(
       && usage.input + usage.output + usage.cacheRead + usage.cacheWrite === usage.totalTokens
       ? { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, totalTokens: usage.totalTokens } : undefined
     messages.push({ id, ...(sourceId === undefined ? {} : { sourceId }), turnId, timestamp: message.timestamp, role: message.role, state, blocks,
-      ...(sourceId === undefined || !results?.has(sourceId) ? {} : { observations: results.get(sourceId)! }),
       ...(requestId === undefined ? {} : { requestId }),
       ...(pendingContext.length === 0 ? {} : { contextInjections: pendingContext }),
       ...(retry === undefined ? {} : { retry }),
@@ -339,8 +333,7 @@ export function projectCodingMessages(
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp,
-          ...(mcu === undefined || call.block.name !== 'exec_command' ? {} : { resultSourceId: entry.id }) })
+        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
         unresolved.delete(call.block.id)
       }

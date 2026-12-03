@@ -12,7 +12,7 @@ import { PLATFORM_MODULES } from './source/packages/client/web/src/platform.ts'
 import { isProductLocale, productLocale } from './branding.mjs'
 import { localStatsSource } from './stats.mjs'
 import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
-import { localMcuEvidenceDefinitionSource, localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
+import { localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 import { localHistoryScrollSource } from './history-scroll.mjs'
 import { alignStandardPresetGuide } from './agent-preset-guide.mjs'
 
@@ -355,7 +355,6 @@ function browserInputs({ shell = false } = {}) {
       if (file === 'packages/experimental/client-ui-stats/src/client/stats-fold.ts') return localStatsSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/use-chat-scroll.ts') return localHistoryScrollSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx') return localRecordContentChatSource(readFileSync(id, 'utf8'))
-      if (file === 'packages/client/ui-chat/src/client/conversation-nodes/assistant.ts') return localMcuEvidenceDefinitionSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-trajectory/src/client/TrajectoryTable.tsx') return localRecordContentTrajectorySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/MessageItem.tsx') return localRetrySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/retry.ts') return localRetryDefinitionSource(readFileSync(id, 'utf8'))

@@ -1183,13 +1183,6 @@ const settleFinalizing = async (): Promise<void> => {
     const { messages, journal } = projectSnapshot([
       history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages(),
     ], {
-      ...(() => {
-        try {
-          return currentPreset().capabilities.mcuEvidence ? { mcu: { sessionId: activeSessionId, skillsRoot: embeddedSkillsRoot } } : {}
-        } catch {
-          return {}
-        }
-      })(),
       ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
       ...(runState === 'running' && run?.messageTurnId !== undefined ? { activeMessageTurnId: run.messageTurnId } : {}),
     })
@@ -2041,7 +2034,7 @@ const settleFinalizing = async (): Promise<void> => {
             })
           }
         }
-        if (presetFor(activeSessionId).capabilities.mcuEvidence) tools.push({
+        if (presetFor(activeSessionId).capabilities.mcuTools) tools.push({
           name: 'mcu_usart_proposal',
           label: 'Record USART1 Proposal',
           description: 'Record a read-only USART1 change proposal for the current turn. This does not edit files; actual writes must use the normal file-edit tools and real Diff.',

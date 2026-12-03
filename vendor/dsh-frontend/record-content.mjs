@@ -6,10 +6,6 @@ function replace(text, before, after) {
 const button = (value, seq, justify, visible = value, label = '查看完整内容') => `{(globalThis as any).__DSH_RECORD_CONTENT__?.visible?.(${visible}) && <span data-local-record-content="" style={{ display: 'flex', justifyContent: ${justify}, margin: '2px 0 4px' }}><Button variant="ghost" size="sm" onClick={() => { void (globalThis as any).__DSH_RECORD_CONTENT__.open(${value}, ${seq}) }}>${label}</Button></span>}`
 const taskButton = button('subagentTask', 'undefined', "'flex-start'", 'subagentTask', '查看完整任务')
 
-export function localMcuEvidenceDefinitionSource(text) {
-  return replace(text, 'messageId: event.data.message.id,', 'messageId: event.data.message.id,\n      localMcuEvidence: (event.data as any).localMcuEvidence,')
-}
-
 /** Decorate the upstream keyed Chat seat; all existing renderers and folds remain intact. */
 export function localRecordContentChatSource(text) {
   const action = button('routedNode', '(routedNode.data as any).finalNode?.seq ?? (routedNode.data as any).root?.seq ?? routedNode.anchorSeq', "['user', 'steering'].includes(routedNode.kind) ? 'flex-end' : 'flex-start'",
@@ -21,22 +17,7 @@ export function localRecordContentChatSource(text) {
   const subagentTask = (globalThis as any).__DSH_RECORD_CONTENT__?.subagentTask?.(taskArguments)
   const routedOwner = `)
   text = replace(text, "      {renderSlot('conversation.chat.node', routedOwner, {", `${action}\n      ${taskButton}\n      {renderSlot('conversation.chat.node', routedOwner, {`)
-  return replace(text, '      })}\n    </div>', `      })}
-      {routedNode.kind === 'assistant-step' && groupPart !== 'reasoning' && (() => {
-        const bridge = (globalThis as any).__DSH_RECORD_CONTENT__
-        const raw = (routedNode.data.finalNode as any)?.localMcuEvidence
-        const rows = bridge?.mcuEvidence(raw, t) ?? []
-        if (rows.length === 0) return null
-        return <section aria-label={t('mcuEvidence.title')} data-local-mcu-evidence="" style={{ border: '1px solid currentColor', borderRadius: 8, margin: '8px 0', padding: '8px 12px' }}>
-          <ul style={{ margin: 0, paddingInlineStart: 20 }}>
-            {rows.map((row: any) => <li key={row.stage}>
-              <strong>{row.title}</strong> · {row.result} · <small>{row.basis}</small>
-              {row.details && <Button variant="ghost" size="sm" onClick={() => { void bridge.openMcuEvidence(row.sessionId, { localContent: row.details }) }}>{t('mcuEvidence.viewReceipt')}</Button>}
-            </li>)}
-          </ul>
-        </section>
-      })()}
-    </div>`)
+  return text
 }
 
 /** Use the existing selected-record inspector instead of duplicating the ledger. */

@@ -1,7 +1,6 @@
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
@@ -75,101 +74,6 @@ it('recovers tool results beyond the ordinary 16K projection limit without execu
   expect(last.kind === 'recordContent' && last.text).toContain('retained-tail')
   expect(await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, seq: ref.seq, recordId: 'wrong' }))
     .toMatchObject({ kind: 'error', code: 'cursor-invalid' })
-})
-
-it('applies MCU evidence only to the target preset across paged history', async () => {
-  const workspace = fixture('one', 1)
-  persistCodingSessions(workspace.stateRoot, [
-    { id: 'standard-target', name: 'Standard', agentPreset: 'standard', updatedAt: 10 },
-    { id: 'mcu-target', name: 'MCU', agentPreset: 'mcu', updatedAt: 10 },
-    { id: 'active', name: 'Current', agentPreset: 'standard', blank: true },
-  ])
-  const agentDir = join(workspace.workspaceRoot, '.mcu-desktop', 'agent')
-  const script = fileURLToPath(new URL('../resources/embeddedskills/pyocd/scripts/pyocd_gdb.py', import.meta.url))
-  const receipt = (id: string, parentId: string) => [
-    { type: 'message', id, parentId, message: { role: 'assistant', timestamp: 1, stopReason: 'toolUse', content: [{
-      type: 'toolCall', id: id + '-call', name: 'exec_command', arguments: {
-        command: 'python', args: [script, 'run', '--target', 'PY32F072xB', '--probe', 'PRIVATE-PROBE', '--commands', 'continue', '--json'],
-      },
-    }] } },
-    { type: 'message', id: id + '-receipt', parentId: id, message: { role: 'toolResult', timestamp: 2, toolCallId: id + '-call',
-      toolName: 'exec_command', isError: false, content: [{ type: 'text', text: 'receipt body' }], details: {
-        stdout: JSON.stringify({ action: 'run', status: 'ok', details: { returncode: 0, commands: ['continue'], output: 'Breakpoint 1, main ()\nCOM11' } }),
-        stderr: '', cwd: workspace.workspaceRoot, exitCode: 0, truncated: false,
-      } } },
-    { type: 'message', id: id + '-answer', parentId: id + '-receipt', message: { role: 'assistant', timestamp: 3, stopReason: 'stop',
-      content: [{ type: 'text', text: 'answer' }] } },
-  ]
-  for (const target of ['standard-target', 'mcu-target']) {
-    const file = sessionFileFor(agentDir, target)
-    writeFileSync(file, readFileSync(sessionFileFor(agentDir, 'same'), 'utf8'))
-    appendFileSync(file, receipt(target, 'm0').map(entry => JSON.stringify(entry)).join('\n') + '\n')
-  }
-  const history = async (target: string, cursor?: string) => queryCodingSessions([workspace], {
-    kind: 'history', context: { ...context, sessionId: target }, limit: 2, ...(cursor === undefined ? {} : { cursor }),
-  })
-  const allRecords = async (target: string) => {
-    const records: unknown[] = []
-    let cursor: string | undefined
-    for (let page = 0; page < 20; page += 1) {
-      const result = await history(target, cursor)
-      if (result.kind !== 'history') throw new Error('expected history page')
-      records.push(...result.records)
-      if (!result.hasMore) break
-      cursor = result.cursor
-    }
-    return records
-  }
-  expect(JSON.stringify(await allRecords('standard-target'))).not.toContain('localMcuEvidence')
-  expect(JSON.stringify(await allRecords('mcu-target'))).toContain('localMcuEvidence')
-})
-
-it('restores the failed ODR read and links it to the original command receipt', async () => {
-  const workspace = fixture('one', 1)
-  const owner = { ...context, sessionId: 'same' }
-  const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), owner.sessionId)
-  const script = fileURLToPath(new URL('../resources/embeddedskills/pyocd/scripts/pyocd_gdb.py', import.meta.url))
-  const gdbRead = JSON.parse(readFileSync(new URL('./fixtures/mcu-gdb-multi-errors.json', import.meta.url), 'utf8')).receipt.details as {
-    commands: string[]; output: string
-  }
-  const receipt = (id: string, parentId: string, commands: string[], output: string) => [
-    { type: 'message', id, parentId, message: { role: 'assistant', timestamp: 1, stopReason: 'toolUse', content: [{
-      type: 'toolCall', id: id + '-call', name: 'exec_command', arguments: {
-        command: 'python', args: [script, 'run', '--target', 'PY32F072xB', '--probe', 'PRIVATE-PROBE', '--commands', ...commands, '--json'],
-      },
-    }] } },
-    { type: 'message', id: id + '-receipt', parentId: id, message: { role: 'toolResult', timestamp: 2, toolCallId: id + '-call',
-      toolName: 'exec_command', isError: false, content: [{ type: 'text', text: 'sensitive tool body' }], details: {
-        stdout: JSON.stringify({ action: 'run', status: 'ok', details: { returncode: 0, commands, output } }),
-        stderr: '', cwd: workspace.workspaceRoot, exitCode: 0, truncated: false,
-      } } },
-  ]
-  appendFileSync(file, [
-    ...receipt('breakpoint', 'm0', ['continue'], 'Breakpoint 1, HAL_UART_Receive_IT ()\nCOM11'),
-    ...receipt('read', 'breakpoint-receipt', gdbRead.commands, 'x'.repeat(50_000) + '\n' + gdbRead.output),
-    { type: 'message', id: 'answer', parentId: 'read-receipt', message: { role: 'assistant', timestamp: 3, stopReason: 'stop', content: [
-      { type: 'thinking', thinking: 'private thinking' }, { type: 'text', text: 'private answer'.repeat(4_000) },
-    ] } },
-  ].map(entry => JSON.stringify(entry)).join('\n') + '\n')
-  const history = await queryCodingSessions([workspace], { kind: 'history', context: owner, limit: 3 })
-  if (history.kind !== 'history') throw new Error('expected saved history')
-  const row = history.records.find(item => item.event.type === 'assistant/message')!
-  const rows = row.event.data['localMcuEvidence'] as Array<{
-    observation: { stage: string; status: string }; details?: { seq: number; recordId: string }
-  }>
-  expect(rows.map(item => item.observation)).toMatchObject([{ stage: 'debug', status: 'failed' }])
-  const readRef = rows[0]?.details
-  if (readRef === undefined) throw new Error('missing failed GDB receipt')
-  const start = await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...readRef })
-  if (start.kind !== 'recordContent') throw new Error('expected saved receipt')
-  const end = await queryCodingSessions([workspace], {
-    kind: 'recordContent', context: owner, ...readRef, offset: 50_000, revision: start.revision,
-  })
-  expect(end).toMatchObject({
-    kind: 'recordContent', text: expect.stringMatching(/Cannot access memory at address 0x50000414[\s\S]+\[exit code: 0\]/u),
-  })
-  if (end.kind !== 'recordContent') throw new Error('expected end of saved receipt')
-  expect(end.text.match(/Cannot access memory at address/g)).toHaveLength(3)
 })
 
 it('reads the history of a registered blank session before Pi creates a log file', async () => {

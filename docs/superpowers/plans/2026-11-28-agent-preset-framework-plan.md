@@ -90,7 +90,7 @@ interface AgentPresetDefinition {
     embeddedSkills: boolean
     knowledge: 'none' | 'query'
     peripheralEdit: boolean
-    mcuEvidence: boolean
+    mcuTools: boolean
   }
 }
 
