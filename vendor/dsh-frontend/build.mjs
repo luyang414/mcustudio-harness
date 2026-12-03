@@ -38,6 +38,7 @@ const projectCreationDialogCss = resolve(root, '../../apps/desktop/renderer/src/
 const projectSessionEntry = resolve(root, '../../apps/desktop/renderer/src/mcu/project-session-entry.ts')
 const sessionIdSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
+const fontFamilyPicker = resolve(root, '../../apps/desktop/renderer/src/ui/FontFamilyPicker.tsx')
 const changesReviewPage = resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewPage.tsx')
 const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewAction.tsx')
 const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
@@ -70,6 +71,8 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/ui/StatusPage.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/ui/Disclosure.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/ui/primitives.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/FontFamilyPicker.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/FontFamilyPicker.module.css'),
   resolve(root, '../../apps/desktop/src/account-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/styles/mcu-theme.css'),
@@ -503,14 +506,37 @@ import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(nor
         return `import { ChangesReviewAction } from ${JSON.stringify(normalize(changesReviewAction))}\n${text}`
       }
       if (file === 'packages/client/ui-theme/src/client/FontFamilyRow.tsx') {
-        // Give the three font-family rows an installed-font dropdown (datalist) from
-        // window.__MCU_FONT_FAMILIES__, hydrated by the local Host at boot.
+        // Replace the free-text field with the first-party font combobox: consistent
+        // chevron, the complete installed-font list, and a scrollable listbox.
         let text = replaceOnce(readFileSync(id, 'utf8'),
-          '  const commit = (input: HTMLInputElement): void => {',
-          "  const families = (globalThis as { __MCU_FONT_FAMILIES__?: readonly string[] }).__MCU_FONT_FAMILIES__ ?? []\n  const commit = (input: HTMLInputElement): void => {")
-        text = replaceOnce(text, '        autoComplete="off"', '        autoComplete="off"\n        list={`mcu-fonts-${role}`}')
-        return replaceOnce(text, '      />\n    </div>\n  )\n}',
-          '      />\n      <datalist id={`mcu-fonts-${role}`}>{families.map(name => <option key={name} value={name} />)}</datalist>\n    </div>\n  )\n}')
+          "import { Input } from '@deepseek-ai/dsh-client-ui-primitives'\n", '')
+        text = replaceOnce(text,
+          '  const commit = (input: HTMLInputElement): void => {\n    input.value = normalizeFontFamily(input.value)\n    setFontFamily(input.value)\n  }',
+          '  const commit = (next: string): void => {\n    setFontFamily(normalizeFontFamily(next))\n  }')
+        text = replaceOnce(text, `      <Input
+        key={value}
+        className={css.field as string}
+        defaultValue={value}
+        placeholder={t('fontFamily.placeholder')}
+        aria-label={title}
+        spellCheck={false}
+        autoComplete="off"
+        onBlur={(event) => { commit(event.currentTarget) }}
+        maxLength={200}
+        onKeyDown={(event) => {
+          // oxlint-disable-next-line typescript/no-deprecated -- Some IMEs report composition only through keyCode 229.
+          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+          if (event.key === 'Enter') event.currentTarget.blur()
+        }}
+      />`, `      <McuFontFamilyPicker
+        key={value}
+        className={css.field as string}
+        defaultValue={value}
+        placeholder={t('fontFamily.placeholder')}
+        ariaLabel={title}
+        onCommit={commit}
+      />`)
+        return `import { FontFamilyPicker as McuFontFamilyPicker } from ${JSON.stringify(normalize(fontFamilyPicker))}\n${text}`
       }
       if (file === 'packages/client/ui-sidebar-files/src/client/FilesTitle.tsx') {
         // Unify the Files chip glyph with the MCU project tab: draw a monochrome folder

@@ -1,0 +1,84 @@
+/* Font-family combobox: input + chevron + scrollable listbox, token-only. */
+.root {
+  position: relative;
+  width: 100%;
+}
+
+.input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--mcu-control, 28px);
+  padding: 0 30px 0 var(--mcu-space-2, 8px);
+  border: 1px solid var(--mcu-line, var(--dsw-alias-border-l2, #d3d6db));
+  border-radius: var(--mcu-radius-sm, 8px);
+  background: var(--mcu-field, var(--dsw-alias-bg-layer-1, #fff));
+  color: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
+  font: inherit;
+  font-size: var(--mcu-font-secondary, 13px);
+}
+
+.input:focus-visible {
+  outline: 1.5px solid var(--dsw-focus-ring-color, var(--mcu-accent, var(--dsw-alias-link, #3b6ef5)));
+  outline-offset: 1px;
+}
+
+.chevron {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mcu-radius-xs, 4px);
+  background: transparent;
+  color: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary, #6b7280));
+  transform: translateY(-50%);
+  cursor: pointer;
+}
+
+.chevron:hover {
+  background: var(--mcu-surface-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.05)));
+  color: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
+}
+
+.popup {
+  position: fixed;
+  z-index: 4000;
+  box-sizing: border-box;
+  max-height: 260px;
+  margin: 0;
+  padding: var(--mcu-space-1, 4px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: 1px solid var(--mcu-line, var(--dsw-alias-border-l2, #d3d6db));
+  border-radius: var(--mcu-radius-sm, 8px);
+  background: var(--mcu-surface, var(--dsw-alias-bg-layer-1, #fff));
+  box-shadow: var(--mcu-shadow, 0 8px 24px rgba(0, 0, 0, 0.16));
+}
+
+.option {
+  padding: 4px var(--mcu-space-2, 8px);
+  overflow: hidden;
+  border-radius: var(--mcu-radius-xs, 4px);
+  color: var(--mcu-ink, var(--dsw-alias-label-primary, #1f2329));
+  font-size: var(--mcu-font-secondary, 13px);
+  line-height: 1.5;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.optionActive {
+  background: var(--mcu-surface-hover, var(--dsw-alias-interactive-bg-hover, rgba(0, 0, 0, 0.06)));
+}
+
+.empty {
+  padding: 6px var(--mcu-space-2, 8px);
+  color: var(--mcu-ink-secondary, var(--dsw-alias-label-secondary, #6b7280));
+  font-size: var(--mcu-font-secondary, 13px);
+}
