@@ -1993,7 +1993,7 @@
       "path": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sourcePath": "packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx",
       "sha256": "e3184a591fb0e2d71f6cf64031a36a4a6599edc90c15dd9ed55357d16e7ea754",
-      "change": "Build-time overlay keeps record-content actions separate and renders four localized MCU receipt summary rows."
+      "change": "Build-time overlay keeps record-content actions separate."
     },
     {
       "path": "packages/client/ui-chat/src/client/chat/ChatView.module.css",
@@ -2327,8 +2327,7 @@
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
       "sourcePath": "packages/client/ui-chat/src/client/conversation-nodes/assistant.ts",
-      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929",
-      "change": "Build-time overlay carries local MCU evidence from the committed event to the final assistant node."
+      "sha256": "7dbf13220a118ccd74955b14e69460ce03972468c27fe4b15b5eef1b7f4c6929"
     },
     {
       "path": "packages/client/ui-chat/src/client/conversation-nodes/chat-snapshot-builder.ts",
@@ -2448,9 +2447,7 @@
     {
       "path": "packages/client/ui-chat/src/client/locale.ts",
       "sourcePath": "packages/client/ui-chat/src/client/locale.ts",
-      "sha256": "2dd7220ced328d50b5a6ef8a320c09f3b82d7a80aed3b15500331d083cda8c31",
-      "localSha256": "c01df0c85823f367ae7a9f106aeca0fba290f221b9da380fcaa6157e0c383aa4",
-      "change": "Adds localized labels for the four MCU receipt summary rows."
+      "sha256": "2dd7220ced328d50b5a6ef8a320c09f3b82d7a80aed3b15500331d083cda8c31"
     },
     {
       "path": "packages/client/ui-chat/src/client/markdown-labels.ts",
@@ -5800,30 +5797,7 @@
     {
       "path": "packages/client/ui-sidebar-files/src/client/FilesBody.tsx",
       "sourcePath": "packages/client/ui-sidebar-files/src/client/FilesBody.tsx",
-      "sha256": "beb1bb4a46059f795d3a3b883881b02dfd164a8de96ce1db5467675cf905b0fa",
-      "localSha256": "23ab97ac90523bbde84737535c695fb3c74612254e974782e5a9877bd9e8804d",
-      "change": "Add the local Git changes panel to the DSH files sidebar."
-    },
-    {
-      "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.module.css",
-      "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.module.css",
-      "sha256": "c2f0db8c8caceee55ea0d3e2ef354e2e416f66adb3b5f59f44e1657e324f753e",
-      "localSha256": "c2f0db8c8caceee55ea0d3e2ef354e2e416f66adb3b5f59f44e1657e324f753e",
-      "change": "Add first-party styles for the local Git changes panel."
-    },
-    {
-      "path": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
-      "sourcePath": "packages/client/ui-sidebar-files/src/client/GitChangesPanel.tsx",
-      "sha256": "6098e402a6a1c1df0c11cff9bd1bccc7857aa913cb5ec110128026a630d55e20",
-      "localSha256": "b6e1e0251406491d398ff4d4412c37b8c92854cac67025fa776ae20de3dadac1",
-      "change": "Add the first-party Git changes panel with Main-owned confirmation and detached receipts."
-    },
-    {
-      "path": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
-      "sourcePath": "packages/client/ui-sidebar-files/src/client/git-changes.ts",
-      "sha256": "9ded92258d8b98b2214ce7977f88feaeec2f7804fc6b594cfb9c145610f7340a",
-      "localSha256": "bf4122e0a9fd58e3fb3989bf7272cbb3b3603e870b525b3db41a49a43a4e2b33",
-      "change": "Add first-party Git response formatting and revision-bound restore receipts."
+      "sha256": "beb1bb4a46059f795d3a3b883881b02dfd164a8de96ce1db5467675cf905b0fa"
     },
     {
       "path": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.module.css",
@@ -7810,8 +7784,8 @@
       "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
       "sourcePath": "packages/client/ui-settings-providers/src/client/ProvidersSection.tsx",
       "sha256": "cfa626e86ca6562415a88dc95ade0087a9393680ba5db2680dd6b674dd2a4ae1",
-      "change": "Accept the refreshModelCatalog provider request and align provider settings with the shared McuStudio settings rhythm.",
-      "localSha256": "49addbf20a30953ab5b1f1d7cfaf89b64e4195912a74cd7be6d88023cfc67d29"
+      "change": "Accept the refreshModelCatalog provider request and align provider settings with the shared McuStudio settings rhythm; add one-click custom-endpoint presets (Magpie on local :3425) that auto-probe /models, and show per-model context window, max output, reasoning levels, and vision from the probe.",
+      "localSha256": "18e81bdb464c6800fdcd6c91eff7511eb080ed57fbcb7e0832196b151e571d5c"
     },
     {
       "path": "packages/client/ui-settings-providers/src/client/ProvidersSection.module.css",
@@ -7824,8 +7798,8 @@
       "path": "packages/client/ui-settings-providers/src/client/locales.ts",
       "sourcePath": "packages/client/ui-settings-providers/src/client/locales.ts",
       "sha256": "be995c397ccd95e53e1fa9911f51f7a92fd32b7eb0ef71437a612f4958173aea",
-      "localSha256": "165baa28ab40aea4a60d1139d3c6dc3074ae0e41bbe8d5f8520b78894091ec80",
-      "change": "Warn that HTTP endpoint probes send API keys in cleartext."
+      "localSha256": "d45dcb30cccfd0056327f4b23540c0b7776cf940cba07aab0e59c39de878b8a1",
+      "change": "Warn that HTTP endpoint probes send API keys in cleartext; add copy for custom-endpoint presets and per-model metadata labels."
     },
     {
       "path": "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",

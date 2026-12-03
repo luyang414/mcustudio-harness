@@ -1,6 +1,5 @@
 import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, type CodingQuestionSubmission } from './coding-questions.js'
 import { MAX_PROMPT_CHARS } from './constants.js'
-import { observationsAt, usartProposalAt, type Observation, type UsartProposalView } from './mcu-evidence.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { knowledgeQueryEvidenceAt, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
@@ -19,7 +18,7 @@ export interface CodingAgentPresetError {
   readonly code: CodingAgentPresetErrorCode
   readonly message: string
 }
-export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable'] as const
+export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable', 'knowledge-unavailable'] as const
 export type CodingSubmissionError = typeof CODING_SUBMISSION_ERRORS[number]
 
 export type CodingAction = { readonly context: CodingActionContext } & (
@@ -195,7 +194,6 @@ interface ToolFields {
   readonly truncated?: boolean
   readonly fileDiffs?: readonly { readonly path: string; readonly oldText: string | null; readonly newText: string }[]
   readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
-  readonly usartProposal?: UsartProposalView
   readonly subagent?: CodingSubagentView
   readonly knowledgeEvidence?: KnowledgeQueryEvidence
   /** Tool-result images are durable references only; bytes are read back through session/attachment. */
@@ -220,7 +218,6 @@ export type CodingMessageBlock =
     readonly id: string
     readonly type: 'tool-call'
     readonly toolCallId: string
-    readonly resultSourceId?: string
     readonly status: CodingToolStatus | 'queued'
   })
 
@@ -301,7 +298,6 @@ export interface CodingMessageView {
   readonly usage?: CodingTokenUsage
   /** Evidence of a retry scheduled by Pi, never inferred from an error alone. */
   readonly retry?: { readonly timestamp: number; readonly attempt: number; readonly maxAttempts: number; readonly delayMs?: number }
-  readonly observations?: readonly Observation[]
 }
 
 /** Exact provider accounting; input excludes the separately reported cache buckets. */
@@ -366,7 +362,6 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
       ...(output['executionBoundary'] === undefined ? {} : { executionBoundary: stringAt(output['executionBoundary'], child(valuePath, 'executionBoundary'), { min: 1, max: 2048 }) }) }
   })
   const subagent = optionalAt(record['subagent'], child(path, 'subagent'), codingSubagentAt)
-  const usartProposal = optionalAt(record['usartProposal'], child(path, 'usartProposal'), usartProposalAt)
   const knowledgeEvidence = optionalAt(record['knowledgeEvidence'], child(path, 'knowledgeEvidence'), knowledgeQueryEvidenceAt)
   const images = optionalAt(record['images'], child(path, 'images'), (value, valuePath) => {
     const rows = arrayAt(value, valuePath, (entry, entryPath) => codingImageAttachmentAt(entry, entryPath))
@@ -384,7 +379,6 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
     ...(truncated === undefined ? {} : { truncated }),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
-    ...(usartProposal === undefined ? {} : { usartProposal }),
     ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
     ...(subagent === undefined ? {} : { subagent }),
     ...(images === undefined ? {} : { images }),
@@ -429,7 +423,6 @@ function blockAt(value: unknown, path: string, blockIds: Set<string>): CodingMes
         id,
         type,
         toolCallId: idAt(record['toolCallId'], child(path, 'toolCallId')),
-        ...(record['resultSourceId'] === undefined ? {} : { resultSourceId: idAt(record['resultSourceId'], child(path, 'resultSourceId')) }),
         status: enumAt(record['status'], child(path, 'status'), [...TOOL_STATES, 'queued']),
         ...toolFieldsAt(record, path),
       }
@@ -463,7 +456,6 @@ export function codingMessagesAt(value: unknown, path: string): readonly CodingM
     return {
       id,
       ...(retry === undefined ? {} : { retry }),
-      ...(record['observations'] === undefined ? {} : { observations: observationsAt(record['observations'], child(entryPath, 'observations')) }),
       ...(sourceId === undefined ? {} : { sourceId }),
       ...(role !== 'user' || record['requestId'] === undefined ? {} : { requestId: idAt(record['requestId'], child(entryPath, 'requestId')) }),
       state,

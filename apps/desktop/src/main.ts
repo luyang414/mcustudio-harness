@@ -11,7 +11,7 @@ import { writeFile } from 'node:fs/promises'
 import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createRequire } from 'node:module'
-import { dirname, isAbsolute, join, resolve } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
 import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
@@ -34,6 +34,7 @@ import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOW
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
 import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
+import { inspectProjectHook, setProjectHookEnabled } from '@agent-desktop/desktop-host/project-hooks'
 import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
 import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
@@ -44,18 +45,18 @@ import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/d
 import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { canonicalWorkspaceRoot, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/agent-host/workspace-identity'
 import { ProjectWindowRegistry } from './project-window-registry.js'
-import { readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
-import { detectProjectMcuPart } from './project-mcu.js'
+import { prepareProjectKnowledgeAssociation, readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
+import { inspectProjectFiles } from './project-mcu.js'
+import type { ProjectKnowledgeAssociationInput } from './project-details.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
 import { createStudioProjectRuntime } from './studio-project-runtime.js'
-import { scanUsart1Source } from './mcu-usart-source.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
-import { KnowledgeSkillStore, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
 import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill } from './knowledge-install.js'
 import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
@@ -118,7 +119,8 @@ let workspaceRoot = initialWorkspaceRoot()
 /** 初始 Host 使用稳定的真实路径；之后即使 junction 改指，旧 Host 也不会写到新目标。 */
 const initialHostRoot = workspaceRealPath(workspaceRoot)
 const appPaths = resolveAppPaths({ appData: app.getPath('appData'), argv: process.argv })
-const studioProjectRuntime = createStudioProjectRuntime({ home: appPaths.home, knowledgeDir: appPaths.knowledgeDir })
+const studioProjectRuntime = createStudioProjectRuntime({ home: appPaths.home, knowledgeDir: appPaths.knowledgeDir },
+  app.isPackaged ? { reviewFile: defaultKnowledgeReviewFile() } : undefined)
 setProjectCreationHost(studioProjectRuntime.host)
 
 function assertWorkspaceRootAllowed(root: string): void {
@@ -1297,6 +1299,43 @@ if (!gotLock) {
         || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Coding changes context changed')
       return result
     })
+    ipcMain.handle('desktop:dsh-turn-changes-list', async event => {
+      const owner = client
+      const context = owner.snapshot()?.coding
+      const hostInstanceId = owner.instanceId
+      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined) throw new Error('Turn changes unavailable')
+      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
+      const result = await owner.call('codingTurnChangesList', actionContext)
+      if (client !== owner || !isLocalDshFrame(event, registeredFrame(event))
+        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
+      return result
+    })
+    ipcMain.handle('desktop:dsh-turn-changes-summary', async (event, seq: unknown) => {
+      const owner = client
+      const context = owner.snapshot()?.coding
+      const hostInstanceId = owner.instanceId
+      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined
+        || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) throw new Error('Turn changes unavailable')
+      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
+      const result = await owner.call('codingTurnChangesSummary', { ...actionContext, seq })
+      if (client !== owner || !isLocalDshFrame(event, registeredFrame(event))
+        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
+      return result
+    })
+    ipcMain.handle('desktop:dsh-turn-changes-diff', async (event, request: unknown) => {
+      const owner = client
+      const context = owner.snapshot()?.coding
+      const hostInstanceId = owner.instanceId
+      const input = typeof request === 'object' && request !== null ? request as { seq?: unknown; index?: unknown } : undefined
+      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined
+        || typeof input?.seq !== 'number' || !Number.isSafeInteger(input.seq) || input.seq < 0
+        || typeof input.index !== 'number' || !Number.isSafeInteger(input.index) || input.index < 0) throw new Error('Turn changes unavailable')
+      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
+      const result = await owner.call('codingTurnChangesDiff', { ...actionContext, seq: input.seq, index: input.index })
+      if (client !== owner || !isLocalDshFrame(event, registeredFrame(event))
+        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
+      return result
+    })
     ipcMain.handle('desktop:dsh-revert-changes', (event, request: unknown) =>
       revertCodingChanges(request, () => client, () => isLocalDshFrame(event, registeredFrame(event)), async preview => {
         if (window === undefined) return false
@@ -1793,21 +1832,55 @@ if (!gotLock) {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined) throw new Error('Unregistered project frame')
       watchProjectConfig(event.sender, projectRoot)
+      const projectHook = inspectProjectHook(projectRoot, appPaths.home)
       const projectDetails = readProjectDetailsSnapshot(projectRoot)
       const needsTarget = projectDetails.details.hardware === undefined || projectDetails.details.hardware.part.trim() === ''
-      const detection = needsTarget ? detectProjectMcuPart(projectRoot) : undefined
+      const { detection, buildEntries, metadata } = inspectProjectFiles(projectRoot)
+      const summary = { ...metadata, ...projectDetails.metadata }
       const hardwareTargets = installedHardwareTargets(new KnowledgeSkillStore({ root: appPaths.knowledgeDir }))
       return {
         root: projectRoot,
         projectId: projectIdForRoot(projectRoot),
         ...projectDetails,
-        ...(detection === undefined ? {} : { mcuDetection: detection }),
+        ...(projectHook === undefined ? {} : { projectHook }),
+        buildEntries,
+        metadata: summary,
+        displayName: summary.displayName ?? basename(projectRoot),
+        ...(needsTarget ? { mcuDetection: detection } : {}),
         ...(hardwareTargets.length === 0 ? {} : { hardwareTargets }),
       }
+    })
+    ipcMain.handle('desktop:project-hook-enable', async (event, input: unknown) => {
+      const root = buildProjectForSender(event)
+      const owner = window
+      const frame = event.senderFrame
+      const available = () => acceptingOperations && !switchingWorkspace() && !dataMaintenance && !dataRestartPending
+        && process.env.MCU_SANDBOX_MODE !== 'read-only'
+      if (root === undefined || owner === undefined || frame === null || !isStudioFrame(event) || !available()) {
+        throw new Error('当前无法修改工程检查器授权')
+      }
+      if (input === null || typeof input !== 'object' || !('projectRoot' in input) || input.projectRoot !== root
+        || !('revision' in input) || typeof input.revision !== 'string' || !/^[a-f0-9]{64}$/u.test(input.revision)
+        || !('enabled' in input) || typeof input.enabled !== 'boolean') throw new Error('工程检查器授权请求无效')
+      const { revision, enabled } = input
+      if (inspectProjectHook(root, appPaths.home)?.revision !== revision) throw new Error('工程检查器已变更，请重新读取')
+      if (enabled) {
+        const { response } = await dialog.showMessageBox(owner, {
+          title: '启用工程检查器', type: 'question', message: '允许此工程在写入文件后自动运行 Node 脚本？',
+          detail: root + '\n.claude/settings.json → .claude/hooks/check-peripheral.cjs\n脚本以本地用户权限运行。配置或脚本改动后需重新启用。',
+          buttons: ['取消', '启用'], cancelId: 0, defaultId: 0,
+        })
+        if (response !== 1) return false
+        if (owner !== window || frame !== event.senderFrame || buildProjectForSender(event) !== root
+          || !isStudioFrame(event) || !available()) return false
+      }
+      setProjectHookEnabled(root, appPaths.home, revision, enabled)
+      return true
     })
     ipcMain.handle('desktop:project-details-save', (event, input: unknown) => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程资料窗口不可用')
+      if (process.env.MCU_SANDBOX_MODE === 'read-only') throw new Error('当前为只读模式，无法保存工程资料。')
       if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法保存工程资料')
       if (typeof input !== 'object' || input === null || !('projectRoot' in input) || input.projectRoot !== projectRoot
         || !('patch' in input)) throw new Error('工程资料所属工作区已切换')
@@ -2002,9 +2075,6 @@ if (!gotLock) {
       store.requireAvailable(match)
       return {
         ...views,
-        ...(projectPack === undefined ? {} : { projectPack }),
-        clockRevision,
-        sourceEvidence: scanUsart1Source(projectRoot),
         source: preview ? 'project' : 'session',
         sessionId: requestedSession,
         projectRoot,
@@ -2064,29 +2134,18 @@ if (!gotLock) {
         || latestClock.revision !== clockRevision) {
         throw new Error('硬件视图已过期：工程、知识锁或时钟配置已变化，请重试')
       }
-      const projectPack = projectPackFor(store, pins, part, packageName)
       return {
         ...views,
-        ...(projectPack === undefined ? {} : { projectPack }),
-        clockRevision,
-        sourceEvidence: scanUsart1Source(projectRoot),
         source: 'project',
         projectRoot,
       }
     }
     ipcMain.handle('desktop:hardware-project-views', event => projectHardwareViews(event))
-    ipcMain.handle('desktop:hardware-project-source-evidence', (event, input: unknown) => {
-      const projectRoot = buildProjectForSender(event)
-      if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
-      if (typeof input !== 'object' || input === null || (input as { projectRoot?: unknown }).projectRoot !== projectRoot) {
-        throw new Error('工程证据所属工作区已切换')
-      }
-      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法读取硬件证据')
-      return scanUsart1Source(projectRoot)
-    })
-    const requireKnowledgeLibraryFrame = (event: Electron.IpcMainInvokeEvent): void => {
+    const requireKnowledgeLibraryFrame = (event: Electron.IpcMainInvokeEvent, access: 'read' | 'write' = 'write'): void => {
       if (!isStudioFrame(event)) throw new Error('应用窗口不可用')
-      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改知识库')
+      if (!acceptingOperations || dataMaintenance || dataRestartPending || (access === 'write' && switchingWorkspace())) {
+        throw new Error(access === 'read' ? '当前无法读取知识库' : '当前无法修改知识库')
+      }
     }
     const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent): string => {
       const projectRoot = buildProjectForSender(event)
@@ -2228,7 +2287,7 @@ if (!gotLock) {
         downloaded === undefined ? undefined : { ...downloaded, archiveSha256: archive.sha256 })
     }
     ipcMain.handle('desktop:studio-assets-catalog', async event => {
-      requireKnowledgeLibraryFrame(event)
+      requireKnowledgeLibraryFrame(event, 'read')
       return studioProjectRuntime.catalog()
     })
     ipcMain.handle('desktop:studio-assets-remove-template', async (event, raw: unknown) => {
@@ -2315,7 +2374,7 @@ if (!gotLock) {
     }
     ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
     ipcMain.handle('desktop:knowledge-library-list', event => {
-      requireKnowledgeLibraryFrame(event)
+      requireKnowledgeLibraryFrame(event, 'read')
       return knowledgeSkillsView()
     })
     const catalogUrl = () => {
@@ -2323,7 +2382,7 @@ if (!gotLock) {
       return url ? new URL(url) : undefined
     }
     ipcMain.handle('desktop:knowledge-library-catalog', async event => {
-      requireKnowledgeLibraryFrame(event)
+      requireKnowledgeLibraryFrame(event, 'read')
       try {
         const url = catalogUrl()
         if (url === undefined) return { releases: [] }
@@ -2357,6 +2416,29 @@ if (!gotLock) {
       } finally {
         if (!handedOff) rmSync(temporary, { recursive: true, force: true })
       }
+    })
+    ipcMain.handle('desktop:project-knowledge-associate', (event, raw: unknown) => {
+      const projectRoot = requireKnowledgeSkillFrame(event)
+      if (process.env.MCU_SANDBOX_MODE === 'read-only') throw new Error('当前为只读模式，无法关联知识包。')
+      if (typeof raw !== 'object' || raw === null) throw new Error('无效的知识包关联请求。')
+      const input = raw as Partial<ProjectKnowledgeAssociationInput>
+      const target = input.target
+      const revision = input.detailsRevision
+      if (input.projectRoot !== projectRoot || typeof target !== 'object' || target === null
+        || typeof target.skillId !== 'string' || typeof target.version !== 'string'
+        || typeof target.contentFingerprint !== 'string' || typeof target.part !== 'string' || typeof target.packageName !== 'string'
+        || !(revision === null || (typeof revision === 'string' && /^sha256:[a-f0-9]{64}$/u.test(revision)))) {
+        throw new Error('工程关联资料无效，请重新读取。')
+      }
+      const store = knowledgeSkillStore()
+      const { part, packageName, skillId, version, contentFingerprint } = target
+      store.updateProjectReference(projectReferenceTarget(projectRoot), () => {
+        const entry = store.get(skillId, version)
+        if (entry === undefined || entry.contentFingerprint !== contentFingerprint) throw new Error('知识包版本不可用。')
+        const problem = knowledgeTargetProblem(store, entry, part, packageName)
+        if (problem !== undefined) throw new Error(problem)
+        return prepareProjectKnowledgeAssociation(projectRoot, { part, packageName }, { skillId, version, contentFingerprint }, revision)
+      })
     })
     ipcMain.handle('desktop:knowledge-skills-pin', (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)
@@ -2833,10 +2915,6 @@ if (!gotLock) {
   }
 
   app.whenReady().then(async () => {
-    if (localDsh) {
-      try { mkdirSync(appPaths.draftsDir, { recursive: true }) }
-      catch (error) { diagnostic('mcu-evidence.drafts-directory-unavailable', diagnosticError(error)) }
-    }
     const registry = workspaceRegistry()
     // 新布局不做旧 ID 数据迁移；只把当前登记写回 canonical ID。
     try { registry.persistIndex() }

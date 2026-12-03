@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { KnowledgeSkillStore, TemplateStore } from '../src/knowledge/index.ts'
 import { codingFixture } from './coding-fixture.ts'
-import { installStudioResources, STUDIO_TEST_PLAN_HASH, STUDIO_TEST_RULE } from './fixtures/studio-resources.ts'
+import { buildPuyaKnowledgeSource, buildPuyaTemplateSource, installStudioResources, STUDIO_TEST_PLAN_HASH, STUDIO_TEST_RULE } from './fixtures/studio-resources.ts'
 
 const fixture = codingFixture()
 
@@ -10,7 +11,7 @@ describe('conversation project creation', () => {
   it.each(['approved', 'denied'] as const)('loads generated root rules only after %s creation', async decision => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
-    const { reviewFile } = installStudioResources(preferences, true, true)
+    const { reviewFile } = installStudioResources(preferences, true, { useTestGenerator: true })
     const requests: unknown[] = []
     const part = 'PY32F072R1BT7-E'
     const service = await fixture.open(workspace, [
@@ -49,6 +50,7 @@ describe('conversation project creation', () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
     const { reviewFile } = installStudioResources(preferences)
+    writeFileSync(reviewFile, JSON.stringify({ format: 'mcu-desktop-knowledge-reviews/0.1', reviews: [] }), 'utf8')
     const part = 'PY32F072R1BT7-E'
     const service = await fixture.open(workspace, [
       { toolCalls: [{ id: 'missing-template', name: 'mcu_project', arguments: { action: 'resolve', templateId: 'missing' } }] },
@@ -84,10 +86,10 @@ describe('conversation project creation', () => {
     expect(result('expired-template-reference')).toContain('Skill unavailable')
   })
 
-  it('loads only the selected series profile from the installed knowledge pack', async () => {
+  it('resolves template and SDK choices without parsing vendor profile fields', async () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
-    const { reviewFile } = installStudioResources(preferences, true)
+    const { reviewFile } = installStudioResources(preferences, true, { profile: JSON.stringify({ vendorSpecificData: true }) })
     const service = await fixture.open(workspace, [
       { toolCalls: [{ id: 'resolve-split-template', name: 'mcu_project', arguments: {
         action: 'resolve', templateId: 'puya', part: 'PY32F072R1BT7-E',
@@ -103,11 +105,36 @@ describe('conversation project creation', () => {
     const result = service.snapshot().coding?.toolCalls.find(call => call.id === 'resolve-split-template')?.result
     expect(JSON.parse(result!)).toMatchObject({
       status: 'ready', templateVersion: '0.2.0', series: 'PY32F072E', package: 'LQFP64', sdkVersion: '1.1.2',
+      combinations: [expect.objectContaining({ library: 'HAL', toolchain: 'MDK-ARM' })],
     })
     expect(readdirSync(workspace)).toEqual([])
   })
 
-  it('rejects an installed template without a matching review record', async () => {
+  it('matches a knowledge package against all declared SDK versions for the same template options', async () => {
+    const workspace = fixture.temp()
+    const preferences = fixture.temp()
+    const templates = new TemplateStore({ root: join(preferences, 'project-templates') })
+    const template = templates.install(buildPuyaTemplateSource(false, { sdkVersions: ['1.1.4', '1.1.2'] }))
+    const knowledge = new KnowledgeSkillStore({ root: join(preferences, 'knowledge') })
+    const { skillId, version, contentFingerprint } = knowledge.install(buildPuyaKnowledgeSource())
+    const input = { action: 'resolve', templateId: template.templateId, part: 'PY32F072R1BT7-E' }
+    const service = await fixture.open(workspace, [
+      { toolCalls: [{ id: 'resolve-auto-sdk', name: 'mcu_project', arguments: input }] },
+      { toolCalls: [{ id: 'resolve-pinned-sdk', name: 'mcu_project', arguments: { ...input, skillId, version, contentFingerprint } }] },
+      { text: '工程参数已找到。' },
+    ], { env: { MCU_PREFERENCE_DIR: preferences, MCU_STATE_ROOT: join(preferences, 'state') } })
+    await service.start()
+    await service.prompt('查找可用 SDK')
+    for (const id of ['resolve-auto-sdk', 'resolve-pinned-sdk']) {
+      const result = service.snapshot().coding?.toolCalls.find(call => call.id === id)?.result
+      expect(JSON.parse(result!)).toMatchObject({
+        status: 'ready', skillId, version, sdkVersion: '1.1.2',
+        combinations: [expect.objectContaining({ sdkVersion: '1.1.2', library: 'HAL', toolchain: 'MDK-ARM' })],
+      })
+    }
+  })
+
+  it('rejects an installed template without a matching review record when explicitly enabled', async () => {
     const workspace = fixture.temp()
     const preferences = fixture.temp()
     const { reviewFile } = installStudioResources(preferences)
@@ -119,6 +146,7 @@ describe('conversation project creation', () => {
       MCU_PREFERENCE_DIR: preferences,
       MCU_STATE_ROOT: join(preferences, 'state'),
       MCU_KNOWLEDGE_REVIEWS: reviewFile,
+      MCU_REQUIRE_GENERATOR_REVIEW: '1',
     } })
     await service.start()
     await service.prompt('使用普冉模板新建工程')
@@ -131,6 +159,7 @@ describe('conversation project creation', () => {
     const preferences = fixture.temp()
     const requests: unknown[] = []
     const { reviewFile, template } = installStudioResources(preferences)
+    writeFileSync(reviewFile, JSON.stringify({ format: 'mcu-desktop-knowledge-reviews/0.1', reviews: [] }), 'utf8')
     writeFileSync(join(workspace, 'mcustudio.json'), JSON.stringify({
       schemaVersion: 1,
       hardware: { part: 'PY32F072R1BT7-E', packageName: 'LQFP64' },

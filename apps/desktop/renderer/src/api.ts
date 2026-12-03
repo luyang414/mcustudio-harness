@@ -3,7 +3,7 @@
 import type {
   CodingKnowledgeRequest, CodingKnowledgeResult, DesktopView, FileEntryView, ModelEntryView,
 } from '@agent-desktop/desktop-protocol'
-import type { KnowledgeHardwareTarget, McuPartDetection, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot } from '../../src/project-details.js'
+import type { KnowledgeHardwareTarget, McuPartDetection, ProjectBuildEntry, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot, ProjectKnowledgeAssociationInput } from '../../src/project-details.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
 import type { ProjectCreationApi, StudioAssetCatalogApi } from '../../src/project-creation-ui.js'
@@ -53,8 +53,10 @@ export interface ProjectInfo extends Partial<ProjectDetailsSnapshot> {
   readonly root: string
   readonly projectId: string
   readonly displayName?: string
+  readonly buildEntries?: readonly ProjectBuildEntry[]
   readonly mcuDetection?: McuPartDetection
   readonly hardwareTargets?: readonly KnowledgeHardwareTarget[]
+  readonly projectHook?: { state: 'enabled' | 'disabled' | 'unavailable'; revision?: string }
 }
 
 export interface McuDesktopApi {
@@ -87,8 +89,10 @@ export interface McuDesktopApi {
   buildLog(input: BuildLogAction): Promise<BuildLogResult | undefined>
   mcu: {
     projectInfo(): Promise<ProjectInfo>
+    setProjectHookEnabled?(input: { projectRoot: string; revision: string; enabled: boolean }): Promise<boolean>
     onProjectConfigChanged(listener: (projectRoot: string) => void): () => void
     saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch; detailsRevision?: string | null }): Promise<ProjectDetailsSaveResult>
+    associateProjectKnowledge(input: ProjectKnowledgeAssociationInput): Promise<void>
     knowledgeSkills: KnowledgeSkillsApi
     knowledgeLibrary: KnowledgeLibraryApi
     projectGenerator: ProjectGeneratorApi

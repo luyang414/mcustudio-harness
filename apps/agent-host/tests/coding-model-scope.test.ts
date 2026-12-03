@@ -117,7 +117,8 @@ describe('Coding 模型作用域', () => {
     mkdirSync(agentDir)
     writeFileSync(join(agentDir, 'models.json'), JSON.stringify({ providers: {
       'stale-provider': {
-        baseUrl: 'http://127.0.0.1:9/v1', api: 'openai-completions',
+        // 远程且无凭据：才是真正的“凭据失效”路由（回环地址按产品约定免 key，不能用作失效样本）。
+        baseUrl: 'https://stale.invalid/v1', api: 'openai-completions',
         models: [{ id: 'stale-model', name: 'Stale model', input: ['text'], contextWindow: 100_000, maxTokens: 2048 }],
       },
       'ready-provider': {

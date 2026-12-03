@@ -111,8 +111,8 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectCreation',
-        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'studioAssets',
+        'associateProjectKnowledge', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'onProjectConfigChanged', 'projectCreation',
+        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets',
       ])
       await mcu.projectInfo()
       await mcu.knowledgeSkills.list()
@@ -123,16 +123,21 @@ describe('sandbox preload bundle', () => {
       await mcu.knowledgeSkills.forgetOfflineProject(offlineRegistration)
       await mcu.hardware.views('workspace:session')
       await mcu.hardware.projectViews('D:\\project')
-      await mcu.hardware.projectSourceEvidence('D:\\project')
-      expect(requests.slice(-9)).toEqual([
+      expect(requests.slice(-8)).toEqual([
         ['desktop:project-info'], ['desktop:knowledge-skills-list'],
         ['desktop:knowledge-library-list'], ['desktop:knowledge-library-install-zip'],
         ['desktop:knowledge-library-cancel-install', 'library-preview'],
         ['desktop:knowledge-skills-forget-offline-project', offlineRegistration],
         ['desktop:hardware-views', { sessionId: 'workspace:session' }],
         ['desktop:hardware-project-views', { projectRoot: 'D:\\project' }],
-        ['desktop:hardware-project-source-evidence', { projectRoot: 'D:\\project' }],
       ])
+      const association = {
+        projectRoot: 'D:\\project', detailsRevision: null,
+        target: { skillId: 'kb-mcu-puya-py32f072e', version: '1.0.0', contentFingerprint: 'sha256:fixture',
+          part: 'PY32F072R1BT7-E', packageName: 'LQFP64' },
+      }
+      await mcu.associateProjectKnowledge(association)
+      expect(requests.at(-1)).toEqual(['desktop:project-knowledge-associate', association])
       const template = { templateId: 'puya', version: '0.1.0', contentFingerprint: 'sha256:fixture' }
       await mcu.studioAssets!.removeTemplate(template)
       expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])

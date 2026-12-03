@@ -21,13 +21,14 @@ interface TopicSkill {
 const embeddedContext = /嵌入式|单片机|固件|板子|开发板|硬件|设备|传感器|电机|显示屏|串口|示波器|逻辑分析仪|\b(?:MCU|firmware|UART|CAN|GPIO|RTOS|Keil|OpenOCD|J-?Link|pyOCD|probe-rs|sensor|motor|display|microcontroller|embedded)\b|\b(?:stm32|gd32|esp32|py32|nrf\d*|atmega|stm8)[a-z0-9-]*\b/iu
 // 非嵌入式语境与 near-miss：普通软件、串口号/视频下载、Linux 内核驱动、串行执行等
 // 不应把裸词匹配成 MCU Skill；与 embeddedContext 同时出现时仍按嵌入式请求处理。
-const nonEmbeddedContext = /\b(?:react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python|java|docker|pandas|numpy|sql|database|kubernetes|npm)\b|串行执行|serial\s+number|flash\s+video|quartz\s+crystal|linux\s*(?:kernel\s*)?(?:driver|module|驱动|模块)|内核模块/iu
+const nonEmbeddedContext = /\bc\s*语言[^\r\n]*\bprintf\b|\b(?:react|javascript|typescript|css|html|saas|tutorial|frontend|backend|node\.?js|web\s*(?:app|site)?|website|python|java|docker|pandas|numpy|sql|database|kubernetes|npm)\b|串行执行|serial\s+number|flash\s+video|quartz\s+crystal|linux\s*(?:kernel\s*)?(?:driver|module|驱动|模块)|内核模块/iu
 
 const topicSkills: readonly TopicSkill[] = [
   { pattern: /串口|串行口|串行通信/u, target: 'serial' },
+  { pattern: /(?:串口|\b(?:usart|uart)\d*\b).{0,20}(?:乱码|解码异常)/iu, target: 'serial', weight: 10 },
   { pattern: /\b(?:usart|uart)\d*\b/iu, target: 'serial' },
   { pattern: /(?:做|写|加|实现|配置).{0,12}串口(?:打印|日志)|\b(?:add|implement|configure)\b.{0,24}\b(?:uart|usart)\d*\b/iu, target: 'firmware-workflow', weight: 8 },
-  { pattern: /(?:接入|添加|加上|新增|实现|生成).{0,24}(?:外设|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b)|(?:外设|串口|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b).{0,12}(?:初始化代码|接入代码)/iu, target: 'firmware-workflow', weight: 9 },
+  { pattern: /(?:接入|添加|加上|新增|实现|生成).{0,24}(?:外设|\bpwm\b|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b)|(?:外设|串口|\b(?:usart|uart|tim|adc|spi|i2c)\d*\b).{0,12}(?:初始化代码|接入代码)/iu, target: 'firmware-workflow', weight: 9 },
   { pattern: /\bssh\b|远程登录|远程\s*shell|远程终端/iu, target: 'terminal-session', weight: 5 },
   { pattern: /(保持|交互|attach).*(串口|会话)|(串口|会话).*(保持|交互|attach)|串口.*会话|持续发命令/iu, target: 'terminal-session', weight: 6 },
   { pattern: /(persistent|interactive|keep|attach|maintain).*(serial|session)|(serial|session).*(persistent|interactive|attach)/iu, target: 'terminal-session', weight: 6 },
@@ -149,12 +150,17 @@ export function searchSkillCatalog<T extends SkillSummary>(skills: readonly T[],
     if (nonEmbeddedOnly) return { skill, score: 0 }
     const name = words(skill.name)
     const description = words(skill.description)
-    const keywords = skill.keywords ?? readSkillKeywords(skill.filePath)
-    const keywordText = keywords.join(' ').normalize('NFKC').toLowerCase()
+    const keywords = (skill.keywords ?? readSkillKeywords(skill.filePath))
+      .map(keyword => keyword.normalize('NFKC').toLowerCase())
+    const keywordText = keywords.join(' ')
     const keywordWords = words(keywordText)
+    // 中文请求可能没有空格。让句中的完整关键词获得短语分，单个主题词仍按原规则排序。
+    const keywordPhrases = keywords.filter(keyword => /^\p{Script=Han}{4,}$/u.test(keyword))
     const summary = `${skill.description} ${keywordText}`.normalize('NFKC').toLowerCase()
     const score = terms.reduce((sum, term) => sum + (name.has(term) ? 5 : description.has(term) || keywordWords.has(term) ? 1 : 0), 0)
-      + meaningfulPhrases.reduce((sum, phrase) => sum + (summary.includes(phrase) ? 3 : 0), 0)
+      + meaningfulPhrases.reduce((sum, phrase) => sum + (
+        summary.includes(phrase) || keywordPhrases.some(keyword => phrase.includes(keyword)) ? 3 : 0
+      ), 0)
       + features.reduce((sum, feature) => sum + (summary.includes(feature) ? 1 : 0), 0)
       + (topicWeights.get(skill.name) ?? 0)
       + (explicitWeights.get(skill.name) ?? 0)

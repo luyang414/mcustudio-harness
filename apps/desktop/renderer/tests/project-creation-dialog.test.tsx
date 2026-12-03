@@ -6,20 +6,24 @@ import {
   ProjectCreationReceiptView,
   canCreateFromKnowledge,
   createFromForm,
-  loadProjectCreationReceipt,
   openCreatedProject,
   projectPathPreview,
   studioAssetParts,
+  studioVendorName,
   templatesFor,
   visibleStudioAssets,
 } from '../src/mcu/ProjectCreationDialog'
-import { ProjectCreationReceiptPanel } from '../src/mcu/ProjectCreationReceiptPanel'
 import { KnowledgePackagesPage } from '../src/mcu/KnowledgePackagesPage'
 import type { ProjectCreationApi, ProjectCreationPreview, ProjectCreationReceipt, ProjectCreationRequest, StudioAssetRow } from '../../src/project-creation-ui'
 
+it('displays the catalog vendor name and falls back to the vendor identifier', () => {
+  expect(studioVendorName({ vendor: 'acme', vendorDisplayName: '示例厂商' })).toBe('示例厂商')
+  expect(studioVendorName({ vendor: 'puya' })).toBe('puya')
+})
+
 const knowledge: StudioAssetRow = {
   assetId: 'kb-mcu-puya-py32f072e', skillId: 'kb-mcu-puya-py32f072e', kind: 'knowledge', version: '0.1.23',
-  title: 'PY32F072E 知识包', vendor: 'puya', contentFingerprint: 'sha256:kb', distribution: 'local_only', license: 'Vendor terms',
+  title: 'PY32F072E 知识包', vendor: 'puya', vendorDisplayName: '普冉', contentFingerprint: 'sha256:kb', distribution: 'local_only', license: 'Vendor terms',
   tags: ['mcu'], target: { vendor: 'puya', series: 'PY32F072E', parts: ['PY32F072R1BT7-E'] },
   contents: { documents: [{ kind: 'datasheet', title: '数据手册', version: '1.2' }], sdk: { version: '1.1.2', root: 'sdk' }, devicePacks: [] },
   installed: true,
@@ -122,6 +126,7 @@ describe('新建工程 UI', () => {
     expect(html).toContain('基础工程')
     expect(html).toMatch(/SDK<\/dt>(?:<!-- -->)?<dd>1\.1\.2/u)
     expect(html).toContain('创建后让助手编译一次')
+    expect(html).toMatch(/type="checkbox"[^>]*checked=""\/>初始化 Git 仓库/u)
     expect(html).toMatch(/type="checkbox"[^>]*checked=""/u)
     expect(html).not.toContain('预览工程')
     expect(html).toMatch(/许可<\/dt>(?:<!-- -->)?<dd>Vendor terms/u)
@@ -231,14 +236,6 @@ describe('新建工程 UI', () => {
     expect(prefilled).toContain(`value="${knowledge.assetId}@0.1.23" selected=""`)
   })
 
-  it('渲染可重读的创建回执', () => {
-    const html = renderToStaticMarkup(<ProjectCreationReceiptView receipt={receipt} />)
-    expect(html).toContain('工程已创建')
-    expect(html).toContain('D:/work/demo')
-    expect(html).toContain('Core/main.c')
-    expect(html).toContain('fixture')
-  })
-
   it('打开失败保留回执，只重试打开而不重新创建', async () => {
     let attempts = 0
     const open = async () => {
@@ -317,16 +314,4 @@ describe('新建工程 UI', () => {
     expect(api.cancelPreview).not.toHaveBeenCalled()
   })
 
-  it('重开时从项目视图读取创建回执，接口缺失返回 null', async () => {
-    const api = { readReceipt: async () => receipt }
-    await expect(loadProjectCreationReceipt(api, receipt.projectRoot)).resolves.toEqual(receipt)
-    await expect(loadProjectCreationReceipt(undefined, receipt.projectRoot)).resolves.toBeNull()
-  })
-
-  it('工程视图渲染结构化创建回执', () => {
-    const panel = renderToStaticMarkup(<ProjectCreationReceiptPanel projectRoot={receipt.projectRoot} receipt={receipt} />)
-    expect(panel).toContain('工程已创建')
-    expect(panel).toContain('D:/work/demo')
-    expect(panel).toContain('Core/main.c')
-  })
 })

@@ -12,7 +12,7 @@ metadata:
 # IAR Embedded Workbench
 
 1. 在工作区用 `rg --files -g '*.ewp'` 查找工程。用户给的是 `.eww` 时，查看 workspace 中引用的 `.ewp` 并选定一个实际工程。用 Python 3.10+ 运行本 Skill 的 [scripts/iar_project.py](scripts/iar_project.py) 枚举 Configuration。
-2. 在 PowerShell 用 `Get-Command IarBuild.exe` 查找构建程序，或从用户指定的 IAR 安装目录定位匹配工具链的 `<toolchain>/bin/IarBuild.exe`，例如 `arm/bin/IarBuild.exe`。Linux 使用已安装且有许可证的 IAR Build Tools，用实际的 `iarbuild` 路径。电脑有多套版本时，根据工程所需版本和工具链选择并记录完整路径。
+2. 先运行 `workflow.py diagnose --json` 解析 `iarbuild`。它按用户工具配置和工程 `mcustudio.json` 的 `tools`、`MCU_BUILD_IAR`/`IAR_ROOT`/`EWARM_ROOT`、PATH、Windows 注册表和常见安装目录查找；不要递归搜索整个磁盘。电脑有多套版本时，根据工程所需版本和工具链选择并记录完整路径。仍找不到时停止并让用户提供 `<toolchain>/bin/IarBuild.exe` 的完整路径，再用 `workflow.py tool --name iarbuild --path <完整路径> --json` 登记到 `mcustudio.json`。Linux 使用已安装且有许可证的 IAR Build Tools，用实际的 `iarbuild` 路径。
 3. 以 `.ewp` 所在目录为 cwd，将可执行文件、工程路径和 Configuration 分别作为独立参数。选择准确名称，遇到多个候选时先取得选择。下列每行都是一次独立的命令调用。首项为 command，其余为 args。用实际 Configuration 替换 Debug Trace。
 
 ~~~json

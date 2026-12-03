@@ -244,6 +244,23 @@ describe('parseHostResult', () => {
     expect(parseHostResult('providers', { op: 'modelCatalog', models: [{ providerId: 'local' }] }).ok).toBe(false)
   })
 
+  it('round-trips custom endpoint model metadata through provider frames', () => {
+    const model = {
+      id: 'auto/glm-5.3', name: 'GLM-5.3', contextWindow: 1000000, maxTokens: 64000,
+      reasoning: true, reasoningEfforts: ['low', 'high', 'max'], vision: true,
+    }
+    const probe = expectOk(parseHostResult('providers', {
+      op: 'probeEndpoint', result: { ok: true, models: [{ ...model, apiKey: 'must-not-cross-the-protocol' }] },
+    }))
+    expect(probe).toEqual({ op: 'probeEndpoint', result: { ok: true, models: [model] } })
+    expect(JSON.stringify(probe)).not.toContain('must-not-cross-the-protocol')
+
+    const saved = expectOk(parseHostParams('providers', {
+      op: 'saveEndpoint', endpoint: { name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1', models: [model] },
+    }))
+    expect(saved).toEqual({ op: 'saveEndpoint', endpoint: { name: 'Magpie', baseUrl: 'http://127.0.0.1:3425/v1', models: [model] } })
+  })
+
   it('parses refreshModelCatalog requests and results', () => {
     expect(expectOk(parseHostParams('providers', { op: 'refreshModelCatalog' }))).toEqual({ op: 'refreshModelCatalog' })
     expect(expectOk(parseHostParams('providers', { op: 'refreshModelCatalog', providerId: 'opencode-go' }))).toEqual({

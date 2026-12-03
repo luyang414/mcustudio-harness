@@ -1,6 +1,5 @@
 import { codingTodosAt, type CodingMessageBlock, type CodingMessageView, type CodingTodoItem } from './coding.js'
-import { journalRecordIdentity, withJournalContentRef } from './record-content.js'
-import type { CodingRecordContentRef } from './coding-query.js'
+import { withJournalContentRef } from './record-content.js'
 
 export interface CodingJournalEvent { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
 export interface CodingJournalRecord { readonly type: 'event'; readonly event: CodingJournalEvent }
@@ -45,7 +44,7 @@ export function boundJournalRecords(records: readonly CodingJournalRecord[], max
     const identity = Object.fromEntries(Object.entries(row.event.data).filter(([key]) =>
       ['id', 'role', 'source', 'turn', 'step', 'callId', 'name', 'retryId', 'timingRecorded', 'usage', 'interrupted',
         'localSourceId', 'localIndependentRetry', 'provider', 'model', 'retry', 'maxRetries', 'mode', 'delayMs', 'localDelayUnknown', 'localContent',
-        'status', 'localMcuEvidence'].includes(key)))
+        'status', 'localTurnId'].includes(key)))
     if (object(row.event.data['subagent'])) identity['subagent'] = compactJournalSubagent(row.event.data['subagent'])
     // Source catalogs can themselves exceed the wire cap. Dropping their optional
     // shape makes upstream fall back to the honest text preview, never a partial list.
@@ -178,7 +177,14 @@ export function journalToolPresentation(block: ToolBlock) {
     const edits = input['edits']
     const edit = block.name === 'edit_file' && path && Array.isArray(edits) && edits.every(row => typeof row === 'object' && row !== null
       && typeof row['oldText'] === 'string' && typeof row['newText'] === 'string')
-    if (write || edit) return { name: edit ? 'edit' : 'write', arguments: JSON.stringify({ file_path: input['path'], localInput: input }) }
+    if (write) {
+      return { name: 'write', arguments: JSON.stringify({ file_path: input['path'], content: input['content'] }) }
+    }
+    if (edit && Array.isArray(edits)) {
+      const first = edits[0] as { oldText: string; newText: string }
+      return { name: 'edit', arguments: JSON.stringify({ file_path: input['path'], old_string: first.oldText,
+        new_string: first.newText }) }
+    }
     const questions = input['questions']
     if (block.name === 'ask_user' && Array.isArray(questions) && questions.length > 0 && questions.every(q => object(q)
       && typeof q['id'] === 'string' && typeof q['text'] === 'string'
@@ -244,18 +250,20 @@ const completedTime = (message: CodingMessageView) => Math.max(message.timestamp
 
 /** Deterministic durable-history projection shared by Host page queries and renderer follow. */
 export function projectJournalMessages(messages: readonly CodingMessageView[], requestIds: ReadonlyMap<string, string> = new Map(),
-  options: { activeTurnId?: string; activeMessageTurnId?: string; seqOffset?: number; turnOffset?: number } = {}) {
+  options: { activeTurnId?: string; activeMessageTurnId?: string; seqOffset?: number; turnOffset?: number;
+    changesByTurnId?: ReadonlySet<string> } = {}) {
   const records: CodingJournalRecord[] = []
   const append = (type: string, time: number, data: Record<string, unknown>, surface = false) => {
     records.push({ type: 'event', event: { type, seq: (options.seqOffset ?? 0) + records.length, time, data, ...(surface ? { surfaceOp: 'append' as const } : {}) } })
   }
   const turns = new Map<string, CodingMessageView[]>()
   for (const message of messages) turns.set(message.turnId, [...(turns.get(message.turnId) ?? []), message])
-  let turn = (options.turnOffset ?? 0) - 1
+  // DSH session events number turns from one; the offset is the number of
+  // completed turns in the stable prefix.
+  let turn = options.turnOffset ?? 0
   for (const [turnId, rows] of turns) {
     turn++
     const latest = rows.at(-1)!
-    const receiptLinks = new Map<string, { callId: string; content: CodingRecordContentRef }>()
     append('turn/start', rows[0]!.timestamp, { turn })
     let step = 0
     for (let index = 0; index < rows.length; index++) {
@@ -275,13 +283,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       const content = message.blocks.map(blockContent)
       const time = message.completedAt ?? message.timestamp
       const stream = content.flatMap((block, blockIndex) => [{ type: 'chunk', time: message.timestamp, chunk: { type: 'block-start', index: blockIndex, blockType: block.type } }, { type: 'chunk', time: message.timestamp, chunk: { type: 'block-end', index: blockIndex, block } }])
-      const localMcuEvidence = message.observations?.map(observation => {
-        const ref = observation.evidence
-        const link = ref !== undefined && ref.turnId === turnId ? receiptLinks.get(ref.messageId) : undefined
-        return { observation, ...(link !== undefined && link.callId === ref?.toolCallId ? { details: link.content } : {}) }
-      })
       append('assistant/message', time, { ...position, message: { id: message.id, role: 'assistant', source: { kind: 'model', provider: message.provider ?? '', model: message.model ?? '' }, content }, stream,
-        ...(localMcuEvidence === undefined ? {} : { localMcuEvidence }),
         ...(message.usage === undefined ? {} : { usage: message.usage }), ...(message.state === 'interrupted' ? { interrupted: true } : {}) }, true)
       const tools = message.blocks.filter((block): block is ToolBlock => block.type === 'tool-call')
       for (const block of tools) {
@@ -304,10 +306,6 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
         append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta,
           ...(block.name === 'Agent' ? { status: journalSubagentStatus(block), ...journalSubagent(block) } : {}),
           message: { id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
-        const resultRecord = records.at(-1)!
-        if (block.resultSourceId !== undefined) receiptLinks.set(block.resultSourceId, {
-          callId: block.toolCallId, content: { seq: resultRecord.event.seq, recordId: journalRecordIdentity(resultRecord) },
-        })
       }
       if (message.retry !== undefined) {
         const retry = message.retry
@@ -325,6 +323,15 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
     const reason = latest.state === 'interrupted' ? { kind: 'aborted', reason: { kind: 'legacy' } }
       : latest.state === 'error' ? { kind: 'error', error: { code: 'UNKNOWN', message: '本地模型未完成这次响应。' } }
         : latest.role === 'user' ? { kind: 'interrupted' } : { kind: 'completed' }
+    // The announcement sits inside the turn, before turn/end. The Host waits
+    // for the change scan before publishing the first idle view, so this
+    // sequence cannot shift after turn/end was already sent to the client.
+    if (turnId !== options.activeMessageTurnId && latest.state !== 'streaming' && options.changesByTurnId?.has(turnId) === true) {
+      // Log-only event: `workspace/changes` is not surface-eligible, so it must
+      // not carry `surfaceOp`. An invalid marker makes the client reject the
+      // whole follow frame before Deliverables can see the announcement.
+      append('workspace/changes', completedTime(latest), { turn, localTurnId: turnId })
+    }
     if (turnId !== options.activeMessageTurnId && latest.state !== 'streaming') append('turn/end', completedTime(latest), {
       turn, reason, ...(latest.role === 'assistant' && latest.state === 'complete' && latest.sourceId !== undefined ? { localSourceId: latest.sourceId } : {}),
     })

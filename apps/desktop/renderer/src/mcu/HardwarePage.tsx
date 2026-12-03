@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { HardwarePageTab } from './model/hardware-page-model'
+import { TabBar } from '../ui'
 import styles from './HardwarePage.module.css'
 
 const TABS: readonly { readonly id: HardwarePageTab; readonly label: string }[] = [
@@ -25,25 +26,19 @@ export function HardwarePage({
   const content = active === 'pins' ? pin : active === 'peripherals' ? peripheral : clock
   return (
     <section className={styles.page} aria-label="硬件页面">
-      <div className={styles.tabBar} role="tablist" aria-label="硬件视图">
-        {TABS.map(tab => (
-          <button
-            key={tab.id}
-            type="button"
-            role="tab"
-            id={`hardware-tab-${tab.id}`}
-            aria-controls={`hardware-panel-${tab.id}`}
-            aria-selected={tab.id === active}
-            className={tab.id === active ? styles.tabActive : styles.tab}
-            onClick={() => {
-              setActive(tab.id)
-              onTabChange?.(tab.id)
-            }}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <TabBar
+        className={styles.tabBar}
+        ariaLabel="硬件视图"
+        value={active}
+        onChange={id => {
+          const tab = id as HardwarePageTab
+          setActive(tab)
+          onTabChange?.(tab)
+        }}
+        items={TABS}
+        tabIdPrefix="hardware-tab-"
+        panelIdPrefix="hardware-panel-"
+      />
       <div
         className={styles.content}
         role="tabpanel"

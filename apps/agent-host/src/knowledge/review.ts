@@ -1,7 +1,7 @@
 /**
  * 知识库审阅记录。只由应用随包资源提供，不接受项目或 ZIP 自带记录。
  * 记录同时绑定内容指纹和 query.cjs / project-generate.mjs 的哈希。
- * 首版不把审阅记录作为执行门禁；保留给离线审计和后续签名审阅渠道。
+ * 查询审阅用于记录。独立工程模板的审阅可按部署启用。
  */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -13,6 +13,13 @@ const HEX = /^[a-f0-9]{64}$/u
 /** 受信审阅文件位置；开发方可用 MCU_KNOWLEDGE_REVIEWS 覆盖。 */
 export function defaultKnowledgeReviewFile(): string {
   return join(import.meta.dirname, '../../resources/knowledge-reviews.json')
+}
+
+/** Return a review source only when the deployment requires generator reviews. */
+export function generatorReviewFile(env: NodeJS.ProcessEnv, override?: string): string | undefined {
+  return env.MCU_REQUIRE_GENERATOR_REVIEW === '1'
+    ? override ?? (env.MCU_KNOWLEDGE_REVIEWS?.trim() || defaultKnowledgeReviewFile())
+    : undefined
 }
 
 export type KnowledgeReviewScope = 'query' | 'generator' | 'all'

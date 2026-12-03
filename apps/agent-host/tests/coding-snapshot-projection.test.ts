@@ -47,14 +47,14 @@ it('reuses completed message and journal rows on successive Pi streaming updates
   expect(streaming.length).toBeGreaterThan(1)
   const first = streaming[0]!
   const firstToolResult = first.journal!.records.find(row => row.event.type === 'tool/result')
-  expect(firstToolResult?.event.data['turn']).toBe(0)
+  expect(firstToolResult?.event.data['turn']).toBe(1)
   for (const next of streaming.slice(1)) {
     expect(next.messages[0]).toBe(first.messages[0])
     expect(next.journal!.records.find(row => row.event.type === 'tool/result')).toBe(firstToolResult)
   }
   const settled = service.snapshot().coding!
   expect(settled.journal!.usage).toMatchObject({ uncachedInputTokens: 10, outputTokens: 6 })
-  expect(settled.journal!.records.filter(row => row.event.type === 'turn/end').map(row => row.event.data['turn'])).toEqual([0, 1])
+  expect(settled.journal!.records.filter(row => row.event.type === 'turn/end').map(row => row.event.data['turn'])).toEqual([1, 2])
   const durable = await service.codingQuery({ kind: 'history', context: {
     hostInstanceId: 'host', workspaceId: settled.workspaceId, sessionId: settled.sessionId,
   } }, [{ workspaceId: settled.workspaceId, workspaceName: 'Test workspace', workspaceRoot: settled.workspaceRoot, stateRoot: join(settled.workspaceRoot, '.mcu-desktop') }])

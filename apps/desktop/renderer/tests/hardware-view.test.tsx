@@ -2,8 +2,8 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it } from 'vitest'
 import type { HardwarePin } from '../../src/hardware-views-contract.js'
 import {
-  PinDetailContent, PinDiagram, PinSummary, defaultPinFor, formatPinNumber, hardwareErrorMessage, isSampleHighlight,
-  pinAssignmentLabel, pinDiagramLayout, pinFunctionOptions, pinKindDescription, pinKindLabel, pinMatches, pinMatchesFilter, pinsBySide, summaryPins,
+  PinDetailContent, PinDiagram, PinSummary, formatPinNumber, hardwareErrorMessage, pinDiagramLayout, pinFunctionOptions,
+  pinKindDescription, pinKindLabel, pinMatches, pinMatchesFilter, pinsBySide, summaryPins,
 } from '../src/mcu/HardwareView'
 
 const pins: HardwarePin[] = [
@@ -24,7 +24,7 @@ describe('HardwareView pin helpers', () => {
   })
 
   it('summarizes key pins when the full diagram is not readable', () => {
-    expect(summaryPins(pins, '', '').map(pin => pin.number)).toEqual([42, 43, 12, 13, 1])
+    expect(summaryPins(pins, '', '').map(pin => pin.number)).toEqual([12, 13, 42, 43, 1])
     expect(summaryPins(pins, 'PA10', '').map(pin => pin.number)).toEqual([43])
     expect(summaryPins(pins, '', 'GPIO_Input').map(pin => pin.number)).toEqual([1])
 
@@ -49,16 +49,7 @@ describe('HardwareView pin helpers', () => {
     expect(pinFunctionOptions(pins)).toEqual(['GPIO_Input', 'USART1_RX', 'USART1_TX'])
   })
 
-  it('selects PA9/42 as the sample default and highlights both PA9 and PA10', () => {
-    const pc4: HardwarePin = { number: 24, pad: 'PC4', port: 'GPIOC', kind: 'gpio', side: 'left', functions: [{ signal: 'USART1_TX', value: 'GPIO_AF9_USART1', af: 9 }] }
-    expect(defaultPinFor([pc4, ...pins])).toBe(pins[0])
-    expect(defaultPinFor([pc4])).toBeUndefined()
-    expect(isSampleHighlight(pins[0]!)).toBe(true)
-    expect(isSampleHighlight(pins[1]!)).toBe(true)
-    expect(isSampleHighlight(pc4)).toBe(false)
-    expect(pinAssignmentLabel(pins[0]!)).toBe('USART1_TX')
-    expect(pinAssignmentLabel(pins[1]!)).toBe('USART1_RX')
-    expect(pinAssignmentLabel(pc4)).toBeUndefined()
+  it('formats pin numbers with stable width', () => {
     expect(formatPinNumber(pins[0]!, 64)).toBe('42')
     expect(formatPinNumber({ number: 5 }, 64)).toBe('05')
     expect(formatPinNumber({ number: 5 }, 100)).toBe('005')

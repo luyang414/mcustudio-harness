@@ -1,9 +1,9 @@
 .panel { flex: 0 0 auto; min-width: 0; border-bottom: .5px solid var(--dsw-alias-border-l3); }
 .heading { display: flex; justify-content: space-between; gap: 8px; width: 100%; padding: 7px 12px; color: inherit; font: inherit; text-align: left; background: transparent; border: 0; cursor: pointer; }
-.heading span:last-child { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.heading span:last-child { color: var(--dsw-alias-label-secondary); font-size: var(--mcu-font-caption); }
 .body { max-height: min(45vh, 440px); padding: 0 12px 10px; overflow: auto; overflow-wrap: anywhere; }
 .body p { margin: 6px 0; color: var(--dsw-alias-label-secondary); }
-.body pre { max-height: 220px; margin: 5px 0 10px; padding: 6px; overflow: auto; font-size: 11px; background: var(--dsw-alias-bg-base); }
+.body pre { max-height: 220px; margin: 5px 0 10px; padding: 6px; overflow: auto; font-size: var(--mcu-font-caption); background: var(--dsw-alias-bg-base); }
 .body summary { padding: 4px 0; cursor: pointer; }
 .body ul { padding-left: 18px; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

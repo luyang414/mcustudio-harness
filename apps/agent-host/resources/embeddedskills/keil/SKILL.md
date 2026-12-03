@@ -4,10 +4,10 @@ description: >-
   Keil MDK build tool for scanning .uvprojx/.uvproj/.uvmpw projects, enumerating Targets, running
   build/rebuild/clean and parsing build logs, and returning artifact paths reusable by jlink/openocd. The
   flash subcommand is kept only as a compatibility entry. Use when the user mentions Keil, MDK, uVision,
-  UV4, Target enumeration, build, rebuild, clean, flash, or download firmware. For other build entries use
+  UV4, Target enumeration, ARMCC5 diagnostics such as #870-D, build, rebuild, clean, flash, or download firmware. For other build entries use
   the matching build Skill; use a probe Skill for flashing or debugging and a serial Skill for serial traffic.
 metadata:
-  keywords: "Keil,MDK,uVision,UV4,uvprojx,Target,编译,重建,清理,烧录,下载固件,flash"
+  keywords: "Keil,MDK,uVision,UV4,uvprojx,Target,编译,重建,清理,烧录,下载固件,flash,ARMCC5,#870-D,L6218E"
 argument-hint: "[scan|targets|build|rebuild|clean|flash] ..."
 ---
 
@@ -31,7 +31,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 }
 ```
 
-- `uv4_exe`：UV4.exe 完整路径。Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`；先查本机配置和 PATH，找不到时用该路径或用户提供的路径。
+- `uv4_exe`：UV4.exe 完整路径。脚本依次读取 `--uv4`、Skill 配置、工程 `mcustudio.json` 的 `tools.uv4`、`MCU_UV4`/`KEIL_ROOT`/`KEIL_PATH`、PATH、Windows 注册表 `HKLM\SOFTWARE\WOW6432Node\Keil\Products\MDK` 的 `Path` 和常见安装目录；Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`。仍找不到时先运行 `workflow.py diagnose --json`，再询问用户完整路径；不要递归搜索整个磁盘。用户给出路径后用 `workflow.py tool --name uv4 --path <完整路径> --json` 登记到工程 `mcustudio.json`。
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
@@ -60,7 +60,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 3. `.embeddedskills/state/keil.json`（上次构建记录）
 4. 搜索/询问
 
-工具路径依次读取 CLI、本机配置和 PATH。
+工具路径依次读取 CLI、本机配置、工程 `mcustudio.json` 的 `tools`、环境变量、PATH、Windows 注册表和常见安装目录。
 
 ## 子命令
 
@@ -155,4 +155,4 @@ python <skill-dir>/scripts/keil_build.py <build|rebuild|clean|flash> \
 
 ## 参考
 
-遇到编译器相关问题时可查阅 `references/compiler-notes.md`。
+遇到 `#870-D`、ARMCC5 字符串转义异常或 `L6218E` 未定义符号时，先读 [编译器诊断参考](references/compiler-notes.md) 取证，再判断修法。

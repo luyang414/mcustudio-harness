@@ -19,6 +19,7 @@
     "@agent-desktop/desktop-host": "workspace:*",
     "@agent-desktop/desktop-protocol": "workspace:*",
     "@agent-desktop/mcp-client": "workspace:*",
+    "@agent-desktop/sandbox": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
     "clsx": "2.1.1",

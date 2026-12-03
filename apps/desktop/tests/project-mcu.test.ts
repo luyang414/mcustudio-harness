@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
@@ -23,6 +23,16 @@ afterAll(() => {
 })
 
 describe('工程 MCU 识别', () => {
+  it('自动读取旧配置器文件中的料号，不写入工程描述', () => {
+    const root = temp()
+    write(root, 'demo.mcustudio', JSON.stringify({ chip: 'PY32F072R1BT7-E' }))
+    expect(detectProjectMcuPart(root)).toMatchObject({
+      status: 'detected',
+      detected: { part: 'PY32F072R1BT7-E', evidence: 'demo.mcustudio' },
+    })
+    expect(existsSync(join(root, 'mcustudio.json'))).toBe(false)
+  })
+
   it('从 Keil <Device>、IAR .ewp 和 .em_skill.json 识别同一料号', () => {
     const root = temp()
     write(root, 'MDK-ARM/Project.uvprojx', '<Project><Device>PY32F072xB</Device></Project>')

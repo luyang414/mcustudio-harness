@@ -1,0 +1,165 @@
+.page {
+  min-width: 0;
+  height: 100%;
+  overflow: auto;
+  color: var(--mcu-ink);
+  background: var(--mcu-surface);
+}
+
+.workspaceRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 42px;
+  margin: 12px 12px 4px;
+  padding: 0 10px;
+  border-radius: var(--mcu-radius-md);
+  background: var(--mcu-surface-subtle);
+}
+
+.workspaceIcon {
+  display: inline-flex;
+  flex: none;
+  color: var(--mcu-ink-secondary);
+}
+
+.workspacePath {
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--mcu-font-secondary);
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceMeta {
+  flex: none;
+  margin-left: auto;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+}
+
+.section {
+  padding: 14px 12px 0;
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.sectionTitle {
+  font-size: var(--mcu-font-secondary);
+  font-weight: 500;
+}
+
+.sectionCount {
+  color: var(--mcu-ink-secondary);
+  font-weight: 400;
+}
+
+.iconButton {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--mcu-radius-sm);
+  background: transparent;
+  color: var(--mcu-ink-secondary);
+  cursor: pointer;
+}
+
+.iconButton:hover {
+  background: var(--mcu-surface-hover);
+  color: var(--mcu-ink);
+}
+
+.list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.entryButton {
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  padding: 8px 9px;
+  border: 0;
+  border-radius: var(--mcu-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entryButton:hover {
+  background: var(--mcu-surface-hover);
+}
+
+.entryHead {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.entryTitle {
+  font-size: var(--mcu-font-secondary);
+  font-weight: 500;
+}
+
+.counts {
+  flex: none;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  font-variant-numeric: tabular-nums;
+}
+
+.files {
+  overflow: hidden;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.emptyState {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 34px 18px 32px;
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0;
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-body);
+  font-weight: 600;
+}
+
+.emptyDescription {
+  max-width: 330px;
+  margin: 0;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-caption);
+  line-height: 1.65;
+}
+
+.error {
+  margin: 8px 0 0;
+  color: var(--mcu-error);
+  font-size: var(--mcu-font-caption);
+}

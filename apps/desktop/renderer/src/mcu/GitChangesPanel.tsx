@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react'
 import { changeGroups, loadChanges, revertPreview, revertReceiptMessage, scanMessage, type ChangeFile, type ChangesBridge, type ChangesView, type RevertReceipt } from './git-changes.ts'
 import css from './GitChangesPanel.module.css'
+import { Button } from '../ui'
 
 function bridge(): ChangesBridge | undefined {
   const host = (window as unknown as { localDshHost?: Partial<ChangesBridge> }).localDshHost
@@ -68,8 +69,8 @@ export function GitChangesPanel({ sessionId, onChanged }: { sessionId: string; o
       </button>
       {expanded ? <div className={css.body}>
         <div className={css.actions}>
-          <button type="button" disabled={busy} onClick={() => { void refresh() }}>刷新改动</button>
-          <button type="button" disabled={busy || !view?.revert.allowed || !canRevert} onClick={() => { setPreview(!preview); setResult(undefined) }}>预览本轮撤回</button>
+          <Button size="sm" disabled={busy} onClick={() => { void refresh() }}>刷新改动</Button>
+          <Button size="sm" disabled={busy || !view?.revert.allowed || !canRevert} onClick={() => { setPreview(!preview); setResult(undefined) }}>预览本轮撤回</Button>
           {busy ? <span role="status">读取或处理改动中…</span> : null}
         </div>
         {failure === undefined ? null : <p role="alert">{failure}</p>}
@@ -97,8 +98,8 @@ export function GitChangesPanel({ sessionId, onChanged }: { sessionId: string; o
               <p><strong>{group.title}</strong></p>
               <ul>{group.files.map(file => <li key={file.path}>{changeText(file)}</li>)}</ul>
             </section>)}
-            <button type="button" disabled={busy} onClick={() => { void revert() }}>确认撤回上述可撤回文件…</button>
-            <button type="button" disabled={busy} onClick={() => { setPreview(false) }}>取消</button>
+            <Button size="sm" disabled={busy} onClick={() => { void revert() }}>确认撤回上述可撤回文件…</Button>
+            <Button size="sm" disabled={busy} onClick={() => { setPreview(false) }}>取消</Button>
           </div> : null}
         </>}
         {result === undefined ? null : 'outcome' in result ? <p role="status">{revertReceiptMessage(result)}</p> : <div role="status">

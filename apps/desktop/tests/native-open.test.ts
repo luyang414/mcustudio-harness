@@ -1,13 +1,15 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
 import { NativeOpen } from '../src/native-open.ts'
 
+const fakeIcon = { getFileIcon: vi.fn(async () => ({ toDataURL: () => 'data:image/png;base64,AA==' })) } as never
+
 it('只向系统打开器传当前工作区已验证路径，拒绝越界、保护路径和未知应用', async () => {
   const root = mkdtempSync(join(tmpdir(), 'native-open-'))
   const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
-  const opener = new NativeOpen({ getFileIcon: vi.fn(async () => ({ toDataURL: () => 'data:image/png;base64,AA==' })) } as never, shell)
+  const opener = new NativeOpen(fakeIcon, shell)
   try {
     writeFileSync(join(root, 'file.txt'), 'ok')
     mkdirSync(join(root, '.GIT'))
@@ -23,4 +25,53 @@ it('只向系统打开器传当前工作区已验证路径，拒绝越界、保�
     }
     expect(shell.openPath).toHaveBeenCalledTimes(1)
   } finally { rmSync(root, { recursive: true, force: true }) }
+})
+
+it('探测 Keil/IAR/VS Code，并用工程文件打开 Keil 与 IAR', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'native-open-editors-'))
+  const bin = mkdtempSync(join(tmpdir(), 'native-open-bin-'))
+  const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
+  try {
+    const realRoot = realpathSync(root)
+    const vscode = join(bin, 'Code.exe')
+    const keil = join(bin, 'UV4.exe')
+    const iar = join(bin, 'IarIdePm.exe')
+    for (const file of [vscode, keil, iar]) writeFileSync(file, '')
+    mkdirSync(join(realRoot, 'MDK-ARM'))
+    writeFileSync(join(realRoot, 'MDK-ARM', 'Project.uvprojx'), '<Project/>')
+    mkdirSync(join(realRoot, 'EWARM'))
+    writeFileSync(join(realRoot, 'EWARM', 'Project.eww'), '<Workspace/>')
+    const launches: string[][] = []
+    const opener = new NativeOpen(fakeIcon, shell, {
+      platform: 'win32',
+      candidates: { vscode: [vscode], keil: [keil], iar: [iar] },
+      launch: async (executable, args) => { launches.push([executable, ...args]) },
+    })
+    expect((await opener.catalog(root)).apps).toEqual(expect.arrayContaining(['explorer', 'vscode', 'keil', 'iar']))
+    await opener.open(root, { app: 'keil', path: '.' })
+    expect(launches.at(-1)).toEqual([keil, join(realRoot, 'MDK-ARM', 'Project.uvprojx')])
+    await opener.open(root, { app: 'iar', path: '.' })
+    expect(launches.at(-1)).toEqual([iar, join(realRoot, 'EWARM', 'Project.eww')])
+    await opener.open(root, { app: 'vscode', path: '.' })
+    expect(launches.at(-1)).toEqual([vscode, realRoot])
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(bin, { recursive: true, force: true })
+  }
+})
+
+it('工程里没有 Keil 工程文件时拒绝打开，而不是静默启动 IDE', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'native-open-noproject-'))
+  const bin = mkdtempSync(join(tmpdir(), 'native-open-bin2-'))
+  try {
+    const keil = join(bin, 'UV4.exe')
+    writeFileSync(keil, '')
+    const opener = new NativeOpen(fakeIcon, { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }, {
+      platform: 'win32', candidates: { keil: [keil] }, launch: async () => undefined,
+    })
+    await expect(opener.open(root, { app: 'keil', path: '.' })).rejects.toThrow(/未找到/u)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+    rmSync(bin, { recursive: true, force: true })
+  }
 })

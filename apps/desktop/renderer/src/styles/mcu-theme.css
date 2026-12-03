@@ -16,6 +16,7 @@ body {
   --mcu-success: var(--dsw-alias-state-success-primary);
   --mcu-success-soft: var(--dsw-alias-state-success-tertiary);
   --mcu-warning: var(--dsw-alias-state-warn-primary);
+  --mcu-warning-soft: color-mix(in srgb, var(--dsw-alias-state-warn-primary) 12%, transparent);
   --mcu-error: var(--dsw-alias-state-error-primary);
   --mcu-error-soft: color-mix(in srgb, var(--dsw-alias-state-error-primary) 9%, transparent);
   --mcu-mono: var(--ds-font-family-code);
@@ -25,8 +26,24 @@ body {
   --mcu-font-body: var(--dsh-content-font-size, 14px);
   --mcu-font-secondary: var(--dsh-content-font-size-secondary, 13px);
   --mcu-font-caption: 12px;
-  --mcu-gutter: 12px;
+  --mcu-font-large: 22px;
+  --mcu-font-display: 24px;
+  --mcu-weight-medium: 500;
+  --mcu-weight-semibold: 600;
+  --mcu-leading-caption: 18px;
+  --mcu-leading-body: 22px;
+  --mcu-leading-title: 30px;
+  --mcu-space-1: 4px;
+  --mcu-space-2: 8px;
+  --mcu-space-3: 12px;
+  --mcu-space-4: 16px;
+  --mcu-space-5: 24px;
+  --mcu-space-6: 32px;
+  --mcu-radius-pill: 999px;
+  --mcu-gutter: var(--mcu-space-3);
+  --mcu-control-sm: 24px;
   --mcu-control: 28px;
+  --mcu-control-lg: 32px;
   --mcu-shadow: var(--dsw-elevation-prominent);
 }
 

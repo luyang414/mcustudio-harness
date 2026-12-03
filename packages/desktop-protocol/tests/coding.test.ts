@@ -15,22 +15,6 @@ function snapshot(messages: unknown) {
 }
 
 describe('Coding message projection', () => {
-  it('preserves typed MCU observations and rejects cross-schema and invalid evidence', () => {
-    const evidence = {
-      sessionId: 'session-1', turnId: 'user-1', messageId: 'result-1', toolCallId: 'call-1',
-    }
-    const observation = { stage: 'debug', status: 'failed', evidence }
-    expect(expectOk(parseSnapshot(snapshot([{ ...message, observations: [observation] }]))).coding?.messages[0]?.observations).toEqual([observation])
-    for (const invalid of [
-      { ...observation, status: 'written' },
-      { ...observation, stage: 'build', status: 'written' },
-      { ...observation, evidence: [] },
-      { ...observation, evidence: null },
-      { ...observation, evidence: { ...evidence, toolCallId: '' } },
-      { ...observation, stage: 'unknown' },
-      { ...observation, stage: 'flash', status: 'written', count: 0 },
-    ]) expect(parseSnapshot(snapshot([{ ...message, observations: [invalid] }])).ok).toBe(false)
-  })
   it('模型重试证据往返保留并拒绝无效、越界或非错误消息的重试', () => {
     const retry = { timestamp: 2, attempt: 1, maxAttempts: 3, delayMs: 2000 }
     const row = { ...message, state: 'error', retry }
@@ -82,6 +66,19 @@ describe('Coding message projection', () => {
     const result = journalToolResultPresentation({ ...call, name: 'read_image', result: envelope, images: [image], imagePath: 'C:\\work\\diagram.png' } as never)
     expect(result.content).toEqual([{ type: 'text', text: envelope }, { type: 'image', attachment: image }])
     expect(result.meta).toMatchObject({ localToolName: 'read_image', path: 'C:\\work\\diagram.png' })
+  })
+  it('maps local file mutations to DSH write/edit arguments for produced files', () => {
+    const write = journalToolPresentation({
+      ...call, name: 'write_file', args: JSON.stringify({ path: 'src/app.ts', content: 'export const id = 1\n' }),
+    } as never)
+    expect(write.name).toBe('write')
+    expect(JSON.parse(write.arguments)).toMatchObject({ file_path: 'src/app.ts', content: 'export const id = 1\n' })
+
+    const edit = journalToolPresentation({
+      ...call, name: 'edit_file', args: JSON.stringify({ path: 'src/app.ts', edits: [{ oldText: 'id = 1', newText: 'id = 2' }] }),
+    } as never)
+    expect(edit.name).toBe('edit')
+    expect(JSON.parse(edit.arguments)).toMatchObject({ file_path: 'src/app.ts', old_string: 'id = 1', new_string: 'id = 2' })
   })
   it('maps run_in_background exec_command calls to the original background terminal card', () => {
     const presentation = journalToolPresentation({

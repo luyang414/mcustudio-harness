@@ -128,24 +128,6 @@ export interface HardwareClockView {
   readonly paths: readonly HardwareClockSelection[]
 }
 
-export interface HardwareSourceEvidenceMatch {
-  readonly path: string
-  readonly line: number
-  readonly text: string
-}
-
-export interface HardwareSourceEvidence {
-  readonly status: 'detected' | 'not-detected' | 'unavailable'
-  readonly instance: 'USART1'
-  readonly files: readonly string[]
-  readonly matches: readonly HardwareSourceEvidenceMatch[]
-  readonly baudRate?: number
-  readonly txPin?: string
-  readonly rxPin?: string
-  readonly buildTarget?: string
-  readonly problem?: string
-}
-
 export interface HardwarePinView {
   readonly pack: HardwarePackIdentity
   readonly device: { readonly part: string; readonly package: string }
@@ -159,17 +141,10 @@ export interface HardwarePinView {
 export interface HardwareViews extends HardwarePinView {
   readonly peripheral: HardwarePeripheralView
   readonly clock: HardwareClockView
-  readonly sourceEvidence: HardwareSourceEvidence
-  /** Project clock-section revision used to reject stale view responses. */
-  readonly clockRevision?: string | null
-  /** 当前工程锁指向的包；仅用于会话快照与工程版本的对照。 */
-  readonly projectPack?: HardwareViewPack
 }
 
 export interface HardwareViewsApi {
   views(sessionId: string): Promise<HardwareViews>
   projectViews(projectRoot: string): Promise<HardwareViews>
-  /** 只扫描工程源码证据，不重新加载引脚、外设或时钟视图。 */
-  projectSourceEvidence(projectRoot: string): Promise<HardwareSourceEvidence>
   onChanged(sessionId: string, listener: () => void): () => void
 }

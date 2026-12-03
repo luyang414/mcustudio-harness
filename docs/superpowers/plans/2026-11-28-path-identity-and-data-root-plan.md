@@ -42,7 +42,7 @@
 | MCP 配置 | `<stateRoot>/mcp.json`，`MCU_MCP_CONFIG` 是绝对路径单文件覆盖 |
 | Phase 1 workspaceId | 继续使用旧公式；realpath 只用于比较、窗口和边界，不参与持久化 ID |
 | Phase 2 workspaceId | 切换为规范 ID，持久化到 `workspaces.json`，旧 ID 别名只读 |
-| DSH 草稿 | 留在 `%APPDATA%` profile 的 `Partitions`/`Local Storage`；home 的 `drafts/` 只放产品级证据草稿 |
+| DSH 草稿 | 留在 `%APPDATA%` profile 的 `Partitions`/`Local Storage`；home 的 `drafts/` 只放产品草稿 |
 | 旧 `.mcu-desktop` | 不自动读取或导入，保留原目录 |
 | 旧 `~/.mcustudio` | 不处理 |
 | 旧目录策略 | 保留但不自动读写；需要保留时人工复制 |
@@ -89,7 +89,7 @@
 | 路径 | 存什么 | 不存什么 |
 | --- | --- | --- |
 | `%APPDATA%\McuStudio Harness\Partitions\dsh-local`、`Local Storage` | DSH composer 草稿、当前会话选择、renderer localStorage | 产品会话 JSONL、知识库、授权 |
-| `~/.mcustudio-harness/drafts/` | MCU evidence 草稿和默认保存目录 | Chromium localStorage、DSH 会话选择 |
+| `~/.mcustudio-harness/drafts/` | 产品草稿和默认保存目录 | Chromium localStorage、DSH 会话选择 |
 
 ## 5. 现有路径问题
 

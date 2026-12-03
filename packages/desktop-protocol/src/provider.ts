@@ -37,7 +37,10 @@ export interface CustomEndpointModelView {
   id: string
   name?: string
   contextWindow?: number | null
+  maxTokens?: number | null
   reasoning?: boolean
+  /** 模型支持的推理档位（探测端点或 models.json 的 thinkingLevelMap 回读）。 */
+  reasoningEfforts?: readonly string[]
   vision?: boolean
 }
 

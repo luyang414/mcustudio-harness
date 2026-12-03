@@ -31,6 +31,11 @@
       "import": "./lib/process.js",
       "default": "./lib/process.js"
     },
+    "./project-hooks": {
+      "types": "./lib/project-hooks.d.ts",
+      "import": "./lib/project-hooks.js",
+      "default": "./lib/project-hooks.js"
+    },
     "./knowledge": {
       "types": "./lib/knowledge/index.d.ts",
       "import": "./lib/knowledge/index.js",
@@ -50,6 +55,7 @@
     "@agent-desktop/sandbox": "workspace:*",
     "@agent-desktop/tool-registry": "workspace:*",
     "@agent-desktop/verifier": "workspace:*",
+    "diff": "^9.0.0",
     "image-dimensions": "2.6.0"
   },
   "optionalDependencies": {

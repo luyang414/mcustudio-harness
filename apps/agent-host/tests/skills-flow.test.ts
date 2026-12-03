@@ -182,6 +182,26 @@ describe('L2 A: Skill 内容契约', () => {
 })
 
 describe('L2 B: 宿主契约', () => {
+  it('resolves device-side output and host-side capture to different Skills', async () => {
+    const service = await fixture.open(fixture.temp(), [
+      { toolCalls: [
+        { id: 'device-output', name: 'skill_search', arguments: { query: '做个串口打印中文', limit: 1 } },
+        { id: 'host-capture', name: 'skill_search', arguments: { query: '帮我抓一下 COM3 串口日志', limit: 1 } },
+      ] },
+      { text: 'Ready.' },
+    ], { env: { MCU_KNOWLEDGE: '0' } })
+    await service.start()
+    expect(await service.prompt('做个串口打印中文')).toBe(true)
+    expect(toolCall(service, 'device-output')).toMatchObject({
+      status: 'completed',
+      result: expect.stringContaining('"name":"firmware-workflow"'),
+    })
+    expect(toolCall(service, 'host-capture')).toMatchObject({
+      status: 'completed',
+      result: expect.stringContaining('"name":"serial"'),
+    })
+  })
+
   it('32k catalog omits entries but skill_search retrieves them and read_skill injects the body', async () => {
     const requests: unknown[] = []
     const service = await fixture.open(fixture.temp(), [

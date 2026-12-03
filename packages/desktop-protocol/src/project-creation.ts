@@ -43,6 +43,8 @@ export interface ProjectCreationSdkInfo {
 }
 
 export interface ProjectCreationRequest {
+  /** The desktop form defaults to true. Older callers may omit the option. */
+  readonly initializeGit?: boolean
   readonly parentDirectory: string
   readonly projectName: string
   readonly template: ProjectCreationTemplatePin
@@ -109,7 +111,13 @@ export type ProjectCreationPreviewResult =
   | ProjectCreationFailure
 
 export type ProjectCreationResult =
-  | { readonly status: 'ok'; readonly receipt: ProjectCreationReceipt; readonly warnings: readonly string[]; readonly canRetryProjectRules?: true }
+  | {
+    readonly status: 'ok'
+    readonly receipt: ProjectCreationReceipt
+    readonly warnings: readonly string[]
+    readonly gitWarning?: string
+    readonly canRetryProjectRules?: true
+  }
   | { readonly status: 'cancelled' | 'preview_expired' | 'preview_consumed' | 'target_busy'; readonly message: string }
   | ProjectCreationFailure
 

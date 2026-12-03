@@ -12,7 +12,7 @@ import { PLATFORM_MODULES } from './source/packages/client/web/src/platform.ts'
 import { isProductLocale, productLocale } from './branding.mjs'
 import { localStatsSource } from './stats.mjs'
 import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
-import { localMcuEvidenceDefinitionSource, localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
+import { localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 import { localHistoryScrollSource } from './history-scroll.mjs'
 import { alignStandardPresetGuide } from './agent-preset-guide.mjs'
 
@@ -35,10 +35,13 @@ const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/Hardware
 const knowledgePackages = resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx')
 const projectCreationDialog = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.tsx')
 const projectCreationDialogCss = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.module.css')
-const projectCreationReceipt = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationReceiptPanel.tsx')
 const projectSessionEntry = resolve(root, '../../apps/desktop/renderer/src/mcu/project-session-entry.ts')
 const sessionIdSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')
 const accountSettings = resolve(root, '../../apps/desktop/renderer/src/account/AccountSettings.tsx')
+const changesReviewPage = resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewPage.tsx')
+const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewAction.tsx')
+const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
+const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),
@@ -57,19 +60,33 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   accountSettings,
   resolve(root, '../../apps/desktop/renderer/src/account/AccountView.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/account/AccountView.module.css'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/index.ts'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/cx.ts'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/Button.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/IconButton.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/Badge.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/TabBar.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/Field.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/StatusPage.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/Disclosure.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/ui/primitives.module.css'),
   resolve(root, '../../apps/desktop/src/account-contract.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/styles/mcu-theme.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.module.css'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/WorkspacePanels.module.css'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectKnowledgeSkillsCard.tsx'),
-  resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectGeneratorCard.tsx'),
+  resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeInstallDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
   sessionKnowledgeEvidence,
   knowledgePackages,
   projectCreationDialog,
   projectCreationDialogCss,
-  projectCreationReceipt,
+  changesReviewPage,
+  changesReviewAction,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewPage.module.css'),
+  localGitChangesPanel,
+  localGitChangesSource,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.module.css'),
   projectSessionEntry,
   sessionIdSource,
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.module.css'),
@@ -159,6 +176,10 @@ function browserInputs({ shell = false } = {}) {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
         text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
+    function McuProjectTabTitle({ useTabInfo }: any) {
+      const { tab } = useTabInfo()
+      return createElement(Fragment, null, createElement(IconWorkspaceTreeOutlineRegular, { size: 16 }), tab.title)
+    }
     ctx.inject(['sidebarRightTabs'], scope => {
       scope.effect(() => scope.sidebarRightTabs.register({
         id: 'mcu-project', kind: 'mcu-project', priority: 'builtin',
@@ -169,10 +190,26 @@ function browserInputs({ shell = false } = {}) {
         name: 'sidebar.right.pane.tab', key: 'mcu-project',
         inject: sessionId => ({ sessionId }),
       }, ProjectPanelView))
+      scope.slots.inject('sidebar.right.pane.tab.title', () => scope.slots.register({
+        name: 'sidebar.right.pane.tab.title', key: 'mcu-project',
+      }, McuProjectTabTitle))
     })
   }
   const viewTabs =`)
-        text = replaceOnce(text, '  const viewTabs =', `  const projectSessionEntry = createProjectSessionEntry()
+        text = replaceOnce(text, '  const viewTabs =', `  if ('localDshHost' in globalThis) {
+    ctx.inject(['sidebarRightTabs'], scope => {
+      scope.effect(() => scope.sidebarRightTabs.register({
+        id: 'mcu-changes', kind: 'mcu-changes', priority: 'builtin',
+        title: () => '代码审查和变更',
+        guide: [{ id: 'changes', order: 20, title: () => '代码审查和变更', description: () => '查看本会话每轮改动', icon: ChangesReviewGuideIcon }],
+      }), 'mcu-changes: right sidebar type')
+      scope.slots.inject('sidebar.right.pane.tab', () => scope.slots.register({
+        name: 'sidebar.right.pane.tab', key: 'mcu-changes',
+        inject: sessionId => ({ sessionId }),
+      }, ChangesReviewPage))
+    })
+  }
+  const projectSessionEntry = createProjectSessionEntry()
   function ProjectConversationSession(props: Parameters<typeof ConversationSession>[0]) {
     const { sessionId } = props
     useEffect(() => {
@@ -184,13 +221,14 @@ function browserInputs({ shell = false } = {}) {
     const panelId = KNOWLEDGE_PACKAGES_PANEL
     slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panelId, order: 29, label: '知识库' },
       ({ size }) => createElement(IconBrowseOutlineRegular, { size })))
-    ctx.inject(['workspaces', 'layout', 'sidebarRight'], scope => {
+    ctx.inject(['workspaces', 'layout', 'sidebarRight', 'contextMenus'], scope => {
       slots.inject('main', () => slots.register({ name: 'main', key: panelId }, () => createElement(KnowledgePackagesPage, {
         returnToSession: sessionId => {
           if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error('原会话已不可用，请打开对应工程后继续。')
           ctx.uiWorkspace.openSession(sessionId)
         },
         pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
+        onProjectWarning: message => scope.contextMenus.notify(message),
         openProject: async receipt => {
           const host = globalThis.localDshHost
           const workspace = await scope.workspaces.create({ path: receipt.projectRoot })
@@ -236,7 +274,9 @@ function browserInputs({ shell = false } = {}) {
   }
   const viewTabs =`)
         text = replaceOnce(text, '  }, ConversationSession)', '  }, globalThis.localDshHost?.studioDesktop ? ProjectConversationSession : ConversationSession)')
-        return `import { createElement, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { IconBrowseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}\nimport { createProjectSessionEntry } from ${JSON.stringify(normalize(projectSessionEntry))}\nimport { dshSessionId } from ${JSON.stringify(normalize(sessionIdSource))}\n${text}`
+        return `import { createElement, Fragment, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { IconBrowseOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}
+import { ChangesReviewPage } from ${JSON.stringify(normalize(changesReviewPage))}
+import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(normalize(changesReviewAction))}\nimport { createProjectSessionEntry } from ${JSON.stringify(normalize(projectSessionEntry))}\nimport { dshSessionId } from ${JSON.stringify(normalize(sessionIdSource))}\n${text}`
       }
       if (file === 'packages/client/ui-layout/src/client/columns.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
@@ -255,6 +295,10 @@ function browserInputs({ shell = false } = {}) {
         text = replaceOnce(text, '{canStartSession && (', '{(studio || canStartSession) && (')
         text = replaceOnce(text, 'FishLogo, IconAppsAddOutlineRegular,', 'FishLogo, IconAppsAddOutlineRegular, IconPlusOutlineRegular,')
         text = replaceOnce(text, '{wide\n                ? <IconNewChatOutlineMedium', '{studio ? <IconPlusOutlineRegular size={16} /> : wide\n                ? <IconNewChatOutlineMedium')
+        // Desktop suppresses the entry-customization "create/install" rows, leaving the
+        // panel-list "more" chip empty unless there are unpinned panels to list. Hide it then.
+        text = replaceOnce(text, '{hasEntryActions && (',
+          "{hasEntryActions && (!('localDshHost' in globalThis) || unpinned.some(id => id !== FIXED_PANEL_ID)) && (")
         text = text.replaceAll("t('session.new.label')", "(studio ? '新建工程' : t('session.new.label'))")
         text = replaceOnce(text, "{t('session.new')}", "{studio ? '新建工程' : t('session.new')}")
         return `import { requestProjectCreation } from ${JSON.stringify(normalize(knowledgePackages))}\n${text}`
@@ -329,6 +373,14 @@ function browserInputs({ shell = false } = {}) {
       if (file === 'packages/client/ui-agent-preset/src/client/guide-locales.ts') {
         return productLocale(file, alignStandardPresetGuide(readFileSync(id, 'utf8')))
       }
+      if (file === 'packages/client/ui-open-in-app/src/client/applications.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), "  cursor: 'app.cursor',\n",
+          "  cursor: 'app.cursor',\n  keil: 'app.keil',\n  iar: 'app.iar',\n")
+      }
+      if (file === 'packages/client/ui-open-in-app/src/client/locales.ts') {
+        return replaceOnce(readFileSync(id, 'utf8'), "  'app.cursor': 'Cursor',\n",
+          "  'app.cursor': 'Cursor',\n  'app.keil': 'Keil uVision',\n  'app.iar': 'IAR EWARM',\n")
+      }
       if (isProductLocale(file)) return productLocale(file, readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/turn-error.ts') {
         const text = replaceOnce(readFileSync(id, 'utf8'), 'Stopped because you signed out of DeepSeek.', 'Check the configured model provider and credentials.')
@@ -355,7 +407,6 @@ function browserInputs({ shell = false } = {}) {
       if (file === 'packages/experimental/client-ui-stats/src/client/stats-fold.ts') return localStatsSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/use-chat-scroll.ts') return localHistoryScrollSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/ChatNodeSeat.tsx') return localRecordContentChatSource(readFileSync(id, 'utf8'))
-      if (file === 'packages/client/ui-chat/src/client/conversation-nodes/assistant.ts') return localMcuEvidenceDefinitionSource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-trajectory/src/client/TrajectoryTable.tsx') return localRecordContentTrajectorySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/chat/MessageItem.tsx') return localRetrySource(readFileSync(id, 'utf8'))
       if (file === 'packages/client/ui-chat/src/client/conversation-nodes/retry.ts') return localRetryDefinitionSource(readFileSync(id, 'utf8'))
@@ -436,15 +487,29 @@ function browserInputs({ shell = false } = {}) {
   for (const target of ['session', 'sessionHeader'] as const) {`)
       }
       if (file === 'packages/client/ui-open-in-app/src/client/index.ts') {
-        const text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
+        let text = replaceOnce(readFileSync(id, 'utf8'), 'iconUrl: appId => `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`',
           'iconUrl: appId => (globalThis as any).__DSH_NATIVE_OPEN__?.icon(appId) ?? `${OPEN_IN_APP_ICON_PREFIX_ROUTE}/${appId}`')
-        return replaceOnce(text, "  ctx.slots.inject('sidebar.right.tab.files.actions'", `  if ('localDshHost' in globalThis) {
+        text = replaceOnce(text, "  ctx.slots.inject('sidebar.right.tab.files.actions'", `  if ('localDshHost' in globalThis) {
     ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
       name: 'conversation.session.header.utilities', id: 'open-in-app', order: -10, locale: NS,
       inject: (sessionId) => ({ ...directoryInjected(), absolutePath: ctx.sessions.list.getSnapshot().byId[sessionId]?.cwd ?? '' }),
     }, OpenInAppAction))
+    ctx.slots.inject('conversation.session.header.utilities', () => ctx.slots.register({
+      name: 'conversation.session.header.utilities', id: 'mcu-changes', order: -20,
+      inject: () => ({ open: () => ctx.sidebarRight.openTab('mcu-changes') }),
+    }, ChangesReviewAction))
   }
   ctx.slots.inject('sidebar.right.tab.files.actions'`)
+        return `import { ChangesReviewAction } from ${JSON.stringify(normalize(changesReviewAction))}\n${text}`
+      }
+      if (file === 'packages/client/ui-sidebar-files/src/client/FilesTitle.tsx') {
+        // Unify the Files chip glyph with the MCU project tab: draw a monochrome folder
+        // in the chip's own text color instead of the amber file-type tint.
+        const text = replaceOnce(readFileSync(id, 'utf8'),
+          "import { FileTypeIcon } from '@deepseek-ai/dsh-client-ui-primitives'",
+          "import { IconFolderCloseRegular } from '@deepseek-ai/dsh-client-ui-primitives'")
+        return replaceOnce(text, '<FileTypeIcon kind="folder" size={16} className={css.titleIcon} />',
+          '<IconFolderCloseRegular size={16} className={css.titleIcon} />')
       }
       if (file === 'packages/client/ui-workspace/src/client/rows/Rows.tsx') {
         let text = readFileSync(id, 'utf8')

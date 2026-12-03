@@ -73,6 +73,7 @@ export {
   reviewedForGenerator,
   reviewKey,
   defaultKnowledgeReviewFile,
+  generatorReviewFile,
   KNOWLEDGE_REVIEW_FORMAT,
   type KnowledgeReview,
   type KnowledgeReviewIndex,

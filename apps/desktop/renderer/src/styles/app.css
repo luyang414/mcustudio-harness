@@ -1,3 +1,6 @@
+/* Legacy compatibility-renderer stylesheet (see App.tsx boundary note). Only the
+ * compat renderer and compat e2e/smoke load it; product UI uses the DSH token
+ * layer and `renderer/src/ui` primitives instead of this parallel palette. */
 :root {
   --bg: #f6f7f9;
   --panel: #ffffff;

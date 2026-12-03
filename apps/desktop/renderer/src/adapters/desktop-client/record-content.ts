@@ -1,4 +1,4 @@
-import { MCU_STAGES, observationsAt, type CodingQueryResult, type CodingRecordContentRef } from '@agent-desktop/desktop-protocol'
+import { type CodingQueryResult, type CodingRecordContentRef } from '@agent-desktop/desktop-protocol'
 
 type Page = Extract<CodingQueryResult, { kind: 'recordContent' }>
 export const recordContentRangeLabel = (page: Page) => `字符 ${page.totalChars === 0 ? 0 : page.offset + 1}–${page.offset + page.text.length} / 共 ${page.totalChars} 字符`
@@ -6,56 +6,6 @@ type Read = (ref: CodingRecordContentRef, offset: number, revision?: string) => 
 interface State { open: boolean; loading: boolean; page?: Page; error?: string | undefined }
 
 const OMISSION_NOTICE = '已省略中间部分；以下为首尾预览'
-
-export type McuEvidenceTranslate = (key: string, values?: Record<string, string | number>) => string
-
-const stages = {
-  build: 'mcuEvidence.stage.build',
-  flash: 'mcuEvidence.stage.flash',
-  debug: 'mcuEvidence.stage.debug',
-  function: 'mcuEvidence.stage.function',
-}
-const states = {
-  passed: 'mcuEvidence.status.verified',
-  failed: 'mcuEvidence.status.failed',
-  identical: 'mcuEvidence.value.flashIdentical',
-  written: 'mcuEvidence.value.flashWritten',
-  'breakpoint-hit': 'mcuEvidence.status.verified',
-  'echo-matched': 'mcuEvidence.status.verified',
-  'echo-mismatch': 'mcuEvidence.status.failed',
-  'insufficient-evidence': 'mcuEvidence.status.insufficient',
-}
-
-export function presentMcuEvidence(input: unknown, sessionId: string, t: McuEvidenceTranslate) {
-  if (!Array.isArray(input) || input.length === 0 || input.length > 4) return []
-  try {
-    const observations = observationsAt(input.map(row => row.observation), 'mcuEvidence')
-    if (observations.some(observation => observation.evidence !== undefined && observation.evidence.sessionId !== sessionId)) return []
-    return MCU_STAGES.map(stage => {
-      const index = observations.findIndex(observation => observation.stage === stage)
-      const observation = observations[index]
-      const details = observation?.evidence === undefined ? undefined : recordContentRef({ localContent: input[index].details })
-      const status = observation?.status ?? 'insufficient-evidence'
-      const noDebugCommand = stage === 'debug' && observation === undefined
-      const statusKey = noDebugCommand ? 'mcuEvidence.status.notRun' : states[status]
-      let result = t(statusKey, observation?.count === undefined ? undefined : { count: observation.count })
-      let basis = t(noDebugCommand ? 'mcuEvidence.basis.noDebugCommand' : 'mcuEvidence.basis.receiptUnavailable')
-      if (stage === 'build' && (status === 'passed' || status === 'failed')) basis = t('mcuEvidence.subject.buildErrors')
-      if (status === 'identical' || status === 'written') basis = t('mcuEvidence.subject.flashImage')
-      if (status === 'breakpoint-hit') result = t('mcuEvidence.value.breakpointHit', { name: 'HAL_UART_Receive_IT' })
-      if (status === 'failed' && stage === 'debug') result = t('mcuEvidence.value.gdbReadFailed')
-      if (stage === 'debug' && status !== 'insufficient-evidence') basis = t('mcuEvidence.basis.gdbReceipt')
-      if (status === 'echo-matched') result = t('mcuEvidence.value.echoMatched')
-      if (status === 'echo-mismatch') result = t('mcuEvidence.value.echoMismatch')
-      if (stage === 'function') {
-        basis = [t('mcuEvidence.basis.echoBuildUnavailable'), t('mcuEvidence.basis.physicalUnverified')].join(' · ')
-      }
-      return { stage, title: t(stages[stage]), result, basis, details, sessionId }
-    })
-  } catch {
-    return []
-  }
-}
 
 /** The reader is an escape hatch for bounded previews, not a second copy of every short row. */
 export function recordContentOmitted(value: unknown): boolean {

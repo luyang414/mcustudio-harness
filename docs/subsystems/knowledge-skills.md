@@ -5,7 +5,7 @@
 ## 内容库
 
 - 内容装在 `<MCU_PREFERENCE_DIR>/knowledge/skills/<skill_id>/<version>/`，工程只保存版本锁定。
-- `registry.json` 登记安装指纹、许可、分发方式和 `integrity`；`references.json` 登记工程、会话引用。
+- `registry.json` 登记安装指纹、许可、分发方式和 `integrity`；`references.json` 登记工程引用，活动轮次使用临时执行引用。
 - 同一 `skill_id` 可并存多个版本；Pi 只拿到本轮工程锁选中的版本目录，不暴露用户库根目录。
 - 安装来源包括本地目录、7z、ZIP 和应用配置的桌面资源目录。目录请求声明支持 7z 和 ZIP。在线下载匹配分发许可、包版本、内容指纹和归档摘要，再进入同一安装预览。确认后先复核 manifest 和全树哈希，再复制到 `.staging`、复验、原子改名；同名同版本不同指纹拒绝安装。
 - `integrity: docs-only` 表示安装目录没有 OS 写保护；文档读取仍逐文件核对清单，查询执行由内存包保证。
@@ -15,22 +15,22 @@
 - 工程模板与知识包分开存放：模板在 `<MCU_PREFERENCE_DIR>/project-templates/<templateId>/<version>/`，知识包在 `<MCU_PREFERENCE_DIR>/knowledge/skills/<skill_id>/<version>/`。
 - `template-manifest/1` 声明模板 ID、版本、分类、支持组合、Skill 入口与引用、生成器入口、文件清单和内容指纹；安装前逐文件核对大小、SHA-256、生成器入口和内容指纹，额外文件、链接和路径穿越失败关闭。
 - 模板按版本原子登记；同 ID、版本、指纹复用，同版本不同内容拒绝。移除模板不删除工程文件，已有工程仍可编译；重新预览需要重新获取对应版本。
-- 模板执行受应用随附的 `knowledge-reviews.json` 审阅记录约束：记录绑定模板 ID、版本、内容指纹和生成器入口摘要；`plan` 前和执行 `create` 前都复核，未命中不执行。知识包内的 SDK 由清单 `references/sources/manifest.json` 的 `contents.sdk` 提供，模板与知识包版本都进入创建预览。生成器声明 `dataSource: "knowledge"` 时，Main 将已校验的系列资料根通过 `--data` 传给生成器，预览、创建和验证使用同一目录。会话中的 `mcu_project` 也从选中知识包读取该系列的 profile。省略 `dataSource` 的已发布模板继续使用模板内的资料。
+- 独立模板默认通过完整性校验即可执行。部署可启用审阅模式，该模式在 `plan` 和 `create` 前复核模板 ID、版本、内容指纹与生成器摘要。[配置方法](../development.md#开发运行)知识包内的 SDK 由清单 `references/sources/manifest.json` 的 `contents.sdk` 提供，模板与知识包版本都进入创建预览。生成器声明 `dataSource: "knowledge"` 时，Main 将已校验的系列资料根通过 `--data` 传给生成器，预览、创建和验证使用同一目录。会话中的 `mcu_project` 也按厂商、系列、料号、包内 SDK 与支持组合匹配，将系列数据交给生成器解释。省略 `dataSource` 的已发布模板继续使用模板内的资料。
 
-工程会话通过 `mcustudio.json.projectTemplate` 发现匹配版本的模板 Skill，在会话上下文提供名称与版本。`read_skill` 在会话选择和工程绑定两条路径均以 `SKILL.md` 验证身份，正文与 `skill.references[]` 逐文件核验后按需返回。系列 Skill 通过本轮 `knowledgeSkills[]` 发现。
+工程会话通过 `mcustudio.json.projectTemplate` 发现匹配版本的模板 Skill，在会话上下文提供名称与版本。`read_skill` 在会话选择和工程绑定两条路径均以 `SKILL.md` 验证身份，正文与 `skill.references[]` 逐文件核验后按需返回。审阅模式开启时额外复核模板记录。系列 Skill 通过本轮 `knowledgeSkills[]` 发现。
 
 `embedded-product-planning` 负责跨模块规划，`firmware-workflow` 负责开发步骤和验证，工具链 Skill 负责具体操作。厂商模板提供参数组合和初始文件，系列包提供芯片事实、SDK 和对应例程，根 `AGENTS.md` 保存项目自己的代码组织和开发约定并随工程维护。模板生成根规则时，创建服务在校验和配置发布后按[项目资源授权](../security.md#会话上下文与资源)登记。
 
 ## 安装与使用
 
 - manifest 必须声明 `skill_id`、`version`、`target`、`capabilities`、`license`、`distribution`、`files`、`content_fingerprint`；MCU 查询还需 `query.binding`。
-- 安装完成即可读取文档和执行 `query.cjs`。已安装包的工程生成器按下述审阅与确认流程使用。
-- 资源自带的 `queryReviewed` 只用于展示，不参与执行判定。
+- 安装校验通过即可读取文档。满足下述会话与权限要求时，按工程锁执行查询。`queryReviewed` 用于展示。知识包内的兼容生成器继续使用已有的审阅记录。
 - 导入应用数据会保留已安装内容和指纹；安装事务恢复后的版本直接可用。
 - 执行和生成前仍按 manifest 核对内容指纹、脚本哈希和实际文件；项目文件不能改变已安装内容。
 
 - `manifest.generator` 为可选生成器段：`runtime`、`entry`、`protocol`、`engineVersion`、`entrySha256`、`profiles`、`data`。安装预览显示这些字段；未知字段不影响安装。
-- MCU 会话的 `mcu_project` 以空工作区为目标，按料号选择已安装工程模板和覆盖该型号的知识包，或显式选择带受信审阅记录的已安装兼容生成器。`plan` 固定目标、包内 SDK、工具链与文件计划，`create` 绑定本轮预览哈希发出确认。确认后复核目录、模板与知识包指纹、入口哈希与文件计划。
+- MCU 会话的 `mcu_project` 以空工作区为目标，按料号选择已安装工程模板和覆盖该型号的知识包，或显式选择通过原有审阅的已安装兼容生成器。`plan` 固定目标、包内 SDK、工具链与文件计划，`create` 绑定本轮预览哈希发出确认。确认后复核目录、模板与知识包指纹、入口哈希与文件计划。
+- 桌面和会话新建默认请求生成器复制包内 SDK 的完整 `Drivers/`。同一 SDK 的 `Middlewares/` 存在时纳入文件计划、确认摘要和校验，目录结构和随附许可随文件复制。模板继续提供初始编译清单。会话可显式请求 `driverCopy: need`。
 - 生成器以 Electron-as-Node 启动，固定 cwd、无 shell、最小环境变量和超时；包内脚本不继承完整应用环境。
 - 生成器的 `import` 默认 dry-run，只返回 `projectDescriptor`；应用写回必须携带预览时的 `mcustudio.json` 与配置器摘要，任一文件变化即拒绝，保留现有知识锁、时钟和未知字段。
 - 工程通过静态校验后，创建服务排他写入 `mcustudio.json`：`projectTemplate` 固定模板 ID、版本和内容指纹，`knowledgeSkills[]` 固定选中的知识包版本，`projectCreation` 保存创建回执。新建工程与选中的知识包一次确认、一次写入；下一轮按工程锁读取。兼容生成器按已有版本引用登记。
@@ -39,8 +39,9 @@
 
 - `mcustudio.json` 的 `knowledgeSkills[]` 固定 `skillId + version + contentFingerprint`；同一 `skillId` 只允许一条。
 - 锁定时校验 `hardware.part` 属于该 Skill 的 `target.parts`，且 `packageName` 等于该料号 `pins.json.package`；不匹配拒绝写入工程锁。
+- 已有工程关联时事务同时登记本机工程引用，并排他创建或原子更新 `mcustudio.json` 的 `hardware` 与 `knowledgeSkills[]`。换绑替换 MCU 知识包条目，保留其他领域的绑定和工程字段。已有工程目录内的源码、IDE 工程与构建清单不参与写入。
 - `hardware.part` / `hardware.packageName` 描述查询目标，`knowledgeTargets[]` 描述要覆盖的领域；三者不与锁混用。
-- `mcustudio.json` 的可选 `clock` 节包含 `format: "mcu-clock-config/1"`、`part`、`packageName` 和 `values`。键是 `clock.json` 节点 ID，值是档位值或以 Hz 表示的源频率。`clock` 目标及 `hardware` 已登记的料号、封装必须与请求一致。硬件视图用 `clock.values` 经 `clock-resolve` 推导，缺少输入时显示未知。
+- `mcustudio.json` 的可选 `clock` 节包含 `format: "mcu-clock-config/1"`、`part`、`packageName` 和 `values`。键是 `clock.json` 节点 ID，值是档位值或以 Hz 表示的源频率。`clock` 目标及 `hardware` 已登记的料号、封装必须与请求一致。硬件视图用已登记的 `clock.values` 经 `clock-resolve` 推导，缺少输入时显示未知。接入外设时，以当前源码和构建目标确认实际配置。
 - 工程锁是当前知识包版本的唯一来源。排队消息在实际派发时读取工程锁并按新一轮目录校验 Skill 命令；`steer` 沿用正在执行的轮次。同一轮内固定知识包版本、料号、封装和默认时钟输入；开轮时没有默认时钟，该轮不补读之后写入的 `clock`。
 - 新一轮发现工程锁变化时，在首个模型调用前同时切换 `SKILL.md`、知识技能目录、工具闭包和提示；当前轮不因中途切换版本而改包。空锁或无效锁同样在下一轮撤下旧的 Skill、查询工具和提示，不回退旧版本。
 - 锁定版本缺失或指纹不符时，保留工程绑定并记录知识缺口。会话仍可发送消息，本轮只加载可校验的锁定版本，也不会回退到同名的其他版本。恢复同一版本及指纹后，下轮重新加载。
@@ -48,7 +49,7 @@
 
 ## 查询
 
-- 工具：`knowledge_query({ skill, request })`。模型从该 Skill 的 `SKILL.md` 读取请求字段，不传路径。
+- 模型从对应 `SKILL.md` 读取契约，通过 `knowledge_query({ skill, request })` 传包和目标标识。外设接入优先使用 `parameters`、`resolve` 和资源查询，再核对实际 SDK。`peripheral_config` 和 `peripheral_fields` 在普冉 PY32F072E 上作为 ADC1、TIM14 的试验入口。
 - MCU 的 `rcc`、`resolve`、`verify` 查询在请求省略 `clock.values` 时使用匹配目标的工程值，保留请求显式传入的值。仅查结构可用 `rcc` 的 `includeFrequency: false` 并省略 `clock`。`clock.measured` 的实测值只用于当次查询，回执保留与工程推导值的差异。
 - `pins`/`pin`、`rcc`、`nvic`、`dma` 返回的引脚、时钟、IRQ 和 DMA 结构化数据是这些事实的权威来源；不要求再查数据手册、SDK 头文件或启动文件复核。电气参数、时序、寄存器语义和 SDK 用法可查原文。结构化查询缺输入、未覆盖或报告冲突时，也可查对应资料。
 - 只在 `mcu` 预设、可写权限、非计划模式的主会话注册；`standard`、只读、计划模式和只读子智能体不注册。Host 在执行时复核本轮工程绑定、完整性和权限闭包。

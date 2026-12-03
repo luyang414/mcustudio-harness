@@ -20,6 +20,7 @@ import type {
   ProjectCreationStage,
   ProjectCreationTemplatePin,
 } from '@agent-desktop/desktop-protocol'
+import { initializeProjectGit } from './project-git.js'
 import type { ProjectGeneratorConfirmation, ProjectGeneratorRequest } from './project-generator-contract.js'
 
 const SHA256 = /^sha256:[a-f0-9]{64}$/u
@@ -30,15 +31,19 @@ type Generator = ReturnType<typeof createProjectGenerator>
 type GeneratorManifest = Parameters<Generator['plan']>[1]
 
 export interface CreationTemplateResource {
+  readonly vendor: string
   readonly pin: ProjectCreationTemplatePin
   readonly title?: string
   readonly skillName: string
   readonly directory: string
   readonly supports: readonly StudioAssetSupport[]
   readonly generatorManifest: GeneratorManifest
+  readonly prepareProjectHook?: (plannedFiles: readonly unknown[]) => ((projectRoot: string) => void) | undefined
 }
 
 export interface CreationKnowledgeResource {
+  readonly vendor: string
+  readonly target: Readonly<Record<string, unknown>>
   readonly pin: ProjectCreationKnowledgePin
   readonly preview: ProjectCreationKnowledgeInfo
   readonly sdk: ProjectCreationSdkInfo
@@ -72,6 +77,7 @@ export interface ProjectCreationServiceOptions {
   readonly config: ProjectCreationConfigWriter
   readonly preferenceDirectory?: string
   readonly generator?: Generator
+  readonly runGitInit?: (projectRoot: string) => Promise<void>
   readonly now?: () => number
   readonly ttlMs?: number
 }
@@ -98,6 +104,7 @@ interface PreviewState {
   readonly instructionsSha256: string | null | undefined
   readonly files: readonly string[]
   readonly warnings: readonly string[]
+  readonly enableProjectHook?: (projectRoot: string) => void
   readonly expiresAt: number
 }
 
@@ -221,6 +228,7 @@ export class ProjectCreationService {
   private readonly config: ProjectCreationConfigWriter
   private readonly preferenceDirectory: string | undefined
   private readonly generator: Generator
+  private readonly runGitInit: ProjectCreationServiceOptions['runGitInit']
   private readonly now: () => number
   private readonly ttlMs: number
   private readonly previews = new Map<string, PreviewState>()
@@ -232,6 +240,7 @@ export class ProjectCreationService {
     this.config = options.config
     this.preferenceDirectory = options.preferenceDirectory
     this.generator = options.generator ?? createProjectGenerator()
+    this.runGitInit = options.runGitInit
     this.now = options.now ?? Date.now
     this.ttlMs = options.ttlMs ?? DEFAULT_TTL_MS
   }
@@ -265,8 +274,14 @@ export class ProjectCreationService {
       if (sdk?.libraries?.includes(request.library) === false || sdk?.toolchains?.includes(request.toolchain) === false) {
         throw new Error('知识包不支持所选库类型或工具链。')
       }
+      if (template.vendor !== knowledge.vendor) throw new Error('工程模板与知识包的厂商不一致。')
+      const { kind, parts, part, series } = knowledge.target
+      const coversPart = kind === 'mcu-series' && Array.isArray(parts) && parts.includes(request.part)
+        || kind === 'mcu-device' && part === request.part
+      if (!coversPart) throw new Error('知识包不支持所选料号。')
       if (!template.supports.some(support => support.part === request.part && support.packageName === request.package
-        && (request.series === undefined || support.series === request.series) && support.sdkVersion === knowledge.sdk.version
+        && (request.series === undefined || support.series === request.series)
+        && (typeof series !== 'string' || support.series === series) && support.sdkVersion === knowledge.sdk.version
         && support.library === request.library && support.toolchain === request.toolchain)) {
         throw new Error('工程模板不支持所选型号、SDK、库类型和工具链的组合。')
       }
@@ -281,6 +296,7 @@ export class ProjectCreationService {
         library: request.library,
         toolchain: request.toolchain,
         projectName: request.projectName,
+        driverCopy: 'all',
       }
       const planned = await this.generator.plan(template.directory, template.generatorManifest, generatorRequest)
       const planHash = planned['planHash']
@@ -299,10 +315,12 @@ export class ProjectCreationService {
       const expiresAt = this.now() + this.ttlMs
       const files = filesOf(planned)
       const warnings = warningsOf(planned)
+      const enableProjectHook = template.prepareProjectHook?.(Array.isArray(planned['files']) ? planned['files'] : [])
       this.previews.set(previewId, {
         previewId, windowId: context.windowId, frameId: context.frameId, request, projectRoot: root, target,
         template, knowledge, generatorRequest, planHash, files, warnings, expiresAt,
         instructionsSha256: plannedProjectInstructionsSha256(planned),
+        ...(enableProjectHook === undefined ? {} : { enableProjectHook }),
       })
       return {
         status: 'ok',
@@ -418,10 +436,13 @@ export class ProjectCreationService {
           if (this.now() >= preview.expiresAt) throw new Error('工程创建确认已过期。')
         },
       })
-      if (created['status'] !== 'ok' || created['projectRoot'] !== preview.projectRoot || created['planHash'] !== preview.planHash) {
+      if (created['projectRoot'] !== preview.projectRoot || created['planHash'] !== preview.planHash) {
         throw new Error('生成器未返回匹配的成功回执。')
       }
       generatedFiles = filesOf(created)
+      if (created['status'] !== 'ok') {
+        throw new Error(typeof created['message'] === 'string' ? created['message'] : '生成器未返回成功回执。')
+      }
       assertIdentity(preview.target)
       const generatedTarget = targetState(preview.projectRoot)
       stage = 'verify'
@@ -486,7 +507,23 @@ export class ProjectCreationService {
           warnings.push(`知识包引用登记失败：${reconcileError instanceof Error ? reconcileError.message : String(reconcileError)}`)
         }
       }
-      return { status: 'ok', receipt, warnings, ...(canRetryProjectRules === undefined ? {} : { canRetryProjectRules }) }
+      const gitWarning = preview.request.initializeGit === true
+        ? await initializeProjectGit(preview.projectRoot, this.runGitInit)
+        : undefined
+      if (gitWarning !== undefined) warnings.push(gitWarning)
+      if (preview.enableProjectHook !== undefined) {
+        try {
+          assertIdentity(generatedTarget)
+          preview.enableProjectHook(preview.projectRoot)
+        } catch (error) {
+          warnings.push(`工程检查器未自动启用：${error instanceof Error ? error.message : String(error)}`)
+        }
+      }
+      return {
+        status: 'ok', receipt, warnings,
+        ...(gitWarning === undefined ? {} : { gitWarning }),
+        ...(canRetryProjectRules === undefined ? {} : { canRetryProjectRules }),
+      }
     } catch (error) {
       if (generatedFiles.length > 0 || installed) cleanup(preview.projectRoot, preview.target, ['mcustudio.json', ...generatedFiles])
       return failure(stage, error, preview.projectRoot)

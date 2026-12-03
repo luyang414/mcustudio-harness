@@ -20,6 +20,7 @@ export interface ProjectCreationDialogProps {
   readonly api?: ProjectCreationApi | undefined
   readonly pickDirectory?: (() => Promise<string | null>) | undefined
   readonly onClose: () => void
+  readonly onWarning?: ((message: string) => void) | undefined
   readonly onCreated: (receipt: ProjectCreationReceipt) => Promise<void>
 }
 
@@ -40,11 +41,11 @@ export function templatesFor(
   const sdk = knowledge?.contents?.sdk
   if (knowledge === undefined || sdk === undefined || part === '') return []
   return assets.filter(row => row.kind === 'project-template' && row.vendor === knowledge.vendor
-    && row.localOnly !== true && row.conflict !== true && matchingSupports(row, sdk, part).length > 0)
+    && row.localOnly !== true && row.conflict !== true && matchingSupports(row, sdk, part, knowledge.target?.['series']).length > 0)
 }
 
 export function studioVendorName(row: Pick<StudioAssetRow, 'vendor' | 'vendorDisplayName'>): string {
-  return row.vendorDisplayName ?? (row.vendor.toLowerCase() === 'puya' ? '普冉' : row.vendor)
+  return row.vendorDisplayName ?? row.vendor
 }
 
 export function studioAssetTitle(row: StudioAssetRow): string {
@@ -88,10 +89,10 @@ export function canUseKnowledgeForCreation(row: StudioAssetRow): boolean {
 }
 
 function matchingSupports(
-  template: StudioAssetRow, sdk: NonNullable<NonNullable<StudioAssetRow['contents']>['sdk']>, part: string,
+  template: StudioAssetRow, sdk: NonNullable<NonNullable<StudioAssetRow['contents']>['sdk']>, part: string, series: unknown,
 ): readonly StudioAssetSupport[] {
   return (template.supports ?? []).filter(support => support.part.toUpperCase() === part.toUpperCase()
-    && support.sdkVersion === sdk.version && (sdk.libraries?.includes(support.library) ?? true)
+    && (typeof series !== 'string' || support.series === series) && support.sdkVersion === sdk.version && (sdk.libraries?.includes(support.library) ?? true)
     && (sdk.toolchains?.includes(support.toolchain) ?? true))
 }
 
@@ -172,18 +173,6 @@ export async function openCreatedProject(
   }
 }
 
-export async function loadProjectCreationReceipt(
-  api: Pick<ProjectCreationApi, 'readReceipt'> | undefined,
-  projectRoot: string,
-): Promise<ProjectCreationReceipt | null> {
-  if (api === undefined) return null
-  try {
-    return await api.readReceipt(projectRoot)
-  } catch {
-    return null
-  }
-}
-
 export function ProjectCreationReceiptView({ receipt }: { receipt: ProjectCreationReceipt }) {
   return <section className={css.receipt} aria-label="创建回执">
     <h3>工程已创建</h3>
@@ -200,7 +189,7 @@ export function ProjectCreationReceiptView({ receipt }: { receipt: ProjectCreati
   </section>
 }
 
-export function ProjectCreationDialog({ open, assets, prefill, api, pickDirectory, onClose, onCreated }: ProjectCreationDialogProps) {
+export function ProjectCreationDialog({ open, assets, prefill, api, pickDirectory, onClose, onCreated, onWarning }: ProjectCreationDialogProps) {
   const prefillKey = prefill === undefined ? '' : rowKey(prefill.knowledge)
   const [vendor, setVendor] = useState('')
   const [knowledgeId, setKnowledgeId] = useState('')
@@ -211,6 +200,7 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
   const [parent, setParent] = useState('')
   const [name, setName] = useState('')
   const [buildAfterCreate, setBuildAfterCreate] = useState(true)
+  const [initializeGit, setInitializeGit] = useState(true)
   const [created, setCreated] = useState<CreatedProjectView>()
   const receipt = created?.receipt
   const openError = created?.openError
@@ -243,7 +233,7 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
     ?? (onlyTemplate?.templateKind === 'reference' ? undefined : onlyTemplate)
   const sdk = knowledge?.contents?.sdk
   const supports = sdk === undefined ? [] : (template === undefined ? templateRows : [template])
-    .flatMap(row => matchingSupports(row, sdk, effectivePart))
+    .flatMap(row => matchingSupports(row, sdk, effectivePart, knowledge?.target?.['series']))
   const libraries = [...new Set(supports.map(support => support.library))]
   const preferredSupports = supports.filter(support => support.toolchain === 'MDK-ARM')
   const defaultSupports = preferredSupports.length > 0 ? preferredSupports : supports
@@ -260,6 +250,7 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
   useEffect(() => {
     if (!open) return
     setBuildAfterCreate(true)
+    setInitializeGit(true)
     setCreated(undefined)
     setError(undefined)
     setBusy(false)
@@ -299,11 +290,14 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
         template: { templateId: template.assetId, version: template.version, contentFingerprint: template.contentFingerprint },
         knowledge: { skillId: knowledge.skillId ?? knowledge.assetId, version: knowledge.version, contentFingerprint: knowledge.contentFingerprint },
         part: support.part, package: support.packageName, series: support.series,
-        library: support.library, toolchain: support.toolchain, buildAfterCreate,
+        library: support.library, toolchain: support.toolchain, buildAfterCreate, initializeGit,
       })
       if (result.status !== 'ok') { setError(result.message); return }
-      const view = await openCreatedProject(result.receipt, onCreated, result.warnings)
+      const warnings = onWarning === undefined ? result.warnings : result.warnings.filter(warning => warning !== result.gitWarning)
+      const view = await openCreatedProject(result.receipt, onCreated, warnings)
       setCreated({ ...view, retryProjectRules: result.retryProjectRules })
+      if (result.gitWarning !== undefined) onWarning?.(result.gitWarning)
+      if (view.awaitingOpen !== true && view.openError === undefined) onClose()
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause))
     } finally {
@@ -339,7 +333,9 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
     setBusy(true)
     setError(undefined)
     try {
-      setCreated(await openCreatedProject(receipt, onCreated))
+      const view = await openCreatedProject(receipt, onCreated)
+      setCreated({ ...view, retryProjectRules: created?.retryProjectRules })
+      if (view.openError === undefined) onClose()
     } finally {
       busyRef.current = false
       setBusy(false)
@@ -428,7 +424,7 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
               onClick={() => { void pickDirectory?.().then(value => {
                 if (value !== null) { setParent(value); clearError() }
               }).catch(cause => setError(cause instanceof Error ? cause.message : String(cause))) }}>选择</button></div></label>
-            <label>工程名称<input value={name} disabled={busy} onChange={event => { setName(event.currentTarget.value); clearError() }} placeholder="例如 PY32F072E-Demo" /></label>
+            <label>工程名称<input value={name} disabled={busy} onChange={event => { setName(event.currentTarget.value); clearError() }} placeholder="例如 MyProject" /></label>
           </div>
         </fieldset>
       </div>
@@ -454,8 +450,12 @@ export function ProjectCreationDialog({ open, assets, prefill, api, pickDirector
             </>}
           </dl>
         </details>
-        <label className={css.buildOption}><input type="checkbox" checked={buildAfterCreate} disabled={busy}
-          onChange={event => setBuildAfterCreate(event.currentTarget.checked)} />创建后让助手编译一次</label>
+        <div className={css.options}>
+          <label><input type="checkbox" checked={initializeGit} disabled={busy}
+            onChange={event => setInitializeGit(event.currentTarget.checked)} />初始化 Git 仓库</label>
+          <label><input type="checkbox" checked={buildAfterCreate} disabled={busy}
+            onChange={event => setBuildAfterCreate(event.currentTarget.checked)} />创建后让助手编译一次</label>
+        </div>
         {error === undefined ? null : <p role="alert">{error}</p>}
         <footer className={css.footer}>
           <button type="button" className={css.button} disabled={busy} onClick={onClose}>取消</button>

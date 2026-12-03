@@ -11,10 +11,11 @@ import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { readVerifiedSkillText } from './source-tools.js'
 import { readKnowledgeContents, type KnowledgeContents } from './knowledge-contents.js'
 import type { ProjectSkillManifest } from './project-skills.js'
-import { readInstalledTemplateSkill, type InstalledTemplate, type TemplateStore } from './template-store.js'
+import { readInstalledTemplateSkill, type InstalledTemplate, type TemplateStore, type TemplateSupport } from './template-store.js'
 import { grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '../preferences.js'
 
 export const SESSION_PROJECT_TOOL = 'mcu_project'
+const LIBRARIES = ['HAL', 'LL', 'STD'] as const
 const TOOLCHAINS = ['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'] as const
 const SHA256 = /^sha256:[0-9a-f]{64}$/u
 const SDK_DIRECTORY = 'references/sources/sdk/'
@@ -94,6 +95,7 @@ export function sessionProjectTool(options: {
   readonly templateStore?: TemplateStore | undefined
   readonly reviewFile: string
   readonly preferenceDirectory?: string | undefined
+  readonly templateReviewFile?: string | undefined
   readonly approval: ApprovalGate
   readonly approvalTimeoutMs: number
   readonly activeTurn: () => string | undefined
@@ -125,7 +127,8 @@ export function sessionProjectTool(options: {
   }
 
   function reviewTemplate(template: InstalledTemplate) {
-    const review = reviewedForGenerator(readKnowledgeReviews(options.reviewFile), {
+    if (options.templateReviewFile === undefined) return
+    const review = reviewedForGenerator(readKnowledgeReviews(options.templateReviewFile), {
       skillId: template.templateId,
       version: template.version,
       contentFingerprint: template.contentFingerprint,
@@ -208,24 +211,30 @@ export function sessionProjectTool(options: {
     }))
   }
 
-  function packCandidates(part: string, sdkVersion?: string) {
-    if (store === undefined) return []
-    return store.list().flatMap(entry => {
-      try {
-        const manifest = store.manifest(entry)
-        const parts = Array.isArray(manifest.target['parts']) ? manifest.target['parts'] as string[] : []
-        if (!parts.some(value => samePart(value, part))) return []
-        const sdk = packSdk(entry)
-        if (sdk === undefined || (sdkVersion !== undefined && sdk.contents.sdk.version !== sdkVersion)) return []
-        return [{ sdk, pin: sdk.pin, parts, sdkVersion: sdk.contents.sdk.version }]
-      } catch {
-        return []
-      }
-    })
+  function packCoversTarget(manifest: ProjectSkillManifest, vendor: string, series: string, part: string): boolean {
+    const target = manifest.target
+    if (manifest.vendor !== vendor) return false
+    if (target['kind'] === 'mcu-device') return typeof target['part'] === 'string' && samePart(target['part'], part)
+    return target['kind'] === 'mcu-series' && target['series'] === series && Array.isArray(target['parts'])
+      && (target['parts'] as string[]).some(value => samePart(value, part))
   }
 
-  function resolvePack(input: Record<string, unknown>, part: string, sdkVersion: string): PackSdk | { readonly status: 'needs_input' | 'sdk_missing'; readonly message?: string; readonly candidates?: readonly unknown[]; readonly missing?: readonly string[] } {
+  function sdkCombinations(supports: readonly TemplateSupport[], pack: PackSdk) {
+    const { sdk } = pack.contents
+    return supports.filter(support => support.sdkVersion === sdk.version
+      && (sdk.libraries?.includes(support.library) ?? true)
+      && (sdk.toolchains?.includes(support.toolchain) ?? true))
+  }
+
+  function resolvePack(input: Record<string, unknown>, supports: readonly TemplateSupport[], vendor: string): PackSdk | {
+    readonly status: 'needs_input' | 'sdk_missing'
+    readonly message?: string
+    readonly candidates?: readonly ProjectGeneratorPin[]
+    readonly missing?: readonly string[]
+  } {
     if (store === undefined) return { status: 'sdk_missing', message: '知识包用户库不可用，请先安装带 SDK 的知识包。' }
+    const { part, series } = supports[0]!
+    const sdkVersions = [...new Set(supports.map(support => support.sdkVersion))]
     const skillId = field(input, 'skillId')
     const version = field(input, 'version')
     const fingerprint = field(input, 'contentFingerprint')
@@ -236,17 +245,28 @@ export function sessionProjectTool(options: {
       const entry = store.resolve(skillId, version, fingerprint)
       const sdk = packSdk(entry)
       if (sdk === undefined) return { status: 'sdk_missing', message: '所选知识包没有声明的包内 SDK。' }
-      if (sdk.contents.sdk.version !== sdkVersion) return { status: 'sdk_missing', message: `知识包 SDK ${sdk.contents.sdk.version} 与模板要求的 ${sdkVersion} 不一致。` }
-      const parts = Array.isArray(sdk.manifest.target['parts']) ? sdk.manifest.target['parts'] as string[] : []
-      if (!parts.some(value => samePart(value, part))) return { status: 'needs_input', message: '所选知识包不覆盖该型号。', missing: ['skillId', 'version'] }
+      if (!packCoversTarget(sdk.manifest, vendor, series, part)) {
+        return { status: 'needs_input', message: '所选知识包与模板的厂商、系列或料号不匹配。', missing: ['skillId', 'version'] }
+      }
+      if (!sdkVersions.includes(sdk.contents.sdk.version)) {
+        return { status: 'sdk_missing', message: `知识包 SDK ${sdk.contents.sdk.version} 与模板支持的 ${sdkVersions.join('、')} 不一致。` }
+      }
       return sdk
     }
-    const candidates = packCandidates(part, sdkVersion)
-    if (candidates.length === 0) return { status: 'sdk_missing', message: `没有已安装知识包提供该模板所需的 SDK ${sdkVersion}。` }
+    const candidates = store.list().flatMap(entry => {
+      try {
+        const pack = packSdk(entry)
+        return pack !== undefined && packCoversTarget(pack.manifest, vendor, series, part)
+          && sdkCombinations(supports, pack).length > 0 ? [pack] : []
+      } catch {
+        return []
+      }
+    })
+    if (candidates.length === 0) return { status: 'sdk_missing', message: `没有已安装知识包提供该组合所需的 SDK ${sdkVersions.join('、')}。` }
     if (candidates.length > 1) {
       return { status: 'needs_input', missing: ['skillId', 'version'], candidates: candidates.slice(0, 20).map(row => row.pin) }
     }
-    return candidates[0]!.sdk
+    return candidates[0]!
   }
 
   function resolveTemplate(input: Record<string, unknown>, turn: string, template: InstalledTemplate) {
@@ -261,44 +281,27 @@ export function sessionProjectTool(options: {
     if (supports.length === 0) return { status: 'unsupported_part', templateId: template.templateId, part } as const
     const series = field(input, 'series')
     const packageName = field(input, 'package')
+    const library = field(input, 'library')
+    const toolchain = field(input, 'toolchain')
     const narrowed = supports.filter(support => (series === undefined || support.series === series)
-      && (packageName === undefined || support.packageName === packageName))
+      && (packageName === undefined || support.packageName === packageName)
+      && (library === undefined || support.library === library) && (toolchain === undefined || support.toolchain === toolchain))
     if (narrowed.length === 0) return { status: 'unsupported_combo', templateId: template.templateId, part } as const
-    const distinct = new Map(narrowed.map(support => [`${support.series}\u0000${support.packageName}`, support]))
-    if (distinct.size > 1 && series === undefined) {
-      return { status: 'needs_input', templateId: template.templateId, missing: ['series'], candidates: [...new Set(narrowed.map(support => support.series))] } as const
+    const seriesOptions = [...new Set(narrowed.map(support => support.series))]
+    if (seriesOptions.length > 1) {
+      return { status: 'needs_input', templateId: template.templateId, missing: ['series'], candidates: seriesOptions } as const
     }
-    const support = narrowed[0]!
-    const pack = resolvePack(input, part, support.sdkVersion)
-    if ('status' in pack) return { ...pack, templateId: template.templateId, part, sdkVersion: support.sdkVersion }
+    const packageOptions = [...new Set(narrowed.map(support => support.packageName))]
+    if (packageOptions.length > 1) {
+      return { status: 'needs_input', templateId: template.templateId, missing: ['package'], candidates: packageOptions } as const
+    }
+    const pack = resolvePack(input, narrowed, template.manifest.vendor)
+    if ('status' in pack) return { ...pack, templateId: template.templateId, part }
+    const combinations = sdkCombinations(narrowed, pack)
+    const support = combinations[0]
+    if (support === undefined) return { status: 'unsupported_combo', templateId: template.templateId, part } as const
     const runtime = templateRuntime(template, pack)
     const metadata = runtime.manifest.generator!
-    const hasSeriesData = metadata.dataSource === 'knowledge'
-    const profileDirectory = hasSeriesData ? pack.directory : template.directory
-    const profileManifest = hasSeriesData ? pack.manifest : runtime.manifest
-    const profiles = metadata.profiles.filter(profileSeries => !hasSeriesData || profileSeries === support.series).flatMap(seriesName => {
-      if (!/^[A-Za-z0-9_-]+$/u.test(seriesName)) throw new Error('生成器 profile 名称无效。')
-      const path = `${metadata.data}/project/profiles/${seriesName}.json`
-      const profile = record(JSON.parse(readVerifiedSkillText(profileDirectory, profileManifest, path).text))
-      const partConfig = record(record(profile?.['parts'])?.[part])
-      const sdk = record(profile?.['sdk'])
-      return partConfig === undefined || sdk === undefined ? [] : [{ series: seriesName, partConfig, sdk }]
-    }).filter(profile => series === undefined || profile.series === series)
-    if (profiles.length === 0) return { status: 'unsupported_part', templateId: template.templateId, part } as const
-    if (profiles.length !== 1) {
-      return { status: 'needs_input', templateId: template.templateId, missing: ['series'], candidates: profiles.map(profile => profile.series) } as const
-    }
-    const { series: profileSeries, partConfig, sdk } = profiles[0]!
-    const profilePackage = field(partConfig, 'package')
-    const sdkVersion = field(sdk, 'version')
-    if (profilePackage === undefined || sdkVersion === undefined) throw new Error('生成器 profile 缺少封装或 SDK 版本。')
-    if (support.packageName !== profilePackage || support.series !== profileSeries || support.sdkVersion !== sdkVersion) {
-      return { status: 'unsupported_combo', templateId: template.templateId, part, message: '模板清单与生成器 profile 不一致。' } as const
-    }
-    if (packageName !== undefined && packageName !== profilePackage) throw new Error(`料号 ${part} 的封装为 ${profilePackage}。`)
-    if (pack.contents.sdk.version !== sdkVersion) {
-      return { status: 'sdk_missing', templateId: template.templateId, part, message: `知识包 SDK ${pack.contents.sdk.version} 与模板 profile ${sdkVersion} 不一致。` } as const
-    }
     const root = rootIdentity()
     if (readdirSync(root.path).length > 0) throw new Error('当前工作区非空，请打开空目录创建工程。')
     selection = { turn, source: { template, pin: pack.pin }, vendor: template.manifest.vendor }
@@ -307,11 +310,11 @@ export function sessionProjectTool(options: {
       status: 'ready', templateId: template.templateId, templateVersion: template.version,
       templateContentFingerprint: template.contentFingerprint,
       skillId: pack.pin.skillId, version: pack.pin.version, contentFingerprint: pack.pin.contentFingerprint,
-      guide, part, vendor: template.manifest.vendor, series: profileSeries, package: profilePackage,
-      sdkVersion, vendorSkill: template.skillName,
+      guide, part: support.part, vendor: template.manifest.vendor, series: support.series, package: support.packageName,
+      sdkVersion: support.sdkVersion, vendorSkill: template.skillName, combinations,
     } as const
     return { status: 'ready', receipt, source: { template, pin: pack.pin } as ProjectSource,
-      directory: template.directory, manifest: runtime.manifest, entry: runtime.entry, sdk, root, sdkRoot: pack.sdkRoot,
+      directory: template.directory, manifest: runtime.manifest, entry: runtime.entry, sdk: undefined, root, sdkRoot: pack.sdkRoot,
       ...(metadata.dataSource === 'knowledge' ? { knowledgeDirectory: pack.directory } : {}),
     } as const
   }
@@ -393,18 +396,17 @@ export function sessionProjectTool(options: {
     if (resolved.status !== 'ready') return resolved
     const { directory, manifest, entry, sdk, root, source } = resolved
     const { status: _status, part, package: packageName, series, sdkVersion, ...selectedPackage } = resolved.receipt
-    const system = field(sdk, 'system')
+    const system = sdk === undefined ? undefined : field(sdk, 'system')
     const bundledSdkRoots = system === undefined ? [] : [...new Set(manifest.files.flatMap(({ path }) =>
       path.startsWith(SDK_DIRECTORY) && path.endsWith(`/${system}`)
         ? [join(directory, path.slice(0, -system.length - 1))] : []))]
     const resolvedSdkRoot = 'sdkRoot' in resolved && typeof resolved.sdkRoot === 'string' ? resolved.sdkRoot : undefined
-    const sdkRoot = field(input, 'sdkRoot') ?? resolvedSdkRoot
-      ?? (bundledSdkRoots.length === 1 ? bundledSdkRoots[0] : undefined)
-    const library = field(input, 'library')
+    const sdkRoot = resolvedSdkRoot ?? field(input, 'sdkRoot') ?? (bundledSdkRoots.length === 1 ? bundledSdkRoots[0] : undefined)
+    const library = LIBRARIES.find(value => value === field(input, 'library'))
     const toolchain = TOOLCHAINS.find(value => value === field(input, 'toolchain'))
-    if (sdkRoot === undefined || (library !== 'HAL' && library !== 'LL') || toolchain === undefined) return {
+    if (sdkRoot === undefined || library === undefined || toolchain === undefined) return {
       status: 'needs_input', ...selectedPackage, part, package: packageName, sdkVersion, bundledSdkRoots,
-      missing: [...(sdkRoot === undefined ? ['sdkRoot'] : []), ...(library === 'HAL' || library === 'LL' ? [] : ['library']),
+      missing: [...(sdkRoot === undefined ? ['sdkRoot'] : []), ...(library === undefined ? ['library'] : []),
         ...(toolchain === undefined ? ['toolchain'] : [])],
     }
     if ('template' in source) {
@@ -420,7 +422,7 @@ export function sessionProjectTool(options: {
       ...('knowledgeDirectory' in resolved && typeof resolved.knowledgeDirectory === 'string'
         ? { knowledgeDirectory: resolved.knowledgeDirectory } : {}),
       library, toolchain, projectName: field(input, 'projectName') ?? basename(root.path),
-      ...(driverCopy === undefined ? {} : { driverCopy }),
+      driverCopy: driverCopy ?? 'all',
     }
     const receipt = await generator.plan(directory, manifest, request)
     signal?.throwIfAborted()
@@ -498,9 +500,15 @@ export function sessionProjectTool(options: {
       },
       beforeCreate: assertApproved,
     })
-    if (created['status'] !== 'ok' || created['projectRoot'] !== request.projectRoot || created['planHash'] !== planHash) {
+    if (created['projectRoot'] !== request.projectRoot || created['planHash'] !== planHash) {
       throw new Error('生成器未返回匹配的成功回执，请检查工程目录。')
     }
+    if (created['status'] === 'created_with_error') {
+      const files = projectFiles(created)
+      return { status: 'created_with_error', projectRoot: request.projectRoot, files: files.slice(0, 30),
+        fileCount: files.length, configWritten: false, message: created['message'] }
+    }
+    if (created['status'] !== 'ok') throw new Error('生成器未返回成功回执，请检查工程目录。')
     const projectRoot = request.projectRoot
     const files = projectFiles(created)
     const result = {
@@ -585,7 +593,7 @@ export function sessionProjectTool(options: {
         templateVersion: { type: 'string' },
         part: { type: 'string' }, package: { type: 'string' }, series: { type: 'string' },
         skillId: { type: 'string' }, version: { type: 'string' }, contentFingerprint: { type: 'string' }, sdkRoot: { type: 'string' },
-        library: { type: 'string', enum: ['HAL', 'LL'] }, toolchain: { type: 'string', enum: TOOLCHAINS },
+        library: { type: 'string', enum: LIBRARIES }, toolchain: { type: 'string', enum: TOOLCHAINS },
         projectName: { type: 'string' }, driverCopy: { type: 'string', enum: ['need', 'all'] },
       },
     } as never,

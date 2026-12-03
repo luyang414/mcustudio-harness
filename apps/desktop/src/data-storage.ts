@@ -71,7 +71,7 @@ const EXPORTABLE = [
 ] as const
 
 const EXCLUDED = ['credentials', 'secrets', 'cache', 'logs', 'backups'] as const
-const RESETTABLE = [...EXPORTABLE, 'credentials', 'secrets', 'cache', 'logs'] as const
+const RESETTABLE = [...EXPORTABLE, 'project-hook-grants', 'credentials', 'secrets', 'cache', 'logs'] as const
 const BACKUP_FORMAT = 'mcustudio-data-backup/1'
 const MAX_BACKUP_BYTES = 512 * 1024 * 1024
 const MAX_BACKUP_FILES = 200_000
@@ -519,7 +519,6 @@ export function dataStorageStatus(paths: AppPaths, workspaces: readonly StorageW
     categories: [
       { id: 'workspaces', label: '工作区会话与状态', bytes: sizeOf(paths.workspacesDir).bytes },
       { id: 'knowledge', label: '知识库与绑定', bytes: sizeOf(paths.knowledgeDir).bytes },
-      { id: 'drafts', label: '产品草稿', bytes: sizeOf(paths.draftsDir).bytes },
       { id: 'input-drafts', label: '输入框草稿', bytes: inputDraftBytes },
       { id: 'logs', label: '日志', bytes: sizeOf(paths.logsDir).bytes },
       { id: 'cache', label: '缓存', bytes: sizeOf(paths.cacheDir).bytes },

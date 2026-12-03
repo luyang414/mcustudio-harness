@@ -34,6 +34,7 @@ def default_config_path(script_file: str) -> Path:
 def load_local_config(script_file: str | None = None) -> dict:
     if script_file is None:
         import inspect
+
         frame = inspect.currentframe()
         if frame and frame.f_back:
             script_file = frame.f_back.f_globals.get("__file__", "")
@@ -46,6 +47,7 @@ def load_local_config(script_file: str | None = None) -> dict:
 def save_local_config(data: dict, script_file: str | None = None) -> Path | None:
     if script_file is None:
         import inspect
+
         frame = inspect.currentframe()
         if frame and frame.f_back:
             script_file = frame.f_back.f_globals.get("__file__", "")
@@ -84,10 +86,19 @@ def output_json(data: dict, *, indent: int | None = 2, stream=None) -> None:
         error = data.get("error") or {}
         if data["status"] == "error":
             message = error.get("message") or data.get("summary") or "Command failed"
-            error = {**error, "code": error.get("code") or "command_failed", "message": message}
+            error = {
+                **error,
+                "code": error.get("code") or "command_failed",
+                "message": message,
+            }
             data = {**data, "error": error}
-        data = {**data, "summary": data.get("summary") or error.get("message") or str(data.get("action", SKILL_NAME)),
-                "details": data.get("details") or {}}
+        data = {
+            **data,
+            "summary": data.get("summary")
+            or error.get("message")
+            or str(data.get("action", SKILL_NAME)),
+            "details": data.get("details") or {},
+        }
     stream = sys.stdout if stream is None else stream
     if hasattr(stream, "reconfigure"):
         stream.reconfigure(encoding="utf-8")
@@ -104,9 +115,7 @@ def normalize_path(value: str | None) -> str:
     return str(Path(str(value)).expanduser().resolve())
 
 
-def normalize_path_with_base(
-    value: str | None, base: str | Path | None = None
-) -> str:
+def normalize_path_with_base(value: str | None, base: str | Path | None = None) -> str:
     if is_missing(value):
         return ""
     path = Path(str(value)).expanduser()
@@ -118,8 +127,7 @@ def normalize_path_with_base(
 def _serialize_state_value(value: Any, workspace: Path) -> Any:
     if isinstance(value, dict):
         return {
-            key: _serialize_state_value(item, workspace)
-            for key, item in value.items()
+            key: _serialize_state_value(item, workspace) for key, item in value.items()
         }
     if isinstance(value, list):
         return [_serialize_state_value(item, workspace) for item in value]
@@ -166,9 +174,11 @@ def json_write_lock(path: Path):
         lock.seek(0)
         if os.name == "nt":
             import msvcrt
+
             msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
         else:
             import fcntl
+
             fcntl.flock(lock, fcntl.LOCK_EX)
         yield
 
@@ -176,7 +186,9 @@ def json_write_lock(path: Path):
 def save_json_file(path: str | Path, data: dict) -> None:
     file_path = Path(path)
     file_path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=file_path.parent, delete=False) as stream:
+    with tempfile.NamedTemporaryFile(
+        mode="w", encoding="utf-8", dir=file_path.parent, delete=False
+    ) as stream:
         temporary = Path(stream.name)
         try:
             json.dump(data, stream, ensure_ascii=False, indent=2)
@@ -204,9 +216,7 @@ def workspace_root(workspace: str | None = None) -> Path:
 
 
 def load_workspace_state(workspace: str | None = None) -> dict:
-    return load_json_file(
-        workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME
-    )
+    return load_json_file(workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME)
 
 
 def save_workspace_state(state: dict, workspace: str | None = None) -> Path:
@@ -250,14 +260,19 @@ def _first_resolved(mapping: dict, keys: list[str]) -> tuple[Any, str | None]:
 
 
 def _auto_detect_builder_dir() -> str:
-    vscode_ext = os.environ.get("USERPROFILE", os.path.expanduser("~"))
-    base = Path(vscode_ext) / ".vscode" / "extensions"
-    if base.exists():
-        for d in sorted(base.iterdir(), reverse=True):
-            if d.is_dir() and d.name.startswith("cl.eide-"):
-                builder_dir = d / "res" / "tools" / "win32" / "unify_builder"
-                if builder_dir.exists():
-                    return str(builder_dir.resolve())
+    home = Path(os.environ.get("USERPROFILE", os.path.expanduser("~")))
+    for base in (
+        home / ".vscode" / "extensions",
+        home / ".vscode-insiders" / "extensions",
+        home / ".cursor" / "extensions",
+        home / ".vscode-server" / "extensions",
+    ):
+        if base.exists():
+            for d in sorted(base.iterdir(), reverse=True):
+                if d.is_dir() and d.name.startswith("cl.eide-"):
+                    builder_dir = d / "res" / "tools" / "win32" / "unify_builder"
+                    if builder_dir.exists():
+                        return str(builder_dir.resolve())
     return ""
 
 
@@ -347,9 +362,7 @@ def resolve_param(
             if not is_missing(value):
                 source = f"state:{state_key}"
     if normalize_as_path and not is_missing(value):
-        value = normalize_path_with_base(
-            str(value), workspace_root(workspace)
-        )
+        value = normalize_path_with_base(str(value), workspace_root(workspace))
     if required and is_missing(value):
         raise ValueError(f"missing required param: {name}")
     return value, source
@@ -359,9 +372,7 @@ def compact_dict(data: dict | None) -> dict:
     if not isinstance(data, dict):
         return {}
     return {
-        key: value
-        for key, value in data.items()
-        if value not in (None, "", [], {})
+        key: value for key, value in data.items() if value not in (None, "", [], {})
     }
 
 
@@ -446,8 +457,14 @@ def _auto_detect_toolchain_prefix() -> str:
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> None:
         if "--json" in sys.argv[1:]:
-            output_json(make_result(status="error", action=Path(sys.argv[0]).stem, summary=message,
-                                    error={"code": "invalid_arguments", "message": message}))
+            output_json(
+                make_result(
+                    status="error",
+                    action=Path(sys.argv[0]).stem,
+                    summary=message,
+                    error={"code": "invalid_arguments", "message": message},
+                )
+            )
             raise SystemExit(2)
         super().error(message)
 
@@ -458,6 +475,12 @@ def run_cli(main) -> None:
     except (OSError, ValueError) as exc:
         if "--json" not in sys.argv[1:]:
             raise
-        output_json(make_result(status="error", action=Path(sys.argv[0]).stem, summary=str(exc),
-                                error={"code": "command_failed", "message": str(exc)}))
+        output_json(
+            make_result(
+                status="error",
+                action=Path(sys.argv[0]).stem,
+                summary=str(exc),
+                error={"code": "command_failed", "message": str(exc)},
+            )
+        )
         raise SystemExit(1) from exc

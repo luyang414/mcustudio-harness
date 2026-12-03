@@ -41,6 +41,21 @@ const knowledge = {
 const catalog = (...entries: unknown[]) => ({ format: 'studio-asset-catalog/1', entries })
 
 describe('studio-asset-catalog/1', () => {
+  it('仍可接收超过 15 秒才返回的在线目录', async () => {
+    vi.useFakeTimers()
+    try {
+      const url = new URL('https://studio.example.test/app-api/studio-assets/v1/catalog')
+      const fetcher: typeof fetch = async (_, init) => {
+        await new Promise<void>(resolve => setTimeout(resolve, 20_000))
+        init?.signal?.throwIfAborted()
+        return Response.json(catalog(knowledge, template))
+      }
+      const result = fetchStudioAssetCatalog(url, fetcher)
+      const assertion = expect(result).resolves.toHaveLength(2)
+      await Promise.all([assertion, vi.runAllTimersAsync()])
+    } finally { vi.useRealTimers() }
+  })
+
   it('向后台声明支持两种归档格式，并保留 7z 格式', async () => {
     const url = new URL('https://studio.example.test/app-api/studio-assets/v1/catalog')
     const fetcher: typeof fetch = async input => {

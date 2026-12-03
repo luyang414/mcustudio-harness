@@ -114,6 +114,9 @@ export interface LocalDshBridge {
   settingsDocument?(request: { op: 'open' | 'apply' | 'refresh' }): Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
   codingQuery?(query: CodingQuery): Promise<CodingQueryResult>
   codingChanges?(): Promise<CodingChangesView>
+  codingTurnChangesList?(): Promise<readonly import('@agent-desktop/desktop-protocol').CodingTurnChangesEntry[]>
+  codingTurnChangesSummary?(seq: number): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesSummary | undefined>
+  codingTurnChangesDiff?(request: { seq: number; index: number }): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesDiff | undefined>
   revertChanges?(request: DshRevertRequest): Promise<DshRevertReceipt>
   providers?(request: unknown): Promise<unknown>
   mcp?(request: unknown): Promise<unknown>
@@ -1821,6 +1824,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
                 'queue-full': '提交队列或回执记录已满，草稿仍保留。',
                 'attachment-steer-unavailable': '运行中不能插话发送附件。请选择排队发送。',
                 'submission-unavailable': '当前无法安全受理消息，草稿仍保留。',
+                'knowledge-unavailable': '工程锁定的知识包不可用（版本缺失或内容已变化），请在项目页重新绑定知识包或安装对应版本。草稿仍保留。',
               }[result.submissionError])
               return result.attachmentError === undefined
                 ? failure('所选技能不存在或已失效。请重新加载技能目录后重试；草稿仍保留。')

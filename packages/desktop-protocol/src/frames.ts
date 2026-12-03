@@ -5,6 +5,8 @@ import { AGENT_PRESET_ERROR_CODES, CODING_SUBMISSION_ERRORS, codingActionAt, cod
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
+import { codingTurnChangesDiffAt, codingTurnChangesEntryAt, codingTurnChangesSummaryAt, type CodingTurnChangesDiff,
+  type CodingTurnChangesEntry, type CodingTurnChangesSummary } from './coding-turn-changes.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import { codingKnowledgeRequestAt, codingKnowledgeResultAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from './coding-knowledge.js'
@@ -48,6 +50,9 @@ export const HOST_METHODS = [
   'codingAction',
   'codingQuery',
   'codingChanges',
+  'codingTurnChangesList',
+  'codingTurnChangesSummary',
+  'codingTurnChangesDiff',
   'codingAttachment',
   'workspaceFiles',
   'codingKnowledge',
@@ -102,6 +107,9 @@ export interface MethodParams {
   readonly codingAction: CodingAction
   readonly codingQuery: CodingQuery
   readonly codingChanges: CodingActionContext
+  readonly codingTurnChangesList: CodingActionContext
+  readonly codingTurnChangesSummary: CodingActionContext & { readonly seq: number }
+  readonly codingTurnChangesDiff: CodingActionContext & { readonly seq: number; readonly index: number }
   readonly codingAttachment: CodingAttachmentRequest
   readonly workspaceFiles: WorkspaceFileRequest
   readonly codingKnowledge: CodingKnowledgeRequest
@@ -150,6 +158,9 @@ export interface MethodResults {
   readonly codingAction: CodingActionResult
   readonly codingQuery: CodingQueryResult
   readonly codingChanges: CodingChangesView
+  readonly codingTurnChangesList: readonly CodingTurnChangesEntry[]
+  readonly codingTurnChangesSummary: CodingTurnChangesSummary | undefined
+  readonly codingTurnChangesDiff: CodingTurnChangesDiff | undefined
   readonly codingAttachment: CodingAttachmentResult
   readonly workspaceFiles: WorkspaceFileResult
   readonly codingKnowledge: CodingKnowledgeResult
@@ -297,6 +308,16 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
     case 'codingAction': return codingActionAt(params, 'params')
     case 'codingQuery': return codingQueryAt(params, 'params')
     case 'codingChanges': return codingContextAt(params, 'params')
+    case 'codingTurnChangesList': return codingContextAt(params, 'params')
+    case 'codingTurnChangesSummary': {
+      const input = recordAt(params, 'params')
+      return { ...codingContextAt(input, 'params'), seq: intAt(input['seq'], 'params.seq', { min: 0 }) }
+    }
+    case 'codingTurnChangesDiff': {
+      const input = recordAt(params, 'params')
+      return { ...codingContextAt(input, 'params'), seq: intAt(input['seq'], 'params.seq', { min: 0 }),
+        index: intAt(input['index'], 'params.index', { min: 0 }) }
+    }
     case 'codingAttachment': {
       const input = recordAt(params, 'params')
       const kind = enumAt(input['kind'], 'params.kind', ['stage', 'readImage'])
@@ -493,6 +514,9 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')
     case 'codingChanges': return codingChangesViewAt(value, 'result')
+    case 'codingTurnChangesList': return arrayAt(value, 'result', (entry, path) => codingTurnChangesEntryAt(entry, path))
+    case 'codingTurnChangesSummary': return value === undefined ? undefined : codingTurnChangesSummaryAt(value, 'result')
+    case 'codingTurnChangesDiff': return value === undefined ? undefined : codingTurnChangesDiffAt(value, 'result')
     case 'decide':
     case 'human':
     case 'abort':
@@ -699,13 +723,15 @@ export function isHostMethod(value: unknown): value is HostMethod {
 
 const PROVIDER_OPS = ['status', 'setApiKey', 'clearCredential', 'listEndpoints', 'saveEndpoint', 'removeEndpoint', 'probeEndpoint', 'modelCatalog', 'refreshModelCatalog'] as const
 
-function endpointModelAt(entry: unknown, path: string): { id: string; name?: string; contextWindow?: number | null; reasoning?: boolean; vision?: boolean } {
+function endpointModelAt(entry: unknown, path: string): { id: string; name?: string; contextWindow?: number | null; maxTokens?: number | null; reasoning?: boolean; reasoningEfforts?: readonly string[]; vision?: boolean } {
   const view = recordAt(entry, path)
   return {
     id: textAt(presentAt(view, 'id', path), child(path, 'id')),
     ...(view['name'] === undefined ? {} : { name: textAt(view['name'], child(path, 'name')) }),
     ...(view['contextWindow'] === undefined ? {} : { contextWindow: view['contextWindow'] === null ? null : intAt(view['contextWindow'], child(path, 'contextWindow'), { min: 0 }) }),
+    ...(view['maxTokens'] === undefined ? {} : { maxTokens: view['maxTokens'] === null ? null : intAt(view['maxTokens'], child(path, 'maxTokens'), { min: 0 }) }),
     ...(view['reasoning'] === undefined ? {} : { reasoning: boolAt(view['reasoning'], child(path, 'reasoning')) }),
+    ...(view['reasoningEfforts'] === undefined ? {} : { reasoningEfforts: stringArrayAt(view['reasoningEfforts'], child(path, 'reasoningEfforts')) }),
     ...(view['vision'] === undefined ? {} : { vision: boolAt(view['vision'], child(path, 'vision')) }),
   }
 }

@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -63,32 +64,603 @@ def section(mapping: dict, key: str) -> dict:
     return value
 
 
-def known_tool_candidates(key: str) -> list[Path]:
-    home = Path.home()
-    if key == "uv4":
-        return [
-            Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
-            / "Keil_v5"
-            / "UV4"
-            / "UV4.exe"
+def project_config_path(workspace: Path) -> Path:
+    root = workspace.resolve()
+    target = root / "mcustudio.json"
+    if target.exists():
+        if (
+            target.is_symlink()
+            or target.resolve().parent != root
+            or target.stat().st_nlink != 1
+        ):
+            raise ValueError("mcustudio.json 不是工程根目录中的普通文件")
+    return target
+
+
+def project_tool_paths(workspace: Path) -> dict[str, str]:
+    tools = read_object(project_config_path(workspace)).get("tools")
+    if not isinstance(tools, dict):
+        return {}
+    return {
+        key: value.strip()
+        for key, value in tools.items()
+        if isinstance(key, str) and isinstance(value, str) and value.strip()
+    }
+
+
+def write_json_atomic(path: Path, data: dict) -> None:
+    fd, temporary = tempfile.mkstemp(
+        prefix=".mcustudio-", suffix=".tmp", dir=str(path.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        try:
+            os.unlink(temporary)
+        except OSError:
+            pass
+        raise
+
+
+def remember_tool(workspace: Path, name: str, value: str) -> dict:
+    path = _expand_path(value)
+    if path is None or not path.is_absolute() or not path.is_file():
+        raise ValueError(f"工具路径不存在或不是绝对路径：{value}")
+    target = project_config_path(workspace)
+    data = read_object(target)
+    tools = data.get("tools")
+    if tools is not None and not isinstance(tools, dict):
+        raise ValueError("mcustudio.json 的 tools 必须是对象")
+    data["schemaVersion"] = data.get("schemaVersion", 1)
+    data["tools"] = {**(tools or {}), name: str(path.resolve())}
+    write_json_atomic(target, data)
+    return {
+        "workspace": str(workspace),
+        "file": str(target),
+        "name": name,
+        "path": data["tools"][name],
+    }
+
+
+_UNINSTALL_CACHE: list[dict[str, str]] | None = None
+_UNINSTALL_KEYS = (
+    r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall",
+    r"SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
+)
+
+
+def _registry_read(hive: str, key: str, value: str) -> str:
+    """Read one Windows registry value; any missing key or non-Windows host is empty."""
+    if sys.platform != "win32":
+        return ""
+    try:
+        import winreg
+
+        root = {
+            "HKLM": winreg.HKEY_LOCAL_MACHINE,
+            "HKCU": winreg.HKEY_CURRENT_USER,
+        }[hive]
+        with winreg.OpenKey(root, key) as handle:
+            data, _ = winreg.QueryValueEx(handle, value)
+        return str(data).strip()
+    except (KeyError, OSError, ValueError):
+        return ""
+
+
+def _registry_subkeys(hive: str, key: str) -> list[str]:
+    if sys.platform != "win32":
+        return []
+    try:
+        import winreg
+
+        root = {
+            "HKLM": winreg.HKEY_LOCAL_MACHINE,
+            "HKCU": winreg.HKEY_CURRENT_USER,
+        }[hive]
+        names = []
+        with winreg.OpenKey(root, key) as handle:
+            index = 0
+            while True:
+                try:
+                    names.append(winreg.EnumKey(handle, index))
+                except OSError:
+                    break
+                index += 1
+        return names
+    except (KeyError, OSError):
+        return []
+
+
+def _windows_uninstall_entries() -> list[dict[str, str]]:
+    """Enumerate installed programs once; used only for vendor install roots."""
+    global _UNINSTALL_CACHE
+    if _UNINSTALL_CACHE is not None:
+        return _UNINSTALL_CACHE
+    entries: list[dict[str, str]] = []
+    if sys.platform == "win32":
+        for hive in ("HKLM", "HKCU"):
+            for base in _UNINSTALL_KEYS:
+                for name in _registry_subkeys(hive, base):
+                    key = f"{base}\\{name}"
+                    display = _registry_read(hive, key, "DisplayName")
+                    if not display:
+                        continue
+                    entries.append(
+                        {
+                            "name": display,
+                            "location": _registry_read(hive, key, "InstallLocation"),
+                            "icon": _registry_read(hive, key, "DisplayIcon"),
+                        }
+                    )
+    _UNINSTALL_CACHE = entries
+    return entries
+
+
+def _expand_path(value: str) -> Path | None:
+    text = os.path.expandvars(value.strip().strip('"'))
+    return Path(text) if text else None
+
+
+def _dedupe_paths(paths: list[Path]) -> list[Path]:
+    result: list[Path] = []
+    seen: set[str] = set()
+    for path in paths:
+        key = os.path.normcase(os.path.abspath(str(path)))
+        if key not in seen:
+            seen.add(key)
+            result.append(path)
+    return result
+
+
+def _keil_uv4_path_candidates(value: str) -> list[Path]:
+    """Turn a Keil MDK install root (usually the ARM directory) into UV4 candidates."""
+    path = _expand_path(value)
+    if path is None:
+        return []
+    if path.name.casefold() == "uv4.exe":
+        return [path]
+    return [
+        path / "UV4" / "UV4.exe",
+        path / "UV4.exe",
+        path.parent / "UV4" / "UV4.exe",
+        path.parent / "UV4.exe",
+    ]
+
+
+def _keil_uv4_candidates() -> list[Path]:
+    values: list[str] = []
+    for hive in ("HKLM", "HKCU"):
+        for key in (
+            r"SOFTWARE\WOW6432Node\Keil\Products\MDK",
+            r"SOFTWARE\Keil\Products\MDK",
+        ):
+            for name in ("Path", "InstallPath"):
+                value = _registry_read(hive, key, name)
+                if value:
+                    values.append(value)
+    for entry in _windows_uninstall_entries():
+        if re.search(r"Keil|uVision", entry["name"], re.IGNORECASE):
+            if entry["icon"]:
+                values.append(entry["icon"].split(",")[0])
+            if entry["location"]:
+                values.append(entry["location"])
+    for name in ("MCU_UV4", "KEIL_ROOT", "KEIL_PATH"):
+        value = os.environ.get(name, "")
+        if value:
+            values.append(value)
+    return _dedupe_paths(
+        [
+            candidate
+            for value in values
+            for candidate in _keil_uv4_path_candidates(value)
         ]
-    if key in {"gcc", "gdb"}:
-        name = "arm-none-eabi-gcc.exe" if key == "gcc" else "arm-none-eabi-gdb.exe"
-        return sorted((home / ".eide" / "tools").glob(f"*/bin/{name}"))
-    if key == "make":
-        return [home / ".eide" / "bin" / "builder" / "msys" / "bin" / "make.exe"]
-    if key == "unify_builder":
-        return sorted(
-            (home / ".vscode" / "extensions").glob(
-                "cl.eide-*/res/tools/win32/unify_builder/unify_builder.exe"
+    )
+
+
+def _iar_build_path_candidates(value: str) -> list[Path]:
+    path = _expand_path(value)
+    if path is None:
+        return []
+    if path.name.casefold() in {"iarbuild", "iarbuild.exe"}:
+        return [path]
+    candidates = [
+        path / "common" / "bin" / "IarBuild.exe",
+        path / "bin" / "IarBuild.exe",
+        path / "arm" / "bin" / "IarBuild.exe",
+    ]
+    if path.name.casefold() in {"iaridepm.exe", "iaridepm"}:
+        candidates.insert(0, path.parent / "IarBuild.exe")
+    return candidates
+
+
+def _iar_build_candidates() -> list[Path]:
+    values: list[str] = []
+    for hive in ("HKLM", "HKCU"):
+        for key in (
+            r"SOFTWARE\IAR Systems\Embedded Workbench\5.0\EWARM",
+            r"SOFTWARE\WOW6432Node\IAR Systems\Embedded Workbench\5.0\EWARM",
+            r"SOFTWARE\IAR Systems\Embedded Workbench\5.0\Locations",
+            r"SOFTWARE\WOW6432Node\IAR Systems\Embedded Workbench\5.0\Locations",
+        ):
+            for name in ("InstallPath", "LastInstallPath", "ExePath"):
+                value = _registry_read(hive, key, name)
+                if value:
+                    values.append(value)
+            for subkey in _registry_subkeys(hive, key):
+                for name in ("InstallPath", "LastInstallPath", "ExePath"):
+                    value = _registry_read(hive, f"{key}\\{subkey}", name)
+                    if value:
+                        values.append(value)
+    for entry in _windows_uninstall_entries():
+        if re.search(r"IAR Embedded Workbench", entry["name"], re.IGNORECASE):
+            if entry["location"]:
+                values.append(entry["location"])
+            if entry["icon"]:
+                values.append(entry["icon"].split(",")[0])
+    for name in ("MCU_BUILD_IAR", "IAR_ROOT", "EWARM_ROOT"):
+        value = os.environ.get(name, "")
+        if value:
+            values.append(value)
+    return _dedupe_paths(
+        [
+            candidate
+            for value in values
+            for candidate in _iar_build_path_candidates(value)
+        ]
+    )
+
+
+def _jlink_candidates(executable: str) -> list[Path]:
+    roots: list[Path] = []
+    for name in ("JLINK_ROOT", "SEGGER_ROOT"):
+        value = os.environ.get(name, "")
+        if value and (path := _expand_path(value)) is not None:
+            roots.append(path)
+    for entry in _windows_uninstall_entries():
+        if re.search(r"SEGGER|J-Link", entry["name"], re.IGNORECASE):
+            for value in (entry["location"], entry["icon"]):
+                if value and (path := _expand_path(value.split(",")[0])) is not None:
+                    roots.append(
+                        path.parent if path.name.casefold() == "jlink.exe" else path
+                    )
+    for base in (
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("ProgramFiles(x86)", ""),
+        "C:/Program Files",
+        "C:/Program Files (x86)",
+    ):
+        if base:
+            roots.append(Path(base) / "SEGGER")
+    candidates: list[Path] = []
+    for root in _dedupe_paths(roots):
+        candidates.extend(
+            [
+                root / executable,
+                *sorted(root.glob(f"JLink*/{executable}")),
+            ]
+        )
+    return _dedupe_paths(candidates)
+
+
+def _gnu_arm_candidates(executable: str) -> list[Path]:
+    roots: list[Path] = []
+    for name in ("MCU_GCC_ROOT", "GCC_ROOT", "ARM_GCC_ROOT"):
+        value = os.environ.get(name, "")
+        if value and (path := _expand_path(value)) is not None:
+            roots.append(path)
+    for base in (
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+    ):
+        if not base:
+            continue
+        directory = Path(base)
+        roots.extend(sorted(directory.glob("GNU Arm Embedded Toolchain/*/bin")))
+        roots.extend(sorted(directory.glob("Arm GNU Toolchain arm-none-eabi/*/bin")))
+    home = Path.home()
+    roots.extend(sorted((home / ".eide" / "tools").glob("*/bin")))
+    for entry in _windows_uninstall_entries():
+        if re.search(
+            r"GNU Arm Embedded Toolchain|Arm GNU Toolchain",
+            entry["name"],
+            re.IGNORECASE,
+        ):
+            for value in (entry["location"], entry["icon"]):
+                path = _expand_path(value.split(",")[0]) if value else None
+                if path is not None:
+                    roots.append(
+                        path.parent if path.suffix.casefold() == ".exe" else path
+                    )
+    candidates = [
+        root / executable
+        if root.name.casefold() == "bin"
+        else root / "bin" / executable
+        for root in roots
+    ]
+    for base in (
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("ProgramFiles", ""),
+    ):
+        if base:
+            candidates.append(Path(base) / "PuyaSDE" / "tool" / "bin" / executable)
+    return _dedupe_paths(candidates)
+
+
+def _openocd_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    for name in ("MCU_OPENOCD", "OPENOCD_ROOT"):
+        value = os.environ.get(name, "")
+        if value and (path := _expand_path(value)) is not None:
+            if path.name.casefold() == "openocd.exe":
+                candidates.append(path)
+            else:
+                candidates.extend([path / "openocd.exe", path / "bin" / "openocd.exe"])
+    for base in (
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("ProgramFiles", ""),
+    ):
+        if base:
+            directory = Path(base)
+            candidates.append(directory / "PuyaSDE" / "openocd" / "bin" / "openocd.exe")
+            candidates.extend(sorted(directory.glob("OpenOCD*/bin/openocd.exe")))
+            candidates.extend(sorted(directory.glob("openocd*/bin/openocd.exe")))
+    for value in ("C:/msys64/mingw64/bin/openocd.exe",):
+        candidates.append(Path(value))
+    for entry in _windows_uninstall_entries():
+        if re.search(r"OpenOCD", entry["name"], re.IGNORECASE) and entry["location"]:
+            candidates.append(Path(entry["location"]) / "bin" / "openocd.exe")
+    return _dedupe_paths(candidates)
+
+
+def _make_candidates() -> list[Path]:
+    home = Path.home()
+    candidates = [
+        home / ".eide" / "bin" / "builder" / "msys" / "bin" / "make.exe",
+        Path("C:/msys64/usr/bin/make.exe"),
+        Path("C:/msys64/mingw64/bin/mingw32-make.exe"),
+    ]
+    for name in ("MCU_MAKE", "MAKE_ROOT"):
+        value = os.environ.get(name, "")
+        path = _expand_path(value) if value else None
+        if path is not None:
+            candidates.append(
+                path if path.suffix.casefold() == ".exe" else path / "make.exe"
+            )
+    for base in (
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("ProgramFiles", ""),
+    ):
+        if base:
+            directory = Path(base)
+            candidates.append(directory / "PuyaSDE" / "msys" / "bin" / "make.exe")
+            candidates.append(directory / "Git" / "usr" / "bin" / "make.exe")
+    return _dedupe_paths(candidates)
+
+
+def _cmake_candidates() -> list[Path]:
+    candidates: list[Path] = []
+    for name in ("MCU_CMAKE", "CMAKE_ROOT"):
+        value = os.environ.get(name, "")
+        path = _expand_path(value) if value else None
+        if path is not None:
+            candidates.append(
+                path
+                if path.name.casefold() == "cmake.exe"
+                else path / "bin" / "cmake.exe"
+            )
+    for base in (
+        os.environ.get("ProgramFiles", ""),
+        os.environ.get("ProgramFiles(x86)", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+    ):
+        if base:
+            directory = Path(base)
+            candidates.append(directory / "CMake" / "bin" / "cmake.exe")
+            candidates.append(directory / "Programs" / "CMake" / "bin" / "cmake.exe")
+            candidates.extend(
+                sorted(
+                    directory.glob(
+                        "Microsoft Visual Studio/*/*/Common7/IDE/CommonExtensions/"
+                        "Microsoft/CMake/CMake/bin/cmake.exe"
+                    )
+                )
+            )
+    return _dedupe_paths(candidates)
+
+
+def _pyocd_candidates() -> list[Path]:
+    name = "pyocd.exe" if sys.platform == "win32" else "pyocd"
+    python_dir = Path(sys.executable).resolve().parent
+    candidates = [python_dir / name, python_dir / "Scripts" / name]
+    for base in (
+        os.environ.get("APPDATA", ""),
+        os.environ.get("LOCALAPPDATA", ""),
+    ):
+        if base:
+            candidates.extend(sorted(Path(base).glob(f"Python*/Scripts/{name}")))
+            candidates.extend(
+                sorted(Path(base).glob(f"Programs/Python/Python*/Scripts/{name}"))
+            )
+    candidates.append(Path.home() / ".local" / "bin" / name)
+    return _dedupe_paths(candidates)
+
+
+def _unify_builder_candidates() -> list[Path]:
+    home = Path.home()
+    candidates: list[Path] = []
+    for base in (
+        home / ".vscode" / "extensions",
+        home / ".vscode-insiders" / "extensions",
+        home / ".cursor" / "extensions",
+        home / ".vscode-server" / "extensions",
+    ):
+        candidates.extend(
+            sorted(
+                base.glob("cl.eide-*/res/tools/win32/unify_builder/unify_builder.exe")
             )
         )
-    if key == "jlink":
-        return sorted(Path("C:/Program Files/SEGGER").glob("JLink*/JLink.exe"))
-    if key == "jlink_gdb":
-        return sorted(
-            Path("C:/Program Files/SEGGER").glob("JLink*/JLinkGDBServerCL.exe")
+    return _dedupe_paths(candidates)
+
+
+def known_tool_candidates(key: str) -> list[Path]:
+    if key == "uv4":
+        home = Path.home()
+        return _dedupe_paths(
+            [
+                *_keil_uv4_candidates(),
+                Path(os.environ.get("LOCALAPPDATA", home / "AppData" / "Local"))
+                / "Keil_v5"
+                / "UV4"
+                / "UV4.exe",
+                Path("C:/Program Files (x86)/Keil_v5/UV4/UV4.exe"),
+                Path("C:/Program Files/Keil_v5/UV4/UV4.exe"),
+                Path("C:/Keil_v5/UV4/UV4.exe"),
+            ]
         )
+    if key == "iarbuild":
+        return _iar_build_candidates()
+    if key in {"gcc", "gdb"}:
+        name = "arm-none-eabi-gcc.exe" if key == "gcc" else "arm-none-eabi-gdb.exe"
+        return _gnu_arm_candidates(name)
+    if key == "make":
+        return _make_candidates()
+    if key == "cmake":
+        return _cmake_candidates()
+    if key == "unify_builder":
+        return _unify_builder_candidates()
+    if key == "jlink":
+        return _jlink_candidates("JLink.exe")
+    if key == "jlink_gdb":
+        return _jlink_candidates("JLinkGDBServerCL.exe")
+    if key == "openocd":
+        return _openocd_candidates()
+    if key == "pyocd":
+        return _pyocd_candidates()
+    if key == "probe_rs":
+        return [Path.home() / ".cargo" / "bin" / "probe-rs.exe"]
+    return []
+
+
+_TOOL_ENV_VARS = {
+    "uv4": ("MCU_UV4", "KEIL_ROOT", "KEIL_PATH"),
+    "iarbuild": ("MCU_BUILD_IAR", "IAR_ROOT", "EWARM_ROOT"),
+    "gcc": ("MCU_GCC_ROOT", "GCC_ROOT", "ARM_GCC_ROOT"),
+    "gdb": ("MCU_GCC_ROOT", "GCC_ROOT", "ARM_GCC_ROOT"),
+    "make": ("MCU_MAKE", "MAKE_ROOT"),
+    "cmake": ("MCU_CMAKE", "CMAKE_ROOT"),
+    "openocd": ("MCU_OPENOCD", "OPENOCD_ROOT"),
+    "jlink": ("JLINK_ROOT", "SEGGER_ROOT"),
+    "jlink_gdb": ("JLINK_ROOT", "SEGGER_ROOT"),
+    "probe_rs": ("PROBE_RS",),
+}
+
+
+def env_tool_candidates(key: str) -> list[Path]:
+    """Explicit environment overrides, checked before PATH."""
+    values = [
+        os.environ.get(name, "")
+        for name in _TOOL_ENV_VARS.get(key, ())
+        if os.environ.get(name, "")
+    ]
+    if key == "uv4":
+        return _dedupe_paths(
+            [
+                candidate
+                for value in values
+                for candidate in _keil_uv4_path_candidates(value)
+            ]
+        )
+    if key == "iarbuild":
+        return _dedupe_paths(
+            [
+                candidate
+                for value in values
+                for candidate in _iar_build_path_candidates(value)
+            ]
+        )
+    if key in {"jlink", "jlink_gdb"}:
+        executable = "JLink.exe" if key == "jlink" else "JLinkGDBServerCL.exe"
+        candidates: list[Path] = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            if path.name.casefold() == executable.casefold():
+                candidates.append(path)
+            else:
+                candidates.extend(
+                    [path / executable, *sorted(path.glob(f"JLink*/{executable}"))]
+                )
+        return _dedupe_paths(candidates)
+    if key in {"gcc", "gdb"}:
+        executable = (
+            "arm-none-eabi-gcc.exe" if key == "gcc" else "arm-none-eabi-gdb.exe"
+        )
+        candidates = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            candidates.append(
+                path
+                if path.name.casefold() == executable.casefold()
+                else path / "bin" / executable
+            )
+        return _dedupe_paths(candidates)
+    if key == "openocd":
+        candidates = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            candidates.extend(
+                [path, path / "openocd.exe", path / "bin" / "openocd.exe"]
+                if path.name.casefold() != "openocd.exe"
+                else [path]
+            )
+        return _dedupe_paths(candidates)
+    if key == "make":
+        candidates = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            candidates.extend(
+                [path, path / "make.exe", path / "bin" / "make.exe"]
+                if path.suffix.casefold() != ".exe"
+                else [path]
+            )
+        return _dedupe_paths(candidates)
+    if key == "cmake":
+        candidates = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            candidates.extend(
+                [path, path / "cmake.exe", path / "bin" / "cmake.exe"]
+                if path.name.casefold() != "cmake.exe"
+                else [path]
+            )
+        return _dedupe_paths(candidates)
+    if key == "probe_rs":
+        candidates = []
+        for value in values:
+            path = _expand_path(value)
+            if path is None:
+                continue
+            candidates.append(
+                path
+                if path.name.casefold() == "probe-rs.exe"
+                else path / "probe-rs.exe"
+            )
+        return _dedupe_paths(candidates)
     return []
 
 
@@ -96,15 +668,30 @@ def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
     override = tools.get(key)
     if override is not None and (not isinstance(override, str) or not override.strip()):
         raise ValueError(f"tools.{key} 应为非空路径或命令名")
-    for name in (override,) if override else defaults:
-        found = shutil.which(name, path=os.environ.get("PATH", os.defpath))
-        if found:
-            resolved = Path(found).resolve()
-            if key == "jlink" and any(
-                part in resolved.as_posix().casefold() for part in ("/java/", "/jdk")
-            ):
-                continue
-            return str(resolved)
+    if override:
+        found = shutil.which(override, path=os.environ.get("PATH", os.defpath))
+        if not found:
+            return None
+        resolved = Path(found).resolve()
+        if key == "jlink" and any(
+            part in resolved.as_posix().casefold() for part in ("/java/", "/jdk")
+        ):
+            return None
+        return str(resolved)
+    else:
+        for candidate in env_tool_candidates(key):
+            if candidate.is_file():
+                return str(candidate.resolve())
+        for name in defaults:
+            found = shutil.which(name, path=os.environ.get("PATH", os.defpath))
+            if found:
+                resolved = Path(found).resolve()
+                if key == "jlink" and any(
+                    part in resolved.as_posix().casefold()
+                    for part in ("/java/", "/jdk")
+                ):
+                    continue
+                return str(resolved)
     for candidate in known_tool_candidates(key):
         if candidate.is_file():
             return str(candidate.resolve())
@@ -112,11 +699,18 @@ def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
 
 
 def diagnose_environment(tools: dict) -> dict:
+    native = {key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()}
+    missing = [key for key, value in native.items() if not value]
     return {
         "python": {"executable": sys.executable, "version": sys.version.split()[0]},
-        "native_tools": {
-            key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()
-        },
+        "native_tools": native,
+        "missing_tools": missing,
+        "hint": (
+            "只请用户提供当前任务实际需要的工具完整路径，并用 workflow tool --name <key> "
+            "--path <path> 登记到 mcustudio.json；不要递归搜索磁盘。"
+            if missing
+            else ""
+        ),
         "python_modules": {
             package: {
                 "module": name,
@@ -994,10 +1588,16 @@ def main(argv=None) -> int:
     as_json = "--json" in argv
     action = "workflow"
     parser = Parser(description="只读工程规划、工具链诊断与组合推荐")
-    parser.add_argument("action", choices=("plan", "diagnose", "doctor", "recommend"))
+    parser.add_argument(
+        "action", choices=("plan", "diagnose", "doctor", "recommend", "tool")
+    )
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
     parser.add_argument("--project", type=Path)
     parser.add_argument("--tool-config", type=Path, help="用户级工具路径 JSON 文件")
+    parser.add_argument(
+        "--name", choices=tuple(NATIVE_TOOLS), help="tool 动作要登记的工具名"
+    )
+    parser.add_argument("--path", help="tool 动作要登记的工具完整路径")
     parser.add_argument(
         "--build-profile", help="Keil Target、GCC Build Preset 或 EIDE 配置"
     )
@@ -1014,6 +1614,19 @@ def main(argv=None) -> int:
         args.workspace = args.workspace.resolve(strict=True)
         if not args.workspace.is_dir():
             raise ValueError("工作区应为目录")
+        if action == "tool":
+            if not args.name or not args.path:
+                raise ValueError("tool 动作需要 --name 和 --path")
+            payload = {
+                "status": "ok",
+                "action": action,
+                "summary": f"已登记 {args.name} 路径",
+                "details": remember_tool(args.workspace, args.name, args.path),
+            }
+            if as_json:
+                sys.stdout.reconfigure(encoding="utf-8")
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+            return 0
         config = section(
             read_object(args.workspace / ".embeddedskills" / "config.json"),
             "workflow",
@@ -1023,7 +1636,10 @@ def main(argv=None) -> int:
         )
         if args.tool_config and not args.tool_config.is_file():
             raise ValueError(f"找不到工具配置：{args.tool_config}")
-        tools = section(read_object(config_path), "tools")
+        tools = {
+            **project_tool_paths(args.workspace),
+            **section(read_object(config_path), "tools"),
+        }
         projects, artifacts = discover(args.workspace)
         steps = [plan_build(args, config, tools, projects)]
         steps.extend(

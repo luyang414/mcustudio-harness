@@ -1,19 +1,21 @@
 ---
 name: serial
 description: >-
-  Embedded serial debugging tool for scanning ports, real-time monitoring, sending data, logging, and Hex
-  view. Supports running single or batched commands through a local serial port in MCU, RTOS, or embedded
-  Linux shells. Use when the user mentions serial ports, COM ports, UART, AT command debugging, baud rate,
-  Hex streams, serial log capture, serial monitoring, MCU output, or binary protocol bring-up. For flashing
-  or debugging only, use the matching probe Skill; for a remote shell or SSH use the terminal-session Skill.
+  Host-side serial I/O for scanning local ports, monitoring device output, capturing logs and raw hex,
+  sending bytes, and running commands in an MCU, RTOS, or embedded Linux serial shell.
+  Use for COM/tty ports, UART observation, AT commands, and binary protocol bring-up.
+  Use firmware-workflow to create or change device-side peripheral code or serial output.
+  Use the matching probe Skill for flashing, and terminal-session for remote shells or SSH.
 metadata:
-  keywords: "串口,COM 口,UART,AT 命令,波特率,Hex,串口抓日志,串口监控,MCU 输出,二进制协议,串口调试,看看串口输出,发个 AT 命令,抓一下日志"
+  keywords: "串口,COM 口,UART,AT 命令,波特率,Hex,串口日志,串口抓日志,串口监控,MCU 输出,二进制协议,串口调试,看看串口输出,发个 AT 命令,抓一下日志"
 argument-hint: "[scan|monitor|send|hex|log|mux|shell] ..."
 ---
 
 # Serial — 嵌入式串口调试工具
 
 统一提供端口发现、实时监控、数据发送、日志记录、Hex 查看和设备 Shell 操作。
+
+本轮要在固件中增加或修改串口输出时，先用 `read_skill(name="firmware-workflow", path="references/peripheral-integration.md")` 走外设接入流程。需要电脑端收发或验证时再用本 Skill。
 
 ## 运行依赖
 
@@ -90,10 +92,18 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
 4. `monitor / send / hex / log` 使用解析后的连接参数
 5. 若未指定 `port`，自动扫描系统串口：
    - 唯一候选：自动使用并写入工程配置
-   - 多候选：返回列表让用户选择
+   - 按自动扫描规则筛选后仍有多个候选：返回列表让用户选择
 6. 成功执行后，将确认的参数写回工程配置
 7. 运行对应脚本并输出结构化结果
 8. 失败时优先反馈端口占用、驱动、波特率和编码问题
+
+## 常见串口问题
+
+| 现象 | 取证与复验 |
+| --- | --- |
+| 打不开端口或没有输出 | 打不开时看原始错误，核对驱动、COM 口和进程占用。能打开但没有字节时，确认当前固件是否走到输出路径，核对 MCU TX → 转接器 RX、共地、电平，以及两端波特率、数据位、校验、停止位和流控。用已确认的参数做短时原始抓包。 |
+| 中文偶发 `�` 或连续乱码 | 用 `hex` 采集原始字节，按捕获顺序拼接相邻数据块，再按约定编码解码。完整字节能解码时检查监视工具的分块解码和终端编码。原始字节就不符时先核对串口帧参数，再对比固件里的目标输出。 |
+| 看到字面的 `\r` 或换行异常 | 先区分日志的 JSON 转义与设备实际字节。CRLF 的原始字节为 `0D 0A`，字面 `\r` 后接 LF 为 `5C 72 0A`。如果固件字面量已有异常，按构建 Skill 的编译器诊断取证。修复后在已约定的范围内按相同参数复抓一条完整输出。 |
 
 ## 脚本调用
 
@@ -213,9 +223,9 @@ mux 进程 PID 保存到 `.embeddedskills/state/serial.json` 的 `serial_mux` �
 
 ## 核心规则
 
-- 不自动猜测波特率；发现多个候选串口时不自动选择端口
-- 参数解析优先级：CLI > 工程级配置 > 状态文件 > 默认值
-- 未指定 `port` 时自动扫描，唯一候选自动写入配置，多候选需用户选择
+- 对接现有固件时，波特率、帧格式和编码以工程或对端配置为准。表中的默认值仅用于参数解析，无法说明板上实际配置。
+- 参数解析优先级为 CLI、工程级配置、状态文件、默认值。
+- 未指定 `port` 时按上面的自动扫描规则选端口，仍有多个候选时请用户选择。
 - 成功执行后，确认的参数自动写回 `.embeddedskills/config.json`
 - 未明确说明用途时不主动发送任何串口数据
 - `--json` 输出的持续流使用 JSON Lines，摘要写 stderr 不污染数据流

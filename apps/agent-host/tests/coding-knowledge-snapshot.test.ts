@@ -241,6 +241,23 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
   })
 
+  it('accepts a conversation with a missing pinned version and reports the knowledge gap', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const installed = store.install(buildSkill())
+    writeProject(root, 'DEMO-1', 'LQFP48', [{ skillId: installed.skillId, version: '0.0.1', contentFingerprint: installed.contentFingerprint }])
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
+    await service.start()
+    expect(await service.createSession('stale-knowledge')).toBeTruthy()
+    expect(await service.prompt('hi')).toBe(true)
+    expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
+      status: 'snapshot',
+      problem: expect.stringContaining('0.0.1'),
+    })
+    expect(service.snapshot().coding?.queue?.recovery).toBeUndefined()
+  })
+
   it('adopts a changed project lock on the next turn', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()

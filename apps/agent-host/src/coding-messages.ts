@@ -1,10 +1,7 @@
-import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, usartProposalAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
 import type { SemanticEvent } from '@agent-desktop/event-store'
-import { projectMcuEvidence } from './mcu-evidence.js'
-
-export interface McuEvidenceScope { readonly sessionId: string; readonly skillsRoot: string }
 
 type Message = HostMessageEntry['message']
 type Assistant = Extract<Message, { role: 'assistant' }>
@@ -124,7 +121,7 @@ function toolImageAttachments(content: unknown, anchor: string | undefined): Cod
   return images.length === 0 ? undefined : images
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent' | 'knowledgeEvidence' | 'usartProposal'> {
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent' | 'knowledgeEvidence'> {
   const details = result.details as Record<string, unknown> | undefined
   let subagent: CodingToolCallView['subagent']
   if (details !== undefined && typeof details['childSessionId'] === 'string' && typeof details['roleName'] === 'string') {
@@ -134,11 +131,6 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
   if (!isError && details?.['knowledgeEvidence'] !== undefined) {
     try { knowledgeEvidence = knowledgeQueryEvidenceAt(details['knowledgeEvidence'], 'knowledgeEvidence') }
     catch { /* Keep text when an older or malformed receipt cannot supply locators. */ }
-  }
-  let usartProposal: CodingToolCallView['usartProposal']
-  if (!isError && details?.['usartProposal'] !== undefined) {
-    try { usartProposal = usartProposalAt(details['usartProposal'], 'usartProposal') }
-    catch { /* Ignore malformed proposal details. */ }
   }
   const exitCode = details?.['exitCode']
   const text = result.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
@@ -155,14 +147,13 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
   const images = toolImageAttachments(result.content, anchor)
   return {
     status: subagentStatus ?? (details?.['aborted'] === true ? 'cancelled' : isError || details?.['timedOut'] === true || (typeof exitCode === 'number' && exitCode !== 0) ? 'failed' : 'completed'),
-    result: toolViewText(text + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
+    result: toolViewText(text + (typeof details?.['projectHookSummary'] === 'string' ? '\n' + details['projectHookSummary'] : '') + (typeof details?.['diffOmitted'] === 'string' ? `\n${details['diffOmitted']}` : ''), fullText),
     ...(typeof exitCode === 'number' && Number.isSafeInteger(exitCode) && exitCode >= -0x8000_0000 && exitCode <= 0xffff_ffff ? { exitCode } : {}),
     ...(typeof details?.['diff'] === 'string' ? { diff: toolViewText(details['diff'], fullText) } : {}),
     ...(truncated ? { truncated: true } : {}),
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
     ...(subagent === undefined ? {} : { subagent }),
-    ...(usartProposal === undefined ? {} : { usartProposal }),
     ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
     ...(images === undefined ? {} : { images }),
     ...(images !== undefined && typeof details?.['path'] === 'string' ? { imagePath: details['path'] } : {}),
@@ -215,10 +206,8 @@ export function projectCodingMessages(
   supportsImages = true,
   predecessorId?: string,
   fullText = false,
-  mcu?: McuEvidenceScope,
 ): readonly CodingMessageView[] {
   const messages: CodingMessageView[] = []
-  const results = mcu === undefined ? undefined : projectMcuEvidence(history, mcu.sessionId, mcu.skillsRoot)
   const unresolved = new Map<string, { turnId: string; block: ToolBlock }>()
   let previous = predecessorId
   let turnId = 'root'
@@ -318,7 +307,6 @@ export function projectCodingMessages(
       && usage.input + usage.output + usage.cacheRead + usage.cacheWrite === usage.totalTokens
       ? { inputTokens: usage.input, outputTokens: usage.output, cacheReadTokens: usage.cacheRead, cacheWriteTokens: usage.cacheWrite, totalTokens: usage.totalTokens } : undefined
     messages.push({ id, ...(sourceId === undefined ? {} : { sourceId }), turnId, timestamp: message.timestamp, role: message.role, state, blocks,
-      ...(sourceId === undefined || !results?.has(sourceId) ? {} : { observations: results.get(sourceId)! }),
       ...(requestId === undefined ? {} : { requestId }),
       ...(pendingContext.length === 0 ? {} : { contextInjections: pendingContext }),
       ...(retry === undefined ? {} : { retry }),
@@ -339,8 +327,7 @@ export function projectCodingMessages(
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp,
-          ...(mcu === undefined || call.block.name !== 'exec_command' ? {} : { resultSourceId: entry.id }) })
+        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
         unresolved.delete(call.block.id)
       }

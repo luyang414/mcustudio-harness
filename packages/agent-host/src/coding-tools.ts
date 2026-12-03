@@ -5,6 +5,7 @@ import { dirname, relative, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import {
   ApprovalLedger,
+  wrapUntrusted,
   type HostToolResult,
   type ToolDefinition,
 } from '@agent-desktop/runtime-pi'
@@ -37,6 +38,8 @@ export interface CodingToolsOptions {
   planMode?: boolean
   /** 文件改动回调：用于 UI 的 changedFiles 与后续撤回。 */
   onFileChanged?: (path: string) => void
+  afterFileWrite?: (tool: 'Write' | 'Edit', path: string, signal?: AbortSignal) =>
+    Promise<{ summary: string; feedback?: string } | undefined>
   /** 首次改动前的快照；null 表示新建文件，directory 表示原空目录。返回 false 表示该路径无法安全撤回（已有外部修改）。 */
   onFileBeforeChange?: (path: string, before: Buffer | null | 'directory') => boolean | void
   /** 把与某路径关联的另一个路径也标记为不可安全撤回（移动时的成对关系）。 */
@@ -483,7 +486,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         required: ['path', 'content'],
         additionalProperties: false,
       }),
-      async execute(_toolCallId: string, params: unknown) {
+      async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
         const p = params as Record<string, unknown>
         const absolute = pathInside(root, String(p['path'] ?? ''))
         const content = String(p['content'] ?? '')
@@ -492,7 +495,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         // 只有实际写入成功后才登记备份；失败写入不能污染撤回快照。
         options.onFileBeforeChange?.(displayPath(root, absolute), before)
         options.onFileChanged?.(displayPath(root, absolute))
-        return textResult(`wrote ${displayPath(root, absolute)} (${Buffer.byteLength(content, 'utf8')} bytes)`, {
+        const check = await options.afterFileWrite?.('Write', displayPath(root, absolute), signal)
+        const feedback = check?.feedback === undefined ? '' : '\n' + wrapUntrusted('project-hook', check.feedback)
+        return textResult(`wrote ${displayPath(root, absolute)} (${Buffer.byteLength(content, 'utf8')} bytes)` + feedback, {
+          ...(check === undefined || check.feedback !== undefined ? {} : { projectHookSummary: check.summary }),
           path: displayPath(root, absolute),
           bytes: Buffer.byteLength(content, 'utf8'),
           ...fileDiffDetails(displayPath(root, absolute), before, content),
@@ -521,7 +527,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         required: ['path', 'edits'],
         additionalProperties: false,
       }),
-      async execute(_toolCallId: string, params: unknown) {
+      async execute(_toolCallId: string, params: unknown, signal?: AbortSignal) {
         const p = params as Record<string, unknown>
         const absolute = pathInside(root, String(p['path'] ?? ''))
         const beforeBuffer = readFileSync(absolute)
@@ -538,7 +544,10 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
         atomicWrite(absolute, after)
         options.onFileBeforeChange?.(displayPath(root, absolute), beforeBuffer)
         options.onFileChanged?.(displayPath(root, absolute))
-        return textResult(`edited ${displayPath(root, absolute)}`, {
+        const check = await options.afterFileWrite?.('Edit', displayPath(root, absolute), signal)
+        const feedback = check?.feedback === undefined ? '' : '\n' + wrapUntrusted('project-hook', check.feedback)
+        return textResult(`edited ${displayPath(root, absolute)}` + feedback, {
+          ...(check === undefined || check.feedback !== undefined ? {} : { projectHookSummary: check.summary }),
           path: displayPath(root, absolute),
           diff: simpleDiff(root, absolute, before, after),
           ...fileDiffDetails(displayPath(root, absolute), beforeBuffer, after),

@@ -238,7 +238,7 @@ function parseTemplateManifest(directory: string): { readonly name: string; read
   if (!Array.isArray(value['supports']) || value['supports'].length === 0) fail('template_invalid', 'supports is empty')
   const supports = value['supports'].map(supportAt).filter((support, index, rows) =>
     rows.findIndex(row => row.series === support.series && row.part === support.part && row.packageName === support.packageName
-      && row.library === support.library && row.toolchain === support.toolchain) === index)
+      && row.library === support.library && row.toolchain === support.toolchain && row.sdkVersion === support.sdkVersion) === index)
   const skill = value['skill']
   if (!isRecord(skill) || skill['entry'] !== 'SKILL.md' || !Array.isArray(skill['references'])
     || !skill['references'].every(reference => typeof reference === 'string' && isProjectSkillRelativePath(reference))

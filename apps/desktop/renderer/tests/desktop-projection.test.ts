@@ -409,7 +409,7 @@ describe('DSH journal projection', () => {
     const snapshot = new SessionJournal().update(bounded)[0]
     expect(snapshot?.type).toBe('snapshot')
     expect(snapshot?.type === 'snapshot' && snapshot.assistantStream).toMatchObject({
-      activeAttempt: { turn: 119, step: 0 },
+      activeAttempt: { turn: 120, step: 0 },
     })
     expect(sessionProjection(bounded).values).toMatchObject({
       tokenUsage: { uncachedInputTokens: 500, outputTokens: 120, cacheReadTokens: 30, cacheWriteTokens: 5 },
