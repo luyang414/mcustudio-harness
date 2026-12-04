@@ -14,10 +14,10 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type CodingAction, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, waitForPendingHostExits, type HostClient } from './host-client.js'
-import { startReplacementHost } from './workspace-host.js'
+import { createWorkspaceFocusResume, projectHostView, publishWorkspaceSwitch, routeWorkspaceWindow, startReplacementHost, WorkspaceBootError } from './workspace-host.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
 import { listInstalledFontFamilies } from './font-catalog.js'
@@ -34,10 +34,12 @@ import { notificationStatus, parseNotificationEvent, shouldShowNotification, TES
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
-import { mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
+import { hasArchiveActivity, mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
 import { inspectProjectHook, setProjectHookEnabled } from '@agent-desktop/desktop-host/project-hooks'
-import { readCodingSessionCatalog } from '@agent-desktop/desktop-host/session-catalog'
-import { bestHistoricalSessionId, lastSessionIdFor } from './session-start.js'
+import { readCodingSessionCatalog, readCodingSessionEntries, renameSavedCodingSession } from '@agent-desktop/desktop-host/session-catalog'
+import { workspaceFiles } from '@agent-desktop/desktop-host/workspace-files'
+import { readScopedWorkspaceFile, workspaceFileProjectKey, type WorkspaceFileTransition } from './scoped-workspace-files.js'
+import { bestHistoricalSessionId, codingStartupTarget, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
 import { SettingsDocument } from './settings-document.js'
@@ -49,6 +51,7 @@ import { ProjectWindowRegistry } from './project-window-registry.js'
 import { prepareProjectKnowledgeAssociation, readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { inspectProjectFiles } from './project-mcu.js'
 import type { ProjectKnowledgeAssociationInput } from './project-details.js'
+import { registerBoardImportIpc } from './board-import/ipc.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
@@ -73,7 +76,7 @@ import type { AccountLoginInput, AccountRegisterInput, AccountMailCodeInput, Acc
 import { loadEnvFiles } from './env-file.js'
 import { assertWorkspaceRootOutsideData, prepareAppPaths, readableWorkspaceStateRoot, resolveAppPaths } from './app-paths.js'
 import { applyImport, clearCache, dataStorageStatus, deleteWorkspaceData, discardImport, DSH_DRAFT_KEY, exportData, MAX_DSH_DRAFTS, prepareImport, resetData, workspaceDraftDeletionScript } from './data-storage.js'
-import { queryWorkspaces } from './query-workspaces.js'
+import { queryWhileCurrent, queryWorkspaces } from './query-workspaces.js'
 
 
 const require = createRequire(import.meta.url)
@@ -293,7 +296,18 @@ let dataMaintenance = false
 let dataRestartPending = false
 /** 工程窗与首页的登记表；窗口本身由 main 持有，登记表只做身份与去重。 */
 const projectWindows = new ProjectWindowRegistry()
+const lastWindowSessions = new Map<string, string>()
 const windowsById = new Map<string, InstanceType<typeof BrowserWindow>>()
+const workspaceFocusResume = createWorkspaceFocusResume(() => workspaceBusy, windowId => {
+  const target = windowsById.get(windowId)
+  return target !== undefined && !target.isDestroyed() && target.isFocused()
+}, windowId => { void resumeDshProject(windowId) })
+
+function setWorkspaceBusy(busy: boolean): void {
+  workspaceBusy = busy
+  if (!busy) workspaceFocusResume.onIdle()
+}
+
 let homeWindow: InstanceType<typeof BrowserWindow> | undefined
 /** 工程根持久化：重启后仍能把操作记录落回原工程。 */
 const projectRoots = new Set<string>()
@@ -359,9 +373,25 @@ function registeredFrame(event: Electron.IpcMainInvokeEvent): Electron.WebConten
 
 function pushView(): void {
   const view = client.view()
+  const hostProjectKey = hostBindings.get(client)?.projectKey
+  for (const [id, candidate] of windowsById) {
+    if (candidate.isDestroyed() || projectWindows.isHomeWindow(id)) continue
+    const visible = localDsh ? projectHostView(view, hostProjectKey, projectWindows.window(id)?.projectKey) : view
+    const coding = visible.snapshot?.coding
+    if (localDsh && coding !== undefined) lastWindowSessions.set(id, coding.sessionId)
+    candidate.webContents.send('desktop:view', visible)
+  }
+}
+
+function selectSessionInWindow(windowId: string, workspaceId: string, sessionId: string, replacing?: string): void {
+  const target = windowsById.get(windowId)
+  if (target !== undefined && !target.isDestroyed()) target.webContents.send('desktop:dsh-select-session', `${workspaceId}:${sessionId}`, replacing)
+}
+
+function pushWorkspaceCatalogChange(): void {
   for (const candidate of windowsById.values()) {
     if (candidate.isDestroyed() || projectWindows.isHomeWindow(idOf(candidate))) continue
-    candidate.webContents.send('desktop:view', view)
+    candidate.webContents.send('desktop:dsh-workspace-catalog-changed')
   }
 }
 
@@ -409,10 +439,11 @@ function configuredPiAgentDir(): string | undefined {
   return value
 }
 
-interface HostBinding { readonly root: string; readonly workspaceId: string; readonly stateRoot: string }
+interface HostBinding { readonly root: string; readonly projectKey: string; readonly workspaceId: string; readonly stateRoot: string; readonly startupSessionId?: string }
 const hostBindings = new WeakMap<HostClient, HostBinding>()
+const pendingCodingActions = new WeakMap<HostClient, Set<CodingAction>>()
 
-function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: string): HostClient {
+function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: string, targetSessionId?: string): HostClient {
   // Host 永远拿真实路径，不能拿 junction 别名：运行期间 junction 改指后，
   // 旧 Host 仍按原路径写状态，会把 A 的会话写到 B。
   const hostRoot = workspaceRealPath(root)
@@ -420,6 +451,10 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
   const boundWorkspaceId = workspaceId ?? persistedWorkspaceId(hostRoot)
   // 不做旧 workspace 状态迁移：新状态根从空开始，旧 .mcu-desktop 保留但不读写。
   const stateRoot = readableWorkspaceStateRoot({ paths: appPaths, workspaceId: boundWorkspaceId })
+  const preferred = targetSessionId ?? process.env.MCU_SESSION_ID
+  const startup = localDsh && mode === 'coding'
+    ? codingStartupTarget(stateRoot, boundWorkspaceId, new Set(readSessionState(appPaths.home).archivedSessionIds), preferred)
+    : { sessionId: preferred ?? lastSessionIdFor(stateRoot) ?? 'desktop-session' }
   const mcpConfigPath = mcpConfigPathFor(stateRoot, mode)
   const piAgentDir = configuredPiAgentDir()
   const packagedRg = app.isPackaged ? join(process.resourcesPath, 'rg.exe') : undefined
@@ -446,7 +481,7 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
       },
     }),
     workspaceRoot: hostRoot,
-    sessionId: process.env.MCU_SESSION_ID ?? lastSessionIdFor(stateRoot) ?? 'desktop-session',
+    ...startup,
     mode,
     nextViewRevision: () => ++viewRevision,
     onView: () => {
@@ -455,7 +490,7 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
     },
   })
   // 绑定在创建时固定：Host 断线后 snapshot 不可用时，重启仍使用原工程身份。
-  hostBindings.set(next, { root: hostRoot, workspaceId: boundWorkspaceId, stateRoot })
+  hostBindings.set(next, { root: hostRoot, projectKey: canonicalWorkspaceRoot(hostRoot), workspaceId: boundWorkspaceId, stateRoot, startupSessionId: startup.sessionId })
   return next
 }
 
@@ -470,7 +505,7 @@ function currentHostBinding(): HostBinding {
   const root = coding?.workspaceRoot ?? workspaceRealPath(workspaceRoot)
   const workspaceId = coding?.workspaceId ?? persistedWorkspaceId(root)
   const stateRoot = readableWorkspaceStateRoot({ paths: appPaths, workspaceId })
-  return { root, workspaceId, stateRoot }
+  return { root, projectKey: canonicalWorkspaceRoot(root), workspaceId, stateRoot }
 }
 
 /** 重启 Host 必须重建客户端：createClient 会重新读取 uiEnvironment.agentDir。 */
@@ -481,7 +516,7 @@ function restartHostClient(): Promise<boolean> {
     owner: client,
     create: () => createClient(sessionMode, binding.root, binding.workspaceId),
     isBusy: () => workspaceBusy,
-    setBusy: busy => { workspaceBusy = busy },
+    setBusy: setWorkspaceBusy,
     current: () => client,
     workspace: () => workspaceRoot,
     activeTasks,
@@ -891,6 +926,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     shell.openProjectWindow(workspaceRoot, windowId)
     rememberProjectRoot(workspaceRoot)
   }
+  if (localDsh) created.on('focus', () => workspaceFocusResume.request(windowId))
 
   created.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   created.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -962,6 +998,7 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
   created.on('closed', () => {
     diagnostic('window.closed')
     windowsById.delete(windowId)
+    lastWindowSessions.delete(windowId)
     projectWindows.detach(windowId)
     if (window === created) window = undefined
   })
@@ -983,6 +1020,34 @@ async function assertNoPendingBuildSwitch(projectRoot: string): Promise<void> {
   const pending = await collectCodingPending({ projectRoot }, { ignoreBusy: true })
   if (!pending.known) throw new Error('无法核对当前工程状态，不能切换工程')
   if (pending.items.length > 0) throw new Error('当前工程仍有未完成操作，请先处理后再切换')
+}
+
+/** One Coding Host serves the focused project; dormant windows keep their registered roots. */
+async function resumeDshProject(windowId: string): Promise<void> {
+  const root = projectWindows.projectRootForWindow(windowId)
+  const target = windowsById.get(windowId)
+  if (!acceptingOperations || dataMaintenance || dataRestartPending || workspaceBusy || root === undefined
+    || sameWorkspace(workspaceRoot, root) || target === undefined || target.isDestroyed()) return
+  const stillFocused = () => acceptingOperations && !target.isDestroyed() && target.isFocused()
+    && projectWindows.projectRootForWindow(windowId) === root
+  setWorkspaceBusy(true)
+  try {
+    await assertNoPendingBuildSwitch(workspaceRoot)
+    await waitForPendingHostExits()
+    if (!stillFocused()) return
+    assertWorkspaceRootAllowed(root)
+    const id = persistedWorkspaceId(root)
+    client = await startReplacementHost(client, createClient('coding', root, id, lastWindowSessions.get(windowId)), stillFocused)
+    workspaceRoot = root
+    pushView()
+    const coding = client.snapshot()?.coding
+    if (coding !== undefined) selectSessionInWindow(windowId, coding.workspaceId, coding.sessionId)
+  } catch (error) {
+    if (error instanceof WorkspaceBootError && error.reason === 'superseded') return
+    diagnostic('workspace.resume-failed', diagnosticError(error))
+  } finally {
+    setWorkspaceBusy(false)
+  }
 }
 
 async function showStudioWindow(): Promise<boolean> {
@@ -1067,7 +1132,9 @@ if (!gotLock) {
 
   ipcMain.handle('desktop:get-view', (event) => {
     if (localDsh && !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
-    return client.view()
+    const view = client.view()
+    const id = localDsh ? windowIdForSender(event.sender) : undefined
+    return id === undefined ? view : projectHostView(view, hostBindings.get(client)?.projectKey, projectWindows.window(id)?.projectKey)
   })
 
   ipcMain.handle('desktop:list-fonts', (event) => {
@@ -1115,7 +1182,8 @@ if (!gotLock) {
       try {
         const workspaceId = persistedWorkspaceId(workspaceRoot)
         const stateRoot = readableWorkspaceStateRoot({ paths: appPaths, workspaceId })
-        const sessionId = bestHistoricalSessionId([{ workspaceId, path: workspaceRoot, stateRoot }])
+        const sessionId = bestHistoricalSessionId([{ workspaceId, path: workspaceRoot, stateRoot }],
+          new Set(readSessionState(dataRoot).archivedSessionIds))
         event.returnValue = { workspaceId, sessionId }
       } catch {
         event.returnValue = undefined
@@ -1207,14 +1275,14 @@ if (!gotLock) {
       dataRestartPending = true
       acceptingOperations = false
       dataMaintenance = false
-      workspaceBusy = false
+      setWorkspaceBusy(false)
       pushView()
     }
     const stopHostForDataChange = async (): Promise<void> => {
       if (dataStorageBusy()) {
         throw new Error('工作区或数据维护正在进行，请稍后重试。')
       }
-      workspaceBusy = true
+      setWorkspaceBusy(true)
       dataMaintenance = true
       let shutdownRequested = false
       try {
@@ -1232,7 +1300,7 @@ if (!gotLock) {
         }
         acceptingOperations = false
       } catch (error) {
-        workspaceBusy = false
+        setWorkspaceBusy(false)
         dataMaintenance = false
         if (shutdownRequested) {
           requireRestartAfterDataChange()
@@ -1251,13 +1319,21 @@ if (!gotLock) {
     ipcMain.handle('desktop:dsh-coding-query', async (event, payload: unknown) => {
       const query = codingQueryAt(payload, 'query')
       const owner = client
-      if (!isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)) throw new Error('Inactive Coding query context')
-      let result: unknown
-      if (query.kind === 'skills' || query.kind === 'recordContent' || (query.kind === 'history' && query.workspaceId === undefined || query.kind === 'history' && query.workspaceId === query.context.workspaceId)) {
-        result = await owner.call('codingQuery', query)
-      } else {
-        const workspaces: CodingQueryWorkspace[] = queryWorkspaces(registry().list(), readableStateRoot,
+      const current = () => client === owner && isLocalDshFrame(event, registeredFrame(event))
+        && matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)
+      const parsed = await queryWhileCurrent(current, async () => {
+        if (query.kind === 'skills' || query.kind === 'recordContent'
+          || (query.kind === 'history' && query.workspaceId === undefined)) {
+          return codingQueryResultAt(await owner.call('codingQuery', query))
+        }
+        let rows: ReturnType<LocalWorkspaces['list']>
+        if (query.kind === 'history' && query.workspaceId !== undefined) {
+          // An explicitly addressed detached workspace can still appear in the history list.
+          // Search and reference discovery continue to use only registered workspaces.
+          try { rows = [registry().resolveAny(query.workspaceId)] }
+          catch { rows = [] }
+        } else rows = registry().list()
+        const workspaces: CodingQueryWorkspace[] = queryWorkspaces(rows, readableStateRoot,
           (workspaceId, error) => {
             // 单个异常状态根只让所属工程不可查询，不能中断其它工程的结果。
             diagnostic('coding-query.workspace-skipped', {
@@ -1265,7 +1341,7 @@ if (!gotLock) {
               reason: (error instanceof Error ? error.message : String(error)).slice(0, 300),
             })
           })
-        if (!workspaces.some(row => row.workspaceId === query.context.workspaceId)) {
+        if (query.kind !== 'history' && !workspaces.some(row => row.workspaceId === query.context.workspaceId)) {
           const active = owner.snapshot()?.coding
           if (active !== undefined) {
             try {
@@ -1283,11 +1359,8 @@ if (!gotLock) {
             }
           }
         }
-        result = await queryCodingSessions(workspaces, query)
-      }
-      if (client !== owner || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, query.context)) throw new Error('Coding query context changed')
-      const parsed = codingQueryResultAt(result)
+        return codingQueryResultAt(await queryCodingSessions(workspaces, query))
+      })
       if (parsed.kind === 'referenceCandidates') return { ...parsed, items: parsed.items.map(row => {
         const label = row.title.replace(/[\]\r\n]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 128) || 'Session'
         return { ...row, mention: `@[${label}](dsh-session:${row.workspaceId}:${row.sessionId})` }
@@ -1590,7 +1663,7 @@ if (!gotLock) {
           if (!await confirmDataAction('删除工作区数据？', `删除“${selected.title}”的会话、输入框草稿、事件和授权？`,
             '工作区目录不会被删除；重新打开该工程将从空状态开始。此操作不可撤销。', '删除数据')) return { cancelled: true }
           if (dataStorageBusy()) throw new Error('工作区或数据维护正在进行，请稍后重试。')
-          workspaceBusy = true
+          setWorkspaceBusy(true)
           dataMaintenance = true
           try {
             // 候选 Host 即使不在当前绑定中也必须确认退出后才能删除状态根。
@@ -1600,6 +1673,7 @@ if (!gotLock) {
             const entry = registry().resolveAny(input['workspaceId'], { requireDirectory: false })
             if (currentHostBinding().workspaceId === entry.workspaceId) throw new Error('请先切换到其他工作区，再删除当前工作区数据。')
             const result = deleteWorkspaceData(appPaths, entry)
+            pushWorkspaceCatalogChange()
             pushView()
             try {
               await event.sender.executeJavaScript(workspaceDraftDeletionScript(entry), true)
@@ -1609,7 +1683,7 @@ if (!gotLock) {
             return { ...result, status: await status() }
           } finally {
             dataMaintenance = false
-            workspaceBusy = false
+            setWorkspaceBusy(false)
           }
         }
         case 'export': {
@@ -1622,7 +1696,7 @@ if (!gotLock) {
           const selection = window === undefined ? await dialog.showSaveDialog(options) : await dialog.showSaveDialog(window, options)
           if (selection.canceled || selection.filePath === undefined) return { cancelled: true }
           if (dataStorageBusy()) throw new Error('Data storage is unavailable')
-          workspaceBusy = true
+          setWorkspaceBusy(true)
           dataMaintenance = true
           try {
             await waitForPendingHostExits()
@@ -1632,7 +1706,7 @@ if (!gotLock) {
             return exportData(appPaths, selection.filePath, drafts)
           } finally {
             dataMaintenance = false
-            workspaceBusy = false
+            setWorkspaceBusy(false)
           }
         }
         case 'import': {
@@ -1727,13 +1801,9 @@ if (!gotLock) {
       } finally { savingSessionLog = false }
     })
     ipcMain.handle('desktop:dsh-native-open', async (event, payload: unknown) => {
-      if (workspaceBusy || !isLocalDshFrame(event, registeredFrame(event)) || typeof payload !== 'object' || payload === null) throw new Error('Inactive native frame')
-      const request = payload as Record<string, unknown>
-      const { root } = nativeContext(request['context'])
-      if (request['kind'] === 'catalog') return nativeOpen.catalog(root)
-      if (request['kind'] === 'applications') return nativeOpen.applications(root, request['path'])
-      if (request['kind'] !== 'open') throw new Error('Unsupported native operation')
-      return nativeOpen.open(root, request)
+      if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive native frame')
+      if (dataMaintenance) throw new Error('Native open is unavailable during data maintenance')
+      return nativeOpen.handle(payload, context => nativeContext(context).root, workspaceBusy)
     })
     ipcMain.handle('desktop:dsh-workspaces', async event => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
@@ -1760,8 +1830,29 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
       return readSessionState(dataRoot)
     })
+    ipcMain.handle('desktop:dsh-rename-saved-session', (event, payload: unknown) => {
+      if (!acceptingOperations || workspaceBusy || dataMaintenance || dataRestartPending
+        || !isLocalDshFrame(event, registeredFrame(event)) || typeof payload !== 'object' || payload === null) return false
+      const { context, workspaceId, sessionId, name } = payload as Record<string, unknown>
+      if (typeof workspaceId !== 'string' || workspaceId.length > 256 || typeof sessionId !== 'string'
+        || typeof name !== 'string') return false
+      const input = parseHostParams('codingAction', { kind: 'renameSession', context, targetSessionId: sessionId,
+        name: name.replace(/\s+/gu, ' ').trim() })
+      if (!input.ok || input.value.kind !== 'renameSession'
+        || !matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)
+        || currentHostBinding().workspaceId === workspaceId
+        || readSessionState(dataRoot).archivedSessionIds.includes(`${workspaceId}:${sessionId}`)) return false
+      // The registry, state root and write are resolved in one Main turn. The
+      // active workspace is owned by CodingService and must use codingAction.
+      try {
+        const entry = registry().resolveAny(workspaceId)
+        const renamed = renameSavedCodingSession(readableStateRoot(entry.workspaceId), sessionId, input.value.name)
+        if (renamed) pushWorkspaceCatalogChange()
+        return renamed
+      } catch { return false }
+    })
     ipcMain.handle('desktop:dsh-session-state-set', async (event, payload: unknown) => {
-      if (!isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || dataMaintenance || dataRestartPending) throw new Error('Session state is unavailable')
+      if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || dataMaintenance || dataRestartPending) throw new Error('Session state is unavailable')
       if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new Error('Invalid session state request')
       const request = payload as Record<string, unknown>
       const sessionId = request['sessionId']
@@ -1773,7 +1864,9 @@ if (!gotLock) {
       if (separator <= 0 || separator === sessionId.length - 1) throw new Error('Invalid session id')
       const workspaceId = sessionId.slice(0, separator)
       const localSessionId = sessionId.slice(separator + 1)
-      workspaceBusy = true
+      const owner = client
+      const hostInstanceId = owner.instanceId
+      setWorkspaceBusy(true)
       try {
         // 读取会话目录与提交写入之间保持互斥，防止维护或切换插入。
         const entry = registry().resolveAny(workspaceId)
@@ -1781,18 +1874,37 @@ if (!gotLock) {
           const sessions = await readCodingSessionCatalog(readableStateRoot(entry.workspaceId))
           if (!sessions.some(row => row.id === localSessionId)) throw new Error('Session is unavailable')
         }
-        if (!isLocalDshFrame(event, registeredFrame(event)) || dataMaintenance || dataRestartPending) {
+        const active = action === 'archive' && await hasArchiveActivity(sessionId, {
+          workspaceId: currentHostBinding().workspaceId,
+          hasPendingAction: id => [...pendingCodingActions.get(owner) ?? []].some(pending =>
+            pending.context.sessionId === id
+            || (pending.kind === 'switchSession' || pending.kind === 'renameSession') && pending.targetSessionId === id),
+          activeTasks: () => owner.activeTasks(),
+        })
+        if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || dataMaintenance || dataRestartPending
+          || client !== owner || owner.instanceId !== hostInstanceId) {
           throw new Error('Inactive DSH frame')
         }
-        return mutateSessionState(dataRoot, action as SessionStateAction, sessionId)
+        if (active) return { code: 'workspace/session-active' as const }
+        if (action === 'pin' && readSessionState(dataRoot).archivedSessionIds.includes(sessionId)) {
+          return { code: 'workspace/session-archived' as const }
+        }
+        const next = mutateSessionState(dataRoot, action as SessionStateAction, sessionId)
+        for (const candidate of windowsById.values()) {
+          if (candidate.isDestroyed() || projectWindows.isHomeWindow(idOf(candidate))) continue
+          candidate.webContents.send('desktop:dsh-session-state-changed', next)
+        }
+        return next
       } finally {
-        workspaceBusy = false
+        setWorkspaceBusy(false)
+        if (action === 'archive') pushView()
       }
     })
     ipcMain.handle('desktop:dsh-rename-workspace', (event, workspaceId: unknown, title: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || dataMaintenance || dataRestartPending) throw new Error('Workspace is unavailable')
       if (typeof workspaceId !== 'string' || typeof title !== 'string') throw new Error('Invalid workspace rename')
       const entry = registry().rename(workspaceId, title)
+      pushWorkspaceCatalogChange()
       pushView()
       return entry
     })
@@ -1802,6 +1914,7 @@ if (!gotLock) {
       const coding = client.snapshot()?.coding
       if (coding === undefined) throw new Error('Workspace is unavailable')
       const removed = registry().remove(workspaceId)
+      pushWorkspaceCatalogChange()
       pushView()
       return removed
     })
@@ -1809,14 +1922,14 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy) throw new Error('Workspace chooser is busy')
       fileContext(context)
       registry().clearPick()
-      workspaceBusy = true
+      setWorkspaceBusy(true)
       try {
         const options = { title: '选择工作区', properties: ['openDirectory'] as Array<'openDirectory'> }
         const selected = window === undefined ? await dialog.showOpenDialog(options) : await dialog.showOpenDialog(window, options)
         fileContext(context)
         if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive workspace chooser')
         return selected.canceled || selected.filePaths[0] === undefined ? null : registry().picked(selected.filePaths[0])
-      } finally { workspaceBusy = false }
+      } finally { setWorkspaceBusy(false) }
     })
     const projectConfigWatchers = new WeakMap<Electron.WebContents, Map<string, () => void>>()
     const watchProjectConfig = (sender: Electron.WebContents, projectRoot: string): void => {
@@ -1898,6 +2011,21 @@ if (!gotLock) {
     })
 
     const knowledgeSkillStore = (): KnowledgeSkillStore => new KnowledgeSkillStore({ root: appPaths.knowledgeDir })
+    registerBoardImportIpc(ipcMain, {
+      store: knowledgeSkillStore,
+      isFrame: isStudioFrame,
+      projectRoot: event => acceptingOperations && !switchingWorkspace() && !dataMaintenance && !dataRestartPending
+        ? buildProjectForSender(event) : undefined,
+      pick: async (event, options) => {
+        const owner = window
+        const frame = event.senderFrame
+        const host = client
+        if (owner === undefined || frame === null) return null
+        const result = await dialog.showOpenDialog(owner, options)
+        if (result.canceled || owner !== window || frame !== event.senderFrame || host !== client) return null
+        return result.filePaths[0] ?? null
+      },
+    })
     const projectReferenceTarget = (projectRoot: string): string => join(workspaceRealPath(projectRoot), 'mcustudio.json')
     const skillView = (store: KnowledgeSkillStore, entry: KnowledgeSkillEntry, pins: readonly { skillId: string; version: string; contentFingerprint: string }[]): KnowledgeSkillView => {
       let manifest: KnowledgeSkillManifest | undefined
@@ -2552,17 +2680,27 @@ if (!gotLock) {
       }
       return knowledgeSkillsView(projectRoot)
     })
+    let workspaceFileTransition: (WorkspaceFileTransition & { readonly frame: Electron.WebFrameMain }) | undefined
     ipcMain.handle('desktop:dsh-open-workspace', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || configuringModel || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
       const input = payload as Record<string, unknown>
       fileContext(input['context'])
       const owner = client
-      workspaceBusy = true
+      const senderWindow = windowIdForSender(event.sender)
+      const sourceProjectKey = senderWindow === undefined ? undefined : projectWindows.window(senderWindow)?.projectKey
+      if (senderWindow === undefined || sourceProjectKey === undefined || sourceProjectKey !== hostBindings.get(owner)?.projectKey) {
+        throw new Error('Inactive workspace window')
+      }
+      let registeredPath = false
+      setWorkspaceBusy(true)
       try {
         const { tasks, known } = await activeTasks()
-        fileContext(input['context'])
+        const context = fileContext(input['context'])
         if (!known || tasks.length > 0) throw new Error('Stop the active turn before switching workspace')
         const requestedPath = input['path']
+        const targetSessionId = input['targetSessionId']
+        if (targetSessionId !== undefined && (typeof targetSessionId !== 'string'
+          || typeof input['workspaceId'] !== 'string' || requestedPath !== undefined)) throw new Error('Invalid workspace session target')
         if (typeof requestedPath === 'string') assertWorkspaceRootAllowed(requestedPath)
         const frame = event.senderFrame
         const createdRoot = frame === null ? undefined : createdProjectRoots.get(frame)
@@ -2572,32 +2710,81 @@ if (!gotLock) {
           ? (createdHere ? registry().registerActive(requestedPath, workspaceRoot) : registry().adopt(requestedPath, workspaceRoot))
           : typeof input['workspaceId'] === 'string' ? registry().resolveAny(input['workspaceId']) : undefined
         if (entry === undefined) throw new Error('Unknown workspace')
+        registeredPath = typeof requestedPath === 'string'
         assertWorkspaceRootAllowed(entry.path)
+        if (typeof targetSessionId === 'string' && readSessionState(dataRoot).archivedSessionIds.includes(`${entry.workspaceId}:${targetSessionId}`)) {
+          return { error: { code: 'workspace/session-archived' as const, message: '会话已归档，请先取消归档。' } }
+        }
         // 持久化 ID 来自 workspaces.json；别名与真实路径共享 canonical ID。
         // 必须按 ID 决定是否切 Host，否则 Renderer 会一直等目标 ID。窗口复用仍用 canonical key。
         const activeWorkspaceId = client.snapshot()?.coding?.workspaceId ?? persistedWorkspaceId(workspaceRoot)
-        if (entry.workspaceId === activeWorkspaceId) return entry
+        if (entry.workspaceId === activeWorkspaceId) {
+          if (typeof targetSessionId === 'string' && targetSessionId !== context.sessionId) {
+            if (!owner.snapshot()?.coding?.sessions?.some(row => row.id === targetSessionId)
+              && !readCodingSessionEntries(readableStateRoot(entry.workspaceId)).some(row => row.id === targetSessionId)) {
+              throw new Error('Unknown workspace session')
+            }
+            const result = await owner.call('codingAction', { kind: 'switchSession', context, targetSessionId })
+            if (result.agentPresetError !== undefined) return { error: { ...result.agentPresetError, code: 'agent-preset/unavailable' as const } }
+            if (result.sessionId !== targetSessionId) throw new Error('Workspace session did not switch')
+            pushView()
+          }
+          return entry
+        }
         await assertNoPendingBuildSwitch(workspaceRoot)
         await waitForPendingHostExits()
+        if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Workspace is unavailable')
+        fileContext(input['context'])
         // 等待期间 junction 可能改指；启动 Host 前重新解析，禁止沿用旧 ID。
         const current = registry().resolveAny(entry.workspaceId)
         assertWorkspaceRootAllowed(current.path)
-        // 目标工程已经开着窗口时只聚焦，不再替换全局 client 换掉当前窗口归属。
-        const openWindow = projectWindows.windowForProject(current.path)
-        if (openWindow !== undefined && openWindow !== windowIdForSender(event.sender)) {
-          focusWindowById(openWindow)
-          return current
+        if (typeof targetSessionId === 'string'
+          && !readCodingSessionEntries(readableStateRoot(current.workspaceId)).some(row => row.id === targetSessionId)) {
+          throw new Error('Unknown workspace session')
         }
-        const replacement = await startReplacementHost(owner, createClient('coding', current.path, current.workspaceId))
+        const requestedWindow = routeWorkspaceWindow(projectWindows, senderWindow, current.path)
+        const preferred = typeof targetSessionId === 'string' ? targetSessionId
+          : requestedWindow.existing ? lastWindowSessions.get(requestedWindow.windowId) : undefined
+        const targetFrame = event.senderFrame
+        if (typeof targetSessionId === 'string' && !requestedWindow.existing && targetFrame !== null && !targetFrame.isDestroyed()) {
+          workspaceFileTransition = { windowId: senderWindow, sourceProjectKey, workspaceId: current.workspaceId,
+            targetProjectKey: canonicalWorkspaceRoot(current.path), frame: targetFrame }
+          targetFrame.send('desktop:dsh-workspace-file-transition', current.workspaceId)
+        }
+        let replacement: HostClient
+        try {
+          replacement = await startReplacementHost(owner, createClient('coding', current.path, current.workspaceId, preferred))
+        } catch (error) {
+          if (typeof targetSessionId === 'string' && error instanceof WorkspaceBootError && error.reason === 'agent-preset-unavailable') {
+            return { error: { code: 'agent-preset/unavailable' as const, message: error.message } }
+          }
+          throw error
+        }
         workspaceRoot = current.path
         client = replacement
-        // 切换后同步窗口归属：之后按新工程查操作、提示与退出清单。
-        const switched = windowIdForSender(event.sender)
-        if (switched !== undefined) shell.moveWindowToProject(switched, workspaceRoot)
         rememberProjectRoot(workspaceRoot)
-        pushView()
-        return current
-      } finally { workspaceBusy = false }
+        const openedInOtherWindow = publishWorkspaceSwitch(projectWindows, senderWindow, current.path, () => {
+          if (windowsById.has(senderWindow)) shell.moveWindowToProject(senderWindow, workspaceRoot)
+        }, pushView, destination => {
+          // Restore the initiating window's selection after its optimistic sidebar navigation.
+          if (typeof targetSessionId === 'string') selectSessionInWindow(senderWindow, context.workspaceId, context.sessionId,
+            `${current.workspaceId}:${targetSessionId}`)
+          const selected = replacement.snapshot()?.coding
+          if (selected !== undefined) selectSessionInWindow(destination, selected.workspaceId, selected.sessionId)
+          focusWindowById(destination)
+        })
+        return openedInOtherWindow ? { workspaceId: current.workspaceId, openedInOtherWindow: true as const } : current
+      } finally {
+        const transition = workspaceFileTransition
+        workspaceFileTransition = undefined
+        setWorkspaceBusy(false)
+        if (transition !== undefined && !transition.frame.isDestroyed() && transition.frame === event.senderFrame
+          && isLocalDshFrame(event, registeredFrame(event))) {
+          transition.frame.send('desktop:dsh-workspace-file-transition', undefined)
+        }
+        // A successful Host replacement refreshes the catalog through the new view.
+        if (registeredPath && client === owner) pushWorkspaceCatalogChange()
+      }
     })
     ipcMain.handle('desktop:coding-knowledge', async (event, payload: unknown) => {
       const input = parseHostParams('codingKnowledge', payload)
@@ -2611,16 +2798,20 @@ if (!gotLock) {
       if (!active()) throw new Error('Inactive knowledge context')
       return result
     })
-    ipcMain.handle('desktop:workspace-files', async (event, payload: unknown) => {
-      const input = parseHostParams('workspaceFiles', payload)
-      const owner = client
-      if (!input.ok || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) throw new Error('Inactive file context')
-      const result = await owner.call('workspaceFiles', input.value)
-      if (client !== owner || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) throw new Error('Inactive file context')
-      return result
-    })
+    ipcMain.handle('desktop:workspace-files', (event, payload: unknown) => readScopedWorkspaceFile(payload,
+      () => acceptingOperations && !dataMaintenance && !dataRestartPending && isLocalDshFrame(event, registeredFrame(event)),
+      workspaceId => {
+        const sender = windowIdForSender(event.sender)
+        if (sender === undefined) return undefined
+        const transition = workspaceFileTransition?.frame === event.senderFrame ? workspaceFileTransition : undefined
+        return workspaceFileProjectKey(projectWindows, sender, workspaceId, transition)
+      },
+      workspaceId => {
+        const entry = registry().resolveAny(workspaceId)
+        const root = workspaceRealPath(entry.path)
+        assertWorkspaceRootAllowed(root)
+        return { root, registeredPath: entry.path }
+      }, workspaceFiles))
     ipcMain.handle('desktop:coding-action', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy) throw new Error('Untrusted or busy DSH frame')
       const input = parseHostParams('codingAction', payload)
@@ -2629,10 +2820,24 @@ if (!gotLock) {
       if (!matchesCodingContext(client.instanceId, client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
       // 原版权限选择器已持有完全权限风险确认；这里只校验可信 DSH 帧与会话上下文。
       const owner = client
-      const details = { ...input.value.context, operation: input.value.kind === 'goal' ? input.value.operation : undefined, hostPid: owner.pid }
-      if (input.value.kind === 'goal') diagnostic('goal.request', details)
+      const action = input.value
+      const { workspaceId, sessionId } = action.context
+      const archived = readSessionState(dataRoot).archivedSessionIds
+      const target = action.kind === 'switchSession' || action.kind === 'renameSession' ? action.targetSessionId ?? sessionId : sessionId
+      if (archived.includes(`${workspaceId}:${target}`) && action.kind !== 'createSession'
+        && action.kind !== 'selectModel' && action.kind !== 'setPermissionMode' && action.kind !== 'abort') {
+        throw new Error('会话已归档，请先取消归档。')
+      }
+      const startupSessionId = hostBindings.get(owner)?.startupSessionId
+      const request = action.kind === 'createSession' && action.reuseInitial === true && startupSessionId !== undefined
+        && archived.includes(`${workspaceId}:${startupSessionId}`) ? { ...action, reuseInitial: false } : action
+      const details = { ...action.context, operation: action.kind === 'goal' ? action.operation : undefined, hostPid: owner.pid }
+      if (action.kind === 'goal') diagnostic('goal.request', details)
+      const pending = pendingCodingActions.get(owner) ?? new Set<CodingAction>()
+      pending.add(request)
+      pendingCodingActions.set(owner, pending)
       try {
-        const result = await owner.call('codingAction', input.value)
+        const result = await owner.call('codingAction', request)
         if (client !== owner) throw new Error('Inactive Coding Host')
         // 切换即默认：Host 成功切换后把同一模型路由写入全局偏好；失败不影响本次切换。
         if (input.value.kind === 'selectModel') {
@@ -2657,6 +2862,9 @@ if (!gotLock) {
       } catch (error) {
         if (input.value.kind === 'goal') diagnostic('goal.error', { ...details, ...diagnosticError(error) })
         throw error
+      } finally {
+        pending.delete(request)
+        if (pending.size === 0) pendingCodingActions.delete(owner)
       }
     })
     ipcMain.handle('desktop:coding-attachment', async (event, payload: unknown) => {
@@ -2677,7 +2885,7 @@ if (!gotLock) {
 
   ipcMain.handle('desktop:select-workspace', async (event, hostInstanceId: unknown) => {
     if (!acceptingOperations || workspaceBusy || (hostInstanceId !== undefined && !sameInstance({ hostInstanceId }))) return false
-    workspaceBusy = true
+    setWorkspaceBusy(true)
     try {
       const options: { title: string; properties: Array<'openDirectory'> } = {
         title: '选择工作区',
@@ -2710,7 +2918,7 @@ if (!gotLock) {
       pushView()
       return true
     } finally {
-      workspaceBusy = false
+      setWorkspaceBusy(false)
     }
   })
 

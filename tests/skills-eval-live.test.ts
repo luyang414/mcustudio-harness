@@ -307,7 +307,7 @@ describe('skills eval live runner', () => {
         }),
       })
       expect(result.reports[0]?.searches).toEqual([{ query: 'playwright', matches: [] }])
-      expect(result.reports[0]?.evidence.catalog).toMatchObject({ entries: 23 })
+      expect(result.reports[0]?.evidence.catalog).toMatchObject({ entries: 24 })
     } finally {
       fake.dispose()
       rmSync(directory, { recursive: true, force: true })

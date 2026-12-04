@@ -7,10 +7,14 @@
       "sourceRepo": "https://github.com/zhinkgit/embeddedskills",
       "sourceCommit": "5d61e96268f10249b3dc1513aa253df86c8ef263",
       "worktreeDiff": "none",
-      "sourcePath": ["."],
-      "targetPath": ["apps/agent-host/resources/embeddedskills"],
+      "sourcePath": [
+        "."
+      ],
+      "targetPath": [
+        "apps/agent-host/resources/embeddedskills"
+      ],
       "kind": "direct-reuse",
-      "changeSummary": "以该提交的 136 个文件为底本，保留全部 11 个原 Skill、模板、配置示例和 MIT 许可。Workflow、CAN 与串口增加执行指导，Workflow 提供工具就绪检查和 GDB 会话说明，串口 Shell 统一 JSON 回执。清理 GCC 与 Keil 移植文件的行尾空白。开发版与打包版均从 Host 包加载，逐文件清单记录上游原件、本地修改与新增文件。修复 probe-rs attach/run 非零退出与 duration 收尾误报成功；Workflow 首屏与回执写明规划范围并分流 IAR/Makefile，Skill 检索补充中文领域词与虚词过滤。duration 边界退出竞态按未确认处理。新增 pyocd Skill（CMSIS-DAP/DAPLink 烧录、复位、整片擦除与 PY32F072-STK 验收参考），Workflow 分流补充 pyocd 与 Keil UV4 默认路径。新增 embedded-product-workflow 轻量产品流程 Skill，按需加载需求、选型、拆解、接线、单模块和联调引用，提供 Markdown 模板与温控风扇案例。2026-11-26 完成 Skill 审计与重构：embedded-product-workflow 收成单 hub（99 行、3,738 Unicode 字符），六个阶段方法保留在 references；23 个 Skill 的关键词迁到 metadata.keywords；新增 skills:audit、52 条中英文路由 fixtures 和真实 YAML frontmatter 校验；修复显式工具优先级、串口/终端、示波器/逻辑分析仪、知识关闭回退和普通软件误触；逐文件哈希同步更新。2026-11-26 P0 保留 OpenOCD raw 旧配置拒绝并补回归，6 个 Skill 移除通用 operation_mode，修复 rtos-debug 跨 Skill 链接，补 eide reference 与长 reference 目录，重写 SKILL 模板。 Workflow 入口按任务组织，在外设接入指南保留跨 SDK 与工具链的流程、澄清和验证步骤，在独立参考中提供规划与诊断命令、阶段交接及 MDK 只读检查。固件端串口输出和主机端抓日志分流，Keil 与串口参考补充编译器诊断和原始字节排障。2026-12-03 工具发现改为配置、环境变量、PATH、Windows 注册表和常见安装目录的有界解析，Keil 与 IAR 支持自定义安装；找不到时停止并要求用户提供，可用 workflow tool 登记到工程 mcustudio.json；EIDE 扩展发现增加 Insiders、Cursor 和 Server 目录。 GCC Skill 为 Windows 工作区模式下的 CMake Ninja 配置和构建补充逐命令审批指引。",
+      "changeSummary": "以该提交的 136 个文件为底本，保留全部 11 个原 Skill、模板、配置示例和 MIT 许可。Workflow、CAN 与串口增加执行指导，Workflow 提供工具就绪检查和 GDB 会话说明，串口 Shell 统一 JSON 回执。清理 GCC 与 Keil 移植文件的行尾空白。开发版与打包版均从 Host 包加载，逐文件清单记录上游原件、本地修改与新增文件。修复 probe-rs attach/run 非零退出与 duration 收尾误报成功；Workflow 首屏与回执写明规划范围并分流 IAR/Makefile，Skill 检索补充中文领域词与虚词过滤。duration 边界退出竞态按未确认处理。新增 pyocd Skill（CMSIS-DAP/DAPLink 烧录、复位、整片擦除与 PY32F072-STK 验收参考），Workflow 分流补充 pyocd 与 Keil UV4 默认路径。新增 embedded-product-workflow 轻量产品流程 Skill，按需加载需求、选型、拆解、接线、单模块和联调引用，提供 Markdown 模板与温控风扇案例。2026-11-26 完成 Skill 审计与重构：embedded-product-workflow 收成单 hub（99 行、3,738 Unicode 字符），六个阶段方法保留在 references；23 个 Skill 的关键词迁到 metadata.keywords；新增 skills:audit、52 条中英文路由 fixtures 和真实 YAML frontmatter 校验；修复显式工具优先级、串口/终端、示波器/逻辑分析仪、知识关闭回退和普通软件误触；逐文件哈希同步更新。2026-11-26 P0 保留 OpenOCD raw 旧配置拒绝并补回归，6 个 Skill 移除通用 operation_mode，修复 rtos-debug 跨 Skill 链接，补 eide reference 与长 reference 目录，重写 SKILL 模板。 Workflow 入口按任务组织，在外设接入指南保留跨 SDK 与工具链的流程、澄清和验证步骤，在独立参考中提供规划与诊断命令、阶段交接及 MDK 只读检查。固件端串口输出和主机端抓日志分流，Keil 与串口参考补充编译器诊断和原始字节排障。2026-12-03 工具发现改为配置、环境变量、PATH、Windows 注册表和常见安装目录的有界解析，Keil 与 IAR 支持自定义安装；找不到时停止并要求用户提供，可用 workflow tool 登记到工程 mcustudio.json；EIDE 扩展发现增加 Insiders、Cursor 和 Server 目录。 GCC Skill 为 Windows 工作区模式下的 CMake Ninja 配置和构建补充逐命令审批指引。Workflow 诊断与 Keil 执行共用 UV4 发现规则，独立分发的两份辅助脚本由来源校验检查一致。",
       "license": "MIT",
       "maintainer": "project-maintainer",
       "verification": "scripts/embeddedskills-files.json 锁定来源及 SHA-256；verify:vendor 核对源文件，打包核对运行资源，test:skills 运行离线 CLI 用例；skills:audit 核对 frontmatter、catalog 和 52 条中英文路由 fixtures。本地扩展见 EMBED-AI-TOOL-002。",
@@ -22,8 +26,14 @@
       "sourceRepo": "https://github.com/LeoKemp223/embed-ai-tool",
       "sourceCommit": "9218f231324f3b21ec485911370d49f1da358c9c",
       "worktreeDiff": "none",
-      "sourcePath": ["README.md", "skills"],
-      "targetPath": ["apps/agent-host/resources/embeddedskills/MCU-STUDIO.md", "apps/agent-host/resources/embeddedskills"],
+      "sourcePath": [
+        "README.md",
+        "skills"
+      ],
+      "targetPath": [
+        "apps/agent-host/resources/embeddedskills/MCU-STUDIO.md",
+        "apps/agent-host/resources/embeddedskills"
+      ],
       "kind": "design-reference",
       "changeSummary": "以 24 项能力清单对照 embeddedskills，复用已有工具能力，并根据原生 CLI 和库接口编写本地补充 Skill 与脚本。串口 Shell 归入 serial。Workflow 提供 GDB 会话指南，并通过分阶段回执交接产物与诊断。",
       "license": "固定提交未声明许可，仅作功能与流程参考",
@@ -151,7 +161,10 @@
         "packages/context/time-context/src/index.ts",
         "packages/core/agent-loop/src/runtime-context.ts"
       ],
-      "targetPath": ["packages/runtime-pi/src/coding-resources.ts", "packages/runtime-pi/tests/coding-resources.test.ts"],
+      "targetPath": [
+        "packages/runtime-pi/src/coding-resources.ts",
+        "packages/runtime-pi/tests/coding-resources.test.ts"
+      ],
       "kind": "design-reference",
       "changeSummary": "参考 DSH 项目指令、运行环境、技能目录和时间上下文的职责划分，在 Pi 原生资源加载、系统提示分段及轮次边界中实现；同目录规则合并、受限技能读取和长轮次时间更新，不引入 DSH 运行时。",
       "license": "MIT",
@@ -165,8 +178,13 @@
       "sourceRepo": "ThinkRail",
       "sourceCommit": "883affb98416fddd2d8c4f7f18fba92cc435cb4b",
       "worktreeDiff": "none",
-      "sourcePath": ["packages/server/src/agent/skillCatalog.ts", "packages/server/src/agent/skillSources.ts"],
-      "targetPath": ["packages/runtime-pi/src/coding-resources.ts"],
+      "sourcePath": [
+        "packages/server/src/agent/skillCatalog.ts",
+        "packages/server/src/agent/skillSources.ts"
+      ],
+      "targetPath": [
+        "packages/runtime-pi/src/coding-resources.ts"
+      ],
       "kind": "design-reference",
       "changeSummary": "参考 ThinkRail 通过 Pi before_agent_start 提供技能目录和发现其他客户端技能根目录的方式；在 Pi 原生资源优先级之后补充 Claude/Codex 兼容技能，正文通过目录限定的只读工具加载。独立实现，无 ThinkRail 运行时依赖。",
       "license": "Apache-2.0",
@@ -525,10 +543,21 @@
       "id": "DSH-024",
       "sourceRepo": "DSH",
       "sourceCommit": "fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159",
-      "worktreeDiff": "上游源码基线干净；本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。 工程模板与知识库作为工作区列表上方的全局入口，沿用原 DSH 插槽；缺包回执可携带料号跳转知识包并返回原会话。",
+      "worktreeDiff": "上游源码基线干净。本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。工程模板与知识库沿用原 DSH 插槽。主动跟随先显示落盘历史，再由权威快照接管；实时补洞丢弃被替换窗口的前插页。侧栏提供直接改名和被动历史预览，预览按首帧代次分页并保留已读消息。导航恢复区分归档、空白和无保存选择，已有工程窗口接收指定会话，发起窗口恢复原选择。输入框按会话地址保留未发送附件，并按归属移交或释放。",
       "sourcePath": [
         "apps/web/index.html",
         "packages/client/",
+        "packages/api/gateway/src/client/journal-stream.ts",
+        "packages/api/session-controller/src/client/sessions/service.ts",
+        "packages/api/session-controller/src/client/transport.ts",
+        "packages/client/ui-conversation/src/client/input/hub.ts",
+        "packages/client/ui-conversation/src/client/service.ts",
+        "packages/client/ui-workspace/src/client/index.ts",
+        "packages/client/ui-workspace/src/client/locales.ts",
+        "packages/client/ui-workspace/src/client/navigation.ts",
+        "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css",
+        "packages/client/ui-workspace/src/client/session-actions/SessionHistoryDialog.tsx",
+        "packages/client/ui-workspace/src/client/session-actions/context-menus.tsx",
         "vendor/",
         "patches/",
         "packages/experimental/client-ui-stats/",

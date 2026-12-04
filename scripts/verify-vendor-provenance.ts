@@ -62,6 +62,11 @@ const inventory = JSON.parse(readFileSync('scripts/embeddedskills-files.json', '
 if (entries.find(entry => entry.id === 'EMBEDDEDSKILLS-002')?.sourceCommit !== inventory.upstreamCommit) {
   errors.push('embeddedskills file inventory has a different source commit')
 }
+const keilDiscovery = inventory.files['keil/scripts/tool_discovery.py']?.sha256
+const workflowDiscovery = inventory.files['firmware-workflow/scripts/tool_discovery.py']?.sha256
+if (!keilDiscovery || keilDiscovery !== workflowDiscovery) {
+  errors.push('Keil and firmware-workflow must ship identical tool_discovery.py copies')
+}
 for (const [path, file] of Object.entries(inventory.files)) {
   try {
     const bytes = readFileSync(skillRoot + path)

@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process'
+import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runInNewContext } from 'node:vm'
@@ -67,11 +68,15 @@ describe('sandbox preload bundle', () => {
     for (const dsh of [false, true]) {
       const bridges: Record<string, Record<string, unknown>> = {}
       const requests: unknown[][] = []
+      const ipcRenderer = Object.assign(new EventEmitter(), {
+        sendSync: () => undefined,
+        invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() },
+      })
       const sandbox = {
         require: (id: string) => {
           if (id !== 'electron') throw new Error(`sandbox forbids ${id}`)
           return { contextBridge: { exposeInMainWorld: (name: string, value: Record<string, unknown>) => { bridges[name] = value } },
-            ipcRenderer: { sendSync: () => undefined, invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() } } }
+            ipcRenderer }
         },
         process: { argv: dsh ? ['--local-dsh-host', '--mcu-studio-shell'] : [], platform: 'linux', isMainFrame: true },
         location: { protocol: 'dsh-local:', host: 'app' }, window: { localStorage: { setItem() {} } },
@@ -86,6 +91,14 @@ describe('sandbox preload bundle', () => {
       if (!dsh) continue
 
       const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }
+      const transitions: (string | undefined)[] = []
+      const onTransition = bridge['onWorkspaceFileTransition'] as (listener: (workspaceId: string | undefined) => void) => () => void
+      const unsubscribe = onTransition(workspaceId => transitions.push(workspaceId))
+      ipcRenderer.emit('desktop:dsh-workspace-file-transition', {}, context.workspaceId)
+      ipcRenderer.emit('desktop:dsh-workspace-file-transition', {}, undefined)
+      unsubscribe()
+      ipcRenderer.emit('desktop:dsh-workspace-file-transition', {}, 'ignored')
+      expect(transitions).toEqual([context.workspaceId, undefined])
       const acknowledgement = { kind: 'acknowledgeQueueRecovery', context, recoveryId: 'recovery', revision: 3 } satisfies CodingAction
       const answer = { kind: 'answerQuestion', context, questionId: 'question', turnId: 'turn', callId: 'call', revision: 2,
         answers: [{ id: 'choice', selected: ['first'] }] } satisfies CodingAction
@@ -111,7 +124,7 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'associateProjectKnowledge', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
+        'associateProjectKnowledge', 'boardImport', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
         'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets',
       ])
       await mcu.listFonts()
@@ -145,6 +158,21 @@ describe('sandbox preload bundle', () => {
       expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])
       expect(mcu.projectCreation).toBeDefined()
       const projectRoot = 'D:\\project'
+      const boardContext = { projectRoot, detailsRevision: null }
+      const draft = { ...boardContext, id: 'board-draft' }
+      const review = {
+        ...draft, componentRef: 'U18', target: null, boardName: 'START', boardRevision: 'V2', scopeConfirmed: false, confirm: false,
+      }
+      await mcu.boardImport!.pick(boardContext)
+      await mcu.boardImport!.setReport({ ...draft, remove: false })
+      await mcu.boardImport!.review(review)
+      await mcu.boardImport!.discard({ projectRoot, id: draft.id })
+      expect(requests.slice(-4)).toEqual([
+        ['desktop:board-import-pick', boardContext],
+        ['desktop:board-import-report', { ...draft, remove: false }],
+        ['desktop:board-import-review', review],
+        ['desktop:board-import-discard', { projectRoot, id: draft.id }],
+      ])
       expect(Object.keys(mcu.projectCreation!)).toEqual(['preview', 'create', 'cancelPreview', 'readReceipt'])
       await mcu.projectCreation!.readReceipt(projectRoot)
       expect(requests.at(-1)).toEqual(['desktop:project-creation-receipt', { projectRoot }])

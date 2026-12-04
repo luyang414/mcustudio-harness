@@ -16,7 +16,10 @@ const page = window as unknown as {
   __DSH_COMMAND_OUTPUT__?: LiveCommandOutputSource
   __DSH_CONTEXT_PRESSURE__?: LiveContextPressure
   __DSH_SUBAGENT_STATUS__?: LiveSubagentStatusSource
-  __DSH_FILE_UPLOAD__?: { fetch: ReturnType<typeof createDshTransport>['uploadFetch'] }
+  __DSH_FILE_UPLOAD__?: {
+    fetch: ReturnType<typeof createDshTransport>['uploadFetch']
+    draftScope: ReturnType<typeof createDshTransport>['attachmentDraftScope']
+  }
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
   __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent }
@@ -119,7 +122,7 @@ const transport = createDshTransport(page.localDshHost, (view) => {
   }
 })
 page.__DSH_TRANSPORT__ = { ownsHost: true, rpc: transport.rpc }
-page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch }
+page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch, draftScope: transport.attachmentDraftScope }
 page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.saveExport }
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
 page.__DSH_RECORD_CONTENT__ = {

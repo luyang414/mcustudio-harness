@@ -1,4 +1,23 @@
 import type { CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
+import type { CodingQueryFailure, CodingQueryResult } from '@agent-desktop/desktop-protocol'
+import { HostRpcError } from './host-client.js'
+
+export async function queryWhileCurrent(
+  current: () => boolean, read: () => Promise<CodingQueryResult>,
+): Promise<CodingQueryResult> {
+  const cancelled: CodingQueryFailure = { kind: 'error', code: 'cancelled', message: '会话已切换。' }
+  if (!current()) return cancelled
+  try {
+    const result = await read()
+    return current() ? result : cancelled
+  } catch (error) {
+    if (!current() || (error instanceof HostRpcError && error.code === 'not-found')) return cancelled
+    if (error instanceof HostRpcError && (error.code === 'host-exit' || error.code === 'not-ready')) {
+      return { kind: 'error', code: 'unavailable', message: '会话查询暂不可用。' }
+    }
+    throw error
+  }
+}
 
 export interface RegisteredWorkspaceRow {
   readonly workspaceId: string

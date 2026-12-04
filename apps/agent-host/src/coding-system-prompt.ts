@@ -8,6 +8,9 @@
  */
 import type { CodingPermissionMode } from '@agent-desktop/desktop-protocol'
 
+const executionCommandGuidance = 'Use exec_command with a single executable in command and an args array for project commands, for example {"command":"python","args":["script.py"]}; do not put a complete shell line in command. The default timeout is 30000 ms; set timeoutMs up to 600000 for a known long command. Check exitCode, stderr, timedOut, and truncated on every result; a returned tool result does not imply success. Investigate failures before claiming success. Use read_output with the original toolCallId to inspect retained command output; output beyond the executor limit cannot be recovered. Do not repeat a command just to retrieve its output.'
+const backgroundCommandGuidance = 'Use exec_command with run_in_background=true for dev servers, watchers, or other long-running processes. Track every job id; do not busy-poll, and use job_output with wait=true only when blocked on a job. Use job_list and job_kill when a job is no longer needed; collect every still-relevant job before the final answer.'
+
 function taskLoop(writable: boolean): string[] {
   return [
     '<task_loop>',
@@ -82,7 +85,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
       '</edit_policy>',
 
       '<execution_policy>',
-      'Use exec_command with a single executable in command and an args array for project commands, for example {"command":"python","args":["script.py"]}; do not put a complete shell line in command. The default timeout is 30000 ms; set timeoutMs up to 600000 for a known long command. Check exitCode, stderr, timedOut, and truncated on every result; a returned tool result does not imply success. Investigate failures before claiming success. Use read_output with the original toolCallId to inspect retained command output; output beyond the executor limit cannot be recovered. Do not repeat a command just to retrieve its output.',
+      executionCommandGuidance,
       '',
       'Before any exec_command that builds, flashes, debugs, or reads hardware, load the matching capability Skill first; do not execute first and read later.',
       '',
@@ -94,7 +97,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
         'The workspace sandbox restricts executable names and absolute path arguments. Bundled Skill scripts under the Host read-only Skill roots can run in workspace-write. For Windows CMake configure and build with a confirmed Ninja generator, follow the gcc Skill and request sandboxMode="danger-full-access" before running each affected command. For other bundled Skill commands, try workspace-write first. Request sandboxMode="danger-full-access" for a required script path or executable the Host rejects. Give a justification naming the required resource and action. Reading the Host-provided embeddedskills tools.json is read-only in workspace-write; do not request danger-full-access for it. Wait for the Host approval decision and stop if it is denied, expires, or is cancelled.',
       ] : []),
       '',
-      'Use exec_command with run_in_background=true for dev servers, watchers, or other long-running processes. Track every job id; do not busy-poll, and use job_output with wait=true only when blocked on a job. Use job_list and job_kill when a job is no longer needed; collect every still-relevant job before the final answer.',
+      backgroundCommandGuidance,
       '</execution_policy>',
 
       '<verification_policy>',
@@ -162,13 +165,13 @@ export function buildStandardCodingSystemPrompt(mode: CodingPermissionMode, plan
       '</edit_policy>',
 
       '<execution_policy>',
-      'Use exec_command with a single executable in command and an args array for project commands, for example {"command":"python","args":["script.py"]}; do not put a complete shell line in command. The default timeout is 30000 ms; set timeoutMs up to 600000 for a known long command. Check exitCode, stderr, timedOut, and truncated on every result; a returned tool result does not imply success. Investigate failures before claiming success. Use read_output with the original toolCallId to inspect retained command output; output beyond the executor limit cannot be recovered. Do not repeat a command just to retrieve its output.',
+      executionCommandGuidance,
       '',
       'The workspace sandbox restricts executable names and absolute path arguments. To run a required executable outside the workspace or read an external resource, request sandboxMode="danger-full-access" on that exec_command call with a justification naming the required resource and action. Wait for the Host approval decision and stop if it is denied, expires, or is cancelled.',
       '',
       'If the Host rejects a command because the current sources have not been built, build them first and retry. The Host build guard applies even when this prompt does not mention a specific toolchain.',
       '',
-      'Use exec_command with run_in_background=true for dev servers, watchers, or other long-running processes. Track every job id; do not busy-poll, and use job_output with wait=true only when blocked on a job. Use job_list and job_kill when a job is no longer needed; collect every still-relevant job before the final answer.',
+      backgroundCommandGuidance,
       '</execution_policy>',
 
       '<verification_policy>',
@@ -207,7 +210,7 @@ export function codingRuntimeContext(workspaceRoot: string, modelId: string, mod
     ? 'Project commands run as the current user without OS file isolation and without per-call user confirmation. The Host supplies a parameter-bound one-time execution authorization; you do not request another approval for an already authorized action. Commands can access files outside the workspace; keep actions within the user-authorized scope. File tools and command cwd remain workspace-bound.'
     : mode === 'read-only'
       ? 'Only reading and inspection tools are available. Do not modify files or execute project commands.'
-      : 'File edits stay inside the workspace. Project commands run in the workspace sandbox without per-call confirmation. Device writes (flash, erase, debug register/memory writes, serial send) and a temporary request for danger-full-access require a nonempty justification where applicable and explicit approval; the request does not change the session default. Denial, timeout, or cancellation means no execution; do not bypass it or silently retry with other permissions.'
+      : 'File edits stay inside the workspace. Project commands run in the workspace sandbox. Device writes (flash, erase, debug register/memory writes, serial send) and a temporary request for danger-full-access require a nonempty justification where applicable and explicit approval; the request does not change the session default. Denial, timeout, or cancellation means no execution; do not bypass it or silently retry with other permissions.'
   return [
     `Runtime context: platform=${process.platform}; workspace=${workspaceRoot}; model=${modelId}. This workspace is the user's project, not necessarily the McuStudio Harness source checkout.`,
     `Effective permission mode: ${mode}. ${permission} This is the permission captured for the current tool set; a permission increase during a running turn takes effect after that turn.`,

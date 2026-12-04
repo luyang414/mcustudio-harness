@@ -350,6 +350,12 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
       // path, and query render unchanged.
       const href = inlineCodeHttpUrl(value)
       if (href !== undefined) return <code key={key}>{renderSafeLink(href, [value], 'link')}</code>
+      // A standalone local path is a file reference itself, so it stays a
+      // plain link rather than a code chip; the component keeps code chrome
+      // only when no file opener exists (previews and non-chat documents).
+      const local = context.inLink === true ? undefined : singleLocalPath(value)
+      const file = local === undefined ? undefined : parseFileLink(local)
+      if (file !== undefined) return <MarkdownInlinePath key={key} value={value} file={file} />
       // A token the owner's file-mention vocabulary recognizes opens that
       // file; the resolver, not this renderer, decides what names a file.
       // Inside an anchor the token stays inert — a button cannot nest there.
@@ -370,13 +376,6 @@ function renderNode(node: Md.RootContent, key: Key, context: MarkdownRenderConte
             </button>
           </code>
         )
-      }
-      // A standalone local path is itself an unambiguous file reference even
-      // when the turn did not record it as produced; keep the code chrome.
-      const local = context.inLink === true ? undefined : singleLocalPath(value)
-      const file = local === undefined ? undefined : parseFileLink(local)
-      if (file !== undefined) {
-        return <code key={key}><MarkdownFileLink file={file} glyph={false}>{value}</MarkdownFileLink></code>
       }
       return <code key={key}>{value}</code>
     }
@@ -620,7 +619,23 @@ function MarkdownAnchor({ href, glyph, children }: {
   )
 }
 
-/** Local destinations use the scoped file delegate after settlement. */
+/**
+ * A standalone local path authored inside inline code. With a file opener it
+ * reads as the same plain link as other local destinations; without one it
+ * keeps the code chrome that inline code promises in previews and documents.
+ */
+function MarkdownInlinePath({ value, file }: {
+  readonly value: string
+  readonly file: { path: string; line?: number }
+}): ReactNode {
+  const { openFile } = useMarkdownDelegate()
+  if (openFile === undefined) return <code>{value}</code>
+  return <MarkdownFileLink file={file} glyph>{value}</MarkdownFileLink>
+}
+
+/**
+ * Local destinations use the scoped file delegate after settlement.
+ */
 function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true, streaming = false): ReactNode {
   const file = parseFileLink(url)
   if (file !== undefined) {

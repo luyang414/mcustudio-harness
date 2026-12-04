@@ -18,6 +18,12 @@ describe('splitLocalPathText', () => {
     ])
   })
 
+  it('keeps hyphens in build artifact paths', () => {
+    expect(splitLocalPathText(String.raw`D:\Project\111111\MDK-ARM\111111.uvprojx`)).toEqual([
+      { kind: 'path', value: String.raw`D:\Project\111111\MDK-ARM\111111.uvprojx` },
+    ])
+  })
+
   it('finds rooted and workspace-relative paths', () => {
     expect(splitLocalPathText('见 /home/user/docs/product.md 和 src/中文/文件.md')).toEqual([
       { kind: 'text', value: '见 ' },

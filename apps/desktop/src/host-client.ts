@@ -68,6 +68,7 @@ export interface HostClientOptions {
   transport: HostTransport
   workspaceRoot: string
   sessionId: string
+  createInitialSession?: true
   mode: SessionMode
   hostVersion?: string
   readyTimeoutMs?: number
@@ -264,6 +265,7 @@ export function createHostClient(options: HostClientOptions): HostClient {
         workspaceRoot: options.workspaceRoot,
         mode: options.mode,
         sessionId: options.sessionId,
+        ...(options.createInitialSession === true ? { createInitialSession: true } : {}),
       })
     })
 

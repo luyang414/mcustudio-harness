@@ -8,7 +8,6 @@ import { loadCorpus } from '../scripts/skills-eval/corpus.ts'
 const skillRoot = join(import.meta.dirname, '../apps/agent-host/resources/embeddedskills')
 const corpusDir = join(import.meta.dirname, '../scripts/skills-eval/corpus')
 const fixtureRoot = join(import.meta.dirname, '../scripts/skills-eval/fixtures')
-const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 
 function positiveSkills(item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] {
   return [...(item.expect?.skills?.anyOf ?? []), ...(item.expect?.skills?.required ?? [])]
@@ -19,29 +18,28 @@ function negativeSkills(item: { expect?: { skills?: { forbidden?: readonly strin
 }
 
 describe('skills eval L3a corpus', () => {
-  it('loads 30 positive and 60 negative cases with a 72/18 tune-holdout split', () => {
+  it('loads 31 positive and 60 negative cases with a 73/18 tune-holdout split', () => {
     const { cases, errors } = loadCorpus(corpusDir)
     expect(errors).toEqual([])
-    expect(cases).toHaveLength(90)
+    expect(cases).toHaveLength(91)
     const positives = cases.filter(item => positiveSkills(item).length > 0)
     const negatives = cases.filter(item => negativeSkills(item).length > 0)
-    expect(positives).toHaveLength(30)
+    expect(positives).toHaveLength(31)
     expect(negatives).toHaveLength(60)
-    expect(cases.filter(item => item.split === 'tune')).toHaveLength(72)
+    expect(cases.filter(item => item.split === 'tune')).toHaveLength(73)
     expect(cases.filter(item => item.split === 'holdout')).toHaveLength(18)
-    expect(new Set(cases.map(item => item.id)).size).toBe(90)
+    expect(new Set(cases.map(item => item.id)).size).toBe(cases.length)
   })
 
   it('covers every embedded Skill with positive and negative scenarios', () => {
     const { cases } = loadCorpus(corpusDir)
     const positive = new Set(cases.flatMap(positiveSkills))
     const negative = new Set(cases.flatMap(negativeSkills))
-    expect([...positive].sort()).toEqual([...embeddedSkills].sort())
-    for (const name of embeddedSkills) expect(negative.has(name), name).toBe(true)
     const skillNames = loadSkillIndex({ cwd: skillRoot, agentDir: skillRoot, skillPaths: [skillRoot], includeDefaults: false }).skills
       .map(skill => skill.name)
       .filter(name => !name.startsWith('mcu-'))
     expect([...positive].sort()).toEqual([...skillNames].sort())
+    for (const name of skillNames) expect(negative.has(name), name).toBe(true)
   })
 
   it('runs the large-context catalog and enough English/critical cases', () => {

@@ -2,10 +2,33 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
+import { persistCodingSessions, readCodingSessionEntries, sessionFileFor } from '../src/coding-session-catalog.js'
 
 const fixture = codingFixture()
 
 describe('Coding 会话索引', () => {
+  it('retains the active session when opening its replacement fails', async () => {
+    const root = fixture.temp()
+    const state = join(root, '.mcu-desktop')
+    const source = 'test-session'
+    const replacement = 'broken'
+    persistCodingSessions(state, [
+      { id: source, name: 'Source', blank: true },
+      { id: replacement, name: 'Replacement', blank: true },
+    ])
+    const service = await fixture.open(root)
+    await service.start()
+    await service.prompt('keep this history')
+    mkdirSync(sessionFileFor(join(state, 'agent'), replacement), { recursive: true })
+    const sourceFile = sessionFileFor(join(state, 'agent'), source)
+    const history = readFileSync(sourceFile, 'utf8')
+    expect(await service.removeSession(source)).toBe(false)
+    expect(readCodingSessionEntries(state).map(row => row.id)).toEqual([source, replacement])
+    expect(readFileSync(sourceFile, 'utf8')).toBe(history)
+    expect(service.snapshot().coding?.sessionId).toBe(source)
+    expect(service.snapshot().session.status).toBe('ready')
+  })
+
   it('推理等级只接受当前 Pi 模型能力，并在重开恢复真实选择', async () => {
     const root = fixture.temp()
     const service = await fixture.open(root, undefined, { reasoning: true })

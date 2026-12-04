@@ -54,6 +54,8 @@ import { derive } from './session-actions/derived.ts'
 import { registerSessionMenus } from './session-actions/context-menus.tsx'
 import { PinSessionRowButton } from './session-actions/PinSession.tsx'
 import { SessionRenameDialog } from './session-actions/RenameSession.tsx'
+import { SessionHistoryDialog } from './session-actions/SessionHistoryDialog.tsx'
+import { createElement, type ComponentProps } from 'react'
 import { RowActionToast } from './session-actions/RowActionToast.tsx'
 import { registerToasts } from './toast/register.ts'
 import { WorkspacePicker } from './WorkspacePicker.tsx'
@@ -80,12 +82,6 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
     /** The workspace browsing region and pick/create flow copy. */
     workspace: WorkspaceKey
-  }
-}
-
-declare module '@deepseek-ai/dsh-api-session-controller/client' {
-  interface SessionReferenceSourceMap {
-    workspaceOperation: unknown
   }
 }
 
@@ -157,6 +153,10 @@ export function apply(ctx: Context): void {
   const openSession: WorkspaceBrowserInjected['open'] = (sessionId) => {
     uiWorkspace.openSession(sessionId)
   }
+  const bridge = (globalThis as { localDshHost?: { onSessionSelected?(listener: (id: SessionId, replacing?: SessionId) => void): () => void } }).localDshHost
+  ctx.effect(() => bridge?.onSessionSelected?.((id, replacing) => {
+    void uiWorkspace.selectDesktopSession(id, replacing).catch((error: unknown) => console.warn('desktop session selection failed:', error))
+  }), 'ui-workspace: desktop selection')
   // Registry-global sets as Sets, rebuilt only when the Workspace snapshot changes.
   const pinnedSet = derive(workspaces.list, snapshot => new Set<SessionId>(snapshot.pinnedSessionIds))
   const archivedSet = derive(workspaces.list, snapshot => new Set<SessionId>(snapshot.archivedSessionIds))
@@ -173,11 +173,7 @@ export function apply(ctx: Context): void {
     })
   }
   const renameSession: SessionRenameDialogInjected['renameSession'] = async (sessionId, title) => {
-    const result = await sessions.using(
-      sessionId,
-      { source: 'workspaceOperation' },
-      reference => reference.binding.session.rename(title),
-    )
+    const result = await sessions.rename(sessionId, title)
     if (!result.ok) throw new Error(result.error.message)
   }
   const pinInjected = (): PinSessionInjected => ({
@@ -339,8 +335,13 @@ export function apply(ctx: Context): void {
       kind: 'list', scope: 'root', inject: { hooks: { menuOpenState: menuOpenStateFactory, shortcuts: ctx.shortcuts.catalog } },
     } },
   }, SessionMenu))
+  const historyRequest = createSnapshotStore<Pick<ComponentProps<typeof SessionHistoryDialog>, 'title' | 'openHistory'> | null>(null)
+  const desktop = (globalThis as { __DSH_TRANSPORT__?: { ownsHost?: boolean } }).__DSH_TRANSPORT__?.ownsHost === true
   registerSessionMenus(ctx, {
     ...pinInjected(), ...archiveInjected(), ...renameInjected(), ...forkInjected(), ...sessionIdInjected(),
+    ...(desktop ? { previewHistory: (sessionId: SessionId, title: string) => {
+      historyRequest.set({ title, openHistory: options => sessions.previewHistory(sessionId, options) })
+    } } : {}),
   })
   ctx.slots.inject('sidebar.workspaces.session.row.action', function* () {
     yield ctx.slots.register({ name: 'sidebar.workspaces.session.row.action', id: 'archive', order: 100, locale: NS, inject: archiveInjected }, ArchiveSessionRowButton)
@@ -349,6 +350,14 @@ export function apply(ctx: Context): void {
   // The surfaces the actions raise live in the frame-wide layer: they must
   // outlive the row menu the action sat in.
   ctx.slots.inject('shell.overlay', function* () {
+    if (desktop) {
+      yield ctx.slots.register({
+        name: 'shell.overlay', id: 'workspace.session-history', locale: NS, inject: () => ({ hooks: { historyRequest } }),
+      }, ({ useHistoryRequest, t }: { useHistoryRequest: SnapshotSelectorHook<ReturnType<typeof historyRequest.getSnapshot>>; t: ComponentProps<typeof SessionHistoryDialog>['t'] }) => {
+        const request = useHistoryRequest(value => value)
+        return request === null ? null : createElement(SessionHistoryDialog, { ...request, t, close: () => { historyRequest.set(null) } })
+      })
+    }
     yield ctx.slots.register({
       name: 'shell.overlay', id: 'workspace.session-rename', locale: NS, inject: renameDialogInjected,
     }, SessionRenameDialog)

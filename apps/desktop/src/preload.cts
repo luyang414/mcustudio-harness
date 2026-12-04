@@ -5,7 +5,7 @@ import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
   CodingTurnChangesEntry, CodingTurnChangesSummary,
-  DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, WorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
@@ -298,6 +298,12 @@ const api = Object.freeze({
     setProjectHookEnabled: (input: unknown): Promise<boolean> => ipcRenderer.invoke('desktop:project-hook-enable', input),
     saveProjectDetails: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:project-details-save', input) as Promise<unknown>,
     associateProjectKnowledge: (input: unknown): Promise<void> => ipcRenderer.invoke('desktop:project-knowledge-associate', input),
+    boardImport: {
+      pick: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-pick', input),
+      setReport: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-report', input),
+      review: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-review', input),
+      discard: (input: unknown): Promise<void> => ipcRenderer.invoke('desktop:board-import-discard', input),
+    },
     knowledge: (input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult> => ipcRenderer.invoke('desktop:coding-knowledge', input),
     knowledgeSkills: Object.freeze<KnowledgeSkillsApi>({
       list: () => ipcRenderer.invoke('desktop:knowledge-skills-list'),
@@ -409,15 +415,36 @@ if (process.argv.includes('--local-dsh-host')) {
       restartHost: (): Promise<boolean> => ipcRenderer.invoke('desktop:host-restart') as Promise<boolean>,
       writeClipboard: (text: string): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-copy-text', text),
       getSessionStates: () => ipcRenderer.invoke('desktop:dsh-session-state'),
+      onSessionStateChanged: (listener: (state: unknown) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, state: unknown) => listener(state)
+        ipcRenderer.on('desktop:dsh-session-state-changed', handler)
+        return () => ipcRenderer.removeListener('desktop:dsh-session-state-changed', handler)
+      },
       setSessionState: (input: unknown) => ipcRenderer.invoke('desktop:dsh-session-state-set', input),
+      renameSavedSession: (input: unknown): Promise<boolean> => ipcRenderer.invoke('desktop:dsh-rename-saved-session', input),
       listWorkspaces: () => ipcRenderer.invoke('desktop:dsh-workspaces'),
+      onWorkspaceCatalogChanged: (listener: () => void): (() => void) => {
+        const handler = () => listener()
+        ipcRenderer.on('desktop:dsh-workspace-catalog-changed', handler)
+        return () => ipcRenderer.removeListener('desktop:dsh-workspace-catalog-changed', handler)
+      },
       renameWorkspace: (workspaceId: string, title: string) =>
         ipcRenderer.invoke('desktop:dsh-rename-workspace', workspaceId, title),
       deleteWorkspace: (workspaceId: string) => ipcRenderer.invoke('desktop:dsh-delete-workspace', workspaceId),
       pickWorkspace: (context: unknown) => ipcRenderer.invoke('desktop:dsh-pick-workspace', context),
       openWorkspace: (input: unknown) => ipcRenderer.invoke('desktop:dsh-open-workspace', input),
-      workspaceFiles: (input: WorkspaceFileRequest): Promise<WorkspaceFileResult> =>
-        ipcRenderer.invoke('desktop:workspace-files', input) as Promise<WorkspaceFileResult>,
+      onSessionSelected: (listener: (id: string, replacing?: string) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, id: string, replacing?: string) => listener(id, replacing)
+        ipcRenderer.on('desktop:dsh-select-session', handler)
+        return () => ipcRenderer.removeListener('desktop:dsh-select-session', handler)
+      },
+      workspaceFile: (input: ScopedWorkspaceFileRequest): Promise<WorkspaceFileResult | undefined> =>
+        ipcRenderer.invoke('desktop:workspace-files', input) as Promise<WorkspaceFileResult | undefined>,
+      onWorkspaceFileTransition: (listener: (workspaceId: string | undefined) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, workspaceId: string | undefined) => listener(workspaceId)
+        ipcRenderer.on('desktop:dsh-workspace-file-transition', handler)
+        return () => ipcRenderer.removeListener('desktop:dsh-workspace-file-transition', handler)
+      },
       codingAttachment: (input: CodingAttachmentRequest): Promise<CodingAttachmentResult> =>
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>

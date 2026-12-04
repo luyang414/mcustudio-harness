@@ -118,6 +118,45 @@
   overflow: hidden;
 }
 
+.boardHeader {
+  padding: 6px var(--mcu-gutter);
+  border-bottom: 1px solid var(--mcu-line);
+  font-size: var(--mcu-font-secondary);
+}
+
+.boardScope {
+  display: flex;
+  align-items: baseline;
+  gap: var(--mcu-space-2);
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-secondary);
+}
+
+.boardDetails {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+
+.boardPins {
+  width: 100%;
+  margin-top: 6px;
+  border-collapse: collapse;
+  text-align: start;
+  font-size: var(--mcu-font-secondary);
+}
+
+.boardPins :is(th, td) {
+  padding: 4px var(--mcu-space-2);
+  border-bottom: 1px solid var(--mcu-line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.boardPins td span {
+  display: block;
+  color: var(--mcu-ink-secondary);
+}
+
 .status {
   margin: 0;
   padding: 16px var(--mcu-gutter);

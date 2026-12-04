@@ -6,6 +6,13 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  "menu.previewHistory": "只读预览历史",
+  "history.older": "更早消息",
+  "history.loading": "正在读取历史…",
+  "history.failed": "无法读取历史，请关闭后重试。",
+  "history.empty": "本页暂无文字消息。",
+  "history.user": "你",
+  "history.assistant": "助手",
   'defaultWorkspace.failed': '无法创建默认工作区，请通过“选择工作区”选择文件夹',
   'draft.workspaceRequired': '请先选择工作区',
   'draft.initializationFailed': '暂时无法填入草稿，请稍后重试',
@@ -135,6 +142,13 @@ export type WorkspaceKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  "menu.previewHistory": "Preview history",
+  "history.older": "Older messages",
+  "history.loading": "Loading history…",
+  "history.failed": "Could not read history. Close and try again.",
+  "history.empty": "No text messages on this page.",
+  "history.user": "You",
+  "history.assistant": "Assistant",
   'defaultWorkspace.failed': 'Unable to create default workspace. Use Choose workspace to select a folder.',
   'draft.workspaceRequired': 'Choose a workspace first.',
   'draft.initializationFailed': 'Could not fill the draft. Please try again shortly.',
@@ -261,6 +275,13 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  "menu.previewHistory": "履歴をプレビュー",
+  "history.older": "以前のメッセージ",
+  "history.loading": "履歴を読み込み中…",
+  "history.failed": "履歴を読み込めません。閉じてから再試行してください。",
+  "history.empty": "このページにテキストメッセージはありません。",
+  "history.user": "あなた",
+  "history.assistant": "アシスタント",
   'defaultWorkspace.failed': 'デフォルトのワークスペースを作成できません。ワークスペースを選択してフォルダーを選んでください。',
   'draft.workspaceRequired': '先にワークスペースを選択してください。',
   'draft.initializationFailed': '下書きを埋め込めませんでした。しばらくしてからもう一度お試しください。',
@@ -387,6 +408,13 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  "menu.previewHistory": "Vista previa del historial",
+  "history.older": "Mensajes anteriores",
+  "history.loading": "Cargando historial…",
+  "history.failed": "No se pudo leer el historial. Cierra y vuelve a intentarlo.",
+  "history.empty": "No hay mensajes de texto en esta página.",
+  "history.user": "Tú",
+  "history.assistant": "Asistente",
   'defaultWorkspace.failed': 'No se puede crear el espacio de trabajo predeterminado. Utilice Elegir espacio de trabajo para seleccionar una carpeta.',
   'draft.workspaceRequired': 'Elija un espacio de trabajo primero.',
   'draft.initializationFailed': 'No se pudo completar el borrador. Inténtelo de nuevo en breve.',
@@ -513,6 +541,13 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  "menu.previewHistory": "Aperçu de l’historique",
+  "history.older": "Messages précédents",
+  "history.loading": "Chargement de l’historique…",
+  "history.failed": "Impossible de lire l’historique. Fermez la fenêtre et réessayez.",
+  "history.empty": "Aucun message texte sur cette page.",
+  "history.user": "Vous",
+  "history.assistant": "Assistant",
   'defaultWorkspace.failed': 'Impossible de créer un espace de travail par défaut. Utilisez Choisir un espace de travail pour sélectionner un dossier.',
   'draft.workspaceRequired': "Choisissez d'abord un espace de travail.",
   'draft.initializationFailed': 'Impossible de remplir le projet. Veuillez réessayer sous peu.',
@@ -639,6 +674,13 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  "menu.previewHistory": "Verlaufsvorschau",
+  "history.older": "Ältere Nachrichten",
+  "history.loading": "Verlauf wird geladen…",
+  "history.failed": "Verlauf konnte nicht gelesen werden. Schließen und erneut versuchen.",
+  "history.empty": "Keine Textnachrichten auf dieser Seite.",
+  "history.user": "Sie",
+  "history.assistant": "Assistent",
   'defaultWorkspace.failed': 'Der Standardarbeitsbereich kann nicht erstellt werden. Verwenden Sie „Arbeitsbereich auswählen“, um einen Ordner auszuwählen.',
   'draft.workspaceRequired': 'Wählen Sie zunächst einen Arbeitsbereich.',
   'draft.initializationFailed': 'Der Entwurf konnte nicht ausgefüllt werden. Bitte versuchen Sie es in Kürze noch einmal.',
@@ -765,6 +807,13 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  "menu.previewHistory": "Просмотр истории",
+  "history.older": "Предыдущие сообщения",
+  "history.loading": "Загрузка истории…",
+  "history.failed": "Не удалось прочитать историю. Закройте окно и повторите попытку.",
+  "history.empty": "На этой странице нет текстовых сообщений.",
+  "history.user": "Вы",
+  "history.assistant": "Ассистент",
   'defaultWorkspace.failed': 'Невозможно создать рабочую область по умолчанию. Используйте «Выбрать рабочее пространство», чтобы выбрать папку.',
   'draft.workspaceRequired': 'Сначала выберите рабочее место.',
   'draft.initializationFailed': 'Не удалось заполнить черновик. Пожалуйста, повторите попытку в ближайшее время.',
@@ -891,6 +940,13 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  "menu.previewHistory": "Prévia do histórico",
+  "history.older": "Mensagens anteriores",
+  "history.loading": "Carregando histórico…",
+  "history.failed": "Não foi possível ler o histórico. Feche e tente novamente.",
+  "history.empty": "Não há mensagens de texto nesta página.",
+  "history.user": "Você",
+  "history.assistant": "Assistente",
   'defaultWorkspace.failed': 'Não foi possível criar o espaço de trabalho padrão. Use Escolher espaço de trabalho para selecionar uma pasta.',
   'draft.workspaceRequired': 'Escolha um espaço de trabalho primeiro.',
   'draft.initializationFailed': 'Não foi possível preencher o rascunho. Por favor, tente novamente em breve.',

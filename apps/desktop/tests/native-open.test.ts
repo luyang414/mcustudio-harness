@@ -75,3 +75,34 @@ it('工程里没有 Keil 工程文件时拒绝打开，而不是静默启动 IDE
     rmSync(bin, { recursive: true, force: true })
   }
 })
+
+
+it('allows application metadata while switching workspaces, but blocks open and reveal', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'native-open-switch-'))
+  const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
+  const launch = vi.fn(async () => undefined)
+  try {
+    const file = join(root, 'file.txt')
+    const ide = join(root, 'Code.exe')
+    writeFileSync(file, 'ok')
+    writeFileSync(ide, '')
+    const opener = new NativeOpen(fakeIcon, shell, { platform: 'win32', candidates: { vscode: [ide] }, launch })
+    const context = { workspaceId: 'registered-workspace' }
+    const resolveRoot = (value: unknown) => {
+      if (value === context) return root
+      throw new Error('Unregistered workspace')
+    }
+    const duringSwitch = (request: Record<string, unknown>) => opener.handle({ context, ...request }, resolveRoot, true)
+
+    await expect(duringSwitch({ kind: 'catalog' })).resolves.toMatchObject({ apps: ['explorer', 'vscode'] })
+    await expect(duringSwitch({ kind: 'applications', path: file })).resolves.toMatchObject([{ id: 'default' }])
+    await expect(duringSwitch({ kind: 'applications', path: '..' })).rejects.toThrow()
+    await expect(duringSwitch({ kind: 'catalog', context: undefined })).rejects.toThrow('Unregistered workspace')
+    await expect(duringSwitch({ kind: 'open', path: file })).rejects.toThrow()
+    await expect(duringSwitch({ kind: 'open', path: file, action: 'reveal' })).rejects.toThrow()
+    await expect(duringSwitch({ kind: 'open', path: root, app: 'vscode' })).rejects.toThrow()
+    expect(shell.openPath).not.toHaveBeenCalled()
+    expect(shell.showItemInFolder).not.toHaveBeenCalled()
+    expect(launch).not.toHaveBeenCalled()
+  } finally { rmSync(root, { recursive: true, force: true }) }
+})

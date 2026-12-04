@@ -47,6 +47,13 @@ describe('parseMainFrame', () => {
     expect(error.path).toBe('frame.protocol')
   })
 
+  it('retains and validates the optional request to prepare a new Coding startup session', () => {
+    const hello = { t: 'hello', protocol: PROTOCOL_VERSION, hostInstanceId: INSTANCE,
+      workspaceRoot: 'C:\\w', mode: 'coding', sessionId: 'fresh' }
+    expect(expectOk(parseMainFrame({ ...hello, createInitialSession: true }))).toMatchObject({ createInitialSession: true })
+    expect(expectErr(parseMainFrame({ ...hello, createInitialSession: 'true' })).path).toBe('frame.createInitialSession')
+  })
+
   it('rejects a hello frame without a workspace root', () => {
     const error = expectErr(
       parseMainFrame({

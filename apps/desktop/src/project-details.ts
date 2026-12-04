@@ -35,6 +35,11 @@ export interface ProjectBuildEntry {
   readonly path: string
 }
 
+export interface ProjectBuildTarget extends ProjectBuildEntry {
+  readonly selector: string | null
+  readonly part?: string
+}
+
 export interface ProjectMetadata {
   readonly displayName?: string
   readonly toolchain?: string

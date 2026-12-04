@@ -17,13 +17,13 @@ class ToolDiscoveryTest(unittest.TestCase):
         root = Path("C:/Users/demo/AppData/Local/Keil_v5/ARM")
         self.assertIn(
             root.parent / "UV4" / "UV4.exe",
-            workflow._keil_uv4_path_candidates(str(root)),
+            workflow.tool_discovery.uv4_path_candidates(str(root)),
         )
 
     def test_keil_explicit_executable_is_kept(self):
         executable = Path("D:/Tools/Keil_v5/UV4/UV4.exe")
         self.assertEqual(
-            workflow._keil_uv4_path_candidates(str(executable)), [executable]
+            workflow.tool_discovery.uv4_path_candidates(str(executable)), [executable]
         )
 
     def test_iar_install_root_maps_to_iarbuild(self):
@@ -41,19 +41,19 @@ class ToolDiscoveryTest(unittest.TestCase):
                 return root
             return ""
 
-        with patch.object(workflow, "_registry_read", side_effect=read):
-            with patch.object(workflow, "_windows_uninstall_entries", return_value=[]):
+        with patch.object(workflow.tool_discovery, "registry_read", side_effect=read):
+            with patch.object(workflow.tool_discovery, "windows_uninstall_entries", return_value=[]):
                 with patch.dict(
                     os.environ,
                     {"MCU_UV4": "", "KEIL_ROOT": "", "KEIL_PATH": ""},
                     clear=False,
                 ):
-                    candidates = workflow.known_tool_candidates("uv4")
+                    candidates = workflow.tool_discovery.uv4_install_candidates()
         self.assertIn(Path("D:/Tools/Keil_v5/UV4/UV4.exe"), candidates)
 
     def test_environment_root_is_used_for_gnu_tools(self):
         root = Path("D:/Tools/arm-gnu")
-        with patch.object(workflow, "_windows_uninstall_entries", return_value=[]):
+        with patch.object(workflow.tool_discovery, "windows_uninstall_entries", return_value=[]):
             with patch.dict(os.environ, {"MCU_GCC_ROOT": str(root)}, clear=False):
                 candidates = workflow.known_tool_candidates("gcc")
         self.assertIn(root / "bin" / "arm-none-eabi-gcc.exe", candidates)
@@ -61,7 +61,7 @@ class ToolDiscoveryTest(unittest.TestCase):
     def test_invalid_configured_tool_stops_without_fallback(self):
         with patch.object(workflow.shutil, "which", return_value=None):
             with patch.object(
-                workflow, "known_tool_candidates", return_value=[Path(__file__)]
+                workflow.tool_discovery, "uv4_install_candidates", return_value=[Path(__file__)]
             ):
                 self.assertIsNone(
                     workflow.tool_path({"uv4": "missing-UV4.exe"}, "uv4", ("UV4.exe",))

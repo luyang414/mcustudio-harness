@@ -8,6 +8,7 @@ import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledg
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
 import type { ProjectCreationApi, StudioAssetCatalogApi } from '../../src/project-creation-ui.js'
 import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
+import type { BoardImportApi } from '../../src/board-import/preview-contract.js'
 
 export interface ApprovalAction {
   readonly hostInstanceId?: string
@@ -94,6 +95,7 @@ export interface McuDesktopApi {
     onProjectConfigChanged(listener: (projectRoot: string) => void): () => void
     saveProjectDetails(input: { projectRoot: string; patch: ProjectDetailsPatch; detailsRevision?: string | null }): Promise<ProjectDetailsSaveResult>
     associateProjectKnowledge(input: ProjectKnowledgeAssociationInput): Promise<void>
+    boardImport?: BoardImportApi
     knowledgeSkills: KnowledgeSkillsApi
     knowledgeLibrary: KnowledgeLibraryApi
     projectGenerator: ProjectGeneratorApi

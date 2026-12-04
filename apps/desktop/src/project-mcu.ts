@@ -6,7 +6,8 @@
  */
 import { existsSync, lstatSync, readFileSync, readdirSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import type { DetectedMcuPart, McuPartDetection, ProjectBuildEntry, ProjectMetadata } from './project-details.js'
+import { XMLParser } from 'fast-xml-parser'
+import type { DetectedMcuPart, McuPartDetection, ProjectBuildEntry, ProjectBuildTarget, ProjectMetadata } from './project-details.js'
 
 export type { DetectedMcuPart, McuPartDetection, McuPartSource } from './project-details.js'
 
@@ -94,6 +95,55 @@ function detectFromBuildEntry(root: string, entry: ProjectBuildEntry): DetectedM
     return part === undefined ? [] : [{ part, source: keil ? 'keil-device' : 'iar-device', evidence: entry.path }]
   })
 }
+
+/** Named selections are scoped to the build entry in which they occur. */
+export function inspectProjectBuildTargets(root: string): ProjectBuildTarget[] {
+  return collectProjectFiles(root).build.flatMap<ProjectBuildTarget>(entry => {
+    const keil = entry.toolchain === 'MDK-ARM'
+    if (!keil && entry.toolchain !== 'IAR') return [{ ...entry, selector: null }]
+    const source = readSmallFile(join(root, entry.path))
+    if (source === undefined || /<!DOCTYPE/iu.test(source)) return []
+    let parsed: BuildTargetXml
+    try { parsed = buildTargetParser.parse(source, true) as BuildTargetXml }
+    catch { return [] }
+    const selections = keil
+      ? xmlList(parsed.Project?.Targets?.Target).map(value => ({
+        name: value.TargetName, devices: [value.TargetOption?.TargetCommonOption?.Device],
+      }))
+      : xmlList(parsed.project?.configuration).map(value => ({
+        name: value.name,
+        devices: xmlList(value.settings).flatMap(settings => xmlList(settings.data?.option))
+          .filter(option => typeof option.name === 'string' && IAR_DEVICE_OPTIONS.has(option.name)).map(option => option.state),
+      }))
+    const targets = selections.flatMap(({ name, devices }) => {
+      if (typeof name !== 'string' || name === '') return []
+      const parts = new Set(devices.flatMap(device => {
+        const part = typeof device === 'string' ? normalizePart(device.replaceAll('\\t', '\t')) : undefined
+        return part === undefined ? [] : [part]
+      }))
+      const part = parts.size === 1 ? [...parts][0] : undefined
+      return [{ ...entry, selector: name, ...(part === undefined ? {} : { part }) }]
+    })
+    return targets.filter(target => targets.filter(item => item.selector === target.selector).length === 1)
+  })
+}
+
+type XmlList<T> = T | T[]
+function xmlList<T>(value: XmlList<T> | undefined): T[] {
+  return value === undefined ? [] : Array.isArray(value) ? value : [value]
+}
+interface BuildTargetXml {
+  Project?: { Targets?: { Target?: XmlList<{
+    TargetName?: unknown
+    TargetOption?: { TargetCommonOption?: { Device?: unknown } }
+  }> } }
+  project?: { configuration?: XmlList<{
+    name?: unknown
+    settings?: XmlList<{ data?: { option?: XmlList<{ name?: unknown; state?: unknown }> } }>
+  }> }
+}
+const buildTargetParser = new XMLParser({ parseTagValue: false, maxNestedTags: 96 })
+const IAR_DEVICE_OPTIONS = new Set(['OGChipSelectEdit', 'OGChipSelectEditMenu', 'Device', 'Chip'])
 
 function readLegacyConfig(file: string): Record<string, unknown> | undefined {
   const text = readSmallFile(file)

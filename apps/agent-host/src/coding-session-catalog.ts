@@ -86,6 +86,24 @@ function sessionLogs(stateRoot: string): string[] {
   }
 }
 
+function recoverSavedEntry(stateRoot: string, file: string, base: CodingSessionSummary): CodingSessionIndexRow {
+  const evidence = presetEvidence(file)
+  if (evidence.kind === 'saved') return { ...base, agentPreset: evidence.id }
+  if (evidence.kind === 'invalid') return { ...base, agentPresetRaw: evidence.raw }
+  if (evidence.kind === 'unreadable' || existsSync(markerFile(stateRoot))) {
+    throw new SessionIndexError('saved Agent preset cannot be confirmed from the session log')
+  }
+  return base
+}
+
+export function prepareCodingStartupSession(stateRoot: string, id: string): CodingSessionIndexRow {
+  const name = '当前会话'
+  const file = sessionFileFor(join(stateRoot, 'agent'), id)
+  if (existsSync(file)) return recoverSavedEntry(stateRoot, file, { id, name })
+  const now = Date.now()
+  return { id, name, blank: true, createdAt: now, updatedAt: now }
+}
+
 /**
  * A missing index is only recoverable for the requested session. A preset
  * proof in its Pi log restores the exact composition; otherwise a marker from
@@ -106,14 +124,8 @@ function missingIndexEntries(stateRoot: string, fallbackId?: string): CodingSess
     }
     return fallbackId === undefined ? [] : [{ id, name: '当前会话', createdAt: Date.now(), updatedAt: Date.now(), blank: true }]
   }
-  const evidence = presetEvidence(file)
   const base: CodingSessionSummary = { id, name: '当前会话', ...(fallbackId === undefined ? {} : { createdAt: Date.now(), updatedAt: Date.now(), blank: true }) }
-  if (evidence.kind === 'saved') return [{ ...base, agentPreset: evidence.id }]
-  if (evidence.kind === 'invalid') return [{ ...base, agentPresetRaw: evidence.raw }]
-  if (evidence.kind === 'unreadable' || existsSync(markerFile(stateRoot))) {
-    throw new SessionIndexError('session index is missing; saved Agent preset cannot be confirmed')
-  }
-  return [base]
+  return [recoverSavedEntry(stateRoot, file, base)]
 }
 
 export function readCodingSessionEntries(stateRoot: string, fallbackId?: string): CodingSessionIndexRow[] {
@@ -156,6 +168,13 @@ export function readCodingSessionEntries(stateRoot: string, fallbackId?: string)
   return entries
 }
 
+export function renameSavedCodingSession(stateRoot: string, sessionId: string, name: string): boolean {
+  const rows = readCodingSessionEntries(stateRoot)
+  if (!rows.some(row => row.id === sessionId)) return false
+  persistCodingSessions(stateRoot, rows.map(row => row.id === sessionId ? { ...row, name, titleSource: 'user' } : row))
+  return true
+}
+
 export function persistCodingSessions(stateRoot: string, sessions: readonly CodingSessionIndexRow[]): void {
   const file = indexFile(stateRoot)
   mkdirSync(dirname(file), { recursive: true })
@@ -179,8 +198,9 @@ export function persistCodingSessions(stateRoot: string, sessions: readonly Codi
 }
 
 /** Names come from the Host index; log dates and blankness come from Pi's read-only list. */
-export async function readCodingSessionCatalog(stateRoot: string, fallbackId?: string): Promise<CodingSessionIndexRow[]> {
+export async function readCodingSessionCatalog(stateRoot: string, fallbackId?: string, startupEntry?: CodingSessionIndexRow): Promise<CodingSessionIndexRow[]> {
   const entries = readCodingSessionEntries(stateRoot, fallbackId)
+  if (startupEntry !== undefined && !entries.some(row => row.id === startupEntry.id)) entries.push(startupEntry)
   if (entries.length === 0) return []
   const agentDir = join(stateRoot, 'agent')
   const info = new Map((await listHostSessionSummaries(join(agentDir, 'sessions'))).map(row => [resolve(row.file), row]))

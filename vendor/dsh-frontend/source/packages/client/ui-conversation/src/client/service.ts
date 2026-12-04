@@ -32,6 +32,15 @@ import type {
 } from './contract/input.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
 
+const PARKED_DRAFT_TTL = 15 * 60_000
+const MAX_PARKED_DRAFTS = 16
+const MAX_PARKED_BYTES = 8 * 1024 * 1024
+
+function desktopDraftScope() {
+  return (globalThis as { __DSH_FILE_UPLOAD__?: { draftScope?: (id: string) => number | undefined } })
+    .__DSH_FILE_UPLOAD__?.draftScope
+}
+
 /**
  * The outward conversation face (`ctx.conversation`): the scope-addressed
  * verbs and the input registry other plugins may reach — and exactly what a
@@ -158,6 +167,17 @@ export class ConversationController extends Service implements IConversation {
   /** Live upload state per draft that uploads when added: every file draft and every uploaded image draft. */
   readonly fileUploads: SnapshotStore<Record<string, DraftFileUpload>> = createSnapshotStore<Record<string, DraftFileUpload>>({})
   private readonly draftAttachments = new Map<DraftAttachmentId, ComposerAttachment>()
+  private readonly parkedDrafts = new Map<SessionId, {
+    readonly ids: readonly DraftAttachmentId[]
+    readonly bytes: number
+    readonly expires: number
+    readonly timer: ReturnType<typeof setTimeout>
+  }>()
+  private readonly discardedDrafts = new Set<SessionId>()
+  private readonly desktopDrafts = new Map<DraftAttachmentId, {
+    readonly owner: SessionId
+    staged?: { epoch: number; stagedAt: number }
+  }>()
   private readonly fileUploadOperations = new Map<DraftAttachmentId, {
     readonly controller: AbortController
     readonly done: Promise<void>
@@ -187,6 +207,9 @@ export class ConversationController extends Service implements IConversation {
     this.blocks = config.blocks
     this.maxConcurrentFileUploads = config.maxConcurrentFileUploads
     ctx.effect(() => async () => {
+      for (const draft of this.parkedDrafts.values()) clearTimeout(draft.timer)
+      this.parkedDrafts.clear()
+      this.discardedDrafts.clear()
       const operations = [...this.fileUploadOperations.values()]
       for (const operation of operations) operation.controller.abort()
       await Promise.allSettled([...this.pendingFileUploads])
@@ -196,6 +219,7 @@ export class ConversationController extends Service implements IConversation {
         if (attachment.kind === 'image') revokePreview(attachment.previewUrl)
       }
       this.draftAttachments.clear()
+      this.desktopDrafts.clear()
       this.fileUploads.set({})
     }, 'conversation draft attachments')
   }
@@ -243,10 +267,32 @@ export class ConversationController extends Service implements IConversation {
     if (attachments.length !== attachmentIds.length) {
       throw new Error('conversation.sendSession: one or more draft attachments are no longer available')
     }
+    const desktop = desktopDraftScope()
+    const readScope = desktop !== undefined && session.getSnapshot().subagent === null ? desktop : undefined
+    const scope = readScope?.(session.sessionId)
+    const checkScope = () => {
+      signal?.throwIfAborted()
+      if (readScope !== undefined && (scope === undefined || readScope(session.sessionId) !== scope)) {
+        throw new Error('会话尚未就绪，附件草稿仍保留。')
+      }
+    }
+    if (attachments.length > 0 && readScope !== undefined) {
+      checkScope()
+      if (attachments.some(({ id }) => this.desktopDrafts.get(id)?.owner !== session.sessionId)) {
+        throw new Error('附件不属于当前会话。')
+      }
+      const stale = attachments.some(({ id }) => {
+        const stamp = this.desktopDrafts.get(id)?.staged
+        return stamp === undefined || stamp.epoch !== scope || Date.now() - stamp.stagedAt >= PARKED_DRAFT_TTL
+      })
+      if (stale) await Promise.all(attachments.map(attachment => this.beginFileUpload(session.sessionId, attachment)))
+      checkScope()
+    }
     const uploads = this.fileUploads.getSnapshot()
     const uploadFor = (attachment: ComposerAttachment): Extract<DraftFileUpload, { status: 'ready' }> => {
       const upload = uploads[attachment.id]
       if (upload === undefined || upload.status !== 'ready') {
+        if (readScope !== undefined) throw new Error('附件暂存失败，请重试上传。')
         throw new Error('conversation.sendSession: one or more files have not finished uploading')
       }
       return upload
@@ -299,6 +345,7 @@ export class ConversationController extends Service implements IConversation {
     try {
       await nextPaint()
       const uploaded = await serializeAttachments()
+      if (attachments.length > 0 && readScope !== undefined) checkScope()
       content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
     } catch (error) {
       submission.abandon()
@@ -328,10 +375,12 @@ export class ConversationController extends Service implements IConversation {
    * @returns ordered draft descriptors.
    */
   createDrafts(sessionId: SessionId, files: readonly File[], uploadImages: boolean): readonly ComposerAttachment[] {
+    const desktop = desktopDraftScope() !== undefined
     return files.map((file) => {
       if (isImageMediaType(file.type)) {
         const attachment = browserDraftAttachment(file)
         this.draftAttachments.set(attachment.id, attachment)
+        if (desktop) this.desktopDrafts.set(attachment.id, { owner: sessionId })
         probeDimensions(attachment)
         if (uploadImages) this.beginFileUpload(sessionId, attachment)
         return attachment
@@ -342,9 +391,66 @@ export class ConversationController extends Service implements IConversation {
         file,
       }
       this.draftAttachments.set(attachment.id, attachment)
+      if (desktop) this.desktopDrafts.set(attachment.id, { owner: sessionId })
       this.beginFileUpload(sessionId, attachment)
       return attachment
     })
+  }
+
+  /** Hold browser Files across a Desktop input-scope teardown. */
+  parkDraftAttachments(sessionId: SessionId, ids: readonly DraftAttachmentId[]): boolean {
+    if (desktopDraftScope() === undefined || ids.length === 0) return false
+    const previous = this.takeParkedDrafts(sessionId)
+    for (const id of ids) {
+      // Transferred drafts are owned by the destination shell. Release only
+      // descriptors with no Desktop owner, which cannot enter the parked set.
+      if (!this.desktopDrafts.has(id)) this.releaseDraftAttachment(id)
+    }
+    const retained = this.resolveDraftAttachments([...new Set([...previous, ...ids])])
+      .filter(({ id }) => this.desktopDrafts.get(id)?.owner === sessionId)
+    if (retained.length === 0) return true
+    const kept = retained.map(attachment => attachment.id)
+    const bytes = retained.reduce((total, attachment) => total + attachment.file.size, 0)
+    const expires = Date.now() + PARKED_DRAFT_TTL
+    const timer = setTimeout(() => this.discardParkedDrafts(sessionId), PARKED_DRAFT_TTL)
+    this.parkedDrafts.set(sessionId, { ids: kept, bytes, expires, timer })
+    for (;;) {
+      const drafts = [...this.parkedDrafts.values()]
+      if (drafts.reduce((total, draft) => total + draft.ids.length, 0) <= MAX_PARKED_DRAFTS
+        && drafts.reduce((total, draft) => total + draft.bytes, 0) <= MAX_PARKED_BYTES) break
+      this.discardParkedDrafts(this.parkedDrafts.keys().next().value!)
+    }
+    return true
+  }
+
+  /** Transfer a parked batch to a fresh shell for the same composite Session id. */
+  restoreDraftAttachments(sessionId: SessionId) {
+    const ids = this.takeParkedDrafts(sessionId)
+    return { ids, discarded: this.discardedDrafts.delete(sessionId) }
+  }
+
+  private takeParkedDrafts(sessionId: SessionId): readonly DraftAttachmentId[] {
+    const draft = this.parkedDrafts.get(sessionId)
+    if (draft === undefined) return []
+    if (draft.expires <= Date.now()) {
+      this.discardParkedDrafts(sessionId)
+      return []
+    }
+    this.parkedDrafts.delete(sessionId)
+    clearTimeout(draft.timer)
+    return draft.ids.filter(id => this.draftAttachments.has(id))
+  }
+
+  private discardParkedDrafts(sessionId: SessionId): void {
+    const draft = this.parkedDrafts.get(sessionId)
+    if (draft === undefined) return
+    this.parkedDrafts.delete(sessionId)
+    clearTimeout(draft.timer)
+    if (draft.ids.some(id => this.draftAttachments.has(id))) {
+      this.discardedDrafts.add(sessionId)
+      if (this.discardedDrafts.size > MAX_PARKED_DRAFTS) this.discardedDrafts.delete(this.discardedDrafts.values().next().value!)
+    }
+    for (const id of draft.ids) this.releaseDraftAttachment(id)
   }
 
   /**
@@ -355,6 +461,8 @@ export class ConversationController extends Service implements IConversation {
   retryFileUpload(sessionId: SessionId, id: DraftAttachmentId): void {
     const attachment = this.draftAttachments.get(id)
     if (attachment === undefined) return
+    const desktop = this.desktopDrafts.get(id)
+    if (desktop !== undefined && desktop.owner !== sessionId) return
     if (this.fileUploads.getSnapshot()[id]?.status !== 'error') return
     this.beginFileUpload(sessionId, attachment)
   }
@@ -369,13 +477,16 @@ export class ConversationController extends Service implements IConversation {
     for (const id of ids) {
       const attachment = this.draftAttachments.get(id)
       if (attachment === undefined) continue
+      if (this.desktopDrafts.has(id)) this.desktopDrafts.set(id, { owner: sessionId })
       if (attachment.kind === 'image' && !uploadImages) this.dropUpload(id)
       else this.beginFileUpload(sessionId, attachment)
     }
   }
 
-  private beginFileUpload(sessionId: SessionId, attachment: ComposerAttachment): void {
+  private beginFileUpload(sessionId: SessionId, attachment: ComposerAttachment): Promise<void> {
     this.fileUploadOperations.get(attachment.id)?.controller.abort()
+    const desktop = this.desktopDrafts.get(attachment.id)
+    if (desktop !== undefined) delete desktop.staged
     const controller = new AbortController()
     this.fileUploads.update((draft) => {
       draft[attachment.id] = { status: 'uploading', loaded: 0 }
@@ -401,12 +512,14 @@ export class ConversationController extends Service implements IConversation {
       try {
         if (controller.signal.aborted
           || this.fileUploadOperations.get(attachment.id)?.controller !== controller) return
+        const epoch = desktopDraftScope()?.(sessionId)
         const result = attachment.kind === 'image'
           ? await this.ctx.fileUpload.uploadImage(
             sessionId, attachment.file, imageMediaType(attachment.file.type), name, controller.signal, onProgress,
           )
           : await this.ctx.fileUpload.upload(sessionId, attachment.file, name, controller.signal, onProgress)
         if (this.fileUploadOperations.get(attachment.id)?.controller !== controller) return
+        if (result.ok && desktop !== undefined && epoch !== undefined) desktop.staged = { epoch, stagedAt: Date.now() }
         this.fileUploads.update((draft) => {
           if (!(attachment.id in draft)) return
           if (result.ok) {
@@ -438,6 +551,7 @@ export class ConversationController extends Service implements IConversation {
     }
     this.fileUploadQueue.push({ run, settle })
     this.pumpFileUploads()
+    return done
   }
 
   /** Start queued upload Workers until the configured concurrency is occupied. */
@@ -504,6 +618,7 @@ export class ConversationController extends Service implements IConversation {
     const attachment = this.draftAttachments.get(id)
     if (attachment === undefined) return
     this.draftAttachments.delete(id)
+    this.desktopDrafts.delete(id)
     if (attachment.kind === 'image') revokePreview(attachment.previewUrl)
     // The stored Host object stays durable; only the draft's upload state ends.
     this.dropUpload(id)

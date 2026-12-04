@@ -18,13 +18,13 @@
 
 技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。Skill frontmatter 的 `description` 是唯一进入模型可见目录的摘要，使用与 system prompt 一致的技术语言；多语言触发词写在 `keywords:`，只供 `skill_search` 检索，不渲染进目录。
 
-Coding 会话随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。Python 和每个 Skill 要求的外部工具由本机提供。工作区写入模式下，调用工程外的内置脚本或工具配置需要单次完全权限审批。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
+MCU 预设随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。工作区模式可运行位于 Host 受信只读 Skill 根中的内置脚本，Host 提供的 `embeddedskills/tools.json` 也可只读访问。命令或必需路径被沙箱拒绝时，可带理由申请单次完全权限。Windows 下已确认使用 Ninja 的 CMake 配置与构建应按 GCC Skill 为每条受影响命令申请。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [安全与审批](../security.md#文件与执行) · [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
 
 ## 提示词变体与缓存边界
 
 有路径授权的根 `AGENTS.md` 由 `context_with_system` 在请求 Provider 前读取。上下文只包含当前正文，来源记录跟踪新增、修改和清除。文件缺失、不可读或无法放入 64 KiB 的工程规则预算时，会话的上下文详情显示未加载及对应提示。授权条件见[安全](../security.md#会话上下文与资源)。
 
-静态前缀由 `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` 生成，只包含角色、任务循环、工具策略、知识路由（仅知识开启）、编辑/执行/验证策略（仅可写模式）、不可信数据与输出策略；不含时间、权限快照、当前目标、改文件列表或状态栏。评估基线枚举 6 个代表变体：`read-only`、`workspace-write`、`workspace-write+plan`、`danger-full-access`、`workspace-write+subagents`、`workspace-write+knowledge`。同一变体重复构建字节一致；动态内容通过 `contextSuffix` 和末尾 `agent_status` 消息在缓存边界之后追加，`pnpm evaluate:system-prompt` 输出逐变体 content hash 与 token 估算。
+静态前缀由 `buildCodingSystemPrompt(mode, planMode, subagents, knowledgeEnabled)` 生成，只包含角色、任务循环、工具策略、知识路由（仅知识开启）、编辑/执行/验证策略（仅可写模式）、不可信数据与输出策略；不含时间、权限快照、当前目标、改文件列表或状态栏。评估基线枚举 6 个代表变体：`read-only`、`workspace-write`、`workspace-write+plan`、`danger-full-access`、`workspace-write+subagents`、`workspace-write+knowledge`。同一变体重复构建字节一致；动态内容通过 `contextSuffix` 和末尾 `agent_status` 消息在缓存边界之后追加。可写的工作区模式在每次模型请求附加当前普通命令审批策略。`pnpm evaluate:system-prompt` 输出逐变体 content hash 与 token 估算。
 
 会话构建按 `firmware-workflow` 的操作指引加载工具链 Skill，通过 `exec_command` 运行相应脚本或原生工具。构建结果来自当前会话的命令回执和原生日志。 [会话构建指引](../../apps/agent-host/resources/embeddedskills/firmware-workflow/references/session-build.md)
 
@@ -48,4 +48,4 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 
 ## 请求证据
 
-每次用户轮有 Host `turnId`；实际 Agent 循环、逻辑模型步骤和模型尝试另用 `cycleId`、`logicalStepId`、`attemptId` 关联请求、响应、用量和工具。Pi `agent_settled` 后发布最终结算，重试中途错误不覆盖结果。模型请求的版本化证据（`packages/runtime-pi/src/request-evidence.ts`，`version:2`）记录最终上下文角色及内容块计数、系统分段名与内容摘要、有效工具 schema 的摘要、可用的历史叶和压缩条目；`systemVersion`（`context_with_system` 投影视角）与 `wireSystemVersion`（`before_provider_request` 发射视角）分别记录，二者格式本就不同，不得凭其不等判定重写，重写只由 `noteRewrite()` 显式登记原因。摘要密钥取自工作区外 `MCU_PREFERENCE_DIR` 的本地持久随机文件（不由公开会话 ID 派生），因此同一会话跨重启可比；未注入该目录时退回进程内随机密钥并标 `keyEpoch:'process-local'`，密钥轮换后旧版本显式标未知。`MCU_CODING_REQUEST_EVIDENCE_V2=0` 可回退到 `version:1`。区分配置路由与 assistant 报告的路由；请求证据不存 HTTP 正文、凭据、图片或工具参数（Pi 会话文件本身是消息真源，存有图片字节与工具参数）。压缩分别记录手动、阈值、溢出、未知原因与结果；仅有证据时记录实际压缩前值及估算后值，失败或取消不计作成功。
+每次用户轮有 Host `turnId`；实际 Agent 循环、逻辑模型步骤和模型尝试另用 `cycleId`、`logicalStepId`、`attemptId` 关联请求、响应、用量和工具。Pi `agent_settled` 后发布最终结算，重试中途错误不覆盖结果。模型请求的版本化证据（`packages/runtime-pi/src/request-evidence.ts`，`version:2`）记录最终上下文角色及内容块计数、系统分段名与内容摘要、有效工具 schema 的摘要、可用的历史叶和压缩条目；`systemVersion`（`context_with_system` 投影视角）与 `wireSystemVersion`（`before_provider_request` 发射视角）分别记录，二者格式本就不同，不得凭其不等判定重写，重写只由 `noteRewrite()` 显式登记原因。摘要密钥来自工作区外的私有持久随机文件。桌面 Main 通过 `MCU_EVIDENCE_KEY_DIR` 注入 `<home>/secrets`，独立 Host 缺省回退到 `MCU_PREFERENCE_DIR`。缺少可用私有目录时使用进程内随机密钥并标 `keyEpoch:'process-local'`。持久密钥使同一会话跨重启可比，轮换后旧版本的可比性标为未知。`MCU_CODING_REQUEST_EVIDENCE_V2=0` 可回退到 `version:1`。区分配置路由与 assistant 报告的路由；请求证据不存 HTTP 正文、凭据、图片或工具参数（Pi 会话文件本身是消息真源，存有图片字节与工具参数）。压缩分别记录手动、阈值、溢出、未知原因与结果；仅有证据时记录实际压缩前值及估算后值，失败或取消不计作成功。

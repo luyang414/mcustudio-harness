@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { readCodingSessionEntries, persistCodingSessions, readCodingSessionCatalog, sessionFileFor, SessionIndexError } from '../src/coding-session-catalog.ts'
+import { readCodingSessionEntries, persistCodingSessions, readCodingSessionCatalog, renameSavedCodingSession, sessionFileFor, SessionIndexError } from '../src/coding-session-catalog.ts'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()
@@ -89,6 +89,22 @@ it('keeps valid legacy rows and unknown presets without rewriting them', () => {
     { id: 'future', name: 'Future', agentPreset: 'knowledge' },
   ])
   expect(readFileSync(file, 'utf8')).toContain('"knowledge"')
+})
+
+it('changes only the addressed saved title and preserves unknown preset metadata', () => {
+  const state = join(fixture.temp(), 'saved')
+  const other = join(fixture.temp(), 'other')
+  const sameId = { id: 'same', name: 'Original', createdAt: 123, agentPresetRaw: { variant: 'future-preset' } }
+  const neighbour = { id: 'neighbour', name: 'Neighbour', blank: true }
+  persistCodingSessions(state, [sameId, neighbour])
+  persistCodingSessions(other, [sameId])
+  const index = join(state, 'config', 'sessions.json')
+  const before = readFileSync(index)
+  expect(renameSavedCodingSession(state, 'missing', 'Wrong')).toBe(false)
+  expect(readFileSync(index)).toEqual(before)
+  expect(renameSavedCodingSession(state, sameId.id, 'New title')).toBe(true)
+  expect(readCodingSessionEntries(state)).toEqual([{ ...sameId, name: 'New title', titleSource: 'user' }, neighbour])
+  expect(readCodingSessionEntries(other)).toEqual([sameId])
 })
 
 it('rejects duplicate session ids instead of merging their presets', () => {

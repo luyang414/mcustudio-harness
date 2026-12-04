@@ -93,6 +93,7 @@ export {
 export {
   KnowledgeViewError,
   readDevicePackage,
+  readInstalledKnowledgePins,
   readInstalledKnowledgeViews,
   readKnowledgeViewsFromSource,
   type ClockInputs,

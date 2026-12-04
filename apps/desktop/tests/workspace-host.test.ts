@@ -1,5 +1,58 @@
 import { expect, it, vi } from 'vitest'
-import { startReplacementHost } from '../src/workspace-host.js'
+import { createWorkspaceFocusResume, projectHostView, publishWorkspaceSwitch, startReplacementHost } from '../src/workspace-host.js'
+import { ProjectWindowRegistry } from '../src/project-window-registry.js'
+
+it.each(['b', undefined])('rechecks focus after the workspace lock is released (focused: %s)', async focusedAfterSwitch => {
+  let busy = true
+  let focused: string | undefined = 'a'
+  const resume = vi.fn()
+  const focus = createWorkspaceFocusResume(() => busy, id => id === focused, resume)
+  focus.request('a')
+  focused = 'b'
+  focus.request('b')
+  expect(resume).not.toHaveBeenCalled()
+
+  focused = focusedAfterSwitch
+  busy = false
+  focus.onIdle()
+  busy = true
+  await Promise.resolve()
+  expect(resume).not.toHaveBeenCalled()
+
+  busy = false
+  focus.onIdle()
+  await Promise.resolve()
+  if (focusedAfterSwitch === undefined) expect(resume).not.toHaveBeenCalled()
+  else expect(resume).toHaveBeenCalledExactlyOnceWith('b')
+  focus.onIdle()
+  await Promise.resolve()
+  expect(resume).toHaveBeenCalledTimes(focusedAfterSwitch === undefined ? 0 : 1)
+})
+
+it('routes an existing project to its own window and scopes both windows to their registered roots', () => {
+  const windows = new ProjectWindowRegistry()
+  const a = windows.openProject('project-a', 'a')
+  const b = windows.openProject('project-b', 'b')
+  const sourceView = { viewRevision: 1, connection: 'connected' as const, hostInstanceId: 'host-a' }
+  const targetView = { viewRevision: 2, connection: 'connected' as const, hostInstanceId: 'host-b' }
+  expect(projectHostView(sourceView, a.projectKey, windows.window('a')?.projectKey)).toEqual(sourceView)
+  const publish = vi.fn(() => ['a', 'b'].map(id => projectHostView(targetView, b.projectKey, windows.window(id)?.projectKey)))
+  const reassign = vi.fn()
+  const reveal = vi.fn()
+  expect(publishWorkspaceSwitch(windows, 'a', 'project-b', reassign, publish, reveal)).toBe(true)
+  expect(publish).toHaveReturnedWith([{ viewRevision: 2, connection: 'starting' }, targetView])
+  expect(reassign).not.toHaveBeenCalled()
+  expect(reveal).toHaveBeenCalledExactlyOnceWith('b')
+  expect(publish.mock.invocationCallOrder[0]).toBeLessThan(reveal.mock.invocationCallOrder[0]!)
+  expect(windows.windowForProject('project-a')).toBe('a')
+  expect(windows.windowForProject('project-b')).toBe('b')
+
+  // The destination may have closed while its Host was starting.
+  windows.detach('b')
+  expect(publishWorkspaceSwitch(windows, 'a', 'project-b', () => windows.reassignProject('a', 'project-b'), publish, reveal)).toBe(false)
+  expect(publish).toHaveLastReturnedWith([targetView, { viewRevision: 2, connection: 'starting' }])
+  expect(reveal).toHaveBeenCalledOnce()
+})
 
 it('新 Host 握手后的 booting 快照不替换可见工作区', async () => {
   vi.useFakeTimers()
@@ -15,6 +68,15 @@ it('新 Host 握手后的 booting 快照不替换可见工作区', async () => {
     expect(await replacing).toBe(candidate)
     expect(owner.dispose).toHaveBeenCalledOnce()
   } finally { vi.useRealTimers() }
+})
+
+it('keeps the current Host when the destination loses focus during startup', async () => {
+  const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
+  const candidate = { start: vi.fn(async () => {}), dispose: vi.fn(async () => {}),
+    view: () => ({ snapshot: { session: { status: 'ready' } } }) }
+  await expect(startReplacementHost(owner, candidate, () => false)).rejects.toMatchObject({ reason: 'superseded' })
+  expect(candidate.dispose).toHaveBeenCalledOnce()
+  expect(owner.dispose).not.toHaveBeenCalled()
 })
 
 it('新工作区启动失败时清理候选 Host，原 Host 保持可用；成功才释放原 Host', async () => {
@@ -69,4 +131,13 @@ it.each([
 
   expect(candidate.dispose).toHaveBeenCalledOnce()
   expect(owner.dispose).not.toHaveBeenCalled()
+})
+
+it('preserves the failed candidate reason for an unavailable saved Agent preset', async () => {
+  const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
+  const session = { status: 'failed', reason: 'agent-preset-unavailable', error: 'Saved preset is unavailable.' }
+  const candidate = { start: async () => {}, dispose: vi.fn(async () => {}), view: () => ({ snapshot: { session } }) }
+  await expect(startReplacementHost(owner, candidate)).rejects.toMatchObject({ reason: session.reason, message: session.error })
+  expect(owner.dispose).not.toHaveBeenCalled()
+  expect(candidate.dispose).toHaveBeenCalledOnce()
 })

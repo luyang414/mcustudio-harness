@@ -1,6 +1,10 @@
 {
   "schemaVersion": 1,
   "queries": [
+    { "query": "这是普冉 START V2，帮我关联板卡", "expect": ["altium-board-import"], "mode": "top1" },
+    { "query": "Altium Designer 怎么导出整工程 Protel2 网表", "expect": ["altium-board-import"], "mode": "top1" },
+    { "query": "Altium 的 .NET 和 Status Report 怎么确认是整个项目的网表", "expect": ["altium-board-import"], "mode": "top1" },
+    { "query": "Keil 编译当前固件工程", "expect": ["altium-board-import"], "mode": "not-first" },
     { "query": "在空目录新建 PY32F072E 工程", "expect": ["firmware-workflow"], "mode": "contains" },
     { "query": "做个串口打印中文", "expect": ["firmware-workflow"], "mode": "contains" },
     { "query": "把已有 USART1 的波特率改为 115200", "expect": ["firmware-workflow"], "mode": "contains" },

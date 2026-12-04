@@ -19,6 +19,7 @@ import type { SessionReferenceSource } from '../index.ts'
 import { createScope, scopeIdentityOf, scopeOf as scopeTagOf } from '../scope.ts'
 import { SessionManager } from './manager.ts'
 import type { SessionRemotes } from './remotes.ts'
+import { SessionEventStream, type SessionEventStreamOptions } from '../transport.ts'
 import type { SessionListPhase, SessionProjectionSnapshot } from './manager.ts'
 import type { Session } from './session.ts'
 import type { SessionListEntry } from './lineage.ts'
@@ -271,7 +272,7 @@ export class ClientSessions implements ISessions {
    */
   constructor(
     private readonly rootCtx: Context,
-    remote: SessionRemotes,
+    private readonly remote: SessionRemotes,
   ) {
     this.manager = new SessionManager(remote)
     this.list = createSnapshotStore<SessionListState>({
@@ -325,6 +326,15 @@ export class ClientSessions implements ISessions {
     } finally {
       reference.release()
     }
+  }
+
+  rename(sessionId: SessionId, title: string) {
+    return this.manager.rename(sessionId, title)
+  }
+
+  /** Open a journal without retaining a writable Session or an Agent scope. */
+  previewHistory(sessionId: SessionId, options: Pick<SessionEventStreamOptions, 'publish' | 'failed'>) {
+    return new SessionEventStream(this.remote, { kind: 'session', sessionId }, { ...options, activate: false })
   }
 
   retainInfo(id: SessionId): ObservableSnapshot<SessionRetainInfo> {

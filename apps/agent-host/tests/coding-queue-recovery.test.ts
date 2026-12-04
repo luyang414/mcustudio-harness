@@ -3,11 +3,66 @@ import { acknowledgeCodingQueueRecovery, rebuildCodingQueue } from '../src/codin
 import { codingQueueRecoveryAt } from '../../../packages/desktop-protocol/src/coding-queue.js'
 import { codingFixture } from './coding-fixture.ts'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CodingSubmissions } from '../src/coding-submissions.js'
+import { persistCodingSessions, readCodingSessionEntries, sessionFileFor } from '../src/coding-session-catalog.js'
 
 const fixture = codingFixture()
+
+it.each(['switch', 'delete'] as const)('preserves an accepted queue item during a blocked drain on session %s', async operation => {
+  const root = fixture.temp()
+  const stateRoot = join(root, '.mcu-desktop')
+  const origin = 'test-session'
+  const target = 'another-session'
+  persistCodingSessions(stateRoot, [{ id: origin, name: 'Source' }, { id: target, name: 'Target', blank: true }])
+  const file = sessionFileFor(join(stateRoot, 'agent'), origin)
+  mkdirSync(join(stateRoot, 'agent', 'sessions'), { recursive: true })
+  const timestamp = '2026-11-13T00:00:00Z'
+  writeFileSync(file, [
+    { type: 'session', version: 3, id: origin, timestamp, cwd: root },
+    { type: 'message', id: 'm1', parentId: null, timestamp, message: { role: 'user', content: 'previous prompt', timestamp: 1 } },
+    { type: 'custom', id: 'recovery-entry', parentId: 'm1', timestamp, customType: 'desktop.queue-recovery', data: {
+      id: 'failed-rebuild', revision: 3, status: 'failed', createdAt: 1, operation: 'edit', original: [], items: [],
+    } },
+  ].map(row => JSON.stringify(row)).join('\n') + '\n')
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [{ text: 'first', waitBeforeFinish: gate }, { text: 'queued' }], { requests })
+  await service.start()
+  try {
+    expect(await service.submitRequest({ requestId: 'first', text: 'start' })).toMatchObject({ accepted: true })
+    await expect.poll(() => requests).toHaveLength(1)
+    expect(await service.submitRequest({ requestId: 'queued', text: 'keep me' })).toMatchObject({ accepted: true })
+    release()
+    await expect.poll(() => service.snapshot().coding?.activeTurnId).toBeUndefined()
+    await expect.poll(() => service.snapshot().runState).toBe('idle')
+    const recovery = service.snapshot().coding!.queue!.recovery!
+    if (operation === 'delete') {
+      const index = readCodingSessionEntries(stateRoot)
+      const history = readFileSync(file, 'utf8')
+      expect(await service.removeSession(origin)).toBe(false)
+      expect(readCodingSessionEntries(stateRoot)).toEqual(index)
+      expect(readFileSync(file, 'utf8')).toBe(history)
+      expect(new CodingSubmissions(stateRoot, origin).find('queued')).toMatchObject({ state: 'accepted' })
+    } else {
+      expect(await service.switchSessionDetailed(target)).toMatchObject({ ok: false, code: 'agent-preset/busy' })
+      expect(await service.configureModel({ providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' })).toBe(false)
+    }
+    expect(service.snapshot().coding).toMatchObject({ sessionId: origin, queue: { items: [expect.objectContaining({ requestId: 'queued' })] } })
+    expect(await service.acknowledgeQueueRecovery!({ recoveryId: recovery.id, revision: recovery.revision })).toBe(true)
+    await expect.poll(() => service.activeTasks()).toEqual([])
+    expect(service.snapshot().coding?.messages.filter(row => row.requestId === 'queued')).toHaveLength(1)
+    if (operation === 'delete') {
+      expect(await service.removeSession(origin)).toBe(true)
+      expect(readCodingSessionEntries(stateRoot).map(row => row.id)).toEqual([target])
+      expect(service.snapshot().coding?.sessionId).toBe(target)
+    } else {
+      expect(await service.switchSession(target)).toBe(true)
+    }
+  } finally { release() }
+})
 
 it('同一会话重开后重送原请求不再消费，同文本异 ID 独立入历史', async () => {
   const root = fixture.temp()
@@ -37,8 +92,13 @@ it('同一会话重开后重送原请求不再消费，同文本异 ID 独立入
 
 it('已受理未写入历史时显示恢复记录，确认不会重发原提交', async () => {
   const root = fixture.temp()
+  const stateRoot = join(root, '.mcu-desktop')
+  persistCodingSessions(stateRoot, [
+    { id: 'test-session', name: 'Source', blank: true },
+    { id: 'another-session', name: 'Target', blank: true },
+  ])
   const pending = { requestId: 'accepted-before-crash', text: 'same text' }
-  const first = new CodingSubmissions(join(root, '.mcu-desktop'), 'test-session')
+  const first = new CodingSubmissions(stateRoot, 'test-session')
   expect(first.accept(pending, { text: pending.text }, 'follow-up')).toBeDefined()
   const requests: unknown[] = []
   const second = await fixture.open(root, [{ text: 'new' }], { requests })
@@ -48,6 +108,9 @@ it('已受理未写入历史时显示恢复记录，确认不会重发原提交'
   })
   expect(await second.submitRequest(pending)).toEqual({ accepted: false, submissionError: 'recovery-required' })
   const recovery = second.snapshot().coding!.queue!.recovery!
+  expect(await second.removeSession('test-session')).toBe(false)
+  expect(readCodingSessionEntries(stateRoot).map(row => row.id)).toEqual(['test-session', 'another-session'])
+  expect(second.snapshot().coding?.queue?.recovery).toEqual(recovery)
   expect(await second.acknowledgeQueueRecovery!({ recoveryId: recovery.id, revision: recovery.revision })).toBe(true)
   expect(requests).toHaveLength(0)
   expect(await second.submitRequest({ ...pending, requestId: 'explicit-new-send' })).toMatchObject({ accepted: true })

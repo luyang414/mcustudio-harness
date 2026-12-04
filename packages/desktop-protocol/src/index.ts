@@ -120,6 +120,7 @@ export { boundJournalRecords, journalToolPresentation, journalToolResultPresenta
   type CodingJournalEvent, type CodingJournalRecord, type CodingJournalUsage } from './journal.js'
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
+export { scopedWorkspaceFileRequestAt, type ScopedWorkspaceFileRequest, type WorkspaceFileOperation, type WorkspaceFileScope } from './workspace-files.js'
 export { collectKnowledgeEvidence, knowledgeEvidenceAt, knowledgeQueryEvidenceAt, type CodingKnowledgeAction, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult, type KnowledgeEvidence, type KnowledgeEvidenceRef, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 
 export type {

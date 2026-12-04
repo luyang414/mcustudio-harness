@@ -86,11 +86,13 @@ it('routes next-step and crash diagnosis to Skills and blocks unverified success
 
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {
   const root = mkdtempSync(join(tmpdir(), 'coding-prompt-'))
+  const preferences = mkdtempSync(join(tmpdir(), 'coding-prompt-preferences-'))
   const rule = 'Project rule: preserve the calibration fixtures.\n'
   writeFileSync(join(root, 'AGENTS.md'), rule)
-  const fake = await createFakeModel(Array.from({ length: 5 }, () => ({ text: 'ok' })))
+  const fake = await createFakeModel(Array.from({ length: 6 }, () => ({ text: 'ok' })))
   const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-  const service = createCodingService({ workspaceRoot: root, sessionId: 'prompt-session', runId: 'prompt-run', model: config }, { MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
+  const service = createCodingService({ workspaceRoot: root, sessionId: 'prompt-session', runId: 'prompt-run', model: config },
+    { MCU_STATE_ROOT: join(root, '.mcu-desktop'), MCU_PREFERENCE_DIR: preferences }, {
     projectResourceGrants: () => [{ path: 'AGENTS.md', sha256: createHash('sha256').update(rule).digest('hex') }],
     createModel: async () => ({ runtime: fake.runtime, model: fake.model, config, costKnown: true,
       thinkingLevels: thinkingLevelsOf(fake.model), dispose: () => undefined }),
@@ -104,6 +106,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     expect(workspace).toContain(root)
     expect(workspace).toContain('fake-model')
     expect(workspace).toContain('Effective permission mode: workspace-write')
+    expect(workspace).toContain('Project commands normally run without per-call confirmation.')
     expect(workspace).toContain('exitCode')
     expect(workspace).toContain('references/session-build.md')
     expect(workspace).not.toContain('mcu_build')
@@ -120,11 +123,18 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     expect(workspace).toContain('override order')
     expect(workspace).toContain('defaults as invariants')
 
+    writeFileSync(join(preferences, 'preferences.json'), '{"defaultCommandApproval":"ask"}')
+    await service.prompt('inspect after enabling command approval')
+    const ask = systemText(fake.requests.at(-1))
+    expect(ask).toContain('Project commands require per-call user confirmation.')
+    expect(ask).not.toContain('Project commands normally run without per-call confirmation.')
+
     expect(await service.setPermissionMode('danger-full-access')).toBe(true)
     await service.prompt('continue with full access')
     const full = systemText(fake.requests.at(-1))
     expect(full).toContain('Effective permission mode: danger-full-access')
     expect(full).toContain('without per-call user confirmation')
+    expect(full).not.toContain('Project commands require per-call user confirmation.')
     expect(full).not.toContain('commands require a per-call user confirmation')
     expect(full).not.toContain('Effective permission mode: workspace-write')
     const sessionsDir = join(root, '.mcu-desktop', 'agent', 'sessions')
@@ -156,6 +166,7 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
     await service.dispose()
     fake.dispose()
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    rmSync(preferences, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })
 

@@ -47,8 +47,9 @@ function inside(directory: string, path: string): boolean {
   return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
 }
 
-/** High-risk Skills must keep a documented stop/confirmation boundary in their entry body. */
+/** Skills with a stop or confirmation condition must document it in their entry body. */
 const stopContracts: Readonly<Record<string, RegExp>> = {
+  'altium-board-import': /记不清导出范围，指导重导整工程/u,
   'firmware-workflow': /只读|不要跳过|先确认/u,
   'embedded-product-planning': /输出与停止|宿主确认机制|不得用经验补/u,
   keil: /高风险动作按宿主权限模式处理|flash.*必须确认/u,
@@ -72,9 +73,8 @@ function blocks(service: Awaited<ReturnType<typeof fixture.open>>) {
 describe('L2 A: Skill 内容契约', () => {
   it('每个内置 Skill 都有入口，所有本地链接与脚本可解析，关键 Skill 保留停止条件', () => {
     const skills = bundledSkills()
-    expect(skills).toHaveLength(23)
     expect(skills.map(skill => skill.name).sort()).toEqual([
-      'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
+      'altium-board-import', 'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
       'instrument-control', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus',
       'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial',
       'static-analysis', 'terminal-session',
@@ -88,7 +88,11 @@ describe('L2 A: Skill 内容契约', () => {
 
       const links = localLinks(text)
       const scripts = localScripts(text)
-      expect(links.length + scripts.length, `${skill.name} has no entry`).toBeGreaterThan(0)
+      if (skill.name === 'altium-board-import') {
+        expect(text).toContain('Netlist For Project → Protel2')
+      } else {
+        expect(links.length + scripts.length, `${skill.name} has no entry`).toBeGreaterThan(0)
+      }
       for (const link of links) {
         const target = resolve(directory, link)
         expect(inside(directory, target), `${skill.name}: link escapes its directory: ${link}`).toBe(true)

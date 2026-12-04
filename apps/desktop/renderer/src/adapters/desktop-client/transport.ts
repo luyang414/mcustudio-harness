@@ -1,6 +1,6 @@
-import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, type CodingAction, type CodingActionContext,
+import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
   type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
-  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type WorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { bindDesktopView } from './binding'
 import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
 import { dshSessionId } from './session-id'
@@ -130,14 +130,19 @@ export interface LocalDshBridge {
   onView(listener: (view: DesktopView) => void): () => void
   codingAction(action: CodingAction): Promise<CodingActionResult & { viewRevision?: number }>
   codingAttachment?(input: CodingAttachmentRequest): Promise<CodingAttachmentResult>
-  workspaceFiles?(input: WorkspaceFileRequest): Promise<WorkspaceFileResult>
+  workspaceFile?(input: ScopedWorkspaceFileRequest): Promise<WorkspaceFileResult | undefined>
+  onWorkspaceFileTransition?(listener: (workspaceId: string | undefined) => void): () => void
   getSessionStates?(): Promise<SessionStateSnapshot>
-  setSessionState?(input: SessionStateMutation): Promise<SessionStateSnapshot>
+  onSessionStateChanged?(listener: (state: SessionStateSnapshot) => void): () => void
+  setSessionState?(input: SessionStateMutation): Promise<SessionStateSnapshot | { code: 'workspace/session-active' | 'workspace/session-archived' }>
+  renameSavedSession?(input: { context: CodingActionContext; workspaceId: string; sessionId: string; name: string }): Promise<boolean>
   listWorkspaces?(): Promise<readonly CodingWorkspaceSummary[]>
+  onWorkspaceCatalogChanged?(listener: () => void): () => void
   renameWorkspace?(workspaceId: string, title: string): Promise<unknown>
   deleteWorkspace?(workspaceId: string): Promise<boolean>
   pickWorkspace?(context: CodingActionContext): Promise<string | null>
-  openWorkspace?(input: { context: CodingActionContext; path?: string; workspaceId?: string }): Promise<{ workspaceId: string }>
+  openWorkspace?(input: { context: CodingActionContext; path?: string; workspaceId?: string; targetSessionId?: string }):
+    Promise<{ workspaceId: string; openedInOtherWindow?: true } | { error: { code: 'agent-preset/unavailable' | 'workspace/session-archived'; message: string } }>
 }
 
 type RecordValue = Record<string, unknown>
@@ -160,7 +165,16 @@ const attachmentFailure = (reason: CodingAttachmentError) => {
   return { ok: false as const, error: { code: 'session/attachment-invalid', message: '附件未被 Host 接受。', details: { reason } } }
 }
 const streamLost = () => Object.assign(new Error('本地 Host 已断开。'), { dshRemoteStreamFailure: { kind: 'carrier' } })
-const streamDenied = () => Object.assign(new Error('当前会话不可用。'), { dshRemoteStreamFailure: { kind: 'remote', code: 'gateway/internal', details: {} } })
+const streamDenied = (message = '当前会话不可用。') => Object.assign(new Error(message), { dshRemoteStreamFailure: { kind: 'remote', code: 'gateway/internal', details: {} } })
+
+class SessionActivationError extends Error {
+  readonly dshRemoteStreamFailure: { kind: 'remote'; code: string; details: RecordValue }
+
+  constructor(code: string, message: string) {
+    super(message)
+    this.dshRemoteStreamFailure = { kind: 'remote', code, details: {} }
+  }
+}
 
 function pollDelay(signal: AbortSignal, delayMs = 1_000): Promise<void> {
   return new Promise(resolve => {
@@ -258,10 +272,11 @@ function sessionRows(coding: CodingView, continuedQuestionCalls: ReadonlySet<str
 
 function workspace(coding: CodingView, continuedQuestionCalls: ReadonlySet<string> = new Set()) {
   const path = coding.workspaceRoot
+  const rows = sessionRows(coding, continuedQuestionCalls)
   const createdAt = Math.min(...(coding.sessions ?? []).flatMap(row => row.createdAt === undefined ? [] : [row.createdAt]))
-  const updatedAt = Math.max(...sessionRows(coding, continuedQuestionCalls).map(row => row.updatedAt))
+  const updatedAt = Math.max(...rows.map(row => row.updatedAt))
   return { workspaceId: coding.workspaceId, path, title: path.split(/[\\/]/u).filter(Boolean).at(-1) ?? path,
-    sessionIds: sessionRows(coding, continuedQuestionCalls).map(({ sessionId }) => sessionId),
+    sessionIds: rows.map(({ sessionId }) => sessionId),
     createdAt: new Date(Number.isFinite(createdAt) ? createdAt : updatedAt).toISOString(), updatedAt: new Date(updatedAt).toISOString() }
 }
 
@@ -507,16 +522,19 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   let current: DesktopView | undefined
   let contentEpoch = 0
   let initialError = false
+  const renamedWorkspaceTitles = new Map<string, string>()
   let sessionState: SessionStateSnapshot | undefined
-  const sessionStateOf = async (): Promise<SessionStateSnapshot> => {
-    if (sessionState === undefined) {
-      sessionState = api.getSessionStates === undefined
-        ? { pinnedSessionIds: [], archivedSessionIds: [] }
-        : await api.getSessionStates()
-    }
-    return sessionState
-  }
+  let sessionStateRevision = 0
+  let pendingSessionState: Promise<SessionStateSnapshot> | undefined
+  const sessionStateOf = async (): Promise<SessionStateSnapshot> => sessionState ?? (pendingSessionState ??=
+    (api.getSessionStates?.() ?? Promise.resolve({ pinnedSessionIds: [], archivedSessionIds: [] }))
+      .then(state => sessionState ??= state).finally(() => { pendingSessionState = undefined }))
   const lifetime = new AbortController()
+  let sessionActivation = Promise.resolve()
+  const pendingActivations = new Map<string, Promise<LiveView>>()
+  type HistoryPreview = NonNullable<Awaited<ReturnType<typeof readHistoryPreview>>>
+  const historyPreviews = new Map<string, Set<HistoryPreview>>()
+  let metadataSeq = -1
   const listeners = new Set<() => void>()
   const requestIds = new Map<string, string>()
   const runningPrompts: { requestId: string; text: string; mode: 'queue' | 'steer' }[] = []
@@ -545,6 +563,23 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const lastUser = (coding: CodingView) => coding.messages.filter((message) => message.role === 'user').at(-1)?.id
   let notificationRevision = 0
   const notify = () => { notificationRevision += 1; for (const listener of listeners) listener() }
+  let readableTransitionWorkspace: string | undefined
+  const offWorkspaceFileTransition = api.onWorkspaceFileTransition?.(workspaceId => {
+    readableTransitionWorkspace = workspaceId
+    notify()
+  })
+  const offSessionState = api.onSessionStateChanged?.(next => {
+    sessionStateRevision++
+    sessionState = next
+    notify()
+  })
+  let catalogRevision = 0
+  const workspaceCatalogChanged = () => {
+    catalogRevision += 1
+    renamedWorkspaceTitles.clear()
+    notify()
+  }
+  const offWorkspaceCatalog = api.onWorkspaceCatalogChanged?.(workspaceCatalogChanged)
   let preferencesRevision = 0
   const preferenceEvents = typeof window === 'undefined' ? undefined : window
   const preferencesChanged = () => { preferencesRevision += 1; notify() }
@@ -854,13 +889,27 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     } finally { signal.removeEventListener('abort', cleanup); cleanup() }
   }
 
-  async function fileRead(input: WorkspaceFileRequest, signal: AbortSignal) {
+  async function fileRead(input: ScopedWorkspaceFileRequest, signal: AbortSignal) {
     signal.throwIfAborted()
-    if (!active(input.context) || api.workspaceFiles === undefined) throw streamDenied()
-    const result = await api.workspaceFiles(input)
+    const { workspaceId } = input.scope
+    const switching = pendingActivations.has(workspaceId) && liveView(current)?.context.workspaceId !== workspaceId
+    const result = await api.workspaceFile?.(input)
     signal.throwIfAborted()
-    if (!active(input.context) || result.kind !== input.kind) throw streamDenied()
-    return result
+    if (result?.kind === input.kind) return result
+    if (!switching) return undefined
+    // A preview can mount before Main has validated the target window.
+    // Retry when Main allows file reads or the final workspace view arrives.
+    for await (const view of views(signal)) {
+      if (readableTransitionWorkspace === workspaceId || liveView(view)?.context.workspaceId === workspaceId) {
+        signal.throwIfAborted()
+        const retry = await api.workspaceFile?.(input)
+        signal.throwIfAborted()
+        return retry?.kind === input.kind ? retry : undefined
+      }
+      if (!pendingActivations.has(workspaceId) || view.connection === 'disconnected') break
+    }
+    signal.throwIfAborted()
+    return undefined
   }
 
   async function attachmentRequest(params: unknown, signal: AbortSignal, scope = attachmentScope) {
@@ -871,6 +920,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     signal.throwIfAborted()
     if (scope !== attachmentScope || !active(input.value.context)) throw streamDenied()
     return result
+  }
+
+  function attachmentDraftScope(sessionId: string): number | undefined {
+    return !lifetime.signal.aborted && liveView(current)?.sessionId === sessionId ? attachmentScope : undefined
   }
 
   async function stageAttachment(live: LiveView, upload: unknown, signal: AbortSignal, scope = attachmentScope) {
@@ -913,6 +966,30 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return items
   }
 
+  // The active Host supplies its own membership. The streams share one disk
+  // read of registered workspaces and cold histories for each directory revision.
+  const catalogKey = ({ context }: LiveView) => JSON.stringify([catalogRevision, context.hostInstanceId, context.workspaceId])
+  let catalogRead: { key: string; pending: ReturnType<typeof workspaceCatalog> } | undefined
+  async function streamCatalog(start: LiveView, signal: AbortSignal) {
+    let live = start
+    for (;;) {
+      const key = catalogKey(live)
+      if (catalogRead?.key !== key) {
+        const pending = workspaceCatalog(live.coding).catch((error: unknown) => {
+          if (catalogRead?.pending === pending) catalogRead = undefined
+          throw error
+        })
+        catalogRead = { key, pending }
+      }
+      const items = await catalogRead.pending
+      signal.throwIfAborted()
+      const next = liveView(current)
+      if (next === undefined) throw streamLost()
+      if (catalogKey(next) === key) return { key, items, live: next }
+      live = next
+    }
+  }
+
   function cachedRows(item: CodingWorkspaceSummary) {
     return (item.sessions ?? []).map(row => ({ sessionId: dshSessionId(item.workspaceId, row.id), cwd: item.path,
       blank: row.blank ?? false, updatedAt: row.updatedAt ?? row.createdAt ?? item.updatedAt ?? 0,
@@ -930,8 +1007,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       ? sessionRowsFor(activeCoding(coding, item)) : cachedRows(item))
   }
 
-  async function workspaceList(coding: CodingView, catalog?: readonly CodingWorkspaceSummary[]) {
-    return (catalog ?? await workspaceCatalog(coding)).filter(item => item.detached !== true).map(item => {
+  function workspaceList(coding: CodingView, catalog: readonly CodingWorkspaceSummary[]) {
+    return catalog.filter(item => item.detached !== true).map(item => {
       if (item.workspaceId === coding.workspaceId) return { ...workspaceFor(activeCoding(coding, item)), title: item.title }
       const rows = cachedRows(item)
       const createdAt = item.createdAt ?? Math.min(...(item.sessions ?? []).flatMap(row => row.createdAt === undefined ? [] : [row.createdAt]))
@@ -941,21 +1018,28 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     })
   }
 
-  async function changeWorkspace(input: { path?: string; workspaceId?: string }, signal: AbortSignal) {
+  async function changeWorkspace(input: { path?: string; workspaceId?: string; targetSessionId?: string }, signal: AbortSignal) {
+    signal.throwIfAborted()
     const live = liveView(current)
     if (live === undefined || api.openWorkspace === undefined) throw streamDenied()
     const result = await api.openWorkspace({ context: live.context, ...input })
-    while (!signal.aborted) {
+    signal.throwIfAborted()
+    if ('error' in result) throw new SessionActivationError(result.error.code, result.error.message)
+    if (result.openedInOtherWindow === true) throw new SessionActivationError('workspace/opened-in-other-window', '已在所属工程窗口打开。')
+    const visible = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
+    while (!visible.aborted) {
       const view = await api.getView()
+      signal.throwIfAborted()
       const next = liveView(view)
       if (next?.coding.workspaceId === result.workspaceId && (view.snapshot?.session.status === 'ready'
         || view.snapshot?.session.status === 'failed' || (view.snapshot?.session.status === 'idle' && view.snapshot.session.reason !== undefined))) {
+        binding.accept(view)
         return next
       }
-      await pollDelay(signal, 50)
+      await pollDelay(visible, 50)
     }
     signal.throwIfAborted()
-    throw streamLost()
+    throw streamDenied()
   }
 
   function terminalInvoke() {
@@ -1046,9 +1130,12 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (live === undefined || api.renameWorkspace === undefined || typeof workspaceId !== 'string' || typeof title !== 'string') return unavailable()
           const target = (await workspaceCatalog(live.coding)).find(item => item.workspaceId === workspaceId)
           if (target === undefined || target.detached === true) return failure('工作区不存在。')
-          await api.renameWorkspace(workspaceId, title)
+          const receipt = record(await api.renameWorkspace(workspaceId, title))
+          if (receipt?.['workspaceId'] === workspaceId && typeof receipt['title'] === 'string') {
+            renamedWorkspaceTitles.set(workspaceId, receipt['title'])
+          }
           if (!active(live.context)) return unavailable()
-          const renamed = (await workspaceList(live.coding)).find(item => item.workspaceId === workspaceId)
+          const renamed = workspaceList(live.coding, await workspaceCatalog(live.coding)).find(item => item.workspaceId === workspaceId)
           return renamed === undefined ? failure('工作区不存在。') : success({ workspace: renamed })
         }
         case 'workspace/delete': {
@@ -1058,17 +1145,19 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const target = (await workspaceCatalog(live.coding)).find(item => item.workspaceId === workspaceId)
           if (target === undefined || target.detached === true) return failure('工作区不存在。')
           if (!(await api.deleteWorkspace(workspaceId))) return failure('工作区不存在。')
+          renamedWorkspaceTitles.delete(workspaceId)
+          if (api.onWorkspaceCatalogChanged === undefined) workspaceCatalogChanged()
           if (!active(live.context)) return unavailable()
           return success({ deleted: true })
         }
         case 'fileReferences/list': {
           const live = liveView(current)
-          if (live === undefined || request['agentId'] !== live.sessionId) return failure('引用请求不属于当前会话。')
-          const input = parseHostParams('workspaceFiles', { kind: 'references', context: live.context, path: request['query'] })
-          if (!input.ok) return failure('文件引用参数无效。')
+          if (live === undefined || request['agentId'] !== live.sessionId || typeof request['query'] !== 'string') return failure('引用请求不属于当前会话。')
+          const scope = { workspaceId: live.context.workspaceId, sessionId: live.context.sessionId }
+          const revision = attachmentScope
           try {
-            const result = await fileRead(input.value, signal)
-            return result.kind === 'references' ? success(result.items) : unavailable()
+            const result = await fileRead(scopedWorkspaceFileRequestAt({ kind: 'references', scope, path: request['query'] }), signal)
+            return revision === attachmentScope && result?.kind === 'references' ? success(result.items) : unavailable()
           } catch { return failure('无法查询此工作区的文件引用。') }
         }
         case 'session/search': {
@@ -1149,19 +1238,20 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         case 'workspaceFiles/stat':
         case 'workspaceFiles/read':
         case 'workspaceFiles/readBytes': {
-          const live = liveView(current)
-          if (live === undefined || request['workspaceFileScopeId'] !== live.sessionId) return failure('文件请求不属于当前会话。')
+          const scopeId = request['workspaceFileScopeId']
+          const scope = typeof scopeId === 'string' ? splitDshSessionId(scopeId) : undefined
+          if (scope === undefined) return failure('文件请求缺少有效的工作区会话。')
           const kind = endpoint.slice('workspaceFiles/'.length)
           const range = record(request['range'])
           const options = record(request['options'])
           const bytes = record(options?.['range'])
-          const input = parseHostParams('workspaceFiles', { kind, context: live.context, path: request['path'],
-            offset: kind === 'read' ? range?.['offset'] ?? 1 : bytes?.['offset'] ?? 0,
-            limit: range?.['limit'] ?? MAX_WORKSPACE_LINES, length: bytes?.['length'], baseFile: options?.['baseFile'],
-          })
-          if (!input.ok) return failure('文件读取参数无效。')
           try {
-            const result = await fileRead(input.value, signal)
+            const input = scopedWorkspaceFileRequestAt({ kind, scope, path: request['path'],
+              offset: kind === 'read' ? range?.['offset'] ?? 1 : bytes?.['offset'] ?? 0,
+              limit: range?.['limit'] ?? MAX_WORKSPACE_LINES, length: bytes?.['length'], baseFile: options?.['baseFile'],
+            })
+            const result = await fileRead(input, signal)
+            if (result === undefined || (result.kind === 'stat' && 'absent' in result)) return failure('无法预览此工作区路径。')
             if (result.kind === 'readBytes') {
               const { kind: _kind, base64, ...window } = result
               return success({ ...window, data: Uint8Array.from(atob(base64), c => c.charCodeAt(0)) })
@@ -1520,9 +1610,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'session/events':
         case 'session/page': {
-          const live = await opening(signal)
           const address = record(request['address'])
-          if (address?.['kind'] !== 'session' || address['sessionId'] !== live.sessionId) return failure('历史请求不属于当前会话。')
+          const target = address?.['sessionId']
+          if (address?.['kind'] !== 'session' || typeof target !== 'string') return failure('历史请求不属于当前会话。')
+          const previews = historyPreviews.get(target)
           const through = request['throughSeq']
           const before = request['beforeSeq']
           const requestedGeneration = request['generation']
@@ -1535,6 +1626,27 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             && (request['maxMessages'] !== undefined || request['turnWindow'] !== undefined)
           if ((requestedGeneration !== undefined && through === undefined)
             || (!followPage && before !== undefined && through !== undefined && requestedGeneration === undefined)) return invalidCut()
+          const live = await opening(signal)
+          const matching = [...previews ?? []].filter(({ history, activates, handedOff }) =>
+            (requestedGeneration !== undefined || (activates ? !handedOff : live.sessionId !== target))
+            && (through === undefined || through === history.throughSeq)
+            && (requestedGeneration === undefined || requestedGeneration === history.generation))
+          if (new Set(matching.map(item => item.history.generation)).size > 1) return invalidCut()
+          const preview = matching.at(-1)
+          if (preview !== undefined && api.codingQuery !== undefined) {
+            const { history, reference } = preview
+            const held = () => [...historyPreviews.get(target) ?? []].some(item =>
+              item.history.generation === history.generation && item.history.throughSeq === history.throughSeq)
+            if (!held()) return invalidCut()
+            const result = before === undefined ? history : await api.codingQuery({ kind: 'history', context: live.context, ...reference,
+              beforeSeq: before, throughSeq: history.throughSeq, generation: history.generation })
+            signal.throwIfAborted()
+            if (!held() || !active(live.context) || result.kind !== 'history'
+              || result.generation !== history.generation || result.throughSeq !== history.throughSeq) return invalidCut()
+            return success({ cursor: result.throughSeq, ...(!followPage ? { generation: result.generation } : {}),
+              records: result.records.map(row => journalRequestId(row, requestIds)), hasMore: result.hasMore })
+          }
+          if (target !== live.sessionId) return failure('历史请求不属于当前会话。')
           const input = { ...(through === undefined ? {} : { throughSeq: through }), ...(before === undefined ? {} : { beforeSeq: before }) }
           if (api.codingQuery === undefined) {
             if (live.coding.journal !== undefined) return unavailable()
@@ -1584,35 +1696,65 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               : verb === 'archiveSession' ? 'archive' as const : 'unarchive' as const
           const before = await sessionStateOf()
           if (stateAction === 'pin' && before.archivedSessionIds.includes(dshId)) return failure('已归档的会话不能置顶，请先取消归档。')
+          const sessionActive = () => codedFailure('workspace/session-active', '会话仍有进行中的工作。', { sessionId: dshId, activity: [{ kind: 'turn' }] })
           if (stateAction === 'archive') {
             if (before.archivedSessionIds.includes(dshId)) return success({ archivedSessionIds: before.archivedSessionIds })
-            const running = live.coding.workspaceId === target.workspaceId && live.coding.sessionId === target.sessionId
-              && live.coding.activeTurnId !== undefined
-            if (running && request['stopActivity'] !== true) {
-              return codedFailure('workspace/session-active', '会话仍有进行中的工作。', { sessionId: dshId, activity: [{ kind: 'turn' }] })
-            }
-            if (running) {
-              await action({ kind: 'abort', context: live.context, turnId: live.coding.activeTurnId! }, signal)
-              for (let attempt = 0; attempt < 200 && liveView(current)?.coding.activeTurnId !== undefined; attempt += 1) {
+            const selected = liveView(current)
+            const turnId = selected?.sessionId === dshId ? selected.coding.activeTurnId : undefined
+            if (selected !== undefined && turnId !== undefined) {
+              if (request['stopActivity'] !== true) return sessionActive()
+              const stillRunning = () => {
+                const now = liveView(current)
+                return now?.sessionId === dshId && now.context.hostInstanceId === selected.context.hostInstanceId && now.coding.activeTurnId === turnId
+              }
+              await action({ kind: 'abort', context: selected.context, turnId }, signal)
+              for (let attempt = 0; attempt < 200 && stillRunning(); attempt += 1) {
                 await pollDelay(signal, 25)
               }
-              if (liveView(current)?.coding.activeTurnId !== undefined) return failure('未能停止当前轮次，未归档。')
+              if (stillRunning()) return failure('未能停止当前轮次，未归档。')
             }
           }
+          const revision = sessionStateRevision
           const next = await api.setSessionState({ sessionId: dshId, action: stateAction })
-          sessionState = next
+          if ('code' in next) return next.code === 'workspace/session-active' ? sessionActive()
+            : failure('已归档的会话不能置顶，请先取消归档。')
+          if (revision === sessionStateRevision) {
+            sessionState = next
+            notify()
+          }
           return success(stateAction === 'archive' || stateAction === 'unarchive'
             ? { archivedSessionIds: next.archivedSessionIds }
             : { pinnedSessionIds: next.pinnedSessionIds })
         }
         case 'session/rename': {
           const live = liveView(current)
-          if (live === undefined || request['sessionId'] !== live.sessionId || typeof request['title'] !== 'string') return failure('只能重命名当前打开的会话。')
+          const target = request['sessionId']
+          const reference = typeof target === 'string' ? splitDshSessionId(target) : undefined
+          if (live === undefined || reference === undefined || typeof request['title'] !== 'string') return unavailable()
           const name = request['title'].replace(/\s+/gu, ' ').trim()
-          const input = parseHostParams('codingAction', { kind: 'renameSession', context: live.context, name })
+          const input = parseHostParams('codingAction', { kind: 'renameSession', context: live.context, name,
+            ...(target === live.sessionId ? {} : { targetSessionId: reference.sessionId }) })
           if (!input.ok) return failure('标题不能为空且最多 256 个字符。')
-          await action(input.value, signal)
-          return success({ title: name, seq: current?.viewRevision ?? 0 })
+          if ((await sessionStateOf()).archivedSessionIds.includes(String(target))) return failure('会话已归档，请先取消归档。')
+          signal.throwIfAborted()
+          if (!active(live.context)) return unavailable()
+          if (reference.workspaceId === live.context.workspaceId) {
+            if (target !== live.sessionId) {
+              const directory = await streamCatalog(live, signal)
+              const rows = directory.live.coding.sessions
+                ?? directory.items.find(item => item.workspaceId === reference.workspaceId)?.sessions
+              if (!active(live.context) || !rows?.some(row => row.id === reference.sessionId)) return unavailable()
+            }
+            await action(input.value, signal)
+          } else {
+            if (api.renameSavedSession === undefined) return unavailable()
+            const directory = await streamCatalog(live, signal)
+            if (!active(live.context) || !directory.items.some(item => item.workspaceId === reference.workspaceId
+              && item.sessions?.some(row => row.id === reference.sessionId))) return unavailable()
+            if (!await api.renameSavedSession({ context: live.context, ...reference, name })) return unavailable()
+          }
+          metadataSeq = Math.max(metadataSeq + 1, current?.viewRevision ?? 0)
+          return success({ title: name, seq: metadataSeq })
         }
         case 'session/fork': {
           const live = liveView(current)
@@ -1696,6 +1838,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const target = request['sessionId']
           if (target !== undefined) {
             if (typeof target !== 'string') return unavailable()
+            if ((await sessionStateOf()).archivedSessionIds.includes(target)) return failure('会话已归档，请先取消归档。')
             const member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
             const targetSessionId = target === live.sessionId ? live.coding.sessionId : member?.id
             if (targetSessionId === undefined) {
@@ -1878,18 +2021,64 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
   }
 
-  async function followTarget(target: string, activate: boolean, start: LiveView, signal: AbortSignal): Promise<LiveView> {
+  async function readHistoryPreview(target: string, reference: NonNullable<ReturnType<typeof splitDshSessionId>>,
+    start: Promise<LiveView>, activates: boolean, showActive: boolean, signal: AbortSignal) {
+    const initial = await start
+    signal.throwIfAborted()
+    if (api.codingQuery === undefined || (!showActive && initial.sessionId === target)) return undefined
+    try {
+      const directory = await streamCatalog(initial, signal)
+      const owner = directory.items.find(item => item.workspaceId === reference.workspaceId)
+      const liveCoding = directory.live.coding
+      const stored = owner?.sessions?.find(row => row.id === reference.sessionId)
+      const member = liveCoding.workspaceId === reference.workspaceId
+        ? liveCoding.sessions?.find(row => row.id === reference.sessionId) ?? stored : stored
+      if (owner === undefined || member === undefined) return undefined
+      let live = directory.live
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        signal.throwIfAborted()
+        const history = await api.codingQuery({ kind: 'history', context: live.context, ...reference }).catch(() => undefined)
+        if (history?.kind === 'history' && active(live.context)) {
+          return { reference, history, activates, handedOff: false, frame: {
+            type: 'snapshot', ...(activates ? { localHistoryPreview: true } : {}), localHistoryGeneration: history.generation,
+            header: { id: target, version: 3, createdAt: member.createdAt ?? 0, cwd: owner.path, isSeeded: false },
+            cursor: history.throughSeq, records: history.records.map(row => journalRequestId(row, requestIds)),
+            hasMore: history.hasMore, projections: { asOfSeq: -1, values: { title: member.name, agentPreset: member.agentPreset ?? 'mcu' } },
+            assistantStream: { revision: 0 },
+          } }
+        }
+        if (history?.kind === 'error' && history.code !== 'cancelled' && active(live.context)) return undefined
+        // Main can settle a preceding switch before desktop:view catches up.
+        binding.accept(await api.getView())
+        const fresh = liveView(current)
+        if (fresh === undefined || active(live.context)) return undefined
+        live = fresh
+      }
+    } catch {
+      // If the disk path is temporarily unavailable, the settled Host can still supply the opening.
+    }
+    return undefined
+  }
+
+  async function followTarget(target: string, start: LiveView, signal: AbortSignal, preview: HistoryPreview | undefined): Promise<LiveView> {
+    const reference = splitDshSessionId(target)
+    if (reference === undefined) throw streamDenied()
     let live = start
     for (let attempt = 0; attempt < 60; attempt += 1) {
+      signal.throwIfAborted()
       if (live.sessionId === target) return live
-      if (!activate) throw streamDenied()
+      if (preview !== undefined && preview.reference.workspaceId !== live.coding.workspaceId) {
+        live = await changeWorkspace({ workspaceId: preview.reference.workspaceId,
+          targetSessionId: preview.reference.sessionId }, signal)
+        continue
+      }
       let member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
       if (member === undefined) {
         const catalog = await workspaceCatalog(live.coding)
         const owner = catalog.find(item => item.sessions?.some(row => dshSessionId(item.workspaceId, row.id) === target))
-        if (!activate || owner === undefined) throw streamDenied()
+        if (owner === undefined) throw streamDenied()
         if (owner.workspaceId !== live.coding.workspaceId) {
-          live = await changeWorkspace({ workspaceId: owner.workspaceId }, signal)
+          live = await changeWorkspace({ workspaceId: owner.workspaceId, targetSessionId: reference.sessionId }, signal)
           continue
         }
         member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
@@ -1901,17 +2090,21 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
       }
       const changedHost = live.context.hostInstanceId
+      let result: CodingActionResult
       try {
-        await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
-        const switched = liveView(current)
-        if (switched?.sessionId === target) return switched
+        result = await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
       } catch {
+        signal.throwIfAborted()
         const now = liveView(current)
         if (now === undefined || now.context.hostInstanceId === changedHost) throw streamDenied()
         live = now
         continue
       }
-      live = liveView(current) ?? live
+      signal.throwIfAborted()
+      if (result.agentPresetError !== undefined) throw new SessionActivationError(result.agentPresetError.code, result.agentPresetError.message)
+      const switched = liveView(current)
+      if (switched?.sessionId === target) return switched
+      live = switched ?? live
       if (attempt > 0 && live.sessionId !== target) {
         await pollDelay(signal, 100)
         live = await opening(signal)
@@ -1920,193 +2113,297 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     throw streamDenied()
   }
 
-  async function* open(channel: string, endpoint: string, payload: unknown, caller: AbortSignal, uplink?: AsyncIterable<unknown>): AsyncGenerator<unknown> {
-    const signal = AbortSignal.any([lifetime.signal, caller])
-    if (channel !== '/api') throw streamDenied()
-    if (endpoint.startsWith('terminal/')) { yield* terminalStream(terminalInvoke(), endpoint, payload, signal, uplink); return }
-    let start = await opening(signal)
-    if (endpoint === '$events') { yield* remoteEvents(start, signal); return }
-    const request = requestOf(payload)
-    if (endpoint === 'toolResults/watch') {
-      const seq = request['seq']
-      if (request['sessionId'] !== start.sessionId || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) throw streamDenied()
-      async function* codingViews() {
-        for await (const view of views(signal)) {
-          const live = liveView(view)
-          if (live === undefined || !matchesCodingContext(live.context.hostInstanceId, live.coding, start.context)) throw streamDenied()
-          yield live.coding
-        }
+  function activateSession(target: string, workspaceId: string, signal: AbortSignal, preview: Promise<HistoryPreview | undefined>) {
+    // Electron invokes already in flight still own Main's workspace lock after the stream is aborted.
+    const next = sessionActivation.then(async () => {
+      signal.throwIfAborted()
+      const saved = await preview
+      signal.throwIfAborted()
+      if ((await sessionStateOf()).archivedSessionIds.includes(target)) {
+        throw new SessionActivationError('workspace/session-archived', '会话已归档，请先取消归档。')
       }
-      yield* observeToolResult(codingViews(), seq, signal, async selectedSeq => {
-        if (api.codingQuery === undefined) return undefined
-        const result = await api.codingQuery({ kind: 'history', context: start.context,
-          throughSeq: selectedSeq, beforeSeq: selectedSeq + 1, limit: 1 })
-        signal.throwIfAborted()
-        if (!active(start.context)) throw streamDenied()
-        return result.kind === 'history' ? journalToolResult(result.records.find(row => row.event.seq === selectedSeq)?.event) : undefined
-      })
-      return
-    }
-    if (endpoint === 'workspaceFiles/changes') {
-      if (request['workspaceFileScopeId'] !== start.sessionId || typeof request['path'] !== 'string') throw streamDenied()
-      const input = { kind: 'stat' as const, context: start.context, path: request['path'] }
-      const first = await fileRead(input, signal)
-      if (first.kind !== 'stat') throw streamDenied()
-      let previous: string | undefined = first.version
-      yield { kind: 'ready' }
-      while (!signal.aborted && active(input.context)) {
-        await pollDelay(signal)
-        if (signal.aborted || !active(input.context)) break
-        const next = await fileRead(input, signal).catch(() => undefined)
-        if (signal.aborted || !active(input.context)) break
-        const version = next?.kind === 'stat' ? next.version : undefined
-        if (version === previous) continue
-        previous = version
-        yield { kind: 'change', change: { absolutePath: first.absolutePath, ...(version === undefined ? { absent: true } : { version }) } }
+      signal.throwIfAborted()
+      binding.accept(await api.getView())
+      return followTarget(target, await opening(signal), signal, saved)
+    }).finally(() => {
+      if (pendingActivations.get(workspaceId) === next) {
+        pendingActivations.delete(workspaceId)
+        notify()
       }
-      return
-    }
+    })
+    pendingActivations.set(workspaceId, next)
+    sessionActivation = next.then(() => undefined, () => undefined)
+    return next
+  }
+
+  async function* followSession(request: RecordValue, signal: AbortSignal): AsyncGenerator<unknown> {
     const address = record(request['address'])
-    if (endpoint === 'session/follow') {
-      const target = address?.['sessionId']
-      if (address?.['kind'] !== 'session' || typeof target !== 'string') throw streamDenied()
-      if (target !== start.sessionId) start = await followTarget(target, request['activate'] === true, start, signal)
+    const target = address?.['sessionId']
+    if (address?.['kind'] !== 'session' || typeof target !== 'string') throw streamDenied()
+    const reference = splitDshSessionId(target)
+    if (reference === undefined) throw streamDenied()
+    signal.throwIfAborted()
+    const initial = opening(signal)
+    const activate = request['activate'] === true
+    let cancelRead!: () => void
+    const cancelled = new Promise<undefined>(resolve => { cancelRead = () => resolve(undefined) })
+    signal.addEventListener('abort', cancelRead, { once: true })
+    const prepared = Promise.race([readHistoryPreview(target, reference, initial, activate, !activate || pendingActivations.size > 0, signal), cancelled])
+      .finally(() => signal.removeEventListener('abort', cancelRead))
+    // Reserve activation order before starting disk reads. Later reads can still
+    // finish and show their own history while Main settles an earlier switch.
+    const activated = activate ? activateSession(target, reference.workspaceId, signal, prepared) : initial
+    void activated.catch(() => {})
+    const preview = await prepared
+    signal.throwIfAborted()
+    if (!activate && (await sessionStateOf()).archivedSessionIds.includes(target)) {
+      throw new SessionActivationError('workspace/session-archived', '会话已归档，请先取消归档。')
+    }
+    signal.throwIfAborted()
+    const releasePreview = () => {
+      if (preview === undefined) return
+      const held = historyPreviews.get(target)
+      held?.delete(preview)
+      if (held?.size === 0) historyPreviews.delete(target)
     }
     const journal = new SessionJournal()
-    const initialCatalog = await workspaceCatalog(start.coding)
-    let allowedWorkspaces = await workspaceList(start.coding, initialCatalog)
-    let grantSessions = initialCatalog.flatMap(item => (item.sessions ?? []).map(row => ({ workspaceId: item.workspaceId, id: row.id })))
-    let workspaceKey = JSON.stringify(workspaceFor(start.coding).sessionIds)
-    let workspaceOwner = start.context
-    let workspaceStateKey = ''
-    let accessKey = ''
-    let accessSession = start.sessionId
-    let prior = start.coding
-    let projectionSeq = start.view.viewRevision
-    let projected = JSON.stringify([start.sessionId, sessionProjectionFor(start.coding).values])
-    const grants = (c: CodingView, live: LiveView | undefined) => {
+    const frames = (live: LiveView) => {
+      const { coding, sessionId, view } = live
+      try { return journal.update(coding, requestIds, sessionId, view.viewRevision, queueRpcIds(), continuedQuestionsFor(coding)) }
+      catch { throw streamLost() }
+    }
+    let start: LiveView
+    try {
+      if (preview !== undefined) {
+        const held = historyPreviews.get(target) ?? new Set<HistoryPreview>()
+        held.add(preview)
+        historyPreviews.set(target, held)
+        signal.addEventListener('abort', releasePreview, { once: true })
+        yield preview.frame
+        if (!activate) {
+          // The saved journal is a fixed window. Keep it pageable until the
+          // reader leaves, even if another view opens the same session live.
+          for await (const view of views(signal)) {
+            if (view.connection === 'disconnected') throw streamLost()
+            if ((await sessionStateOf()).archivedSessionIds.includes(target)) {
+              throw new SessionActivationError('workspace/session-archived', '会话已归档，请先取消归档。')
+            }
+          }
+          return
+        }
+      }
+      start = await activated
+      signal.throwIfAborted()
+      if (start.sessionId !== target) throw streamDenied()
+      // A reader can still use the saved generation until it consumes the
+      // live opening. Pages from the live opening omit the saved generation.
+      if (preview !== undefined) preview.handedOff = true
+      yield* frames(start)
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof SessionActivationError) throw error
+      if (preview !== undefined) throw streamDenied('历史已读取，但未能激活此会话。请重新选择会话后重试。')
+      throw error
+    } finally {
+      signal.removeEventListener('abort', releasePreview)
+      releasePreview()
+    }
+    for await (const view of views(signal)) {
+      if (view.connection === 'disconnected') throw streamLost()
+      const live = liveView(view)
+      // Keep a retained stream quiet while another workspace or session is active.
+      if (live?.sessionId !== start.sessionId) continue
+      if (live.context.hostInstanceId !== start.context.hostInstanceId) throw streamLost()
+      yield* frames(live)
+    }
+  }
+
+  const memberIds = (coding: CodingView) => coding.sessions?.map(row => row.id) ?? [coding.sessionId]
+
+  async function* followWorkspaces(start: LiveView, signal: AbortSignal): AsyncGenerator<unknown> {
+    let state = await sessionStateOf()
+    let directory = await streamCatalog(start, signal)
+    let items = workspaceList(directory.live.coding, directory.items)
+    let membership = JSON.stringify(memberIds(directory.live.coding))
+    let stateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+    yield { type: 'baseline', value: { items, ...state } }
+
+    for await (const view of views(signal)) {
+      if (view.connection === 'disconnected') throw streamLost()
+      const live = liveView(view)
+      if (live === undefined) continue
+      const { coding } = live
+      if (catalogKey(live) !== directory.key) {
+        state = await sessionStateOf()
+        directory = await streamCatalog(live, signal)
+        items = workspaceList(directory.live.coding, directory.items)
+        membership = JSON.stringify(memberIds(directory.live.coding))
+        stateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+        yield { type: 'replace', value: { items, ...state } }
+        continue
+      }
+      // 未分组根的会话仍留在 Ungrouped。
+      const registered = items.find(item => item.workspaceId === coding.workspaceId)
+      const key = JSON.stringify(memberIds(coding))
+      if (registered !== undefined && key !== membership) {
+        membership = key
+        const next = workspaceFor(coding)
+        const workspace = { ...registered, title: renamedWorkspaceTitles.get(coding.workspaceId) ?? registered.title,
+          sessionIds: next.sessionIds, updatedAt: next.updatedAt > registered.updatedAt ? next.updatedAt : registered.updatedAt }
+        items = items.map(item => item === registered ? workspace : item)
+        yield { type: 'upsert', workspace }
+      }
+      state = await sessionStateOf()
+      const keyForState = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
+      if (keyForState !== stateKey) {
+        stateKey = keyForState
+        yield { type: 'archived', archivedSessionIds: state.archivedSessionIds }
+        yield { type: 'pinned', pinnedSessionIds: state.pinnedSessionIds }
+      }
+    }
+  }
+
+  async function* followRemoteAccess(start: LiveView, signal: AbortSignal): AsyncGenerator<unknown> {
+    let directory = await streamCatalog(start, signal)
+    let state = await sessionStateOf()
+    function grants(coding: CodingView, live: LiveView | undefined) {
       const actions = actionsOf(live)
       const create = actions.length === 0 ? [] : ['session/create']
       const stateActions = api.getSessionStates === undefined || api.setSessionState === undefined ? [] : [
         'workspace/pinSession', 'workspace/unpinSession', 'workspace/archiveSession', 'workspace/unarchiveSession',
       ]
-      const activeSession = dshSessionId(c.workspaceId, c.sessionId)
-      const sessionGrants = new Map<string, string[]>()
-      for (const row of grantSessions) {
-        const id = dshSessionId(row.workspaceId, row.id)
-        sessionGrants.set(id, id === activeSession
-          ? [...actions, ...stateActions, ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)]
-          : [...stateActions])
-      }
-      if (!sessionGrants.has(activeSession)) {
-        sessionGrants.set(activeSession, [...actions, ...stateActions, ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)])
-      }
-      const workspaceActions = () => [
+      const activeSession = dshSessionId(coding.workspaceId, coding.sessionId)
+      const sessions = new Set(directory.items.flatMap(item => {
+        const rows = item.workspaceId === coding.workspaceId ? coding.sessions ?? item.sessions : item.sessions
+        return (rows ?? []).map(row => dshSessionId(item.workspaceId, row.id))
+      }))
+      sessions.add(activeSession)
+      const workspaceActions = [
         ...(api.renameWorkspace === undefined ? [] : ['workspace/rename']),
-        ...(api.deleteWorkspace === undefined ? [] : ['workspace/delete']),
-        ...create,
+        ...(api.deleteWorkspace === undefined ? [] : ['workspace/delete']), ...create,
       ]
-      return [
+      const entries = [
         { resource: { kind: 'global' }, actions: live === undefined ? [] : ['settings/describe',
           ...(api.setDeveloperToolsEnabled === undefined && api.setDefaultPermissionMode === undefined && api.setPreferences === undefined ? [] : ['settings/mutate']), 'credentials/describe',
           ...(api.pickWorkspace === undefined ? [] : ['directoryPicker/pick', 'workspace/create']), ...create] },
-        ...[...sessionGrants].map(([id, sessionActions]) => ({ resource: { kind: 'session' as const, id }, actions: sessionActions })),
-        { resource: { kind: 'workspace', id: c.workspaceId }, actions: workspaceActions() },
-        ...allowedWorkspaces.filter(item => item.workspaceId !== c.workspaceId)
-          .map(item => ({ resource: { kind: 'workspace', id: item.workspaceId }, actions: workspaceActions() })),
+        ...[...sessions].map(id => {
+          const rename = actions.length > 0 && !state.archivedSessionIds.includes(id)
+            && (splitDshSessionId(id)?.workspaceId === coding.workspaceId || api.renameSavedSession !== undefined)
+          const sessionActions = id === activeSession ? [...actions.filter(action => action !== 'session/rename'),
+            ...(live === undefined || api.userTerminal === undefined ? [] : terminalGrants)] : []
+          return { resource: { kind: 'session', id }, actions: [...sessionActions, ...stateActions, ...(rename ? ['session/rename'] : [])] }
+        }),
+        { resource: { kind: 'workspace', id: coding.workspaceId }, actions: workspaceActions },
+        ...directory.items.filter(item => item.workspaceId !== coding.workspaceId && item.detached !== true)
+          .map(item => ({ resource: { kind: 'workspace', id: item.workspaceId }, actions: workspaceActions })),
       ]
+      return new Map(entries.map(grant => [JSON.stringify(grant.resource), grant]))
     }
-    switch (endpoint) {
-      case 'workspace/follow': {
-        const state = await sessionStateOf()
-        workspaceStateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
-        yield { type: 'baseline', value: { items: allowedWorkspaces, archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
-        break
-      }
-      case 'session/control': yield { type: 'baseline', value: { projections: { [start.sessionId]: sessionProjectionFor(start.coding, projectionSeq) } } }; break
-      case 'remoteAccess/follow':
-        accessKey = JSON.stringify(grants(start.coding, start))
-        yield { type: 'baseline', owner: false, grants: grants(start.coding, start) }
-        break
-      case 'session/follow': break
-      default: throw streamDenied()
-    }
+    const accessKey = (coding: CodingView, live: LiveView | undefined) => JSON.stringify([
+      directory.key, coding.sessionId, live?.view.snapshot?.session.status, memberIds(coding), state.archivedSessionIds,
+    ])
+    let prior = directory.live.coding
+    let previousKey = accessKey(prior, directory.live)
+    let previous = grants(prior, directory.live)
+    yield { type: 'baseline', owner: false, grants: [...previous.values()] }
+
     for await (const view of views(signal)) {
-      const live = liveView(view)
-      if (endpoint === 'remoteAccess/follow') {
-        const next = live?.coding ?? prior
-        const catalog = await workspaceCatalog(next)
-        allowedWorkspaces = await workspaceList(next, catalog)
-        grantSessions = catalog.flatMap(item => (item.sessions ?? []).map(row => ({ workspaceId: item.workspaceId, id: row.id })))
-        const nextSession = dshSessionId(next.workspaceId, next.sessionId)
-        if (nextSession !== accessSession) yield { type: 'remove', resource: { kind: 'session', id: accessSession } }
-        accessSession = nextSession
-        const newGrants = grants(next, live)
-        const key = JSON.stringify(newGrants)
-        if (key !== accessKey) {
-          accessKey = key
-          for (const grant of newGrants) yield { type: 'upsert', grant }
+      let live = liveView(view)
+      if (live !== undefined && catalogKey(live) !== directory.key) {
+        directory = await streamCatalog(live, signal)
+        live = directory.live
+      }
+      prior = live?.coding ?? prior
+      state = await sessionStateOf()
+      const key = accessKey(prior, live)
+      if (key !== previousKey) {
+        previousKey = key
+        const next = grants(prior, live)
+        for (const [id, grant] of previous) {
+          if (!next.has(id)) yield { type: 'remove', resource: grant.resource }
         }
-        prior = next
+        for (const [id, grant] of next) {
+          if (JSON.stringify(previous.get(id)?.actions) !== JSON.stringify(grant.actions)) yield { type: 'upsert', grant }
+        }
+        previous = next
       }
       if (view.connection === 'disconnected') throw streamLost()
-      if (live === undefined) continue
-      const { coding } = live
-      switch (endpoint) {
-        case 'session/follow': {
-          // A retained old selection must not reconnect with activate=true while
-          // workspace navigation is still resolving its replacement Session.
-          if (live.sessionId !== start.sessionId) continue
-          if (live.context.hostInstanceId !== start.context.hostInstanceId) throw streamLost()
-          let frames
-          try { frames = journal.update(coding, requestIds, live.sessionId, view.viewRevision, queueRpcIds(), continuedQuestionsFor(coding)) }
-          catch { throw streamLost() }
-          for (const frame of frames) yield frame
-          break
-        }
-        case 'session/control': {
-          // Local metadata uses the Host view revision; message records retain
-          // their own synthetic journal cursor. Every baseline uses this same clock.
-          const values = sessionProjectionFor(coding, -1).values
-          const key = JSON.stringify([live.sessionId, values])
-          if (key !== projected) {
-            projected = key
-            projectionSeq = Math.max(projectionSeq + 1, view.viewRevision)
-            yield { type: 'projection', sessionId: live.sessionId, seq: projectionSeq,
-              changes: Object.entries(values).map(([key, val]) => ({ key, val })) }
-          }
-          break
-        }
-        case 'workspace/follow': {
-          // Platform project selection registers the root through Main without a DSH workspace/create reply.
-          if (live.context.hostInstanceId !== workspaceOwner.hostInstanceId || coding.workspaceId !== workspaceOwner.workspaceId) {
-            const items = await workspaceList(coding)
-            const state = await sessionStateOf()
-            signal.throwIfAborted()
-            if (!active(live.context)) break
-            allowedWorkspaces = items
-            workspaceOwner = live.context
-            workspaceKey = JSON.stringify(workspaceFor(coding).sessionIds)
-            workspaceStateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
-            yield { type: 'replace', value: { items, archivedSessionIds: state.archivedSessionIds, pinnedSessionIds: state.pinnedSessionIds } }
-            break
-          }
-          // 未分组根不是登记工作区：其会话始终留在 Ungrouped，不能把激活的
-          // 已删除工作区重新投影成侧栏分组。
-          if (!allowedWorkspaces.some(item => item.workspaceId === coding.workspaceId)) break
-          const next = workspaceFor(coding)
-          const key = JSON.stringify(next.sessionIds)
-          if (key !== workspaceKey) { workspaceKey = key; yield { type: 'upsert', workspace: next } }
-          const state = await sessionStateOf()
-          const stateKey = JSON.stringify([state.archivedSessionIds, state.pinnedSessionIds])
-          if (stateKey !== workspaceStateKey) {
-            workspaceStateKey = stateKey
-            yield { type: 'archived', archivedSessionIds: state.archivedSessionIds }
-            yield { type: 'pinned', pinnedSessionIds: state.pinnedSessionIds }
-          }
-          break
+    }
+  }
+
+  async function* open(channel: string, endpoint: string, payload: unknown, caller: AbortSignal, uplink?: AsyncIterable<unknown>): AsyncGenerator<unknown> {
+    const signal = AbortSignal.any([lifetime.signal, caller])
+    if (channel !== '/api') throw streamDenied()
+    if (endpoint.startsWith('terminal/')) { yield* terminalStream(terminalInvoke(), endpoint, payload, signal, uplink); return }
+    const request = requestOf(payload)
+    if (endpoint === 'session/follow') { yield* followSession(request, signal); return }
+    if (endpoint === 'workspaceFiles/changes') {
+      const scopeId = request['workspaceFileScopeId']
+      const scope = typeof scopeId === 'string' ? splitDshSessionId(scopeId) : undefined
+      if (scope === undefined || typeof request['path'] !== 'string') throw streamDenied()
+      const input = scopedWorkspaceFileRequestAt({ kind: 'stat', scope, path: request['path'] })
+      const first = await fileRead(input, signal)
+      if (first?.kind !== 'stat') throw streamDenied('无法观察此工作区路径。')
+      let previous = 'version' in first ? first.version : undefined
+      yield { kind: 'ready' }
+      while (!signal.aborted) {
+        await pollDelay(signal)
+        if (signal.aborted) break
+        const next = await fileRead(input, signal)
+        if (next?.kind !== 'stat') break
+        const version = 'version' in next ? next.version : undefined
+        if (version === previous) continue
+        previous = version
+        yield { kind: 'change', change: { absolutePath: next.absolutePath, ...(version === undefined ? { absent: true } : { version }) } }
+      }
+      return
+    }
+    const start = await opening(signal)
+    if (endpoint === '$events') { yield* remoteEvents(start, signal); return }
+    if (endpoint === 'toolResults/watch') {
+      const seq = request['seq']
+      const sessionId = request['sessionId']
+      if (typeof sessionId !== 'string' || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) throw streamDenied()
+      const owner = sessionId === start.sessionId ? start
+        : [...historyPreviews.get(sessionId) ?? []].some(preview => preview.activates) ? await waitForSession(sessionId, signal) : undefined
+      if (owner === undefined) throw streamDenied()
+      const context = owner.context
+      async function* codingViews() {
+        for await (const view of views(signal)) {
+          const live = liveView(view)
+          if (live === undefined || !matchesCodingContext(live.context.hostInstanceId, live.coding, context)) throw streamDenied()
+          yield live.coding
         }
       }
+      yield* observeToolResult(codingViews(), seq, signal, async selectedSeq => {
+        if (api.codingQuery === undefined) return undefined
+        const result = await api.codingQuery({ kind: 'history', context,
+          throughSeq: selectedSeq, beforeSeq: selectedSeq + 1, limit: 1 })
+        signal.throwIfAborted()
+        if (!active(context)) throw streamDenied()
+        return result.kind === 'history' ? journalToolResult(result.records.find(row => row.event.seq === selectedSeq)?.event) : undefined
+      })
+      return
+    }
+    if (endpoint === 'workspace/follow') { yield* followWorkspaces(start, signal); return }
+    if (endpoint === 'remoteAccess/follow') { yield* followRemoteAccess(start, signal); return }
+    if (endpoint !== 'session/control') throw streamDenied()
+    let seq = Math.max(metadataSeq, start.view.viewRevision)
+    const projection = sessionProjectionFor(start.coding, seq)
+    let projected = JSON.stringify([start.sessionId, projection.values])
+    yield { type: 'baseline', value: { projections: { [start.sessionId]: projection } } }
+    for await (const view of views(signal)) {
+      if (view.connection === 'disconnected') throw streamLost()
+      const live = liveView(view)
+      if (live === undefined) continue
+      const values = sessionProjectionFor(live.coding, -1).values
+      const key = JSON.stringify([live.sessionId, values])
+      if (key === projected) continue
+      projected = key
+      // Metadata uses the Host view revision; messages keep their journal cursor.
+      seq = metadataSeq = Math.max(seq + 1, metadataSeq + 1, view.viewRevision)
+      yield { type: 'projection', sessionId: live.sessionId, seq,
+        changes: Object.entries(values).map(([key, value]) => ({ key, val: value })) }
     }
   }
 
@@ -2140,8 +2437,11 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return page
   }
 
-  return { rpc: { call, open }, uploadFetch, exportFetch, saveExport, readRecordContent, resolveRecordContentRef, ready: binding.ready, dispose() {
+  return { rpc: { call, open }, uploadFetch, attachmentDraftScope, exportFetch, saveExport, readRecordContent, resolveRecordContentRef, ready: binding.ready, dispose() {
     preferenceEvents?.removeEventListener('mcu:preferences-changed', preferencesChanged)
+    offWorkspaceCatalog?.()
+    offWorkspaceFileTransition?.()
+    offSessionState?.()
     lifetime.abort(); binding.dispose()
   } }
 }

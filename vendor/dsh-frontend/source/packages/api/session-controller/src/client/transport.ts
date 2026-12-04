@@ -98,6 +98,7 @@ export interface SessionControlStreamOptions {
 
 /** Domain sinks used by one addressed Session event journal. */
 export interface SessionEventStreamOptions {
+  readonly activate?: boolean
   /** Apply one complete event-window change. */
   readonly publish: (change: SessionJournalChange) => void
   /** Observe a retryable carrier loss before reconnection. */
@@ -141,6 +142,10 @@ export class SessionEventStream extends RemoteJournalStream<
   ClientSessionPageRequest,
   SessionAssistantStreamFrame
 > {
+  private hasLiveSnapshot = false
+  private savedGeneration: string | undefined
+  private readonly activate: boolean
+
   /**
    * @param remote - generated Session namespace and Gateway stream factory.
    * @param address - durable ordinary-Session or direct-subagent address.
@@ -166,6 +171,7 @@ export class SessionEventStream extends RemoteJournalStream<
         : { carrierFailed: options.carrierFailed }),
       failed: options.failed,
     })
+    this.activate = options.activate ?? true
   }
 
   /** @inheritdoc */
@@ -176,13 +182,23 @@ export class SessionEventStream extends RemoteJournalStream<
     SessionHistoryRecord, number, SessionJournalPage, SessionAssistantStreamFrame
   >> {
     let assistantRevision: number | undefined
+    let preview = false
     for await (const frame of this.remote.session.follow({
       address: this.address,
-      activate: true,
+      activate: this.activate,
       assistantStream: true,
       ...this.repairRequest(request),
     }, signal)) {
       if (frame.type === 'snapshot') {
+        // The in-process Desktop carrier can read a saved window before the
+        // requested Host is ready. Network Session snapshots open as usual.
+        const provisional = 'localHistoryPreview' in frame && frame.localHistoryPreview === true
+        if (provisional || preview) {
+          if (this.address.kind !== 'session' || frame.header.id !== this.address.sessionId) {
+            throw new RemoteError('gateway/internal', 'Session history handoff changed address', {})
+          }
+        }
+        if (provisional && this.hasLiveSnapshot) continue
         for (const record of frame.records) assertSessionWireEvent(record.event)
         if (frame.assistantStream === undefined) {
           throw new RemoteError(
@@ -191,10 +207,15 @@ export class SessionEventStream extends RemoteJournalStream<
             {},
           )
         }
+        preview = provisional
+        if (!provisional) this.hasLiveSnapshot = true
+        this.savedGeneration = 'localHistoryGeneration' in frame && typeof frame.localHistoryGeneration === 'string'
+          ? frame.localHistoryGeneration : undefined
         assistantRevision = frame.assistantStream.revision
         yield {
           type: 'opened',
           cursor: frame.cursor,
+          ...(provisional ? { provisional: true as const } : {}),
           page: {
             records: frame.records,
             hasMore: frame.hasMore,
@@ -227,7 +248,8 @@ export class SessionEventStream extends RemoteJournalStream<
     signal: AbortSignal,
   ): Promise<SessionJournalPage> {
     const result = await this.remote.session.page(
-      { address: this.address, throughSeq, ...request },
+      { address: this.address, throughSeq, ...request,
+        ...(this.savedGeneration === undefined ? {} : { generation: this.savedGeneration }) },
       signal,
     )
     if (!result.ok) throw result.error

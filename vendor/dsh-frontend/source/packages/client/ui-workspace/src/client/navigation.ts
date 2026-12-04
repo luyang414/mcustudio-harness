@@ -294,6 +294,14 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     this.replaceMain(target, this.lifetime.signal, 'reveal')
   }
 
+  async selectDesktopSession(id: SessionId, replacing?: SessionId): Promise<void> {
+    if (replacing !== undefined && this.mainReference?.sessionId !== replacing) return
+    const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    if (this.sessions.list.getSnapshot().byId[id] === undefined) await this.sessions.refresh()
+    if (navigation.aborted || (replacing !== undefined && this.mainReference?.sessionId !== replacing)) return
+    this.replaceMain(id, navigation, 'reveal')
+  }
+
   openWorkspace(
     workspaceId: WorkspaceId,
     beforeOpen?: (sessionId: SessionId) => void,
@@ -464,11 +472,12 @@ class UiWorkspaceService extends Service implements UiWorkspace {
 
   private async restoreSelection(workspaces: WorkspaceSnapshot, sessions: SessionListState): Promise<void> {
     const saved = this.selection.getSnapshot()
-    if (saved.subagentAddress !== undefined) {
+    const archived = new Set(workspaces.archivedSessionIds)
+    if (saved.subagentAddress !== undefined && !archived.has(saved.subagentAddress.parentSessionId)) {
       this.replaceMain(saved.subagentAddress, this.lifetime.signal, 'preserve')
       return
     }
-    const summary = saved.sessionId === undefined ? undefined : sessions.byId[saved.sessionId]
+    const summary = saved.sessionId === undefined || archived.has(saved.sessionId) ? undefined : sessions.byId[saved.sessionId]
     const workspace = summary === undefined ? undefined
       : workspaces.items.find(item => item.sessionIds.includes(summary.id))
     if (summary !== undefined && (!summary.blank || workspace === undefined)) {
@@ -479,11 +488,13 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     // Prefer the most recently updated non-blank Session across registered workspaces.
     let recentNonBlank: SessionId | undefined
     let recentUpdatedAt = Number.NEGATIVE_INFINITY
-    if (summary?.blank === true) {
+    const archivedSelection = (saved.sessionId !== undefined && archived.has(saved.sessionId))
+      || (saved.subagentAddress !== undefined && archived.has(saved.subagentAddress.parentSessionId))
+    if (archivedSelection || summary?.blank === true) {
       for (const item of workspaces.items) {
         for (const id of item.sessionIds) {
           const row = sessions.byId[id]
-          if (row === undefined || row.blank === true || row.updatedAt <= recentUpdatedAt) continue
+          if (row === undefined || archived.has(id) || row.blank === true || row.updatedAt <= recentUpdatedAt) continue
           recentNonBlank = id
           recentUpdatedAt = row.updatedAt
         }

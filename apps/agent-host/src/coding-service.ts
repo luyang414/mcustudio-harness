@@ -91,7 +91,7 @@ import { readProjectTemplatePin } from './knowledge/project-template.js'
 import { TemplateStore, readInstalledTemplateSkill } from './knowledge/template-store.js'
 import { readVerifiedSkillText } from './knowledge/source-tools.js'
 import { withKnowledgeDocuments } from './knowledge/document-tools.js'
-import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
+import { readCodingSessionEntries, readCodingSessionCatalog, persistCodingSessions, SessionIndexError, AGENT_PRESET_METADATA, codingSessionIndexExists, prepareCodingStartupSession, writeAgentPresetMarker, type CodingSessionIndexRow } from './coding-session-catalog.js'
 import {
   KnowledgeSkillStore,
   KnowledgeSkillStoreError,
@@ -126,6 +126,7 @@ import {
 export interface CodingWorkspaceConfig {
   workspaceRoot: string
   sessionId: string
+  createInitialSession?: true
   runId: string
   model?: ModelProviderConfig
   prompt?: string
@@ -666,9 +667,8 @@ class CodingApprovalGate implements ApprovalGate {
     if (request.toolName === 'exec_command' && request.executable !== null) {
       const requestedMode = request.sandboxMode ?? 'workspace-write'
       const staysInsideCurrentSandbox = permissionRank(requestedMode) <= permissionRank(sessionMode)
-      // DSH preset semantics: repeating or narrowing the active sandbox is not
-      // an escalation. Device writes remain explicit because no filesystem
-      // sandbox contains them.
+      // Full access is confirmed at mode selection. In workspace-write,
+      // device writes still require confirmation even with auto approval.
       if (staysInsideCurrentSandbox
         && (sessionMode === 'danger-full-access' || (this.commandApproval() === 'auto'
           && !requiresDeviceApproval({ command: request.command ?? '', args: request.args })))) {
@@ -849,9 +849,20 @@ export function createCodingService(
     if (!(error instanceof SessionIndexError)) throw error
     sessionIndexError = error
   }
+  let initialSession: CodingSessionIndexRow | undefined
+  if (sessionIndexError === undefined && config.createInitialSession === true
+    && !initialSessions.some(entry => entry.id === config.sessionId)) {
+    try {
+      initialSession = prepareCodingStartupSession(stateRoot, config.sessionId)
+      initialSessions.push(initialSession)
+    } catch (error) {
+      if (!(error instanceof SessionIndexError)) throw error
+      sessionIndexError = error
+    }
+  }
   /** Host-prepared blank for this start; only this row may be reused without a target. */
-  const startupBlankId = sessionIndexError === undefined && !codingSessionIndexExists(stateRoot)
-    && initialSessions.length === 1 && initialSessions[0]?.id === config.sessionId && initialSessions[0].blank === true
+  const startupBlankId = sessionIndexError === undefined && (initialSession?.blank === true || !codingSessionIndexExists(stateRoot)
+    && initialSessions.length === 1 && initialSessions[0]?.id === config.sessionId && initialSessions[0].blank === true)
     && !existsSync(sessionFileFor(agentDir, config.sessionId)) ? config.sessionId : undefined
   let startupBlankClaimed = false
   const sessions = new Map<string, CodingSessionIndexRow>(initialSessions.map((entry) => [entry.id, entry]))
@@ -986,9 +997,8 @@ export function createCodingService(
     try { release?.() } catch { /* A stale lease is harmless; uninstall fails closed. */ }
   }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
-  const approvals = new CodingApprovalGate(
-    () => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto',
-  )
+  const commandApproval = (): CommandApprovalPolicy => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto'
+  const approvals = new CodingApprovalGate(commandApproval)
   let mcp: McpManager | undefined
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
@@ -1886,6 +1896,9 @@ const settleFinalizing = async (): Promise<void> => {
         }
         const guidance = knowledgeGuidance()
         return [
+          ...(canMutate && executionMode === 'workspace-write' ? [commandApproval() === 'ask'
+            ? 'Project commands require per-call user confirmation.'
+            : 'Project commands normally run without per-call confirmation.'] : []),
           ...(guidance === undefined ? [] : [guidance]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
@@ -2337,15 +2350,19 @@ const settleFinalizing = async (): Promise<void> => {
     try { return new CodingSubmissions(stateRoot, sessionId).pending }
     catch { return true }
   }
+  const queueDeliveryPending = (): boolean => durableQueue.size > 0 || queueItems.length > 0 || submissions?.delivering === true
 
-  /** 会话切换按调用顺序串行：快速连点只会按顺序落到最后一个会话，不会交叉绑定模型。 */
+  /** 会话切换和删除共享队列，等待新会话打开期间保留源会话。 */
   let switchQueue: Promise<unknown> = Promise.resolve()
-  const switchTo = (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> => {
-    const next = switchQueue.then(() => switchOne(sessionId, agentPreset, forceReopen))
+  const enqueueSessionChange = <T>(change: () => Promise<T>): Promise<T> => {
+    const next = switchQueue.then(change)
     switchQueue = next.catch(() => undefined)
     return next
   }
-  const switchOne = async (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> => {
+  const switchTo = (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> =>
+    enqueueSessionChange(() => switchOne(sessionId, agentPreset, { forceReopen }))
+  const switchOne = async (sessionId: string, agentPreset?: string,
+    { forceReopen = false, removingActiveSession = false } = {}): Promise<AgentPresetChangeResult> => {
     if (finalizing()) await settleFinalizing()
     const busy = (): AgentPresetChangeResult => ({ ok: false, code: 'agent-preset/busy', message: 'The Coding session is not ready for a preset change.' })
     if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return busy()
@@ -2389,6 +2406,9 @@ const settleFinalizing = async (): Promise<void> => {
         && status.status === 'ready' && !forceReopen) {
         recordAgentPreset(session, currentPresetResolution.preset)
         return { ok: true }
+      }
+      if (queueDeliveryPending() || (removingActiveSession && targetSubmissionPending(activeSessionId))) {
+        return { ok: false, code: 'agent-preset/busy', message: '当前会话仍有待投递消息，请先处理队列。' }
       }
       const previousActiveSessionId = activeSessionId
       const previousSessionFile = sessionFile
@@ -2541,7 +2561,7 @@ const settleFinalizing = async (): Promise<void> => {
         notify()
         return
       }
-      const summaries = await readCodingSessionCatalog(stateRoot, config.sessionId)
+      const summaries = await readCodingSessionCatalog(stateRoot, config.sessionId, initialSession)
       for (const entry of summaries) {
         if (Object.hasOwn(entry, 'agentPresetRaw')) {
           sessions.set(entry.id, { ...entry, agentPresetBroken: 'The saved Agent preset id is invalid.' })
@@ -3244,7 +3264,10 @@ const settleFinalizing = async (): Promise<void> => {
     },
     activeTasks() {
       if (status.status === 'booting') return [{ sessionId: activeSessionId, runId: config.runId, state: 'booting' }]
-      if (compacting || turnStarting || turn !== undefined || run?.state === 'running') return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
+      if (compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running'
+        || queueDeliveryPending()) {
+        return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
+      }
       return []
     },
     buildLog() {
@@ -3252,7 +3275,8 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
       if (finalizing()) await settleFinalizing()
-      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
+      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
+        || run?.state === 'running' || queueDeliveryPending()) return false
       modelConfig = next
       persistModel(stateRoot, next)
       await closeCurrent()
@@ -3339,7 +3363,8 @@ const settleFinalizing = async (): Promise<void> => {
       if (!sameModel) {
         // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
         const catalog = await configuredCatalog()
-        if (session !== selectedSession || refreshingResources || compacting || turn !== undefined || finalizing() || status.status !== 'ready') return false
+        if (session !== selectedSession || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
+          || status.status !== 'ready' || queueDeliveryPending()) return false
         const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
         if (entry === undefined) return false
         const levels = entry.reasoningEfforts
@@ -3467,29 +3492,33 @@ const settleFinalizing = async (): Promise<void> => {
       const entry = sessions.get(sessionId)
       const trimmed = name.trim()
       if (entry === undefined || trimmed === '' || trimmed.length > 256) return false
-      sessions.set(sessionId, { ...entry, name: trimmed, titleSource: 'user' })
-      persistCodingSessions(stateRoot, [...sessions.values()])
+      const renamed = { ...entry, name: trimmed, titleSource: 'user' as const }
+      persistCodingSessions(stateRoot, [...sessions.values()].map(row => row.id === sessionId ? renamed : row))
+      sessions.set(sessionId, renamed)
       notify()
       return true
     },
-    async removeSession(sessionId: string): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      if (refreshingResources || compacting || turnStarting || finalizing() || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
-      const wasActive = sessionId === activeSessionId
-      sessions.delete(sessionId)
-      disposeTurnChanges(sessionId)
-      persistCodingSessions(stateRoot, [...sessions.values()])
-      if (sessionCapabilities.delete(sessionId)) writeCapabilities()
-      try {
-        // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
-        removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
-        discardSessionKnowledge(sessionId)
-      } catch {
-        // 文件删除失败不改变内存索引；下次启动仍会忽略不存在的会话文件。
-      }
-      if (wasActive) return (await switchTo(sessions.values().next().value?.id ?? '')).ok
-      notify()
-      return true
+    removeSession(sessionId: string): Promise<boolean> {
+      return enqueueSessionChange(async () => {
+        if (finalizing()) await settleFinalizing()
+        if (disposed || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
+          || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
+        if (sessionId === activeSessionId) {
+          const replacement = [...sessions.keys()].find(id => id !== sessionId)
+          if (replacement === undefined || !(await switchOne(replacement, undefined, { removingActiveSession: true })).ok) return false
+        }
+        persistCodingSessions(stateRoot, [...sessions.values()].filter(row => row.id !== sessionId))
+        sessions.delete(sessionId)
+        disposeTurnChanges(sessionId)
+        if (sessionCapabilities.delete(sessionId)) writeCapabilities()
+        try {
+          // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
+          removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
+          discardSessionKnowledge(sessionId)
+        } catch { /* The session has already been removed from the index. */ }
+        notify()
+        return true
+      })
     },
     async listFiles(path?: string): Promise<readonly FileEntryView[]> {
       const absolute = visiblePath(path)

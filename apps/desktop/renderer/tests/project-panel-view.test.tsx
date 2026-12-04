@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { ProjectPanelView } from '../src/mcu/ProjectWorkspaceView'
+import { ProjectHardware, ProjectPanelView } from '../src/mcu/ProjectWorkspaceView'
 import { refreshProjectData, resetProjectDataForTests } from '../src/mcu/project-store'
 
 describe('ProjectPanelView', () => {
@@ -16,6 +16,16 @@ describe('ProjectPanelView', () => {
     expect(html).toContain('硬件')
     expect(html).not.toContain('放大')
     expect(html).not.toContain('收窄')
+  })
+
+  it('shows the board import action alongside the current project hardware views', () => {
+    vi.stubGlobal('window', { mcuDesktop: { mcu: { boardImport: {} } } })
+    const html = renderToStaticMarkup(<ProjectHardware
+      overview={{ root: 'D:/work/existing', projectId: 'existing', detailsRevision: null }}
+      knowledge={{ installed: [], project: [], targets: [] }} sessionId={undefined} refreshToken={0}
+    />)
+    expect(html).toContain('aria-label="板卡资料"')
+    expect(html).toContain('>关联板卡</button>')
   })
 
   it('shows detected project facts and one association action for an existing project', async () => {
