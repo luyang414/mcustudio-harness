@@ -1,4 +1,4 @@
-import { type CodingActionContext, codingContextAt } from './coding.js'
+import { codingContextAt, type CodingActionContext } from './coding-context.js'
 import { MAX_PATH_CHARS } from './constants.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, recordAt, stringAt, textAt } from './validation.js'
 

@@ -150,6 +150,13 @@ describe('scoped Coding actions', () => {
     expect(expectErr(parseHostParams('codingAction', { ...action, attachments: ['secret.txt'] })).path).toBe('params.attachments')
   })
 
+  it('preserves a valid board import path on a Coding prompt', () => {
+    const prompt = { kind: 'prompt', context, text: 'Import the board', boardImportPath: 'C:/work/board.NET' }
+    expect(expectOk(parseHostParams('codingAction', prompt))).toEqual(prompt)
+    expect(expectErr(parseHostParams('codingAction', { ...prompt, boardImportPath: 'board.NET' })).path)
+      .toBe('params.boardImportPath')
+  })
+
   it('validates queue and steer delivery plus every queue update operation', () => {
     const prompt = { kind: 'prompt', context, text: 'follow up', delivery: 'queue' }
     expect(expectOk(parseHostParams('codingAction', prompt))).toEqual(prompt)

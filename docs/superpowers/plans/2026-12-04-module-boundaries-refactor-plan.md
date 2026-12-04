@@ -54,9 +54,9 @@
 
 **位置** [Coding 协议](../../../packages/desktop-protocol/src/coding.ts)、[知识协议](../../../packages/desktop-protocol/src/coding-knowledge.ts)、[包入口](../../../packages/desktop-protocol/src/index.ts)。新增 `packages/desktop-protocol/src/coding-context.ts`。
 
-- [ ] 将 `CodingActionContext` 和 `codingContextAt` 原样迁到 `coding-context.ts`，保留函数签名、字段检查及错误路径。从旧模块或包入口保留调用方所需的导出，知识协议直接引用新模块。
-- [ ] 用依赖图验证原有双向值依赖消失。增加规则拦截 `coding-knowledge.ts` 对 `coding.ts` 的运行时直接引用。负向夹具保留原来双向的值导入，正向夹具验证类型引用仍可通过。
-- [ ] 运行 `pnpm exec vitest run packages/desktop-protocol/tests/coding.test.ts packages/desktop-protocol/tests/coding-knowledge.test.ts packages/desktop-protocol/tests/frames.test.ts`、`pnpm typecheck` 和两项依赖门禁。将值循环回归命令纳入[检查矩阵](../../testing.md#测试与检查)的协议验证入口。
+- [x] 将 `CodingActionContext` 和 `codingContextAt` 原样迁到 `coding-context.ts`，保留函数签名、字段检查及错误路径。从原模块透传导出，知识协议直接引用新模块。验证 Coding prompt 的 `boardImportPath` 解析与错误路径。
+- [x] 用依赖图验证原有双向值依赖消失。增加规则拦截 `coding-knowledge.ts` 对 `coding.ts` 的运行时直接引用。负向夹具保留原来双向的值导入，正向夹具验证类型引用仍可通过。
+- [x] 运行 `pnpm exec vitest run packages/desktop-protocol/tests/coding.test.ts packages/desktop-protocol/tests/coding-knowledge.test.ts packages/desktop-protocol/tests/frames.test.ts`、`pnpm typecheck` 和两项依赖门禁。将值循环回归命令纳入[检查矩阵](../../testing.md#测试与检查)的协议验证入口。
 
 ### 1A. 迁出共享工作区路径与文件实现
 

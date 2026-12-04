@@ -170,4 +170,28 @@ describe('workspace dependency boundary checker', () => {
     expect(result.status, result.report).toBe(1)
     expect(result.report).toContain('packages-no-app-imports')
   })
+
+  it('allows a type reference to Coding and rejects a reverse runtime dependency from knowledge', () => {
+    const protocol = 'packages/desktop-protocol/src'
+    write(`${protocol}/coding.ts`, [
+      "import { knowledge } from './coding-knowledge.js'",
+      'export interface CodingContext { sessionId: string }',
+      'export const coding = () => knowledge()',
+    ].join('\n'))
+    write(`${protocol}/coding-knowledge.ts`, [
+      "import type { CodingContext } from './coding.js'",
+      "export const knowledge = (): CodingContext => ({ sessionId: 'session' })",
+    ].join('\n'))
+    const allowed = run()
+    expect(allowed.status, allowed.report).toBe(0)
+
+    write(`${protocol}/coding-knowledge.ts`, [
+      "import type { CodingContext } from './coding.js'",
+      "import { coding } from './coding.js'",
+      'export const knowledge = (): CodingContext => coding()',
+    ].join('\n'))
+    const denied = run()
+    expect(denied.status, denied.report).toBe(1)
+    expect(denied.report).toContain('coding-knowledge-no-coding-runtime')
+  })
 })

@@ -1,4 +1,4 @@
-import { codingContextAt, type CodingActionContext } from './coding.js'
+import { codingContextAt, type CodingActionContext } from './coding-context.js'
 import { arrayAt, boolAt, enumAt, fail, intAt, optionalAt, recordAt, stringAt, textAt } from './validation.js'
 
 export interface CodingKnowledgePin {

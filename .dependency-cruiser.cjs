@@ -27,6 +27,13 @@ module.exports = {
       to: { path: '^@agent-desktop/desktop-host(?:/|$)', couldNotResolve: true },
     },
     {
+      name: 'coding-knowledge-no-coding-runtime',
+      comment: 'Knowledge uses the shared Coding context validator to keep the runtime dependency one-way.',
+      severity: 'error',
+      from: { path: '^packages/desktop-protocol/src/coding-knowledge[.]ts$' },
+      to: { path: '^packages/desktop-protocol/src/coding[.]ts$', dependencyTypesNot: ['type-only'] },
+    },
+    {
       name: 'only-runtime-pi-imports-pi',
       comment: 'Only packages/runtime-pi may import @earendil-works/pi-*.',
       severity: 'error',

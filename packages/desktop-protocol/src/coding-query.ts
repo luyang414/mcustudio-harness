@@ -1,4 +1,4 @@
-import { codingContextAt, type CodingActionContext } from './coding.js'
+import { codingContextAt, type CodingActionContext } from './coding-context.js'
 import type { CodingJournalRecord } from './journal.js'
 import { MAX_PROMPT_CHARS } from './constants.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, recordAt, stringAt } from './validation.js'

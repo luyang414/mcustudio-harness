@@ -2,15 +2,12 @@ import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, ty
 import { MAX_PROMPT_CHARS } from './constants.js'
 import { boardImportPathAt } from './coding-board-import.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
+import { codingContextAt, type CodingActionContext } from './coding-context.js'
 import { knowledgeQueryEvidenceAt, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, numberAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
 
-export interface CodingActionContext {
-  readonly hostInstanceId: string
-  readonly workspaceId: string
-  readonly sessionId: string
-}
+export { codingContextAt, type CodingActionContext }
 
 export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-full-access'
 
@@ -62,15 +59,6 @@ export function matchesCodingContext(
   context: CodingActionContext,
 ): boolean {
   return hostInstanceId === context.hostInstanceId && coding?.workspaceId === context.workspaceId && coding.sessionId === context.sessionId
-}
-
-export function codingContextAt(value: unknown, path: string): CodingActionContext {
-  const scope = recordAt(value, path)
-  return {
-    hostInstanceId: idAt(scope['hostInstanceId'], child(path, 'hostInstanceId')),
-    workspaceId: idAt(scope['workspaceId'], child(path, 'workspaceId')),
-    sessionId: idAt(scope['sessionId'], child(path, 'sessionId')),
-  }
 }
 
 export function codingActionAt(value: unknown, path: string): CodingAction {
