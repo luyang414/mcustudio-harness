@@ -48,6 +48,7 @@ export class CodingSubmissionQueue {
       this.journal = new CodingSubmissions(this.stateRoot, sessionId)
       this.journal.restore(history, beforeReconcile, new Set([...this.durableQueue.keys(), ...this.dispatched]))
       this.submissionRecovery = this.journal.recovery()
+      this.unreadableJournal = false
     } catch {
       this.journal = undefined
       this.submissionRecovery = undefined

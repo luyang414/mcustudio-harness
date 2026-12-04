@@ -35,6 +35,7 @@ export class SessionRuntime {
   }
 
   disposeHandle(): void {
+    this.unsubscribe()
     this.currentHandle?.dispose()
     this.currentHandle = undefined
   }

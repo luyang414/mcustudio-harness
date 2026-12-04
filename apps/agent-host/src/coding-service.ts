@@ -76,7 +76,7 @@ import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveReques
 import { createProjectHook } from './project-hooks.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { sessionFeedback } from './coding-feedback.js'
-import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
+import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
 import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
@@ -115,6 +115,7 @@ import { requiresDeviceApproval } from './command-approval.js'
 import { classifyCommand } from './command-operation.js'
 import { buildCommandApproval, type BuildCommandApproval } from './build-command-approval.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
+import { SessionLifecycle, type AgentPresetChangeResult, type SessionLifecycleDeps } from './session/lifecycle.js'
 import { SessionRuntime } from './session/runtime.js'
 import { CodingSubmissionQueue } from './session/submission-queue.js'
 import { CodingTurnRuntime, type GitWorktreeSnapshot } from './session/turn-runtime.js'
@@ -125,6 +126,8 @@ import {
   type HostSnapshot,
   type SessionStatusView,
 } from './service.js'
+
+export type { AgentPresetActionFailure, AgentPresetChangeResult } from './session/lifecycle.js'
 
 export interface CodingWorkspaceConfig {
   workspaceRoot: string
@@ -182,14 +185,6 @@ function knowledgeBindingViewFromSnapshot(
     ...(problem === undefined ? {} : { problem }),
   }
 }
-
-/** Failure returned when a preset cannot be applied to the current session. */
-export type AgentPresetActionFailure = {
-  readonly ok: false
-  readonly code: CodingAgentPresetErrorCode
-  readonly message: string
-}
-export type AgentPresetChangeResult = { readonly ok: true } | AgentPresetActionFailure
 
 /** Coding 服务在通用 HostService 之上的必需能力。 */
 const execFileAsync = promisify(execFile)
@@ -1921,7 +1916,7 @@ export function createCodingService(
             }
             const previous = runtime.jobs
             runtime.jobs = manager
-            // A rebuild can replace the toolset without going through closeCurrent;
+            // A rebuild can replace the toolset without closing the session;
             // never leave the previous session's process manager unreachable.
             if (previous !== undefined && previous !== manager) void previous.dispose()
           },
@@ -2186,104 +2181,46 @@ export function createCodingService(
   const revertUnavailableReason = (): string | undefined =>
     revertContextReason() ?? (execution.fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
-  let closeCurrentPromise: Promise<void> | undefined
-  const closeCurrent = (options: { preserveAttachments?: boolean } = {}): Promise<void> => {
-    if (closeCurrentPromise !== undefined) return closeCurrentPromise
-    closeCurrentPromise = (async (): Promise<void> => {
-      questions.closeAll('invalidated')
-      queue.clearSession()
-      approvals.closeSession()
-      runtime.unsubscribe()
-      await runtime.disposeJobs()
-      runtime.disposeHandle()
-      execution.clearSessionView()
-      // A same-session preset rebuild keeps composer drafts and their receipts.
-      attachmentsState.closeSession(options.preserveAttachments)
-    })().finally(() => { closeCurrentPromise = undefined })
-    return closeCurrentPromise
+  const disposeSession: SessionLifecycleDeps['disposeSession'] = async options => {
+    questions.closeAll('invalidated')
+    queue.clearSession()
+    approvals.closeSession()
+    runtime.unsubscribe()
+    await runtime.disposeJobs()
+    runtime.disposeHandle()
+    execution.clearSessionView()
+    attachmentsState.closeSession(options.preserveAttachments)
   }
 
-  const submissionPending = (sessionId: string): boolean => queue.pendingFor(sessionId, runtime.id)
+  const sessionOperationBlocked = (): string | undefined =>
+    refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.running()
+      ? 'The Coding session is not ready for a preset change.' : undefined
 
-  /** 会话切换和删除共享队列，等待新会话打开期间保留源会话。 */
-  let switchQueue: Promise<unknown> = Promise.resolve()
-  const enqueueSessionChange = <T>(change: () => Promise<T>): Promise<T> => {
-    const next = switchQueue.then(change)
-    switchQueue = next.catch(() => undefined)
-    return next
+  const selectRuntimeSession = (id: string): void => {
+    runtime.select(id)
+    commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: id })
+    loadCapabilities(id)
+    execution.resetRun(execution.run?.runId ?? config.runId)
   }
-  const switchTo = (sessionId: string, agentPreset?: string, forceReopen = false): Promise<AgentPresetChangeResult> =>
-    enqueueSessionChange(() => switchOne(sessionId, agentPreset, { forceReopen }))
-  const switchOne = async (sessionId: string, agentPreset?: string,
-    { forceReopen = false, removingActiveSession = false } = {}): Promise<AgentPresetChangeResult> => {
-    if (execution.finalizing()) await execution.settleFinalizing()
-    const busy = (): AgentPresetChangeResult => ({ ok: false, code: 'agent-preset/busy', message: 'The Coding session is not ready for a preset change.' })
-    if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return busy()
-    const targetEntry = sessions.get(sessionId)
-    if (targetEntry === undefined) return { ok: false, code: 'agent-preset/not-found', message: 'The target session does not exist.' }
-    const targetProblem = savedPresetProblem(targetEntry)
-    if (targetProblem !== undefined) return { ok: false, code: 'agent-preset/unavailable', message: targetProblem }
-    const targetPreset = resolveSavedAgentPreset(targetEntry.agentPreset)
-    if (!targetPreset.ok) return { ok: false, code: 'agent-preset/unavailable', message: targetPreset.message }
-    const requested = agentPreset === undefined ? undefined : resolveRequestedAgentPreset(agentPreset)
-    if (requested !== undefined && !requested.ok) return { ok: false, code: requested.code, message: requested.message }
-    const candidate = requested?.ok === true ? requested.preset : undefined
-    const changingPreset = candidate !== undefined && candidate.id !== targetPreset.preset.id
-    if (changingPreset && sessionId !== runtime.id && targetEntry.blank !== true) {
-      return { ok: false, code: 'agent-preset/locked', message: 'Only a blank target session can change preset.' }
-    }
-    if (changingPreset && sessionId === runtime.id && execution.history.length > 0) {
-      return { ok: false, code: 'agent-preset/locked', message: 'The first turn has started; the preset is locked.' }
-    }
-    if (changingPreset && submissionPending(sessionId)) return busy()
-    const releaseFirstTurn = await execution.acquireFirstTurnGate()
-    let switching = false
+
+  const replaceSession: SessionLifecycleDeps['replaceSession'] = async (currentTarget, { savedPreset, newPreset }, close) => {
+    const sessionId = currentTarget.id
+    const previousActiveSessionId = runtime.id
+    const previousSessionFile = runtime.file
+    const previousModelConfig = modelConfig
+    const previousStatus = status
+    const preserveAttachments = previousActiveSessionId === sessionId
+    const previousAttachments = preserveAttachments ? undefined : attachmentsState.drafts.snapshot()
+    presetChanging = newPreset !== undefined
+    let committed = false
     try {
-      if (execution.finalizing()) await execution.settleFinalizing()
-      if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.running()) return busy()
-      const currentTarget = sessions.get(sessionId)
-      if (currentTarget === undefined) return { ok: false, code: 'agent-preset/not-found', message: 'The target session does not exist.' }
-      const currentProblem = savedPresetProblem(currentTarget)
-      if (currentProblem !== undefined) return { ok: false, code: 'agent-preset/unavailable', message: currentProblem }
-      const currentPresetResolution = resolveSavedAgentPreset(currentTarget.agentPreset)
-      if (!currentPresetResolution.ok) return { ok: false, code: 'agent-preset/unavailable', message: currentPresetResolution.message }
-      const currentChanging = candidate !== undefined && candidate.id !== currentPresetResolution.preset.id
-      if (currentChanging && sessionId === runtime.id && execution.history.length > 0) {
-        return { ok: false, code: 'agent-preset/locked', message: 'The first turn has started; the preset is locked.' }
-      }
-      if (currentChanging && sessionId !== runtime.id && currentTarget.blank !== true) {
-        return { ok: false, code: 'agent-preset/locked', message: 'Only a blank target session can change preset.' }
-      }
-      if (currentChanging && submissionPending(sessionId)) return busy()
-      if (sessionId === runtime.id && !currentChanging && runtime.handle !== undefined && binding !== undefined
-        && status.status === 'ready' && !forceReopen) {
-        recordAgentPreset(runtime.handle, currentPresetResolution.preset)
-        return { ok: true }
-      }
-      if (queue.deliveryPending() || (removingActiveSession && submissionPending(runtime.id))) {
-        return { ok: false, code: 'agent-preset/busy', message: '当前会话仍有待投递消息，请先处理队列。' }
-      }
-      const previousActiveSessionId = runtime.id
-      const previousSessionFile = runtime.file
-      const previousModelConfig = modelConfig
-      const previousStatus = status
-      const previousAttachments = previousActiveSessionId === sessionId ? undefined : attachmentsState.drafts.snapshot()
-      presetChanging = currentChanging
-      switching = true
-      let committed = false
-      await closeCurrent({ preserveAttachments: previousActiveSessionId === sessionId })
-      runtime.select(sessionId)
-      commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
-      loadCapabilities(sessionId)
-      execution.resetRun(execution.run?.runId ?? config.runId)
+      await close({ preserveAttachments })
+      selectRuntimeSession(sessionId)
       const restore = async (): Promise<string | undefined> => {
         // A failed target open must never leave the candidate session active or a candidate preset in memory.
         if (sessions.get(sessionId) !== currentTarget) sessions.set(sessionId, currentTarget)
-        await closeCurrent({ preserveAttachments: previousActiveSessionId === sessionId })
-        runtime.select(previousActiveSessionId)
-        commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
-        loadCapabilities(runtime.id)
-        execution.resetRun(execution.run?.runId ?? config.runId)
+        await close({ preserveAttachments })
+        selectRuntimeSession(previousActiveSessionId)
         try {
           const restoreRoute = previousModelConfig ?? configOfSelection(readSessionModelSelection(previousSessionFile))
             ?? await resolveDefaultRoute()
@@ -2324,19 +2261,19 @@ export function createCodingService(
           if (!await bindModel(target)) throw new Error('The target session model credential is unavailable.')
         }
         await initializeMcp()
-        await open(currentChanging ? candidate : undefined)
+        await open(newPreset)
         if (runtime.handle === undefined) throw new Error('The target session did not open.')
-        if (currentChanging && submissionPending(sessionId)) {
+        if (newPreset !== undefined && queue.pendingFor(sessionId, runtime.id)) {
           throw new Error('The target session has an unresolved submission.')
         }
-        if (currentChanging && candidate !== undefined) {
+        if (newPreset !== undefined) {
           const { agentPresetBroken: _broken, ...clean } = currentTarget
-          const nextRow: CodingSessionIndexRow = { ...clean, agentPreset: candidate.id }
+          const nextRow: CodingSessionIndexRow = { ...clean, agentPreset: newPreset.id }
           // Write the index before publishing the candidate; a failed write leaves the old preset visible.
           persistCodingSessions(stateRoot, [...sessions.values()].map(row => row.id === sessionId ? nextRow : row))
           sessions.set(sessionId, nextRow)
         }
-        recordAgentPreset(runtime.handle, currentChanging && candidate !== undefined ? candidate : currentPresetResolution.preset)
+        recordAgentPreset(runtime.handle, newPreset ?? savedPreset)
         status = { status: 'ready', mode: 'coding', runId: execution.run?.runId ?? config.runId }
         committed = true
         notify()
@@ -2349,8 +2286,7 @@ export function createCodingService(
       }
     } finally {
       presetChanging = false
-      if (switching) notify()
-      releaseFirstTurn()
+      notify()
     }
   }
 
@@ -2391,6 +2327,41 @@ export function createCodingService(
       resolveExecutable: command => resolveExecutable(command, trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '', process.platform),
     })
   }
+
+  const removeStoredSession = (sessionId: string): void => {
+    persistCodingSessions(stateRoot, [...sessions.values()].filter(row => row.id !== sessionId))
+    sessions.delete(sessionId)
+    execution.disposeChanges(sessionId)
+    if (sessionCapabilities.delete(sessionId)) writeCapabilities()
+    try {
+      // Verify the workspace-to-agentDir path before deleting session files.
+      removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
+      discardSessionKnowledge(sessionId)
+    } catch { /* The session has already been removed from the index. */ }
+    notify()
+  }
+
+  const lifecycle = new SessionLifecycle({
+    currentSession: () => runtime.id,
+    session: id => sessions.get(id),
+    replacementFor: id => [...sessions.keys()].find(key => key !== id),
+    savedPresetProblem,
+    switchBlockReason: sessionOperationBlocked,
+    settleFinalizing: () => execution.finalizing() ? execution.settleFinalizing() : undefined,
+    disposed: () => disposed,
+    acquireFirstTurnGate: () => execution.acquireFirstTurnGate(),
+    hasHistory: () => execution.history.length > 0,
+    keepCurrent(preset) {
+      if (runtime.handle === undefined || binding === undefined || status.status !== 'ready') return false
+      recordAgentPreset(runtime.handle, preset)
+      return true
+    },
+    delivering: () => queue.deliveryPending(),
+    queuePending: id => queue.pendingFor(id, runtime.id),
+    replaceSession,
+    disposeSession,
+    removeStoredSession,
+  })
 
   const start = async (): Promise<void> => {
     if (started || disposed) return
@@ -3133,7 +3104,7 @@ export function createCodingService(
         || execution.run?.state === 'running' || queue.deliveryPending()) return false
       modelConfig = next
       persistModel(stateRoot, next)
-      await closeCurrent()
+      await lifecycle.close()
       disposeModelBinding()
       status = { status: 'idle', mode: 'coding' }
       started = false
@@ -3232,7 +3203,7 @@ export function createCodingService(
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
         modelConfig = next
         persistModel(stateRoot, next)
-        await closeCurrent()
+        await lifecycle.close()
         disposeModelBinding()
         status = { status: 'idle', mode: 'coding' }
         started = false
@@ -3266,9 +3237,9 @@ export function createCodingService(
         const entry = sessions.get(startupBlankId)
         if (entry?.blank === true && savedPresetProblem(entry) === undefined
           && (entry.agentPreset ?? DEFAULT_AGENT_PRESET) === requested.preset.id
-          && !submissionPending(startupBlankId)) {
+          && !queue.pendingFor(startupBlankId, runtime.id)) {
           startupBlankClaimed = true
-          const claimed = await switchTo(startupBlankId, undefined, true)
+          const claimed = await lifecycle.switchTo(startupBlankId, undefined, true)
           if (claimed.ok) {
             notify()
             return startupBlankId
@@ -3283,7 +3254,7 @@ export function createCodingService(
       sessions.set(id, entry)
       persistCodingSessions(stateRoot, [...sessions.values()])
       // Knowledge is project-scoped; the first dispatched turn captures the current lock.
-      if ((await switchTo(id)).ok) {
+      if ((await lifecycle.switchTo(id)).ok) {
         return id
       }
       sessions.delete(id)
@@ -3316,7 +3287,7 @@ export function createCodingService(
           agentPreset: sourcePreset.preset.id })
         persistCodingSessions(stateRoot, [...sessions.values()])
         indexed = true
-        if ((await switchTo(id)).ok) return id
+        if ((await lifecycle.switchTo(id)).ok) return id
       } catch { /* Keep the source session selected if the fork could not be committed. */ }
       sessions.delete(id)
       try {
@@ -3326,17 +3297,17 @@ export function createCodingService(
       return undefined
     },
     async switchSession(sessionId: string, agentPreset?: string): Promise<boolean> {
-      return (await switchTo(sessionId, agentPreset)).ok
+      return (await lifecycle.switchTo(sessionId, agentPreset)).ok
     },
     switchSessionDetailed(sessionId: string, agentPreset?: string): Promise<AgentPresetChangeResult> {
-      return switchTo(sessionId, agentPreset)
+      return lifecycle.switchTo(sessionId, agentPreset)
     },
     async selectAgentPreset(agentPreset: string): Promise<AgentPresetChangeResult> {
       if (execution.finalizing()) await execution.settleFinalizing()
       if (disposed || status.status !== 'ready' || runtime.handle === undefined) {
         return { ok: false, code: 'agent-preset/busy', message: 'The session is not ready for a preset change.' }
       }
-      return switchTo(runtime.id, agentPreset)
+      return lifecycle.switchTo(runtime.id, agentPreset)
     },
     async renameSession(sessionId: string, name: string): Promise<boolean> {
       const entry = sessions.get(sessionId)
@@ -3349,26 +3320,7 @@ export function createCodingService(
       return true
     },
     removeSession(sessionId: string): Promise<boolean> {
-      return enqueueSessionChange(async () => {
-        if (execution.finalizing()) await execution.settleFinalizing()
-        if (disposed || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing()
-          || execution.run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
-        if (sessionId === runtime.id) {
-          const replacement = [...sessions.keys()].find(id => id !== sessionId)
-          if (replacement === undefined || !(await switchOne(replacement, undefined, { removingActiveSession: true })).ok) return false
-        }
-        persistCodingSessions(stateRoot, [...sessions.values()].filter(row => row.id !== sessionId))
-        sessions.delete(sessionId)
-        execution.disposeChanges(sessionId)
-        if (sessionCapabilities.delete(sessionId)) writeCapabilities()
-        try {
-          // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
-          removeSubagentDirectory(workspaceRoot, agentDir, sessionId)
-          discardSessionKnowledge(sessionId)
-        } catch { /* The session has already been removed from the index. */ }
-        notify()
-        return true
-      })
+      return lifecycle.remove(sessionId)
     },
     async listFiles(path?: string): Promise<readonly FileEntryView[]> {
       const absolute = visiblePath(path)
@@ -3655,7 +3607,7 @@ export function createCodingService(
     async setProviderApiKey(providerId: string, apiKey: string): Promise<boolean> {
       const saved = await setProviderApiKey(await getProviderRuntime(), providerId, apiKey)
       if (saved && status.status === 'idle' && runtime.handle === undefined && runtime.id !== '') {
-        await switchTo(runtime.id)
+        await lifecycle.switchTo(runtime.id)
       }
       return saved
     },

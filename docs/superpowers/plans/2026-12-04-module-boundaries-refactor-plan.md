@@ -112,11 +112,11 @@
 
 ### 3A1. 收拢 Host 会话切换、关闭和删除
 
-**位置** 新增 `apps/agent-host/src/session/lifecycle.ts` 和 `apps/agent-host/tests/session-lifecycle.test.ts`。
+**位置** [会话生命周期](../../../apps/agent-host/src/session/lifecycle.ts)、[生命周期单测](../../../apps/agent-host/tests/coding-session-lifecycle.test.ts)和[运行状态单测](../../../apps/agent-host/tests/session-runtime.test.ts)。
 
-- [ ] 定义 `SessionLifecycleDeps` 为现有运行与目录操作的窄接口。`currentSession()` 读当前身份，`queuePending(sessionId)` 保留活动队列与删除所需提交日志的不同检查，`switchBlockReason()` 汇总现有轮次和资源状态，`replaceSession(target, options)` 返回现有切换结果并负责失败后的恢复，`disposeSession(options)` 释放当前运行资源，`removeStoredSession(sessionId)` 按原顺序持久化索引后清理。索引中目标存在性与替代会话选择通过目录查询取得。
-- [ ] 生命周期拥有已有的串行队列、关闭去重和切换/删除顺序。检查删除当前会话仍先成功打开替代会话。进入异步边界后保留现有重校验。用 fake runtime 和临时索引测试队列占用拒绝、候选失败、先切再删、两次快速切换、重复关闭仅释放一次，无需真实 Pi 服务。
-- [ ] 运行新增生命周期单测和 `pnpm exec vitest run apps/agent-host/tests/coding-sessions.test.ts apps/agent-host/tests/coding-queue-recovery.test.ts apps/agent-host/tests/coding-agent-presets.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts apps/agent-host/tests/coding-execution.test.ts`，用现有集成测试核对真实 Pi 资源、队列日志、附件和失败恢复。
+- [x] 定义 `SessionLifecycleDeps` 为现有运行与目录操作的窄接口。`currentSession()` 读当前身份，`delivering()` 和 `queuePending(sessionId)` 分别读取待投递队列与提交日志占用状态，`switchBlockReason()` 汇总轮次和资源状态。`replaceSession()` 负责模型、Pi 句柄和附件的交接与回滚，`disposeSession()` 释放当前运行资源，`removeStoredSession()` 先持久化索引再清理资源。
+- [x] 生命周期拥有串行队列、关闭去重和切换/删除顺序。删除当前会话前先成功打开替代会话，等待首轮提交门后重校验目标和队列。用 fake runtime 和临时索引测试队列占用拒绝、候选失败、先切再删、两次快速切换、重复关闭只释放一次。运行状态单测验证日志恢复后解除锁定、订阅释放顺序和轮次视图清理。
+- [x] 运行新增生命周期和运行状态单测，以及 `pnpm exec vitest run apps/agent-host/tests/coding-sessions.test.ts apps/agent-host/tests/coding-queue-recovery.test.ts apps/agent-host/tests/coding-agent-presets.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts apps/agent-host/tests/coding-execution.test.ts`，用现有集成测试核对 Pi 资源、队列日志、附件和失败恢复。
 
 ### 3B. 拆分 renderer 的会话激活和文件处理
 
