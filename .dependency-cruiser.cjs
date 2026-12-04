@@ -2,6 +2,31 @@
 module.exports = {
   forbidden: [
     {
+      name: 'packages-no-app-imports',
+      severity: 'error',
+      from: { path: '^packages/' },
+      to: { path: '^apps/' },
+    },
+    {
+      name: 'desktop-main-no-host-business-imports',
+      severity: 'error',
+      from: { path: '^apps/desktop/src/' },
+      to: { path: '^apps/agent-host/src/(?!process[.]ts$)' },
+    },
+    {
+      name: 'desktop-no-load-host-process',
+      comment: 'Desktop Main resolves the utility process entry as a path for Electron to launch.',
+      severity: 'error',
+      from: { path: '^apps/desktop/src/' },
+      to: { path: '^apps/agent-host/src/process[.]ts$' },
+    },
+    {
+      name: 'desktop-host-imports-resolve',
+      severity: 'error',
+      from: { path: '^(apps|packages)/' },
+      to: { path: '^@agent-desktop/desktop-host(?:/|$)', couldNotResolve: true },
+    },
+    {
       name: 'only-runtime-pi-imports-pi',
       comment: 'Only packages/runtime-pi may import @earendil-works/pi-*.',
       severity: 'error',
@@ -33,6 +58,7 @@ module.exports = {
     },
   ],
   options: {
+    baseline: { staleEntriesSeverity: 'error' },
     doNotFollow: { path: 'node_modules' },
     tsPreCompilationDeps: true,
     tsConfig: { fileName: 'tsconfig.base.json' },

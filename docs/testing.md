@@ -14,7 +14,7 @@
 |---|---|
 | TypeScript / 构建配置 | `pnpm lint`、`pnpm typecheck`、`pnpm test` |
 | 入口 / 包结构 | `pnpm build`；涉及 DSH 再跑 `pnpm desktop:dsh:build` |
-| 依赖 / 包边界 | `pnpm verify:boundaries`、`pnpm verify:workspace-deps` |
+| 依赖 / 包边界 | `pnpm verify:boundaries`、`pnpm verify:workspace-deps`；定向夹具 `pnpm exec vitest run tests/verify-boundaries.test.ts tests/verify-workspace-deps.test.ts` |
 | Agent 预设 / 会话组合 | `pnpm exec vitest run apps/agent-host/tests/agent-presets.test.ts apps/agent-host/tests/coding-agent-presets.test.ts apps/agent-host/tests/coding-system-prompt.test.ts apps/agent-host/tests/coding-session-catalog.test.ts apps/agent-host/tests/coding-session-queries.test.ts apps/desktop/tests/preferences.test.ts apps/desktop/tests/session-start.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts`；DSH 构建 `pnpm desktop:dsh:build`，来源 `pnpm verify:vendor` |
 | 知识库 Skill / 工程锁 / 轮次版本 / 查询 / 取证 | `pnpm exec vitest run apps/agent-host/tests/knowledge-*.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts apps/desktop/tests/knowledge-zip.test.ts apps/desktop/tests/project-config.test.ts apps/desktop/tests/project-generator.test.ts apps/desktop/tests/project-mcu.test.ts apps/desktop/tests/knowledge-targets.test.ts apps/desktop/renderer/tests/project-panel-view.test.tsx apps/desktop/renderer/tests/project-store.test.ts`；装配与限制见[知识库 Skill](subsystems/knowledge-skills.md) |
 | 工程模板 / 新建工程 / 创建回执 | `pnpm exec vitest run apps/agent-host/tests/template-store.test.ts apps/agent-host/tests/coding-project-create.test.ts apps/desktop/tests/studio-assets.test.ts apps/desktop/tests/studio-project-resources.test.ts apps/desktop/tests/project-creation.test.ts apps/desktop/renderer/tests/project-creation-dialog.test.tsx apps/desktop/renderer/tests/project-panel-view.test.tsx`；发布接口联调使用含 `PY32F072R1BT7-E / LQFP64 / HAL / MDK-ARM / SDK 1.1.2` 组合的普冉目录，设 `MCU_STUDIO_ASSETS_TEST_API=<后台基地址>` 后运行 `apps/desktop/tests/studio-project-runtime.test.ts`；桌面端到端仅在用户明确要求时运行 |
@@ -32,6 +32,10 @@
 
 
 `pnpm test:coverage` 维护核心包的覆盖阈值；不以测试数量或覆盖率替代可观察行为。门禁修改需验证负向控制确实失败。task 完成路径修改需运行 `mcu-verifier-change` 工作流，假成功必须被拒绝；本轮结束和任务验收必须保持区分。
+
+依赖图从 Host 包导出解析到源码。桌面源码禁止加载 Host 启动模块，`main.ts` 必须用 `require.resolve` 解析 `process.ts` 对应的公开导出，其他桌面模块不能调用这个解析入口。Main 的既有业务依赖登记在 `.dependency-cruiser-known-violations.json`，迁移引用时删除对应条目，门禁拒绝过期条目。临时夹具验证入口缺失、直接加载、其他文件解析、未登记引用和过期条目。
+
+工作区声明检查递归扫描第一方 `packages/*/src`、`apps/*/src` 和桌面 `renderer/src`。DSH vendor 由构建与来源门禁覆盖。检查将静态可识别的 `@agent-desktop/*` 子路径归并到所属包，依据清单的包名、`dependencies`、`peerDependencies` 和 `optionalDependencies` 判定。临时夹具验证嵌套源码和 renderer 缺少声明时退出 1，已声明子路径和包内引用退出 0。
 
 用户明确要求桌面测试后，可用 Playwright `_electron` 驱动真实 Electron + utilityProcess Host + 可控 Pi provider，在无人工点击下断言界面行为（见 `dsh-queue-dock.spec.ts` 的真实排队条删除/插话断言）。分批运行步骤与每批覆盖见 [apps/desktop/e2e/README.md](../apps/desktop/e2e/README.md)。E2E 是独立命令 `pnpm test:e2e`（不在 `pnpm test` 内），需先 `pnpm build` 与 `pnpm desktop:dsh:build`，且**必须在真实图形桌面会话运行**：Electron 子进程要能开窗，沙箱或 CI 若设了 `ELECTRON_RUN_AS_NODE=1`（会被 Playwright 子进程继承）必须清掉，否则 `electron.launch()` 起不了窗口、`firstWindow` 超时。若执行环境禁止 `child_process` 的 stdio 管道捕获，Playwright 可能挂在 launch，需使用支持的桌面环境。`pnpm test:cdp`（`scripts/cdp-smoke.mjs`）用原生 CDP over WebSocket 直连真实窗口，同样仅在用户明确要求时运行；它接本机真实模型，只适合 UI/投影断言，不替代可控 provider 的功能验收。
 

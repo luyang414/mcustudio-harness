@@ -10,6 +10,8 @@
 
 **依据** [总架构](../../architecture.md)、[Host 与工作区](../../subsystems/desktop-shell.md#host-与工作区)、[工作区文件协议](../../subsystems/desktop-protocol.md#工作区文件)和[缺陷防范](../../defensive-patterns/general.md)。开始每批前用 `git status --short --branch` 与相关差异复核当前工作树，保留其他正在进行的修改。
 
+**执行基线** `main` 的 `182e726`（`feat: integrate board netlists into MCU sessions`）已包含板卡导入和本计划初稿，复核时工作树干净。每批从包含该提交的版本实施，0C 保留 `coding.ts` 的 `boardImportPath` 解析和校验。
+
 ## 全局约束
 
 - 保持现有 IPC 通道、请求与回执、工作区 ID、索引和历史文件格式。现有用户操作及权限行为构成回归基线。
@@ -22,30 +24,31 @@
 
 | 批次 | 交付 | 前置 |
 |---|---|---|
-| 0 | 可解析的依赖图、递归声明检查、Coding 协议值循环保守拆分 | 当前工作树基线 |
+| 0 | 可解析的依赖图、递归声明检查、Coding 协议值循环拆分 | 已提交的基线 |
 | 1 | 单一工作区文件实现，Main 和 Host 各自保留授权上下文 | 0 |
 | 2 | 工作区 IPC 和活动 Host 的所有权收口，板卡共享入口按依赖独立迁移 | 1 |
 | 3 | Host 会话生命周期与 renderer 激活分开验证 | 1，会话跨工程部分与 2 对齐 |
 | 4 | DSH 知识库面板注册试点和构建覆盖验证 | 可独立于 2、3，避开同一文件中的在途修改 |
 
-首批交付以批次 0、1 为界。后续每批可以独立审查。文件行数、目录数量和包数量不作为验收指标。
+从 `182e726` 在独立工作树分支 `chore/module-boundaries-refactor` 实施。0A、0B、0C、1A 分别交付。每项的定向测试和适用门禁完成后停在人工代码审核点，审核意见处理完毕后进入下一项。后续按 2A、2B、3A0、3A1、3B、4 分别审核。以依赖方向、行为回归和新增能力的改动范围验收。
 
 ### 0A. 让依赖门禁识别 Host 公开入口
 
 **位置** [依赖规则](../../../.dependency-cruiser.cjs)、[检查入口](../../../scripts/verify-boundaries.ts)、[现有解析配置](../../../tsconfig.base.json)、[Host 包导出](../../../apps/agent-host/package.json)。新增定向测试 `tests/verify-boundaries.test.ts`。
 
-- [ ] 先记录 `pnpm verify:boundaries` 的模块范围。用真实的 `@agent-desktop/desktop-host/workspace-files` 引用复核当前解析缺口，期望映射到 `apps/agent-host/src/workspace-files.ts`。长期测试在临时目录创建等价 `exports` 与源码，覆盖公开子路径名称和实际源码文件名不同的情况，并在移除一个导出后验证其映射同步消失。
-- [ ] 由验证脚本基于现有 TypeScript 配置生成检查专用解析配置，保留原有路径映射，从 Host `exports` 的编译入口得到对应源码路径并校验目标存在。显式覆盖 `session-catalog`、`coding-session-queries`、`project-hooks`、`knowledge`、`workspace-files` 和 `process`。例如 `@agent-desktop/desktop-host/session-catalog` 对应 `apps/agent-host/src/coding-session-catalog.ts`，所以不能直接用一个通配符替换路径。临时配置退出时清理。项目引用按实际编译边界有需要再单独调整。
-- [ ] 新增 `packages → apps` 禁止规则，Main 对 Host 的业务源码依赖按现有文件和目标建立可收缩基线。`desktop-host/process` 保留为应用装配入口。用临时夹具验证新增关系退出 1、进程入口与基线关系退出 0。夹具只放临时目录。
-- [ ] 运行 `pnpm exec vitest run tests/verify-boundaries.test.ts` 与 `pnpm verify:boundaries`。检查源码解析、违规命中和退出码三个独立断言。
+- [x] 先记录 `pnpm verify:boundaries` 的模块范围。用真实的 `@agent-desktop/desktop-host/workspace-files` 引用复核当前解析缺口，期望映射到 `apps/agent-host/src/workspace-files.ts`。长期测试在临时目录创建等价 `exports` 与源码，覆盖公开子路径名称和实际源码文件名不同的情况，并在移除一个导出后验证其映射同步消失。
+- [x] 在 `scripts/verify-boundaries.ts` 提取可测试的 `loadHostExportPaths(repoRoot)` 和 `buildBoundaryConfig(repoRoot, tsconfigFile)`。从 Host `package.json` 的 `exports` 取本地编译入口，将 `./lib/<name>.js` 映射为 `apps/agent-host/src/<name>.ts` 并验证文件存在。保留原有路径映射，临时 tsconfig 带绝对 `baseUrl` 和至少一个真实的 `files` 项。另生成临时 `.cjs`，继承仓库规则并覆盖 `options.tsConfig.fileName`。CLI 以 `--config <临时 .cjs>` 调用 dependency-cruiser，通过 `finally` 清理临时文件。测试 import 脚本时不得自动执行 CLI。
+- [x] 新增 `packages → apps`、Main 到 Host 业务源码两条规则，以及 Host 包名未解析检查。Main 的进程启动例外限定为 `main.ts → process.ts`，并单独检查当前 `require.resolve` 入口。用 `.dependency-cruiser-known-violations.json` 登记 Main 到 Host 规则产生的已有违规，按 dependency-cruiser 原生的 `from`、`to` 与规则记录保存。正常检查传 `--ignore-known <基线文件>`，维护时用 `--baseline <基线文件> --baseline-mode shrink-only` 或直接删除已迁移的条目。首次只收录这条 Main 规则的数据。
+- [x] 用临时夹具验证已登记引用退出 0、新来源引用同一 Host 目标退出 1、唯一启动入口允许、内部包路径未解析时失败，以及删掉基线条目后旧关系不能重新进入。运行 `pnpm exec vitest run tests/verify-boundaries.test.ts` 与 `pnpm verify:boundaries`。同步[检查矩阵](../../testing.md#测试与检查)的依赖图验证入口。
+- [x] 复核实际 `require.resolve` 形态，覆盖 Main 缺少入口、嵌套 worker 越界和启动导出缺失。桌面源码不得直接加载 Host 启动模块。检查真实 Host 公开子路径映射，并将过期基线条目纳入失败条件。
 
 ### 0B. 覆盖子目录与 renderer 的依赖声明
 
 **位置** [声明检查](../../../scripts/verify-workspace-deps.ts)。新增定向测试 `tests/verify-workspace-deps.test.ts`。
 
-- [ ] 在临时包的 `src/feature/index.ts` 与桌面 `renderer/src/feature/View.tsx` 各放一条未声明的内部包引用。断言现有检查漏报，新检查报告所属包、引用路径和缺失依赖。用已声明子路径和合法包内引用作为正向用例。
-- [ ] 递归枚举各工作区包的源码目录和桌面 renderer 源码，覆盖 `.ts`、`.tsx`、`.cts`、`.mts` 和对应声明扩展。用已有 TypeScript 解析器识别源码中的 import、re-export、类型导入和静态可识别的动态导入或 require。将子路径归并到所属包，按实际包名识别包内引用。
-- [ ] 运行 `pnpm exec vitest run tests/verify-workspace-deps.test.ts` 和 `pnpm verify:workspace-deps`。同步[检查矩阵](../../testing.md#测试与检查)中的负向验证入口。
+- [x] 迁移前用临时包一次性复核根层扫描缺口。永久夹具覆盖 `src/feature/index.ts` 与桌面 `renderer/src/feature/View.tsx` 的未声明引用退出 1，输出所属包、引用路径及缺失依赖。已声明子路径和合法包内引用退出 0。
+- [x] 将扫描提为 `scanWorkspaceDeps(repoRoot)`，CLI 读取结果并决定退出码。递归枚举第一方 `packages/*/src`、`apps/*/src` 和桌面 renderer 源码，覆盖 `.ts`、`.tsx`、`.cts`、`.mts` 和对应声明扩展。DSH vendor 由构建与来源门禁覆盖。用 TypeScript 识别 import、re-export、类型导入和可静态识别的动态导入或 require。将子路径归并到所属包，按清单包名识别自引用，接受常规、peer、optional 依赖并排序诊断。测试可导入扫描函数，退出码用 CLI 夹具验证。
+- [x] 运行 `pnpm exec vitest run tests/verify-workspace-deps.test.ts` 和 `pnpm verify:workspace-deps`。同步[检查矩阵](../../testing.md#测试与检查)中的负向验证入口。
 
 ### 0C. 消除 Coding 与知识协议的值循环
 
@@ -53,57 +56,81 @@
 
 - [ ] 将 `CodingActionContext` 和 `codingContextAt` 原样迁到 `coding-context.ts`，保留函数签名、字段检查及错误路径。从旧模块或包入口保留调用方所需的导出，知识协议直接引用新模块。
 - [ ] 用依赖图验证原有双向值依赖消失。增加规则拦截 `coding-knowledge.ts` 对 `coding.ts` 的运行时直接引用。负向夹具保留原来双向的值导入，正向夹具验证类型引用仍可通过。
-- [ ] 运行 `pnpm exec vitest run packages/desktop-protocol/tests/coding.test.ts packages/desktop-protocol/tests/coding-knowledge.test.ts packages/desktop-protocol/tests/frames.test.ts`、`pnpm typecheck` 和两项依赖门禁。
+- [ ] 运行 `pnpm exec vitest run packages/desktop-protocol/tests/coding.test.ts packages/desktop-protocol/tests/coding-knowledge.test.ts packages/desktop-protocol/tests/frames.test.ts`、`pnpm typecheck` 和两项依赖门禁。将值循环回归命令纳入[检查矩阵](../../testing.md#测试与检查)的协议验证入口。
 
 ### 1A. 迁出共享工作区路径与文件实现
 
-**位置** 新增 `packages/workspace/package.json`、`packages/workspace/tsconfig.json` 和相应源码入口。迁移 [路径保护](../../../packages/agent-host/src/workspace-path.ts)、[工作区身份](../../../packages/agent-host/src/workspace-identity.ts)、[路径校验](../../../packages/agent-host/src/path-safety.ts)、[文件操作](../../../apps/agent-host/src/workspace-files.ts)。接入根 `tsconfig.json`、`tsconfig.base.json`、消费者的包声明与 project references，并更新 `pnpm-lock.yaml`。
+**位置** 新增 `packages/workspace-fs/package.json`、`tsconfig.json` 和 `src/index.ts`，包名为 `@agent-desktop/workspace-fs`。迁移 [路径保护](../../../packages/agent-host/src/workspace-path.ts)、[工作区身份](../../../packages/agent-host/src/workspace-identity.ts)、[路径校验](../../../packages/agent-host/src/path-safety.ts)、[文件操作](../../../apps/agent-host/src/workspace-files.ts)。
 
-- [ ] 先跑现有路径和文件测试，记录已登记别名、目录 junction、受保护项、缺失 `stat`、二进制读取及分页限额的基线。用同一实现跑迁移前后的断言。
-- [ ] 迁移函数至 Node 工作区包。维持 `workspaceFiles(root: string, request: WorkspaceFileOperation, registeredPath?: string): Promise<WorkspaceFileResult>` 签名，以 `desktop-protocol` 为数据契约。路径保护、canonical ID 和旧 ID 算法原样搬移。原 `@agent-desktop/agent-host` 的路径出口在仍有消费者时直接重导出。
-- [ ] 将 `apps/agent-host/src/entry.ts` 和 `apps/desktop/src/main.ts` 接到同一个 `@agent-desktop/workspace` 入口。迁移调用方后移除 Host 的 `./workspace-files` 导出和门禁基线条目。Main 继续经 `readScopedWorkspaceFile` 判定窗口范围，Host 继续经自己的 RPC 上下文检查。
-- [ ] 更新 [Host 文件测试](../../../apps/agent-host/tests/workspace-files.test.ts)和 [Main 文件测试](../../../apps/desktop/tests/scoped-workspace-files.test.ts)的 import。运行这两项及 `packages/agent-host/tests/workspace-identity.test.ts`、`packages/agent-host/tests/workspace-path.test.ts`、`apps/desktop/tests/local-workspaces.test.ts`、`apps/desktop/renderer/tests/desktop-actions.test.ts`。
-- [ ] 运行 `pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm typecheck` 与 `pnpm build`。用已编译的桌面消费者从自己的模块环境解析新入口，并核对桌面暂存应用的依赖清单包含新包。更新[架构地图](../../architecture.md#架构)。
+- [ ] 先跑现有路径和文件测试，记录已登记别名、目录 junction、受保护项、缺失 `stat`、二进制读取及分页限额的基线。把 `workspace-identity.test.ts`、`workspace-path.test.ts`、`path-safety.test.ts` 和 Host 的 `workspace-files.test.ts` 随实现迁入 `packages/workspace-fs/tests/`，直接测试新包。保留 Main 的窗口授权测试。
+- [ ] 维持 `workspaceFiles(root: string, request: WorkspaceFileOperation, registeredPath?: string): Promise<WorkspaceFileResult>` 签名和 `desktop-protocol` 契约。`workspace-files.ts` 从同包 `./workspace-path.js` 引用 `protectedWorkspaceName`。路径保护、canonical ID 和旧 ID 算法原样搬移。`workspacePath` 保持对工具路径和新建路径的语义，文件预览保持已登记别名、现存路径和缺失 `stat` 语义。正反例同时覆盖两条入口共有的越界、受保护路径和 junction 规则，另测各自的特有行为。
+- [ ] 让 Main 和 Host 从 `@agent-desktop/workspace-fs` 读取文件。旧 `packages/agent-host` 路径入口只在仍有消费者时保留为单向重导出，禁止新包引用 `packages/agent-host` 源码或包名，包括未解析子路径。迁移调用方后移除 Host 的 `./workspace-files` 导出和对应的依赖基线条目。Main 的窗口授权与 Host 的 RPC 上下文检查继续在各自入口执行。
+- [ ] 在 `packages/agent-host`（保留重导出时）、`apps/agent-host`、`apps/desktop` 的包清单和 `tsconfig.json` 加入实际依赖及 project reference。根 `tsconfig.json` 加新包引用，`tsconfig.base.json` 和 `vitest.config.ts` 加源码映射。根 `package.json` 的 esbuild 入口加入 `packages/workspace-fs/src/index.ts`，通过 `pnpm install` 更新锁文件与工作区链接。
+- [ ] 先用 `pnpm exec vitest run packages/workspace-fs/tests apps/desktop/tests/scoped-workspace-files.test.ts apps/desktop/tests/local-workspaces.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts` 验证新入口及消费者，再执行 `pnpm test`、`pnpm lint`、`pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm typecheck` 与 `pnpm build`。用负向夹具验证新包到 `packages/agent-host` 的反向边被拒绝。
+- [ ] 核对 `tsc -b` 无引用错误，`packages/workspace-fs/lib/index.js` 和 `dist/workspace-fs/src/index.js` 存在。按 [桌面暂存脚本](../../../scripts/desktop-pack.mjs)的 `pnpm deploy --prod` 模式，在临时目录验证 Main 和 Host 能从各自的模块环境解析新入口。更新[架构地图](../../architecture.md#架构)与[检查矩阵](../../testing.md#测试与检查)的工作区文件入口。
 
-**验收** 文件操作只有一份实现。目标 Host 未就绪时，已登记工程仍能加载文件树和已打开文件。窗口失去访问权或工程重新绑定时，进行中的旧读盘结果丢弃。相关检查使用可控 promise 和临时目录验证，无需依赖耗时阈值。
+**验收** 路径和文件操作各有一份实现，新包依赖图无边指向 `packages/agent-host`。Vitest 直读源码入口，编译和桌面暂存能解析编译入口。目标 Host 未就绪时，已登记工程仍能加载文件树和已打开文件。窗口失去访问权或工程重新绑定时，旧读盘结果丢弃。时序用可控 promise 和临时目录验证。
 
 ### 2A. 将工作区 IPC 和活动 Host 交接收口
 
-**位置** [Main](../../../apps/desktop/src/main.ts)、[工作区和候选 Host](../../../apps/desktop/src/workspace-host.ts)、[窗口登记](../../../apps/desktop/src/project-window-registry.ts)。新增 `apps/desktop/src/workspace/ipc.ts`。保持现有[板卡 IPC](../../../apps/desktop/src/board-import/ipc.ts)和[工程创建 IPC](../../../apps/desktop/src/project-creation-ipc.ts)的注册方式。
+**位置** [Main](../../../apps/desktop/src/main.ts)、[工作区和候选 Host](../../../apps/desktop/src/workspace-host.ts)、[窗口登记](../../../apps/desktop/src/project-window-registry.ts)。新增 `apps/desktop/src/workspace/runtime.ts` 和 `apps/desktop/src/workspace/ipc.ts`，沿用现有按域注册方式。[板卡 IPC](../../../apps/desktop/src/board-import/ipc.ts) · [工程创建 IPC](../../../apps/desktop/src/project-creation-ipc.ts)
 
-- [ ] 先把 `desktop:workspace-files` 注册迁到工作区模块，注入 sender 校验、已登记工作区查找和现有文件读取入口。验证注册的 handler 仍在窗口授权变化时丢弃结果。
-- [ ] 再将 `desktop:dsh-open-workspace` 和焦点恢复共享的 Host 交接移入工作区模块。由同一处发布活动 Host 与工程标识，窗口归属仍由 `ProjectWindowRegistry` 管理。候选 Host 就绪前保留旧视图，目标工程已有窗口时遵循现有窗口路由，失败或被后来请求取代时释放候选。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/workspace-host.test.ts apps/desktop/tests/scoped-workspace-files.test.ts apps/desktop/tests/session-start.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts`。核对已有目标窗口、切换失败、切换中焦点变化及读文件不等 Host 四种场景。采用同样注册方式逐域收拢其余 IPC，每域变更单独验证。
+| 状态 | 所有者 | 读写边界 |
+|---|---|---|
+| 活动 `HostClient`、活动工程根、Host 绑定表 | `WorkspaceRuntime` | `current()` 给出同一时点的 client 与 root，`bindingFor(client)` 查询已登记 Host。启动、接管和重启统一交给 runtime 发布活动绑定 |
+| 工程操作忙碌状态及文件过渡授权 | `WorkspaceRuntime` | 互斥操作在释放时唤醒挂起的焦点恢复。过渡绑定发起 frame、窗口、源工程、目标 `workspaceId` 和工程 key，`fileTransitionFor(frame)` 只返回对应 frame 的授权 |
+| 窗口归属及真实窗口 | `ProjectWindowRegistry` 与 Main | Registry 管窗口到工程的登记，Main 管 Electron 窗口与焦点，IPC 经已登记窗口取范围 |
+
+- [ ] 先在 Main 保持现有 IPC 注册处，替换 `client`、`workspaceRoot`、`workspaceBusy`、`hostBindings`、`workspaceFileTransition` 的读写源。将初次启动、显式切换、兼容工作区切换及焦点恢复都接入同一个活动绑定更新入口。其他需互斥的操作沿用同一忙碌状态，保留成功、失败与 superseded 路径的释放时机。
+- [ ] 同一变更迁移 `desktop:workspace-files` 与 `desktop:dsh-open-workspace` 注册。两个 handler 通过同一 runtime 写入和读取过渡授权，保留发送方校验、读盘后复核以及完成或失败时的清理与通知。目标工程已有窗口时沿用现有路由。候选 Host 未就绪时保留当前视图，失败或被取代时释放候选。
+- [ ] 新增注册层回归，用暂缓就绪的 Host 验证过渡中的合法目标文件读取、不同 frame/窗口拒绝、目标已有窗口时无临时授权，以及切换失败后目标文件的迟到结果丢弃。运行 `pnpm exec vitest run apps/desktop/tests/workspace-host.test.ts apps/desktop/tests/scoped-workspace-files.test.ts apps/desktop/tests/session-start.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts` 和新增注册层测试。其余 IPC 按域各自验证。
 
 ### 2B. 拆分板卡解析、工程配置与知识锁的入口
 
 **位置** [Host 板卡快照](../../../apps/agent-host/src/board/snapshot.ts)、[工程知识锁](../../../apps/agent-host/src/knowledge/project-lock.ts)、[知识导出](../../../apps/agent-host/src/knowledge/index.ts)、[Main 板卡保存](../../../apps/desktop/src/board-import/save.ts)和 [Main 工程配置](../../../apps/desktop/src/project-config.ts)。
 
-- [ ] 先把纯工程配置读取和知识锁操作分开，板卡快照只依赖所需的工程配置读取。给板卡解析、构建目标扫描与快照明确的板卡入口，移除 `knowledge/index.ts` 中已无调用的板卡重导出。
-- [ ] 优先迁移两端直接消费的板卡解析和 DTO，再处理工程锁和知识库实现。每次迁移以消除一条不必要的跨域业务依赖为完成条件。保留原板卡快照格式、工程配置键和知识锁行为。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/board-import-preview.test.ts apps/desktop/tests/project-config.test.ts apps/desktop/tests/knowledge-library-ipc.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts` 及两项依赖门禁。
+- [ ] 新增 `packages/board`，以 `@agent-desktop/board` 对 Main 和 Host 提供 `altium-protel2.ts`、`build-targets.ts`、`import-source.ts` 与快照读取/校验。把 `readProjectBoard` 的会话装配留在 Host，由它读取工程配置，将 `boardBinding`、硬件信息及配置无效状态交给板卡校验。板卡包只依赖协议及自身需要的基础能力。
+- [ ] Main 的板卡导入和 Host 的会话板卡工具改用共享入口，移除 `knowledge/index.ts` 中板卡重导出。知识锁的读写继续归知识域。保留板卡快照、工程配置与知识锁格式。按 1A 同样核对包声明、project references、Vitest、构建和暂存解析。
+- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/board-import-preview.test.ts apps/desktop/tests/project-config.test.ts apps/desktop/tests/knowledge-library-ipc.test.ts apps/agent-host/tests/coding-board-binding.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts`、两项依赖门禁及 `pnpm build`。验收图上板卡包无指向 Host 应用的依赖，Main 板卡功能由共享入口取得。
 
-### 3A. 收拢 Host 会话生命周期
+### 3A0. 定义 Host 会话运行状态的所有权
 
-**位置** [Coding 服务](../../../apps/agent-host/src/coding-service.ts)、[提交管理](../../../apps/agent-host/src/coding-submissions.ts)。新增 `apps/agent-host/src/session/lifecycle.ts`。
+**位置** [Coding 服务](../../../apps/agent-host/src/coding-service.ts)、[提交管理](../../../apps/agent-host/src/coding-submissions.ts)。新增 `apps/agent-host/src/session/runtime.ts`，每组状态由对应模块持有并清理。
 
-- [ ] 用确定性回归覆盖排队未投递时拒绝切换及当前会话删除，确认索引、队列和活动会话都保留。另验证候选会话打不开时原会话仍可恢复，两次快速切换按提交顺序处理。
-- [ ] 先迁移已有的 `enqueueSessionChange` 与进行中的关闭请求。按当前顺序迁移切换、关闭、删除的协调逻辑。保留队列归提交管理、Pi 资源归会话装配的划分，由生命周期通过窄接口读取状态和发起释放。检查删除当前会话仍先成功打开替代会话，再持久化索引和清理旧数据。
-- [ ] 运行 `pnpm exec vitest run apps/agent-host/tests/coding-sessions.test.ts apps/agent-host/tests/coding-queue-recovery.test.ts apps/agent-host/tests/coding-agent-presets.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts apps/agent-host/tests/coding-execution.test.ts`。检查目标会话预设变化、队列日志失败、附件保留和资源释放的行为。
+| 状态组 | 写入与释放责任 |
+|---|---|
+| 会话身份与句柄 | `SessionRuntime` 拥有活动 ID、会话文件和当前句柄，封装打开、关闭和恢复所需资源。索引读取与持久化留在会话目录 |
+| 轮次与运行状态 | 轮次执行拥有 turn、run、finalization 及改动跟踪。生命周期读取可切换条件，关闭时由轮次执行清理所属状态 |
+| 队列与提交 | 提交流程拥有队列、投递、恢复和日志。生命周期读取交接条件，清理由提交流程执行 |
+| 权限与问答 | 会话审批与问答各自拥有待处理请求和回执，关闭会话时执行失效与清理 |
+| 知识绑定 | 会话知识逻辑拥有工程锁和轮次快照，删除确认后清理会话持久记录 |
+| 附件 | 附件草稿管理拥有暂存文件和回执，按同会话重建或跨会话切换决定保留与恢复 |
+| 模型绑定 | 现有模型绑定流程负责路由选择、凭据与初始化。切换或恢复通过会话运行操作调用 |
+
+- [ ] 先迁移会话身份与句柄，再逐组将 `closeCurrent` 的清理交给实际写入者。保留现有执行顺序和对外返回值。生命周期只取得只读条件和操作入口，验证每项状态只有一个写入者。
+- [ ] 每组迁移后运行对应的会话、队列、预设、知识或执行回归。用同一会话预设重建保留附件和目标打开失败恢复原会话验证状态交接。
+
+### 3A1. 收拢 Host 会话切换、关闭和删除
+
+**位置** 新增 `apps/agent-host/src/session/lifecycle.ts` 和 `apps/agent-host/tests/session-lifecycle.test.ts`。
+
+- [ ] 定义 `SessionLifecycleDeps` 为现有运行与目录操作的窄接口。`currentSession()` 读当前身份，`queuePending(sessionId)` 保留活动队列与删除所需提交日志的不同检查，`switchBlockReason()` 汇总现有轮次和资源状态，`replaceSession(target, options)` 返回现有切换结果并负责失败后的恢复，`disposeSession(options)` 释放当前运行资源，`removeStoredSession(sessionId)` 按原顺序持久化索引后清理。索引中目标存在性与替代会话选择通过目录查询取得。
+- [ ] 生命周期拥有已有的串行队列、关闭去重和切换/删除顺序。检查删除当前会话仍先成功打开替代会话。进入异步边界后保留现有重校验。用 fake runtime 和临时索引测试队列占用拒绝、候选失败、先切再删、两次快速切换、重复关闭仅释放一次，无需真实 Pi 服务。
+- [ ] 运行新增生命周期单测和 `pnpm exec vitest run apps/agent-host/tests/coding-sessions.test.ts apps/agent-host/tests/coding-queue-recovery.test.ts apps/agent-host/tests/coding-agent-presets.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts apps/agent-host/tests/coding-execution.test.ts`，用现有集成测试核对真实 Pi 资源、队列日志、附件和失败恢复。
 
 ### 3B. 拆分 renderer 的会话激活和文件处理
 
 **位置** [DSH transport](../../../apps/desktop/renderer/src/adapters/desktop-client/transport.ts)。新增同层的 `sessions/activation.ts` 和 `files/handlers.ts`。
 
-- [ ] 先迁移激活请求去重、取消、释放及迟到视图接收规则。保持 `createDshTransport` 的公开接口和网关错误映射。预设选择、审批、问答继续由各自流程拥有，激活模块只读取准备激活所需的状态。
-- [ ] 将 `workspaceFiles/list`、`stat`、`read`、`readBytes` 从 RPC switch 移到文件处理模块。文件处理继续使用工作区作用域与取消信号，与目标会话激活分开调度。之后按同样方式拆其他领域，逐个核对请求与回执。
+- [ ] `sessions/activation.ts` 独占 `sessionActivation` 串行尾和 `pendingActivations`，提供 `activate(target, workspaceId, signal, preview)` 与待激活状态查询。请求取消后保留进行中的 Electron 调用占位直到它真正结束，完成时只清理同一个 promise 的登记。实时视图仍由 `binding` 接收和发布，预设选择、审批及问答仍由各自流程写入。保持 `createDshTransport` 的公开接口和网关错误映射。
+- [ ] `files/handlers.ts` 接收已解析的工作区文件作用域、文件 bridge 与取消信号。迁移 `workspaceFiles/list`、`stat`、`read`、`readBytes`，保留当前工作区过渡通知和旧结果失效判断。文件处理不等待激活队列。之后按同样方式拆其他领域，逐个核对请求与回执。
 - [ ] 运行 `pnpm exec vitest run apps/desktop/renderer/tests/desktop-actions.test.ts apps/desktop/renderer/tests/session-history-dialog.test.ts`。验证两次快速选择、只读历史分页、旧请求取消、Host 替换时文件作用域与预设失败后保留草稿。
 
 ### 4. 用知识库面板试点 DSH 本地注册
 
-**位置** [DSH 构建覆盖](../../../vendor/dsh-frontend/build.mjs)、[现有面板](../../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx)、[DSH 工作区注册](../../../vendor/dsh-frontend/source/packages/client/ui-workspace/src/client/index.ts)、[输入清单](../../../vendor/dsh-frontend/manifest.json)。新增 `apps/desktop/renderer/src/product/knowledge/register.ts`。
+**位置** [DSH 构建覆盖](../../../vendor/dsh-frontend/build.mjs)、[现有面板](../../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx)、[DSH 工作区注册](../../../vendor/dsh-frontend/source/packages/client/ui-workspace/src/client/index.ts)。新增 `apps/desktop/renderer/src/mcu/register-knowledge-panel.tsx`。
 
-- [ ] 把知识库面板现有的 `slots.inject('main', …)`、面板 ID 和导航监听收进一个第一方注册入口，保留现有 API、关闭行为和进入时机。沿用本地 DSH slot 契约，在一个构建注册点接入该模块。确实依赖上游布局的覆盖继续使用已固定版本的构建补丁。
+- [ ] 新增 `registerKnowledgePanel`，收拢现有 `sidebar.panellist`、`main` slot、面板 ID 和导航监听。`build.mjs` 将该文件加入 `firstPartyInputs`，由现有 workbench 覆盖导入并调用一次。保留面板 API、关闭行为和进入时机。沿用现有 client module 的 `manifest.json` 依赖图。
 - [ ] 将涉及试点面板的覆盖按上游目标登记。沿用 `replaceOnce` 与源码哈希校验，增加对试点覆盖是否进入实际产物的检查。用锚点移除和注册未加载两个负向样本区分替换失败与整段补丁未运行。
 - [ ] 运行 `pnpm exec vitest run apps/desktop/tests/knowledge-library-ipc.test.ts apps/desktop/renderer/tests/project-panel-view.test.tsx`、`pnpm desktop:dsh:build` 和 `pnpm verify:vendor`。核对入口打进本地 DSH 产物且只注册一次。涉及移植源码或输入清单时同步来源台账。
 
