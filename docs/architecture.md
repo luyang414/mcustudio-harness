@@ -25,6 +25,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程模板库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |
+| `packages/workspace-fs` | Main 和 Host 共用的工作区身份、路径校验与文件读取；窗口授权由 Main 管理，RPC 上下文由 Host 校验 |
 | `packages/runtime-pi` | 唯一 Pi SDK 适配边界，会话、模型、事件映射、资源接入与受控只读子智能体 |
 | `packages/agent-host` / `context-engine` | 工具、命令输出、上下文和兼容 Host 组合能力 |
 | `packages/sandbox` | 路径防护、受控命令、Windows ACL / Job 进程管理 |

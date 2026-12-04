@@ -17,7 +17,7 @@ export function stageDesktopAccountEnv(stage, envFile) {
 
 export function cleanDesktopBuild(root) {
   const repo = realpathSync.native(root)
-  for (const project of ['apps/desktop', 'apps/agent-host', 'packages/desktop-protocol']) {
+  for (const project of ['apps/desktop', 'apps/agent-host', 'packages/agent-host', 'packages/desktop-protocol', 'packages/workspace-fs']) {
     // Incremental tsc builds leave the output of deleted sources behind.
     const directory = join(repo, project)
     if (realpathSync.native(directory) !== directory) throw new Error(`Unexpected project path: ${directory}`)

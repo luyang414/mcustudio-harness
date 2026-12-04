@@ -41,6 +41,9 @@
     },
     {
       "path": "../runtime-contracts"
+    },
+    {
+      "path": "../workspace-fs"
     }
   ]
 }

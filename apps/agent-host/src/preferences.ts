@@ -10,8 +10,7 @@ import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSyn
 import { isAbsolute, join, relative } from 'node:path'
 import { readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@agent-desktop/desktop-protocol'
 import { readRootProjectInstructions, type ProjectResourceGrant } from '@agent-desktop/runtime-pi'
-import { assertAbsolutePath, isPathInside } from '@agent-desktop/agent-host/path-safety'
-import { sameWorkspace, workspaceLegacyId } from '@agent-desktop/agent-host/workspace-identity'
+import { assertAbsolutePath, isPathInside, sameWorkspace, workspaceLegacyId } from '@agent-desktop/workspace-fs'
 import { acquireDirectoryLock } from './directory-lock.js'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */

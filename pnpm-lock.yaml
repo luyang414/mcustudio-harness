@@ -120,6 +120,9 @@ importers:
       '@agent-desktop/verifier':
         specifier: workspace:*
         version: link:../../packages/verifier
+      '@agent-desktop/workspace-fs':
+        specifier: workspace:*
+        version: link:../../packages/workspace-fs
       diff:
         specifier: ^9.0.0
         version: 9.0.0
@@ -139,9 +142,6 @@ importers:
       7z-wasm:
         specifier: 1.2.0
         version: 1.2.0
-      '@agent-desktop/agent-host':
-        specifier: workspace:*
-        version: link:../../packages/agent-host
       '@agent-desktop/desktop-host':
         specifier: workspace:*
         version: link:../agent-host
@@ -154,6 +154,9 @@ importers:
       '@agent-desktop/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
+      '@agent-desktop/workspace-fs':
+        specifier: workspace:*
+        version: link:../../packages/workspace-fs
       '@xterm/addon-serialize':
         specifier: 0.14.0
         version: 0.14.0
@@ -221,6 +224,9 @@ importers:
       '@agent-desktop/verifier':
         specifier: workspace:*
         version: link:../verifier
+      '@agent-desktop/workspace-fs':
+        specifier: workspace:*
+        version: link:../workspace-fs
       image-dimensions:
         specifier: 2.6.0
         version: 2.6.0
@@ -297,6 +303,12 @@ importers:
   packages/tool-registry: {}
 
   packages/verifier: {}
+
+  packages/workspace-fs:
+    dependencies:
+      '@agent-desktop/desktop-protocol':
+        specifier: workspace:*
+        version: link:../desktop-protocol
 
   vendor/dsh-frontend:
     devDependencies:

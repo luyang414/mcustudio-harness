@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { canonicalWorkspaceRoot } from '@agent-desktop/agent-host/workspace-identity'
+import { canonicalWorkspaceRoot } from '@agent-desktop/workspace-fs'
 
 export type ShellWindowKind = 'project' | 'home'
 

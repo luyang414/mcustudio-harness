@@ -327,23 +327,6 @@
   },
   {
     "type": "dependency",
-    "from": "apps/desktop/src/main.ts",
-    "to": "apps/agent-host/src/workspace-files.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/workspace-files",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "apps/desktop/src/project-config.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
     "unresolvedTo": "@agent-desktop/desktop-host/knowledge",

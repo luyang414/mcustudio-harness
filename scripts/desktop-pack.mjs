@@ -172,6 +172,7 @@ function verifyStage() {
   const packageNames = [
     '@agent-desktop/desktop-host/entry',
     '@agent-desktop/desktop-protocol',
+    '@agent-desktop/workspace-fs',
     '@earendil-works/pi-coding-agent',
     'koffi',
     '7z-wasm',
@@ -258,7 +259,8 @@ if (forbidden.length > 0) {
   fail(`packaged output contains ${forbidden.length} source/test file(s)`)
 }
 for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
-  'node_modules/@agent-desktop/desktop-host/lib/process.js']) {
+  'node_modules/@agent-desktop/desktop-host/lib/process.js',
+  'node_modules/@agent-desktop/workspace-fs/lib/index.js']) {
   if (!archiveEntries.has(required)) fail(`resources/app.asar is missing ${required}`)
 }
 if (archiveEntries.has(stagedEmbeddedSkills)) fail('embeddedskills must be shipped outside resources/app.asar')

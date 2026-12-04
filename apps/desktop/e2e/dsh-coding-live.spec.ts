@@ -144,7 +144,7 @@ test('OpenCode Go DeepSeek 修复实际工作区路径缺陷并独立复核', as
   test.setTimeout(300_000)
   const root = mkdtempSync(join(tmpdir(), 'mcu-live-coding-'))
   const source = join(root, 'workspace-path.ts')
-  copyFileSync(process.env.MCU_LIVE_BASELINE_SOURCE ?? join(repo, 'packages/agent-host/src/workspace-path.ts'), source)
+  copyFileSync(process.env.MCU_LIVE_BASELINE_SOURCE ?? join(repo, 'packages/workspace-fs/src/workspace-path.ts'), source)
   writeFileSync(join(root, 'package.json'), '{"type":"module"}\n')
   const regression = join(root, 'workspace-path.test.mjs')
   writeFileSync(regression, `import { test } from 'node:test';

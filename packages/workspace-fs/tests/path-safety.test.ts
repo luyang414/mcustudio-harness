@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { assertAbsolutePath, assertOutsideWorkspace, isPathInside, optionalAbsolutePath } from '../src/path-safety.ts'
+import { assertAbsolutePath, assertOutsideWorkspace, isPathInside, optionalAbsolutePath } from '@agent-desktop/workspace-fs'
 
 const roots: string[] = []
 const temp = () => {

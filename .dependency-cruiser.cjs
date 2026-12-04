@@ -23,8 +23,14 @@ module.exports = {
     {
       name: 'desktop-host-imports-resolve',
       severity: 'error',
-      from: { path: '^(apps|packages)/' },
+      from: { path: '^(apps|packages)/', pathNot: '^(apps|packages)/[^/]+/(lib|renderer-dist)/' },
       to: { path: '^@agent-desktop/desktop-host(?:/|$)', couldNotResolve: true },
+    },
+    {
+      name: 'workspace-fs-no-agent-host',
+      severity: 'error',
+      from: { path: '^packages/workspace-fs/' },
+      to: { path: '(^packages/agent-host/|(^|node_modules/)@agent-desktop/agent-host(?:/|$))' },
     },
     {
       name: 'coding-knowledge-no-coding-runtime',

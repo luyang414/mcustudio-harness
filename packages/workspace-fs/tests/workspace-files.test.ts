@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { MAX_WORKSPACE_BYTES, parseHostParams, parseHostResult, type WorkspaceFileRequest } from '@agent-desktop/desktop-protocol'
-import { workspaceFiles } from '../src/workspace-files.js'
+import { workspaceFiles } from '@agent-desktop/workspace-fs'
 
 const roots: string[] = []
 const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }

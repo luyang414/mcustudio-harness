@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path'
-import { workspacePath } from '@agent-desktop/agent-host'
+import { workspacePath } from '@agent-desktop/workspace-fs'
 import { cmakePresetNamed, readCmakePresets } from './cmake-presets.js'
 
 export type CommandOperationKind = 'configure' | 'build' | 'rebuild' | 'clean' | 'flash' | 'device-write' | 'unknown'

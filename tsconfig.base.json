@@ -14,14 +14,8 @@
     "declarationMap": true,
     "sourceMap": true,
     "paths": {
-      "@agent-desktop/agent-host/workspace-path": [
-        "./packages/agent-host/src/workspace-path.ts"
-      ],
-      "@agent-desktop/agent-host/workspace-identity": [
-        "./packages/agent-host/src/workspace-identity.ts"
-      ],
-      "@agent-desktop/agent-host/path-safety": [
-        "./packages/agent-host/src/path-safety.ts"
+      "@agent-desktop/workspace-fs": [
+        "./packages/workspace-fs/src/index.ts"
       ],
       "@agent-desktop/runtime-pi": [
         "./packages/runtime-pi/src/index.ts"

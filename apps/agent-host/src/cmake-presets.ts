@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { workspacePath } from '@agent-desktop/agent-host'
+import { workspacePath } from '@agent-desktop/workspace-fs'
 
 type Preset = {
   name?: unknown

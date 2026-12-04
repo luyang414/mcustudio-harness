@@ -1,8 +1,5 @@
 export { AgentHost, type AgentHostOptions } from './host.js'
 export { CommandNotFoundError, type CommandNotFoundDetail } from './errors.js'
-export { workspacePath, protectedWorkspaceName } from './workspace-path.js'
-export { canonicalAbsolutePath, canonicalWorkspaceRoot, sameWorkspace, workspaceCanonicalId, workspaceIdForRoot, workspaceLegacyId } from './workspace-identity.js'
-export { assertAbsolutePath, assertOutsideWorkspace, isPathInside, optionalAbsolutePath } from './path-safety.js'
 export { PeripheralEditRecoveryError, preparePeripheralEdits } from './peripheral-edits.js'
 export { searchWorkspace, type WorkspaceSearchResult } from './workspace-search.js'
 export { findWorkspaceFiles, searchWorkspaceContent, type SearchStatus, type WorkspaceContentSearchResult, type WorkspaceFindResult, type RipgrepOptions } from './workspace-rg.js'

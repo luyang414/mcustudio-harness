@@ -1,7 +1,7 @@
 import { opendir, open, stat } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { Worker } from 'node:worker_threads'
-import { protectedWorkspaceName, workspacePath } from './workspace-path.js'
+import { protectedWorkspaceName, workspacePath } from '@agent-desktop/workspace-fs'
 
 const FILE_BYTES = 1024 * 1024
 const SCAN_BYTES = 16 * FILE_BYTES

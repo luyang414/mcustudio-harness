@@ -8,6 +8,9 @@
       "path": "./packages/desktop-protocol"
     },
     {
+      "path": "./packages/workspace-fs"
+    },
+    {
       "path": "./packages/runtime-pi"
     },
     {

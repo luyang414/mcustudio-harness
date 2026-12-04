@@ -19,8 +19,6 @@ import {
   codingCommandAccess,
   boundMcpContent,
   createCommandOutputStore,
-  workspacePath,
-  protectedWorkspaceName,
   searchWorkspace,
   transcriptOf,
   type BackgroundJobManager,
@@ -29,8 +27,7 @@ import {
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
-import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
-import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
+import { isPathInside, optionalAbsolutePath, protectedWorkspaceName, workspaceIdForRoot, workspacePath } from '@agent-desktop/workspace-fs'
 import { resolveStateRoot } from './state-root.js'
 import type { CodingApprovalDecision, CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'

@@ -21,9 +21,6 @@ const dshContractFiles = new Set([
 const mainSharedHostFiles = new Set([
   'apps/agent-host/src/coding-session-catalog.ts',
   'apps/agent-host/src/coding-session-queries.ts',
-  'packages/agent-host/src/path-safety.ts',
-  'packages/agent-host/src/workspace-identity.ts',
-  'packages/agent-host/src/workspace-path.ts',
 ])
 
 let electronChild
@@ -223,7 +220,7 @@ function classify(path) {
     return dshContractFiles.has(path) ? ['tsc', 'app', 'dsh'] : ['tsc', 'app']
   }
   if (path.startsWith('packages/desktop-protocol/src/')) return ['tsc', 'app', 'dsh']
-  if (path.startsWith('apps/agent-host/src/knowledge/') || mainSharedHostFiles.has(path)) return ['tsc', 'app']
+  if (path.startsWith('packages/workspace-fs/src/') || path.startsWith('apps/agent-host/src/knowledge/') || mainSharedHostFiles.has(path)) return ['tsc', 'app']
   if (path.startsWith('packages/') || path.startsWith('apps/agent-host/src/')) return ['tsc', 'host']
   if (path === 'apps/desktop/tsconfig.json' || path === 'tsconfig.json' || path === 'tsconfig.base.json') {
     return ['tsc', 'app']

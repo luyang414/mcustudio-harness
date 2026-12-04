@@ -2,7 +2,7 @@ import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join } from 'node:path'
 import { execFileSync, spawn } from 'node:child_process'
 import type { App, Shell } from 'electron'
-import { workspacePath } from '@agent-desktop/agent-host/workspace-path'
+import { workspacePath } from '@agent-desktop/workspace-fs'
 
 /** IDE ids that must open a project file rather than the bare folder. */
 const PROJECT_FILES: Readonly<Record<string, readonly string[]>> = {

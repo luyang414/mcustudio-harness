@@ -9,7 +9,7 @@ import { stat } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { createInterface } from 'node:readline'
 import { MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
-import { workspacePath } from './workspace-path.js'
+import { workspacePath } from '@agent-desktop/workspace-fs'
 
 export const MAX_READ_LINES = 2000
 const OUTPUT_BYTES = 48 * 1024

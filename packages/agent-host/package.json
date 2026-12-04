@@ -6,18 +6,6 @@
   "main": "./lib/index.js",
   "types": "./lib/index.d.ts",
   "exports": {
-    "./workspace-path": {
-      "types": "./lib/workspace-path.d.ts",
-      "import": "./lib/workspace-path.js"
-    },
-    "./workspace-identity": {
-      "types": "./lib/workspace-identity.d.ts",
-      "import": "./lib/workspace-identity.js"
-    },
-    "./path-safety": {
-      "types": "./lib/path-safety.d.ts",
-      "import": "./lib/path-safety.js"
-    },
     ".": {
       "types": "./lib/index.d.ts",
       "import": "./lib/index.js"
@@ -37,6 +25,7 @@
     "@agent-desktop/runtime-pi": "workspace:*",
     "@agent-desktop/context-engine": "workspace:*",
     "@agent-desktop/runtime-contracts": "workspace:*",
+    "@agent-desktop/workspace-fs": "workspace:*",
     "image-dimensions": "2.6.0"
   },
   "devDependencies": {

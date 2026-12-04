@@ -18,7 +18,7 @@ import { createDemoService, createHostService, type HostService, type HostSnapsh
 import { createCodingService } from './coding-service.js'
 import type { CodingService } from './coding-service.js'
 import { resolveStateRoot } from './state-root.js'
-import { workspaceFiles } from './workspace-files.js'
+import { workspaceFiles } from '@agent-desktop/workspace-fs'
 
 /** 与 Electron `MessagePortMain` 同形的最小接口，便于用假端口测帧循环。 */
 export interface HostPort {

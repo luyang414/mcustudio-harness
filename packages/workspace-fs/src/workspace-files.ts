@@ -1,15 +1,11 @@
 import type { Stats } from 'node:fs'
 import { lstat, open, opendir, realpath, type FileHandle } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { protectedWorkspaceName } from '@agent-desktop/agent-host'
 import {
   MAX_PATH_CHARS, MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_TEXT_BYTES,
   type WorkspaceFileOperation, type WorkspaceFileResult,
 } from '@agent-desktop/desktop-protocol'
-
-function protectedName(name: string): boolean {
-  return protectedWorkspaceName(name)
-}
+import { protectedWorkspaceName as protectedName } from './workspace-path.js'
 
 function inside(root: string, target: string): string {
   const path = relative(root, target)

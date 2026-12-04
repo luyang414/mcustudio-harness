@@ -10,7 +10,7 @@ import {
   workspaceIdForRoot,
   workspaceLegacyId,
   workspaceRealPath,
-} from '../src/workspace-identity.ts'
+} from '@agent-desktop/workspace-fs'
 
 const roots: string[] = []
 const temp = () => {

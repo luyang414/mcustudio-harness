@@ -2,8 +2,7 @@
 
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
-import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
+import { optionalAbsolutePath, workspaceIdForRoot } from '@agent-desktop/workspace-fs'
 import { sessionFileFor } from './coding-session-catalog.js'
 import { resolveStateRoot } from './state-root.js'
 import {

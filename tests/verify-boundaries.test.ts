@@ -54,14 +54,15 @@ describe('workspace dependency boundary checker', () => {
   })
 
   it('maps the real Host public entry points to their source files', () => {
-    expect(loadHostExportPaths(repoRoot)).toMatchObject({
+    const paths = loadHostExportPaths(repoRoot)
+    expect(paths).toMatchObject({
       '@agent-desktop/desktop-host/session-catalog': ['./apps/agent-host/src/coding-session-catalog.ts'],
       '@agent-desktop/desktop-host/knowledge': ['./apps/agent-host/src/knowledge/index.ts'],
       '@agent-desktop/desktop-host/coding-session-queries': ['./apps/agent-host/src/coding-session-queries.ts'],
       '@agent-desktop/desktop-host/project-hooks': ['./apps/agent-host/src/project-hooks.ts'],
-      '@agent-desktop/desktop-host/workspace-files': ['./apps/agent-host/src/workspace-files.ts'],
       '@agent-desktop/desktop-host/process': ['./apps/agent-host/src/process.ts'],
     })
+    expect(paths['@agent-desktop/desktop-host/workspace-files']).toBeUndefined()
   })
 
   it('resolves a public Host alias to the source file named by its export', () => {
@@ -162,6 +163,18 @@ describe('workspace dependency boundary checker', () => {
     expect(result.report).toContain('@agent-desktop/desktop-host/workspace-files')
   })
 
+  it('ignores an obsolete Host import in previously compiled desktop output', () => {
+    write('apps/desktop/lib/main.js', filesImport)
+    write(hostManifest, JSON.stringify({
+      name: '@agent-desktop/desktop-host',
+      exports: { './process': { import: './lib/process.js' } },
+    }))
+
+    const result = run()
+
+    expect(result.status, result.report).toBe(0)
+  })
+
   it('rejects packages importing app code', () => {
     write('packages/common/src/index.ts', "export { stat } from '@fixture/host'")
 
@@ -169,6 +182,19 @@ describe('workspace dependency boundary checker', () => {
 
     expect(result.status, result.report).toBe(1)
     expect(result.report).toContain('packages-no-app-imports')
+  })
+
+  it.each([
+    '../../agent-host/src/index.js',
+    '@agent-desktop/agent-host/unexported',
+  ])('rejects workspace-fs importing agent-host through %s', (specifier) => {
+    write('packages/agent-host/src/index.ts', 'export const stat = true')
+    write('packages/workspace-fs/src/index.ts', `export { stat } from '${specifier}'`)
+
+    const result = run()
+
+    expect(result.status, result.report).toBe(1)
+    expect(result.report).toContain('workspace-fs-no-agent-host')
   })
 
   it('allows a type reference to Coding and rejects a reverse runtime dependency from knowledge', () => {

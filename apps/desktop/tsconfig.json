@@ -14,9 +14,6 @@
   ],
   "references": [
     {
-      "path": "../../packages/agent-host"
-    },
-    {
       "path": "../../packages/desktop-protocol"
     },
     {
@@ -24,6 +21,9 @@
     },
     {
       "path": "../../packages/sandbox"
+    },
+    {
+      "path": "../../packages/workspace-fs"
     }
   ]
 }

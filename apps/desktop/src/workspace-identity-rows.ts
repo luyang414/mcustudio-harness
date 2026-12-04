@@ -1,4 +1,4 @@
-import { workspaceCanonicalId } from '@agent-desktop/agent-host/workspace-identity'
+import { workspaceCanonicalId } from '@agent-desktop/workspace-fs'
 
 export interface WorkspaceIdentityRow {
   readonly path: string

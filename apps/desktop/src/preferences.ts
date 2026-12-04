@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
+import { optionalAbsolutePath } from '@agent-desktop/workspace-fs'
 import { parseModelOverride, readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@agent-desktop/desktop-protocol'
 
 /** DSH `ui-theme` 命名空间对应的主题偏好。 */

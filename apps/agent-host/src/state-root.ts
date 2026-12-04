@@ -1,7 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertOwnedStateRoot, assertStateRootPath, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
-import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
+import { assertOwnedStateRoot, assertStateRootPath, optionalAbsolutePath, workspaceIdForRoot } from '@agent-desktop/workspace-fs'
 
 export { assertStateRootPath }
 

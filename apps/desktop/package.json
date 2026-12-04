@@ -15,11 +15,11 @@
   },
   "dependencies": {
     "7z-wasm": "1.2.0",
-    "@agent-desktop/agent-host": "workspace:*",
     "@agent-desktop/desktop-host": "workspace:*",
     "@agent-desktop/desktop-protocol": "workspace:*",
     "@agent-desktop/mcp-client": "workspace:*",
     "@agent-desktop/sandbox": "workspace:*",
+    "@agent-desktop/workspace-fs": "workspace:*",
     "@xterm/addon-serialize": "0.14.0",
     "@xterm/headless": "6.0.0",
     "clsx": "2.1.1",
