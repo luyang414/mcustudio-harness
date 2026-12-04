@@ -57,6 +57,8 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 
 ## DSH 复用边界
 
+知识库沿用 DSH 的侧栏与主面板插槽。会话模块构建时调用第一方注册入口，入口管理面板、导航监听和新工程会话交接。[注册入口](../apps/desktop/renderer/src/mcu/register-knowledge-panel.tsx)
+
 从原 `index.html` 与注册图构建当前保留的整个客户端，保留 store、slots、locale、shortcuts、CSS、懒加载、只读文件/文档预览、文档 worker 和必要客户端注册；代码写入由 Agent 工具完成，不提供独立代码编辑器。当前构建输入记录在 `vendor/dsh-frontend/manifest.json`；`build.mjs` 在普通构建写入产物前也强制核验全部来源 SHA-256。构建覆盖中的 `branding.mjs` 统一替换八种语言的产品文案、模型服务和凭据帮助，不修改原始字典、内部 ID、实际模型名或许可。未接本地能力的 Session Log 上传设置从注册图裁掉。
 
 保留的客户端模块允许在构建时将上游内部 ID 解析到本地 vendor 源码；应用和工作区包禁止引入 `@deepseek-ai/*` 运行时依赖，不接 DSH Agent Loop、服务端和完整插件平台。只有 `packages/runtime-pi` 可以 import `@earendil-works/pi-*`；领域代码不得依赖 Pi。

@@ -15,6 +15,7 @@ import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
 import { localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 import { localHistoryScrollSource } from './history-scroll.mjs'
 import { alignStandardPresetGuide } from './agent-preset-guide.mjs'
+import { knowledgePanelOverlay } from './knowledge-panel.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -84,7 +85,7 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeInstallDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
   sessionKnowledgeEvidence,
-  knowledgePackages,
+  knowledgePackages, knowledgePanelOverlay.input,
   projectCreationDialog,
   projectCreationDialogCss,
   changesReviewPage,
@@ -99,8 +100,7 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/src/project-details.ts'),
   resolve(root, '../../apps/desktop/src/knowledge-skills-contract.ts'),
   resolve(root, '../../apps/desktop/src/project-creation-ui.ts'),
-  resolve(root, '../../apps/desktop/src/hardware-views-contract.ts'),
-  resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/session-id.ts')].map(normalize))
+  resolve(root, '../../apps/desktop/src/hardware-views-contract.ts')].map(normalize))
 const firstPartySourceRoots = [normalize(resolve(root, '../../packages/desktop-protocol/src'))]
 const nodeSeams = new Set(['node:fs', 'node:fs/promises', 'node:path', 'node:url', 'node:module'])
 const defines = {
@@ -178,7 +178,7 @@ function browserInputs({ shell = false } = {}) {
         return replaceOnce(readFileSync(id, 'utf8'), '<div className={css.headline}>',
           `<div className={css.headline} {...('localDshHost' in globalThis ? { 'data-local-hero-placeholder': '', 'aria-hidden': true, style: { visibility: 'hidden', pointerEvents: 'none' } } : {})}>`)
       }
-      if (file === 'packages/client/ui-conversation/src/client/apply.ts') {
+      if (file === knowledgePanelOverlay.target) {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
         text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
@@ -227,66 +227,12 @@ function browserInputs({ shell = false } = {}) {
     }, [sessionId])
     return createElement(ConversationSession, props)
   }
-  if (globalThis.localDshHost?.studioDesktop) {
-    const panelId = KNOWLEDGE_PACKAGES_PANEL
-    slots.inject('sidebar.panellist', () => slots.register({ name: 'sidebar.panellist', id: panelId, order: 29, label: '知识库' },
-      ({ size }) => createElement(IconBrowseOutlineRegular, { size })))
-    ctx.inject(['workspaces', 'layout', 'sidebarRight', 'contextMenus'], scope => {
-      slots.inject('main', () => slots.register({ name: 'main', key: panelId }, () => createElement(KnowledgePackagesPage, {
-        returnToSession: sessionId => {
-          if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error('原会话已不可用，请打开对应工程后继续。')
-          ctx.uiWorkspace.openSession(sessionId)
-        },
-        pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
-        onProjectWarning: message => scope.contextMenus.notify(message),
-        openProject: async receipt => {
-          const host = globalThis.localDshHost
-          const workspace = await scope.workspaces.create({ path: receipt.projectRoot })
-          const snapshot = (await host.getView()).snapshot
-          const session = snapshot?.session
-          const coding = snapshot?.coding
-          let cancelEntry: (() => void) | undefined
-          const prepare = (sessionId: SessionId) => {
-            cancelEntry = projectSessionEntry.prepare(sessionId, {
-              buildAfterCreate: receipt.buildAfterCreate === true,
-              isCurrent: () => scope.sidebarRight.mounted.getSnapshot() === sessionId,
-              openFiles: () => scope.sidebarRight.openTab('files'),
-              input: () => inputHub.shell(sessionId),
-              modelReady: async () => {
-                const view = await host.getView()
-                const active = view.snapshot?.coding
-                return view.connection === 'connected' && view.snapshot?.session.status === 'ready'
-                  && active !== undefined && dshSessionId(active.workspaceId, active.sessionId) === sessionId
-              },
-            })
-          }
-          try {
-            if (session?.status === 'idle' && (session.reason === 'model-not-configured' || session.reason === 'model-credential-missing')
-              && coding?.workspaceId === workspace.workspaceId) {
-              // The Host has a workspace session to display before the user connects a model.
-              const sessionId = dshSessionId(coding.workspaceId, coding.sessionId)
-              if (workspace.sessionIds.includes(sessionId)) {
-                prepare(sessionId)
-                ctx.uiWorkspace.openSession(sessionId)
-                return
-              }
-            }
-            await ctx.uiWorkspace.openWorkspace(workspace.workspaceId, prepare, { agentPreset: 'mcu' })
-            if (cancelEntry === undefined) throw new Error('工程会话打开已取消，请重试打开。')
-          } catch (error) {
-            cancelEntry?.()
-            throw error
-          }
-        },
-      })))
-      scope.effect(() => listenForKnowledgePackagesOpen(() => scope.layout.selectPanel(panelId)), 'MCU knowledge package navigation')
-    })
-  }
   const viewTabs =`)
+        text = knowledgePanelOverlay.apply(text)
         text = replaceOnce(text, '  }, ConversationSession)', '  }, globalThis.localDshHost?.studioDesktop ? ProjectConversationSession : ConversationSession)')
-        return `import { createElement, Fragment, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { SessionBoardImport } from ${JSON.stringify(normalize(sessionBoardImport))}\nimport { IconBrowseOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}
+        return `import { createElement, Fragment, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { SessionBoardImport } from ${JSON.stringify(normalize(sessionBoardImport))}\nimport { IconBrowseOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ChangesReviewPage } from ${JSON.stringify(normalize(changesReviewPage))}
-import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(normalize(changesReviewAction))}\nimport { createProjectSessionEntry } from ${JSON.stringify(normalize(projectSessionEntry))}\nimport { dshSessionId } from ${JSON.stringify(normalize(sessionIdSource))}\n${text}`
+import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(normalize(changesReviewAction))}\nimport { createProjectSessionEntry } from ${JSON.stringify(normalize(projectSessionEntry))}\n${text}`
       }
       if (file === 'packages/client/ui-layout/src/client/columns.ts') {
         return replaceOnce(readFileSync(id, 'utf8'), 'SIDEBAR_AUTO_COLLAPSE = 1024', "SIDEBAR_AUTO_COLLAPSE = 'localDshHost' in globalThis ? 1025 : 1024")
@@ -700,6 +646,7 @@ async function buildModule({ id, package: dir, external = [] }) {
     const { output: files } = await bundle.write({ ...config.outputOptions, dir: join(output, 'plugins', id), format: 'cjs', dynamicImportInCjs: false })
     const entry = files.find(row => row.type === 'chunk' && row.isEntry)
     if (!entry) throw new Error(`No entry emitted for ${id}`)
+    if (id === knowledgePanelOverlay.moduleId) knowledgePanelOverlay.assertEmitted(files)
     if (id.endsWith('-client-modules') && entry.imports.length) throw new Error('Bootstrap must not require other modules')
     const chunks = new Set(files.filter(row => row.type === 'chunk' && !row.isEntry).map(row => row.fileName))
     const shared = [...new Set(files.flatMap(row => row.type === 'chunk' ? row.imports : [])
@@ -714,6 +661,9 @@ if (process.argv.includes('--verify')) {
 } else {
   // Validate before touching the last successful build, including ordinary builds.
   verifySources()
+  if (!modules.some(({ id }) => id === knowledgePanelOverlay.moduleId)) {
+    throw new Error(`Missing DSH module for knowledge panel registration: ${knowledgePanelOverlay.moduleId}`)
+  }
   // Only explicit product metadata may reach compiled browser code.
   for (const key of Object.keys(process.env)) if (key.startsWith('DSH_CLIENT_')) delete process.env[key]
   process.env.NODE_ENV = 'production'

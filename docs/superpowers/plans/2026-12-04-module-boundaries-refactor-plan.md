@@ -128,11 +128,11 @@
 
 ### 4. 用知识库面板试点 DSH 本地注册
 
-**位置** [DSH 构建覆盖](../../../vendor/dsh-frontend/build.mjs)、[现有面板](../../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx)、[DSH 工作区注册](../../../vendor/dsh-frontend/source/packages/client/ui-workspace/src/client/index.ts)。新增 `apps/desktop/renderer/src/mcu/register-knowledge-panel.tsx`。
+**位置** [DSH 构建覆盖](../../../vendor/dsh-frontend/knowledge-panel.mjs)、[现有面板](../../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx)、[本地注册入口](../../../apps/desktop/renderer/src/mcu/register-knowledge-panel.tsx)和[上游会话装配](../../../vendor/dsh-frontend/source/packages/client/ui-conversation/src/client/apply.ts)。
 
-- [ ] 新增 `registerKnowledgePanel`，收拢现有 `sidebar.panellist`、`main` slot、面板 ID 和导航监听。`build.mjs` 将该文件加入 `firstPartyInputs`，由现有 workbench 覆盖导入并调用一次。保留面板 API、关闭行为和进入时机。沿用现有 client module 的 `manifest.json` 依赖图。
-- [ ] 将涉及试点面板的覆盖按上游目标登记。沿用 `replaceOnce` 与源码哈希校验，增加对试点覆盖是否进入实际产物的检查。用锚点移除和注册未加载两个负向样本区分替换失败与整段补丁未运行。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/knowledge-library-ipc.test.ts apps/desktop/renderer/tests/project-panel-view.test.tsx`、`pnpm desktop:dsh:build` 和 `pnpm verify:vendor`。核对入口打进本地 DSH 产物且只注册一次。涉及移植源码或输入清单时同步来源台账。
+- [x] 新增 `registerKnowledgePanel`，收拢现有 `sidebar.panellist`、`main` slot、面板 ID 和导航监听。`build.mjs` 将该文件加入 `firstPartyInputs`，由现有 workbench 覆盖导入并调用一次。保留面板 API、关闭行为和进入时机。沿用现有 client module 的 `manifest.json` 依赖图。
+- [x] 将注册覆盖登记到上游 `ui-conversation/apply.ts`。沿用 `replaceOnce` 与源码哈希校验，构建检查会话模块产物包含第一方注册模块与唯一调用。负向夹具区分锚点丢失、未加载注册模块和重复注册调用。
+- [x] 运行知识库 IPC、工程面板、注册入口和构建门禁的定向用例，以及 `pnpm desktop:dsh:build` 和 `pnpm verify:vendor`。同步 `DSH-024` 的 JSON 和 Markdown 来源台账。
 
 ## 后续拆分依据
 
