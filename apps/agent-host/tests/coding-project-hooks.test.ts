@@ -12,7 +12,8 @@ import { createFakeModel } from '../../../packages/runtime-pi/tests/fake-provide
 
 const roots: string[] = []
 afterEach(() => {
-  for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true })
+  // A timed-out hook can still be releasing its working directory on Windows.
+  for (const path of roots.splice(0)) rmSync(path, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
 function fixture() {

@@ -95,7 +95,7 @@
 
 ### 3A0. 定义 Host 会话运行状态的所有权
 
-**位置** [Coding 服务](../../../apps/agent-host/src/coding-service.ts)、[提交管理](../../../apps/agent-host/src/coding-submissions.ts)。新增 `apps/agent-host/src/session/runtime.ts`，每组状态由对应模块持有并清理。
+**位置** [Coding 服务](../../../apps/agent-host/src/coding-service.ts)、[会话句柄](../../../apps/agent-host/src/session/runtime.ts)、[轮次运行状态](../../../apps/agent-host/src/session/turn-runtime.ts)、[会话提交队列](../../../apps/agent-host/src/session/submission-queue.ts)、[提交日志](../../../apps/agent-host/src/coding-submissions.ts)、[会话知识状态](../../../apps/agent-host/src/knowledge/session-runtime.ts)和[附件](../../../apps/agent-host/src/coding-attachments.ts)。
 
 | 状态组 | 写入与释放责任 |
 |---|---|
@@ -107,8 +107,8 @@
 | 附件 | 附件草稿管理拥有暂存文件和回执，按同会话重建或跨会话切换决定保留与恢复 |
 | 模型绑定 | 现有模型绑定流程负责路由选择、凭据与初始化。切换或恢复通过会话运行操作调用 |
 
-- [ ] 先迁移会话身份与句柄，再逐组将 `closeCurrent` 的清理交给实际写入者。保留现有执行顺序和对外返回值。生命周期只取得只读条件和操作入口，验证每项状态只有一个写入者。
-- [ ] 每组迁移后运行对应的会话、队列、预设、知识或执行回归。用同一会话预设重建保留附件和目标打开失败恢复原会话验证状态交接。
+- [x] 先迁移会话身份与句柄，再逐组将 `closeCurrent` 的清理交给实际写入者。保留现有执行顺序和对外返回值。生命周期读取切换条件，通过各组操作交接状态。
+- [x] 每组迁移后运行对应的会话、队列、预设、知识或执行回归。用同一会话预设重建保留附件和目标打开失败恢复原会话验证状态交接。
 
 ### 3A1. 收拢 Host 会话切换、关闭和删除
 

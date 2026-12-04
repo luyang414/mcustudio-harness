@@ -1,8 +1,8 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
-import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
-import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
-  type CodingQueueRecovery, type CodingQuery, type CodingQueryResult, type CodingTurnChangesDiff,
-  type CodingTurnChangesSummary, type ApprovalView as ProtocolApprovalView, type CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
+import { SUBMISSION_LIMIT, submissionDigest, type CodingSubmission, type CodingSubmissions } from './coding-submissions.js'
+import type { CodingChangePreview, CodingQuestionRef, CodingQuestionSubmission,
+  CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
+  CodingTurnChangesSummary, ApprovalView as ProtocolApprovalView, CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
@@ -22,7 +22,6 @@ import {
   searchWorkspace,
   transcriptOf,
   type BackgroundJobManager,
-  type TranscriptMessage,
 } from '@agent-desktop/agent-host'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
@@ -30,7 +29,7 @@ import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
 import { isPathInside, optionalAbsolutePath, protectedWorkspaceName, workspaceIdForRoot, workspacePath } from '@agent-desktop/workspace-fs'
 import { resolveStateRoot } from './state-root.js'
 import type { CodingApprovalDecision, CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
-  CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
+  CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingTerminalView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
   defaultAgentDir,
@@ -106,9 +105,8 @@ import {
   type KnowledgeSkillEntry,
   type KnowledgeSkillPin,
   type KnowledgeSnapshot,
-  type ClockInputs,
 } from './knowledge/index.js'
-import { removeStoredKnowledgeBinding } from './knowledge/session-binding.js'
+import { SessionKnowledgeRuntime } from './knowledge/session-runtime.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
@@ -117,8 +115,10 @@ import { requiresDeviceApproval } from './command-approval.js'
 import { classifyCommand } from './command-operation.js'
 import { buildCommandApproval, type BuildCommandApproval } from './build-command-approval.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
-import { TurnChangesRecorder } from './turn-changes.js'
-import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
+import { SessionRuntime } from './session/runtime.js'
+import { CodingSubmissionQueue } from './session/submission-queue.js'
+import { CodingTurnRuntime, type GitWorktreeSnapshot } from './session/turn-runtime.js'
+import { ATTACHMENT_METADATA, CodingSessionAttachments, committedImage, committedToolImage, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
   type HostService,
@@ -467,22 +467,6 @@ async function gitInfoAttributesUnsafe(workspaceRoot: string): Promise<boolean> 
   } catch { return false }
 }
 
-type GitSnapshotState = 'available' | 'not-repository' | 'unavailable' | 'failed'
-interface GitWorktreeSnapshot {
-  readonly state: GitSnapshotState
-  readonly entries: ReadonlyMap<string, string>
-  /** 归一化键对应的原始路径拼写，供 Windows 大小写不敏感比较后仍按真实文件名读取。 */
-  readonly names?: ReadonlyMap<string, string>
-  readonly index: ReadonlyMap<string, string>
-  readonly truncated: boolean
-  readonly indexTruncated: boolean
-  /** 读取时的 HEAD 提交；用于识别轮次内产生的提交（撤回不能跨提交恢复）。 */
-  readonly head?: string
-  /** 工作区相对仓库根的前缀；用于把状态路径还原成 `rev:path`。 */
-  readonly prefix?: string
-  readonly message?: string
-}
-
 /** 合并 git 失败时的 stdout/stderr/message，用于区分非仓库、命令缺失和超时。 */
 function gitSnapshotErrorText(error: unknown): string {
   const record = error as { stdout?: unknown; stderr?: unknown; message?: unknown }
@@ -785,6 +769,11 @@ class CodingApprovalGate implements ApprovalGate {
     this.rememberedBuilds.clear()
   }
 
+  closeSession(): void {
+    this.cancelAll()
+    this.clearBuildPermissions()
+  }
+
   cancelAll(): void {
     for (const entry of this.pending.values()) {
       entry.resolve({ status: 'aborted', reason: 'cancelled' })
@@ -825,17 +814,6 @@ function subagentMaxConcurrent(env: NodeJS.ProcessEnv): 1 | 2 {
   throw new Error('MCU_CODING_SUBAGENTS_MAX_CONCURRENT must be 1 or 2')
 }
 
-interface CodingRunState {
-  runId: string
-  turnId?: string
-  messageTurnId?: string
-  settlement?: CodingSettlementView
-  attachmentDisplay?: CodingPromptAttachments
-  state: 'idle' | 'running' | 'cancelled' | 'failed'
-  startedAt: number
-
-}
-
 function absoluteEnvPath(env: NodeJS.ProcessEnv, name: string): string | undefined {
   return optionalAbsolutePath(name, env[name])
 }
@@ -874,11 +852,11 @@ export function createCodingService(
   const templateReviewFile = generatorReviewFile(env, knowledgeReviewFile)
   const openKnowledgeStore = (): KnowledgeSkillStore | undefined =>
     knowledgeStoreRoot === undefined ? undefined : new KnowledgeSkillStore({ root: knowledgeStoreRoot })
+  const sessionKnowledge = new SessionKnowledgeRuntime(stateRoot)
   const discardSessionKnowledge = (id: string, store = openKnowledgeStore()): void => {
     const file = sessionFileFor(agentDir, id)
     rmSync(file, { force: true })
-    removeStoredKnowledgeBinding(stateRoot, id)
-    store?.removeReference(file, 'session')
+    sessionKnowledge.removeStored(id, file, store)
   }
   const globalPromptDir = join(piAgentDir ?? defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
@@ -911,7 +889,7 @@ export function createCodingService(
     && !existsSync(sessionFileFor(agentDir, config.sessionId)) ? config.sessionId : undefined
   let startupBlankClaimed = false
   const sessions = new Map<string, CodingSessionIndexRow>(initialSessions.map((entry) => [entry.id, entry]))
-  let activeSessionId = sessions.has(config.sessionId) ? config.sessionId : (initialSessions[0]?.id ?? config.sessionId)
+  const runtime = new SessionRuntime(agentDir, sessions.has(config.sessionId) ? config.sessionId : (initialSessions[0]?.id ?? config.sessionId))
   /**
    * Resolve the preset committed for a session. Legacy rows without a value
    * use MCU; an unknown or malformed saved value must fail instead of silently
@@ -932,7 +910,7 @@ export function createCodingService(
     if (!resolved.ok) throw new Error(resolved.message)
     return resolved.preset
   }
-  const currentPreset = (): AgentPresetDefinition => presetFor(activeSessionId)
+  const currentPreset = (): AgentPresetDefinition => presetFor(runtime.id)
   /** New-session default from user preferences; invalid or missing falls back to mcu. */
   const preferredDefaultPreset = (): AgentPresetDefinition => {
     const preferred = readHostPreferences(workspaceRoot, env).defaultAgentPreset
@@ -944,8 +922,8 @@ export function createCodingService(
     return fallback.preset
   }
   const sessionCapabilities = readCodingCapabilities(stateRoot)
-  let goal = sessionCapabilities.get(activeSessionId)?.goal ?? null
-  let planMode = sessionCapabilities.get(activeSessionId)?.planMode ?? false
+  let goal = sessionCapabilities.get(runtime.id)?.goal ?? null
+  let planMode = sessionCapabilities.get(runtime.id)?.planMode ?? false
   const readOnlyLimit = env.MCU_SANDBOX_MODE === 'read-only'
   /** 旧工作区权限文件：只读兼容，不再写入（见 PREFERENCES_MIGRATED_FILE）。 */
   const legacyPermissionFile = join(stateRoot, 'config', LEGACY_PERMISSION_FILE)
@@ -966,13 +944,13 @@ export function createCodingService(
     renameSync(temporary, file)
   }
   const persistCapabilities = (): void => {
-    sessionCapabilities.set(activeSessionId, { goal: goal === null ? null : { ...goal, activation: 'disarmed' }, planMode })
+    sessionCapabilities.set(runtime.id, { goal: goal === null ? null : { ...goal, activation: 'disarmed' }, planMode })
     writeCapabilities()
   }
   /** 权限只写工作区外的用户级授权文件，不进入工作区可伪造的能力文件。 */
   const recordSessionPermission = (mode: CodingPermissionMode): void => {
-    grantedSessionPermissions.set(activeSessionId, mode)
-    writeSessionPermissionGrant(workspaceRoot, workspaceId, activeSessionId, mode, env)
+    grantedSessionPermissions.set(runtime.id, mode)
+    writeSessionPermissionGrant(workspaceRoot, workspaceId, runtime.id, mode, env)
   }
   const loadCapabilities = (sessionId: string): void => {
     const current = sessionCapabilities.get(sessionId)
@@ -1029,74 +1007,14 @@ export function createCodingService(
     if (isPermissionMode(fallback)) { applyPermission(fallback, 'default'); return }
     applyPermission('workspace-write', 'fallback')
   }
-  let sessionFile = sessionFileFor(agentDir, activeSessionId)
-  let knowledgeBindingView: CodingKnowledgeBindingView | undefined
-  let activeKnowledgeSnapshot: KnowledgeSnapshot | undefined
-  let activeKnowledgeLeaseProblem: string | undefined
-  let activeKnowledgeClock: ClockInputs | undefined
-  let legacyKnowledgeSnapshot: KnowledgeSnapshot | undefined
-  let knowledgeTurnLease: (() => void) | undefined
-  const releaseKnowledgeTurnLease = (): void => {
-    const release = knowledgeTurnLease
-    knowledgeTurnLease = undefined
-    try { release?.() } catch { /* A stale lease is harmless; uninstall fails closed. */ }
-  }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const commandApproval = (): CommandApprovalPolicy => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto'
   const approvals = new CodingApprovalGate(workspaceRoot, commandApproval, request => permissionMode === 'workspace-write' ? buildCommandApproval(
     workspaceRoot, request, embeddedSkillsRoot, trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '',
   ) : undefined)
   let mcp: McpManager | undefined
-  let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
-  const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
-  const liveToolCalls = new Map<string, typeof toolCalls[number]>()
-  const toolInputs = new Map<string, Pick<ToolRunEvidence, 'args' | 'operation'>>()
-  let toolEvidence: ToolRunEvidence[] = []
-  let claimGuardAttempts = 0
-  let sourceChangedAfterBuild = false
-  let transcript: TranscriptMessage[] = []
-  const changedFiles = new Set<string>()
-  /** Per-session changed-file summaries; like DSH they live until the Session or Host is disposed. */
-  const turnChangeRecorders = new Map<string, TurnChangesRecorder>()
-  const turnChangesFor = (sessionId: string): TurnChangesRecorder => {
-    let recorder = turnChangeRecorders.get(sessionId)
-    if (recorder === undefined) {
-      const root = workspaceRoot
-      recorder = new TurnChangesRecorder({
-        readBlob: (rev, path, prefix) => readGitBlob(root, prefix, rev, path),
-        warn: message => { console.warn(message) },
-      })
-      turnChangeRecorders.set(sessionId, recorder)
-    }
-    return recorder
-  }
-  const disposeTurnChanges = (sessionId: string): void => {
-    const recorder = turnChangeRecorders.get(sessionId)
-    if (recorder === undefined) return
-    turnChangeRecorders.delete(sessionId)
-    void recorder.dispose()
-  }
-  const fileBackups = new Map<string, Buffer | null | 'directory'>()
-  const fileAfterChanges = new Map<string, Buffer | null>()
-  const fileConflicts = new Set<string>()
-  const movePairs: Array<{ from: string; to: string }> = []
-  let fileSnapshotVersion = 0
-  /** 每轮 submit 开始时的 Git 工作区状态；非 Git 工作区也可能是 unavailable/not-repository。 */
-  let turnBaseline: GitWorktreeSnapshot | undefined
-  /** 轮次结算时的 Git 工作区快照；用于固定本轮改动归类，后续刷新不能把它改成“本轮出现”。 */
-  let turnEndSnapshot: GitWorktreeSnapshot | undefined
-  const clearFileSnapshots = (keepBaseline = false): void => {
-    fileSnapshotVersion += 1
-    fileBackups.clear()
-    fileAfterChanges.clear()
-    fileConflicts.clear()
-    movePairs.length = 0
-    // 撤回只结束本轮快照；保留基线和结算快照，面板刷新后仍能正确归类。
-    if (!keepBaseline) {
-      turnBaseline = undefined
-      turnEndSnapshot = undefined
-    }
-  }
+  let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
+  const execution = new CodingTurnRuntime((rev, path, prefix) => readGitBlob(workspaceRoot, prefix, rev, path))
   /** Windows 文件系统大小写不敏感：同一文件的不同输入大小写必须共用一份备份/冲突状态。 */
   const fileKey = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
   /** 移动链 a→b→c 必须作为一个连通组检查和恢复；共享路径不能覆盖前一条关系。 */
@@ -1114,7 +1032,7 @@ export function createCodingService(
       const b = find(right)
       if (a !== b) parent.set(a, b)
     }
-    for (const pair of movePairs) { parent.set(pair.from, parent.get(pair.from) ?? pair.from); parent.set(pair.to, parent.get(pair.to) ?? pair.to); union(pair.from, pair.to) }
+    for (const pair of execution.movePairs) { parent.set(pair.from, parent.get(pair.from) ?? pair.from); parent.set(pair.to, parent.get(pair.to) ?? pair.to); union(pair.from, pair.to) }
     const groups = new Map<string, string[]>()
     for (const key of parent.keys()) {
       const root = find(key)
@@ -1128,8 +1046,6 @@ export function createCodingService(
     if (before === null || expected === null) return before === expected
     return before.equals(expected)
   }
-  let session: HostSessionHandle | undefined
-  let unsubscribeEvents: (() => void) | undefined
   let binding: ModelBinding | undefined
   /** 绑定成功且已确认有凭据（供快照 configured 使用；单次装配后固定）。 */
   let bindingConfigured = false
@@ -1145,90 +1061,27 @@ export function createCodingService(
   let eventStore: SemanticEventStore | undefined
   let modelConfig: ModelProviderConfig | undefined = config.model
   let status: SessionStatusView = { status: 'idle', mode: 'coding' }
-  let run: CodingRunState | undefined
-  /** Pi's turn id for the active user message; `run.messageTurnId` is the message id. */
-  let activeTurnKey: string | undefined
-  const runIsRunning = (): boolean => run?.state === 'running'
   let started = false
   let disposed = false
-  let streamingAssistant = ''
-  let history: readonly HostMessageEntry[] = []
-  /** Completed top-level turns in the active Pi session; the next prompt is one more. */
-  let historyTurnCount = 0
-  let modelRetries = restoreModelRetries([])
-  const attachmentDrafts = new CodingAttachmentDrafts()
-  let attachmentMetadata = new Map<string, CodingPromptAttachments>()
-  let backgroundJobs: BackgroundJobManager | undefined
+  const attachmentsState = new CodingSessionAttachments()
   const projectSnapshot = createCodingSnapshotProjection()
-  const supportsImages = () => session?.session.model?.input.includes('image') === true
-  let streamingMessage: Extract<HostMessageEntry['message'], { role: 'assistant' }> | undefined
+  const supportsImages = () => runtime.handle?.session.model?.input.includes('image') === true
   let lastError: string | undefined
-  let turn: Promise<void> | undefined
-/** 回合结束后的清理；不计入“仍在执行”，但 prompt 要等它完成再返回。 */
-let turnEnding: Promise<void> | undefined
-/** 仅在结算扫描 Git 结束快照期间存在；运行中的模型回合不设置。 */
-let turnEndScan: Promise<void> | undefined
-/**
- * Serializes first-turn submission with preset changes. The gate is held until
- * the first run is committed or the preparation fails, so a preset rebuild and
- * a prompt cannot interleave between validation and Pi session creation.
- */
-let firstTurnQueue: Promise<void> = Promise.resolve()
-const acquireFirstTurnGate = async (): Promise<() => void> => {
-  let release!: () => void
-  const slot = new Promise<void>((resolve) => { release = resolve })
-  const previous = firstTurnQueue
-  firstTurnQueue = slot
-  await previous
-  return release
-}
-/** 仅在 `turn` 已清空、结算清理尚未完成的阶段为真；运行中的回合不设置。 */
-const finalizing = (): boolean => turn === undefined && turnEnding !== undefined
-const settleFinalizing = async (): Promise<void> => {
-  if (!finalizing()) return
-  const ending = turnEnding
-  if (ending !== undefined) await ending.catch(() => undefined)
-}
-  /** 新轮次正在捕获 Git 基线；此时不能把 run 标成 running，也不能接收下一条消息。 */
-  let turnStarting = false
-  /** 等待基线期间到达的停止请求；基线结束后必须让本次提交失效。 */
-  let pendingTurnStart: { aborted: boolean } | undefined
   let capabilitiesRefreshPending = false
   let compacting = false
   let refreshingResources = false
   /** A preset rebuild is in progress; do not publish the candidate before its index commit. */
   let presetChanging = false
-  let turnFailure: unknown
-  /**
-   * Pi 队列（运行中发送的 followUp / steer 消息）的镜像，供 DSH 队列条渲染与 updateQueue 定位。
-   * 来自 Pi 的 `queue_update` 事件；字符串无 id，这里以通道、同文本序号与摘要构造有界稳定 id。
-   */
-  const questions = new CodingQuestions(rows => { session?.appendMetadata(QUESTION_METADATA, rows) }, question => {
+  const questions = new CodingQuestions(rows => { runtime.handle?.appendMetadata(QUESTION_METADATA, rows) }, question => {
     if (question.status === 'cancelled') {
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
-      void session?.session.abort()
+      void runtime.handle?.session.abort()
     }
     notify()
   })
-  let queueItems: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
-  let queueRecovery: CodingQueueRecovery | undefined
-  let submissions: CodingSubmissions | undefined
+  const queue = new CodingSubmissionQueue(stateRoot)
   let sessionNetlist: { sessionId: string; draft: SessionNetlist } | undefined
-  const activeNetlist = () => sessionNetlist?.sessionId === activeSessionId && !disposed ? sessionNetlist.draft : undefined
-  let submissionRecovery: CodingQueueRecovery | undefined
-  /** An unreadable submission journal must keep the preset locked (fail closed). */
-  let submissionJournalBroken = false
-  const durableQueue = new Map<string, { token: string; text: string }>()
-  const dispatchedSubmissions = new Set<string>()
-  const durableSteering = new Map<string, { token: string; text: string }>()
-  let cancelPendingSubmissions = false
-  let rebuildingQueue = false
-  let queueOperations: Promise<void> = Promise.resolve()
-  const serializeQueueOperation = <T>(operation: () => Promise<T>): Promise<T> => {
-    const result = queueOperations.then(operation, operation)
-    queueOperations = result.then(() => undefined, () => undefined)
-    return result
-  }
+  const activeNetlist = () => sessionNetlist?.sessionId === runtime.id && !disposed ? sessionNetlist.draft : undefined
   // 提供方设置：一个按需创建、与会话 binding 分离的 ModelRuntime，读 Pi 原生 auth/models 文件。
   const providerPaths: ProviderPaths = defaultProviderPaths(piAgentDir)
   let providerRuntime: Promise<ModelRuntime> | undefined
@@ -1303,31 +1156,31 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   const snapshot = (): HostSnapshot => {
-    const contextUsage = session?.contextUsage()
+    const contextUsage = runtime.handle?.contextUsage()
     const modelApi = modelConfig?.api ?? binding?.model.api
-    const activeEntry = sessions.get(activeSessionId)
+    const activeEntry = sessions.get(runtime.id)
     const activePresetProblem = savedPresetProblem(activeEntry)
-    const runState = run?.state === 'running'
+    const runState = execution.run?.state === 'running'
       ? 'running'
-      : run?.state === 'cancelled'
+      : execution.run?.state === 'cancelled'
         ? 'cancelled'
-        : run?.state === 'failed'
+        : execution.run?.state === 'failed'
           ? 'failed'
           : 'idle'
-    const turnChanges = turnChangeRecorders.get(activeSessionId)
+    const turnChanges = execution.changes(runtime.id)
     const { messages, journal } = projectSnapshot([
-      history, streamingMessage, runState === 'running', liveToolCalls.values(), attachmentMetadata, modelRetries, supportsImages(),
+      execution.history, execution.streamingMessage, runState === 'running', execution.liveToolCalls.values(), attachmentsState.messages, execution.modelRetries, supportsImages(),
     ], {
-      ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
-      ...(runState === 'running' && activeTurnKey !== undefined ? { activeMessageTurnId: activeTurnKey } : {}),
+      ...(runState === 'running' && execution.run?.turnId !== undefined ? { activeTurnId: execution.run.turnId } : {}),
+      ...(runState === 'running' && execution.activeTurnKey !== undefined ? { activeMessageTurnId: execution.activeTurnKey } : {}),
       ...(turnChanges === undefined ? {} : { changesByTurnId: turnChanges.changedTurns, changesRevision: turnChanges.revision }),
     })
     turnChanges?.noteSequences(journal.records)
-    const todos = session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos'))
+    const todos = runtime.handle === undefined ? undefined : latestStoredTodos(runtime.handle.readMetadata('desktop.todos'))
     const agentStatus = formatAgentStatus({
       permission: permissionMode,
       planMode,
-      changedFiles: [...changedFiles],
+      changedFiles: [...execution.changedFiles],
       ...(goal == null ? {} : { goal: { objective: goal.objective, phase: goal.phase } }),
       ...(goal?.blockedReason === undefined ? {} : { unresolved: [goal.blockedReason.message] }),
       ...(todos === undefined ? {} : {
@@ -1349,11 +1202,7 @@ const settleFinalizing = async (): Promise<void> => {
         text: agentStatus,
       }],
     } : message)
-    const visibleRecovery = queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined
-      ? queueRecovery : submissionRecovery ?? queueRecovery
-    const visibleQueue = [...[...durableSteering].map(([requestId, { token, text }]) => ({ id: 's:' + token, requestId, text, lane: 'steer' as const })),
-      ...queueItems, ...[...durableQueue].map(([requestId, { token, text }]) => ({ id: 's:' + token,
-      text, requestId, lane: 'follow-up' as const }))]
+    const { items: visibleQueue, recovery: visibleRecovery } = queue.view()
     const boardImport = activeNetlist()?.view
     return {
       connected: true,
@@ -1363,23 +1212,23 @@ const settleFinalizing = async (): Promise<void> => {
         level: enforcementSummary.level,
         reasons: [...enforcementSummary.reasons],
       },
-      pending: approvals.views().map((view) => ({ ...view, runId: run?.runId ?? config.runId })),
-      changedFiles: [...changedFiles],
+      pending: approvals.views().map((view) => ({ ...view, runId: execution.run?.runId ?? config.runId })),
+      changedFiles: [...execution.changedFiles],
       mcp: mcp?.health() ?? [],
       session: { ...status },
       recovery: { orphanRuns: [], unknownExecutions: [] },
-      transcript: [...transcript],
+      transcript: [...execution.transcript],
       coding: {
         workspaceRoot,
         workspaceId,
-        sessionId: activeSessionId,
+        sessionId: runtime.id,
         ...(boardImport === undefined ? {} : { boardImport }),
-        ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
-        ...(runState === 'running' && activeTurnKey !== undefined ? { activeMessageTurnId: activeTurnKey } : {}),
+        ...(runState === 'running' && execution.run?.turnId !== undefined ? { activeTurnId: execution.run.turnId } : {}),
+        ...(runState === 'running' && execution.activeTurnKey !== undefined ? { activeMessageTurnId: execution.activeTurnKey } : {}),
         // A settlement exists as soon as the model loop ends, but the Host still
         // records changes and refreshes model capabilities. Publish it with the
         // first idle view so observers cannot act on a half-finalized turn.
-        ...(run?.settlement === undefined || runState === 'running' ? {} : { settlement: run.settlement }),
+        ...(execution.run?.settlement === undefined || runState === 'running' ? {} : { settlement: execution.run.settlement }),
         ...(modelConfig === undefined
           ? {}
           : {
@@ -1387,7 +1236,7 @@ const settleFinalizing = async (): Promise<void> => {
                 providerId: modelConfig.providerId,
                 modelId: modelConfig.modelId,
                 reasoningEfforts: binding?.thinkingLevels ?? [],
-                ...(explicitReasoning(session) === undefined ? {} : { reasoningEffort: explicitReasoning(session)! }),
+                ...(explicitReasoning(runtime.handle) === undefined ? {} : { reasoningEffort: explicitReasoning(runtime.handle)! }),
                 ...(modelApi === undefined ? {} : { api: modelApi }),
                 ...(modelConfig.baseUrl === undefined ? {} : { baseUrl: modelConfig.baseUrl }),
                 displayName: binding?.config.metadataOverride?.name ?? modelConfig.displayName ?? binding?.model.name ?? modelConfig.modelId,
@@ -1400,7 +1249,7 @@ const settleFinalizing = async (): Promise<void> => {
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
         questions: questions.views(),
         submissionReceipts: true,
-        toolCalls: toolCalls.map((call) => ({ ...call })),
+        toolCalls: execution.toolCalls.map((call) => ({ ...call })),
         messages: messagesWithStatus,
         journal,
         sessions: [...sessions.values()].map(({ agentPresetRaw: _raw, ...row }) => row),
@@ -1408,15 +1257,15 @@ const settleFinalizing = async (): Promise<void> => {
         ...(activePresetProblem === undefined && activeEntry?.agentPreset === undefined
           ? { agentPreset: DEFAULT_AGENT_PRESET } : {}),
         agentPresets: agentPresetRoster(),
-        agentPresetLocked: history.length > 0 || turnStarting || turn !== undefined || run?.state === 'running' || presetChanging || submissions?.pending === true || submissionJournalBroken,
-        agentPresetReusable: startupBlankId !== undefined && !startupBlankClaimed && activeSessionId === startupBlankId
-          && session !== undefined && status.status === 'ready'
-          && history.length === 0 && !turnStarting && turn === undefined && run?.state !== 'running' && !compacting
-          && !refreshingResources && !finalizing() && !presetChanging && submissions?.pending !== true
-          && !submissionJournalBroken
-          && durableQueue.size === 0 && activeEntry?.blank !== false && activePresetProblem === undefined,
+        agentPresetLocked: execution.history.length > 0 || execution.turnStarting || execution.turn !== undefined || execution.run?.state === 'running' || presetChanging || queue.submissions?.pending === true || queue.journalBroken,
+        agentPresetReusable: startupBlankId !== undefined && !startupBlankClaimed && runtime.id === startupBlankId
+          && runtime.handle !== undefined && status.status === 'ready'
+          && execution.history.length === 0 && !execution.turnStarting && execution.turn === undefined && execution.run?.state !== 'running' && !compacting
+          && !refreshingResources && !execution.finalizing() && !presetChanging && queue.submissions?.pending !== true
+          && !queue.journalBroken
+          && queue.durableQueue.size === 0 && activeEntry?.blank !== false && activePresetProblem === undefined,
         ...(activePresetProblem === undefined ? {} : { agentPresetBroken: activePresetProblem }),
-        ...(knowledgeBindingView === undefined ? {} : { knowledgeBinding: knowledgeBindingView }),
+        ...(sessionKnowledge.view === undefined ? {} : { knowledgeBinding: sessionKnowledge.view }),
         ...(contextUsage === undefined ? {} : { contextUsage: {
           ...contextUsage,
           percent: contextUsage.percent === null ? null : Math.min(100, Math.max(0, Math.round(contextUsage.percent))),
@@ -1426,7 +1275,7 @@ const settleFinalizing = async (): Promise<void> => {
         planMode,
         ...(todos === undefined ? {} : { todos }),
         ...(terminal?.view() === undefined ? {} : { terminal: terminal?.view() as CodingTerminalView }),
-        ...(streamingAssistant === '' ? {} : { streamingText: streamingAssistant }),
+        ...(execution.streamingAssistant === '' ? {} : { streamingText: execution.streamingAssistant }),
         ...(visibleQueue.length === 0 && visibleRecovery === undefined ? {} : { queue: { items: visibleQueue.map(item => ({ ...item })), ...(visibleRecovery === undefined ? {} : { recovery: visibleRecovery }) } }),
       },
     }
@@ -1438,49 +1287,30 @@ const settleFinalizing = async (): Promise<void> => {
   }
   const reconcileSubmission = (entry: HostMessageEntry, handle: HostSessionHandle): void => {
     const identity = entry.submission
-    const row = identity === undefined ? undefined : submissions?.find(identity.requestId)
-    if (row === undefined || submissions === undefined || identity?.sessionId !== activeSessionId || row.token !== identity.token || row.state === 'consumed') return
+    const row = identity === undefined ? undefined : queue.submissions?.find(identity.requestId)
+    if (row === undefined || queue.submissions === undefined || identity?.sessionId !== runtime.id || row.token !== identity.token || row.state === 'consumed') return
     saveSubmissionAttachment(row, entry, handle)
-    submissions.reconcile(row, entry)
-    dispatchedSubmissions.delete(row.requestId)
-    durableSteering.delete(row.requestId)
-    submissionRecovery = submissions.recovery()
+    queue.submissions.reconcile(row, entry)
+    queue.dispatched.delete(row.requestId)
+    queue.durableSteering.delete(row.requestId)
+    queue.submissionRecovery = queue.submissions.recovery()
   }
   const saveSubmissionAttachment = (row: NonNullable<ReturnType<CodingSubmissions['find']>>, entry: HostMessageEntry, handle: HostSessionHandle): void => {
-    if (attachmentMetadata.has(entry.id)) return
+    if (attachmentsState.messages.has(entry.id)) return
     let display: CodingPromptAttachments | undefined
-    try { display = submissions?.payload(row)?.attachment?.display } catch { /* Pi retains any embedded bytes. */ }
+    try { display = queue.submissions?.payload(row)?.attachment?.display } catch { /* Pi retains any embedded bytes. */ }
     if (display !== undefined) {
       handle.appendMetadata(ATTACHMENT_METADATA, { messageId: entry.id, display })
-      attachmentMetadata.set(entry.id, display)
+      attachmentsState.remember(entry.id, display)
     }
-  }
-  /**
-   * Pi 队列字符串 → 稳定 id 的队列镜像（steering 先于 followUp，与 Pi 投递顺序一致）。
-   * id 由「通道 + 文本 + 同文本序号」确定性派生，使 clearQueue/重投后的 queue_update 仍得到
-   * 相同 id，前端在编辑/删除/插话期间保持稳定定位。
-   */
-  const syncQueue = (steering: readonly string[], followUp: readonly string[]): void => {
-    const next: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
-    const seen = new Map<string, number>()
-    const take = (text: string, lane: 'follow-up' | 'steer') => {
-      const key = `${lane}\u0000${text}`
-      const occurrence = seen.get(key) ?? 0
-      seen.set(key, occurrence + 1)
-      const digest = createHash('sha256').update(text).digest('hex').slice(0, 32)
-      next.push({ id: `q:${lane}:${occurrence}:${digest}`, text, lane })
-    }
-    for (const text of steering) take(text, 'steer')
-    for (const text of followUp) take(text, 'follow-up')
-    queueItems = next
   }
   const updateSessionSummary = () => {
-    const entry = sessions.get(activeSessionId)
+    const entry = sessions.get(runtime.id)
     if (entry === undefined) return
     const createdAt = entry.createdAt ?? Date.now()
-    const updatedAt = history.reduce((latest, row) => Math.max(latest,
+    const updatedAt = execution.history.reduce((latest, row) => Math.max(latest,
       'timestamp' in row.message && typeof row.message.timestamp === 'number' ? row.message.timestamp : 0), entry.updatedAt ?? createdAt)
-    const blank = history.length === 0
+    const blank = execution.history.length === 0
     if (entry.createdAt === createdAt && entry.updatedAt === updatedAt && entry.blank === blank) return
     sessions.set(entry.id, { ...entry, createdAt, updatedAt, blank })
     try {
@@ -1518,10 +1348,10 @@ const settleFinalizing = async (): Promise<void> => {
   }
   const configuredCatalog = async () => listModelCatalog(await getProviderRuntime(), currentModelOverrides())
   const refreshModelMetadata = (): void => {
-    const handle = session
+    const handle = runtime.handle
     const current = binding
     if (disposed || status.status !== 'ready' || handle === undefined || current === undefined
-      || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return
+      || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return
     const override = currentModelOverrides()(current.config.providerId, current.config.modelId)
     if (JSON.stringify(current.config.metadataOverride) === JSON.stringify(override)) return
     const next = reconfigureModelMetadata(current, override)
@@ -1530,10 +1360,13 @@ const settleFinalizing = async (): Promise<void> => {
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
     notify()
   }
-  /** 装配模型 binding；无凭据时回退到目录里已配置凭据的模型，仍失败才保留未配置原因。 */
-  const bindModel = async (next: ModelProviderConfig, allowFallback = true): Promise<boolean> => {
+  const disposeModelBinding = (): void => {
     binding?.dispose()
     binding = undefined
+  }
+  /** 装配模型 binding；无凭据时回退到目录里已配置凭据的模型，仍失败才保留未配置原因。 */
+  const bindModel = async (next: ModelProviderConfig, allowFallback = true): Promise<boolean> => {
+    disposeModelBinding()
     bindingConfigured = false
     modelConfig = next
     const override = currentModelOverrides()(next.providerId, next.modelId)
@@ -1631,11 +1464,11 @@ const settleFinalizing = async (): Promise<void> => {
 
   const eventText = (event: SessionEvent): void => {
     if (event.type === 'auto_retry_start') {
-      const handle = session
+      const handle = runtime.handle
       queueMicrotask(() => {
-        if (session !== handle || handle === undefined) return
-        history = handle.messageHistory()
-        modelRetries = restoreModelRetries(eventStore?.read(activeSessionId) ?? [])
+        if (runtime.handle !== handle || handle === undefined) return
+        execution.history = handle.messageHistory()
+        execution.modelRetries = restoreModelRetries(eventStore?.read(runtime.id) ?? [])
         notify()
       })
       return
@@ -1644,19 +1477,19 @@ const settleFinalizing = async (): Promise<void> => {
       const { toolCallId: id, toolName: name } = event
       const input = event.args ?? {}
       const args = toolViewArgs(name, input)
-      const index = toolCalls.findIndex((call) => call.id === id)
+      const index = execution.toolCalls.findIndex((call) => call.id === id)
       const call = { id, name, status: 'running' as const, args }
-      if (index === -1) toolCalls.push(call)
-      else toolCalls[index] = call
-      liveToolCalls.set(id, call)
-      toolInputs.set(id, name === 'exec_command'
+      if (index === -1) execution.toolCalls.push(call)
+      else execution.toolCalls[index] = call
+      execution.liveToolCalls.set(id, call)
+      execution.toolInputs.set(id, name === 'exec_command'
         ? { args: input, operation: classifyCommand(input, workspaceRoot).kind }
         : { args })
       notify()
       return
     }
     if (event.type === 'tool_execution_update') {
-      const call = liveToolCalls.get(event.toolCallId)
+      const call = execution.liveToolCalls.get(event.toolCallId)
       if (call !== undefined) {
         call.args = toolViewArgs(call.name, event.args ?? call.args)
         Object.assign(call, toolResultFields(event.partialResult, false, false, event.toolCallId), { status: 'running' })
@@ -1665,10 +1498,10 @@ const settleFinalizing = async (): Promise<void> => {
       return
     }
     if (event.type === 'tool_execution_end') {
-      const call = liveToolCalls.get(event.toolCallId)
+      const call = execution.liveToolCalls.get(event.toolCallId)
       const fields = toolResultFields(event.result, event.isError, false, event.toolCallId)
       if (call !== undefined) Object.assign(call, fields)
-      const input = toolInputs.get(event.toolCallId) ?? { args: {} }
+      const input = execution.toolInputs.get(event.toolCallId) ?? { args: {} }
       const evidence: ToolRunEvidence = {
         tool: event.toolName,
         ...input,
@@ -1676,60 +1509,60 @@ const settleFinalizing = async (): Promise<void> => {
         ...(fields.exitCode === undefined ? {} : { exitCode: fields.exitCode }),
         ...(fields.result === undefined ? {} : { output: fields.result }),
       }
-      toolEvidence.push(evidence)
-      if (isSourceEditTool(event.toolName)) sourceChangedAfterBuild = true
-      if (isSuccessfulBuild(evidence, workspaceRoot)) sourceChangedAfterBuild = false
-      toolInputs.delete(event.toolCallId)
+      execution.toolEvidence.push(evidence)
+      if (isSourceEditTool(event.toolName)) execution.sourceChangedAfterBuild = true
+      if (isSuccessfulBuild(evidence, workspaceRoot)) execution.sourceChangedAfterBuild = false
+      execution.toolInputs.delete(event.toolCallId)
       notify()
       return
     }
     if (event.type === 'message_start' || event.type === 'message_update') {
       if (event.message.role !== 'assistant') return
-      streamingMessage = event.message
+      execution.streamingMessage = event.message
       if (event.type === 'message_update' && event.assistantMessageEvent.type === 'text_delta') {
-        streamingAssistant += event.assistantMessageEvent.delta
+        execution.streamingAssistant += event.assistantMessageEvent.delta
       }
       notify()
       return
     }
     if (event.type === 'message_end') {
-      const handle = session
+      const handle = runtime.handle
       if (handle === undefined) return
       const { message } = event
       // Pi emits message_end immediately before appending the entry to the active branch.
       queueMicrotask(() => {
-        if (session !== handle) return
-        history = handle.messageHistory()
+        if (runtime.handle !== handle) return
+        execution.history = handle.messageHistory()
         updateSessionSummary()
-        if (message.role === 'user' && run?.state === 'running') {
-          const persisted = history.at(-1)
+        if (message.role === 'user' && execution.run?.state === 'running') {
+          const persisted = execution.history.at(-1)
           if (persisted?.message.role === 'user') {
-            run.messageTurnId = persisted.id
-            activeTurnKey = projectCodingMessages([persisted], undefined, false, [])[0]?.turnId
+            execution.run.messageTurnId = persisted.id
+            execution.activeTurnKey = projectCodingMessages([persisted], undefined, false, [])[0]?.turnId
             try { reconcileSubmission(persisted, handle) }
             catch { status = { ...status, error: '无法保存提交回执；重试时将核对会话记录。' } }
-            if (run.attachmentDisplay !== undefined) {
-              const display = run.attachmentDisplay
-              delete run.attachmentDisplay
-              attachmentMetadata.set(persisted.id, display)
+            if (execution.run.attachmentDisplay !== undefined) {
+              const display = execution.run.attachmentDisplay
+              delete execution.run.attachmentDisplay
+              attachmentsState.remember(persisted.id, display)
               try { handle.appendMetadata(ATTACHMENT_METADATA, { messageId: persisted.id, display }) }
               catch { status = { ...status, error: 'Attachment display metadata could not be saved' } }
             }
           }
         }
-        if (message.role === 'toolResult') liveToolCalls.delete(message.toolCallId)
+        if (message.role === 'toolResult') execution.liveToolCalls.delete(message.toolCallId)
         if (message.role === 'assistant') {
           const text = toolText(message)
-          if (text !== '') transcript = [...transcript, { role: 'assistant', text }]
-          streamingMessage = undefined
-          streamingAssistant = ''
+          if (text !== '') execution.transcript = [...execution.transcript, { role: 'assistant', text }]
+          execution.streamingMessage = undefined
+          execution.streamingAssistant = ''
         }
         notify()
       })
       return
     }
     if (event.type === 'agent_start') {
-      if (run !== undefined) run.state = 'running'
+      if (execution.run !== undefined) execution.run.state = 'running'
       notify()
       return
     }
@@ -1740,8 +1573,8 @@ const settleFinalizing = async (): Promise<void> => {
     if (event.type === 'compaction_end') notify()
     if (event.type === 'queue_update') {
       // 重建期间的中间状态不对外发布；完成后由 updateQueue 一次性发布目标队列。
-      if (rebuildingQueue) return
-      syncQueue(event.steering, event.followUp)
+      if (queue.rebuildingQueue) return
+      queue.sync(event.steering, event.followUp)
       notify()
     }
   }
@@ -1757,14 +1590,14 @@ const settleFinalizing = async (): Promise<void> => {
 
   /** Read-only binding projection; must work before a model binding exists. */
   const knowledgeBindingForDisplay = (preset: AgentPresetDefinition): CodingKnowledgeBindingView => {
-    if (preset.capabilities.knowledge === 'none') return { status: 'unavailable', sessionId: activeSessionId, skills: [] }
-    if (activeSessionId === startupBlankId && !startupBlankClaimed) {
-      return { status: 'preview', sessionId: activeSessionId, skills: [] }
+    if (preset.capabilities.knowledge === 'none') return { status: 'unavailable', sessionId: runtime.id, skills: [] }
+    if (runtime.id === startupBlankId && !startupBlankClaimed) {
+      return { status: 'preview', sessionId: runtime.id, skills: [] }
     }
     try {
-      return knowledgeBindingViewFromSnapshot(captureKnowledgeSnapshot(workspaceRoot), activeSessionId)
+      return knowledgeBindingViewFromSnapshot(captureKnowledgeSnapshot(workspaceRoot), runtime.id)
     } catch (error) {
-      return { status: 'unbound', sessionId: activeSessionId, skills: [], problem: errorText(error) }
+      return { status: 'unbound', sessionId: runtime.id, skills: [], problem: errorText(error) }
     }
   }
 
@@ -1774,16 +1607,16 @@ const settleFinalizing = async (): Promise<void> => {
     let preparing = pending !== undefined
     if (!preparing) {
       resetEnforcementSummary()
-      knowledgeBindingView = undefined
+      sessionKnowledge.view = undefined
     }
-    const preset = presetOverride ?? presetFor(activeSessionId)
+    const preset = presetOverride ?? presetFor(runtime.id)
     const knowledgeEnabled = preset.capabilities.knowledge !== 'none'
-    const startupPreview = activeSessionId === startupBlankId && !startupBlankClaimed
+    const startupPreview = runtime.id === startupBlankId && !startupBlankClaimed
     if (binding === undefined) {
-      knowledgeBindingView = knowledgeBindingForDisplay(preset)
+      sessionKnowledge.view = knowledgeBindingForDisplay(preset)
       return
     }
-    if (!preparing) loadPermission(activeSessionId)
+    if (!preparing) loadPermission(runtime.id)
     const executionMode = permissionMode
     const executionPlanMode = planMode
     const executionModelId = binding.model.id
@@ -1824,31 +1657,31 @@ const settleFinalizing = async (): Promise<void> => {
     }
     let nextKnowledgeBinding: CodingKnowledgeBindingView
     if (!knowledgeEnabled) {
-      nextKnowledgeBinding = { status: 'unavailable', sessionId: activeSessionId, skills: [] }
+      nextKnowledgeBinding = { status: 'unavailable', sessionId: runtime.id, skills: [] }
     } else if (startupPreview && !preparing) {
-      nextKnowledgeBinding = { status: 'preview', sessionId: activeSessionId, skills: [] }
+      nextKnowledgeBinding = { status: 'preview', sessionId: runtime.id, skills: [] }
     } else if (knowledgeSnapshot !== undefined) {
-      nextKnowledgeBinding = knowledgeBindingViewFromSnapshot(knowledgeSnapshot, activeSessionId, knowledgeProblem)
+      nextKnowledgeBinding = knowledgeBindingViewFromSnapshot(knowledgeSnapshot, runtime.id, knowledgeProblem)
     } else {
       nextKnowledgeBinding = {
         status: 'unbound',
-        sessionId: activeSessionId,
+        sessionId: runtime.id,
         skills: [],
         ...(knowledgeProblem === undefined ? {} : { problem: knowledgeProblem }),
       }
     }
     if (!preparing) {
-      knowledgeBindingView = nextKnowledgeBinding
-      activeKnowledgeSnapshot = knowledgeSnapshot
-      activeKnowledgeLeaseProblem = undefined
-      activeKnowledgeClock = knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined
+      sessionKnowledge.view = nextKnowledgeBinding
+      sessionKnowledge.snapshot = knowledgeSnapshot
+      sessionKnowledge.leaseProblem = undefined
+      sessionKnowledge.clock = knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined
         ? undefined
         : readProjectClockInputs(workspaceRoot, knowledgeSnapshot.part, knowledgeSnapshot.packageName)
     }
     const writeTools = new Set(['write_file', 'edit_file', 'move_file', 'delete_file', 'exec_command', 'update_goal', SESSION_PROJECT_TOOL])
     const allowsTool = (name: string): boolean => {
       if (!writeTools.has(name) && !name.startsWith('mcp__')) return true
-      return !disposed && canMutate && !planMode && !cancelPendingSubmissions
+      return !disposed && canMutate && !planMode && !queue.cancelling
         && permissionRank(permissionMode) >= permissionRank(executionMode)
     }
     const readManagedSkill = (skillFile: string, path: string) => {
@@ -1881,11 +1714,11 @@ const settleFinalizing = async (): Promise<void> => {
     }
     let project: ReturnType<typeof sessionProjectTool> | undefined
     const readSessionSkill = (name: string, path: string) => {
-      const selectedTemplate = session === handle && !disposed ? project?.readTemplateSkill(name, path) : undefined
+      const selectedTemplate = runtime.handle === handle && !disposed ? project?.readTemplateSkill(name, path) : undefined
       if (selectedTemplate !== undefined) return selectedTemplate
-      const installedTemplate = session === handle && !disposed ? readProjectTemplateSkill(name, path) : undefined
+      const installedTemplate = runtime.handle === handle && !disposed ? readProjectTemplateSkill(name, path) : undefined
       if (installedTemplate !== undefined) return installedTemplate
-      if (knowledgeStore === undefined || session !== handle || disposed) return undefined
+      if (knowledgeStore === undefined || runtime.handle !== handle || disposed) return undefined
       const selected = project?.selectedPin()
       const pin = selected?.skillId === name && /^references\/project\/.+\.md$/u.test(path) ? selected : undefined
       if (pin === undefined) return undefined
@@ -1899,7 +1732,7 @@ const settleFinalizing = async (): Promise<void> => {
     const documentPins = availableKnowledgePins.length === 0 ? undefined : () => availableKnowledgePins
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     let boardTurn: { id: string; board: ProjectBoard } | undefined
-    mkdirSync(dirname(sessionFile), { recursive: true })
+    mkdirSync(dirname(runtime.file), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
     let preparedJobs: BackgroundJobManager | undefined
     const handle = await openHostSession({
@@ -1907,9 +1740,9 @@ const settleFinalizing = async (): Promise<void> => {
       agentDir,
       resourceAgentDir: piAgentDir !== undefined ? piAgentDir
         : existsSync(defaultAgentDir()) ? defaultAgentDir() : agentDir,
-      sessionFile,
-      sessionId: activeSessionId,
-      runId: run?.runId ?? config.runId,
+      sessionFile: runtime.file,
+      sessionId: runtime.id,
+      runId: execution.run?.runId ?? config.runId,
       systemPrompt: buildCodingSystemPromptForPreset({
         preset: preset.promptVariant,
         mode: executionMode,
@@ -1951,7 +1784,7 @@ const settleFinalizing = async (): Promise<void> => {
           return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Use find_files, search_files and read_file under knowledge://<skillId>/sdk and /manual for original evidence. Map sdk_path and line to a path under /sdk and a 1-based offset; map chunk_id to a .md file under /manual. Prefer these tools if a bundled Skill uses older source-tool names. Do not substitute another version by name.`
         }
         const guidance = knowledgeGuidance()
-        const turn = preset.id === 'mcu' ? run?.turnId : undefined
+        const turn = preset.id === 'mcu' ? execution.run?.turnId : undefined
         if (turn !== undefined && boardTurn?.id !== turn) boardTurn = { id: turn, board: readProjectBoard(workspaceRoot) }
         const boundBoard = boardTurn !== undefined && boardTurn.id === turn ? boardTurn.board : undefined
         const board = boundBoard === undefined ? undefined : boardContext(boundBoard)
@@ -1970,12 +1803,12 @@ const settleFinalizing = async (): Promise<void> => {
       agentStatus: () => ({
         permission: executionMode,
         planMode: executionPlanMode,
-        changedFiles: [...changedFiles],
+        changedFiles: [...execution.changedFiles],
         ...(goal == null ? {} : { goal: { objective: goal.objective, phase: goal.phase } }),
         ...(goal?.blockedReason === undefined ? {} : { unresolved: [goal.blockedReason.message] }),
       }),
       codingContinuation: () => {
-        if (disposed || durableQueue.size > 0 || submissionRecovery !== undefined || queueRecovery?.status === 'rebuilding' || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)
+        if (disposed || queue.durableQueue.size > 0 || queue.submissionRecovery !== undefined || queue.recovery?.status === 'rebuilding' || (queue.recovery?.status === 'failed' && queue.recovery.acknowledgedAt === undefined)
           || !allowsTool('update_goal') || goal?.phase !== 'active' || goal.activation !== 'armed') return undefined
         if (goal.roundsStarted >= goal.maxGoalRounds) {
           goal = { ...goal, phase: 'blocked', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now(),
@@ -1991,26 +1824,26 @@ const settleFinalizing = async (): Promise<void> => {
       },
       codingToolGuard: (name, args) => {
         if (name !== 'exec_command' || !isFlashCommand(args, workspaceRoot) || !hasBuildEntry(workspaceRoot)) return undefined
-        return buildGateReason(toolEvidence, sourceChangedAfterBuild, workspaceRoot)
+        return buildGateReason(execution.toolEvidence, execution.sourceChangedAfterBuild, workspaceRoot)
       },
       codingClaimGuard: finalText => {
-        if (claimGuardAttempts >= 2) return undefined
-        const verdict = checkCodingClaims(finalText, toolEvidence)
+        if (execution.claimGuardAttempts >= 2) return undefined
+        const verdict = checkCodingClaims(finalText, execution.toolEvidence)
         if (!verdict.blocked) return undefined
-        claimGuardAttempts += 1
-        if (claimGuardAttempts >= 2) {
+        execution.claimGuardAttempts += 1
+        if (execution.claimGuardAttempts >= 2) {
           status = { ...status, error: '最终回答包含缺少工具证据的成功声明；已要求模型重写。' }
           notify()
         }
         return verdict.correction
       },
       codingSettled: result => {
-        if (run?.turnId === undefined || run.settlement !== undefined) return
+        if (execution.run?.turnId === undefined || execution.run.settlement !== undefined) return
         // Keep the run open until turnCompletion records changes and publishes
         // one stable turn/end + workspace/changes sequence.
-        run.settlement = { turnId: run.turnId, ...result }
+        execution.run.settlement = { turnId: execution.run.turnId, ...result }
       },
-      codingTurnId: () => run?.turnId,
+      codingTurnId: () => execution.run?.turnId,
       skillCatalogBudget: env.MCU_CODING_SKILL_CATALOG_BUDGET !== '0',
       skillCarryover: env.MCU_CODING_SKILL_CARRYOVER !== '0',
       requestEvidenceV2: env.MCU_CODING_REQUEST_EVIDENCE_V2 !== '0',
@@ -2046,7 +1879,7 @@ const settleFinalizing = async (): Promise<void> => {
           },
         },
       } : {}),
-      ...(existsSync(sessionFile) ? { resume: true } : {}),
+      ...(existsSync(runtime.file) ? { resume: true } : {}),
       modelRuntime: binding.runtime,
       model: binding.model,
       mode: 'coding',
@@ -2066,12 +1899,12 @@ const settleFinalizing = async (): Promise<void> => {
       ] : [],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
-        const sharedBackgroundJobs = backgroundJobs
+        const sharedBackgroundJobs = runtime.jobs
         const afterFileWrite = createProjectHook(workspaceRoot, env.MCU_PREFERENCE_DIR)
         const tools: ToolDefinition[] = createCodingTools({
           workspaceRoot,
           ledger,
-          askUser: (callId, params, signal) => questions.ask(run?.turnId ?? 'inactive', callId, params, signal),
+          askUser: (callId, params, signal) => questions.ask(execution.run?.turnId ?? 'inactive', callId, params, signal),
           mode: executionMode,
           planMode: executionPlanMode,
           ...(sharedBackgroundJobs === undefined ? {} : { backgroundJobs: sharedBackgroundJobs }),
@@ -2086,8 +1919,8 @@ const settleFinalizing = async (): Promise<void> => {
               preparedJobs = manager
               return
             }
-            const previous = backgroundJobs
-            backgroundJobs = manager
+            const previous = runtime.jobs
+            runtime.jobs = manager
             // A rebuild can replace the toolset without going through closeCurrent;
             // never leave the previous session's process manager unreachable.
             if (previous !== undefined && previous !== manager) void previous.dispose()
@@ -2101,49 +1934,49 @@ const settleFinalizing = async (): Promise<void> => {
             ? afterFileWrite(tool, path, signal) : Promise.resolve(undefined),
           onFileChanged: (path) => {
             const key = fileKey(path)
-            changedFiles.add(key)
-            fileSnapshotVersion += 1
+            execution.changedFiles.add(key)
+            execution.fileSnapshotVersion += 1
             try {
               const absolute = visiblePath(key)
               const current = lstatSync(absolute, { throwIfNoEntry: false })
-              if (current === undefined) fileAfterChanges.set(key, null)
-              else if (current.isFile()) fileAfterChanges.set(key, readFileSync(absolute))
-              else fileAfterChanges.delete(key)
+              if (current === undefined) execution.fileAfterChanges.set(key, null)
+              else if (current.isFile()) execution.fileAfterChanges.set(key, readFileSync(absolute))
+              else execution.fileAfterChanges.delete(key)
             } catch {
-              fileAfterChanges.delete(key)
+              execution.fileAfterChanges.delete(key)
             }
           },
           onFileBeforeChange: (path, before) => {
             const key = fileKey(path)
-            if (!fileBackups.has(key)) {
-              fileSnapshotVersion += 1
-              fileBackups.set(key, before)
+            if (!execution.fileBackups.has(key)) {
+              execution.fileSnapshotVersion += 1
+              execution.fileBackups.set(key, before)
               return true
             }
             // 同一路径已有首次备份时必须核对本次修改前内容；不相等/无法核对说明中间有外部修改，
             // 保留第一次备份但标记冲突，撤回不得覆盖这些外部内容。
-            const expected = fileAfterChanges.get(key)
-            if (!fileConflicts.has(key) && !sameSnapshotContent(before, expected)) {
-              fileConflicts.add(key)
-              fileSnapshotVersion += 1
+            const expected = execution.fileAfterChanges.get(key)
+            if (!execution.fileConflicts.has(key) && !sameSnapshotContent(before, expected)) {
+              execution.fileConflicts.add(key)
+              execution.fileSnapshotVersion += 1
               return false
             }
             return true
           },
           onFileConflict: (path) => {
             const key = fileKey(path)
-            if (fileConflicts.has(key)) return
-            fileConflicts.add(key)
-            fileSnapshotVersion += 1
+            if (execution.fileConflicts.has(key)) return
+            execution.fileConflicts.add(key)
+            execution.fileSnapshotVersion += 1
           },
           onFileMove: (from, to) => {
             const fromKey = fileKey(from)
             const toKey = fileKey(to)
-            if (movePairs.some(pair => pair.to === toKey && pair.from !== fromKey)) {
-              fileConflicts.add(toKey)
-              fileSnapshotVersion += 1
+            if (execution.movePairs.some(pair => pair.to === toKey && pair.from !== fromKey)) {
+              execution.fileConflicts.add(toKey)
+              execution.fileSnapshotVersion += 1
             }
-            movePairs.push({ from: fromKey, to: toKey })
+            execution.movePairs.push({ from: fromKey, to: toKey })
           },
           onEnforcement: (value: SandboxEnforcement) => {
             if (enforcementSummary.mode === value.mode && enforcementSummary.level === value.level
@@ -2154,21 +1987,21 @@ const settleFinalizing = async (): Promise<void> => {
           },
           outputs: commandOutputs,
           ticketFor: (toolCallId) => approvals.ticketFor(toolCallId),
-          onTodos: (todos) => session?.appendMetadata('desktop.todos', { todos }),
-          readTodos: () => session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos')),
+          onTodos: (todos) => runtime.handle?.appendMetadata('desktop.todos', { todos }),
+          readTodos: () => runtime.handle === undefined ? undefined : latestStoredTodos(runtime.handle.readMetadata('desktop.todos')),
         })
         if (preset.id === 'mcu') tools.push(sessionBoardTool(
-          () => boardTurn !== undefined && boardTurn.id === run?.turnId && session === handle && !disposed ? boardTurn.board : undefined,
+          () => boardTurn !== undefined && boardTurn.id === execution.run?.turnId && runtime.handle === handle && !disposed ? boardTurn.board : undefined,
           knowledgeSnapshot,
           availableKnowledgePins,
         ))
-        if (preset.id === 'mcu') tools.push(sessionNetlistTool(() => session === handle ? activeNetlist() : undefined))
+        if (preset.id === 'mcu') tools.push(sessionNetlistTool(() => runtime.handle === handle ? activeNetlist() : undefined))
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
             workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, templateReviewFile, approval: approvals,
             preferenceDirectory: env.MCU_PREFERENCE_DIR,
             approvalTimeoutMs: APPROVAL_TIMEOUT_MS,
-            activeTurn: () => session === handle && allowsTool(SESSION_PROJECT_TOOL) ? run?.turnId : undefined,
+            activeTurn: () => runtime.handle === handle && allowsTool(SESSION_PROJECT_TOOL) ? execution.run?.turnId : undefined,
           })
           tools.push(project.tool)
         }
@@ -2228,10 +2061,10 @@ const settleFinalizing = async (): Promise<void> => {
             if (pin === undefined) throw new Error(`knowledge_query_skill_not_in_snapshot: ${skill}`)
             const receipt = await executeBoundKnowledgeQuery({
               store: knowledgeStore, workspaceRoot, binding: knowledgeSnapshot, pin, request,
-              ...(activeKnowledgeClock === undefined ? { clockInputs: null } : { clockInputs: activeKnowledgeClock }),
+              ...(sessionKnowledge.clock === undefined ? { clockInputs: null } : { clockInputs: sessionKnowledge.clock }),
               ...(signal === undefined ? {} : { signal }),
-              allowed: () => !disposed && session === handle && !planMode && !cancelPendingSubmissions
-                && permissionMode !== 'read-only' && presetFor(activeSessionId).id === 'mcu',
+              allowed: () => !disposed && runtime.handle === handle && !planMode && !queue.cancelling
+                && permissionMode !== 'read-only' && presetFor(runtime.id).id === 'mcu',
             })
             return {
               content: [{
@@ -2291,7 +2124,7 @@ const settleFinalizing = async (): Promise<void> => {
         },
       },
     }).catch(error => {
-      if (preparedJobs !== undefined && preparedJobs !== backgroundJobs) void preparedJobs.dispose()
+      if (preparedJobs !== undefined && preparedJobs !== runtime.jobs) void preparedJobs.dispose()
       throw error
     })
     handle.session.setThinkingLevel(resolvedReasoning(handle) as Parameters<HostSessionHandle['session']['setThinkingLevel']>[0])
@@ -2301,126 +2134,76 @@ const settleFinalizing = async (): Promise<void> => {
         activate() {
           // The current session ID, submission journal and composer drafts stay live.
           // Background jobs also belong to the session, not to one resource generation.
-          const previousJobs = backgroundJobs
-          unsubscribeEvents?.()
-          session?.dispose()
+          const previousJobs = runtime.jobs
+          runtime.unsubscribe()
+          runtime.disposeHandle()
           preparing = false
-          backgroundJobs = preparedJobs
+          runtime.jobs = preparedJobs
           if (previousJobs !== undefined && previousJobs !== preparedJobs) void previousJobs.dispose()
-          session = handle
+          runtime.attach(handle)
           resetEnforcementSummary()
-          knowledgeBindingView = nextKnowledgeBinding
-          unsubscribeEvents = handle.session.subscribe(eventText)
+          sessionKnowledge.view = nextKnowledgeBinding
+          runtime.subscribe(handle, eventText)
         },
         dispose() {
-          if (preparedJobs !== undefined && preparedJobs !== backgroundJobs) void preparedJobs.dispose()
+          if (preparedJobs !== undefined && preparedJobs !== runtime.jobs) void preparedJobs.dispose()
           handle.dispose()
         },
       }
     }
-    session = handle
-    history = handle.messageHistory()
-    historyTurnCount = new Set(projectCodingMessages(history, undefined, false, []).map(message => message.turnId)).size
-    legacyKnowledgeSnapshot = existsSync(sessionFile) ? readKnowledgeSnapshotFromSessionFile(sessionFile).snapshot : undefined
+    runtime.attach(handle)
+    execution.history = handle.messageHistory()
+    execution.historyTurnCount = new Set(projectCodingMessages(execution.history, undefined, false, []).map(message => message.turnId)).size
+    sessionKnowledge.legacySnapshot = existsSync(runtime.file) ? readKnowledgeSnapshotFromSessionFile(runtime.file).snapshot : undefined
     updateSessionSummary()
-    modelRetries = restoreModelRetries(eventStore.read(activeSessionId))
-    attachmentMetadata = restoreAttachmentMetadata(handle.readMetadata(ATTACHMENT_METADATA))
-    try {
-      submissions = new CodingSubmissions(stateRoot, activeSessionId)
-      submissions.restore(history, (row, entry) => saveSubmissionAttachment(row, entry, handle), new Set([...durableQueue.keys(), ...dispatchedSubmissions]))
-      submissionRecovery = submissions.recovery()
-    } catch {
-      submissions = undefined
-      submissionRecovery = undefined
-      submissionJournalBroken = true
-    }
-    restoreLegacyImageMetadata(history, attachmentMetadata)
-    const savedQueue = handle.readMetadata(QUEUE_RECOVERY_METADATA).at(-1)
-    queueRecovery = undefined
-    if (savedQueue !== undefined) {
-      try {
-        const saved = codingQueueRecoveryAt(savedQueue, 'queueRecovery')
-        const { acknowledgedAt: _acknowledged, ...savedEvidence } = saved
-        queueRecovery = saved.status === 'recovered' ? saved : { ...savedEvidence, revision: saved.revision + 1, status: 'failed',
-          // An interrupted rebuild has no durable per-item attempt receipts. Even not-restored rows may have run.
-          items: saved.items.map(item => ({ ...item, status: saved.status === 'failed' && item.status === 'not-restored' ? 'not-restored' : 'delivery-unknown' })) }
-      } catch { /* An invalid journal cannot authorize replay. */ }
-    }
-    syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
+    execution.modelRetries = restoreModelRetries(eventStore.read(runtime.id))
+    attachmentsState.restoreMetadata(handle.readMetadata(ATTACHMENT_METADATA))
+    queue.restoreSubmissions(runtime.id, execution.history, (row, entry) => saveSubmissionAttachment(row, entry, handle))
+    attachmentsState.restoreLegacyImages(execution.history)
+    queue.restoreRecovery(handle.readMetadata(QUEUE_RECOVERY_METADATA).at(-1))
+    queue.sync(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
     const savedQuestions = handle.readMetadata(QUESTION_METADATA).at(-1)
     questions.restore(Array.isArray(savedQuestions) ? savedQuestions : [])
     const restored = handle.session.messages as readonly unknown[]
-    if (restored.length > 0) transcript = transcriptOf(restored)
-    unsubscribeEvents = handle.session.subscribe(eventText)
+    if (restored.length > 0) execution.transcript = transcriptOf(restored)
+    runtime.subscribe(handle, eventText)
   }
 
   const visiblePath = (input: string | undefined): string => {
     return workspacePath(workspaceRoot, input ?? '.')
   }
 
-  const revertContext = () => ({ session, sessionId: activeSessionId, turnId: run?.turnId, permissionMode, version: fileSnapshotVersion })
+  const revertContext = () => ({ session: runtime.handle, sessionId: runtime.id, turnId: execution.run?.turnId, permissionMode, version: execution.fileSnapshotVersion })
   const sameRevertContext = (context: ReturnType<typeof revertContext>): boolean =>
-    session === context.session && activeSessionId === context.sessionId && run?.turnId === context.turnId
-    && permissionMode === context.permissionMode && fileSnapshotVersion === context.version
+    runtime.handle === context.session && runtime.id === context.sessionId && execution.run?.turnId === context.turnId
+    && permissionMode === context.permissionMode && execution.fileSnapshotVersion === context.version
   const revertContextReason = (): string | undefined => {
-    if (disposed || status.status !== 'ready' || session === undefined) return '当前会话不可用。'
-    if (compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return '会话仍在执行。'
+    if (disposed || status.status !== 'ready' || runtime.handle === undefined) return '当前会话不可用。'
+    if (compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return '会话仍在执行。'
     if (permissionRank(permissionMode) < 1) return '当前会话没有写入权限。'
     return undefined
   }
   const revertUnavailableReason = (): string | undefined =>
-    revertContextReason() ?? (fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
+    revertContextReason() ?? (execution.fileBackups.size === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : undefined)
 
   let closeCurrentPromise: Promise<void> | undefined
   const closeCurrent = (options: { preserveAttachments?: boolean } = {}): Promise<void> => {
     if (closeCurrentPromise !== undefined) return closeCurrentPromise
     closeCurrentPromise = (async (): Promise<void> => {
       questions.closeAll('invalidated')
-      queueItems = []
-      queueRecovery = undefined
-      durableQueue.clear()
-      dispatchedSubmissions.clear()
-      durableSteering.clear()
-      submissions = undefined
-      submissionRecovery = undefined
-      submissionJournalBroken = false
-      cancelPendingSubmissions = false
-      approvals.cancelAll()
-      approvals.clearBuildPermissions()
-      unsubscribeEvents?.()
-      unsubscribeEvents = undefined
-      await backgroundJobs?.dispose()
-      backgroundJobs = undefined
-      session?.dispose()
-      session = undefined
-      transcript = []
-      activeTurnKey = undefined
-      changedFiles.clear()
-      clearFileSnapshots()
-      turnBaseline = undefined
-      toolCalls.length = 0
-      liveToolCalls.clear()
-      streamingAssistant = ''
-      history = []
-      historyTurnCount = 0
-      modelRetries = restoreModelRetries([])
+      queue.clearSession()
+      approvals.closeSession()
+      runtime.unsubscribe()
+      await runtime.disposeJobs()
+      runtime.disposeHandle()
+      execution.clearSessionView()
       // A same-session preset rebuild keeps composer drafts and their receipts.
-      if (options.preserveAttachments !== true) {
-        attachmentDrafts.clear()
-        attachmentMetadata = new Map()
-      }
-      streamingMessage = undefined
+      attachmentsState.closeSession(options.preserveAttachments)
     })().finally(() => { closeCurrentPromise = undefined })
     return closeCurrentPromise
   }
 
-  /** Read another session's submission journal without switching the active Pi session. */
-  const targetSubmissionPending = (sessionId: string): boolean => {
-    if (sessionId === activeSessionId) return submissions?.pending === true || submissionJournalBroken
-    try { return new CodingSubmissions(stateRoot, sessionId).pending }
-    catch { return true }
-  }
-  const queueDeliveryPending = (): boolean => durableQueue.size > 0 || queueItems.length > 0 || submissions?.delivering === true
+  const submissionPending = (sessionId: string): boolean => queue.pendingFor(sessionId, runtime.id)
 
   /** 会话切换和删除共享队列，等待新会话打开期间保留源会话。 */
   let switchQueue: Promise<unknown> = Promise.resolve()
@@ -2433,9 +2216,9 @@ const settleFinalizing = async (): Promise<void> => {
     enqueueSessionChange(() => switchOne(sessionId, agentPreset, { forceReopen }))
   const switchOne = async (sessionId: string, agentPreset?: string,
     { forceReopen = false, removingActiveSession = false } = {}): Promise<AgentPresetChangeResult> => {
-    if (finalizing()) await settleFinalizing()
+    if (execution.finalizing()) await execution.settleFinalizing()
     const busy = (): AgentPresetChangeResult => ({ ok: false, code: 'agent-preset/busy', message: 'The Coding session is not ready for a preset change.' })
-    if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return busy()
+    if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return busy()
     const targetEntry = sessions.get(sessionId)
     if (targetEntry === undefined) return { ok: false, code: 'agent-preset/not-found', message: 'The target session does not exist.' }
     const targetProblem = savedPresetProblem(targetEntry)
@@ -2446,18 +2229,18 @@ const settleFinalizing = async (): Promise<void> => {
     if (requested !== undefined && !requested.ok) return { ok: false, code: requested.code, message: requested.message }
     const candidate = requested?.ok === true ? requested.preset : undefined
     const changingPreset = candidate !== undefined && candidate.id !== targetPreset.preset.id
-    if (changingPreset && sessionId !== activeSessionId && targetEntry.blank !== true) {
+    if (changingPreset && sessionId !== runtime.id && targetEntry.blank !== true) {
       return { ok: false, code: 'agent-preset/locked', message: 'Only a blank target session can change preset.' }
     }
-    if (changingPreset && sessionId === activeSessionId && history.length > 0) {
+    if (changingPreset && sessionId === runtime.id && execution.history.length > 0) {
       return { ok: false, code: 'agent-preset/locked', message: 'The first turn has started; the preset is locked.' }
     }
-    if (changingPreset && targetSubmissionPending(sessionId)) return busy()
-    const releaseFirstTurn = await acquireFirstTurnGate()
+    if (changingPreset && submissionPending(sessionId)) return busy()
+    const releaseFirstTurn = await execution.acquireFirstTurnGate()
     let switching = false
     try {
-      if (finalizing()) await settleFinalizing()
-      if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || runIsRunning()) return busy()
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.running()) return busy()
       const currentTarget = sessions.get(sessionId)
       if (currentTarget === undefined) return { ok: false, code: 'agent-preset/not-found', message: 'The target session does not exist.' }
       const currentProblem = savedPresetProblem(currentTarget)
@@ -2465,44 +2248,42 @@ const settleFinalizing = async (): Promise<void> => {
       const currentPresetResolution = resolveSavedAgentPreset(currentTarget.agentPreset)
       if (!currentPresetResolution.ok) return { ok: false, code: 'agent-preset/unavailable', message: currentPresetResolution.message }
       const currentChanging = candidate !== undefined && candidate.id !== currentPresetResolution.preset.id
-      if (currentChanging && sessionId === activeSessionId && history.length > 0) {
+      if (currentChanging && sessionId === runtime.id && execution.history.length > 0) {
         return { ok: false, code: 'agent-preset/locked', message: 'The first turn has started; the preset is locked.' }
       }
-      if (currentChanging && sessionId !== activeSessionId && currentTarget.blank !== true) {
+      if (currentChanging && sessionId !== runtime.id && currentTarget.blank !== true) {
         return { ok: false, code: 'agent-preset/locked', message: 'Only a blank target session can change preset.' }
       }
-      if (currentChanging && targetSubmissionPending(sessionId)) return busy()
-      if (sessionId === activeSessionId && !currentChanging && session !== undefined && binding !== undefined
+      if (currentChanging && submissionPending(sessionId)) return busy()
+      if (sessionId === runtime.id && !currentChanging && runtime.handle !== undefined && binding !== undefined
         && status.status === 'ready' && !forceReopen) {
-        recordAgentPreset(session, currentPresetResolution.preset)
+        recordAgentPreset(runtime.handle, currentPresetResolution.preset)
         return { ok: true }
       }
-      if (queueDeliveryPending() || (removingActiveSession && targetSubmissionPending(activeSessionId))) {
+      if (queue.deliveryPending() || (removingActiveSession && submissionPending(runtime.id))) {
         return { ok: false, code: 'agent-preset/busy', message: '当前会话仍有待投递消息，请先处理队列。' }
       }
-      const previousActiveSessionId = activeSessionId
-      const previousSessionFile = sessionFile
+      const previousActiveSessionId = runtime.id
+      const previousSessionFile = runtime.file
       const previousModelConfig = modelConfig
       const previousStatus = status
-      const previousAttachments = previousActiveSessionId === sessionId ? undefined : attachmentDrafts.snapshot()
+      const previousAttachments = previousActiveSessionId === sessionId ? undefined : attachmentsState.drafts.snapshot()
       presetChanging = currentChanging
       switching = true
       let committed = false
       await closeCurrent({ preserveAttachments: previousActiveSessionId === sessionId })
-      activeSessionId = sessionId
-      commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
+      runtime.select(sessionId)
+      commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
       loadCapabilities(sessionId)
-      sessionFile = sessionFileFor(agentDir, activeSessionId)
-      run = { runId: run?.runId ?? config.runId, state: 'idle', startedAt: Date.now() }
+      execution.resetRun(execution.run?.runId ?? config.runId)
       const restore = async (): Promise<string | undefined> => {
         // A failed target open must never leave the candidate session active or a candidate preset in memory.
         if (sessions.get(sessionId) !== currentTarget) sessions.set(sessionId, currentTarget)
         await closeCurrent({ preserveAttachments: previousActiveSessionId === sessionId })
-        activeSessionId = previousActiveSessionId
-        commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
-        loadCapabilities(activeSessionId)
-        sessionFile = previousSessionFile
-        run = { runId: run?.runId ?? config.runId, state: 'idle', startedAt: Date.now() }
+        runtime.select(previousActiveSessionId)
+        commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
+        loadCapabilities(runtime.id)
+        execution.resetRun(execution.run?.runId ?? config.runId)
         try {
           const restoreRoute = previousModelConfig ?? configOfSelection(readSessionModelSelection(previousSessionFile))
             ?? await resolveDefaultRoute()
@@ -2518,12 +2299,12 @@ const settleFinalizing = async (): Promise<void> => {
               return 'previous model credential unavailable'
             }
           }
-          if (previousAttachments !== undefined) attachmentDrafts.restore(previousAttachments)
+          if (previousAttachments !== undefined) attachmentsState.drafts.restore(previousAttachments)
           await initializeMcp()
           await open()
-          if (session === undefined) throw new Error('The previous session did not open.')
-          recordAgentPreset(session, currentPreset())
-          status = { status: 'ready', mode: 'coding', runId: run.runId }
+          if (runtime.handle === undefined) throw new Error('The previous session did not open.')
+          recordAgentPreset(runtime.handle, currentPreset())
+          status = { status: 'ready', mode: 'coding', runId: execution.run?.runId ?? config.runId }
           notify()
           return undefined
         } catch (restoreError) {
@@ -2535,7 +2316,7 @@ const settleFinalizing = async (): Promise<void> => {
         }
       }
       try {
-        const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
+        const sessionRoute = configOfSelection(readSessionModelSelection(runtime.file))
         const target = sessionRoute ?? await resolveDefaultRoute()
         if (target === undefined) throw new Error('The target session has no configured model.')
         if (binding === undefined || modelConfig === undefined || !sameModelRoute(modelConfig, target)
@@ -2544,8 +2325,8 @@ const settleFinalizing = async (): Promise<void> => {
         }
         await initializeMcp()
         await open(currentChanging ? candidate : undefined)
-        if (session === undefined) throw new Error('The target session did not open.')
-        if (currentChanging && targetSubmissionPending(sessionId)) {
+        if (runtime.handle === undefined) throw new Error('The target session did not open.')
+        if (currentChanging && submissionPending(sessionId)) {
           throw new Error('The target session has an unresolved submission.')
         }
         if (currentChanging && candidate !== undefined) {
@@ -2555,8 +2336,8 @@ const settleFinalizing = async (): Promise<void> => {
           persistCodingSessions(stateRoot, [...sessions.values()].map(row => row.id === sessionId ? nextRow : row))
           sessions.set(sessionId, nextRow)
         }
-        recordAgentPreset(session, currentChanging && candidate !== undefined ? candidate : currentPresetResolution.preset)
-        status = { status: 'ready', mode: 'coding', runId: run.runId }
+        recordAgentPreset(runtime.handle, currentChanging && candidate !== undefined ? candidate : currentPresetResolution.preset)
+        status = { status: 'ready', mode: 'coding', runId: execution.run?.runId ?? config.runId }
         committed = true
         notify()
         return { ok: true }
@@ -2574,17 +2355,14 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   const refreshCapabilities = async (): Promise<boolean> => {
-    if (turn !== undefined || run?.state === 'running') {
+    if (execution.turn !== undefined || execution.run?.state === 'running') {
       capabilitiesRefreshPending = true
       notify()
       return true
     }
-    unsubscribeEvents?.()
-    unsubscribeEvents = undefined
-    await backgroundJobs?.dispose()
-    backgroundJobs = undefined
-    session?.dispose()
-    session = undefined
+    runtime.unsubscribe()
+    await runtime.disposeJobs()
+    runtime.disposeHandle()
     try {
       await open()
       notify()
@@ -2650,15 +2428,15 @@ const settleFinalizing = async (): Promise<void> => {
         const store = openKnowledgeStore()
         if (store !== undefined) syncProjectKnowledgeReference(store, workspaceRoot)
       } catch { /* Knowledge setup reports unreadable references without blocking the Host. */ }
-      const activePresetProblem = savedPresetProblem(sessions.get(activeSessionId))
+      const activePresetProblem = savedPresetProblem(sessions.get(runtime.id))
       if (activePresetProblem !== undefined) {
         status = { status: 'failed', mode: 'coding', reason: 'agent-preset-unavailable', error: activePresetProblem }
         notify()
         return
       }
-      knowledgeBindingView = knowledgeBindingForDisplay(presetFor(activeSessionId))
+      sessionKnowledge.view = knowledgeBindingForDisplay(presetFor(runtime.id))
       notify()
-      const sessionRoute = configOfSelection(readSessionModelSelection(sessionFile))
+      const sessionRoute = configOfSelection(readSessionModelSelection(runtime.file))
       const initial = sessionRoute ?? modelConfig ?? await resolveDefaultRoute()
       if (initial === undefined) {
         status = { status: 'idle', mode: 'coding', reason: 'model-not-configured' }
@@ -2671,19 +2449,18 @@ const settleFinalizing = async (): Promise<void> => {
         return
       }
       if (disposed) {
-        binding?.dispose()
-        binding = undefined
+        disposeModelBinding()
         return
       }
       await initializeMcp()
-      run = { runId: config.runId, state: 'idle', startedAt: Date.now() }
+      execution.resetRun(config.runId)
       await open()
-      if (session === undefined) {
+      if (runtime.handle === undefined) {
         status = { status: 'idle', mode: 'coding', reason: 'model-not-configured' }
         notify()
         return
       }
-      recordAgentPreset(session, currentPreset())
+      recordAgentPreset(runtime.handle, currentPreset())
       status = { status: 'ready', mode: 'coding', runId: config.runId }
       notify()
       if (config.prompt !== undefined) void submit(config.prompt)
@@ -2744,7 +2521,7 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   const prepareKnowledgePrompt = async (handle: HostSessionHandle): Promise<PreparedKnowledgePrompt | undefined> => {
-    const sessionId = activeSessionId
+    const sessionId = runtime.id
     if (presetFor(sessionId).capabilities.knowledge === 'none') return undefined
 
     let snapshot: KnowledgeSnapshot
@@ -2792,12 +2569,11 @@ const settleFinalizing = async (): Promise<void> => {
 
     const leaseProblem = snapshot.skills.length > 0 && store === undefined ? 'knowledge store is unavailable'
       : leaseProblems.length === 0 ? undefined : leaseProblems.join('; ')
-    const unchanged = problem === undefined && leaseProblem === activeKnowledgeLeaseProblem
-      && sameKnowledgeSnapshot(activeKnowledgeSnapshot, snapshot)
+    const unchanged = problem === undefined && leaseProblem === sessionKnowledge.leaseProblem
+      && sameKnowledgeSnapshot(sessionKnowledge.snapshot, snapshot)
     if (unchanged) {
-      releaseKnowledgeTurnLease()
-      knowledgeTurnLease = release
-      activeKnowledgeClock = clockInputs
+      sessionKnowledge.replaceTurnLease(release)
+      sessionKnowledge.clock = clockInputs
       return undefined
     }
 
@@ -2813,7 +2589,7 @@ const settleFinalizing = async (): Promise<void> => {
       // An empty or invalid lock must also replace a session that still holds the
       // previous skill catalog and query tools; otherwise unlocking would leave the
       // old version executable for later turns.
-      if (snapshot.skills.length > 0 || (activeKnowledgeSnapshot?.skills.length ?? 0) > 0) {
+      if (snapshot.skills.length > 0 || (sessionKnowledge.snapshot?.skills.length ?? 0) > 0) {
         candidate = await open(undefined, { snapshot, leasedSkills, problem: problem ?? leaseProblem })
         if (candidate === undefined) throw new Error('Knowledge session could not be prepared')
       }
@@ -2822,12 +2598,11 @@ const settleFinalizing = async (): Promise<void> => {
         commit(onAttempt) {
           onAttempt?.()
           committed = true
-          releaseKnowledgeTurnLease()
-          knowledgeTurnLease = release
-          activeKnowledgeSnapshot = snapshot
-          activeKnowledgeLeaseProblem = leaseProblem
-          activeKnowledgeClock = clockInputs
-          if (candidate === undefined) knowledgeBindingView = knowledgeBindingViewFromSnapshot(snapshot, sessionId, problem)
+          sessionKnowledge.replaceTurnLease(release)
+          sessionKnowledge.snapshot = snapshot
+          sessionKnowledge.leaseProblem = leaseProblem
+          sessionKnowledge.clock = clockInputs
+          if (candidate === undefined) sessionKnowledge.view = knowledgeBindingViewFromSnapshot(snapshot, sessionId, problem)
           else candidate.activate()
         },
         dispose,
@@ -2842,47 +2617,47 @@ const settleFinalizing = async (): Promise<void> => {
     identity?: Parameters<HostSessionHandle['promptSubmission']>[2], gateHeld = false, onAttempt?: () => void,
     boardImportPath?: string): ReturnType<HostService['submit']> => {
     if (disposed) return { accepted: false }
-    if (turn === undefined && turnEnding !== undefined) await turnEnding.catch(() => undefined)
-    if (status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
-    const active = compacting || turn !== undefined || run?.state === 'running' || turnStarting
+    if (execution.turn === undefined && execution.turnEnding !== undefined) await execution.turnEnding.catch(() => undefined)
+    if (status.status !== 'ready' || runtime.handle === undefined || refreshingResources) return { accepted: false }
+    const active = compacting || execution.turn !== undefined || execution.run?.state === 'running' || execution.turnStarting
     if (compacting || (active && delivery === undefined)) return { accepted: false }
-    if (turnStarting) return { accepted: false }
+    if (execution.turnStarting) return { accepted: false }
     if (active) {
-      return serializeQueueOperation(async () => {
-        const handle = session
-        if (disposed || status.status !== 'ready' || handle === undefined || !(turn !== undefined || run?.state === 'running')) return { accepted: false }
+      return queue.serialize(async () => {
+        const handle = runtime.handle
+        if (disposed || status.status !== 'ready' || handle === undefined || !(execution.turn !== undefined || execution.run?.state === 'running')) return { accepted: false }
         try { text = handle.normalizeSkillCommand(text) } catch { return { accepted: false, skillError: 'skill-unavailable' } }
         const composed = prepared ?? collectAttachments(text, attachments)
         try {
           await handle.session.prompt(composed.text, { ...(composed.images.length === 0 ? {} : { images: composed.images as never }),
             streamingBehavior: delivery === 'steer' ? 'steer' : 'followUp' })
           notify()
-          return { accepted: true, runId: run?.runId ?? config.runId }
+          return { accepted: true, runId: execution.run?.runId ?? config.runId }
         } catch { return { accepted: false } }
       })
     }
     const start = { aborted: false }
-    const originSessionId = activeSessionId
-    pendingTurnStart = start
-    turnStarting = true
-    const releaseFirstTurn = gateHeld ? undefined : await acquireFirstTurnGate()
+    const originSessionId = runtime.id
+    execution.pendingTurnStart = start
+    execution.turnStarting = true
+    const releaseFirstTurn = gateHeld ? undefined : await execution.acquireFirstTurnGate()
     let knowledge: PreparedKnowledgePrompt | undefined
     try {
-      if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
-        || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) {
-        if (pendingTurnStart === start) pendingTurnStart = undefined
-        turnStarting = false
+      if (start.aborted || execution.pendingTurnStart !== start || disposed || status.status !== 'ready' || runtime.handle === undefined
+        || runtime.id !== originSessionId || refreshingResources || compacting || execution.turn !== undefined || execution.running()) {
+        if (execution.pendingTurnStart === start) execution.pendingTurnStart = undefined
+        execution.turnStarting = false
         return { accepted: false }
       }
       refreshModelMetadata()
     // 本轮开始时的 Git 基线：在任何状态变更和首个模型/工具动作之前捕获一次。
     // 捕获期间不把 run 标成 running，避免 UI/队列把尚未启动的轮次当成已运行。
     const baseline = await (deps.baseline ?? (() => readGitWorktreeSnapshot(workspaceRoot)))()
-    if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined || compacting || turn !== undefined || runIsRunning()) {
-      if (pendingTurnStart === start) pendingTurnStart = undefined
+    if (start.aborted || execution.pendingTurnStart !== start || disposed || status.status !== 'ready' || runtime.handle === undefined || compacting || execution.turn !== undefined || execution.running()) {
+      if (execution.pendingTurnStart === start) execution.pendingTurnStart = undefined
       return { accepted: false }
     }
-    try { knowledge = await prepareKnowledgePrompt(session) } catch (error) {
+    try { knowledge = await prepareKnowledgePrompt(runtime.handle) } catch (error) {
       // 工程锁定的知识包版本缺失/指纹不符属于配置问题，必须让用户看到可操作的错误，
       // 不能退化成“当前无法安全受理消息”的静默失败。
       if (/(?:skill_unavailable|knowledge_skill_unavailable|is not installed|knowledge store is unavailable)/iu.test(error instanceof Error ? error.message : String(error))) {
@@ -2892,16 +2667,16 @@ const settleFinalizing = async (): Promise<void> => {
     }
     const draft = !start.aborted && isBoardImportPath(boardImportPath) && presetFor(originSessionId).id === 'mcu'
       ? await previewSessionNetlist(boardImportPath) : undefined
-    if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
-      || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) return { accepted: false }
+    if (start.aborted || execution.pendingTurnStart !== start || disposed || status.status !== 'ready' || runtime.handle === undefined
+      || runtime.id !== originSessionId || refreshingResources || compacting || execution.turn !== undefined || execution.running()) return { accepted: false }
     const sourceText = text
-    try { text = (knowledge?.handle ?? session).normalizeSkillCommand(sourceText) }
+    try { text = (knowledge?.handle ?? runtime.handle).normalizeSkillCommand(sourceText) }
     catch { return { accepted: false, skillError: 'skill-unavailable' } }
     const composed = prepared === undefined ? collectAttachments(text, attachments)
       : { ...prepared, text: text + prepared.text.slice(sourceText.length) }
     const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
-    const entry = sessions.get(activeSessionId)
-    if (history.length === 0 && entry !== undefined && entry.titleSource !== 'user'
+    const entry = sessions.get(runtime.id)
+    if (execution.history.length === 0 && entry !== undefined && entry.titleSource !== 'user'
       && (entry.titleSource === 'auto' || entry.name === '当前会话' || /^会话 \d+$/u.test(entry.name))) {
       // Titles are plain, one-line labels; remove control and directional characters.
       // oxlint-disable-next-line no-control-regex -- 控制字符不能进入单行会话标题
@@ -2917,140 +2692,138 @@ const settleFinalizing = async (): Promise<void> => {
       if (knowledge === undefined) onAttempt?.()
       else knowledge.commit(onAttempt)
     } catch { return { accepted: false } }
-    pendingTurnStart = undefined
-    turnStarting = false
+    execution.pendingTurnStart = undefined
+    execution.turnStarting = false
     if (draft !== undefined) sessionNetlist = { sessionId: originSessionId, draft }
-    if (activeSessionId === startupBlankId) startupBlankClaimed = true
-    transcript = [...transcript, { role: 'user', text }]
-    const runId = run?.runId ?? config.runId
-    activeTurnKey = undefined
+    if (runtime.id === startupBlankId) startupBlankClaimed = true
+    execution.transcript = [...execution.transcript, { role: 'user', text }]
+    const runId = execution.run?.runId ?? config.runId
+    execution.activeTurnKey = undefined
     const turnId = randomUUID()
-    const turnNumber = historyTurnCount
+    const turnNumber = execution.historyTurnCount
     try {
-      await turnChangesFor(activeSessionId).start(turnId, turnNumber, workspaceRoot, baseline)
+      await execution.changesFor(runtime.id).start(turnId, turnNumber, workspaceRoot, baseline)
     } catch (error) {
       console.warn('workspace changes: failed to capture the turn baseline', error)
     }
-    historyTurnCount = turnNumber + 1
-    run = { runId, turnId, state: 'running', startedAt: Date.now(),
+    execution.historyTurnCount = turnNumber + 1
+    execution.run = { runId, turnId, state: 'running', startedAt: Date.now(),
       ...(prepared === undefined || identity !== undefined ? {} : { attachmentDisplay: prepared.display }) }
-    changedFiles.clear()
-    clearFileSnapshots()
-    turnBaseline = baseline
-    turnEndSnapshot = undefined
-    turnEnding = undefined
-    turnEndScan = undefined
+    execution.changedFiles.clear()
+    execution.clearFileSnapshots()
+    execution.turnBaseline = baseline
+    execution.turnEndSnapshot = undefined
+    execution.turnEnding = undefined
+    execution.turnEndScan = undefined
     lastError = undefined
     if (status.error !== undefined) {
       const { error: _previousError, ...withoutError } = status
       status = withoutError
     }
-    turnFailure = undefined
-    streamingAssistant = ''
-    liveToolCalls.clear()
-    toolInputs.clear()
-    toolEvidence = []
-    claimGuardAttempts = 0
-    sourceChangedAfterBuild = false
+    execution.turnFailure = undefined
+    execution.streamingAssistant = ''
+    execution.liveToolCalls.clear()
+    execution.toolInputs.clear()
+    execution.toolEvidence = []
+    execution.claimGuardAttempts = 0
+    execution.sourceChangedAfterBuild = false
     notify()
-    const promptPromise = identity === undefined ? session.session.prompt(composed.text, options) : session.promptSubmission(composed.text, options, identity)
+    const promptPromise = identity === undefined ? runtime.handle.session.prompt(composed.text, options) : runtime.handle.promptSubmission(composed.text, options, identity)
     // Keep the run marked running until turnCompletion records the change scan;
     // otherwise an unrelated notify can publish turn/end before
     // workspace/changes and shift the client's journal cursor.
     const startedTurn = promptPromise.catch((error: unknown) => {
-      turnFailure = error
+      execution.turnFailure = error
       lastError = errorText(error)
       status = { ...status, error: lastError }
-      if (run !== undefined) {
-        run.state = 'failed'
-        if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'failed' }
+      if (execution.run !== undefined) {
+        execution.run.state = 'failed'
+        if (execution.run.turnId !== undefined) execution.run.settlement = { turnId: execution.run.turnId, outcome: 'failed' }
       }
     })
     const turnCompletion = startedTurn.finally(async () => {
-      if (turnEnding !== turnCompletion) return
-      releaseKnowledgeTurnLease()
+      if (execution.turnEnding !== turnCompletion) return
+      sessionKnowledge.releaseTurnLease()
       // 结束快照作为一个独立扫描阶段；模型运行期间不设置 turnEndScan，预览不会等待整个回合。
       const endScan = (async () => {
         const endSnapshot = disposed ? undefined : await readGitWorktreeSnapshot(workspaceRoot).catch(() => undefined)
-        if (turnEnding !== turnCompletion) return
-        turnEndSnapshot = endSnapshot
-        turnEndScan = undefined
+        if (execution.turnEnding !== turnCompletion) return
+        execution.turnEndSnapshot = endSnapshot
+        execution.turnEndScan = undefined
       })()
-      turnEndScan = endScan
+      execution.turnEndScan = endScan
       await endScan
-      if (turnEnding !== turnCompletion) return
+      if (execution.turnEnding !== turnCompletion) return
       // The recorder's journal key is the Pi message turn id, not the Host run
       // id. Resolve it once the turn's user message is durable.
-      const projected = projectCodingMessages(history, undefined, false, [])
-      const completedTurnId = projected.find(message => message.id === run?.messageTurnId)?.turnId
+      const projected = projectCodingMessages(execution.history, undefined, false, [])
+      const completedTurnId = projected.find(message => message.id === execution.run?.messageTurnId)?.turnId
         ?? projected.filter(message => message.role === 'user').at(-1)?.turnId
       if (completedTurnId !== undefined && !disposed) {
         try {
-          await turnChangesFor(originSessionId).finish(completedTurnId, turnEndSnapshot)
+          await execution.changesFor(originSessionId).finish(completedTurnId, execution.turnEndSnapshot)
         } catch (error) {
           console.warn('workspace changes: failed to record the turn', error)
         }
       }
-      if (run?.state === 'running') {
-        run.state = run.settlement?.outcome === 'cancelled' ? 'cancelled' : 'idle'
+      if (execution.run?.state === 'running') {
+        execution.run.state = execution.run.settlement?.outcome === 'cancelled' ? 'cancelled' : 'idle'
       }
-      activeTurnKey = undefined
-      turnEnding = undefined
+      execution.activeTurnKey = undefined
+      execution.turnEnding = undefined
       notify()
-      const journal = submissions
+      const journal = queue.submissions
       if (journal !== undefined && !disposed) {
         try {
-          for (const id of dispatchedSubmissions) {
+          for (const id of queue.dispatched) {
             const row = journal.find(id)
-            const entry = history.find(item => item.submission?.token === row?.token && item.submission?.sessionId === activeSessionId)
-            if (entry !== undefined && session !== undefined) reconcileSubmission(entry, session)
+            const entry = execution.history.find(item => item.submission?.token === row?.token && item.submission?.sessionId === runtime.id)
+            if (entry !== undefined && runtime.handle !== undefined) reconcileSubmission(entry, runtime.handle)
             else if (row !== undefined) journal.requireRecovery(row, true)
           }
-          dispatchedSubmissions.clear()
-          durableSteering.clear()
-          if (cancelPendingSubmissions) {
-            for (const id of durableQueue.keys()) {
+          queue.dispatched.clear()
+          queue.durableSteering.clear()
+          if (queue.cancelling) {
+            for (const id of queue.durableQueue.keys()) {
               const row = journal.find(id)
               if (row !== undefined) journal.requireRecovery(row, false)
             }
-            durableQueue.clear()
+            queue.durableQueue.clear()
           }
-          submissionRecovery = journal.recovery()
+          queue.submissionRecovery = journal.recovery()
         } catch { status = { ...status, error: '提交恢复记录无法保存，请重新打开会话核对。' } }
       }
-      cancelPendingSubmissions = false
+      queue.cancelling = false
       if (capabilitiesRefreshPending && !disposed) {
         capabilitiesRefreshPending = false
         status = { status: 'booting', mode: 'coding' }
-        unsubscribeEvents?.()
-        await backgroundJobs?.dispose()
-        backgroundJobs = undefined
-        session?.dispose()
-        session = undefined
+        runtime.unsubscribe()
+        await runtime.disposeJobs()
+        runtime.disposeHandle()
         notify()
         try { await open(); status = { status: 'ready', mode: 'coding' } }
         catch (error) { status = { status: 'failed', mode: 'coding', error: errorText(error) } }
         notify()
       }
       refreshModelMetadata()
-      void serializeQueueOperation(drainDurableQueue)
+      void queue.serialize(drainDurableQueue)
       notify()
       // Keep the turn busy through the idle publication above; the prompt
       // promise resolves only after this completion has fully settled.
-      turn = undefined
-      turnEnding = undefined
+      execution.turn = undefined
+      execution.turnEnding = undefined
       // Republish after releasing the turn so preset/settings locks derived
       // from `turn` update in the same settlement.
       notify()
     })
-    turn = startedTurn
-    turnEnding = turnCompletion
+    execution.turn = startedTurn
+    execution.turnEnding = turnCompletion
     return { accepted: true, runId }
     } finally {
       knowledge?.dispose()
-      if (turn === undefined) releaseKnowledgeTurnLease()
-      if (pendingTurnStart === start) pendingTurnStart = undefined
-      turnStarting = false
+      if (execution.turn === undefined) sessionKnowledge.releaseTurnLease()
+      if (execution.pendingTurnStart === start) execution.pendingTurnStart = undefined
+      execution.turnStarting = false
       releaseFirstTurn?.()
     }
   }
@@ -3068,23 +2841,23 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   const failSubmission = (id: string, attempted = true) => {
-    const row = submissions?.find(id)
-    if (row !== undefined) submissions?.requireRecovery(row, attempted)
-    dispatchedSubmissions.delete(id)
-    durableSteering.delete(id)
-    submissionRecovery = submissions?.recovery()
+    const row = queue.submissions?.find(id)
+    if (row !== undefined) queue.submissions?.requireRecovery(row, attempted)
+    queue.dispatched.delete(id)
+    queue.durableSteering.delete(id)
+    queue.submissionRecovery = queue.submissions?.recovery()
     notify()
   }
-  const submissionIdentity = (row: NonNullable<ReturnType<CodingSubmissions['find']>>) => ({ sessionId: activeSessionId, requestId: row.requestId, token: row.token })
+  const submissionIdentity = (row: NonNullable<ReturnType<CodingSubmissions['find']>>) => ({ sessionId: runtime.id, requestId: row.requestId, token: row.token })
   const dispatchSubmission = async (id: string, heldGate?: () => void, onHandoff?: () => void,
     notDelivered: 'discard' | 'recover' = 'recover'): ReturnType<HostService['submit']> => {
-    const row = submissions?.find(id)
-    const handle = session
-    if (row === undefined || submissions === undefined || handle === undefined || row.state !== 'accepted') {
+    const row = queue.submissions?.find(id)
+    const handle = runtime.handle
+    if (row === undefined || queue.submissions === undefined || handle === undefined || row.state !== 'accepted') {
       heldGate?.()
       return { accepted: false }
     }
-    const journal = submissions
+    const journal = queue.submissions
     let attempted = false
     let preparedForHandoff = false
     let gateHanded = false
@@ -3097,7 +2870,7 @@ const settleFinalizing = async (): Promise<void> => {
         deps.beforeMarkAttempted?.()
         journal.markAttempted(row)
         attempted = true
-        dispatchedSubmissions.add(id)
+        queue.dispatched.add(id)
         onHandoff?.()
       }
       gateHanded = heldGate !== undefined
@@ -3114,7 +2887,7 @@ const settleFinalizing = async (): Promise<void> => {
       // A first-turn cancellation before the Pi handoff is not a delivery-unknown receipt.
       try {
         journal.discard(row)
-        submissionRecovery = journal.recovery()
+        queue.submissionRecovery = journal.recovery()
         notify()
       } catch { failSubmission(id, false) }
       return result
@@ -3124,11 +2897,11 @@ const settleFinalizing = async (): Promise<void> => {
     return result
   }
   const drainDurableQueue = async () => {
-    if (disposed || status.status !== 'ready' || submissions === undefined || compacting || refreshingResources || turn !== undefined || run?.state === 'running'
-      || submissions.awaitingRecovery || (queueRecovery?.status === 'failed' && queueRecovery.acknowledgedAt === undefined)) return
-    const id = durableQueue.keys().next().value
+    if (disposed || status.status !== 'ready' || queue.submissions === undefined || compacting || refreshingResources || execution.turn !== undefined || execution.run?.state === 'running'
+      || queue.submissions.awaitingRecovery || (queue.recovery?.status === 'failed' && queue.recovery.acknowledgedAt === undefined)) return
+    const id = queue.durableQueue.keys().next().value
     if (id === undefined) return
-    durableQueue.delete(id)
+    queue.durableQueue.delete(id)
     try { await dispatchSubmission(id) }
     catch { status = { ...status, error: '排队提交无法交付，请重新打开会话核对。' }; notify() }
   }
@@ -3142,20 +2915,20 @@ const settleFinalizing = async (): Promise<void> => {
       return draft?.view.id === id ? sessionNetlistChunk(draft, index) : undefined
     },
     async knowledge(input) {
-      const owner = session
-      const active = () => !disposed && owner !== undefined && session === owner && status.status === 'ready'
-        && input.context.workspaceId === workspaceId && input.context.sessionId === activeSessionId
-        && presetFor(activeSessionId).id === 'mcu'
+      const owner = runtime.handle
+      const active = () => !disposed && owner !== undefined && runtime.handle === owner && status.status === 'ready'
+        && input.context.workspaceId === workspaceId && input.context.sessionId === runtime.id
+        && presetFor(runtime.id).id === 'mcu'
       if (!active()) throw new Error('knowledge_context_inactive: an active MCU session is required')
       const store = openKnowledgeStore()
       if (store === undefined) throw new Error('knowledge_store_unavailable')
-      const sessionBinding = knowledgeBindingView?.status === 'snapshot' ? knowledgeBindingView : undefined
+      const sessionBinding = sessionKnowledge.view?.status === 'snapshot' ? sessionKnowledge.view : undefined
       const binding = input.kind === 'source' && input.binding === 'session'
         ? undefined : knowledgeSnapshotFromLock(syncProjectKnowledgeReference(store, workspaceRoot))
       if (input.kind === 'source') {
         const pin = input.binding === 'session'
-          ? findKnowledgeReceiptPin(history, input.pin)
-            ?? legacyKnowledgeSnapshot?.skills.find(item => sameKnowledgePin(item, input.pin))
+          ? findKnowledgeReceiptPin(execution.history, input.pin)
+            ?? sessionKnowledge.legacySnapshot?.skills.find(item => sameKnowledgePin(item, input.pin))
           : binding?.skills.find(item => sameKnowledgePin(item, input.pin))
         if (pin === undefined) throw new Error('knowledge_skill_unavailable: the selected pin has no matching receipt in this session')
         const entry = installedKnowledgePin(store, pin)
@@ -3197,22 +2970,22 @@ const settleFinalizing = async (): Promise<void> => {
     async prompt(text: string, attachments?: readonly string[]): Promise<boolean> {
       const result = await submit(text, attachments)
       if (!result.accepted) return false
-      const currentTurn = turn
-      const ending = turnEnding
+      const currentTurn = execution.turn
+      const ending = execution.turnEnding
       await currentTurn?.catch(() => undefined)
       await ending?.catch(() => undefined)
-      return !disposed && run?.state !== 'failed' && turnFailure === undefined
+      return !disposed && execution.run?.state !== 'failed' && execution.turnFailure === undefined
     },
     submit: (text, attachments, delivery) => submit(text, attachments, undefined, delivery),
     submitRequest(input) {
-      const origin = activeSessionId
-      return serializeQueueOperation(async () => {
-        if (finalizing()) await settleFinalizing()
+      const origin = runtime.id
+      return queue.serialize(async () => {
+        if (execution.finalizing()) await execution.settleFinalizing()
         const unavailable = { accepted: false, submissionError: 'submission-unavailable' } as const
         const recovery = { accepted: false, submissionError: 'recovery-required' } as const
-        const journal = submissions
-        const handle = session
-        if (disposed || status.status !== 'ready' || handle === undefined || journal === undefined || activeSessionId !== origin
+        const journal = queue.submissions
+        const handle = runtime.handle
+        if (disposed || status.status !== 'ready' || handle === undefined || journal === undefined || runtime.id !== origin
           || input.requestId.length === 0 || input.requestId.length > 200) return unavailable
         let release: (() => void) | undefined
         let gateHanded = false
@@ -3222,25 +2995,25 @@ const settleFinalizing = async (): Promise<void> => {
             if (previous.inputDigest !== submissionDigest(input)) return { accepted: false, submissionError: 'request-conflict' }
             const entry = handle.messageHistory().find(item => item.submission?.token === previous.token && item.submission?.sessionId === origin)
             if (entry !== undefined) reconcileSubmission(entry, handle)
-            if (journal.find(input.requestId)?.state === 'consumed' || durableQueue.has(input.requestId) || dispatchedSubmissions.has(input.requestId)) {
+            if (journal.find(input.requestId)?.state === 'consumed' || queue.durableQueue.has(input.requestId) || queue.dispatched.has(input.requestId)) {
               return { accepted: true, duplicate: true }
             }
             failSubmission(input.requestId)
             return recovery
           }
           if (journal.awaitingRecovery) return recovery
-          if (history.some(entry => entry.submission?.sessionId === origin && entry.submission.requestId === input.requestId)) {
+          if (execution.history.some(entry => entry.submission?.sessionId === origin && entry.submission.requestId === input.requestId)) {
             // The replay window expired but the old Pi entry still proves this ID was used.
             return { accepted: false, submissionError: 'request-conflict' }
           }
-          if (refreshingResources || compacting || cancelPendingSubmissions) return unavailable
-          let active = turn !== undefined || run?.state === 'running'
+          if (refreshingResources || compacting || queue.cancelling) return unavailable
+          let active = execution.turn !== undefined || execution.run?.state === 'running'
           // The acceptance receipt and the first-turn commit share one gate. A preset change
           // therefore cannot interleave between journal.accept and handing the message to Pi.
           if (!active) {
-            release = await acquireFirstTurnGate()
-            if (disposed || status.status !== 'ready' || session !== handle || activeSessionId !== origin || journal !== submissions) return unavailable
-            active = turn !== undefined || run?.state === 'running'
+            release = await execution.acquireFirstTurnGate()
+            if (disposed || status.status !== 'ready' || runtime.handle !== handle || runtime.id !== origin || journal !== queue.submissions) return unavailable
+            active = execution.turn !== undefined || execution.run?.state === 'running'
             if (active) { release(); release = undefined }
           }
           const boardImportPath = presetFor(origin).id === 'mcu' && isBoardImportPath(input.boardImportPath) ? input.boardImportPath : undefined
@@ -3255,29 +3028,29 @@ const settleFinalizing = async (): Promise<void> => {
             catch { return { accepted: false, skillError: 'skill-unavailable' } }
           }
           if (steer && (!handle.session.isStreaming || text.startsWith('/'))) return unavailable
-          if (durableQueue.size >= SUBMISSION_LIMIT) return { accepted: false, submissionError: 'queue-full' }
+          if (queue.durableQueue.size >= SUBMISSION_LIMIT) return { accepted: false, submissionError: 'queue-full' }
           refreshModelMetadata()
-          const attachment = input.receipts === undefined ? undefined : attachmentDrafts.consume(input.text, input.receipts, supportsImages(), false)
+          const attachment = input.receipts === undefined ? undefined : attachmentsState.drafts.consume(input.text, input.receipts, supportsImages(), false)
           if (typeof attachment === 'string') return { accepted: false, attachmentError: attachment }
           const row = journal.accept(input, { text: input.text, ...(attachment === undefined ? {} : { attachment }),
             ...(boardImportPath === undefined ? {} : { boardImportPath }) }, steer ? 'steer' : 'follow-up')
           if (row === undefined) return { accepted: false, submissionError: 'queue-full' }
-          if (input.receipts !== undefined && (steer || active || durableQueue.size > 0)) attachmentDrafts.release(input.receipts)
+          if (input.receipts !== undefined && (steer || active || queue.durableQueue.size > 0)) attachmentsState.drafts.release(input.receipts)
           if (steer) {
-            dispatchedSubmissions.add(input.requestId)
+            queue.dispatched.add(input.requestId)
             try {
               handle.steerSubmission(text, submissionIdentity(row))
-              durableSteering.set(input.requestId, { token: row.token, text })
+              queue.durableSteering.set(input.requestId, { token: row.token, text })
               notify()
             }
             catch { failSubmission(input.requestId); return recovery }
-          } else if (active || durableQueue.size > 0) {
+          } else if (active || queue.durableQueue.size > 0) {
             if (release !== undefined) { release(); release = undefined }
-            durableQueue.set(input.requestId, { token: row.token, text: input.text || '[附件消息]' })
+            queue.durableQueue.set(input.requestId, { token: row.token, text: input.text || '[附件消息]' })
             notify()
             if (!active) await drainDurableQueue()
           } else {
-            const releaseReceipts = input.receipts === undefined ? undefined : () => attachmentDrafts.release(input.receipts!)
+            const releaseReceipts = input.receipts === undefined ? undefined : () => attachmentsState.drafts.release(input.receipts!)
             gateHanded = release !== undefined
             const result = await dispatchSubmission(input.requestId, release, releaseReceipts, 'discard')
             if (!result.accepted) {
@@ -3290,7 +3063,7 @@ const settleFinalizing = async (): Promise<void> => {
           return { accepted: true }
         } catch {
           const row = journal.find(input.requestId)
-          if (row?.state === 'accepted' && !durableQueue.has(input.requestId) && !dispatchedSubmissions.has(input.requestId)) {
+          if (row?.state === 'accepted' && !queue.durableQueue.has(input.requestId) && !queue.dispatched.has(input.requestId)) {
             try { failSubmission(input.requestId) } catch { /* Fail closed if the receipt journal cannot be written. */ }
             return recovery
           }
@@ -3301,53 +3074,53 @@ const settleFinalizing = async (): Promise<void> => {
       })
     },
     async stageAttachment(upload) {
-      const owner = session
-      if (finalizing()) await settleFinalizing()
-      if (disposed || owner !== session) return { kind: 'error', reason: 'FILE_NOT_STAGED' }
+      const owner = runtime.handle
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (disposed || owner !== runtime.handle) return { kind: 'error', reason: 'FILE_NOT_STAGED' }
       refreshModelMetadata()
-      return attachmentDrafts.stage(upload, supportsImages())
+      return attachmentsState.drafts.stage(upload, supportsImages())
     },
     readImageAttachment(attachmentId) {
-      return committedImage(history, attachmentMetadata, attachmentId) ?? committedToolImage(history, attachmentId)
+      return committedImage(execution.history, attachmentsState.messages, attachmentId) ?? committedToolImage(execution.history, attachmentId)
     },
     async submitAttachments(text, receipts) {
-      const owner = session
-      if (finalizing()) await settleFinalizing()
-      if (owner !== session) return { accepted: false }
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running') return { accepted: false }
+      const owner = runtime.handle
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (owner !== runtime.handle) return { accepted: false }
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting || execution.turn !== undefined || execution.run?.state === 'running') return { accepted: false }
       refreshModelMetadata()
-      const prepared = attachmentDrafts.consume(text, receipts, supportsImages(), false)
+      const prepared = attachmentsState.drafts.consume(text, receipts, supportsImages(), false)
       if (typeof prepared === 'string') return { accepted: false, attachmentError: prepared }
-      return submit(text, undefined, prepared, undefined, undefined, undefined, () => attachmentDrafts.release(receipts))
+      return submit(text, undefined, prepared, undefined, undefined, undefined, () => attachmentsState.drafts.release(receipts))
     },
     async abort() {
       questions.closeAll('cancelled')
-      if (session === undefined) return false
-      if (pendingTurnStart !== undefined) {
-        pendingTurnStart.aborted = true
+      if (runtime.handle === undefined) return false
+      if (execution.pendingTurnStart !== undefined) {
+        execution.pendingTurnStart.aborted = true
         notify()
         return true
       }
-      cancelPendingSubmissions = true
+      queue.cancelling = true
       if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
       approvals.cancelAll()
-      for (const call of toolCalls) {
+      for (const call of execution.toolCalls) {
         if (call.status === 'running') call.status = 'cancelled'
       }
-      await session.session.abort()
-      if (turn === undefined) cancelPendingSubmissions = false
-      if (run !== undefined && run.state === 'running') {
-        run.state = 'cancelled'
-        if (run.turnId !== undefined) run.settlement = { turnId: run.turnId, outcome: 'cancelled' }
+      await runtime.handle.session.abort()
+      if (execution.turn === undefined) queue.cancelling = false
+      if (execution.run !== undefined && execution.run.state === 'running') {
+        execution.run.state = 'cancelled'
+        if (execution.run.turnId !== undefined) execution.run.settlement = { turnId: execution.run.turnId, outcome: 'cancelled' }
       }
       notify()
       return true
     },
     activeTasks() {
-      if (status.status === 'booting') return [{ sessionId: activeSessionId, runId: config.runId, state: 'booting' }]
-      if (compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running'
-        || queueDeliveryPending()) {
-        return [{ sessionId: activeSessionId, runId: run?.runId ?? config.runId, state: 'running' }]
+      if (status.status === 'booting') return [{ sessionId: runtime.id, runId: config.runId, state: 'booting' }]
+      if (compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running'
+        || queue.deliveryPending()) {
+        return [{ sessionId: runtime.id, runId: execution.run?.runId ?? config.runId, state: 'running' }]
       }
       return []
     },
@@ -3355,22 +3128,21 @@ const settleFinalizing = async (): Promise<void> => {
       return undefined
     },
     async configureModel(next: ModelProviderConfig): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      if (disposed || status.status === 'booting' || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
-        || run?.state === 'running' || queueDeliveryPending()) return false
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (disposed || status.status === 'booting' || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing()
+        || execution.run?.state === 'running' || queue.deliveryPending()) return false
       modelConfig = next
       persistModel(stateRoot, next)
       await closeCurrent()
-      binding?.dispose()
-      binding = undefined
+      disposeModelBinding()
       status = { status: 'idle', mode: 'coding' }
       started = false
       await start()
       return status.status === 'ready'
     },
     async setPermissionMode(mode): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || turnStarting || finalizing()
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || execution.turnStarting || execution.finalizing()
         || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
       approvals.clearBuildPermissions()
@@ -3378,7 +3150,7 @@ const settleFinalizing = async (): Promise<void> => {
       const previousSource = permissionSource
       const loweringPermission = permissionRank(mode) < permissionRank(previous)
       const revert = (): void => { permissionMode = previous; permissionSource = previousSource }
-      if (turn !== undefined || run?.state === 'running') {
+      if (execution.turn !== undefined || execution.run?.state === 'running') {
         try {
           permissionMode = mode
           permissionSource = 'session'
@@ -3386,13 +3158,12 @@ const settleFinalizing = async (): Promise<void> => {
           recordSessionPermission(mode)
           capabilitiesRefreshPending = true
           if (loweringPermission) {
-            cancelPendingSubmissions = true
-            const activeSession = session
+            queue.cancelling = true
+            const activeSession = runtime.handle
             if (activeSession === undefined) throw new Error('无法安全停止当前会话轮次。')
             approvals.cancelAll()
-            await backgroundJobs?.dispose()
-            backgroundJobs = undefined
-            for (const call of toolCalls) {
+            await runtime.disposeJobs()
+            for (const call of execution.toolCalls) {
               if (call.status === 'running') call.status = 'cancelled'
             }
             await activeSession.session.abort()
@@ -3411,12 +3182,10 @@ const settleFinalizing = async (): Promise<void> => {
       }
       status = { status: 'booting', mode: 'coding' }
       notify()
-      unsubscribeEvents?.()
-      await backgroundJobs?.dispose()
-      backgroundJobs = undefined
-      session?.dispose()
-      session = undefined
-      attachmentDrafts.clear()
+      runtime.unsubscribe()
+      await runtime.disposeJobs()
+      runtime.disposeHandle()
+      attachmentsState.drafts.clear()
       permissionMode = mode
       permissionSource = 'session'
       resetEnforcementSummary()
@@ -3435,9 +3204,9 @@ const settleFinalizing = async (): Promise<void> => {
       }
     },
     async selectModel(providerId, modelId, reasoningEffort): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      const selectedSession = session
-      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
+      if (execution.finalizing()) await execution.settleFinalizing()
+      const selectedSession = runtime.handle
+      if (status.status !== 'ready' || selectedSession === undefined || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return false
       const currentConfig = modelConfig
       if (currentConfig === undefined) return false
       refreshModelMetadata()
@@ -3445,8 +3214,8 @@ const settleFinalizing = async (): Promise<void> => {
       if (!sameModel) {
         // 切换到目录里的另一个模型：构建新配置并重建会话（历史在会话文件里，重开会恢复）。
         const catalog = await configuredCatalog()
-        if (session !== selectedSession || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
-          || status.status !== 'ready' || queueDeliveryPending()) return false
+        if (runtime.handle !== selectedSession || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing()
+          || status.status !== 'ready' || queue.deliveryPending()) return false
         const entry = catalog.find((row) => row.providerId === providerId && row.modelId === modelId)
         if (entry === undefined) return false
         const levels = entry.reasoningEfforts
@@ -3458,14 +3227,13 @@ const settleFinalizing = async (): Promise<void> => {
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }),
         }
         // 先写会话 v2 记录，再重建；这样即使进程重开，该会话也能恢复自己的路由。
-        session.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: next.api,
+        runtime.handle.appendMetadata('desktop.model-selection', { v: 2, providerId, modelId, api: next.api,
           ...(next.baseUrl === undefined ? {} : { baseUrl: next.baseUrl }),
           ...(reasoningEffort === undefined ? {} : { reasoningEffort }) })
         modelConfig = next
         persistModel(stateRoot, next)
         await closeCurrent()
-        binding?.dispose()
-        binding = undefined
+        disposeModelBinding()
         status = { status: 'idle', mode: 'coding' }
         started = false
         await start()
@@ -3484,13 +3252,13 @@ const settleFinalizing = async (): Promise<void> => {
       return true
     },
     async feedback(request): Promise<CodingFeedbackResult> {
-      if (session === undefined || disposed || status.status !== 'ready') throw new Error('Session unavailable')
-      return sessionFeedback(session, request, id => projectCodingMessages(history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
+      if (runtime.handle === undefined || disposed || status.status !== 'ready') throw new Error('Session unavailable')
+      return sessionFeedback(runtime.handle, request, id => projectCodingMessages(execution.history, undefined, false, []).some(row => row.id === id && row.role === 'assistant'))
     },
     async createSession(name?: string, agentPreset?: string, reuseInitial = false): Promise<string | undefined> {
-      if (finalizing()) await settleFinalizing()
+      if (execution.finalizing()) await execution.settleFinalizing()
       const recoverableStartup = status.status === 'failed' && status.reason === 'agent-preset-unavailable'
-      if (refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running'
+      if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running'
         || (status.status !== 'ready' && !recoverableStartup)) return undefined
       const requested = resolveRequestedAgentPreset(agentPreset === undefined ? preferredDefaultPreset().id : agentPreset)
       if (!requested.ok) return undefined
@@ -3498,7 +3266,7 @@ const settleFinalizing = async (): Promise<void> => {
         const entry = sessions.get(startupBlankId)
         if (entry?.blank === true && savedPresetProblem(entry) === undefined
           && (entry.agentPreset ?? DEFAULT_AGENT_PRESET) === requested.preset.id
-          && !targetSubmissionPending(startupBlankId)) {
+          && !submissionPending(startupBlankId)) {
           startupBlankClaimed = true
           const claimed = await switchTo(startupBlankId, undefined, true)
           if (claimed.ok) {
@@ -3524,20 +3292,20 @@ const settleFinalizing = async (): Promise<void> => {
       return undefined
     },
     async forkSession(sourceMessageId): Promise<string | undefined> {
-      if (finalizing()) await settleFinalizing()
-      if (refreshingResources || compacting || turnStarting || presetChanging || turn !== undefined || finalizing() || run?.state === 'running' || session === undefined || status.status !== 'ready') return undefined
-      const source = sessions.get(activeSessionId)
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (refreshingResources || compacting || execution.turnStarting || presetChanging || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running' || runtime.handle === undefined || status.status !== 'ready') return undefined
+      const source = sessions.get(runtime.id)
       if (savedPresetProblem(source) !== undefined) return undefined
       const sourcePreset = resolveSavedAgentPreset(source?.agentPreset)
       if (!sourcePreset.ok) return undefined
-      const messages = projectCodingMessages(history, undefined, false, [])
+      const messages = projectCodingMessages(execution.history, undefined, false, [])
       const boundary = messages.find(row => row.sourceId === sourceMessageId)
       if (boundary?.role !== 'assistant' || boundary.state !== 'complete') return undefined
       const turnMessages = messages.filter(row => row.turnId === boundary.turnId)
       if (turnMessages.at(-1) !== boundary || turnMessages.some(row => row.blocks.some(block => block.type === 'tool-call' && (block.status === 'queued' || block.status === 'running')))) return undefined
       const id = `session-${randomUUID()}`
       const file = sessionFileFor(agentDir, id)
-      const sourceFile = sessionFile
+      const sourceFile = runtime.file
       let created = false
       let indexed = false
       try {
@@ -3564,11 +3332,11 @@ const settleFinalizing = async (): Promise<void> => {
       return switchTo(sessionId, agentPreset)
     },
     async selectAgentPreset(agentPreset: string): Promise<AgentPresetChangeResult> {
-      if (finalizing()) await settleFinalizing()
-      if (disposed || status.status !== 'ready' || session === undefined) {
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined) {
         return { ok: false, code: 'agent-preset/busy', message: 'The session is not ready for a preset change.' }
       }
-      return switchTo(activeSessionId, agentPreset)
+      return switchTo(runtime.id, agentPreset)
     },
     async renameSession(sessionId: string, name: string): Promise<boolean> {
       const entry = sessions.get(sessionId)
@@ -3582,16 +3350,16 @@ const settleFinalizing = async (): Promise<void> => {
     },
     removeSession(sessionId: string): Promise<boolean> {
       return enqueueSessionChange(async () => {
-        if (finalizing()) await settleFinalizing()
-        if (disposed || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing()
-          || run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
-        if (sessionId === activeSessionId) {
+        if (execution.finalizing()) await execution.settleFinalizing()
+        if (disposed || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing()
+          || execution.run?.state === 'running' || !sessions.has(sessionId) || sessions.size <= 1) return false
+        if (sessionId === runtime.id) {
           const replacement = [...sessions.keys()].find(id => id !== sessionId)
           if (replacement === undefined || !(await switchOne(replacement, undefined, { removingActiveSession: true })).ok) return false
         }
         persistCodingSessions(stateRoot, [...sessions.values()].filter(row => row.id !== sessionId))
         sessions.delete(sessionId)
-        disposeTurnChanges(sessionId)
+        execution.disposeChanges(sessionId)
         if (sessionCapabilities.delete(sessionId)) writeCapabilities()
         try {
           // 先验证工作区到 agentDir 的完整真实路径链，避免删除会话文件时跟随上层链接。
@@ -3631,10 +3399,10 @@ const settleFinalizing = async (): Promise<void> => {
       return goal
     },
     async startGoal(ref): Promise<boolean> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || planMode || goal?.id !== ref.id
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting || execution.turnStarting || planMode || goal?.id !== ref.id
         || goal.revision !== ref.revision || goal.phase !== 'active' || goal.roundsStarted >= goal.maxGoalRounds) return false
       goal = { ...goal, activation: 'armed' }
-      if (turn !== undefined || run?.state === 'running') { notify(); return true }
+      if (execution.turn !== undefined || execution.run?.state === 'running') { notify(); return true }
       goal = { ...goal, roundsStarted: goal.roundsStarted + 1, updatedAt: Date.now() }
       persistCapabilities()
       const accepted = (await submit(goal.objective)).accepted
@@ -3643,7 +3411,7 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async goalCreate(objective, maxGoalRounds = 50): Promise<{ id: string; revision: number } | undefined> {
       const text = objective.trim()
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turn !== undefined || run?.state === 'running'
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting || execution.turn !== undefined || execution.run?.state === 'running'
         || text === '' || text.length > 8192 || !Number.isSafeInteger(maxGoalRounds) || maxGoalRounds < 1 || maxGoalRounds > GOAL_ROUND_LIMIT
         || (goal !== null && goal.phase !== 'complete')) return undefined
       const now = Date.now()
@@ -3655,7 +3423,7 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async goalEdit(ref, objective): Promise<CodingGoalView | undefined> {
       const text = objective.trim()
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || text === '' || text.length > 8192
         || goal.phase === 'complete') return undefined
       goal = { ...goal, objective: text, revision: goal.revision + 1, updatedAt: Date.now(), activation: 'disarmed' }
@@ -3664,7 +3432,7 @@ const settleFinalizing = async (): Promise<void> => {
       return goal ?? undefined
     },
     async goalPause(ref): Promise<CodingGoalView | undefined> {
-      if (disposed || status.status !== 'ready' || session === undefined || compacting
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || goal.phase !== 'active') return undefined
       goal = { ...goal, phase: 'paused', activation: 'disarmed', revision: goal.revision + 1, updatedAt: Date.now() }
       persistCapabilities()
@@ -3672,7 +3440,7 @@ const settleFinalizing = async (): Promise<void> => {
       return goal ?? undefined
     },
     async goalResume(ref): Promise<CodingGoalView | undefined> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision || goal.phase === 'complete') return undefined
       if (goal.roundsStarted >= goal.maxGoalRounds) return undefined
       const { blockedReason: _old, ...current } = goal
@@ -3682,7 +3450,7 @@ const settleFinalizing = async (): Promise<void> => {
       return goal ?? undefined
     },
     async goalClear(ref): Promise<{ id: string; revision: number } | undefined> {
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting
         || goal === null || goal.id !== ref.id || goal.revision !== ref.revision) return undefined
       const cleared = { id: goal.id, revision: goal.revision + 1 }
       goal = null
@@ -3691,8 +3459,8 @@ const settleFinalizing = async (): Promise<void> => {
       return cleared
     },
     async setPlanMode(active): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      if (disposed || status.status !== 'ready' || session === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
+      if (execution.finalizing()) await execution.settleFinalizing()
+      if (disposed || status.status !== 'ready' || runtime.handle === undefined || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return false
       if (planMode === active) return true
       planMode = active
       persistCapabilities()
@@ -3706,85 +3474,85 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async codingQuery(query, trustedWorkspaces, signal) {
       if (query.kind === 'skills') {
-        const handle = session
+        const handle = runtime.handle
         if (disposed || handle === undefined) return { kind: 'error', code: 'unavailable', message: 'No active Pi session.' }
         if (query.refresh) {
-          if (status.status !== 'ready' || refreshingResources || compacting || turnStarting || turn !== undefined || run?.state === 'running') {
+          if (status.status !== 'ready' || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.run?.state === 'running') {
             return { kind: 'error', code: 'unavailable', message: '会话空闲时才能刷新技能资源。' }
           }
           refreshingResources = true
           try { await handle.refreshResources() }
           catch { return { kind: 'error', code: 'unavailable', message: '刷新技能资源失败。' } }
           finally { refreshingResources = false }
-          if (disposed || session !== handle) return { kind: 'error', code: 'unavailable', message: '会话已切换，未更新技能目录。' }
+          if (disposed || runtime.handle !== handle) return { kind: 'error', code: 'unavailable', message: '会话已切换，未更新技能目录。' }
         }
         return { kind: 'skills', ...handle.skillCatalog() }
       }
       const result = await queryCodingSessions(trustedWorkspaces, query, {
         ...(signal === undefined ? {} : { signal }),
-        changesBySessionId: sessionId => turnChangeRecorders.get(sessionId)?.changedTurns,
+        changesBySessionId: sessionId => execution.changes(sessionId)?.changedTurns,
       })
       // Paged history can carry `workspace/changes` events older than the live
       // snapshot tail; teach the recorder their sequences before the card asks
       // for the matching summaries.
       if (result.kind === 'history' && query.kind === 'history') {
-        turnChangeRecorders.get(query.sessionId ?? query.context.sessionId)?.noteSequences(result.records)
+        execution.changes(query.sessionId ?? query.context.sessionId)?.noteSequences(result.records)
       }
       return result
     },
     updateQueue(itemId, action): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }> {
-      return serializeQueueOperation(async () => {
-      const handle = session
+      return queue.serialize(async () => {
+      const handle = runtime.handle
       if (disposed || status.status !== 'ready' || handle === undefined) return { code: 'session/update-queue-failed' }
-      if (submissionRecovery !== undefined || ((queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding') && queueRecovery.acknowledgedAt === undefined)) return { code: 'session/update-queue-failed' }
-      const id = [...durableQueue].find(([, value]) => itemId === 's:' + value.token)?.[0]
-      if (id !== undefined && submissions !== undefined) {
-        const row = submissions.find(id)!
+      if (queue.submissionRecovery !== undefined || ((queue.recovery?.status === 'failed' || queue.recovery?.status === 'rebuilding') && queue.recovery.acknowledgedAt === undefined)) return { code: 'session/update-queue-failed' }
+      const id = [...queue.durableQueue].find(([, value]) => itemId === 's:' + value.token)?.[0]
+      if (id !== undefined && queue.submissions !== undefined) {
+        const row = queue.submissions.find(id)!
         try {
           if (action.type === 'remove') {
-            submissions.discard(row)
+            queue.submissions.discard(row)
           } else {
-            const payload = submissions.payload(row)
+            const payload = queue.submissions.payload(row)
             if (action.type === 'edit') {
               handle.normalizeSkillCommand(action.text)
               const attachment = payload.attachment
-              const boardImportPath = presetFor(activeSessionId).id === 'mcu' ? boardImportPathFromText(action.text) : undefined
-              submissions.edit(row, { text: action.text, ...(attachment === undefined ? {} : {
+              const boardImportPath = presetFor(runtime.id).id === 'mcu' ? boardImportPathFromText(action.text) : undefined
+              queue.submissions.edit(row, { text: action.text, ...(attachment === undefined ? {} : {
                 attachment: { ...attachment, text: action.text + attachment.text.slice(payload.text.length), display: { ...attachment.display, text: action.text } },
               }), ...(boardImportPath === undefined ? {} : { boardImportPath }) })
-              durableQueue.set(id, { token: row.token, text: action.text })
+              queue.durableQueue.set(id, { token: row.token, text: action.text })
               notify()
               return { accepted: true }
             }
             if (payload.attachment !== undefined || payload.boardImportPath !== undefined || !handle.session.isStreaming || payload.text.startsWith('/')) return { code: 'session/steer-unavailable' }
-            dispatchedSubmissions.add(id)
+            queue.dispatched.add(id)
             handle.steerSubmission(payload.text, submissionIdentity(row))
-            durableSteering.set(id, { token: row.token, text: payload.text })
+            queue.durableSteering.set(id, { token: row.token, text: payload.text })
           }
-          durableQueue.delete(id)
+          queue.durableQueue.delete(id)
           notify()
           return { accepted: true }
         } catch { return { code: 'session/update-queue-failed' } }
       }
       // Pi cannot remove just one Agent-core steering item. Legacy queue
       // reconstruction would clear the durable item as a side effect.
-      if (durableSteering.size > 0) return { code: 'session/update-queue-failed' }
-      const index = queueItems.findIndex(item => item.id === itemId)
+      if (queue.durableSteering.size > 0) return { code: 'session/update-queue-failed' }
+      const index = queue.items.findIndex(item => item.id === itemId)
       if (index === -1) return { code: 'session/queue-item-not-found' }
       // 插话（steer）只在运行中可用：Pi 会把它投递到 steering 通道、先于下一轮 LLM。
-      if (action.type === 'steer' && !(run?.state === 'running' || turn !== undefined)) return { code: 'session/steer-unavailable' }
+      if (action.type === 'steer' && !(execution.run?.state === 'running' || execution.turn !== undefined)) return { code: 'session/steer-unavailable' }
       // 与 ThinkRail 一致的“排空 + 重建”算法：Pi 队列是纯文本、无 id，逐条 clearQueue 后按原顺序重投。
-      if ((queueRecovery?.status === 'failed' || queueRecovery?.status === 'rebuilding') && queueRecovery.acknowledgedAt === undefined) return { code: 'session/update-queue-failed' }
-      const original = queueItems.map(item => ({ ...item }))
-      rebuildingQueue = true
+      if ((queue.recovery?.status === 'failed' || queue.recovery?.status === 'rebuilding') && queue.recovery.acknowledgedAt === undefined) return { code: 'session/update-queue-failed' }
+      const original = queue.items.map(item => ({ ...item }))
+      queue.rebuildingQueue = true
       try {
         const result = await rebuildCodingQueue(original, { itemId, action }, {
-          persist: record => { handle.appendMetadata(QUEUE_RECOVERY_METADATA, record); queueRecovery = record },
+          persist: record => { handle.appendMetadata(QUEUE_RECOVERY_METADATA, record); queue.recovery = record },
           clear: () => { handle.session.clearQueue() },
           enqueue: async item => { if (item.lane === 'steer') await handle.session.steer(item.text); else await handle.session.followUp(item.text) },
           actual: () => ({ steering: handle.session.getSteeringMessages(), followUp: handle.session.getFollowUpMessages() }),
         })
-        queueRecovery = result.recovery
+        queue.recovery = result.recovery
         if (!result.accepted) {
           if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
           return { code: 'session/update-queue-failed' }
@@ -3794,44 +3562,44 @@ const settleFinalizing = async (): Promise<void> => {
         if (goal?.activation === 'armed') { goal = { ...goal, activation: 'disarmed' }; persistCapabilities() }
         return { code: 'session/update-queue-failed' }
       } finally {
-        rebuildingQueue = false
-        syncQueue(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
+        queue.rebuildingQueue = false
+        queue.sync(handle.session.getSteeringMessages(), handle.session.getFollowUpMessages())
         notify()
       }
       })
     },
     acknowledgeQueueRecovery(input): Promise<boolean> {
-      return serializeQueueOperation(async () => {
-        const handle = session
+      return queue.serialize(async () => {
+        const handle = runtime.handle
         if (disposed || status.status !== 'ready' || handle === undefined) return false
-        if (submissionRecovery?.id === input.recoveryId) {
+        if (queue.submissionRecovery?.id === input.recoveryId) {
           try {
-            if (!submissions?.acknowledge(input)) return false
-            submissionRecovery = submissions.recovery()
+            if (!queue.submissions?.acknowledge(input)) return false
+            queue.submissionRecovery = queue.submissions.recovery()
             notify()
             await drainDurableQueue()
             return true
           } catch { return false }
         }
-        const acknowledged = acknowledgeCodingQueueRecovery(queueRecovery, input, Date.now())
+        const acknowledged = acknowledgeCodingQueueRecovery(queue.recovery, input, Date.now())
         if (acknowledged === undefined) return false
         try { handle.appendMetadata(QUEUE_RECOVERY_METADATA, acknowledged) }
         catch { return false }
-        queueRecovery = acknowledged
+        queue.recovery = acknowledged
         notify()
         await drainDurableQueue()
         return true
       })
     },
     async compactContext(instructions?: string): Promise<boolean> {
-      if (finalizing()) await settleFinalizing()
-      const handle = session
-      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || turnStarting || turn !== undefined || finalizing() || run?.state === 'running') return false
+      if (execution.finalizing()) await execution.settleFinalizing()
+      const handle = runtime.handle
+      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return false
       compacting = true
       notify()
       try {
         await handle.compact(instructions)
-        return !disposed && session === handle
+        return !disposed && runtime.handle === handle
       } finally {
         compacting = false
         notify()
@@ -3874,20 +3642,20 @@ const settleFinalizing = async (): Promise<void> => {
       return listProviderStatus(await getProviderRuntime(), providerPaths)
     },
     async modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]> {
-      if (finalizing()) await settleFinalizing()
+      if (execution.finalizing()) await execution.settleFinalizing()
       refreshModelMetadata()
       return configuredCatalog()
     },
     async refreshModelCatalog(providerId?: string) {
-      if (finalizing()) await settleFinalizing()
+      if (execution.finalizing()) await execution.settleFinalizing()
       const result = await refreshProviderCatalogs(await getProviderRuntime(), providerId === undefined ? {} : { providerId })
       refreshModelMetadata()
       return { models: await configuredCatalog(), aborted: result.aborted, failedProviders: result.failedProviders }
     },
     async setProviderApiKey(providerId: string, apiKey: string): Promise<boolean> {
       const saved = await setProviderApiKey(await getProviderRuntime(), providerId, apiKey)
-      if (saved && status.status === 'idle' && session === undefined && activeSessionId !== '') {
-        await switchTo(activeSessionId)
+      if (saved && status.status === 'idle' && runtime.handle === undefined && runtime.id !== '') {
+        await switchTo(runtime.id)
       }
       return saved
     },
@@ -3912,7 +3680,7 @@ const settleFinalizing = async (): Promise<void> => {
       return probeCustomEndpoint({ baseUrl, ...(apiKey === undefined ? {} : { apiKey }) })
     },
     knowledgeBinding() {
-      return knowledgeBindingView
+      return sessionKnowledge.view
     },
     async readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined> {
       const entry = commandOutputs.get(toolCallId)
@@ -3920,13 +3688,13 @@ const settleFinalizing = async (): Promise<void> => {
       return { command: entry.command, exitCode: entry.exitCode, stdout: entry.stdout, stderr: entry.stderr }
     },
     async turnChangesList(): Promise<readonly { readonly seq: number; readonly summary: CodingTurnChangesSummary }[]> {
-      return turnChangeRecorders.get(activeSessionId)?.list() ?? []
+      return execution.changes(runtime.id)?.list() ?? []
     },
     async turnChangesSummary(seq: number): Promise<CodingTurnChangesSummary | undefined> {
-      return turnChangeRecorders.get(activeSessionId)?.summary(seq)
+      return execution.changes(runtime.id)?.summary(seq)
     },
     async turnChangesDiff(seq: number, index: number): Promise<CodingTurnChangesDiff | undefined> {
-      return turnChangeRecorders.get(activeSessionId)?.diff(seq, index)
+      return execution.changes(runtime.id)?.diff(seq, index)
     },
     async gitStatus() {
       const bounded = (text: string, max: number) => ({ text: text.slice(0, max), truncated: text.length > max })
@@ -3960,13 +3728,13 @@ const settleFinalizing = async (): Promise<void> => {
     },
     async previewRevert(): Promise<CodingChangePreview> {
       // 只等待结算扫描阶段；模型仍运行时立即返回当前状态和不可撤回原因，不能挂住面板刷新。
-      const scanning = turnEndScan
+      const scanning = execution.turnEndScan
       if (scanning !== undefined) await scanning.catch(() => undefined)
       const context = revertContext()
-      const baseline = turnBaseline
+      const baseline = execution.turnBaseline
       const current = await readGitWorktreeSnapshot(workspaceRoot)
       // 归类以回合结束快照为准；实时状态只用于验证文件工具路径现在是否仍可撤回。
-      const classification = turnEndSnapshot ?? current
+      const classification = execution.turnEndSnapshot ?? current
       const scan = gitScanOf(baseline, classification)
       const baselineEntries = baseline?.state === 'available' ? baseline.entries : undefined
       const endEntries = classification.state === 'available' ? classification.entries : undefined
@@ -3978,13 +3746,13 @@ const settleFinalizing = async (): Promise<void> => {
       let reason = headChanged ? '本轮期间创建了 Git 提交；撤回旧快照会与提交内容冲突，不能自动撤回。' : revertContextReason()
       let stale = false
       const files: CodingChangePreview['files'][number][] = []
-      for (const path of fileBackups.keys()) {
-        const backup = fileBackups.get(path)
-        const conflicted = fileConflicts.has(path)
+      for (const path of execution.fileBackups.keys()) {
+        const backup = execution.fileBackups.get(path)
+        const conflicted = execution.fileConflicts.has(path)
         let revertible = false
         let blockedReason: string | undefined
         if (reason === undefined && !conflicted) {
-          const expected = fileAfterChanges.get(path)
+          const expected = execution.fileAfterChanges.get(path)
           try {
             if (expected !== undefined) {
               // 目录只能恢复到“仍然不存在”的状态；若同路径后来变成文件，删除文件会丢失用户内容。
@@ -4026,7 +3794,7 @@ const settleFinalizing = async (): Promise<void> => {
             return index === undefined ? [] : [{ index, file: files[index]! }]
           })
           if (members.length === 0) continue
-          const blocked = members.length !== group.length || members.some(member => !member.file.revertible || fileConflicts.has(member.file.path))
+          const blocked = members.length !== group.length || members.some(member => !member.file.revertible || execution.fileConflicts.has(member.file.path))
           if (!blocked) continue
           for (const { index, file } of members) {
             if (!file.revertible && file.reason !== undefined) continue
@@ -4037,7 +3805,7 @@ const settleFinalizing = async (): Promise<void> => {
       // 结算快照中的其余路径只用于告知用户来源；只有 file-tool 快照可以自动撤回。
       if (!stale && endEntries !== undefined) {
         for (const path of endEntries.keys()) {
-          if (fileBackups.has(path) || internalChangePath(path)) continue
+          if (execution.fileBackups.has(path) || internalChangePath(path)) continue
           const preexisting = baseline === undefined || baselineEntries?.has(path) === true
           files.push({ path, revertible: false, origin: preexisting ? 'preexisting' : 'turn-change',
             reason: preexisting ? '轮次开始前已有改动，不能自动撤回。'
@@ -4047,7 +3815,7 @@ const settleFinalizing = async (): Promise<void> => {
       }
       const hasRevertible = files.some(file => file.origin === 'file-tool' && file.revertible)
       if (reason === undefined && !hasRevertible) {
-        reason = fileBackups.size === 0
+        reason = execution.fileBackups.size === 0
           ? files.length === 0 ? '当前会话没有可信文件快照，重启后本轮快照不可恢复。' : '本轮没有可撤回的文件工具改动。'
           : '没有可撤回的文件工具改动；文件内容可能已变化或快照缺失。'
       }
@@ -4066,20 +3834,20 @@ const settleFinalizing = async (): Promise<void> => {
       const reverted: string[] = []
       const conflicts: string[] = []
       const restoreOne = (file: CodingChangePreview['files'][number]): void => {
-        const backup = fileBackups.get(file.path)
-        const expectedAfter = fileAfterChanges.get(file.path)
+        const backup = execution.fileBackups.get(file.path)
+        const expectedAfter = execution.fileAfterChanges.get(file.path)
         if (backup === undefined || expectedAfter === undefined) throw new Error('snapshot missing')
         const absolute = visiblePath(file.path)
         if (backup === 'directory') mkdirSync(absolute)
         else if (backup === null) { if (expectedAfter !== null) rmSync(absolute) }
         else atomicWriteFile(absolute, backup)
         reverted.push(file.path)
-        changedFiles.delete(file.path)
+        execution.changedFiles.delete(file.path)
       }
       const canRestore = (file: CodingChangePreview['files'][number]): boolean => {
-        if (!file.revertible || fileConflicts.has(file.path)) return false
-        const backup = fileBackups.get(file.path)
-        const expectedAfter = fileAfterChanges.get(file.path)
+        if (!file.revertible || execution.fileConflicts.has(file.path)) return false
+        const backup = execution.fileBackups.get(file.path)
+        const expectedAfter = execution.fileAfterChanges.get(file.path)
         if (backup === undefined || expectedAfter === undefined) return false
         if (backup === 'directory' && expectedAfter !== null) return false
         return matchesFileSnapshotForWrite(visiblePath(file.path), expectedAfter)
@@ -4112,16 +3880,16 @@ const settleFinalizing = async (): Promise<void> => {
         try { restoreOne(file) } catch { conflicts.push(file.path) }
       }
       if (conflicts.length === 0) {
-        clearFileSnapshots(true)
-        turnEndSnapshot = undefined
+        execution.clearFileSnapshots(true)
+        execution.turnEndSnapshot = undefined
       } else {
         // 部分成功时只清掉已恢复路径，冲突路径保留首次备份供用户核对/重试，基线继续保留。
         for (const path of reverted) {
-          fileBackups.delete(path)
-          fileAfterChanges.delete(path)
-          fileConflicts.delete(path)
+          execution.fileBackups.delete(path)
+          execution.fileAfterChanges.delete(path)
+          execution.fileConflicts.delete(path)
         }
-        fileSnapshotVersion += 1
+        execution.fileSnapshotVersion += 1
       }
       notify()
       return { reverted, conflicts }
@@ -4130,29 +3898,23 @@ const settleFinalizing = async (): Promise<void> => {
       questions.closeAll('invalidated')
       if (disposed) return
       disposed = true
-      releaseKnowledgeTurnLease()
-      attachmentDrafts.clear()
-      attachmentMetadata = new Map()
+      sessionKnowledge.releaseTurnLease()
+      attachmentsState.closeSession()
       approvals.cancelAll()
       try {
-        await session?.session.abort()
+        await runtime.handle?.session.abort()
       } catch {
         // 关闭失败不阻塞清理
       }
-      unsubscribeEvents?.()
-      unsubscribeEvents = undefined
-      await backgroundJobs?.dispose()
-      backgroundJobs = undefined
+      runtime.unsubscribe()
+      await runtime.disposeJobs()
       terminal?.dispose()
       terminal = undefined
-      session?.dispose()
-      session = undefined
-      binding?.dispose()
-      binding = undefined
+      runtime.disposeHandle()
+      disposeModelBinding()
       await mcp?.close()
       mcp = undefined
-      await Promise.all([...turnChangeRecorders.keys()].map(sessionId => turnChangeRecorders.get(sessionId)?.dispose()))
-      turnChangeRecorders.clear()
+      await execution.disposeAllChanges()
       listeners.clear()
     },
   }

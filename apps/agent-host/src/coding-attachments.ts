@@ -140,6 +140,32 @@ export class CodingAttachmentDrafts {
   }
 }
 
+/** Draft receipts and persisted message attachment metadata have separate restore steps. */
+export class CodingSessionAttachments {
+  readonly drafts = new CodingAttachmentDrafts()
+  private metadata = new Map<string, CodingPromptAttachments>()
+
+  get messages(): ReadonlyMap<string, CodingPromptAttachments> { return this.metadata }
+
+  remember(messageId: string, display: CodingPromptAttachments): void {
+    this.metadata.set(messageId, display)
+  }
+
+  restoreMetadata(entries: readonly unknown[]): void {
+    this.metadata = restoreAttachmentMetadata(entries)
+  }
+
+  restoreLegacyImages(history: readonly HostMessageEntry[]): void {
+    restoreLegacyImageMetadata(history, this.metadata)
+  }
+
+  closeSession(preserveDrafts = false): void {
+    if (preserveDrafts) return
+    this.drafts.clear()
+    this.metadata = new Map()
+  }
+}
+
 export function restoreAttachmentMetadata(entries: readonly unknown[]): Map<string, CodingPromptAttachments> {
   const metadata = new Map<string, CodingPromptAttachments>()
   for (const value of entries) {

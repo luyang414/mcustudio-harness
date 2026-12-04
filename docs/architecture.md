@@ -21,6 +21,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/desktop/renderer/src/adapters/desktop-client/` | DSH 客户端与本地协议适配，保持浏览器边界 |
 | `apps/desktop/renderer/src/` 其余部分 | 显式兼容 renderer；供兼容入口与 E2E 使用，停止扩建 |
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；装配项目知识库 Skill、查询与取证 |
+| `apps/agent-host/src/session/` | 活动会话的 ID、文件、Pi 句柄和订阅，以及轮次与提交队列各自的运行状态 |
 | `apps/agent-host/src/agent-presets/` | 内置 Agent 预设注册表、会话组合边界与默认预设 |
 | `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程模板库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
