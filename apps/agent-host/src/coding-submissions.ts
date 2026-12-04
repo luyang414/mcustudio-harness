@@ -15,10 +15,11 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 export interface CodingSubmission {
   readonly requestId: string
   readonly text: string
+  readonly boardImportPath?: string
   readonly receipts?: readonly string[]
   readonly delivery?: 'queue' | 'steer'
 }
-export type SubmissionPayload = { text: string; attachment?: PreparedAttachments; attachmentExpired?: boolean }
+export type SubmissionPayload = { text: string; boardImportPath?: string; attachment?: PreparedAttachments; attachmentExpired?: boolean }
 type Receipt = {
   requestId: string; inputDigest: string; token: string; createdAt: number
   lane: 'follow-up' | 'steer'; state: 'accepted' | 'consumed' | 'recovery_required'
@@ -54,7 +55,10 @@ function validReceipt(value: Receipt): boolean {
     && (value.attempted === undefined || typeof value.attempted === 'boolean')
 }
 
-export const submissionDigest = (input: CodingSubmission) => digest(JSON.stringify([input.text, input.receipts ?? [], input.delivery ?? 'queue']))
+export const submissionDigest = (input: CodingSubmission) => digest(JSON.stringify([
+  input.text, input.receipts ?? [], input.delivery ?? 'queue',
+  ...(input.boardImportPath === undefined ? [] : [input.boardImportPath]),
+]))
 
 /** A single Host owns writes to the active workspace. This journal is independent
  * of Pi's lazy session creation and never authorizes replay on startup. */

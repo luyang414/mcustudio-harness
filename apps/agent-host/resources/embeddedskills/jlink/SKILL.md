@@ -24,7 +24,7 @@ Python 3.10+ 和对应系统的 SEGGER J-Link 工具。GDB 调试、RTT、SWO �
 
 ### 环境级配置（skill/config.json）
 
-skill 目录下的 `config.json` 包含环境级配置（工具路径、端口号等），首次使用前确认 `exe` 路径正确：
+本机 `config.json` 可选。需要固定工具路径或端口时参考 [配置模板](config.example.json)。各执行脚本会自行读取可选配置。
 
 ```json
 {
@@ -38,7 +38,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 }
 ```
 
-- `exe`：JLink.exe 完整路径（必填）
+- `exe`：J-Link Commander 完整路径。已知路径时可直接传 `--exe`。
 - `gdbserver_exe`：JLinkGDBServerCL.exe 路径，RTT 和 GDB 调试需要
 - `rtt_exe`：JLinkRTTClient.exe 路径
 - `gdb_exe`：arm-none-eabi-gdb 路径，GDB 源码级调试需要
@@ -65,7 +65,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 - `interface`：调试接口，SWD 或 JTAG，默认 SWD
 - `speed`：调试速率 kHz，默认 4000
 
-工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
+工程参数依次读取 CLI、工程配置和本 Skill 的状态。
 
 成功执行后，确认过的 device/interface/speed 会自动写回工程配置。
 
@@ -103,10 +103,12 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 
 ## 执行流程
 
-1. 读取 `skill/config.json`，确认 `exe` 路径有效
+只查询 J-Link Commander 安装路径时，按第 1 步运行只读诊断并返回结果。
+
+1. J-Link Commander 已有可用路径时向 `jlink_exec.py` 传 `--exe`。只有路径未知时用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 执行只读诊断，从 `details.environment.native_tools.jlink` 取得完整路径。RTT 和 GDB 按子命令传入各自的工具路径。
 2. 读取 `.embeddedskills/config.json` 获取工程级配置（device/interface/speed）
 3. 读取 `.embeddedskills/state/jlink.json` 获取历史状态
-4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
+4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。
 5. 若当前动作需要 `device` 且仍为空，直接要求用户补充，绝不猜测
 6. 多探针场景未指定 `serial_no` 时，列出探针让用户选择，不自动选择
 7. 破坏性动作遵循宿主权限模式；脚本不自行确认
@@ -116,43 +118,43 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 
 ## 脚本调用
 
-skill 目录下有四个 Python 脚本，使用标准库实现，无额外依赖。
+示例中的 `<skill-dir>` 取自 `read_skill(name="jlink")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 四个执行脚本使用 Python 标准库。
 
 ### jlink_exec.py — 基础操作 + 轻量调试
 
 ```bash
 # 探测连通性
-python <skill-dir>/scripts/jlink_exec.py info --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" info --exe "<J-Link Commander 完整路径>" --device GD32F470ZG --json
 
 # 烧录固件
-python <skill-dir>/scripts/jlink_exec.py flash --file build/app.hex --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" flash --file build/app.hex --device GD32F470ZG --json
 
 # 烧录 .bin（必须提供地址）
-python <skill-dir>/scripts/jlink_exec.py flash --file build/app.bin --device GD32F470ZG --address 0x08000000 --json
+python -B "<skill-dir>/scripts/jlink_exec.py" flash --file build/app.bin --device GD32F470ZG --address 0x08000000 --json
 
 # 读取内存
-python <skill-dir>/scripts/jlink_exec.py read-mem --address 0x08000000 --length 256 --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" read-mem --address 0x08000000 --length 256 --device GD32F470ZG --json
 
 # 写入内存
-python <skill-dir>/scripts/jlink_exec.py write-mem --address 0x20000000 --value 0x12345678 --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" write-mem --address 0x20000000 --value 0x12345678 --device GD32F470ZG --json
 
 # 查看寄存器
-python <skill-dir>/scripts/jlink_exec.py regs --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" regs --device GD32F470ZG --json
 
 # 复位目标
-python <skill-dir>/scripts/jlink_exec.py reset --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" reset --device GD32F470ZG --json
 
 # 暂停 CPU
-python <skill-dir>/scripts/jlink_exec.py halt --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" halt --device GD32F470ZG --json
 
 # 恢复运行
-python <skill-dir>/scripts/jlink_exec.py go --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_exec.py" go --device GD32F470ZG --json
 
 # 单步执行（3 步）
-python <skill-dir>/scripts/jlink_exec.py step --device GD32F470ZG --count 3 --json
+python -B "<skill-dir>/scripts/jlink_exec.py" step --device GD32F470ZG --count 3 --json
 
 # 运行到断点地址
-python <skill-dir>/scripts/jlink_exec.py run-to --device GD32F470ZG --address 0x08001234 --timeout-ms 3000 --json
+python -B "<skill-dir>/scripts/jlink_exec.py" run-to --device GD32F470ZG --address 0x08001234 --timeout-ms 3000 --json
 ```
 
 通用可选参数：`--interface SWD|JTAG`、`--speed 4000`、`--serial-no <序列号>`、`--exe <JLink.exe路径>`
@@ -160,7 +162,7 @@ python <skill-dir>/scripts/jlink_exec.py run-to --device GD32F470ZG --address 0x
 ### jlink_rtt.py — RTT 日志读取
 
 ```bash
-python <skill-dir>/scripts/jlink_rtt.py --device GD32F470ZG --json
+python -B "<skill-dir>/scripts/jlink_rtt.py" --device GD32F470ZG --json
 ```
 
 可选参数：`--serial-no`、`--channel`、`--encoding`、`--rtt-port`、`--gdbserver-exe <路径>`、`--rtt-exe <路径>`
@@ -171,10 +173,10 @@ RTT 工作原理：脚本先通过 JLinkGDBServerCL.exe 建立调试连接，再
 
 ```bash
 # 使用 config.json 里的 swo_command
-python <skill-dir>/scripts/jlink_swo.py --json
+python -B "<skill-dir>/scripts/jlink_swo.py" --json
 
 # 或显式传入 viewer 命令
-python <skill-dir>/scripts/jlink_swo.py \
+python -B "<skill-dir>/scripts/jlink_swo.py" \
   --viewer-cmd JLinkSWOViewerCL.exe -device GD32F470ZG -itf SWD -speed 4000 \
   --json
 ```
@@ -185,18 +187,18 @@ python <skill-dir>/scripts/jlink_swo.py \
 
 ```bash
 # 执行自定义 GDB 命令序列
-python <skill-dir>/scripts/jlink_gdb.py run \
+python -B "<skill-dir>/scripts/jlink_gdb.py" run \
   --gdbserver-exe <路径> --gdb-exe <arm-none-eabi-gdb路径> \
   --device GD32F470ZG --elf build/app.elf \
   --commands "break main" "continue" "backtrace" "info locals" --json
 
 # 快捷：获取调用栈
-python <skill-dir>/scripts/jlink_gdb.py backtrace \
+python -B "<skill-dir>/scripts/jlink_gdb.py" backtrace \
   --gdbserver-exe <路径> --gdb-exe <路径> \
   --device GD32F470ZG --elf build/app.elf --json
 
 # 快捷：查看局部变量
-python <skill-dir>/scripts/jlink_gdb.py locals \
+python -B "<skill-dir>/scripts/jlink_gdb.py" locals \
   --gdbserver-exe <路径> --gdb-exe <路径> \
   --device GD32F470ZG --elf build/app.elf --json
 ```
@@ -255,7 +257,6 @@ run-to 示例（断点命中）：
 
 - 不自动猜测 `device` 芯片型号，缺失时必须询问用户
 - 多探针场景不自动选择探针，必须让用户指定序列号
-- 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
 - `.bin` 文件必须显式提供烧录地址，缺失时报错
 - 连接失败时给出排查建议（检查连线、供电、接口类型、速度），不自动尝试更激进参数
 - 烧录、写内存、复位在参数完整且用户意图明确时直接执行

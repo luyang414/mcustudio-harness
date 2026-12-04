@@ -13,25 +13,38 @@ function targetKey(target: ProjectBuildTarget): string {
   return JSON.stringify([target.toolchain, target.path, target.selector])
 }
 
-export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismiss }: {
+function preferredTarget(draft: BoardImportDraft, overview: ProjectInfo): ProjectBuildTarget | null {
+  const targets = draft.review.targets
+  if (targets.length === 1) return targets[0]!
+  const configuredToolchain = overview.metadata?.toolchain
+  const eligible = configuredToolchain === undefined ? targets : targets.filter(item => item.toolchain === configuredToolchain)
+  const part = overview.details?.hardware?.part?.toLowerCase()
+  const matching = eligible.filter(item => item.part !== undefined && item.part.toLowerCase() === part)
+  const preferred = matching.length > 0 ? matching : eligible
+  return preferred.length === 1 ? preferred[0]! : null
+}
+
+export function BoardImportDialog({ api, opener, overview, initialDraft = null, onKnowledge, onSaved, onDismiss }: {
   api: BoardImportApi
   opener: HTMLButtonElement
   overview: ProjectInfo
+  initialDraft?: BoardImportDraft | null
   onKnowledge(opener: HTMLButtonElement): void
+  onSaved(): void
   onDismiss(): void
 }) {
   const dialog = useRef<HTMLDialogElement>(null)
-  const selected = useRef<BoardImportDraft | null>(null)
+  const selected = useRef<BoardImportDraft | null>(initialDraft)
   const running = useRef(false)
   const titleId = useId()
-  const [draft, setDraft] = useState<BoardImportDraft | null>(null)
-  const [review, setReview] = useState<BoardImportReview>()
+  const [draft, setDraft] = useState<BoardImportDraft | null>(initialDraft)
+  const [review, setReview] = useState<BoardImportReview | undefined>(initialDraft?.review)
   const [name, setName] = useState('')
   const [revision, setRevision] = useState('')
-  const [ref, setRef] = useState('')
-  const [target, setTarget] = useState<ProjectBuildTarget | null>(null)
+  const [ref, setRef] = useState(initialDraft?.suggestedComponentRef ?? '')
+  const [target, setTarget] = useState<ProjectBuildTarget | null>(() => initialDraft === null ? null : preferredTarget(initialDraft, overview))
   const [scopeConfirmed, setScopeConfirmed] = useState(false)
-  const [confirmed, setConfirmed] = useState(false)
+  const [saved, setSaved] = useState<BoardImportReview['saved']>()
   const [busy, setBusy] = useState(false)
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
@@ -43,16 +56,18 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
     if (element === null) return
     element.showModal()
     return () => {
-      const item = selected.current
-      selected.current = null
-      if (item !== null) void api.discard({ projectRoot: item.projectRoot, id: item.id }).catch(() => undefined)
       element.close()
-      if (opener.isConnected) opener.focus({ preventScroll: true })
+      queueMicrotask(() => {
+        if (element.open) return
+        const item = selected.current
+        selected.current = null
+        if (item !== null) void api.discard({ projectRoot: item.projectRoot, id: item.id }).catch(() => undefined)
+        if (opener.isConnected) opener.focus({ preventScroll: true })
+      })
     }
   }, [api, opener])
 
   useEffect(() => {
-    setConfirmed(false)
     if (draft === null || detailsRevision === undefined) return
     let active = true
     setChecking(true)
@@ -94,17 +109,13 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
         return
       }
       selected.current = next
+      setSaved(undefined)
       setDraft(next)
       setReview(next.review)
       setScopeConfirmed(false)
       if (kind === 'netlist') {
-        setRef('')
-        const targets = next.review.targets
-        const configuredToolchain = overview.metadata?.toolchain
-        const eligible = configuredToolchain === undefined ? targets : targets.filter(item => item.toolchain === configuredToolchain)
-        const matching = eligible.filter(item => item.part !== undefined && item.part.toLowerCase() === hardware?.part?.toLowerCase())
-        const preferred = matching.length > 0 ? matching : eligible
-        setTarget(targets.length === 1 ? targets[0]! : preferred.length === 1 ? preferred[0]! : null)
+        setRef(next.suggestedComponentRef ?? '')
+        setTarget(preferredTarget(next, overview))
       }
     } catch (cause) {
       if (dialog.current !== null) setError(cause instanceof Error ? cause.message : '读取文件失败。')
@@ -116,21 +127,25 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
 
   async function confirm(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
-    if (draft === null || detailsRevision === undefined || running.current || checking || !review?.ready) return
+    if (draft === null || detailsRevision === undefined || running.current || checking || review?.previewToken === undefined) return
     running.current = true
     setBusy(true)
     setError('')
     try {
       const value = await api.review({
         projectRoot: root, detailsRevision, id: draft.id, boardName: name, boardRevision: revision,
-        componentRef: ref, target, scopeConfirmed, confirm: true,
+        componentRef: ref, target, scopeConfirmed, confirm: true, previewToken: review.previewToken,
       })
       if (dialog.current !== null) {
-        setReview(value)
-        setConfirmed(value.ready)
+        if (value.saved === undefined) throw new Error('未收到板卡保存回执。')
+        selected.current = null
+        setDraft(null)
+        setReview(undefined)
+        setSaved(value.saved)
+        onSaved()
       }
     } catch (cause) {
-      if (dialog.current !== null) setError(cause instanceof Error ? cause.message : '无法确认预览。')
+      if (dialog.current !== null) setError(cause instanceof Error ? cause.message : '无法保存板卡。')
     } finally {
       running.current = false
       if (dialog.current !== null) setBusy(false)
@@ -141,6 +156,7 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
   const targets = review?.targets ?? draft?.review.targets ?? []
   const connections = review?.connections
   const reportScope = draft?.report?.scope
+  const difference = review?.difference
   const canConfirmScope = draft !== null && (draft.report === null || reportScope === 'project')
 
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onCancel={event => {
@@ -155,7 +171,9 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
           {draft === null || reportScope === 'document' ? null : <Button onClick={() => void choose('report')}>选择导出报告</Button>}
           {draft?.report && reportScope !== 'document' ? <Button variant="ghost" onClick={() => void choose('remove-report')}>移除报告</Button> : null}
         </div>
-        {draft === null ? <p className={styles.note}>在 Altium 原理图编辑器选择 <b>Design → Netlist For Project → Protel2</b>，然后选取导出的 .NET 文件。</p>
+        {draft === null ? saved === undefined
+          ? <p className={styles.note}>在 Altium 原理图编辑器选择 <b>Design → Netlist For Project → Protel2</b>，然后选取导出的 .NET 文件。</p>
+          : <p role="status" className={styles.note}>已保存 {saved.name} · {saved.revision}（{saved.componentRef}）。返回原会话说「继续」，或在这个工程开新会话。</p>
           : <>
             <p className={styles.note}>{draft.fileName} · {draft.components.length} 个器件 · {draft.netCount} 个网络</p>
             {draft.report === null ? null : <p className={styles.note}>{draft.report.fileName}
@@ -175,7 +193,7 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
                   const key = event.currentTarget.value
                   setTarget(targets.find(item => targetKey(item) === key) ?? null)
                 }}>
-                  <option value="">{targets.length === 0 ? '未识别到构建入口' : '选择工程入口及构建目标'}</option>
+                  <option value="">{targets.length === 0 ? '未识别到支持的构建目标' : '选择工程入口及构建目标'}</option>
                   {targets.map(item => <option key={targetKey(item)} value={targetKey(item)}>{label(item)}</option>)}
                 </select>
               </label>
@@ -196,6 +214,24 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
             </p>
             {review?.targetProblem || review?.componentProblem
               ? <p className={styles.error} role="alert">{[review.targetProblem, review.componentProblem].filter(Boolean).join(' ')}</p> : null}
+            {review?.previousSnapshotUnavailable ? <p className={styles.note}>现有板卡快照不可读取，无法比较接线变化。</p> : null}
+            {difference === undefined ? null : <details open className={styles.boardDetails}>
+              <summary>重新导入 · {difference.pins.length} 个物理脚连接有变化</summary>
+              <p className={styles.note}>{[
+                difference.before, difference.after,
+              ].map(item => [item.componentRef, item.exportedPart, item.part, item.packageName, `${item.netCount} 个网络`]
+                .filter(Boolean).join(' · ')).join(' → ')}</p>
+              {difference.pins.length === 0 ? null : <table className={styles.boardPins}>
+                <thead><tr><th>物理脚</th><th>当前绑定</th><th>新网表</th></tr></thead>
+                <tbody>{difference.pins.map(row => <tr key={row.physicalPin}>
+                  <th scope="row">{row.physicalPin}</th>
+                  {[row.before, row.after].map((value, index) => <td key={index}>{value === null ? '连接未知' : <>
+                    {value.netName}
+                    {value.peers.map(peer => <span key={JSON.stringify(peer)}>{peer.ref}.{peer.pin}</span>)}
+                  </>}</td>)}
+                </tr>)}</tbody>
+              </table>}
+            </details>}
             {connections?.status !== 'ready' ? null : <details open className={styles.boardDetails}>
               <summary>{connections.component.ref} 接线预览</summary>
               {connections.knowledge.status === 'unavailable' ? <p className={styles.note}>当前没有可核对的知识包引脚映射。</p> : null}
@@ -216,9 +252,8 @@ export function BoardImportDialog({ api, opener, overview, onKnowledge, onDismis
       </fieldset>
       {error === '' ? null : <p className={styles.error} role="alert">{error}</p>}
       <div className={styles.actions}>
-        <Button type="submit" variant="primary" disabled={draft === null || busy || checking || confirmed || !review?.ready}>确认预览</Button>
-        <Button disabled={busy} onClick={onDismiss}>{confirmed ? '关闭' : '取消'}</Button>
-        {confirmed ? <span role="status" className={styles.note}>预览已确认</span> : null}
+        <Button type="submit" variant="primary" disabled={draft === null || busy || checking || review?.previewToken === undefined}>确认并保存</Button>
+        <Button disabled={busy} onClick={onDismiss}>{saved ? '关闭' : '取消'}</Button>
       </div>
     </form>
   </dialog>

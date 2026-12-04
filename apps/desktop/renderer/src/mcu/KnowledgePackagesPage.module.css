@@ -170,9 +170,17 @@
   border-bottom: 1px solid var(--line-subtle);
 }
 
-.row h3 {
+.rowTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.rowTitle h3 {
   margin: 0;
   font-size: var(--mcu-font-body, 14px);
+  overflow-wrap: anywhere;
 }
 
 .row p {

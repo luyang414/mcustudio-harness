@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
@@ -6,6 +6,43 @@ import { codingFixture } from './coding-fixture.ts'
 const fixture = codingFixture()
 
 describe('Coding 项目命令', () => {
+  it('同一构建可显式授权本会话复用，构建配置变化后重新确认', async () => {
+    const root = fixture.temp()
+    const tools = fixture.temp()
+    const native = join(tools, process.platform === 'win32' ? 'IarBuild.exe' : 'iarbuild')
+    copyFileSync(process.execPath, native)
+    const project = join(root, 'demo.ewp')
+    writeFileSync(project, '<project/>')
+    const invoke = (id: string) => ({ toolCalls: [{ id, name: 'exec_command', arguments: {
+      command: native, args: [project, '-build', 'Debug'], sandboxMode: 'danger-full-access', justification: '运行 IAR 工程构建',
+    } }] })
+    const service = await fixture.open(root, [invoke('once-build'), invoke('first-build'), invoke('repeat-build'), { text: 'done' },
+      invoke('changed-build'), { text: 'done' }])
+    await service.start()
+    const prompt = service.prompt('重复编译')
+    try {
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe('once-build')
+      expect(service.decide(service.snapshot().pending[0]!.id, 'approved')).toBe(true)
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe('first-build')
+      expect(service.snapshot().pending[0]?.canRememberBuild).toBe(true)
+      expect(service.decide(service.snapshot().pending[0]!.id, 'approved-build')).toBe(true)
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId
+        ?? service.snapshot().coding?.toolCalls.find(item => item.id === 'repeat-build')?.exitCode).toEqual(expect.any(Number))
+      await prompt
+    } finally { await service.abort(); await prompt }
+    writeFileSync(project, '<project><configuration/></project>')
+    const changed = service.prompt('再次编译')
+    try {
+      await expect.poll(() => service.snapshot().pending[0]?.toolCallId).toBe('changed-build')
+      writeFileSync(project, '<project><configuration>modified during approval</configuration></project>')
+      expect(service.decide(service.snapshot().pending[0]!.id, 'approved-build')).toBe(false)
+      await changed
+      const rejected = service.snapshot().coding?.toolCalls.find(item => item.id === 'changed-build')
+      expect(rejected).toMatchObject({ status: 'failed', result: expect.stringContaining('approval denied') })
+      expect(rejected?.exitCode).toBeUndefined()
+    } finally { await service.abort(); await changed }
+  })
+
   it('审批显示实际命令时限，错误的 shell 整串给出结构化参数提示且不执行', async () => {
     const root = fixture.temp()
     const service = await fixture.open(root, [

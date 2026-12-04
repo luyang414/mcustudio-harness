@@ -23,7 +23,7 @@ Claude Code skill，驱动 EIDE (Embedded IDE) 进行工程扫描、构建配置
 
 ### 环境级配置（skill/config.json）
 
-复制 `config.example.json` 为 `config.json`，根据实际安装路径修改：
+需要固定本机工具路径时参考 [配置模板](config.example.json)。构建工具的显式参数和查找方式见 [执行流程](SKILL.md#执行流程)。
 
 ```json
 {
@@ -37,7 +37,7 @@ Claude Code skill，驱动 EIDE (Embedded IDE) 进行工程扫描、构建配置
 
 | 字段 | 必填 | 说明 |
 |------|------|------|
-| `builder_dir` | 是 | EIDE unify_builder 所在目录 |
+| `builder_dir` | 否 | EIDE unify_builder 所在目录，可通过 `--builder-dir` 传入 |
 | `builder_exe` | 否 | builder 可执行文件名，默认 `unify_builder.exe` |
 | `code_exe` | 否 | VS Code CLI 路径，默认从 PATH 查找 |
 | `toolchain_prefix` | 否 | size 分析用的工具链前缀，默认 `arm-none-eabi-` |

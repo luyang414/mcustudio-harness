@@ -25,7 +25,7 @@ Windows 或 Linux，Python 3.10+、CMake、工程的生成器与 ARM GCC 工具�
 
 ### 环境级配置（skill/config.json）
 
-skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `cmake_exe` 路径正确：
+本机 `config.json` 可选。需要固定工具路径时参考 [配置模板](config.example.json)。
 
 ```json
 {
@@ -84,7 +84,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 
 ## 执行流程
 
-1. 读取 `config.json`，确认 `cmake_exe` 路径有效
+1. 配置或构建时，已知 CMake 路径可传 `--cmake`。省略时由脚本读取可选本机配置，再使用 `PATH` 中的 `cmake`。仍找不到时用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 诊断。
 2. 未提供有效子命令时默认执行 `scan`
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 发现多个工程或多个 preset 时列出选项让用户选择，绝不自动猜测
@@ -97,26 +97,26 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 
 在 Windows 的 `workspace-write` 会话中，先通过已选 Configure Preset 的 `generator`、已有 `CMakeCache.txt` 的 `CMAKE_GENERATOR` 或用户指定的生成器确认是否使用 Ninja（含 Ninja Multi-Config）。Ninja 启动子进程时依赖 Windows 管道，工作区隔离可能卡在 CMake 的编译器探测或实际构建。
 
-确认使用 Ninja 后，向用户简要说明原因。对实际需要的配置和构建命令分别使用 `exec_command` 的 `sandboxMode: "danger-full-access"`，在 `justification` 中写明本次配置或构建及目标工程。等待 Host 批准后再执行该条命令。用户拒绝、审批超时或取消时停止，汇报剩余步骤。若遇到已发生的隔离超时，先核对原回执与生成器，再走同一审批流程。检查工程、枚举 Preset 和查看构建结果沿用当前权限。
+确认使用 Ninja 后，向用户简要说明原因。对实际需要的配置和构建命令分别使用 `exec_command` 的 `sandboxMode: "danger-full-access"`，在 `justification` 中写明本次配置或构建及目标工程。重复执行同一配置或构建时，沿用已确认的命令、工作目录、参数和时限，由 Host 决定是否需要再次确认。用户拒绝、审批超时或取消时停止，汇报剩余步骤。若遇到已发生的隔离超时，先核对原回执与生成器，再走同一审批流程。检查工程、枚举 Preset 和查看构建结果沿用当前权限。
 
 ## 脚本调用
 
-skill 目录下有三个 Python 脚本，使用标准库实现，无额外依赖。
+示例中的 `<skill-dir>` 取自 `read_skill(name="gcc")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 三个执行脚本使用 Python 标准库。
 
 ### gcc_project.py — 工程扫描与 preset 枚举
 
 ```bash
 # 扫描工程
-python <skill-dir>/scripts/gcc_project.py scan --root <搜索目录> --json
+python -B "<skill-dir>/scripts/gcc_project.py" scan --root <搜索目录> --json
 
 # 列出 preset
-python <skill-dir>/scripts/gcc_project.py presets --project <工程目录> --json
+python -B "<skill-dir>/scripts/gcc_project.py" presets --project <工程目录> --json
 ```
 
 ### gcc_build.py — 配置 / 编译 / 重建 / 清理
 
 ```bash
-python <skill-dir>/scripts/gcc_build.py <configure|build|rebuild|clean> \
+python -B "<skill-dir>/scripts/gcc_build.py" <configure|build|rebuild|clean> \
   --cmake <cmake路径> \
   --project <工程根目录> \
   --preset <preset名称> \
@@ -128,14 +128,14 @@ python <skill-dir>/scripts/gcc_build.py <configure|build|rebuild|clean> \
 
 ```bash
 # 基本分析
-python <skill-dir>/scripts/gcc_size.py analyze \
+python -B "<skill-dir>/scripts/gcc_size.py" analyze \
   --elf <elf文件路径> \
   --toolchain-prefix arm-none-eabi- \
   --linker-script <链接脚本路径> \
   --json
 
 # 对比分析
-python <skill-dir>/scripts/gcc_size.py compare \
+python -B "<skill-dir>/scripts/gcc_size.py" compare \
   --elf <elf文件1> \
   --compare <elf文件2> \
   --toolchain-prefix arm-none-eabi- \

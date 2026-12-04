@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { recoverLocalLinks, singleLocalPath, splitLocalPathText } from '../vendor/dsh-frontend/source/packages/client/ui-primitives/src/markdown/file-link.ts'
+import { compactFileLinkLabel, parseFileLink, recoverLocalLinks, singleLocalPath, splitLocalPathText } from '../vendor/dsh-frontend/source/packages/client/ui-primitives/src/markdown/file-link.ts'
 
 describe('splitLocalPathText', () => {
   it('finds an absolute Windows path among CJK prose and punctuation', () => {
@@ -92,5 +92,26 @@ describe('recoverLocalLinks', () => {
       type: 'link',
       children: [{ type: 'text', value: String.raw`C:\docs\a.md` }],
     })
+  })
+})
+
+describe('compactFileLinkLabel', () => {
+  it.each([
+    [String.raw`D:\Project\Core\system_py32f072e.c`, ':148-150', 'system_py32f072e.c:148-150', 148],
+    ['drivers/hal/clock.c', ':469', 'clock.c:469', 469],
+    ['/project/docs/setup.md', '#L12-L14', 'setup.md#L12-L14', 12],
+  ])('shortens %s without losing the navigation destination', (path, suffix, label, line) => {
+    const destination = `${path}${suffix}`
+    const file = parseFileLink(destination)!
+    expect(compactFileLinkLabel(destination, file.path)).toBe(label)
+    expect(file).toEqual({ path, line })
+  })
+
+  it('keeps custom link text and shortens a path label with either separator', () => {
+    const path = 'D:/Project/Core/clock.c'
+    expect(compactFileLinkLabel('时钟初始化', path)).toBe('时钟初始化')
+    expect(compactFileLinkLabel('clock.c', path)).toBe('clock.c')
+    expect(compactFileLinkLabel(String.raw`D:\Project\Core\clock.c:12`, path)).toBe('clock.c:12')
+    expect(compactFileLinkLabel(`${path} 示例`, path)).toBe(`${path} 示例`)
   })
 })

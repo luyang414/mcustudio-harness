@@ -22,7 +22,7 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
 
 ### 环境级配置（skill/config.json）
 
-复制 `config.example.json` 为 `config.json`，根据实际安装路径修改：
+需要固定本机路径或端口时参考 [配置模板](config.example.json)。工具发现与显式参数见 [执行流程](SKILL.md#执行流程)。
 
 ```json
 {
@@ -39,7 +39,7 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
 
 | 字段 | 必填 | 说明 |
 |------|------|------|
-| `exe` | 是 | JLink.exe 完整路径 |
+| `exe` | 否 | J-Link Commander 完整路径，可通过 `--exe` 传入 |
 | `gdbserver_exe` | 否 | JLinkGDBServerCL.exe 路径，RTT 和 GDB 调试需要 |
 | `rtt_exe` | 否 | JLinkRTTClient.exe 路径，RTT 需要 |
 | `gdb_exe` | 否 | arm-none-eabi-gdb 路径，GDB 源码级调试需要 |
@@ -62,6 +62,6 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
 }
 ```
 
-工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
+工程参数依次读取 CLI、工程配置和本 Skill 的状态。
 
 成功执行后，确认过的 device/interface/speed 会自动写回工程配置。

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from '../scripts/lib/desktop-pack-files.mjs'
 import { createRunTemp } from '../scripts/lib/run-temp.mjs'
 
@@ -12,16 +12,44 @@ function writeFiles(root: string, files: readonly string[]): void {
   }
 }
 
-it('stages only the explicitly configured public account endpoint', () => {
+it('stages only the public account endpoint from the repository env file', () => {
   const run = createRunTemp('pack')
   try {
+    const source = join(run.path, '.env')
+    writeFileSync(source, "MCU_MODEL_API_KEY=fixture-value\nMCU_ACCOUNT_API_BASE='http://studio.example.test/stage-api' # test gateway\n")
     const file = join(run.path, 'desktop-account.env')
-    stageDesktopAccountEnv(run.path, undefined)
-    expect(existsSync(file)).toBe(false)
-    expect(() => stageDesktopAccountEnv(run.path, 'https://user:password@studio.example.test')).toThrow(/MCU_ACCOUNT_API_BASE/u)
-    expect(() => stageDesktopAccountEnv(run.path, 'https://studio.example.test?token=private')).toThrow(/MCU_ACCOUNT_API_BASE/u)
-    stageDesktopAccountEnv(run.path, 'http://studio.example.test/stage-api')
+    stageDesktopAccountEnv(run.path, source)
     expect(readFileSync(file, 'utf8')).toBe('MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
+  } finally { run.dispose() }
+})
+
+it('ignores the build process endpoint even when the repository env file is missing', () => {
+  const run = createRunTemp('pack')
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://release.example.test/prod-api')
+  try {
+    const source = join(run.path, '.env')
+    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    writeFileSync(source, 'MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
+    stageDesktopAccountEnv(run.path, source)
+    expect(readFileSync(join(run.path, 'desktop-account.env'), 'utf8')).toBe('MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
+  } finally {
+    vi.unstubAllEnvs()
+    run.dispose()
+  }
+})
+
+it('rejects missing or unsafe account endpoints before writing package configuration', () => {
+  const run = createRunTemp('pack')
+  try {
+    const source = join(run.path, '.env')
+    const file = join(run.path, 'desktop-account.env')
+    writeFileSync(source, 'MCU_ACCOUNT_API_BASE="  "\n')
+    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    writeFileSync(source, 'MCU_ACCOUNT_API_BASE=https://user:password@studio.example.test\n')
+    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    writeFileSync(source, 'MCU_ACCOUNT_API_BASE=https://studio.example.test?token=fixture\n')
+    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    expect(existsSync(file)).toBe(false)
   } finally { run.dispose() }
 })
 

@@ -1,10 +1,11 @@
 import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, readProjectBoard } from '@agent-desktop/desktop-host/knowledge'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { registerBoardImportIpc } from '../src/board-import/ipc.js'
 import { loadBoardNetlist, loadBoardReport, reviewBoardImport } from '../src/board-import/preview.js'
+import { readSessionBoardSource } from '../src/board-import/session-source.js'
 import type { BoardImportDraft } from '../src/board-import/preview-contract.js'
 import { readProjectDetailsSnapshot } from '../src/project-config.js'
 
@@ -49,22 +50,49 @@ async function fixture() {
   return { root, config, net, reportPath, source, store, input, mcu, loadReport }
 }
 
-function ipcFixture(projectRoot: string, store: KnowledgeSkillStore) {
+function ipcFixture(projectRoot: string, store: KnowledgeSkillStore, sessionSource?: Parameters<typeof registerBoardImportIpc>[1]['sessionSource']) {
   const handlers = new Map<string, Parameters<Electron.IpcMain['handle']>[1]>()
   const pick = vi.fn<() => Promise<string | null>>()
   let activeRoot = projectRoot
+  let writable = true
   const sender = { sender: {} } as unknown as Electron.IpcMainInvokeEvent
   registerBoardImportIpc({ handle: (name, listener) => { handlers.set(name, listener) } }, {
-    isFrame: () => true, projectRoot: () => activeRoot, store: () => store, pick,
+    isFrame: () => true, canSave: () => writable, projectRoot: () => activeRoot, store: () => store, pick,
+    ...(sessionSource === undefined ? {} : { sessionSource }),
   })
   return {
     pick,
     switchTo: (root: string) => { activeRoot = root },
+    makeReadOnly: () => { writable = false },
     invoke: async (name: string, input: unknown, event = sender) => handlers.get(`desktop:board-import-${name}`)!(event, input),
   }
 }
 
 describe('board import preview', () => {
+  it('reuses the session snapshot for confirmation without a picker or source file', async () => {
+    const { root, store, net, source, input } = await fixture()
+    const chunk = { fileName: source.fileName, sha256: source.sha256, size: source.bytes.length, base64: source.bytes.toString('base64') }
+    const read = vi.fn(async () => chunk)
+    let current = true
+    const ipc = ipcFixture(root, store, async () => ({ source: await readSessionBoardSource(read), isCurrent: () => current }))
+    rmSync(net)
+    const original = await ipc.invoke('session', { ...input, id: 'chat-preview', context: {} }) as BoardImportDraft
+    expect(original).toMatchObject({ fileName: source.fileName, sha256: source.sha256, netCount: 1, suggestedComponentRef: 'U18' })
+    expect(ipc.pick).not.toHaveBeenCalled()
+    expect(read).toHaveBeenCalledExactlyOnceWith(0)
+    const fields = { ...input, id: original.id, scopeConfirmed: true }
+    const review = await ipc.invoke('review', { ...fields, confirm: false }) as { previewToken: string }
+    expect(review.previewToken).toBeDefined()
+    current = false
+    await expect(ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })).rejects.toThrow(/已失效/u)
+    expect(readProjectBoard(root)).toEqual({ status: 'unbound' })
+    current = true
+    const result = await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken }) as { saved: { snapshotId: string } }
+    expect(readFileSync(join(root, '.mcustudio', 'boards', result.saved.snapshotId, 'source.net'))).toEqual(source.bytes)
+    expect(ipc.pick).not.toHaveBeenCalled()
+    await expect(readSessionBoardSource(async () => ({ ...chunk, sha256: '0'.repeat(64) }))).rejects.toThrow(/摘要不一致/u)
+  })
+
   it('requires scope evidence and pre-fills only confirmed engineering hardware', async () => {
     const { source, store, input, mcu } = await fixture()
     const preview = reviewBoardImport(source, undefined, input, store)
@@ -110,6 +138,14 @@ describe('board import preview', () => {
     expect(reviewBoardImport(source, undefined, {
       ...confirmed, target: { ...input.target, path: 'second.uvprojx' },
     }, store)).toMatchObject({ ready: false, targetProblem: expect.stringContaining('PY32F403C1T6') })
+    const entry = join(root, input.target.path)
+    const original = readFileSync(entry, 'utf8')
+    writeFileSync(entry, original.replace('PY32F072R1BT7-E', 'PY32F072x'))
+    expect(reviewBoardImport(source, undefined, confirmed, store).ready).toBe(true)
+    writeFileSync(entry, original.replace('PY32F072R1BT7-E', 'PY32F403x'))
+    expect(reviewBoardImport(source, undefined, confirmed, store)).toMatchObject({ ready: false, targetProblem: expect.stringContaining('PY32F403x') })
+    writeFileSync(entry, original.replace('</Targets>', '<Target><TargetName>Debug</TargetName></Target></Targets>'))
+    expect(reviewBoardImport(source, undefined, confirmed, store)).toMatchObject({ ready: false, targetProblem: expect.stringContaining('构建目标') })
     writeFileSync(join(root, input.target.path), '<Project><Targets><Target><TargetName>Release</TargetName></Target></Targets></Project>')
     expect(reviewBoardImport(source, undefined, confirmed, store)).toMatchObject({
       ready: false, targetProblem: expect.stringContaining('构建目标'),
@@ -124,12 +160,67 @@ describe('board import preview', () => {
     const selected = await ipc.invoke('pick', input) as BoardImportDraft
     expect(selected).toMatchObject({ projectRoot: root, fileName: 'board.NET', review: { ready: false } })
     expect(await ipc.invoke('pick', input)).toBeNull()
-    const confirmed = { ...input, id: selected.id, scopeConfirmed: true, confirm: true }
+    const confirmed = { ...input, id: selected.id, scopeConfirmed: true, confirm: false }
     await expect(ipc.invoke('review', confirmed, { sender: {} } as Electron.IpcMainInvokeEvent)).rejects.toThrow(/已失效/u)
     await expect(ipc.invoke('review', confirmed)).resolves.toMatchObject({ ready: true })
     expect(readFileSync(config)).toEqual(before)
     await ipc.invoke('discard', confirmed)
     await expect(ipc.invoke('review', confirmed)).rejects.toThrow(/已失效/u)
+  })
+
+  it('commits the reviewed bytes after the source disappears and rejects a stale reimport', async () => {
+    const { root, store, input, config } = await fixture()
+    const sourceDir = mkdtempSync(join(tmpdir(), 'mcu-board-source-'))
+    roots.push(sourceDir)
+    const net = join(sourceDir, 'board.NET')
+    writeFileSync(net, netlist)
+    writeFileSync(config, readFileSync(config, 'utf8').replace(/\}$/u, ',"future":9007199254740993}'))
+    const context = () => ({ ...input, detailsRevision: readProjectDetailsSnapshot(root).detailsRevision! })
+    const ipc = ipcFixture(root, store)
+    const preview = async () => {
+      ipc.pick.mockResolvedValueOnce(net)
+      const selected = await ipc.invoke('pick', context()) as BoardImportDraft
+      const fields = { ...context(), id: selected.id, scopeConfirmed: true }
+      const review = await ipc.invoke('review', { ...fields, confirm: false }) as { previewToken: string; difference?: unknown }
+      return { review, save: { ...fields, previewToken: review.previewToken, confirm: true } }
+    }
+    const first = await preview()
+    rmSync(net)
+    const result = await ipc.invoke('review', first.save) as { saved: { snapshotId: string } }
+    expect(result).toMatchObject({ saved: { name: 'START', revision: 'V2', componentRef: 'U18' } })
+    const original = join(root, '.mcustudio', 'boards', result.saved.snapshotId, 'source.net')
+    expect(readFileSync(original, 'utf8')).toBe(netlist)
+    expect(readFileSync(config, 'utf8')).toContain('9007199254740993')
+    expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: result.saved })
+
+    writeFileSync(net, netlist.replace('U15-1', 'U15-2') + '\n(\nNEW\nU18-2\nU15-3\n)')
+    const second = await preview()
+    expect(second.review.difference).toMatchObject({ pins: [
+      { physicalPin: '1', before: { netName: 'GND', peers: [{ ref: 'U15', pin: '1' }] },
+        after: { netName: 'GND', peers: [{ ref: 'U15', pin: '2' }] } },
+      { physicalPin: '2', before: null, after: { netName: 'NEW' } },
+    ] })
+    await expect(ipc.invoke('review', { ...second.save, boardRevision: 'unreviewed' })).rejects.toThrow(/预览已变更/u)
+    const before = readFileSync(config, 'utf8')
+    writeFileSync(config, `${before}\n`)
+    await expect(ipc.invoke('review', second.save)).rejects.toThrow(/已变更/u)
+    expect(readFileSync(config, 'utf8')).toBe(`${before}\n`)
+    const third = await preview()
+    await ipc.invoke('discard', third.save)
+    await expect(ipc.invoke('review', third.save)).rejects.toThrow(/已失效/u)
+    expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: result.saved })
+    const fourth = await preview()
+    const updated = await ipc.invoke('review', fourth.save) as typeof result
+    expect(updated.saved.snapshotId).not.toBe(result.saved.snapshotId)
+    expect(readFileSync(original, 'utf8')).toBe(netlist)
+    writeFileSync(net, netlist)
+    const fifth = await preview()
+    expect(fifth.review.difference).toMatchObject({ pins: expect.arrayContaining([{ physicalPin: '2', before: {
+      netName: 'NEW', peers: [{ ref: 'U15', pin: '3' }],
+    }, after: null }]) })
+    ipc.makeReadOnly()
+    await expect(ipc.invoke('review', fifth.save)).rejects.toThrow(/只读/u)
+    expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: updated.saved })
   })
 
   it('revalidates the active project after the picker returns', async () => {
@@ -178,7 +269,7 @@ it.skipIf(realBoard === undefined)('checks the original Puya project report agai
   const directory = join(realBoard!, 'Project Outputs for PY32F072R1xT_START')
   const source = await loadBoardNetlist(join(directory, 'PY32F072R1xT_START.NET'))
   const exportReport = await loadBoardReport(join(directory, 'Status Report.Txt'), source.fileName)
-  const { input, store } = await fixture()
+  const { input, store, root } = await fixture()
   expect(exportReport.scope).toBe('project')
   const preview = reviewBoardImport(source, exportReport, { ...input, scopeConfirmed: true }, store)
   expect(preview).toMatchObject({ scopeBasis: 'project-report', ready: true })
@@ -186,4 +277,14 @@ it.skipIf(realBoard === undefined)('checks the original Puya project report agai
   expect(reviewBoardImport(source, exportReport, {
     ...input, componentRef: 'U15', scopeConfirmed: true,
   }, store)).toMatchObject({ ready: false, componentProblem: expect.stringContaining('LQFP48') })
+  const ipc = ipcFixture(root, store)
+  ipc.pick.mockResolvedValueOnce(join(directory, 'PY32F072R1xT_START.NET')).mockResolvedValueOnce(join(directory, 'Status Report.Txt'))
+  const draft = await ipc.invoke('pick', input) as BoardImportDraft
+  await ipc.invoke('report', { ...input, id: draft.id, remove: false })
+  const fields = { ...input, id: draft.id, scopeConfirmed: true }
+  const review = await ipc.invoke('review', { ...fields, confirm: false }) as { previewToken: string }
+  await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })
+  const board = readProjectBoard(root)
+  expect(board).toMatchObject({ status: 'ready', metadata: { scopeBasis: 'project-report', report: { sha256: exportReport.sha256 } },
+    binding: { componentRef: 'U18' } })
 })

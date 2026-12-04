@@ -15,13 +15,13 @@ import {
   readFileSync,
   realpathSync,
   renameSync,
-  rmSync,
 } from 'node:fs'
 import { delimiter, dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { listPackage } from '@electron/asar'
 import { createRunTemp } from './lib/run-temp.mjs'
-import { missingEmbeddedSkillFiles } from './lib/embeddedskills-package.mjs'
-import { stalePreviousBuilds } from './lib/build-retention.mjs'
+import { missingEmbeddedSkillFiles, stagedEmbeddedSkills } from './lib/embeddedskills-package.mjs'
+import { cleanObsoleteDesktopArtifacts } from './lib/build-retention.mjs'
 import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from './lib/desktop-pack-files.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -93,7 +93,8 @@ const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
 const missing = missingKnowledgeFiles(stage)
 if (missing.length > 0) fail(`missing knowledge files in stage: ${missing.join(', ')}`)
-stageDesktopAccountEnv(stage, process.env.MCU_ACCOUNT_API_BASE)
+try { stageDesktopAccountEnv(stage, join(root, '.env')) }
+catch (error) { fail(error.message) }
 
 // Only route-addressable production assets are staged; no preview or source maps.
 const localAssets = join(root, '.dsh-reference', 'local-dist')
@@ -205,7 +206,7 @@ function verifyStage() {
 }
 
 const issues = verifyStage()
-for (const path of missingEmbeddedSkillFiles(stage)) issues.push(`embeddedskills staging file missing: ${path}`)
+for (const path of missingEmbeddedSkillFiles(join(stage, stagedEmbeddedSkills))) issues.push(`embeddedskills staging file missing: ${path}`)
 if (issues.length > 0) {
   for (const issue of issues) console.error(`- ${issue}`)
   fail(`staging link audit found ${issues.length} issue(s)`)
@@ -221,25 +222,6 @@ if (existsSync(output)) {
   renameSync(output, previous)
   console.log('DESKTOP_PACK_PREVIOUS_OUTPUT_MOVED', previous)
 }
-// 只留最近一份历史 unpacked 供回滚；更早的每次出包都清理，避免 dist 无限膨胀。
-// 删除失败（宿主删除保护/权限）不阻断出包，只告警。
-const staleBuilds = stalePreviousBuilds(
-  existsSync(desktopOutput)
-    ? readdirSync(desktopOutput, { withFileTypes: true })
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name)
-    : [],
-  1,
-)
-for (const name of staleBuilds) {
-  const stalePath = join(desktopOutput, name)
-  try {
-    rmSync(stalePath, { recursive: true, force: true })
-    console.log('DESKTOP_PACK_STALE_OUTPUT_REMOVED', stalePath)
-  } catch (error) {
-    console.warn(`DESKTOP_PACK_STALE_OUTPUT_KEEP ${stalePath}: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
 const pack = run(
   'pnpm',
   ['exec', 'electron-builder', '--config', builderConfig, '--win', 'nsis', '--publish', 'never'],
@@ -247,8 +229,12 @@ const pack = run(
 )
 if (pack.status !== 0) fail(`electron-builder failed (status ${pack.status ?? 'unknown'})`)
 
-// 5. 产物清点：排除源码、测试与外部链接。
+// 5. 产物清点：同时检查物理目录和 ASAR 索引。
 if (!existsSync(output)) fail(`missing ${output}`)
+const resources = join(output, 'resources')
+const archive = join(resources, 'app.asar')
+if (!existsSync(archive)) fail('packaged output is missing resources/app.asar')
+const archiveEntries = new Set(listPackage(archive).map(path => path.replaceAll('\\', '/').replace(/^\//u, '')))
 const files = []
 const collect = (dir) => {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -260,7 +246,7 @@ const collect = (dir) => {
 collect(output)
 // 5. 产物清点：只把本项目工作区包的源码/测试与构建残留视为违规；
 // 第三方 npm 包自带 src/ 属正常内容（例如 @anthropic-ai/sdk）。
-const forbidden = files.filter((file) => {
+const forbidden = [...files, ...Array.from(archiveEntries, path => join(archive, path))].filter(file => {
   const rel = relative(output, file)
   if (rel.endsWith('.tsbuildinfo') || rel.includes(`${sep}test-results${sep}`)) return true
   const own = `${sep}node_modules${sep}@agent-desktop${sep}`
@@ -271,12 +257,25 @@ if (forbidden.length > 0) {
   for (const file of forbidden.slice(0, 10)) console.error(`- ${relative(output, file)}`)
   fail(`packaged output contains ${forbidden.length} source/test file(s)`)
 }
-for (const required of [desktopPreload, 'THIRD_PARTY_NOTICES.md']) {
-  if (!existsSync(join(output, 'resources', 'app', required))) {
-    fail(`packaged output is missing ${required}`)
-  }
+for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
+  'node_modules/@agent-desktop/desktop-host/lib/process.js']) {
+  if (!archiveEntries.has(required)) fail(`resources/app.asar is missing ${required}`)
 }
-const missingSkills = missingEmbeddedSkillFiles(join(output, 'resources', 'app'))
+if (archiveEntries.has(stagedEmbeddedSkills)) fail('embeddedskills must be shipped outside resources/app.asar')
+const missingSkills = missingEmbeddedSkillFiles(join(resources, 'embeddedskills'))
 if (missingSkills.length > 0) fail(`packaged output is missing embeddedskills files: ${missingSkills.join(', ')}`)
+const packagedAccountEnv = join(resources, '.env')
+if (!existsSync(packagedAccountEnv)
+  || readFileSync(packagedAccountEnv, 'utf8') !== readFileSync(join(stage, 'desktop-account.env'), 'utf8')) {
+  fail('packaged resources/.env is missing or differs from the staged account configuration')
+}
+
+try {
+  for (const name of cleanObsoleteDesktopArtifacts(desktopOutput)) {
+    console.log('DESKTOP_PACK_STALE_OUTPUT_REMOVED', join(desktopOutput, name))
+  }
+} catch (error) {
+  fail(`could not remove obsolete desktop artifacts: ${error.message}`)
+}
 
 console.log(`DESKTOP_PACK_OK ${files.length} files in ${output}`)

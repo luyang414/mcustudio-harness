@@ -19,7 +19,7 @@ import {
   type VerificationView,
 } from '@agent-desktop/agent-host'
 import { RevisionStore } from '@agent-desktop/context-engine'
-import { MAX_LOG_BYTES, type BuildView, type CodingAttachmentError, type CodingAttachmentStage,
+import { MAX_LOG_BYTES, type ApprovalView as ProtocolApprovalView, type BuildView, type CodingAttachmentError, type CodingAttachmentStage,
   type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingView, type FileEntryView } from '@agent-desktop/desktop-protocol'
 import { SemanticEventStore } from '@agent-desktop/event-store'
 import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
@@ -62,7 +62,7 @@ export interface HostSnapshot extends DesktopSnapshot {
   /** 当前 Session 的对话记录（user / assistant 文本）；UI 只读展示。 */
   transcript: readonly TranscriptMessage[]
   /** 每条待审批项绑定到生成它的 Run；跨 Run 的迟到动作由 Host 拒绝。 */
-  pending: readonly (ApprovalView & { runId: string })[]
+  pending: readonly ProtocolApprovalView[]
   /** 仅在该 Run 已通过 Verifier 且等待人工验收时存在。 */
   humanVerification?: { runId: string }
   /** 构建状态由真实执行回执投影，不参与 Verifier 判定。 */

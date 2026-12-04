@@ -23,9 +23,9 @@ Windows 或 Linux，Python 3.10+、OpenOCD、目标和适配器配置。源码�
 
 ## 配置
 
-### 环境级配置（skill/config.json）
+### 可选的环境级配置
 
-skill 目录下的 `config.json` 包含环境级配置（工具路径、端口号等），首次使用前确认 `exe` 路径正确：
+随附的 [config.example.json](config.example.json) 是本机配置模板。只有需要固定工具路径或端口时才配置。已知 OpenOCD 路径时可直接传 `--exe`，脚本会在缺少 `config.json` 时按空配置解析。探测和烧录可用 `--config` 指向已有的本机配置文件。
 
 ```json
 {
@@ -37,7 +37,7 @@ skill 目录下的 `config.json` 包含环境级配置（工具路径、端口�
 }
 ```
 
-- `exe`：openocd.exe 路径或命令名（必填）
+- `exe`：可选的 OpenOCD 可执行文件路径或命令名
 - `scripts_dir`：OpenOCD 配置脚本目录，为空时使用 OpenOCD 内置路径
 - `gdb_port`：GDB Server 端口，默认 3333
 - `telnet_port`：Telnet 端口，默认 4444
@@ -120,20 +120,15 @@ board/interface/target 等工程参数统一在工作区的 `.embeddedskills/con
 
 ## 执行流程
 
-1. 读取 `skill/config.json`，确认 `exe` 路径有效
-2. 读取 `.embeddedskills/config.json` 获取工程级配置（board/interface/target 等）
-3. 读取 `.embeddedskills/state/openocd.json` 获取历史状态
-4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
-5. 已知 `board` 时优先使用 `-f board/*.cfg`，否则组合 `-f interface/*.cfg -f target/*.cfg`
-6. `board`、`interface`、`target` 同时缺失时，不自动拼接组合，直接要求用户补充
-7. 破坏性动作遵循宿主权限模式；脚本不自行确认
-8. 根据子命令调用对应脚本
-9. 统一解析输出中的 `Info`、`Error` 和就绪日志，返回结构化结果
-10. 成功执行后，将确认过的参数写回 `.embeddedskills/config.json`
+1. 复用当前会话已确认的 OpenOCD 可执行文件绝对路径，传给 `--exe`。只有路径未知时才用 `firmware-workflow` 的 `workflow.py diagnose` 查找 `details.environment.native_tools.openocd`。已确认额外的配置脚本目录时传 `--search`。让脚本解析可选的本机配置和 PATH，无需先用 `read_skill` 读取 `config.json`。
+2. 采用已确认的 `board`，或 `interface` 和 `target` 组合。工程参数由脚本按 CLI、`.embeddedskills/config.json` 和 `.embeddedskills/state/openocd.json` 的顺序解析。组合仍无法确认时，请用户补充。
+3. 使用 `read_skill` 返回的 `Directory` 拼接下文给出的脚本相对路径，例如 `scripts/openocd_run.py`，执行时以工程根为工作目录。需要查阅 Skill 文档时按相对路径调用 `read_skill`。将 `list_files` 用于工程内目录。
+4. 探测确认目标可连接后，再按用户要求调用烧录。破坏性动作遵循宿主权限模式，脚本不自行确认。
+5. 核对结构化回执和原生输出。烧录时核对写入与校验结果，脚本在成功后记录 `last_flash`。
 
 ## 脚本调用
 
-skill 目录下有五个 Python 脚本，使用标准库实现，无额外依赖。
+下文的 `<skill-dir>` 指 `read_skill` 返回的 `Directory`。脚本使用 Python 标准库。
 
 ### openocd_run.py — 探测 / 烧录 / 擦除 / 复位
 

@@ -24,7 +24,6 @@
     "@xterm/headless": "6.0.0",
     "clsx": "2.1.1",
     "diff": "8.0.4",
-    "fast-xml-parser": "5.11.1",
     "fflate": "0.8.3",
     "koffi": "3.1.1",
     "node-pty": "1.2.0-beta.15",

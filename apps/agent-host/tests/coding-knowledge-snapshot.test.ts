@@ -267,18 +267,24 @@ describe('Coding knowledge snapshot persistence', () => {
     const firstPin = { skillId: first.skillId, version: first.version, contentFingerprint: first.contentFingerprint }
     const secondPin = { skillId: second.skillId, version: second.version, contentFingerprint: second.contentFingerprint }
     writeProject(root, 'DEMO-1', 'LQFP48', [firstPin])
-    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference } })
+    const requests: unknown[] = []
+    const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preference }, requests })
     await service.start()
     const id = await service.createSession('shared-version')
     expect(await service.prompt('第一轮')).toBe(true)
-    writeProject(root, 'DEMO-1', 'LQFP48', [secondPin])
+    writeProject(root, 'DEMO-1', 'LQFP64', [secondPin])
     expect(await service.prompt('第二轮')).toBe(true)
     expect(service.snapshot().coding?.knowledgeBinding).toMatchObject({
       status: 'snapshot',
       part: 'DEMO-1',
-      packageName: 'LQFP48',
+      packageName: 'LQFP64',
       skills: [secondPin],
     })
+    const request = JSON.stringify(requests.at(-1))
+    expect(request).toContain('device=DEMO-1; package=LQFP64')
+    expect(request).toContain('from `mcustudio.json` `hardware`')
+    expect(request).toContain('`projectCreation` records the original selection')
+    expect(request).toContain('reread the live file or inspect the actual build target')
     expect(customData(root, id!, 'desktop.knowledge.snapshot')).toBeUndefined()
   })
 

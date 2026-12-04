@@ -9,6 +9,7 @@ import { codingFixture } from '../../agent-host/tests/coding-fixture.ts'
 import { inspectProjectHook, projectHookFiles, setProjectHookEnabled } from '../../agent-host/src/project-hooks.js'
 import { extractStudioArchive } from '../src/knowledge-archive.ts'
 import { createStudioProjectRuntime } from '../src/studio-project-runtime.ts'
+import { readStudioInstalledAssets } from '../src/studio-installed-assets.ts'
 
 const testApi = process.env.MCU_STUDIO_ASSETS_TEST_API
 const localRelease = process.env.MCU_STUDIO_ASSETS_LOCAL_RELEASE
@@ -45,12 +46,55 @@ it('每次读取都查询账号后台的在线目录，并保留网关前缀', a
   }
 })
 
-it('缺少账号后台地址且本机库为空时明确提示配置缺失', async () => {
+it('单独报告未配置在线目录，让页面按本机结果决定是否提示', async () => {
   const home = mkdtempSync(join(tmpdir(), 'studio-catalog-unconfigured-'))
   roots.push(home)
   vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
   const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
-  await expect(runtime.catalog()).rejects.toThrow('未配置桌面资源目录')
+  await expect(runtime.catalog()).resolves.toBeNull()
+})
+
+it('在线目录和缓存读取均不等待本机校验，并复用并发刷新和上次成功的目录', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-snapshot-'))
+  const source = buildPuyaTemplateSource()
+  roots.push(home, source)
+  const endpoint = 'https://studio.example.test/stage-api'
+  vi.stubEnv('MCU_ACCOUNT_API_BASE', endpoint)
+  const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
+  const template = templateStore.install(source)
+  const listInstalledTemplates = vi.spyOn(templateStore, 'list')
+  let releaseFetch!: (response: Response) => void
+  const inFlightFetch = new Promise<Response>(resolve => { releaseFetch = resolve })
+  const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(inFlightFetch)
+    .mockImplementation(async () => new Response(null, { status: 403 }))
+  vi.stubGlobal('fetch', fetchMock)
+  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { templateStore })
+  const release = {
+    assetId: template.templateId, kind: 'project-template', version: template.version, title: '在线模板', vendor: 'puya',
+    templateKind: 'starter', distribution: 'distributable', supports: template.manifest.supports,
+    contentFingerprint: template.contentFingerprint,
+    archive: { url: `${endpoint}/app-api/studio-assets/v1/releases/9/archive`, sha256: 'sha256:' + 'd'.repeat(64), bytes: 10, archiveFormat: '7z' },
+  }
+  const refresh = runtime.catalog()
+  const concurrentRefresh = runtime.catalog()
+  try {
+    expect(runtime.catalogSnapshot()).toEqual([])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    releaseFetch(Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [release] } }))
+    const rows = await refresh
+    expect(await concurrentRefresh).toEqual(rows)
+    expect(rows).toMatchObject([{ title: '在线模板' }])
+    expect(rows?.[0]).not.toHaveProperty('installed')
+    expect(runtime.catalogSnapshot()).toEqual(rows)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    await expect(runtime.catalog()).rejects.toThrow('403')
+    expect(runtime.catalogSnapshot()).toEqual(rows)
+    expect(listInstalledTemplates).not.toHaveBeenCalled()
+  } finally {
+    releaseFetch(Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [] } }))
+    await Promise.allSettled([refresh, concurrentRefresh])
+    vi.unstubAllGlobals()
+  }
 })
 
 it('目录请求超时后自动重试，后续成功即返回', async () => {
@@ -98,15 +142,17 @@ it('卸载只移除已确认的本机模板版本', async () => {
   const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
   const old = templateStore.install(oldSource)
   const current = templateStore.install(newSource)
-  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { templateStore })
-  expect(await runtime.catalog()).toEqual(expect.arrayContaining([
-    expect.objectContaining({ kind: 'project-template', assetId: old.templateId, installed: true }),
+  const paths = { home, knowledgeDir: join(home, 'knowledge') }
+  const runtime = createStudioProjectRuntime(paths, { templateStore })
+  expect(readStudioInstalledAssets(paths).templates).toEqual(expect.arrayContaining([
+    expect.objectContaining({ templateId: old.templateId, version: old.version }),
   ]))
   const pin = { templateId: old.templateId, version: old.version, contentFingerprint: old.contentFingerprint }
   const removal = runtime.prepareTemplateRemoval(pin)
   expect(removal.title).toBe('普冉模板')
   expect(templateStore.get(old.templateId, old.version)).toBeDefined()
-  expect(removal.remove().map(row => row.version)).toEqual([current.version])
+  removal.remove()
+  expect(readStudioInstalledAssets(paths).templates?.map(row => row.version)).toEqual([current.version])
   expect(templateStore.get(old.templateId, old.version)).toBeUndefined()
   expect(templateStore.get(current.templateId, current.version)?.contentFingerprint).toBe(current.contentFingerprint)
 })
@@ -279,7 +325,7 @@ it.each(['catalog', 'local', 'different-fingerprint', 'changed-output', 'failed-
     try {
       const runtime = createStudioProjectRuntime({ home, knowledgeDir }, { templateStore, generator })
       const catalog = await runtime.catalog()
-      expect(catalog.find(row => row.kind === 'project-template')?.archive !== undefined).toBe(scenario !== 'local')
+      expect(catalog?.some(row => row.kind === 'project-template')).toBe(scenario !== 'local')
       const context = { windowId: 1, frameId: 1 }
       const preview = await runtime.host.preview({
         parentDirectory: home, projectName: 'new-project', template: templatePin,
@@ -321,7 +367,7 @@ describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务'
       { home, knowledgeDir: join(home, 'knowledge') },
       { reviewFile, templateStore, knowledgeStore },
     )
-    const catalog = [...await runtime.catalog()].reverse()
+    const catalog = [...(await runtime.catalog() ?? [])].reverse()
     const template = catalog.find(row => row.kind === 'project-template' && row.assetId === 'puya'
       && row.supports?.some(support => support.part === 'PY32F072R1BT7-E'
         && support.packageName === 'LQFP64' && support.library === 'HAL'
@@ -331,8 +377,6 @@ describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务'
     if (template?.archive === undefined || knowledge?.archive === undefined || knowledge.skillId === undefined) {
       throw new Error('后台缺少支持 PY32F072R1BT7-E / HAL / MDK-ARM / SDK 1.1.2 的可下载资源')
     }
-    expect(template.installed).toBeUndefined()
-    expect(knowledge.installed).toBeUndefined()
     const knowledgeId = knowledge.skillId
     const preview = await runtime.host.preview({
       parentDirectory: parent, projectName: 'runtime-fixture',
@@ -351,10 +395,9 @@ describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务'
     if (Object.values(projectHookFiles).every(path => created.receipt.files.includes(path))) {
       expect(inspectProjectHook(created.receipt.projectRoot, home)?.state).toBe('enabled')
     }
-    expect(await runtime.catalog()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ kind: 'project-template', assetId: template.assetId, installed: true }),
-      expect.objectContaining({ kind: 'knowledge', skillId: knowledgeId, installed: true }),
-    ]))
+    const installed = readStudioInstalledAssets({ home, knowledgeDir: join(home, 'knowledge') })
+    expect(installed.templates).toContainEqual(expect.objectContaining({ templateId: template.assetId, version: template.version }))
+    expect(installed.knowledge).toContainEqual(expect.objectContaining({ skillId: knowledgeId, version: knowledge.version }))
     const receipt = await runtime.host.readReceipt(created.receipt.projectRoot)
     expect(receipt).toMatchObject({ projectRoot: created.receipt.projectRoot, planHash: created.receipt.planHash })
     expect(JSON.parse(readFileSync(join(created.receipt.projectRoot, 'mcustudio.json'), 'utf8'))).toMatchObject({

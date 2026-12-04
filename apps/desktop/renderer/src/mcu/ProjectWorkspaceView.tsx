@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectMetadataPatch } from '../../../src/project-details'
 import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { BoardImportApi, BoardImportDraft } from '../../../src/board-import/preview-contract'
 import type { ProjectInfo } from '../api'
 import { openKnowledgePackages } from './KnowledgePackagesPage'
 import { HardwareView } from './HardwareView'
@@ -164,21 +165,42 @@ export function ProjectHardware({ overview, knowledge, sessionId, refreshToken }
   refreshToken: number
 }) {
   const api = typeof window === 'undefined' ? undefined : window.mcuDesktop?.mcu.boardImport
+  const binding = overview.details?.boardBinding
   const [boardOpener, openBoard] = useState<HTMLButtonElement>()
-  const [editor, setEditor] = useState<ProjectEditor>()
   return <div className={styles.hardwareBody}>
     {api === undefined ? null : <section className={`${styles.sectionHeader} ${styles.boardHeader}`} aria-label="板卡资料">
-      <span>板卡资料</span>
-      <Button size="sm" disabled={overview.detailsRevision === undefined} onClick={event => openBoard(event.currentTarget)}>关联板卡</Button>
+      <span>{binding === undefined ? '板卡资料' : `${binding.name} · ${binding.revision} · ${binding.componentRef}`}</span>
+      <Button size="sm" disabled={overview.detailsRevision === undefined} onClick={event => openBoard(event.currentTarget)}>
+        {binding === undefined ? '关联板卡' : '重新导入'}
+      </Button>
     </section>}
     <HardwareView projectRoot={overview.root} revision={overview.detailsRevision} sessionId={sessionId} refreshToken={refreshToken} />
-    {boardOpener === undefined || api === undefined ? null : <BoardImportDialog
-      api={api} opener={boardOpener} overview={overview}
+    {boardOpener === undefined || api === undefined ? null : <ProjectBoardDialogs
+      api={api} opener={boardOpener} overview={overview} knowledge={knowledge} sessionId={sessionId}
+      onSaved={() => refreshProjectData(true)}
       onDismiss={() => openBoard(undefined)}
+    />}
+  </div>
+}
+
+export function ProjectBoardDialogs({ api, opener, overview, knowledge, sessionId, initialDraft, onSaved, onDismiss }: {
+  api: BoardImportApi
+  opener: HTMLButtonElement
+  overview: ProjectInfo
+  knowledge: KnowledgeSkillsView
+  sessionId: string | undefined
+  initialDraft?: BoardImportDraft
+  onSaved(): void
+  onDismiss(): void
+}) {
+  const [editor, setEditor] = useState<ProjectEditor>()
+  return <>
+    <BoardImportDialog api={api} opener={opener} overview={overview} initialDraft={initialDraft ?? null}
+      onSaved={onSaved} onDismiss={onDismiss}
       onKnowledge={opener => {
         if (overview.detailsRevision !== undefined) setEditor({ opener, revision: overview.detailsRevision })
       }}
-    />}
+    />
     {editor === undefined ? null : <ProjectKnowledgeDialog
       editor={editor} overview={overview} pins={knowledge.project} installed={knowledge.installed}
       onDismiss={() => setEditor(undefined)}
@@ -186,7 +208,7 @@ export function ProjectHardware({ overview, knowledge, sessionId, refreshToken }
         ? { part: overview.details.hardware.part, ...(sessionId === undefined ? {} : { sessionId }) }
         : undefined)}
     />}
-  </div>
+  </>
 }
 
 function ProjectOverview({ overview, knowledge, sessionId }: {

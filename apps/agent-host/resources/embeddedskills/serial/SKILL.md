@@ -107,24 +107,24 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
 
 ## 脚本调用
 
-所有脚本位于 skill 目录的 `scripts/` 下，通过 `python` 直接调用。
-下列脚本按优先级从 CLI 参数、工程级配置、状态文件中读取参数。
+示例中的 `<skill-dir>` 取自 `read_skill(name="serial")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。
+仅核对入口时，用 `--help` 查看脚本参数。下列脚本按优先级从 CLI 参数、工程级配置、状态文件中读取参数。
 
 ```bash
 # 扫描串口
-python scripts/serial_scan.py [--filter <关键词>] [--json]
+python -B "<skill-dir>/scripts/serial_scan.py" [--filter <关键词>] [--json]
 
 # 实时监控
-python scripts/serial_monitor.py [--port <串口>] [--baudrate <波特率>] [--timestamp] [--filter <regex>] [--timeout <秒>] [--json]
+python -B "<skill-dir>/scripts/serial_monitor.py" [--port <串口>] [--baudrate <波特率>] [--timestamp] [--filter <regex>] [--timeout <秒>] [--json]
 
 # 发送数据
-python scripts/serial_send.py [--port <串口>] [--baudrate <波特率>] <data> [--hex] [--crlf] [--repeat <次>] [--wait-response] [--json]
+python -B "<skill-dir>/scripts/serial_send.py" [--port <串口>] [--baudrate <波特率>] <data> [--hex] [--crlf] [--repeat <次>] [--wait-response] [--json]
 
 # Hex 查看
-python scripts/serial_hex.py [--port <串口>] [--baudrate <波特率>] [--width <列>] [--timeout <秒>] [--json]
+python -B "<skill-dir>/scripts/serial_hex.py" [--port <串口>] [--baudrate <波特率>] [--width <列>] [--timeout <秒>] [--json]
 
 # 日志记录
-python scripts/serial_log.py [--port <串口>] [--baudrate <波特率>] [--output <文件>] [--duration <秒>] [--format text|csv|json] [--json]
+python -B "<skill-dir>/scripts/serial_log.py" [--port <串口>] [--baudrate <波特率>] [--output <文件>] [--duration <秒>] [--format text|csv|json] [--json]
 ```
 
 ## 输出格式
@@ -194,24 +194,24 @@ python scripts/serial_log.py [--port <串口>] [--baudrate <波特率>] [--outpu
 
 ```bash
 # 启动多路复用
-python scripts/serial_mux.py start --port /dev/ttyUSB0 [--baudrate 115200]
+python -B "<skill-dir>/scripts/serial_mux.py" start --port /dev/ttyUSB0 [--baudrate 115200]
 
 # 查询状态
-python scripts/serial_mux.py status
+python -B "<skill-dir>/scripts/serial_mux.py" status
 
 # 停止多路复用
-python scripts/serial_mux.py stop
+python -B "<skill-dir>/scripts/serial_mux.py" stop
 ```
 
 启动后，skill 脚本（monitor/hex/log/send）自动通过多路复用连接，无需额外参数。若命令显式指定了不同串口或串口参数，则不会复用当前 mux。
 
 ### 使用流程
 
-1. `python scripts/serial_mux.py start --port /dev/ttyUSB0`
+1. `python -B "<skill-dir>/scripts/serial_mux.py" start --port /dev/ttyUSB0`
 2. `minicom -D /tmp/serial_mux_vserial`（用户侧交互）
-3. `python scripts/serial_monitor.py`（模型侧监控，自动走 mux）
+3. `python -B "<skill-dir>/scripts/serial_monitor.py"`（模型侧监控，自动走 mux）
 4. 两个终端同时看到串口数据
-5. `python scripts/serial_mux.py stop` 停止复用（终止 socat 进程并清理 `/tmp/serial_mux_vserial` 符号链接）
+5. `python -B "<skill-dir>/scripts/serial_mux.py" stop` 停止复用（终止 socat 进程并清理 `/tmp/serial_mux_vserial` 符号链接）
 
 ### 写入冲突警告
 

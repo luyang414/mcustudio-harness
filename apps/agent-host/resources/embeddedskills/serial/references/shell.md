@@ -1,10 +1,10 @@
 # 设备串口 Shell
 
-需要 Python 3.10+，并在该解释器环境中安装 `pyserial>=3.5,<4`。用脚本的绝对路径，或从 Skill 目录运行下方示例。用 `--port` 和 `--baud` 显式选择端口和波特率。默认使用 8N1 帧格式并关闭流控。打开串口可能改变 DTR 或 RTS 电平，使部分板卡复位。脚本在发送首条命令前会清空一次接收缓冲区。 [串口 Shell 脚本](../scripts/serial_shell.py)
+需要 Python 3.10+，并在该解释器环境中安装 `pyserial>=3.5,<4`。示例中的 `<skill-dir>` 取自 `read_skill(name="serial")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。用 `--port` 和 `--baud` 显式选择端口和波特率。默认使用 8N1 帧格式并关闭流控。打开串口可能改变 DTR 或 RTS 电平，使部分板卡复位。脚本在发送首条命令前会清空一次接收缓冲区。 [串口 Shell 脚本](../scripts/serial_shell.py)
 
 ~~~powershell
-python scripts/serial_shell.py --port COM3 --baud 115200 --prompt 'board>\s*' run 'version'
-python scripts/serial_shell.py --port COM3 --baud 115200 --newline crlf --prompt 'board>\s*' batch ./commands.txt
+python -B "<skill-dir>/scripts/serial_shell.py" --port COM3 --baud 115200 --prompt 'board>\s*' run 'version'
+python -B "<skill-dir>/scripts/serial_shell.py" --port COM3 --baud 115200 --newline crlf --prompt 'board>\s*' batch ./commands.txt
 ~~~
 
 Shell 有已知提示符时使用 `--prompt`。正则表达式应匹配接收文本末尾的一段非空内容，按实际格式包含尾部空格或换行。省略提示符时，从收到首批字节开始等待，串口静默满 `--idle` 秒便结束本次接收。用 `--timeout` 设置响应时限，用 `--encoding` 设置设备文本编码。

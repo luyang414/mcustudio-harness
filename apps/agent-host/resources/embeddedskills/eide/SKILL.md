@@ -25,7 +25,7 @@ Python 3.10+、PyYAML、当前系统对应的 EIDE unify_builder 与工程编译
 
 ### 环境级配置（skill/config.json）
 
-skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `builder_dir` 路径正确：
+本机 `config.json` 可选。需要固定工具路径时参考 [配置模板](config.example.json)。已有本机配置还可通过 `--config-file` 传给构建脚本。
 
 ```json
 {
@@ -36,7 +36,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 }
 ```
 
-- `builder_dir`：EIDE unify_builder 所在目录（必填，位于 VS Code 扩展目录下）
+- `builder_dir`：EIDE unify_builder 所在目录，通常在 VS Code 扩展目录下。
 - `builder_exe`：builder 可执行文件名，Windows 默认 `unify_builder.exe`
 - `code_exe`：VS Code CLI 路径，默认从 PATH 查找 `code`
 - `toolchain_prefix`：用于 size 分析的工具链前缀，默认 `arm-none-eabi-`
@@ -85,7 +85,7 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 
 ## 执行流程
 
-1. 读取 `config.json`，确认 `builder_dir` 路径有效
+1. 构建时，已知 unify_builder 的完整路径用 `--builder-exe`，只知道目录用 `--builder-dir`。两项省略时由脚本读取可选本机配置，再尝试 `PATH`。仍找不到时用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 诊断 EIDE 扩展的安装位置。
 2. 未指定子命令时默认执行 `scan`
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 同时发现多个工程或多个配置时，列出选项让用户选择，绝不自动猜测
@@ -96,22 +96,22 @@ skill 目录下的 `config.json` 包含环境级配置，首次使用前确认 `
 
 ## 脚本调用
 
-skill 目录下有 Python 脚本，使用标准库 + PyYAML 实现。
+示例中的 `<skill-dir>` 取自 `read_skill(name="eide")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 执行脚本使用 Python 标准库和 PyYAML。
 
 ### eide_project.py — 工程扫描与配置枚举
 
 ```bash
 # 扫描工程
-python <skill-dir>/scripts/eide_project.py scan --root <搜索目录> --json
+python -B "<skill-dir>/scripts/eide_project.py" scan --root <搜索目录> --json
 
 # 枚举构建配置
-python <skill-dir>/scripts/eide_project.py configs --project <工程目录> --json
+python -B "<skill-dir>/scripts/eide_project.py" configs --project <工程目录> --json
 ```
 
 ### eide_build.py — 构建 / 重建 / 清理
 
 ```bash
-python <skill-dir>/scripts/eide_build.py <build|rebuild|clean> \
+python -B "<skill-dir>/scripts/eide_build.py" <build|rebuild|clean> \
   --builder-dir <unify_builder目录> \
   --project <工程根目录> \
   --config <配置名称> \
@@ -125,13 +125,13 @@ python <skill-dir>/scripts/eide_build.py <build|rebuild|clean> \
 
 ```bash
 # 基本分析
-python <skill-dir>/scripts/eide_size.py analyze \
+python -B "<skill-dir>/scripts/eide_size.py" analyze \
   --elf <elf文件路径> \
   --toolchain-prefix arm-none-eabi- \
   --json
 
 # 对比分析
-python <skill-dir>/scripts/eide_size.py compare \
+python -B "<skill-dir>/scripts/eide_size.py" compare \
   --elf <elf文件1> \
   --compare <elf文件2> \
   --toolchain-prefix arm-none-eabi- \

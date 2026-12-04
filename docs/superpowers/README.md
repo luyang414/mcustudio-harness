@@ -1,6 +1,6 @@
-# Agent 提示词与 Skill 工作流设计与优化
+# 工程设计与实施计划
 
-本目录记录 McuStudio Harness 的系统提示词、Skill 工作流、MCU 知识初始化、硬件视图与知识包相关设计与计划。
+本目录记录 McuStudio Harness 的工作流设计、功能计划和工程重构计划。
 
 ## 文档目录
 
@@ -25,6 +25,7 @@
 | 17 | [2026-11-30-vendor-project-and-knowledge-library-plan.md](plans/2026-11-30-vendor-project-and-knowledge-library-plan.md) | 知识库管理与新建工程 |
 | 18 | [2026-12-03-skill-project-instructions-plan.md](plans/2026-12-03-skill-project-instructions-plan.md) | 模板引用、工程规则加载与 Skill 分层 |
 | 19 | [2026-12-03-doc-code-consistency-plan.md](plans/2026-12-03-doc-code-consistency-plan.md) | 工作区文件监听、审批契约、工具发现与文档清理 |
+| 20 | [2026-12-04-module-boundaries-refactor-plan.md](plans/2026-12-04-module-boundaries-refactor-plan.md) | 依赖门禁、工作区文件、会话生命周期和 DSH 集成拆分 |
 
 ## 阅读顺序
 
@@ -39,7 +40,7 @@
 
 ## 范围
 
-- 范围内：系统提示词、Skill 路由、MCU 知识初始化（4）、embeddedskills（5–7）、状态化实验（8）、路径迁移（9）、Agent 预设（10）、知识库切换（11）、硬件视图（12）、工程骨架（13）、时钟树（14）、项目侧栏（16）、厂商模板（17）。
+- 范围内：系统提示词、Skill 路由、MCU 知识初始化（4）、embeddedskills（5–7）、状态化实验（8）、路径迁移（9）、Agent 预设（10）、知识库切换（11）、硬件视图（12）、工程骨架（13）、时钟树（14）、项目侧栏（16）、厂商模板（17）、工程模块边界（20）。
 - 范围外：模型路由、权限引擎实现、工具执行实现、具体视觉稿与像素级 UI 措辞。
 
 ## 依据

@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto'
-import type { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { boardDigest, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
 import type { ProjectBuildTarget } from '../project-details.js'
 import {
-  emptyBoardImportFields, loadBoardNetlist, loadBoardReport, reviewBoardImport,
+  emptyBoardImportFields, loadBoardNetlist, loadBoardReport, reviewBoardImport, suggestBoardComponent,
   type BoardNetlistSource, type BoardReportSource,
 } from './preview.js'
 import type { BoardImportContext, BoardImportDraft } from './preview-contract.js'
+import { saveBoardImport } from './save.js'
 
 type InvokeEvent = Electron.IpcMainInvokeEvent
 type BoardImportIpc = Pick<Electron.IpcMain, 'handle'>
@@ -13,8 +14,13 @@ type BoardImportIpc = Pick<Electron.IpcMain, 'handle'>
 interface BoardImportDependencies {
   readonly projectRoot: (event: InvokeEvent) => string | undefined
   readonly isFrame: (event: InvokeEvent) => boolean
+  readonly canSave: (event: InvokeEvent) => boolean
   readonly pick: (event: InvokeEvent, options: Electron.OpenDialogOptions) => Promise<string | null>
   readonly store: () => KnowledgeSkillStore
+  readonly sessionSource?: (event: InvokeEvent, context: unknown, id: unknown, projectRoot: string) => Promise<{
+    source: BoardNetlistSource
+    isCurrent: () => boolean
+  }>
 }
 
 export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDependencies): void {
@@ -23,6 +29,7 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     projectRoot: string
     source: BoardNetlistSource
     report?: BoardReportSource
+    isCurrent?: () => boolean
   }
   const boardDrafts = new WeakMap<Electron.WebContents, BoardDraft>()
   const boardPickers = new WeakSet<Electron.WebContents>()
@@ -35,19 +42,27 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     }
     return { projectRoot, detailsRevision: revision }
   }
-  const boardDraftView = (draft: BoardDraft, ctx: BoardImportContext): BoardImportDraft => ({
-    id: draft.id, projectRoot: draft.projectRoot, fileName: draft.source.fileName, sha256: draft.source.sha256,
-    components: draft.source.netlist.components, netCount: draft.source.netlist.nets.length,
-    report: draft.report === undefined ? null : { fileName: draft.report.fileName, scope: draft.report.scope },
-    review: reviewBoardImport(draft.source, draft.report, { ...ctx, ...emptyBoardImportFields }, deps.store()),
-  })
+  const boardDraftView = (draft: BoardDraft, ctx: BoardImportContext): BoardImportDraft => {
+    const review = reviewBoardImport(draft.source, draft.report, { ...ctx, ...emptyBoardImportFields }, deps.store())
+    const components = draft.source.netlist.components
+    const suggestedComponentRef = suggestBoardComponent(components, review.hardware)
+    return {
+      id: draft.id, projectRoot: draft.projectRoot, fileName: draft.source.fileName, sha256: draft.source.sha256,
+      components, netCount: draft.source.netlist.nets.length,
+      ...(suggestedComponentRef === undefined ? {} : { suggestedComponentRef }),
+      report: draft.report === undefined ? null : { fileName: draft.report.fileName, scope: draft.report.scope },
+      review,
+    }
+  }
   const boardInput = (raw: unknown): Record<string, unknown> => {
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('板卡预览请求无效。')
     return raw as Record<string, unknown>
   }
   const requireBoardDraft = (event: Electron.IpcMainInvokeEvent, id: unknown, projectRoot: string): BoardDraft => {
     const draft = boardDrafts.get(event.sender)
-    if (draft === undefined || draft.id !== id || draft.projectRoot !== projectRoot) throw new Error('板卡预览已失效，请重新选择网表。')
+    if (draft === undefined || draft.id !== id || draft.projectRoot !== projectRoot || draft.isCurrent?.() === false) {
+      throw new Error('板卡预览已失效，请重新打开当前网表。')
+    }
     return draft
   }
   const pickBoardFile = async <T>(
@@ -82,13 +97,33 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     boardDrafts.set(event.sender, draft)
     return view
   })
+  ipc.handle('desktop:board-import-session', async (event, raw: unknown) => {
+    const input = boardInput(raw)
+    const ctx = boardContext(event, input)
+    if (deps.sessionSource === undefined || boardPickers.has(event.sender)) throw new Error('会话网表预览不可用。')
+    boardPickers.add(event.sender)
+    try {
+      const { source, isCurrent } = await deps.sessionSource(event, input['context'], input['id'], ctx.projectRoot)
+      boardContext(event, { ...ctx })
+      if (!isCurrent()) throw new Error('会话或网表预览已切换。')
+      const previous = boardDrafts.get(event.sender)
+      const report = previous?.projectRoot === ctx.projectRoot && previous.source.sha256 === source.sha256
+        && previous.report?.scope === 'document' ? previous.report : undefined
+      const draft = { id: randomUUID(), projectRoot: ctx.projectRoot, source, isCurrent, ...(report === undefined ? {} : { report }) }
+      const view = boardDraftView(draft, ctx)
+      boardDrafts.set(event.sender, draft)
+      return view
+    } finally {
+      boardPickers.delete(event.sender)
+    }
+  })
   ipc.handle('desktop:board-import-report', async (event, raw: unknown) => {
     const input = boardInput(raw)
     const ctx = boardContext(event, input)
     const draft = requireBoardDraft(event, input['id'], ctx.projectRoot)
     if (draft.report?.scope === 'document') throw new Error('这份网表有单页导出记录，请重新选择整工程网表。')
     if (typeof input['remove'] !== 'boolean') throw new Error('板卡报告请求无效。')
-    const next = { id: draft.id, projectRoot: draft.projectRoot, source: draft.source }
+    const { report: _previousReport, ...next } = draft
     if (input['remove']) {
       const view = boardDraftView(next, ctx)
       boardDrafts.set(event.sender, next)
@@ -119,11 +154,22 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
           || 'part' in target && typeof target.part !== 'string')) {
       throw new Error('板卡预览字段无效。')
     }
-    const review = reviewBoardImport(draft.source, draft.report, {
+    const fields = {
       ...ctx, componentRef, target: target as ProjectBuildTarget | null, boardName, boardRevision, scopeConfirmed,
-    }, deps.store())
+    }
+    const review = reviewBoardImport(draft.source, draft.report, fields, deps.store())
     if (confirm && !review.ready) throw new Error('板卡确认条件已变更，请重新核对。')
-    return review
+    if (!review.ready) return review
+    const previewToken = boardDigest(JSON.stringify({
+      id: draft.id, source: draft.source.sha256, report: draft.report?.sha256, fields,
+      target: review.selectedTarget, difference: review.difference, unavailable: review.previousSnapshotUnavailable,
+    }))
+    if (!confirm) return { ...review, previewToken }
+    if (!deps.canSave(event)) throw new Error('当前工作区为只读，无法保存板卡。')
+    if (input['previewToken'] !== previewToken) throw new Error('板卡预览已变更，请重新核对后保存。')
+    const saved = saveBoardImport(draft.source, draft.report, fields, review)
+    boardDrafts.delete(event.sender)
+    return { ...review, saved }
   })
   ipc.handle('desktop:board-import-discard', (event, raw: unknown) => {
     const { projectRoot, id } = boardInput(raw)

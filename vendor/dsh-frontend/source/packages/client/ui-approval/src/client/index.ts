@@ -51,6 +51,7 @@ async function answerApproval(
       : { callId: request.callId }),
     ...(request.reason === undefined ? {} : { reason: request.reason }),
     ...(request.displayReason === undefined ? {} : { displayReason: request.displayReason }),
+    canRememberBuild: (request as ClientApprovalRequest & { canRememberBuild?: boolean }).canRememberBuild === true,
     ...(request.signal === undefined ? {} : { signal: request.signal }),
   })
   const completed = Promise.withResolvers<void>()
@@ -60,7 +61,7 @@ async function answerApproval(
   })
   try {
     try {
-      return await pending.result
+      return await pending.result as ClientApprovalOutcome
     } catch (error) {
       if (pending.isDelegation(error)) return await next()
       throw error

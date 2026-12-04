@@ -2,7 +2,7 @@ import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_META
 import { CodingSubmissions, SUBMISSION_LIMIT, submissionDigest, type CodingSubmission } from './coding-submissions.js'
 import { codingQueueRecoveryAt, type CodingChangePreview, type CodingQuestionRef, type CodingQuestionSubmission,
   type CodingQueueRecovery, type CodingQuery, type CodingQueryResult, type CodingTurnChangesDiff,
-  type CodingTurnChangesSummary, type CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
+  type CodingTurnChangesSummary, type ApprovalView as ProtocolApprovalView, type CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
@@ -23,7 +23,6 @@ import {
   protectedWorkspaceName,
   searchWorkspace,
   transcriptOf,
-  type ApprovalView,
   type BackgroundJobManager,
   type TranscriptMessage,
 } from '@agent-desktop/agent-host'
@@ -33,7 +32,7 @@ import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
 import { isPathInside, optionalAbsolutePath } from '@agent-desktop/agent-host/path-safety'
 import { workspaceIdForRoot } from '@agent-desktop/agent-host/workspace-identity'
 import { resolveStateRoot } from './state-root.js'
-import type { CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
+import type { CodingApprovalDecision, CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingSettlementView, CodingTerminalView, CodingToolCallView, FileEntryView } from '@agent-desktop/desktop-protocol'
 import {
   createModelBinding,
@@ -85,6 +84,10 @@ import type { CodingAgentPresetErrorCode, CodingFeedbackRequest, CodingFeedbackR
 import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
+import { boardContext, sessionBoardTool } from './board/session-board.js'
+import { netlistContext, previewSessionNetlist, sessionNetlistChunk, sessionNetlistTool, type SessionNetlist } from './board/session-netlist.js'
+import { boardImportPathFromText, isBoardImportPath, type CodingBoardImportChunk } from '@agent-desktop/desktop-protocol'
+import { readProjectBoard, type ProjectBoard } from './board/snapshot.js'
 import { defaultKnowledgeReviewFile, generatorReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
 import { readProjectTemplatePin } from './knowledge/project-template.js'
@@ -111,8 +114,10 @@ import { removeStoredKnowledgeBinding } from './knowledge/session-binding.js'
 import { CodingTerminalManager } from './coding-terminal.js'
 import { latestStoredTodos, projectCodingMessages, restoreModelRetries, toolResultFields, toolViewArgs } from './coding-messages.js'
 import { checkCodingClaims, type ToolRunEvidence } from './claim-guard.js'
-import { buildGateReason, hasBuildEntry, isBuildCommand, isFlashCommand, isSourceEditTool } from './build-gate.js'
+import { buildGateReason, hasBuildEntry, isFlashCommand, isSourceEditTool, isSuccessfulBuild } from './build-gate.js'
 import { requiresDeviceApproval } from './command-approval.js'
+import { classifyCommand } from './command-operation.js'
+import { buildCommandApproval, type BuildCommandApproval } from './build-command-approval.js'
 import { createCodingSnapshotProjection } from './coding-snapshot-projection.js'
 import { TurnChangesRecorder } from './turn-changes.js'
 import { ATTACHMENT_METADATA, CodingAttachmentDrafts, committedImage, committedToolImage, restoreAttachmentMetadata, restoreLegacyImageMetadata, type PreparedAttachments } from './coding-attachments.js'
@@ -196,6 +201,8 @@ function permissionRank(mode: CodingPermissionMode): number {
 }
 
 export interface CodingService extends HostService {
+  decide(id: string, decision: CodingApprovalDecision): boolean
+  boardImportChunk(id: string, index: number): CodingBoardImportChunk | undefined
   knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
   submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
@@ -251,10 +258,12 @@ export interface CodingService extends HostService {
   knowledgeBinding(): CodingKnowledgeBindingView | undefined
 }
 
+type CodingApprovalView = Omit<ProtocolApprovalView, 'runId'>
 interface PendingApproval {
   toolCallId: string
   executable: string | null
-  view: ApprovalView & { readonly toolCallId: string }
+  view: CodingApprovalView & { readonly toolCallId: string }
+  build?: { readonly approval: BuildCommandApproval; readonly current: () => BuildCommandApproval | undefined }
   resolve(decision: ApprovalDecision): void
 }
 
@@ -652,12 +661,15 @@ function internalChangePath(path: string): boolean {
 /** 一个只存在于 Coding 服务内的审批队列；不写 Proposal，不复用 task ApprovalService。 */
 class CodingApprovalGate implements ApprovalGate {
   private readonly pending = new Map<string, PendingApproval>()
-  private readonly approvedTickets = new Map<string, string>()
+  private readonly approvedTickets = new Map<string, () => string | undefined>()
+  private readonly rememberedBuilds = new Map<string, string>()
   /** 快照刷新回调：pending 集合变化时由服务通知 UI。 */
   onChange: (() => void) | undefined
 
   constructor(
+    private readonly workspaceRoot: string,
     private readonly commandApproval: () => CommandApprovalPolicy = () => 'auto',
+    private readonly buildApproval: (request: ApprovalRequest) => BuildCommandApproval | undefined = () => undefined,
   ) {}
 
   request(request: ApprovalRequest, signal?: AbortSignal, sessionMode: CodingPermissionMode = 'workspace-write'): Promise<ApprovalDecision> {
@@ -671,10 +683,19 @@ class CodingApprovalGate implements ApprovalGate {
       // device writes still require confirmation even with auto approval.
       if (staysInsideCurrentSandbox
         && (sessionMode === 'danger-full-access' || (this.commandApproval() === 'auto'
-          && !requiresDeviceApproval({ command: request.command ?? '', args: request.args })))) {
-        this.approvedTickets.set(request.toolCallId, request.executable)
+          && !requiresDeviceApproval({ command: request.command ?? '', args: request.args, cwd: request.cwd }, this.workspaceRoot)))) {
+        this.approvedTickets.set(request.toolCallId, () => request.executable ?? undefined)
         return Promise.resolve({ status: 'approved' })
       }
+    }
+    const currentBuild = () => this.commandApproval() === 'auto' ? this.buildApproval(request) : undefined
+    const build = sessionMode === 'workspace-write' && request.sandboxMode === 'danger-full-access' ? currentBuild() : undefined
+    if (build !== undefined) {
+      if (this.rememberedBuilds.get(build.key) === build.revision) {
+        this.approvedTickets.set(request.toolCallId, () => this.buildStillMatches(build, currentBuild) ? request.executable ?? undefined : undefined)
+        return Promise.resolve({ status: 'approved' })
+      }
+      this.rememberedBuilds.delete(build.key)
     }
     return new Promise<ApprovalDecision>((resolve) => {
       const id = idOf(request.toolCallId)
@@ -691,6 +712,7 @@ class CodingApprovalGate implements ApprovalGate {
       const entry: PendingApproval = {
         toolCallId: request.toolCallId,
         executable: request.executable,
+        ...(build === undefined ? {} : { build: { approval: build, current: currentBuild } }),
         view: {
           id,
           toolCallId: request.toolCallId,
@@ -707,6 +729,7 @@ class CodingApprovalGate implements ApprovalGate {
           ...(request.justification === undefined ? {} : { justification: request.justification }),
           ...(request.timeoutMs === undefined ? {} : { timeoutMs: request.timeoutMs }),
           ...(request.background === true ? { background: true } : {}),
+          ...(build === undefined ? {} : { canRememberBuild: true }),
           external: request.external === undefined || request.external === null
             ? null
             : { server: request.external.server, tool: request.external.tool, arguments: request.external.arguments },
@@ -721,24 +744,47 @@ class CodingApprovalGate implements ApprovalGate {
     })
   }
 
-  decide(approvalId: string, decision: 'approved' | 'denied'): boolean {
+  private buildStillMatches(approval: BuildCommandApproval, currentBuild: () => BuildCommandApproval | undefined): boolean {
+    const current = currentBuild()
+    return current?.key === approval.key && current.revision === approval.revision
+  }
+
+  decide(approvalId: string, decision: CodingApprovalDecision): boolean {
     const entry = this.pending.get(approvalId)
     if (entry === undefined) return false
     if (Date.parse(entry.view.expiresAt) <= Date.now()) {
       entry.resolve({ status: 'timeout', reason: 'approval expired' })
       return false
     }
-    if (decision === 'approved' && entry.executable !== null) {
-      this.approvedTickets.set(entry.toolCallId, entry.executable)
+    if (decision === 'approved-build') {
+      const build = entry.build
+      if (build === undefined) return false
+      if (!this.buildStillMatches(build.approval, build.current)) {
+        entry.resolve({ status: 'denied', reason: '构建配置已变化，请重新申请授权' })
+        return false
+      }
+      this.approvedTickets.set(entry.toolCallId, () => {
+        if (!this.buildStillMatches(build.approval, build.current)) return undefined
+        const oldest = this.rememberedBuilds.keys().next().value
+        if (this.rememberedBuilds.size >= 32 && oldest !== undefined) this.rememberedBuilds.delete(oldest)
+        this.rememberedBuilds.set(build.approval.key, build.approval.revision)
+        return entry.executable ?? undefined
+      })
+    } else if (decision === 'approved' && entry.executable !== null) {
+      this.approvedTickets.set(entry.toolCallId, () => entry.executable ?? undefined)
     }
-    entry.resolve({ status: decision })
+    entry.resolve({ status: decision === 'denied' ? 'denied' : 'approved' })
     return true
   }
 
   ticketFor(toolCallId: string): string | undefined {
-    const executable = this.approvedTickets.get(toolCallId)
+    const check = this.approvedTickets.get(toolCallId)
     this.approvedTickets.delete(toolCallId)
-    return executable
+    return check?.()
+  }
+
+  clearBuildPermissions(): void {
+    this.rememberedBuilds.clear()
   }
 
   cancelAll(): void {
@@ -749,7 +795,7 @@ class CodingApprovalGate implements ApprovalGate {
     this.onChange?.()
   }
 
-  views(): readonly ApprovalView[] {
+  views(): readonly CodingApprovalView[] {
     return [...this.pending.values()].map((entry) => entry.view)
   }
 }
@@ -838,7 +884,8 @@ export function createCodingService(
   }
   const globalPromptDir = join(piAgentDir ?? defaultAgentDir(), 'prompts')
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
-  const embeddedSkillsRoot = resolve(import.meta.dirname, '../resources/embeddedskills')
+  const embeddedSkillsRoot = absoluteEnvPath(env, 'MCU_EMBEDDED_SKILLS_ROOT')
+    ?? resolve(import.meta.dirname, '../resources/embeddedskills')
   const externalReadOnlyRoots = readOnlyRootsOf(env)
   let embeddedPython: Promise<string | undefined> | undefined
   let sessionIndexError: SessionIndexError | undefined
@@ -998,12 +1045,14 @@ export function createCodingService(
   }
   const listeners = new Set<(snapshot: HostSnapshot) => void>()
   const commandApproval = (): CommandApprovalPolicy => readHostPreferences(workspaceRoot, env).defaultCommandApproval ?? 'auto'
-  const approvals = new CodingApprovalGate(commandApproval)
+  const approvals = new CodingApprovalGate(workspaceRoot, commandApproval, request => permissionMode === 'workspace-write' ? buildCommandApproval(
+    workspaceRoot, request, embeddedSkillsRoot, trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '',
+  ) : undefined)
   let mcp: McpManager | undefined
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: activeSessionId })
   const toolCalls: Array<{ -readonly [K in keyof CodingToolCallView]: CodingToolCallView[K] }> = []
   const liveToolCalls = new Map<string, typeof toolCalls[number]>()
-  const toolArgs = new Map<string, unknown>()
+  const toolInputs = new Map<string, Pick<ToolRunEvidence, 'args' | 'operation'>>()
   let toolEvidence: ToolRunEvidence[] = []
   let claimGuardAttempts = 0
   let sourceChangedAfterBuild = false
@@ -1166,6 +1215,8 @@ const settleFinalizing = async (): Promise<void> => {
   let queueItems: { id: string; text: string; lane: 'follow-up' | 'steer' }[] = []
   let queueRecovery: CodingQueueRecovery | undefined
   let submissions: CodingSubmissions | undefined
+  let sessionNetlist: { sessionId: string; draft: SessionNetlist } | undefined
+  const activeNetlist = () => sessionNetlist?.sessionId === activeSessionId && !disposed ? sessionNetlist.draft : undefined
   let submissionRecovery: CodingQueueRecovery | undefined
   /** An unreadable submission journal must keep the preset locked (fail closed). */
   let submissionJournalBroken = false
@@ -1305,6 +1356,7 @@ const settleFinalizing = async (): Promise<void> => {
     const visibleQueue = [...[...durableSteering].map(([requestId, { token, text }]) => ({ id: 's:' + token, requestId, text, lane: 'steer' as const })),
       ...queueItems, ...[...durableQueue].map(([requestId, { token, text }]) => ({ id: 's:' + token,
       text, requestId, lane: 'follow-up' as const }))]
+    const boardImport = activeNetlist()?.view
     return {
       connected: true,
       runState,
@@ -1323,6 +1375,7 @@ const settleFinalizing = async (): Promise<void> => {
         workspaceRoot,
         workspaceId,
         sessionId: activeSessionId,
+        ...(boardImport === undefined ? {} : { boardImport }),
         ...(runState === 'running' && run?.turnId !== undefined ? { activeTurnId: run.turnId } : {}),
         ...(runState === 'running' && activeTurnKey !== undefined ? { activeMessageTurnId: activeTurnKey } : {}),
         // A settlement exists as soon as the model loop ends, but the Host still
@@ -1591,13 +1644,16 @@ const settleFinalizing = async (): Promise<void> => {
     }
     if (event.type === 'tool_execution_start') {
       const { toolCallId: id, toolName: name } = event
-      const args = toolViewArgs(name, event.args ?? {})
+      const input = event.args ?? {}
+      const args = toolViewArgs(name, input)
       const index = toolCalls.findIndex((call) => call.id === id)
       const call = { id, name, status: 'running' as const, args }
       if (index === -1) toolCalls.push(call)
       else toolCalls[index] = call
       liveToolCalls.set(id, call)
-      toolArgs.set(id, args)
+      toolInputs.set(id, name === 'exec_command'
+        ? { args: input, operation: classifyCommand(input, workspaceRoot).kind }
+        : { args })
       notify()
       return
     }
@@ -1614,20 +1670,18 @@ const settleFinalizing = async (): Promise<void> => {
       const call = liveToolCalls.get(event.toolCallId)
       const fields = toolResultFields(event.result, event.isError, false, event.toolCallId)
       if (call !== undefined) Object.assign(call, fields)
-      const args = toolArgs.get(event.toolCallId) ?? {}
-      toolEvidence.push({
+      const input = toolInputs.get(event.toolCallId) ?? { args: {} }
+      const evidence: ToolRunEvidence = {
         tool: event.toolName,
-        args,
+        ...input,
         status: fields.status,
         ...(fields.exitCode === undefined ? {} : { exitCode: fields.exitCode }),
         ...(fields.result === undefined ? {} : { output: fields.result }),
-      })
-      if (isSourceEditTool(event.toolName)) sourceChangedAfterBuild = true
-      if (event.toolName === 'exec_command' && fields.status === 'completed'
-        && (fields.exitCode === undefined || fields.exitCode === 0) && isBuildCommand(args)) {
-        sourceChangedAfterBuild = false
       }
-      toolArgs.delete(event.toolCallId)
+      toolEvidence.push(evidence)
+      if (isSourceEditTool(event.toolName)) sourceChangedAfterBuild = true
+      if (isSuccessfulBuild(evidence, workspaceRoot)) sourceChangedAfterBuild = false
+      toolInputs.delete(event.toolCallId)
       notify()
       return
     }
@@ -1846,6 +1900,7 @@ const settleFinalizing = async (): Promise<void> => {
     const availableKnowledgePins = knowledgeSnapshot?.skills.filter(pin => knowledgeEntries.some(entry => sameKnowledgePin(pin, entry))) ?? []
     const documentPins = availableKnowledgePins.length === 0 ? undefined : () => availableKnowledgePins
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
+    let boardTurn: { id: string; board: ProjectBoard } | undefined
     mkdirSync(dirname(sessionFile), { recursive: true })
     eventStore = eventStore ?? SemanticEventStore.open(join(stateRoot, 'events'))
     let preparedJobs: BackgroundJobManager | undefined
@@ -1866,7 +1921,10 @@ const settleFinalizing = async (): Promise<void> => {
       }),
       dynamicSuffix: [
         ...(knowledgeEntries.length === 0 || knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
-          : [`Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. Use these exact values for knowledge_query; do not infer them from the project name.`]),
+          : [
+            `Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. This turn's target comes from \`mcustudio.json\` \`hardware\`. Use these exact values for knowledge_query.`,
+            '`projectCreation` records the original selection. Before reporting current project settings, reread the live file or inspect the actual build target as appropriate.',
+          ]),
         ...(knowledgeProblem === undefined ? [] : [
           'Some project knowledge is unavailable. If it affects the requested work, report the coverage gap and use verified project sources. Do not substitute another package version.',
         ]),
@@ -1895,11 +1953,18 @@ const settleFinalizing = async (): Promise<void> => {
           return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Use find_files, search_files and read_file under knowledge://<skillId>/sdk and /manual for original evidence. Map sdk_path and line to a path under /sdk and a 1-based offset; map chunk_id to a .md file under /manual. Prefer these tools if a bundled Skill uses older source-tool names. Do not substitute another version by name.`
         }
         const guidance = knowledgeGuidance()
+        const turn = preset.id === 'mcu' ? run?.turnId : undefined
+        if (turn !== undefined && boardTurn?.id !== turn) boardTurn = { id: turn, board: readProjectBoard(workspaceRoot) }
+        const boundBoard = boardTurn !== undefined && boardTurn.id === turn ? boardTurn.board : undefined
+        const board = boundBoard === undefined ? undefined : boardContext(boundBoard)
+        const netlist = preset.id === 'mcu' ? activeNetlist() : undefined
         return [
           ...(canMutate && executionMode === 'workspace-write' ? [commandApproval() === 'ask'
             ? 'Project commands require per-call user confirmation.'
             : 'Project commands normally run without per-call confirmation.'] : []),
           ...(guidance === undefined ? [] : [guidance]),
+          ...(board === undefined ? [] : [board]),
+          ...(netlist === undefined ? [] : [netlistContext(netlist, boundBoard?.status === 'ready' ? boundBoard.metadata.source.sha256 : undefined)]),
           ...(goal?.phase === 'active' ? [`The user's active goal is: ${goal.objective}. Keep this objective in mind.${allowsTool('update_goal') ? ' Use update_goal(status="complete") only when the requested work is complete, or status="blocked" with a reason when user input is required.' : ''}`] : []),
           ...(executionPlanMode ? ['Plan mode is active. Inspect and explain a concrete plan only. Do not modify files or execute project commands. Submit the plan with exit_plan_mode when ready.'] : []),
         ]
@@ -1927,8 +1992,8 @@ const settleFinalizing = async (): Promise<void> => {
         return `Continue working towards the user's goal: ${goal.objective}. Check the actual work and verification results. Use update_goal to mark it complete or explain a blocker; do not stop at a progress summary.`
       },
       codingToolGuard: (name, args) => {
-        if (name !== 'exec_command' || !isFlashCommand(args) || !hasBuildEntry(workspaceRoot)) return undefined
-        return buildGateReason(toolEvidence, sourceChangedAfterBuild)
+        if (name !== 'exec_command' || !isFlashCommand(args, workspaceRoot) || !hasBuildEntry(workspaceRoot)) return undefined
+        return buildGateReason(toolEvidence, sourceChangedAfterBuild, workspaceRoot)
       },
       codingClaimGuard: finalText => {
         if (claimGuardAttempts >= 2) return undefined
@@ -2094,6 +2159,12 @@ const settleFinalizing = async (): Promise<void> => {
           onTodos: (todos) => session?.appendMetadata('desktop.todos', { todos }),
           readTodos: () => session === undefined ? undefined : latestStoredTodos(session.readMetadata('desktop.todos')),
         })
+        if (preset.id === 'mcu') tools.push(sessionBoardTool(
+          () => boardTurn !== undefined && boardTurn.id === run?.turnId && session === handle && !disposed ? boardTurn.board : undefined,
+          knowledgeSnapshot,
+          availableKnowledgePins,
+        ))
+        if (preset.id === 'mcu') tools.push(sessionNetlistTool(() => session === handle ? activeNetlist() : undefined))
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
             workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, templateReviewFile, approval: approvals,
@@ -2317,6 +2388,7 @@ const settleFinalizing = async (): Promise<void> => {
       submissionJournalBroken = false
       cancelPendingSubmissions = false
       approvals.cancelAll()
+      approvals.clearBuildPermissions()
       unsubscribeEvents?.()
       unsubscribeEvents = undefined
       await backgroundJobs?.dispose()
@@ -2769,7 +2841,8 @@ const settleFinalizing = async (): Promise<void> => {
   }
 
   const submitInner = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
-    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], gateHeld = false, onAttempt?: () => void): ReturnType<HostService['submit']> => {
+    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], gateHeld = false, onAttempt?: () => void,
+    boardImportPath?: string): ReturnType<HostService['submit']> => {
     if (disposed) return { accepted: false }
     if (turn === undefined && turnEnding !== undefined) await turnEnding.catch(() => undefined)
     if (status.status !== 'ready' || session === undefined || refreshingResources) return { accepted: false }
@@ -2819,6 +2892,8 @@ const settleFinalizing = async (): Promise<void> => {
       }
       return { accepted: false }
     }
+    const draft = !start.aborted && isBoardImportPath(boardImportPath) && presetFor(originSessionId).id === 'mcu'
+      ? await previewSessionNetlist(boardImportPath) : undefined
     if (start.aborted || pendingTurnStart !== start || disposed || status.status !== 'ready' || session === undefined
       || activeSessionId !== originSessionId || refreshingResources || compacting || turn !== undefined || runIsRunning()) return { accepted: false }
     const sourceText = text
@@ -2846,6 +2921,7 @@ const settleFinalizing = async (): Promise<void> => {
     } catch { return { accepted: false } }
     pendingTurnStart = undefined
     turnStarting = false
+    if (draft !== undefined) sessionNetlist = { sessionId: originSessionId, draft }
     if (activeSessionId === startupBlankId) startupBlankClaimed = true
     transcript = [...transcript, { role: 'user', text }]
     const runId = run?.runId ?? config.runId
@@ -2874,7 +2950,7 @@ const settleFinalizing = async (): Promise<void> => {
     turnFailure = undefined
     streamingAssistant = ''
     liveToolCalls.clear()
-    toolArgs.clear()
+    toolInputs.clear()
     toolEvidence = []
     claimGuardAttempts = 0
     sourceChangedAfterBuild = false
@@ -2983,10 +3059,11 @@ const settleFinalizing = async (): Promise<void> => {
 
   /** A caller that already owns the first-turn gate passes its release back once the turn is committed. */
   const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
-    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], heldGate?: () => void, onAttempt?: () => void): ReturnType<HostService['submit']> => {
-    if (heldGate === undefined) return submitInner(text, attachments, prepared, delivery, identity, false, onAttempt)
+    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], heldGate?: () => void, onAttempt?: () => void,
+    boardImportPath?: string): ReturnType<HostService['submit']> => {
+    if (heldGate === undefined) return submitInner(text, attachments, prepared, delivery, identity, false, onAttempt, boardImportPath)
     try {
-      return await submitInner(text, attachments, prepared, delivery, identity, true, onAttempt)
+      return await submitInner(text, attachments, prepared, delivery, identity, true, onAttempt, boardImportPath)
     } finally {
       heldGate()
     }
@@ -3015,7 +3092,7 @@ const settleFinalizing = async (): Promise<void> => {
     let gateHanded = false
     let result: Awaited<ReturnType<HostService['submit']>> = { accepted: false }
     try {
-      const { text, attachment } = journal.payload(row)
+      const { text, attachment, boardImportPath } = journal.payload(row)
       if (attachment !== undefined && attachment.images.length > 0 && !supportsImages()) throw new Error('Model cannot receive images')
       preparedForHandoff = true
       const markAttempted = () => {
@@ -3026,7 +3103,7 @@ const settleFinalizing = async (): Promise<void> => {
         onHandoff?.()
       }
       gateHanded = heldGate !== undefined
-      result = await submit(text, undefined, attachment, undefined, submissionIdentity(row), heldGate, markAttempted)
+      result = await submit(text, undefined, attachment, undefined, submissionIdentity(row), heldGate, markAttempted, boardImportPath)
       if (result.accepted) return result
     } catch { /* An invalid asset or failed handoff needs explicit recovery. */ }
     if (heldGate !== undefined && !gateHanded) heldGate()
@@ -3062,6 +3139,10 @@ const settleFinalizing = async (): Promise<void> => {
     mode: 'workspace',
     start,
     snapshot,
+    boardImportChunk(id, index) {
+      const draft = activeNetlist()
+      return draft?.view.id === id ? sessionNetlistChunk(draft, index) : undefined
+    },
     async knowledge(input) {
       const owner = session
       const active = () => !disposed && owner !== undefined && session === owner && status.status === 'ready'
@@ -3164,7 +3245,8 @@ const settleFinalizing = async (): Promise<void> => {
             active = turn !== undefined || run?.state === 'running'
             if (active) { release(); release = undefined }
           }
-          const steer = active && input.delivery === 'steer'
+          const boardImportPath = presetFor(origin).id === 'mcu' && isBoardImportPath(input.boardImportPath) ? input.boardImportPath : undefined
+          const steer = active && input.delivery === 'steer' && boardImportPath === undefined
           if (steer && input.receipts !== undefined) return { accepted: false, submissionError: 'attachment-steer-unavailable' }
           if (active && input.receipts !== undefined && env.MCU_CODING_ATTACHMENT_QUEUE === '0') return unavailable
           let text = input.text
@@ -3179,7 +3261,8 @@ const settleFinalizing = async (): Promise<void> => {
           refreshModelMetadata()
           const attachment = input.receipts === undefined ? undefined : attachmentDrafts.consume(input.text, input.receipts, supportsImages(), false)
           if (typeof attachment === 'string') return { accepted: false, attachmentError: attachment }
-          const row = journal.accept(input, { text: input.text, ...(attachment === undefined ? {} : { attachment }) }, steer ? 'steer' : 'follow-up')
+          const row = journal.accept(input, { text: input.text, ...(attachment === undefined ? {} : { attachment }),
+            ...(boardImportPath === undefined ? {} : { boardImportPath }) }, steer ? 'steer' : 'follow-up')
           if (row === undefined) return { accepted: false, submissionError: 'queue-full' }
           if (input.receipts !== undefined && (steer || active || durableQueue.size > 0)) attachmentDrafts.release(input.receipts)
           if (steer) {
@@ -3292,6 +3375,7 @@ const settleFinalizing = async (): Promise<void> => {
       if (disposed || status.status !== 'ready' || binding === undefined || refreshingResources || compacting || turnStarting || finalizing()
         || !isPermissionMode(mode) || (readOnlyLimit && mode !== 'read-only')) return false
       if (mode === permissionMode) return true
+      approvals.clearBuildPermissions()
       const previous = permissionMode
       const previousSource = permissionSource
       const loweringPermission = permissionRank(mode) < permissionRank(previous)
@@ -3666,14 +3750,15 @@ const settleFinalizing = async (): Promise<void> => {
             if (action.type === 'edit') {
               handle.normalizeSkillCommand(action.text)
               const attachment = payload.attachment
+              const boardImportPath = presetFor(activeSessionId).id === 'mcu' ? boardImportPathFromText(action.text) : undefined
               submissions.edit(row, { text: action.text, ...(attachment === undefined ? {} : {
                 attachment: { ...attachment, text: action.text + attachment.text.slice(payload.text.length), display: { ...attachment.display, text: action.text } },
-              }) })
+              }), ...(boardImportPath === undefined ? {} : { boardImportPath }) })
               durableQueue.set(id, { token: row.token, text: action.text })
               notify()
               return { accepted: true }
             }
-            if (payload.attachment !== undefined || !handle.session.isStreaming || payload.text.startsWith('/')) return { code: 'session/steer-unavailable' }
+            if (payload.attachment !== undefined || payload.boardImportPath !== undefined || !handle.session.isStreaming || payload.text.startsWith('/')) return { code: 'session/steer-unavailable' }
             dispatchedSubmissions.add(id)
             handle.steerSubmission(payload.text, submissionIdentity(row))
             durableSteering.set(id, { token: row.token, text: payload.text })

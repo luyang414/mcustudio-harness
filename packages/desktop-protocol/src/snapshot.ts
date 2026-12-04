@@ -1,5 +1,6 @@
 import { codingQueueEntryAt, codingQueueRecoveryAt, type CodingQueueEntry, type CodingQueueRecovery } from './coding-queue.js'
 import { codingQuestionViewAt, type CodingQuestionView } from './coding-questions.js'
+import { codingBoardImportViewAt, type CodingBoardImportView } from './coding-board-import.js'
 import type { CodingJournalRecord, CodingJournalUsage } from './journal.js'
 /** 只读快照的线格式：从 Host 到 renderer 的全部状态，不含任何模型自述。 */
 
@@ -103,6 +104,7 @@ export interface ApprovalView {
   readonly justification?: string
   readonly timeoutMs?: number
   readonly background?: boolean
+  readonly canRememberBuild?: boolean
   readonly external: ExternalCallView | null
   readonly expiresAt: string
   readonly requestedAt: string
@@ -244,6 +246,7 @@ export interface CodingView {
   readonly workspaceId: string
   readonly sessionId: string
   readonly activeTurnId?: string
+  readonly boardImport?: CodingBoardImportView
   readonly activeMessageTurnId?: string
   readonly settlement?: CodingSettlementView
   readonly model?: CodingModelView
@@ -477,6 +480,7 @@ function approvalAt(value: unknown, path: string): ApprovalView {
     ...(record['justification'] === undefined ? {} : { justification: textAt(record['justification'], child(path, 'justification')) }),
     ...(record['timeoutMs'] === undefined ? {} : { timeoutMs: intAt(record['timeoutMs'], child(path, 'timeoutMs'), { min: 1, max: MAX_APPROVAL_TIMEOUT_MS }) }),
     ...(record['background'] === undefined ? {} : { background: boolAt(record['background'], child(path, 'background')) }),
+    ...(record['canRememberBuild'] === undefined ? {} : { canRememberBuild: boolAt(record['canRememberBuild'], child(path, 'canRememberBuild')) }),
     external: external ?? null,
     expiresAt: isoAt(presentAt(record, 'expiresAt', path), child(path, 'expiresAt')),
     requestedAt: isoAt(presentAt(record, 'requestedAt', path), child(path, 'requestedAt')),
@@ -622,6 +626,7 @@ function codingAt(value: unknown, path: string): CodingView {
     return { items, ...(view['recovery'] === undefined ? {} : { recovery: codingQueueRecoveryAt(view['recovery'], child(entryPath, 'recovery')) }) }
   })
   const activeTurnId = optionalAt(record['activeTurnId'], child(path, 'activeTurnId'), idAt)
+  const boardImport = optionalAt(record['boardImport'], child(path, 'boardImport'), codingBoardImportViewAt)
   const activeMessageTurnId = optionalAt(record['activeMessageTurnId'], child(path, 'activeMessageTurnId'), idAt)
   const settlement = optionalAt(record['settlement'], child(path, 'settlement'), (entry, entryPath) => {
     const row = recordAt(entry, entryPath)
@@ -684,6 +689,7 @@ function codingAt(value: unknown, path: string): CodingView {
     workspaceId: idAt(record['workspaceId'], child(path, 'workspaceId')),
     sessionId: idAt(presentAt(record, 'sessionId', path), child(path, 'sessionId')),
     ...(activeTurnId === undefined ? {} : { activeTurnId }),
+    ...(boardImport === undefined ? {} : { boardImport }),
     ...(activeMessageTurnId === undefined ? {} : { activeMessageTurnId }),
     ...(settlement === undefined ? {} : { settlement }),
     ...(model === undefined ? {} : { model }),

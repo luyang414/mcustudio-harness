@@ -23,7 +23,7 @@ Claude Code skill，用于基于 CMake + arm-none-eabi-gcc 的嵌入式工程扫
 
 ### 环境级配置（skill/config.json）
 
-复制 `config.example.json` 为 `config.json`，根据实际环境修改：
+需要固定本机工具路径时参考 [配置模板](config.example.json)。CMake 的显式路径参数和查找方式见 [执行流程](SKILL.md#执行流程)。
 
 ```json
 {

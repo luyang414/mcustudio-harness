@@ -31,7 +31,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 }
 ```
 
-- `uv4_exe`：UV4.exe 完整路径。脚本依次读取 `--uv4`、Skill 配置、工程 `mcustudio.json` 的 `tools.uv4`、`MCU_UV4`/`KEIL_ROOT`/`KEIL_PATH`、PATH、Windows 注册表 `HKLM\SOFTWARE\WOW6432Node\Keil\Products\MDK` 的 `Path` 和常见安装目录；Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`。仍找不到时先运行 `workflow.py diagnose --json`，再询问用户完整路径；不要递归搜索整个磁盘。用户给出路径后用 `workflow.py tool --name uv4 --path <完整路径> --json` 登记到工程 `mcustudio.json`。
+- `uv4_exe`：UV4.exe 完整路径。脚本依次读取 `--uv4`、Skill 配置、工程 `mcustudio.json` 的 `tools.uv4`、`MCU_UV4`/`KEIL_ROOT`/`KEIL_PATH`、PATH、Windows 注册表 `HKLM\SOFTWARE\WOW6432Node\Keil\Products\MDK` 的 `Path` 和常见安装目录；Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`。仍找不到时，用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 执行诊断，从 `details.environment.native_tools.uv4` 读取完整路径。诊断缺失时请用户提供完整路径，再按该指南以 `uv4` 登记。
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
@@ -86,22 +86,22 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 
 ## 脚本调用
 
-skill 目录下有两个 Python 脚本，使用标准库实现，无额外依赖。
+示例中的 `<skill-dir>` 取自 `read_skill(name="keil")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 两个执行脚本使用 Python 标准库。
 
 ### keil_project.py — 工程扫描与 Target 枚举
 
 ```bash
 # 扫描工程
-python <skill-dir>/scripts/keil_project.py scan --root <搜索目录> --json
+python -B "<skill-dir>/scripts/keil_project.py" scan --root <搜索目录> --json
 
 # 枚举 Target
-python <skill-dir>/scripts/keil_project.py targets --project <工程路径> --json
+python -B "<skill-dir>/scripts/keil_project.py" targets --project <工程路径> --json
 ```
 
 ### keil_build.py — 构建 / 重建 / 清理 / 烧录
 
 ```bash
-python <skill-dir>/scripts/keil_build.py <build|rebuild|clean|flash> \
+python -B "<skill-dir>/scripts/keil_build.py" <build|rebuild|clean|flash> \
   --uv4 <UV4路径> \
   --project <工程路径> \
   --target <TargetName> \

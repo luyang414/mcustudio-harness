@@ -351,7 +351,7 @@ export class CommandExecutor {
         throw new CommandDeniedError(`danger-full-access approval ${decision}`)
       }
       if (signal?.aborted) throw new CommandAbortedError('ABORTED_BEFORE_DISPATCH')
-      this.status = { mode, level: 'unrestricted', reasons: ['danger-full-access: 单次批准，无 OS 隔离'] }
+      this.status = { mode, level: 'unrestricted', reasons: ['danger-full-access: 本次调用已授权，无 OS 隔离'] }
       if (process.platform === 'win32') {
         const result = await runAsCurrentUser(command, args, executable, {
           cwd: options.cwd ?? this.root,

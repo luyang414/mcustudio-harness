@@ -8,6 +8,7 @@ import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
+import { readBoardBinding, type BoardBinding } from '@agent-desktop/desktop-host/knowledge'
 import {
   PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES,
   type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch, type ProjectDetailsSaveResult, type ProjectDetailsSnapshot,
@@ -85,7 +86,8 @@ function readHardware(input: unknown): HardwareDraft | undefined {
 
 function detailsFrom(config: Record<string, unknown>): ProjectDetails {
   const hardware = readHardware(config['hardware'])
-  return hardware === undefined ? {} : { hardware }
+  const boardBinding = readBoardBinding(config['boardBinding'])
+  return { ...(hardware === undefined ? {} : { hardware }), ...(boardBinding === undefined ? {} : { boardBinding }) }
 }
 
 function projectMetadata(config: Record<string, unknown>): ProjectMetadata | undefined {
@@ -230,6 +232,20 @@ const losslessJson = JSON as JSON & {
   rawJSON(source: string): unknown
 }
 
+function preserveConfig(source: string): Record<string, unknown> {
+  return losslessJson.parse(source, (_key: string, value: unknown, context: { source?: string }) => (
+    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
+  )) as Record<string, unknown>
+}
+
+/** Merge only the active board reference. The snapshot must already be complete. */
+export function saveProjectBoardBinding(root: string, binding: BoardBinding, expectedRevision: string | null): void {
+  const current = readDetailsConfig(root)
+  if (configRevision(current.source) !== expectedRevision) throw new Error('工程配置已变更，请重新核对板卡。')
+  saveProjectConfig(current.root, { ...preserveConfig(current.source), schemaVersion: 1, boardBinding: binding },
+    { expectedSha256: expectedRevision })
+}
+
 /** 合并当前表单编辑的工程资料，保留其他配置与创建回执。 */
 export function saveProjectDetails(root: string, input: unknown, expectedRevision?: string | null): ProjectDetailsSaveResult {
   const patch = validateDetailsPatch(input)
@@ -246,9 +262,7 @@ export function saveProjectDetails(root: string, input: unknown, expectedRevisio
     return expectedRevision === undefined ? previousDetails : { ...previousDetails, detailsRevision: revision }
   }
 
-  const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
-    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
-  )) as Record<string, unknown>
+  const preserved = preserveConfig(current.source)
   const updated = 'hardware' in patch
     ? { ...preserved, hardware: patch.hardware }
     : { ...preserved, project: applyMetadata(preserved, patch.project) }
@@ -394,9 +408,12 @@ export function prepareProjectKnowledgeAssociation(
   const next = parseProjectKnowledgePins(
     [...previous.filter(value => !value.skillId.startsWith('kb-mcu-')), pin], 'mcustudio.json:knowledgeSkills',
   )
-  const preserved = losslessJson.parse(current.source, (_key: string, value: unknown, context: { source?: string }) => (
-    typeof value === 'number' && context.source !== undefined ? losslessJson.rawJSON(context.source) : value
-  )) as Record<string, unknown>
+  const preserved = preserveConfig(current.source)
+  const project = preserved['project']
+  const updated = {
+    ...preserved, schemaVersion: 1, hardware, knowledgeSkills: next,
+    ...(isRecord(project) && typeof project['chip'] === 'string' ? { project: { ...project, chip: hardware.part } } : {}),
+  }
   return {
     previous, next,
     save() {
@@ -404,7 +421,7 @@ export function prepareProjectKnowledgeAssociation(
       if (!directory.isDirectory() || !sameFile(current.directory, directory)) {
         throw new Error('工程目录已变更，请重新读取后关联。')
       }
-      saveProjectConfig(current.root, { ...preserved, schemaVersion: 1, hardware, knowledgeSkills: next }, { expectedSha256: revision })
+      saveProjectConfig(current.root, updated, { expectedSha256: revision })
     },
   }
 }

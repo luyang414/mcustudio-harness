@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { stagedEmbeddedSkills } from '../../scripts/lib/embeddedskills-package.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
@@ -14,8 +15,12 @@ if (!stage || !existsSync(stage)) {
 export default {
   appId: 'cn.mcustudio.harness',
   productName: 'McuStudio Harness',
-  asar: false,
+  asar: true,
+  // ConPTY binaries and libraries must stay next to the native node-pty module on disk.
+  asarUnpack: ['node_modules/node-pty/**/*'],
   npmRebuild: false,
+  // Keep the Chromium locales for the languages shipped by DSH, including regional variants.
+  electronLanguages: ['de', 'en-GB', 'en-US', 'es', 'es-419', 'fr', 'ja', 'pt-BR', 'pt-PT', 'ru', 'zh-CN', 'zh-TW'],
   directories: {
     app: stage,
     output: resolve(root, 'dist', 'desktop'),
@@ -35,6 +40,9 @@ export default {
     '!node_modules/@agent-desktop/*/src/**',
     '!node_modules/@agent-desktop/*/tests/**',
     '!node_modules/@agent-desktop/*/tsconfig.json',
+    `!${stagedEmbeddedSkills}{,/**/*}`,
+    // Electron Builder already excludes .d.ts. Apply the same filter to ESM and CJS declarations.
+    '!**/*.d.{mts,cts}',
     '!**/*.tsbuildinfo',
     '!**/*.map',
   ],
@@ -42,11 +50,12 @@ export default {
     { from: resolve(stage, 'THIRD_PARTY_NOTICES.md'), to: 'THIRD_PARTY_NOTICES.md' },
     { from: resolve(stage, 'dsh-desktop'), to: 'dsh-desktop' },
     { from: resolve(stage, 'LICENSES'), to: 'LICENSES' },
-    ...(existsSync(resolve(stage, 'desktop-account.env')) ? [{ from: resolve(stage, 'desktop-account.env'), to: '.env' }] : []),
+    { from: resolve(stage, 'desktop-account.env'), to: '.env' },
+    { from: resolve(stage, stagedEmbeddedSkills), to: 'embeddedskills' },
     ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),
   ],
   electronDist: resolve(root, 'node_modules', 'electron', 'dist'),
   win: { target: 'nsis', artifactName: 'McuStudio-Harness-Setup-${version}-${arch}.${ext}', signAndEditExecutable: false },
-  nsis: { oneClick: true, perMachine: false, runAfterFinish: false },
+  nsis: { oneClick: false, perMachine: false, allowToChangeInstallationDirectory: true, runAfterFinish: false },
   publish: null,
 }

@@ -7,11 +7,11 @@ metadata:
 
 # Saleae 数字信号采集
 
-需要 Python 3.10+ 和 `logic2-automation>=1.0.11,<2`。在本机启动 Logic 2 并开启 Automation，默认端口为 10430。从 Skill 目录运行示例，也可以用脚本的绝对路径。 [采集脚本](scripts/saleae_capture.py)
+需要 Python 3.10+ 和 `logic2-automation>=1.0.11,<2`。在本机启动 Logic 2 并开启 Automation，默认端口为 10430。示例中的 `<skill-dir>` 取自 `read_skill(name="logic-analyzer")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 [采集脚本](scripts/saleae_capture.py)
 
 ~~~powershell
-python scripts/saleae_capture.py devices
-python scripts/saleae_capture.py capture --device '<id from devices>' --channels 0-7 --sample-rate 10000000 --duration 2 --output-dir ./bench-capture --save-sal --decode 'i2c:scl=0,sda=1' --decode 'spi:clk=2,mosi=3,cs=4,mode=0' --decode 'uart:rx=5,baud=115200' --decode 'can:rx=6,baud=500000'
+python -B "<skill-dir>/scripts/saleae_capture.py" devices
+python -B "<skill-dir>/scripts/saleae_capture.py" capture --device '<id from devices>' --channels 0-7 --sample-rate 10000000 --duration 2 --output-dir ./bench-capture --save-sal --decode 'i2c:scl=0,sda=1' --decode 'spi:clk=2,mosi=3,cs=4,mode=0' --decode 'uart:rx=5,baud=115200' --decode 'can:rx=6,baud=500000'
 ~~~
 
 按实际接线设置通道映射，选择该设备在这些通道下支持的数字采样率。定时采集观测所接通道的信号。使用 Logic 2 模拟设备时，在子命令前显式添加 `--include-simulation`。设备 ID 使用枚举结果中的原值。只采集原始数据时省略 `--decode`。

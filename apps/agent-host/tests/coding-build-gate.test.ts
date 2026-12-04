@@ -1,59 +1,53 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
-import { createCodingService } from '../src/coding-service.ts'
-import { createFakeModel } from '../../../packages/runtime-pi/tests/fake-provider.ts'
+import { codingFixture } from './coding-fixture.ts'
 
-it('blocks flash until a build succeeds, then allows the retry', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'mcu-build-gate-'))
-  mkdirSync(join(root, 'tools'), { recursive: true })
+const fixture = codingFixture()
+
+it('blocks toolchain flashing after cleanup and accepts a subsequent successful rebuild', async () => {
+  const root = fixture.temp()
+  const tools = fixture.temp()
+  const python = join(tools, process.platform === 'win32' ? 'python.exe' : 'python')
+  copyFileSync(process.execPath, python)
   writeFileSync(join(root, 'Makefile'), 'all:\n\t@true\n', 'utf8')
-  writeFileSync(join(root, 'tools', 'keil_build.py'), "console.log('build ok')\n", 'utf8')
-  writeFileSync(join(root, 'tools', 'pyocd_tool.py'), "console.log('flash ok')\n", 'utf8')
-  const fake = await createFakeModel([
-    { toolCalls: [{ id: 'flash-before-build', name: 'exec_command', arguments: { command: 'node', args: ['tools/pyocd_tool.py', 'flash'] } }] },
-    { toolCalls: [{ id: 'build', name: 'exec_command', arguments: { command: 'node', args: ['tools/keil_build.py', 'rebuild'] } }] },
-    { toolCalls: [{ id: 'flash-after-build', name: 'exec_command', arguments: { command: 'node', args: ['tools/pyocd_tool.py', 'flash'] } }] },
-    { text: 'Build passed and flash completed from the current sources.' },
-  ])
-  const config = { providerId: 'fake-provider', modelId: 'fake-model', api: 'anthropic-messages' } as const
-  const service = createCodingService({
-    workspaceRoot: root,
-    sessionId: 'build-gate',
-    runId: 'build-gate-run',
-    model: config,
-  }, { MCU_COMMAND_ALLOWLIST: 'node', MCU_STATE_ROOT: join(root, '.mcu-desktop') }, {
-    createModel: async () => ({
-      runtime: fake.runtime,
-      model: fake.model,
-      config,
-      costKnown: true,
-      thinkingLevels: thinkingLevelsOf(fake.model),
-      dispose: () => undefined,
-    }),
+  writeFileSync(join(root, 'keil_build.py'), "console.log(process.argv[2])\n", 'utf8')
+  const call = (id: string, action: string) => ({
+    toolCalls: [{ id, name: 'exec_command', arguments: {
+      command: python, args: ['keil_build.py', action],
+      sandboxMode: 'danger-full-access', justification: 'Run an isolated fixture process',
+    } }],
   })
+  const service = await fixture.open(root, [
+    call('flash-before-build', 'flash'),
+    call('clean', 'clean'),
+    call('flash-after-clean', 'flash'),
+    call('rebuild', 'rebuild'),
+    call('flash-after-build', 'flash'),
+    { text: 'Fixture finished.' },
+  ])
+  await service.start()
+  const approved: string[] = []
+  let settled = false
+  const prompt = service.prompt('Build the current sources and run the fixture flash command.').finally(() => { settled = true })
   try {
-    await service.start()
-    let settled = false
-    const prompt = service.prompt('Build the current sources and flash the board.').finally(() => { settled = true })
-    const deadline = Date.now() + 15_000
-    while (!settled && Date.now() < deadline) {
-      await new Promise(done => setTimeout(done, 20))
+    await expect.poll(() => {
       const pending = service.snapshot().pending[0]
-      if (pending !== undefined) service.decide(pending.id, 'approved')
-    }
+      if (pending?.toolCallId !== undefined && service.decide(pending.id, 'approved')) approved.push(pending.toolCallId)
+      return settled
+    }, { timeout: 10_000 }).toBe(true)
     expect(await prompt).toBe(true)
-    const messages = service.snapshot().coding?.messages ?? []
-    const firstFlash = messages
-      .flatMap(message => message.blocks)
-      .find(block => block.type === 'tool-call' && block.toolCallId === 'flash-before-build')
-    expect(firstFlash).toMatchObject({ status: 'failed' })
-    expect(JSON.stringify(messages)).toContain('build_before_flash')
-    expect(messages.at(-1)?.role).toBe('assistant')
+    expect(approved).toEqual(['clean', 'rebuild', 'flash-after-build'])
+    const calls = service.snapshot().coding?.toolCalls ?? []
+    for (const id of ['flash-before-build', 'flash-after-clean']) {
+      expect(calls.find(item => item.id === id)).toMatchObject({
+        status: 'failed', result: expect.stringContaining('build_before_flash'),
+      })
+    }
+    expect(calls.find(item => item.id === 'rebuild')).toMatchObject({ exitCode: 0 })
+    expect(calls.find(item => item.id === 'flash-after-build')).toMatchObject({ exitCode: 0 })
   } finally {
-    await service.dispose()
-    rmSync(root, { recursive: true, force: true })
+    await service.abort()
+    await prompt
   }
 })

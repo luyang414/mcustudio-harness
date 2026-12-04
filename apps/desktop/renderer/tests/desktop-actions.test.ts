@@ -1859,6 +1859,10 @@ describe('DSH transport actions', () => {
       const ready = (await events.next()).value as { clientId: string }
       const request = (await events.next()).value as { type: string; eventId: string; agentId: string; request: unknown }
       expect(request).toMatchObject({ type: 'waterfall', agentId: session, event: 'approval/request', request: { toolName: 'bash', reason: expect.stringContaining('C:/node.exe') } })
+      expect(await carrier.rpc.call('/api', '$events/result', { args: {
+        clientId: ready.clientId, eventId: request.eventId, outcome: { kind: 'result', value: 'allowed-build' },
+      } })).toMatchObject({ ok: false })
+      expect(action).not.toHaveBeenCalled()
       const answer = () => carrier.rpc.call('/api', '$events/result', { args: { clientId: ready.clientId, eventId: request.eventId, outcome: { kind: 'result', value: 'allowed-once' } } })
       expect(await answer()).toMatchObject({ ok: true })
       expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'decide', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }, turnId: 'turn-1', runId: 'run-1', approvalId: pending.id, decision: 'approved' })
@@ -1866,6 +1870,28 @@ describe('DSH transport actions', () => {
       push?.(view({ ...writable, activeTurnId: 'turn-2' }, 2))
       expect(await answer()).toMatchObject({ ok: false })
       expect(action).toHaveBeenCalledOnce()
+    } finally { cancel.abort(); carrier.dispose() }
+  })
+
+  it('forwards a session build decision only when the Host enabled it', async () => {
+    const base = view({ ...coding, permissionMode: 'workspace-write', activeTurnId: 'turn-1' })
+    const pending = { ...approval, sandboxMode: 'danger-full-access' as const, canRememberBuild: true }
+    const initial: DesktopView = { ...base, snapshot: { ...base.snapshot!, pending: [pending] } }
+    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => initial, onView: () => () => {}, codingAction: action })
+    const cancel = new AbortController()
+    try {
+      await carrier.ready
+      const events = carrier.rpc.open('/api', '$events', {}, cancel.signal)
+      const ready = (await events.next()).value as { clientId: string }
+      const request = (await events.next()).value as { eventId: string; request: unknown }
+      expect(request.request).toMatchObject({
+        canRememberBuild: true, reason: expect.stringContaining('后续匹配的构建可执行工程中的构建脚本'),
+      })
+      expect(await carrier.rpc.call('/api', '$events/result', { args: {
+        clientId: ready.clientId, eventId: request.eventId, outcome: { kind: 'result', value: 'allowed-build' },
+      } })).toMatchObject({ ok: true })
+      expect(action).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'decide', approvalId: pending.id, decision: 'approved-build' }))
     } finally { cancel.abort(); carrier.dispose() }
   })
 
@@ -2712,6 +2738,28 @@ describe('DSH transport actions', () => {
         answer: { answers: [{ id: 'choice', selected: ['Core'] }] } } })).toEqual({ ok: true, value: true })
       expect(answerAction).toHaveBeenCalledWith(expect.objectContaining({ kind: 'answerQuestion', callId: 'call-1', answers: [{ id: 'choice', selected: ['core'] }] }))
     } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('passes a pasted Windows netlist path without granting paths from session references', async () => {
+    const boardImportPath = String.raw`D:\Work Space\普冉 START V2.NeT`
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const query = vi.fn(async () => ({ kind: 'resolveReferences' as const, text: boardImportPath, sources: [] }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, codingQuery: query })
+    try {
+      await carrier.ready
+      const prompt = (requestId: string, text: string) => carrier.rpc.call('/api', 'session/prompt',
+        { args: { sessionId: session, requestId, mode: 'queue', content: [{ type: 'text', text }] } })
+      const raw = `请解析网表 “${boardImportPath}”`
+      const pasted = await prompt('netlist-one', raw)
+      expect(pasted, JSON.stringify(pasted)).toMatchObject({ ok: true })
+      expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', text: raw, boardImportPath }))
+      expect(await prompt('netlist-two', boardImportPath)).toMatchObject({ ok: true })
+      expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', boardImportPath }))
+      expect(await prompt('netlist-reference', 'Check @[Prior](dsh-session:ws-b:old).')).toMatchObject({ ok: true })
+      expect(action.mock.lastCall?.[0]).not.toHaveProperty('boardImportPath')
+      expect(await prompt('netlist-unc', String.raw`\\server\share\board.NET`)).toMatchObject({ ok: true })
+      expect(action.mock.lastCall?.[0]).not.toHaveProperty('boardImportPath')
+    } finally { carrier.dispose() }
   })
 
   it('resolves session mentions again at send time and keeps the draft when a source disappeared', async () => {

@@ -1,5 +1,6 @@
 import { codingQuestionRefAt, codingQuestionAnswerAt, type CodingQuestionRef, type CodingQuestionSubmission } from './coding-questions.js'
 import { MAX_PROMPT_CHARS } from './constants.js'
+import { boardImportPathAt } from './coding-board-import.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { knowledgeQueryEvidenceAt, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
@@ -15,6 +16,7 @@ export type CodingPermissionMode = 'read-only' | 'workspace-write' | 'danger-ful
 
 /** 工作区模式下的命令审批策略；设备写操作不受此设置影响，始终确认。 */
 export type CommandApprovalPolicy = 'auto' | 'ask'
+export type CodingApprovalDecision = 'approved' | 'approved-build' | 'denied'
 export const AGENT_PRESET_ERROR_CODES = ['agent-preset/invalid', 'agent-preset/not-found', 'agent-preset/unavailable', 'agent-preset/locked', 'agent-preset/busy'] as const
 export type CodingAgentPresetErrorCode = (typeof AGENT_PRESET_ERROR_CODES)[number]
 export interface CodingAgentPresetError {
@@ -28,9 +30,9 @@ export type CodingAction = { readonly context: CodingActionContext } & (
   | ({ readonly kind: 'answerQuestion' } & CodingQuestionSubmission)
   | ({ readonly kind: 'cancelQuestion' } & CodingQuestionRef)
   | { readonly kind: 'revertChanges'; readonly revision: string }
-  | { readonly kind: 'prompt'; readonly text: string; readonly requestId?: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[] }
+  | { readonly kind: 'prompt'; readonly text: string; readonly requestId?: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[]; readonly boardImportPath?: string }
   | { readonly kind: 'abort'; readonly turnId: string }
-  | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: 'approved' | 'denied' }
+  | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: CodingApprovalDecision }
   | { readonly kind: 'createSession'; readonly agentPreset?: string; readonly reuseInitial?: boolean }
   | { readonly kind: 'selectAgentPreset'; readonly agentPreset: string }
   | { readonly kind: 'compact' }
@@ -75,7 +77,7 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
   const kind = enumAt(record['kind'], child(path, 'kind'), ['answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'selectAgentPreset', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name', 'targetSessionId'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
+  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId', 'boardImportPath'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name', 'targetSessionId'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
@@ -121,11 +123,13 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
       })
       if (text.trim() === '' && receipts === undefined) fail(child(path, 'text'), 'expected non-blank text or attachments')
       const requestId = optionalAt(record['requestId'], child(path, 'requestId'), idAt)
-      return { kind, context, text, ...(requestId === undefined ? {} : { requestId }), ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }) }
+      const boardImportPath = optionalAt(record['boardImportPath'], child(path, 'boardImportPath'), boardImportPathAt)
+      return { kind, context, text, ...(requestId === undefined ? {} : { requestId }), ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }),
+        ...(boardImportPath === undefined ? {} : { boardImportPath }) }
     }
     case 'abort': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')) }
     case 'decide': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')), runId: idAt(record['runId'], child(path, 'runId')),
-      approvalId: idAt(record['approvalId'], child(path, 'approvalId')), decision: enumAt(record['decision'], child(path, 'decision'), ['approved', 'denied']) }
+      approvalId: idAt(record['approvalId'], child(path, 'approvalId')), decision: enumAt(record['decision'], child(path, 'decision'), ['approved', 'approved-build', 'denied']) }
     case 'createSession': {
       const agentPreset = optionalAt(record['agentPreset'], child(path, 'agentPreset'), (value, field) => stringAt(value, field, { min: 1, max: 128 }))
       const reuseInitial = optionalAt(record['reuseInitial'], child(path, 'reuseInitial'), boolAt)

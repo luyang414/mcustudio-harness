@@ -1,6 +1,7 @@
 import {
   KnowledgeSkillStoreError,
   KnowledgeViewError,
+  collectBoardPinConnections,
   readInstalledKnowledgePins,
   readProjectKnowledgeLock,
   type KnowledgeSkillStore,
@@ -74,15 +75,7 @@ export function readBoardMcuConnections(
   const component = netlist.components.find(row => row.ref === selectedRef)
   if (component === undefined) return { status: 'component-missing', ref: selectedRef }
 
-  const connections = new Map<string, BoardNetConnection>()
-  for (const net of netlist.nets) {
-    for (const endpoint of net.endpoints) {
-      if (endpoint.ref !== selectedRef) continue
-      connections.set(endpoint.pin, {
-        netName: net.name, netLine: net.line, endpoint, peers: net.endpoints.filter(peer => peer !== endpoint),
-      })
-    }
-  }
+  const connections = collectBoardPinConnections(netlist, selectedRef)
 
   const mappings = new Map<string, PackagePinMapping | null>()
   const projectPins = readProjectPins(workspaceRoot, store)

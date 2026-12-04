@@ -30,6 +30,7 @@ const liveContextHook = resolve(root, '../../apps/desktop/renderer/src/adapters/
 const liveSubagentHook = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/use-live-subagent-status.ts')
 const liveSubagentSource = resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/live-subagent-status.ts')
 const projectView = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectWorkspaceView.tsx')
+const sessionBoardImport = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionBoardImport.tsx')
 const sessionKnowledgeEvidence = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionKnowledgeEvidence.tsx')
 const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.tsx')
 const knowledgePackages = resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx')
@@ -44,7 +45,8 @@ const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/C
 const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
 const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
-  projectView,
+  projectView, sessionBoardImport,
+  resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/binding.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/BoardImportDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/hardware-project-store.ts'),
@@ -180,6 +182,10 @@ function browserInputs({ shell = false } = {}) {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
         text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
+    ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+      name: 'conversation.composer.dock', id: 'mcu-board-import', order: -1,
+      inject: sessionId => ({ sessionId }),
+    }, SessionBoardImport))
     function McuProjectTabTitle({ useTabInfo }: any) {
       const { tab } = useTabInfo()
       return createElement(Fragment, null, createElement(IconWorkspaceTreeOutlineRegular, { size: 16 }), tab.title)
@@ -278,7 +284,7 @@ function browserInputs({ shell = false } = {}) {
   }
   const viewTabs =`)
         text = replaceOnce(text, '  }, ConversationSession)', '  }, globalThis.localDshHost?.studioDesktop ? ProjectConversationSession : ConversationSession)')
-        return `import { createElement, Fragment, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { IconBrowseOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}
+        return `import { createElement, Fragment, useEffect } from 'react'\nimport { ProjectPanelView } from ${JSON.stringify(normalize(projectView))}\nimport { SessionBoardImport } from ${JSON.stringify(normalize(sessionBoardImport))}\nimport { IconBrowseOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'\nimport { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from ${JSON.stringify(normalize(knowledgePackages))}
 import { ChangesReviewPage } from ${JSON.stringify(normalize(changesReviewPage))}
 import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(normalize(changesReviewAction))}\nimport { createProjectSessionEntry } from ${JSON.stringify(normalize(projectSessionEntry))}\nimport { dshSessionId } from ${JSON.stringify(normalize(sessionIdSource))}\n${text}`
       }

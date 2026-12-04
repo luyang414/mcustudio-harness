@@ -18,6 +18,9 @@ describe('command approval: device writes stay explicit', () => {
     { command: 'python', args: ['-B', 'openocd_run.py', 'erase', '--mode', 'mass'] },
     { command: 'python', args: ['-B', 'pyocd_tool.py', 'flash', '--file', 'app.hex'] },
     { command: 'python', args: ['-B', 'probe_rs_exec.py', 'download'] },
+    { command: 'python', args: ['tools/keil_build.py', 'flash'] },
+    { command: 'cmake', args: ['--build', 'out', '--target', 'all', 'flash_board'] },
+    { command: 'cmake', args: ['--build', 'out', '--', 'flash_board'] },
     { command: 'C:/Keil/UV4.exe', args: ['-f', 'project.uvprojx'] },
   ])('requires confirmation for device writes: $command $args', params => {
     expect(requiresDeviceApproval(params)).toBe(true)

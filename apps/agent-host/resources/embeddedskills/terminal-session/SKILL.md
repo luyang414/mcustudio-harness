@@ -8,7 +8,9 @@ argument-hint: "[exec|start|list|status|send|read|stop|attach|serial|ssh] ..."
 
 # Terminal
 
-统一入口为 `python <skill-dir>/scripts/terminal.py [--workspace DIR] [--json] ...`。支持 Windows 和 Linux，Python 3.10+。SSH 功能需要 OpenSSH，串口功能需要 pyserial，本地进程只用 Python 标准库。
+统一入口为 `python -B "<skill-dir>/scripts/terminal.py" [--workspace DIR] [--json] ...`。支持 Windows 和 Linux，Python 3.10+。SSH 功能需要 OpenSSH，串口功能需要 pyserial，本地进程只用 Python 标准库。
+
+示例中的 `<skill-dir>` 取自 `read_skill(name="terminal-session")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。
 
 | 任务 | 命令 |
 | --- | --- |

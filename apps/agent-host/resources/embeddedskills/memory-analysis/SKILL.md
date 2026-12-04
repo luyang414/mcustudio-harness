@@ -7,14 +7,14 @@ metadata:
 
 # 固件内存分析
 
-使用选定构建配置生成的产物，记录文件路径以及对应的构建版本或哈希。运行环境需 Python 3.10+。从 Skill 目录解析脚本的绝对路径，下方示例使用相对路径。分析 ELF 还需要与目标匹配的 GNU `readelf` 和 `nm`，可从 PATH 查找或传入绝对路径。 [分析脚本](scripts/firmware_memory.py)
+使用选定构建配置生成的产物，记录文件路径以及对应的构建版本或哈希。运行环境需 Python 3.10+。示例中的 `<skill-dir>` 取自 `read_skill(name="memory-analysis")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。分析 ELF 还需要与目标匹配的 GNU `readelf` 和 `nm`，可从 PATH 查找或传入绝对路径。 [分析脚本](scripts/firmware_memory.py)
 
 ```sh
-python -B scripts/firmware_memory.py scan build
-python -B scripts/firmware_memory.py map build/firmware.map --threshold 85
-python -B scripts/firmware_memory.py map build/firmware.map --region FLASH 0x08000000 0x40000 --region RAM 0x20000000 0x10000
-python -B scripts/firmware_memory.py elf build/firmware.elf --readelf arm-none-eabi-readelf --nm arm-none-eabi-nm --top 15
-python -B scripts/firmware_memory.py compare baseline/firmware.map build/firmware.map
+python -B "<skill-dir>/scripts/firmware_memory.py" scan build
+python -B "<skill-dir>/scripts/firmware_memory.py" map build/firmware.map --threshold 85
+python -B "<skill-dir>/scripts/firmware_memory.py" map build/firmware.map --region FLASH 0x08000000 0x40000 --region RAM 0x20000000 0x10000
+python -B "<skill-dir>/scripts/firmware_memory.py" elf build/firmware.elf --readelf arm-none-eabi-readelf --nm arm-none-eabi-nm --top 15
+python -B "<skill-dir>/scripts/firmware_memory.py" compare baseline/firmware.map build/firmware.map
 ```
 
 - `scan` 返回候选文件的相对路径。按目标、构建配置和文件内容选出要分析的产物。部分 `.out` 和 `.axf` 文件可能采用其他格式。

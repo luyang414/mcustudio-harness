@@ -1,3 +1,5 @@
+import type { CommandOperationKind } from './command-operation.js'
+
 /**
  * Final-answer evidence guard.
  *
@@ -9,6 +11,7 @@
 export interface ToolRunEvidence {
   readonly tool: string
   readonly args: unknown
+  readonly operation?: CommandOperationKind
   readonly status: string
   readonly exitCode?: number
   readonly output?: string

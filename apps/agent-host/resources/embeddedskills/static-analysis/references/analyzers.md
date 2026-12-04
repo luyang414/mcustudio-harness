@@ -12,10 +12,10 @@ cppcheck --project=build/compile_commands.json --enable=warning,style,performanc
 
 XML 输出到 stderr。执行接口不支持 Shell 重定向时可直接捕获 stderr，也可以在当前版本支持时使用 cppcheck 的 `--output-file=...`。保留进程退出码和控制台日志。退出码 2 是示例指定的诊断退出码。解读结果前，检查 XML 和日志中是否有缺失头文件、预处理失败或运行未完成。
 
-使用 Python 3.10+，以脚本的绝对路径读取已保存的 XML v2 报告，按严重程度和检查 ID 统计发现。示例采用相对于 Skill 目录的路径。报告格式错误、混入其他输出或格式不支持时，脚本以非零值退出并在 stderr 给出错误。 [XML 汇总脚本](../scripts/cppcheck_summary.py)
+使用 Python 3.10+，以脚本的绝对路径读取已保存的 XML v2 报告，按严重程度和检查 ID 统计发现。示例中的 `<skill-dir>` 取自 `read_skill(name="static-analysis")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。报告格式错误、混入其他输出或格式不支持时，脚本以非零值退出并在 stderr 给出错误。 [XML 汇总脚本](../scripts/cppcheck_summary.py)
 
 ```sh
-python -B scripts/cppcheck_summary.py cppcheck.xml
+python -B "<skill-dir>/scripts/cppcheck_summary.py" cppcheck.xml
 ```
 
 筛查 MISRA C:2012 时，确认当前 cppcheck 附带可检查该版本的 MISRA 组件，再添加 `--addon=misra`。核对组件版本、Python 依赖和初始化日志。附加配置包含受许可约束的规则正文时，将规则正文留在用户的授权环境。汇报规则版本、实际覆盖的检查项、工具版本、翻译单元、抑制项，以及人工审查和工具的覆盖缺口。将必要的人工审查与批准的偏离项单独作为合规证据。

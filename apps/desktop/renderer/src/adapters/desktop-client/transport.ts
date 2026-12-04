@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
+import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, boardImportPathFromText, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
   type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
   type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { bindDesktopView } from './binding'
@@ -556,7 +556,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   let presetSelectionSequence = 0
   let attachmentScope = 0
   let eventClientId: string | undefined
-  const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal; sending?: boolean }>()
+  const approvalEvents = new Map<string, { clientId: string; action: Extract<CodingAction, { kind: 'decide' }>; signal: AbortSignal;
+    canRememberBuild: boolean; sending?: boolean }>()
   const questionEvents = new Map<string, { clientId: string; context: CodingActionContext; question: CodingQuestionView; signal: AbortSignal; sending?: boolean }>()
   const continuedQuestionKeys = new Set<string>()
   let pendingPrompt: { scope: CodingActionContext; requestId: string; priorUser: string | undefined; started: boolean } | undefined
@@ -862,7 +863,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const eventId = crypto.randomUUID()
           const action: Extract<CodingAction, { kind: 'decide' }> = { kind: 'decide', context: live.context, turnId: live.coding.activeTurnId,
             runId: pending.runId, approvalId: pending.id, decision: 'denied' }
-          approvalEvents.set(eventId, { clientId, action, signal })
+          const canRememberBuild = pending.canRememberBuild === true
+          approvalEvents.set(eventId, { clientId, action, signal, canRememberBuild })
           const tool = live.coding.messages.flatMap(message => message.blocks).find(block => block.type === 'tool-call' && block.toolCallId === pending.toolCallId)
           const reason = [`Host 工具：${pending.toolName}`, `命令：${commandLabel(pending.command ?? '', pending.args)}`,
             `参数：${JSON.stringify(pending.args)}`, `可执行文件：${pending.executable ?? '未解析'}`, `工作目录：${pending.cwd ?? live.coding.workspaceRoot}`,
@@ -870,11 +872,13 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               ? ['后台任务：命令返回后继续运行；实际执行时限 24 小时。使用 job_output 查看输出，job_kill 停止。']
               : pending.timeoutMs === undefined ? [] : [`执行时限：${pending.timeoutMs / 1000} 秒`]),
             pending.sandboxMode === 'danger-full-access'
-              ? '本次权限：当前用户权限；无 OS 文件隔离，可修改工作区外文件。仅允许本次命令。'
+              ? '执行权限：当前用户权限，无 OS 文件隔离，可修改工作区外文件。'
               : '本次权限：工作区写隔离（partial）；执行后报告实际隔离等级。',
+            ...(canRememberBuild ? ['允许本会话复用时，后续匹配的构建可执行工程中的构建脚本。'] : []),
             ...(pending.justification === undefined ? [] : [`申请原因：${pending.justification}`])].join('\n')
           yield { type: 'waterfall', event: 'approval/request', eventId, agentId: live.sessionId,
-            request: { toolName: pending.toolName === 'exec_command' ? 'bash' : pending.toolName, ...(tool === undefined ? {} : { callId: tool.id }), reason } }
+            request: { toolName: pending.toolName === 'exec_command' ? 'bash' : pending.toolName,
+              ...(tool === undefined ? {} : { callId: tool.id }), reason, ...(canRememberBuild ? { canRememberBuild } : {}) } }
         }
         for (const row of sessionRowsFor(live.coding)) {
           const previous = known.get(row.sessionId)
@@ -1104,10 +1108,12 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           if (entry === undefined || entry.sending || entry.clientId !== eventClientId || request['clientId'] !== entry.clientId || !approvalActive(entry)) return failure('确认已过期或正在提交。')
           const kind = outcome?.['kind']
           if (kind !== 'result' && kind !== 'next' && kind !== 'rejected') return failure('确认结果无效。')
-          if (kind === 'result' && outcome?.['value'] !== 'allowed-once' && outcome?.['value'] !== 'rejected') return failure('确认结果无效。')
+          const value = kind === 'result' ? outcome?.['value'] : 'rejected'
+          if (value !== 'allowed-once' && value !== 'rejected' && (value !== 'allowed-build' || !entry.canRememberBuild)) return failure('确认结果无效。')
+          const decision = value === 'allowed-build' ? 'approved-build' : value === 'allowed-once' ? 'approved' : 'denied'
           entry.sending = true
           try {
-            await action({ ...entry.action, decision: kind === 'result' && outcome?.['value'] === 'allowed-once' ? 'approved' : 'denied' }, signal)
+            await action({ ...entry.action, decision }, signal)
             approvalEvents.delete(id as string)
           } finally { entry.sending = false }
           return success(undefined)
@@ -1944,8 +1950,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               return failure('预设切换尚未生效，草稿仍保留。')
             }
           }
+          const boardImportPath = boardImportPathFromText(submittedText)
           const input = parseHostParams('codingAction', { kind: 'prompt', context: live.context, text: promptText, requestId: id, delivery: request['mode'],
-            ...(receipts.length === 0 ? {} : { receipts }) })
+            ...(receipts.length === 0 ? {} : { receipts }), ...(boardImportPath === undefined ? {} : { boardImportPath }) })
           if (!input.ok) return failure('消息为空、过长或包含无效的附件。')
           if (sending.has(inFlight)) return failure('消息正在发送。')
           sending.add(inFlight)

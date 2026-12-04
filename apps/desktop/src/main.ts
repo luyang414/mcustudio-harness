@@ -52,10 +52,12 @@ import { prepareProjectKnowledgeAssociation, readProjectClockSnapshot, readProje
 import { inspectProjectFiles } from './project-mcu.js'
 import type { ProjectKnowledgeAssociationInput } from './project-details.js'
 import { registerBoardImportIpc } from './board-import/ipc.js'
+import { readSessionBoardSource } from './board-import/session-source.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
 import { createStudioProjectRuntime } from './studio-project-runtime.js'
+import type { StudioAssetLocalState } from './project-creation-ui.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
@@ -471,6 +473,7 @@ function createClient(mode: SessionMode, root = workspaceRoot, workspaceId?: str
         MCU_STATE_ROOT: stateRoot,
         // 用户级偏好目录：Host 只读，Main 是唯一写入者（见 preferences.ts）。
         MCU_PREFERENCE_DIR: appPaths.home,
+        MCU_EMBEDDED_SKILLS_ROOT: app.isPackaged ? join(process.resourcesPath, 'embeddedskills') : '',
         ...(app.isPackaged ? { MCU_KNOWLEDGE_REVIEWS: '' } : {}),
         ...(piAgentDir === undefined ? {} : { MCU_PI_AGENT_DIR: piAgentDir }),
         MCU_EVIDENCE_KEY_DIR: appPaths.evidenceKeyDir,
@@ -2014,8 +2017,28 @@ if (!gotLock) {
     registerBoardImportIpc(ipcMain, {
       store: knowledgeSkillStore,
       isFrame: isStudioFrame,
+      canSave: () => process.env.MCU_SANDBOX_MODE !== 'read-only',
       projectRoot: event => acceptingOperations && !switchingWorkspace() && !dataMaintenance && !dataRestartPending
         ? buildProjectForSender(event) : undefined,
+      sessionSource: async (event, context, id, projectRoot) => {
+        const request = parseHostParams('codingBoardImportChunk', { context, id, index: 0 })
+        if (!request.ok) throw new Error('会话网表请求无效。')
+        const owner = client
+        const isCurrent = () => {
+          const snapshot = owner.snapshot()
+          const coding = snapshot?.coding
+          return acceptingOperations && !switchingWorkspace() && owner === client && buildProjectForSender(event) === projectRoot
+            && snapshot?.session.status === 'ready'
+            && matchesCodingContext(owner.instanceId, coding, request.value.context)
+            && coding?.boardImport?.id === request.value.id && coding.boardImport.status === 'ready'
+        }
+        if (!isCurrent()) throw new Error('会话或网表预览已切换。')
+        const source = await readSessionBoardSource(async index => {
+          if (!isCurrent()) throw new Error('会话或网表预览已切换。')
+          return owner.call('codingBoardImportChunk', { ...request.value, index })
+        })
+        return { source, isCurrent }
+      },
       pick: async (event, options) => {
         const owner = window
         const frame = event.senderFrame
@@ -2424,6 +2447,22 @@ if (!gotLock) {
       requireKnowledgeLibraryFrame(event, 'read')
       return studioProjectRuntime.catalog()
     })
+    ipcMain.handle('desktop:studio-assets-snapshot', event => {
+      requireKnowledgeLibraryFrame(event, 'read')
+      return studioProjectRuntime.catalogSnapshot()
+    })
+    ipcMain.handle('desktop:studio-assets-installed', event => {
+      requireKnowledgeLibraryFrame(event, 'read')
+      return new Promise<StudioAssetLocalState>((resolve, reject) => {
+        const worker = new Worker(join(here, 'studio-installed-assets-worker.js'), {
+          workerData: { home: appPaths.home, knowledgeDir: appPaths.knowledgeDir },
+        })
+        worker.once('message', resolve)
+        worker.once('messageerror', reject)
+        worker.once('error', reject)
+        worker.once('exit', code => reject(new Error(`本机资源校验进程已退出（${code}）`)))
+      })
+    })
     ipcMain.handle('desktop:studio-assets-remove-template', async (event, raw: unknown) => {
       requireKnowledgeLibraryFrame(event)
       if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('无效的工程模板卸载请求')
@@ -2433,7 +2472,7 @@ if (!gotLock) {
       }
       const owner = window
       const frame = event.senderFrame
-      if (owner === undefined || frame === null) return null
+      if (owner === undefined || frame === null) return false
       const removal = studioProjectRuntime.prepareTemplateRemoval({ templateId, version, contentFingerprint })
       const { response } = await dialog.showMessageBox(owner, {
         title: '卸载工程模板',
@@ -2442,9 +2481,10 @@ if (!gotLock) {
         detail: '此版本将从本机移除。已生成的工程仍可打开和编译。',
         buttons: ['取消', '卸载'], cancelId: 0, defaultId: 0,
       })
-      if (response !== 1 || owner !== window || event.senderFrame !== frame) return null
+      if (response !== 1 || owner !== window || event.senderFrame !== frame) return false
       requireKnowledgeLibraryFrame(event)
-      return removal.remove()
+      removal.remove()
+      return true
     })
     ipcMain.handle('desktop:studio-assets-download', async (event, raw: unknown) => {
       requireKnowledgeLibraryFrame(event)

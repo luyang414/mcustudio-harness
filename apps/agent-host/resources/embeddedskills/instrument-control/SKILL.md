@@ -7,13 +7,13 @@ metadata:
 
 # VISA 仪器与 SCPI
 
-需要 Python 3.10+ 和 `PyVISA>=1.14,<2`。按连接类型选择已安装的厂商 VISA 运行时，或通过 `--backend @py` 使用 `pyvisa-py`。USB、串口和 GPIB 可能需要硬件驱动或额外的后端依赖。从 Skill 目录运行示例，也可以用脚本的绝对路径。 [VISA 脚本](scripts/visa_tool.py)
+需要 Python 3.10+ 和 `PyVISA>=1.14,<2`。按连接类型选择已安装的厂商 VISA 运行时，或通过 `--backend @py` 使用 `pyvisa-py`。USB、串口和 GPIB 可能需要硬件驱动或额外的后端依赖。示例中的 `<skill-dir>` 取自 `read_skill(name="instrument-control")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 [VISA 脚本](scripts/visa_tool.py)
 
 ~~~powershell
-python scripts/visa_tool.py --backend '@py' list
-python scripts/visa_tool.py --resource 'TCPIP0::192.0.2.20::INSTR' query '*IDN?'
-python scripts/visa_tool.py --resource 'TCPIP0::192.0.2.20::INSTR' capture ':CURV?' ./wave.csv --setup ':DAT:ENC ASCII'
-python scripts/visa_tool.py --resource 'TCPIP0::192.0.2.20::INSTR' screenshot ':DISP:DATA?' ./screen.png
+python -B "<skill-dir>/scripts/visa_tool.py" --backend '@py' list
+python -B "<skill-dir>/scripts/visa_tool.py" --resource 'TCPIP0::192.0.2.20::INSTR' query '*IDN?'
+python -B "<skill-dir>/scripts/visa_tool.py" --resource 'TCPIP0::192.0.2.20::INSTR' capture ':CURV?' ./wave.csv --setup ':DAT:ENC ASCII'
+python -B "<skill-dir>/scripts/visa_tool.py" --resource 'TCPIP0::192.0.2.20::INSTR' screenshot ':DISP:DATA?' ./screen.png
 ~~~
 
 波形导出和截图命令随仪器型号而异。先确认型号，再按编程手册选择信号源、采集模式、命令、编码和图像格式。每个参数传入一条 SCPI 消息。`query` 发送文本请求并读取响应，`write` 发送命令后不读响应，可能改变仪器设置或输出。每个 `--setup` 都在导出查询前写入一条命令，可重复传入。按仪器手册核对命令的影响，仅发送已获授权的消息。

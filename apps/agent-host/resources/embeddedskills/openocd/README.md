@@ -23,9 +23,9 @@ Claude Code skill，通过 OpenOCD 进行探针探测、固件烧录、Flash 擦
 
 ## 配置
 
-### 环境级配置（skill/config.json）
+### 可选的环境级配置
 
-复制 `config.example.json` 为 `config.json`，根据实际环境修改：
+需要保存本机工具路径或端口时，可参照 [config.example.json](config.example.json) 准备配置。Agent 如何复用已发现的路径和定位脚本，见 [Skill 执行流程](SKILL.md#执行流程)。
 
 ```json
 {
@@ -33,19 +33,17 @@ Claude Code skill，通过 OpenOCD 进行探针探测、固件烧录、Flash 擦
   "scripts_dir": "",
   "gdb_port": 3333,
   "telnet_port": 4444,
-  "gdb_exe": "",
-  "operation_mode": 1
+  "gdb_exe": ""
 }
 ```
 
 | 字段 | 必填 | 说明 |
 |------|------|------|
-| `exe` | 是 | openocd 路径或命令名 |
+| `exe` | 否 | OpenOCD 可执行文件路径或命令名 |
 | `scripts_dir` | 否 | OpenOCD 配置脚本目录，为空时使用内置路径 |
 | `gdb_port` | 否 | GDB Server 端口，默认 3333 |
 | `telnet_port` | 否 | Telnet 端口，默认 4444 |
 | `gdb_exe` | 否 | arm-none-eabi-gdb 路径，GDB 调试子命令需要 |
-| `operation_mode` | 否 | `1` 直接执行 / `2` 输出风险摘要 / `3` 执行前确认 |
 
 ### 工程级配置（.embeddedskills/config.json）
 

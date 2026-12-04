@@ -83,7 +83,7 @@ function targetAt(value: unknown): KnowledgeTarget | undefined {
 }
 
 /** 与桌面 project-config 的读取边界一致：普通文件、UTF-8、schemaVersion 1。 */
-function readProjectConfig(workspaceRoot: string, options: ProjectLockReadOptions = {}): { value?: Record<string, unknown>; missing?: true; problem?: string } {
+export function readProjectConfig(workspaceRoot: string, options: ProjectLockReadOptions = {}): { value?: Record<string, unknown>; missing?: true; problem?: string } {
   let root: string
   try {
     root = realpathSync.native(resolve(workspaceRoot))

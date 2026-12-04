@@ -16,7 +16,9 @@ argument-hint: "[scan|monitor|send|log|decode|stats|remote-scan] ..."
 
 ## 运行依赖
 
-Windows、Linux，Python 3.10+。总线操作需要 python-can 与接口驱动；DBC 解码需要 cantools。
+Windows、Linux，Python 3.10+。总线操作需要 python-can 与接口驱动。DBC 解码需要 cantools。
+
+示例中的 `<skill-dir>` 取自 `read_skill(name="can-bus")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。
 
 ## 配置
 
@@ -95,7 +97,7 @@ Windows、Linux，Python 3.10+。总线操作需要 python-can 与接口驱动�
 仅在用户明确要求发 RTR、且已确认接口、通道、波特率、ID 范围和期望 DLC 时运行。一次最多查询 32 个 ID，每个 ID 等待至多 1 秒。按目标接口选择标准帧或使用 `--extended`。`matching_frames` 表示观察窗口中的匹配数据帧。总线上周期性报文也可能匹配，同一 ID 可能由不同节点发送。用被动的 `monitor` 查看总线活动。
 
 ```console
-python -B <skill-dir>/scripts/can_remote_scan.py --interface socketcan --channel can0 --bitrate 500000 --start 0x100 --end 0x107 --dlc 8 --timeout 0.1 --json
+python -B "<skill-dir>/scripts/can_remote_scan.py" --interface socketcan --channel can0 --bitrate 500000 --start 0x100 --end 0x107 --dlc 8 --timeout 0.1 --json
 ```
 
 ## 执行流程
@@ -115,27 +117,26 @@ python -B <skill-dir>/scripts/can_remote_scan.py --interface socketcan --channel
 
 ## 脚本调用
 
-所有脚本位于 skill 目录的 `scripts/` 下，通过 `python` 直接调用。
 脚本会按优先级从 CLI 参数、工程级配置、状态文件中读取参数。
 
 ```bash
 # 扫描接口
-python scripts/can_scan.py [--json]
+python -B "<skill-dir>/scripts/can_scan.py" [--json]
 
 # 实时监控
-python scripts/can_monitor.py [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--fd] [--filter-id <ID列表>] [--exclude-id <ID列表>] [--dbc <DBC文件>] [--timeout <秒>] [--json]
+python -B "<skill-dir>/scripts/can_monitor.py" [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--fd] [--filter-id <ID列表>] [--exclude-id <ID列表>] [--dbc <DBC文件>] [--timeout <秒>] [--json]
 
 # 发送报文
-python scripts/can_send.py [--interface <接口>] [--channel <通道>] [--bitrate <速率>] <id> <data> [--extended] [--remote] [--fd] [--repeat <次>] [--interval <秒>] [--periodic <毫秒>] [--listen] [--json]
+python -B "<skill-dir>/scripts/can_send.py" [--interface <接口>] [--channel <通道>] [--bitrate <速率>] <id> <data> [--extended] [--remote] [--fd] [--repeat <次>] [--interval <秒>] [--periodic <毫秒>] [--listen] [--json]
 
 # 日志记录
-python scripts/can_log.py [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--output <文件>] [--duration <秒>] [--max-count <数量>] [--filter-id <ID列表>] [--console] [--json]
+python -B "<skill-dir>/scripts/can_log.py" [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--output <文件>] [--duration <秒>] [--max-count <数量>] [--filter-id <ID列表>] [--console] [--json]
 
 # 数据库解码
-python scripts/can_decode.py <db_file> [--db-format <auto|dbc|arxml|kcd|sym|cdd>] [--id <CAN_ID>] [--data <HEX数据>] [--log <日志文件>] [--signal <信号名>] [--list] [--json]
+python -B "<skill-dir>/scripts/can_decode.py" <db_file> [--db-format <auto|dbc|arxml|kcd|sym|cdd>] [--id <CAN_ID>] [--data <HEX数据>] [--log <日志文件>] [--signal <信号名>] [--list] [--json]
 
 # 总线统计
-python scripts/can_stats.py [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--duration <秒>] [--top <数量>] [--watch <ID列表>] [--json]
+python -B "<skill-dir>/scripts/can_stats.py" [--interface <接口>] [--channel <通道>] [--bitrate <速率>] [--duration <秒>] [--top <数量>] [--watch <ID列表>] [--json]
 ```
 
 ## 输出格式

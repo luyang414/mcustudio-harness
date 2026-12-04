@@ -1,0 +1,61 @@
+import { child, enumAt, fail, idAt, intAt, recordAt, stringAt } from './validation.js'
+
+export const BOARD_IMPORT_CHUNK_BYTES = 4 * 1024 * 1024
+export const BOARD_SOURCE_LIMIT = 8 * 1024 * 1024
+
+export type CodingBoardImportView = { readonly id: string; readonly fileName: string } & (
+  | { readonly status: 'ready'; readonly componentCount: number; readonly netCount: number }
+  | { readonly status: 'error'; readonly message: string }
+)
+
+export interface CodingBoardImportChunk {
+  readonly fileName: string
+  readonly sha256: string
+  readonly size: number
+  readonly base64: string
+}
+
+export function isBoardImportPath(path: unknown): path is string {
+  if (typeof path !== 'string' || path.length > 4096 || !/\.net$/iu.test(path)) return false
+  // Only plain local paths. Exclude control characters, Windows device paths, and alternate data streams.
+  // oxlint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f]/u.test(path)) return false
+  if (/^[a-z]:[/\\]/iu.test(path)) return !/[:<>?"|*]/u.test(path.slice(2))
+  return /^\/[^/]/u.test(path) && !/[:\\]/u.test(path)
+}
+
+/** Extract a single path from the compose box, before any session references are expanded. */
+export function boardImportPathFromText(text: string): string | undefined {
+  const value = text.trim().replace(/^(?:(?:请|帮我|请帮我)\s*)?(?:解析(?:一下)?(?:\s*(?:Altium\s*)?网表)?|导入(?:\s*(?:Altium\s*)?网表)?|网表(?:路径)?|(?:parse|import)\s+(?:the\s+)?(?:Altium\s+)?netlist)(?:[\s:：]+|(?=["'`“]))/iu, '')
+  const quoted = /^(?:"([^"]+)"|'([^']+)'|`([^`]+)`|“([^”]+)”)[。.!！]?$/u.exec(value)
+  const path = quoted === null ? value : quoted.slice(1).find(item => item !== undefined)
+  return isBoardImportPath(path) ? path : undefined
+}
+
+export function boardImportPathAt(input: unknown, path: string): string {
+  if (!isBoardImportPath(input)) fail(path, 'expected an absolute local .NET path')
+  return input
+}
+
+export function codingBoardImportViewAt(value: unknown, path: string): CodingBoardImportView {
+  const row = recordAt(value, path)
+  const status = enumAt(row['status'], child(path, 'status'), ['ready', 'error'] as const)
+  const id = idAt(row['id'], child(path, 'id'))
+  const fileName = stringAt(row['fileName'], child(path, 'fileName'), { min: 1, max: 256 })
+  return status === 'error'
+    ? { status, id, fileName, message: stringAt(row['message'], child(path, 'message'), { min: 1, max: 512 }) }
+    : { status, id, fileName, componentCount: intAt(row['componentCount'], child(path, 'componentCount'), { min: 0 }),
+      netCount: intAt(row['netCount'], child(path, 'netCount'), { min: 0 }) }
+}
+
+export function codingBoardImportChunkAt(value: unknown, path: string): CodingBoardImportChunk {
+  const row = recordAt(value, path)
+  const sha256 = stringAt(row['sha256'], child(path, 'sha256'), { min: 64, max: 64 })
+  if (!/^[a-f0-9]{64}$/u.test(sha256)) fail(child(path, 'sha256'), 'invalid netlist digest')
+  return {
+    fileName: stringAt(row['fileName'], child(path, 'fileName'), { min: 1, max: 256 }),
+    sha256,
+    size: intAt(row['size'], child(path, 'size'), { min: 1, max: BOARD_SOURCE_LIMIT }),
+    base64: stringAt(row['base64'], child(path, 'base64'), { min: 4, max: 4 * Math.ceil(BOARD_IMPORT_CHUNK_BYTES / 3) }),
+  }
+}

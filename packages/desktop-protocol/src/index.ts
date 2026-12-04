@@ -3,6 +3,8 @@
 export { commandGoModel } from './command-go.js'
 export { opencodeGoModel, opencodeGoPreferences } from './opencode-go.js'
 export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type ModelMetadataOverride, type ModelOverride } from './model-overrides.js'
+export { BOARD_IMPORT_CHUNK_BYTES, BOARD_SOURCE_LIMIT, boardImportPathFromText, isBoardImportPath,
+  type CodingBoardImportChunk, type CodingBoardImportView } from './coding-board-import.js'
 
 export {
   MAX_FRAME_BYTES,
@@ -110,6 +112,7 @@ export {
 
 export { codingContextSourceAt, codingSubagentAt, codingTodosAt, CODING_TODO_STATUSES, type CodingContextSource, type CodingTodoItem, type CodingTodoStatus, matchesCodingContext, type CodingAction, type CodingActionContext, type CodingAgentPresetError, type CodingAgentPresetErrorCode, type CodingMessageBlock, type CodingMessageView, type CodingPermissionMode, type CommandApprovalPolicy, type CodingSubmissionError, type CodingToolCallView, type CodingToolStatus, type CodingQueueAction, type CodingSubagentStatus, type CodingSubagentView } from './coding.js'
 export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
+export type { CodingApprovalDecision } from './coding.js'
 export { codingQueryAt, codingQueryResultAt, RECORD_CONTENT_PAGE_CHARS, type CodingRecordContentRef, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
 export { journalRecordIdentity, journalRecordText } from './record-content.js'
 export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangeOrigin, type CodingChangePreview, type CodingChangeScan, type CodingChangeScanState, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'

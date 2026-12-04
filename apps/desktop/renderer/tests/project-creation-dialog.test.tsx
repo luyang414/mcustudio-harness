@@ -87,6 +87,40 @@ describe('新建工程 UI', () => {
     }
   })
 
+  it('知识库折叠重复组合中的适用型号，仍能按任一型号搜索', () => {
+    vi.stubGlobal('window', {})
+    try {
+      const parts = ['PY32F072R1BT7-E', 'PY32F072C1BT7-E', 'PY32F072C1BU7-E', 'PY32F072K3BU7-E']
+      const support = template.supports![0]!
+      const multi: StudioAssetRow = { ...template, supports: (['MDK-ARM', 'IAR'] as const).flatMap(toolchain =>
+        parts.map(part => ({ ...support, toolchain, part }))) }
+      const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}} assets={[multi]} />)
+      const details = html.match(/<details[^>]*><summary[^>]*>适用型号（4 个）<\/summary>.*?<\/details>/u)?.[0]
+      expect(details).toBeDefined()
+      expect(details).not.toMatch(/<details[^>]*\sopen[\s=>]/u)
+      for (const part of parts) {
+        expect(details).toContain(part)
+        expect(html.split(part)).toHaveLength(2)
+      }
+      expect(visibleStudioAssets([multi], 'PY32F072K3BU7-E', 'all', false)).toEqual([multi])
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('知识包和工程模板的已安装标识紧跟各自的标题', () => {
+    vi.stubGlobal('window', {})
+    try {
+      const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}}
+        assets={[knowledge, { ...template, installed: true }, { ...template, version: '0.2.0' }]} />)
+      expect(html).toMatch(/<h3>普冉 PY32F072E 知识包 <span[^>]*>0\.1\.23<\/span><\/h3><span[^>]*>已安装<\/span>/u)
+      expect(html).toMatch(/<h3>普冉模板 <span[^>]*>0\.1\.0<\/span><\/h3><span[^>]*>已安装<\/span>/u)
+      expect(html.match(/<span[^>]*>已安装<\/span>/gu)).toHaveLength(2)
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('仅在已安装的工程模板版本显示卸载按钮', () => {
     vi.stubGlobal('window', { mcuDesktop: { mcu: { studioAssets: { removeTemplate: vi.fn() } } } })
     try {
@@ -106,6 +140,23 @@ describe('新建工程 UI', () => {
     expect(visibleStudioAssets(rows, '', 'all', false)).toEqual([knowledge, template])
     expect(visibleStudioAssets(rows, 'puya', 'project-template', false)).toEqual([template])
     expect(visibleStudioAssets(rows, '', 'all', true)).toEqual([knowledge, localTemplate])
+  })
+
+  it('在线目录尚无数据时展示本机快照，创建工程仍使用发布目录', () => {
+    vi.stubGlobal('window', {})
+    try {
+      const localKnowledge = { ...knowledge, localOnly: true }
+      const localTemplate = { ...template, localOnly: true, installed: true }
+      const render = (assets: readonly StudioAssetRow[]) => renderToStaticMarkup(<KnowledgePackagesPage
+        returnToSession={() => {}} assets={assets} projectCreation={{} as ProjectCreationApi} />)
+      const snapshot = render([localKnowledge, localTemplate])
+      expect(snapshot).toContain('普冉 PY32F072E 知识包')
+      expect(snapshot).toContain('普冉模板')
+      expect(snapshot).not.toContain('>创建工程</button>')
+      expect(render([localKnowledge, template])).not.toContain('普冉 PY32F072E 知识包')
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('渲染创建弹窗的字段、资源和参考模板标识', () => {

@@ -490,3 +490,18 @@
   }
 
 }
+.sessionBoardPreview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--mcu-ink-secondary);
+  font-size: var(--mcu-font-secondary);
+}
+
+.sessionBoardPreview > [role='status'] {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

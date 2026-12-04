@@ -1821,7 +1821,8 @@
     {
       "path": "packages/client/ui-approval/src/client/ApprovalCard.tsx",
       "sourcePath": "packages/client/ui-approval/src/client/ApprovalCard.tsx",
-      "sha256": "8195c1da052bed082880cb08ae442b34fcc8c127f1423098f97d7e7b18b007eb"
+      "sha256": "8195c1da052bed082880cb08ae442b34fcc8c127f1423098f97d7e7b18b007eb",
+      "localSha256": "1107baf6a3e432de4d56b442df4ac3c3112b9d49c85428730665d7bd40fd2e34"
     },
     {
       "path": "packages/client/ui-approval/src/client/ApprovalPanel.module.css",
@@ -1831,7 +1832,8 @@
     {
       "path": "packages/client/ui-approval/src/client/ApprovalPanel.tsx",
       "sourcePath": "packages/client/ui-approval/src/client/ApprovalPanel.tsx",
-      "sha256": "0802fbcd054a23fc756cc99f36ddc19865f9163c0dc407c6717404b7181b8a56"
+      "sha256": "0802fbcd054a23fc756cc99f36ddc19865f9163c0dc407c6717404b7181b8a56",
+      "localSha256": "4d380363766b0bfaf46d32c5fd06ce03fd141a32fe3684a8f6424835a8a0f440"
     },
     {
       "path": "packages/client/ui-approval/src/client/ApprovalWarning.tsx",
@@ -1841,17 +1843,20 @@
     {
       "path": "packages/client/ui-approval/src/client/contract/slots.ts",
       "sourcePath": "packages/client/ui-approval/src/client/contract/slots.ts",
-      "sha256": "cd57f226b78b402145e6b448edad6d3b2c10ba84a2078d4fd9945d5b8bd707bc"
+      "sha256": "cd57f226b78b402145e6b448edad6d3b2c10ba84a2078d4fd9945d5b8bd707bc",
+      "localSha256": "2b333ab1997fd88a425684b4289370755b8d9739ff2a0cc18cef45dc820c0657"
     },
     {
       "path": "packages/client/ui-approval/src/client/index.ts",
       "sourcePath": "packages/client/ui-approval/src/client/index.ts",
-      "sha256": "9bcb71f5f05438bfa49f4d3972cc0043ebd4328bb43517a18d142133c6221307"
+      "sha256": "9bcb71f5f05438bfa49f4d3972cc0043ebd4328bb43517a18d142133c6221307",
+      "localSha256": "c4a14cb765f4bbd3465e1c5cc07eb0a3467fac15f9ccc3b5994385a60f90dc7b"
     },
     {
       "path": "packages/client/ui-approval/src/client/locales.ts",
       "sourcePath": "packages/client/ui-approval/src/client/locales.ts",
-      "sha256": "2418e63457cf23628b8601b0fe9622953a3de49bd98dd6d71cff96547bf4952e"
+      "sha256": "2418e63457cf23628b8601b0fe9622953a3de49bd98dd6d71cff96547bf4952e",
+      "localSha256": "05b01d8da1b5e0b9bcb74cf5d313b58fd8dff51c4df052c9e22946bc407e2da5"
     },
     {
       "path": "packages/client/ui-approval/tsdown.config.ts",
@@ -2792,7 +2797,9 @@
     {
       "path": "packages/client/ui-conversation/src/client/input/editor/keymap.ts",
       "sourcePath": "packages/client/ui-conversation/src/client/input/editor/keymap.ts",
-      "sha256": "3b68befc6ef56890fddb2ded812afa8f580d7ffe3e37cc27eecbcb913dd7344b"
+      "sha256": "3b68befc6ef56890fddb2ded812afa8f580d7ffe3e37cc27eecbcb913dd7344b",
+      "localSha256": "89a490d0a7eac107d4f5b5a86be12ac8b127231a74c45a5a783af47674279baf",
+      "change": "Route a single local Altium netlist clipboard file to the composer as path text."
     },
     {
       "path": "packages/client/ui-conversation/src/client/input/editor/projection.ts",
@@ -4244,8 +4251,8 @@
       "path": "packages/client/ui-primitives/src/markdown/file-link.ts",
       "sourcePath": "packages/client/ui-primitives/src/markdown/file-link.ts",
       "sha256": "2d832527c7491de412bdbfaeb042442a68759f5c90dd6599f78efedca23a39a1",
-      "change": "Link bare local file paths in assistant prose, including Windows drive, UNC, rooted, and workspace-relative spellings, while leaving URLs and ordinary filenames inert.",
-      "localSha256": "a6e76c23e26f824f9da0378f884b77df277599923e093c0947c90ba457000024"
+      "change": "Link bare local file paths in assistant prose, including Windows drive, UNC, rooted, and workspace-relative spellings, while leaving URLs and ordinary filenames inert. Shorten path labels to the filename and authored line suffix without changing the destination.",
+      "localSha256": "9fe83615f6182324e0d692fc80a2948ac14e5c3a528ebb5fb49482aa556ad91a"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/highlight.ts",
@@ -4318,8 +4325,8 @@
       "path": "packages/client/ui-primitives/src/markdown/render.tsx",
       "sourcePath": "packages/client/ui-primitives/src/markdown/render.tsx",
       "sha256": "6683c9d1505b096b11cd7a73d538adb76588d3a4eb2ddd90b9503114e17d5773",
-      "change": "Render standalone local paths in inline code as plain file links instead of code chips when a file opener is available, keeping code chrome otherwise.",
-      "localSha256": "18e481318129cffc6bb05c8c3e6da20a9467839ec676f8d7b80e4740f931d6b6"
+      "change": "Render standalone local paths in inline code as plain file links when a file opener is available. Keep custom link text and compact labels that repeat the file destination.",
+      "localSha256": "202dca6170b469d1a9767673a7d584e326dd8a681f8489d879b2343ba7b98395"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/useViewportHighlighting.ts",

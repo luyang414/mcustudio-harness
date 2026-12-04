@@ -68,6 +68,8 @@ describe('sandbox preload bundle', () => {
     for (const dsh of [false, true]) {
       const bridges: Record<string, Record<string, unknown>> = {}
       const requests: unknown[][] = []
+      const netlist = new File([], 'START V2.NET')
+      const netlistPath = String.raw`D:\Puya boards\START V2.NET`
       const ipcRenderer = Object.assign(new EventEmitter(), {
         sendSync: () => undefined,
         invoke: (...args: unknown[]) => { requests.push(args); return Promise.resolve() },
@@ -76,7 +78,7 @@ describe('sandbox preload bundle', () => {
         require: (id: string) => {
           if (id !== 'electron') throw new Error(`sandbox forbids ${id}`)
           return { contextBridge: { exposeInMainWorld: (name: string, value: Record<string, unknown>) => { bridges[name] = value } },
-            ipcRenderer }
+            ipcRenderer, webUtils: { getPathForFile: (file: File) => file === netlist ? netlistPath : '' } }
         },
         process: { argv: dsh ? ['--local-dsh-host', '--mcu-studio-shell'] : [], platform: 'linux', isMainFrame: true },
         location: { protocol: 'dsh-local:', host: 'app' }, window: { localStorage: { setItem() {} } },
@@ -89,6 +91,14 @@ describe('sandbox preload bundle', () => {
       await (bridge['getView'] as () => Promise<unknown>)()
       expect(requests).toEqual([['desktop:get-view']])
       if (!dsh) continue
+
+      const paste = bridge['boardNetlistPasteText'] as (text: string, file: File) => string | undefined
+      expect(paste('', netlist)).toBe(netlistPath)
+      const quotedPath = `"${netlistPath}"`
+      expect(paste(quotedPath, netlist)).toBe(quotedPath)
+      expect(paste('', new File([], 'virtual.NET'))).toBeUndefined()
+      expect(paste(quotedPath, new File([], 'photo.png'))).toBeUndefined()
+      expect(paste('some other text', netlist)).toBeUndefined()
 
       const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }
       const transitions: (string | undefined)[] = []
@@ -153,6 +163,10 @@ describe('sandbox preload bundle', () => {
       }
       await mcu.associateProjectKnowledge(association)
       expect(requests.at(-1)).toEqual(['desktop:project-knowledge-associate', association])
+      await mcu.studioAssets!.snapshot()
+      expect(requests.at(-1)).toEqual(['desktop:studio-assets-snapshot'])
+      await mcu.studioAssets!.installed()
+      expect(requests.at(-1)).toEqual(['desktop:studio-assets-installed'])
       const template = { templateId: 'puya', version: '0.1.0', contentFingerprint: 'sha256:fixture' }
       await mcu.studioAssets!.removeTemplate(template)
       expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])
@@ -161,16 +175,19 @@ describe('sandbox preload bundle', () => {
       const boardContext = { projectRoot, detailsRevision: null }
       const draft = { ...boardContext, id: 'board-draft' }
       const review = {
-        ...draft, componentRef: 'U18', target: null, boardName: 'START', boardRevision: 'V2', scopeConfirmed: false, confirm: false,
+        ...draft, componentRef: 'U18', target: null, boardName: 'START', boardRevision: 'V2', scopeConfirmed: false, confirm: false as const,
       }
+      const confirm = { ...review, confirm: true as const, previewToken: 'fixture-preview' }
       await mcu.boardImport!.pick(boardContext)
       await mcu.boardImport!.setReport({ ...draft, remove: false })
       await mcu.boardImport!.review(review)
+      await mcu.boardImport!.review(confirm)
       await mcu.boardImport!.discard({ projectRoot, id: draft.id })
-      expect(requests.slice(-4)).toEqual([
+      expect(requests.slice(-5)).toEqual([
         ['desktop:board-import-pick', boardContext],
         ['desktop:board-import-report', { ...draft, remove: false }],
         ['desktop:board-import-review', review],
+        ['desktop:board-import-review', confirm],
         ['desktop:board-import-discard', { projectRoot, id: draft.id }],
       ])
       expect(Object.keys(mcu.projectCreation!)).toEqual(['preview', 'create', 'cancelPreview', 'readReceipt'])

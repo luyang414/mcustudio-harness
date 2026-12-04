@@ -7,7 +7,6 @@ import {
   TemplateStore,
   generatorReviewFile,
   publishNewProjectConfig,
-  readKnowledgeContents,
   readKnowledgeReviews,
   reviewedForGenerator,
   syncProjectKnowledgeReference,
@@ -21,10 +20,8 @@ import { prepareKnowledgePackage } from './studio-project-resources.js'
 import {
   fetchStudioAssetArchive,
   fetchStudioAssetCatalog,
-  mergeStudioAssetRows,
   STUDIO_ASSET_CATALOG_PATH,
   type StudioAssetCatalogEntry,
-  type StudioAssetRow,
 } from './studio-assets.js'
 import {
   ProjectCreationService,
@@ -36,8 +33,7 @@ import {
   type ProjectCreationServiceOptions,
 } from './project-creation.js'
 import type { ProjectCreationHost } from './project-creation-ipc.js'
-
-const missingCatalogBase = '未配置桌面资源目录，请设置 MCU_ACCOUNT_API_BASE。'
+import { MISSING_STUDIO_ASSET_CATALOG } from './project-creation-ui.js'
 
 export interface StudioProjectRuntimeOptions {
   readonly reviewFile?: string
@@ -48,10 +44,11 @@ export interface StudioProjectRuntimeOptions {
 
 export interface StudioProjectRuntime {
   readonly host: ProjectCreationHost
-  readonly catalog: () => Promise<readonly StudioAssetRow[]>
+  readonly catalog: () => Promise<readonly StudioAssetCatalogEntry[] | null>
+  readonly catalogSnapshot: () => readonly StudioAssetCatalogEntry[]
   readonly prepareTemplateRemoval: (pin: ProjectCreationTemplatePin) => {
     readonly title: string
-    remove(): readonly StudioAssetRow[]
+    remove(): void
   }
   readonly knowledgeArchive: (pin: ProjectCreationKnowledgePin) => Promise<{
     readonly temporary: string
@@ -74,45 +71,6 @@ function knowledgeInfo(preview: {
     ...(preview.distribution === undefined ? {} : { distribution: preview.distribution }),
     ...(preview.contents === undefined ? {} : { contents: preview.contents }),
   }
-}
-
-function localTemplateRows(store: TemplateStore) {
-  return store.list().map(template => ({
-    templateId: template.templateId,
-    version: template.version,
-    contentFingerprint: template.contentFingerprint,
-    ...(template.manifest.title === undefined ? {} : { title: template.manifest.title }),
-    vendor: template.manifest.vendor,
-    templateKind: template.manifest.templateKind,
-    supports: template.manifest.supports,
-  }))
-}
-
-function localKnowledgeRows(store: KnowledgeSkillStore) {
-  return store.list().flatMap(entry => {
-    try {
-      const manifest = store.manifest(entry)
-      let contents
-      try {
-        contents = readKnowledgeContents(store.directory(entry), manifest)
-      } catch {
-        contents = undefined
-      }
-      return [{
-        skillId: entry.skillId,
-        version: entry.version,
-        contentFingerprint: entry.contentFingerprint,
-        title: manifest.title,
-        vendor: manifest.vendor,
-        ...(manifest.license === undefined ? {} : { license: manifest.license }),
-        ...(manifest.distribution === undefined ? {} : { distribution: manifest.distribution }),
-        target: manifest.target,
-        ...(contents === undefined ? {} : { contents }),
-      }]
-    } catch {
-      return []
-    }
-  })
 }
 
 function plannedTemplateFileSha256(template: InstalledTemplate, files: readonly unknown[], target: string): string | undefined {
@@ -144,15 +102,24 @@ export function createStudioProjectRuntime(
   }
 
   let cachedEntries: readonly StudioAssetCatalogEntry[] | undefined
+  let pendingEntries: Promise<readonly StudioAssetCatalogEntry[]> | undefined
 
   async function refreshEntries(url: URL | undefined): Promise<readonly StudioAssetCatalogEntry[]> {
-    cachedEntries = url === undefined ? [] : await fetchStudioAssetCatalog(url)
-    return cachedEntries
+    if (url === undefined) return cachedEntries = []
+    if (pendingEntries !== undefined) return pendingEntries
+    const pending = fetchStudioAssetCatalog(url)
+    pendingEntries = pending
+    try {
+      cachedEntries = await pending
+      return cachedEntries
+    } finally {
+      pendingEntries = undefined
+    }
   }
 
   function requireCatalogBase(): URL {
     const url = catalogBase()
-    if (url === undefined) throw new Error(missingCatalogBase)
+    if (url === undefined) throw new Error(MISSING_STUDIO_ASSET_CATALOG)
     return url
   }
 
@@ -290,18 +257,12 @@ export function createStudioProjectRuntime(
     readReceipt: async projectRoot => readProjectCreationReceipt(projectRoot),
   }
 
-  const catalogRows = (entries: readonly StudioAssetCatalogEntry[]) => mergeStudioAssetRows(entries, {
-    templates: localTemplateRows(templateStore),
-    knowledge: localKnowledgeRows(knowledgeStore),
-  })
-
   return {
     host,
+    catalogSnapshot: () => cachedEntries ?? [],
     async catalog() {
       const url = catalogBase()
-      const rows = catalogRows(await refreshEntries(url))
-      if (url === undefined && rows.length === 0) throw new Error(missingCatalogBase)
-      return rows
+      return url === undefined ? null : refreshEntries(url)
     },
     prepareTemplateRemoval(pin) {
       const { templateId, version, contentFingerprint } = pin
@@ -310,7 +271,6 @@ export function createStudioProjectRuntime(
         title: installed.manifest.title ?? installed.templateId,
         remove() {
           templateStore.remove(templateId, version, contentFingerprint)
-          return catalogRows(cachedEntries ?? [])
         },
       }
     },

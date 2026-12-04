@@ -46,10 +46,10 @@ print $queue->xTasksWaitingToSend.uxNumberOfItems
 
 ## 离线识别候选内核与估算栈用量
 
-用匹配工具链的 GNU nm 导出 POSIX 格式的已定义符号。以核对过的 nm 可执行路径作为 command，以 ["--format=posix", "--defined-only", "build/firmware.elf"] 作为 args。从工具回执取完整 stdout，保存为工作区内的 UTF-8 文本 firmware-symbols.txt，stderr 单独保留。再用 Python 3.10+ 执行下方参数数组，替换脚本的绝对路径。 [取证脚本](../scripts/rtos_evidence.py)
+用匹配工具链的 GNU nm 导出 POSIX 格式的已定义符号。以核对过的 nm 可执行路径作为 command，以 ["--format=posix", "--defined-only", "build/firmware.elf"] 作为 args。从工具回执取完整 stdout，保存为工作区内的 UTF-8 文本 firmware-symbols.txt，stderr 单独保留。再用 Python 3.10+ 执行下方参数数组。示例中的 `<skill-dir>` 取自 `read_skill(name="rtos-debug")` 回执的 `Directory`。用工程目录作为工作目录，将脚本的绝对路径作为独立参数传给 Python。 [取证脚本](../scripts/rtos_evidence.py)
 
 ~~~json
-["-B", "<Skill目录>/scripts/rtos_evidence.py", "identify", "firmware-symbols.txt"]
+["-B", "<skill-dir>/scripts/rtos_evidence.py", "identify", "firmware-symbols.txt"]
 ~~~
 
 JSON 会列出匹配的特征符号和候选内核。若有多个匹配、无匹配或符号清单为空，结合构建证据确认。特征符号可表明相应代码参与链接，内核是否启动需要其他证据。
@@ -57,7 +57,7 @@ JSON 会列出匹配的特征符号和候选内核。若有多个匹配、无匹
 若移植层和配置已确认启用了栈填充且已知填充字节，从调试数据或构建产物确定可用栈边界，排除保护区和保留区。在目标停机时用 `dump binary memory stack.bin LOW HIGH` 导出获授权的地址范围，上界不包含在内。也可使用恰好包含该范围的已有文件。记录原始转储标识。
 
 ```sh
-python -B scripts/rtos_evidence.py stack-fill stack.bin --size 1024 --growth down --fill 0xa5
+python -B "<skill-dir>/scripts/rtos_evidence.py" stack-fill stack.bin --size 1024 --growth down --fill 0xa5
 ```
 
 将示例中的大小和填充值替换为实际可用栈大小、移植层规定的栈增长方向和已核对的字节值。脚本从栈的未使用端统计连续填充字节。向低地址增长时从低地址端统计，向高地址增长时从高地址端统计。结果为估算。未写入的保留字、恰好等于填充值的数据以及关闭栈初始化都会影响解读。匹配字节数为零时，可能是栈耗尽、边界错误或填充值有误，需结合其他证据。多次可比采样时保留观测到的最小剩余填充量。判断溢出时，应核对内核或硬件给出的溢出证据。

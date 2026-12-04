@@ -1,5 +1,23 @@
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { stalePreviousBuilds } from '../scripts/lib/build-retention.mjs'
+import { cleanObsoleteDesktopArtifacts, stalePreviousBuilds } from '../scripts/lib/build-retention.mjs'
+import { createRunTemp } from '../scripts/lib/run-temp.mjs'
+
+it('cleans old Windows installers and unpacked backups while keeping current outputs', () => {
+  const run = createRunTemp('pack')
+  try {
+    const backup = join(run.path, 'win-unpacked-prev-123')
+    mkdirSync(backup)
+    writeFileSync(join(backup, 'old.exe'), '')
+    const current = ['McuStudio-Harness-Setup-0.0.0-x64.exe', 'McuStudio-Harness-Setup-0.0.0-x64.exe.blockmap', 'custom.exe']
+    const stale = ['Agent-Desktop-Setup-0.0.0-x64.exe', 'Agent-Desktop-Setup-0.0.0-x64.exe.blockmap']
+    for (const name of [...current, ...stale]) writeFileSync(join(run.path, name), '')
+    mkdirSync(join(run.path, 'win-unpacked'))
+    cleanObsoleteDesktopArtifacts(run.path)
+    expect(readdirSync(run.path).sort()).toEqual([...current, 'win-unpacked'].sort())
+  } finally { run.dispose() }
+})
 
 describe('stalePreviousBuilds', () => {
   it('keeps only the newest previous build by numeric timestamp', () => {

@@ -155,6 +155,39 @@ it('discovers every bundled embeddedskills entry without the knowledge or manage
   ]))
 })
 
+it('discovers and runs a bundled Skill from the installed resources directory', async ({ skip }) => {
+  const workspace = fixture.temp()
+  const python = await resolveEmbeddedPython({ path: process.env.PATH ?? '', workspace })
+  if (python === undefined) return skip()
+  const embeddedSkillsRoot = join(fixture.temp(), 'resources', 'embeddedskills')
+  const skillRoot = join(embeddedSkillsRoot, 'packaged-fixture')
+  const skillFile = join(skillRoot, 'SKILL.md')
+  const script = join(skillRoot, 'scripts', 'fixture.py')
+  mkdirSync(dirname(script), { recursive: true })
+  mkdirSync(join(skillRoot, 'references'))
+  writeFileSync(skillFile, '---\nname: packaged-fixture\ndescription: A bundled diagnostic fixture.\n---\n')
+  writeFileSync(join(skillRoot, 'references', 'guide.md'), 'Packaged reference.')
+  writeFileSync(script, 'print("PACKAGED_SKILL_SCRIPT_OK")\n')
+  const service = await fixture.open(workspace, [
+    { toolCalls: [{ id: 'guide', name: 'read_skill', arguments: { name: 'packaged-fixture', path: 'references/guide.md' } }] },
+    { toolCalls: [{ id: 'execute', name: 'exec_command', arguments: { command: 'python', args: ['-B', script], sandboxMode: 'workspace-write' } }] },
+    { text: 'Ready.' },
+  ], { env: { MCU_EMBEDDED_SKILLS_ROOT: embeddedSkillsRoot, MCU_PYTHON: python }, projectResources: [] })
+  await service.start()
+  const { workspaceId, sessionId } = service.snapshot().coding!
+  const catalog = await service.codingQuery({ kind: 'skills', context: { hostInstanceId: 'fixture', workspaceId, sessionId } }, [])
+  expect(catalog.kind).toBe('skills')
+  if (catalog.kind !== 'skills') return
+  expect(catalog.skills.find(skill => skill.name === 'packaged-fixture')?.filePath).toBe(skillFile)
+  expect(await service.prompt('Run the bundled diagnostic fixture')).toBe(true)
+  expect(service.snapshot().pending).toHaveLength(0)
+  const blocks = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
+  expect(blocks).toEqual(expect.arrayContaining([
+    expect.objectContaining({ toolCallId: 'guide', result: expect.stringContaining(`Directory: ${skillRoot}\nFile: references/guide.md\nPackaged reference.`) }),
+    expect.objectContaining({ toolCallId: 'execute', result: expect.stringContaining('PACKAGED_SKILL_SCRIPT_OK') }),
+  ]))
+}, 15_000)
+
 it.each([128_000, 32_000])('keeps MCU entries in the provider request at %i tokens', async contextWindow => {
   const root = fixture.temp()
   const preview = fixture.temp()

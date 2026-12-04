@@ -2,7 +2,7 @@
 import type { ApprovalComposerProps } from './contract/slots.ts'
 
 /**
- * Render the shared card using the tool approval's one-shot decision policy.
+ * Render the shared card with the choices attached to this tool approval.
  * @param props Selector-matched request and standard Slot props.
  * @returns The approval composer takeover.
  */
@@ -15,6 +15,10 @@ export function ApprovalPanel(props: ApprovalComposerProps) {
     ...(approval.callId === undefined ? {} : { callId: approval.callId }),
     canAnswer: () => approval.answerable,
     onAllow: () => approval.answer('allowed-once'),
+    ...(approval.canRememberBuild ? {
+      alwaysLabel: props.t('allowBuildForSession'),
+      onAlways: () => approval.answer('allowed-build'),
+    } : {}),
     onReject: () => approval.answer('rejected'),
   })
 }

@@ -139,3 +139,13 @@ export function parseFileLink(value: string): { path: string; line?: number } | 
   if (!Number.isSafeInteger(line) || !Number.isSafeInteger(end) || line < 1 || end < line) return { path }
   return { path, line }
 }
+
+/** Shorten a label that repeats its destination, keeping any authored line suffix. */
+export function compactFileLinkLabel(label: string, path: string): string {
+  const separator = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+  if (separator < 0 || separator === path.length - 1) return label
+  const location = label.slice(path.length)
+  if (label.slice(0, path.length).replaceAll('\\', '/') !== path.replaceAll('\\', '/')
+    || !/^(?::\d+(?:[-:]\d+)?|#L\d+(?:-L\d+)?)?$/u.test(location)) return label
+  return label.slice(separator + 1)
+}

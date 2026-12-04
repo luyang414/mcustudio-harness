@@ -6,10 +6,10 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   fetchStudioAssetArchive,
   fetchStudioAssetCatalog,
-  mergeStudioAssetRows,
   parseStudioAssetCatalog,
   type StudioAssetCatalogEntry,
 } from '../src/studio-assets.ts'
+import { mergeStudioAssetRows } from '../src/project-creation-ui.ts'
 
 const bytes = Buffer.from('fixture archive')
 const sha256 = `sha256:${createHash('sha256').update(bytes).digest('hex')}`

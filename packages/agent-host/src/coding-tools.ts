@@ -653,7 +653,7 @@ export function createCodingTools(options: CodingToolsOptions): ToolDefinition[]
             if (authorized || abort?.aborted || executable === undefined || request.executable !== executable || !ledger.matches(toolCallId, params)) return 'denied'
             authorized = true
             options.onEnforcement?.({ mode: 'danger-full-access', level: 'unrestricted', reasons: [options.mode === 'danger-full-access'
-              ? 'danger-full-access: 用户已启用完全权限，无 OS 隔离' : 'danger-full-access: 单次批准，无 OS 隔离'] })
+              ? 'danger-full-access: 用户已启用完全权限，无 OS 隔离' : 'danger-full-access: 本次调用已授权，无 OS 隔离'] })
             return 'approved'
           },
         }) : commandExecutor()

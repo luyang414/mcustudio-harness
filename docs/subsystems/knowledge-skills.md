@@ -39,7 +39,7 @@
 
 - `mcustudio.json` 的 `knowledgeSkills[]` 固定 `skillId + version + contentFingerprint`；同一 `skillId` 只允许一条。
 - 锁定时校验 `hardware.part` 属于该 Skill 的 `target.parts`，且 `packageName` 等于该料号 `pins.json.package`；不匹配拒绝写入工程锁。
-- 已有工程关联时事务同时登记本机工程引用，并排他创建或原子更新 `mcustudio.json` 的 `hardware` 与 `knowledgeSkills[]`。换绑替换 MCU 知识包条目，保留其他领域的绑定和工程字段。已有工程目录内的源码、IDE 工程与构建清单不参与写入。
+- 已有工程关联时事务同时登记本机工程引用，并原子写入 `mcustudio.json` 的 `hardware` 与 `knowledgeSkills[]`，同步已有的 `project.chip`。`projectCreation` 记录创建时的料号与封装。构建配置以实际 IDE 工程或构建清单为准。
 - `hardware.part` / `hardware.packageName` 描述查询目标，`knowledgeTargets[]` 描述要覆盖的领域；三者不与锁混用。
 - `mcustudio.json` 的可选 `clock` 节包含 `format: "mcu-clock-config/1"`、`part`、`packageName` 和 `values`。键是 `clock.json` 节点 ID，值是档位值或以 Hz 表示的源频率。`clock` 目标及 `hardware` 已登记的料号、封装必须与请求一致。硬件视图用已登记的 `clock.values` 经 `clock-resolve` 推导，缺少输入时显示未知。接入外设时，以当前源码和构建目标确认实际配置。
 - 工程锁是当前知识包版本的唯一来源。排队消息在实际派发时读取工程锁并按新一轮目录校验 Skill 命令；`steer` 沿用正在执行的轮次。同一轮内固定知识包版本、料号、封装和默认时钟输入；开轮时没有默认时钟，该轮不补读之后写入的 `clock`。
@@ -71,6 +71,16 @@
 - 硬件视图读取前和发布前都复核当前版本与指纹。在工程锁预览中，版本锁、料号或封装变化会使在途视图过期。
 - SDK 扫描有文件数、字节数和命中数上限；超出时返回 `truncated: true`。可用 `path` 前缀缩小范围。
 - 取证工具是只读工具，可在只读、计划模式和只读子智能体使用；`knowledge_query` 仍受执行门禁。
+
+## 板卡证据
+
+固件工程的 `mcustudio.json` 用 `boardBinding` 指向生效板卡和确认时的 MCU、封装、构建入口及目标。工程内 `.mcustudio/boards/<snapshot-id>/` 保留原始 `source.net`、`netlist.json` 和 `metadata.json`，以及选用的 `status-report.txt`。元数据记录解析器、导出范围依据和文件摘要。重新导入后保留旧快照，迁移工程时一起带上配置和快照目录。
+
+每个工程保留一条生效绑定。输入为 Altium 整工程 Protel2，构建目标可选 Keil、IAR 的具名目标或 Makefile 入口的默认目标。
+
+MCU 会话从用户送达的消息接收本机 `.NET` 路径，读取和解析成功后保留临时原始字节及解析结果。只读 `mcu_netlist` 分页查询这份预览的器件、物理引脚和对端。会话引用展开和工具参数都不能授权读取其他本机网表。会话中的关联入口复用预览的原始字节与摘要，确认后才发布工程绑定。
+
+MCU 会话每轮校验引用、文件指纹、工程 MCU 和构建目标，轮内固定已读版本。只读 `mcu_board` 要求传入本次确定的构建目标，按物理脚返回网络、对端和原网表行号。结果带快照 ID、指纹和适用的会话知识包版本，便于追溯。快照丢失或指纹不符时查询返回不可用。原始快照只保存 EDA 导出的事实，知识包版次和现场接线随各自证据核对。
 
 ## 卸载与引用
 

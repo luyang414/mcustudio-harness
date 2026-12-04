@@ -25,7 +25,7 @@ import type {} from 'mdast-util-math'
 import { normalizeUri } from 'micromark-util-sanitize-uri'
 import type { CodeToolbarLabels } from '../CodeToolbar.tsx'
 import { CodeBlock } from './CodeBlock.tsx'
-import { isExplicitFilePath, parseFileLink, singleLocalPath } from './file-link.ts'
+import { compactFileLinkLabel, isExplicitFilePath, parseFileLink, singleLocalPath } from './file-link.ts'
 import { renderTexToReact } from './katex.tsx'
 import { LinkIconMedium, classifyLinkPath } from '../LinkIcon.tsx'
 import { useMarkdownDelegate } from './MarkdownDelegate.tsx'
@@ -648,7 +648,7 @@ function renderAnchor(url: string, children: ReactNode[], key: Key, glyph = true
 function MarkdownFileLink({ file, glyph, children }: {
   readonly file: { path: string; line?: number }
   readonly glyph: boolean
-  readonly children: ReactNode[]
+  readonly children: ReactNode
 }): ReactNode {
   const { openFile, fileImages, getTriggerProps } = useMarkdownDelegate()
   const [load] = useState(nextImageLoad)
@@ -657,6 +657,7 @@ function MarkdownFileLink({ file, glyph, children }: {
   const preview = glyph && classifyLinkPath(file.path) === 'image' ? fileImages : undefined
   const resolved = preview?.resolve(file.path)
   const src = resolved === undefined ? undefined : freshImageUrl(resolved, load)
+  const label = Array.isArray(children) && children.length === 1 ? children[0] : children
   const anchor = (
     <button
       type="button"
@@ -666,7 +667,7 @@ function MarkdownFileLink({ file, glyph, children }: {
       onClick={() => { openFile(file.path, file.line === undefined ? undefined : { line: file.line }) }}
     >
       {glyph && <LinkIconMedium kind={classifyLinkPath(file.path)} className={css.linkIcon} />}
-      {children}
+      {typeof label === 'string' ? compactFileLinkLabel(label, file.path) : children}
     </button>
   )
   if (src === undefined || preview === undefined) return anchor

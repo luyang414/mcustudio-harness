@@ -65,6 +65,30 @@ describe('工程资料持久化', () => {
     expect(readFileSync(file, 'utf8')).toBe(saved)
   })
 
+  it('换绑同步现有 project.chip，保留原始创建回执和 IDE 工程', () => {
+    const pin = { skillId: 'kb-mcu-puya-py32f072e', version: '1.0.0', contentFingerprint: `sha256:${'a'.repeat(64)}` }
+    const oldHardware = { part: 'PY32F072C1BT7-E', packageName: 'LQFP48' }
+    const project = { name: 'Demo', chip: oldHardware.part, toolchain: 'IAR', sdk: { version: '1.1.2' } }
+    const projectCreation = { part: oldHardware.part, package: oldHardware.packageName, planHash: 'original-plan' }
+    const ide = join(root, 'demo.ewp')
+    const ideProject = '<project><configuration><name>Debug</name></configuration></project>'
+    writeFileSync(ide, ideProject)
+    writeFileSync(file, JSON.stringify({ schemaVersion: 1, hardware: oldHardware, project, projectCreation, knowledgeSkills: [pin] }))
+
+    const associate = () => prepareProjectKnowledgeAssociation(root, hardware, pin, readProjectDetailsSnapshot(root).detailsRevision!).save()
+    associate()
+    const saved = readFileSync(file, 'utf8')
+    expect(JSON.parse(saved)).toEqual({
+      schemaVersion: 1, hardware, project: { ...project, chip: hardware.part }, projectCreation, knowledgeSkills: [pin],
+    })
+    expect(readFileSync(ide, 'utf8')).toBe(ideProject)
+
+    // A repeated confirmation also repairs files partially updated by older versions.
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(saved), project }))
+    associate()
+    expect(JSON.parse(readFileSync(file, 'utf8')).project.chip).toBe(hardware.part)
+  })
+
   it('按工程保存并重读料号与封装', () => {
     writeFileSync(file, JSON.stringify(VALID))
     const other = join(fixture, 'other')

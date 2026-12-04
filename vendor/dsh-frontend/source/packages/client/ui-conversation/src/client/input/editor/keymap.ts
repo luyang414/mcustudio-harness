@@ -294,8 +294,18 @@ export function registerComposerKeymap(editor: LexicalEditor, handlers: Composer
           directories.add(file)
         }
       }
-      if (files.length > 0) handlers.intakeFiles(files, directories.size === 0 ? undefined : directories)
       const text = clipboardData.getData('text/plain')
+      const host = (globalThis as typeof globalThis & {
+        localDshHost?: { boardNetlistPasteText?(text: string, file: File): string | undefined }
+      }).localDshHost
+      const file = files.length === 1 && directories.size === 0 ? files[0] : undefined
+      const netlistPath = file === undefined ? undefined : host?.boardNetlistPasteText?.(text, file)
+      if (netlistPath !== undefined) {
+        event.preventDefault()
+        handlers.pasteText(netlistPath)
+        return true
+      }
+      if (files.length > 0) handlers.intakeFiles(files, directories.size === 0 ? undefined : directories)
       if (text === '') {
         if (files.length === 0) return false
         event.preventDefault()

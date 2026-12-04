@@ -1,9 +1,13 @@
-import { existsSync, lstatSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { parseEnv } from 'node:util'
 
-export function stageDesktopAccountEnv(stage, base) {
-  if (!base?.trim()) return
-  const url = URL.parse(base.trim())
+export function stageDesktopAccountEnv(stage, envFile) {
+  const base = existsSync(envFile)
+    ? parseEnv(readFileSync(envFile, 'utf8')).MCU_ACCOUNT_API_BASE?.trim()
+    : undefined
+  if (!base) throw new Error('打包需要在仓库根 .env 中设置 MCU_ACCOUNT_API_BASE')
+  const url = URL.parse(base)
   if (url === null || !['http:', 'https:'].includes(url.protocol)
     || url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
     throw new Error('MCU_ACCOUNT_API_BASE 必须是无账号、查询参数和片段的 HTTP 或 HTTPS 地址')

@@ -61,6 +61,7 @@
     "@agent-desktop/tool-registry": "workspace:*",
     "@agent-desktop/verifier": "workspace:*",
     "diff": "^9.0.0",
+    "fast-xml-parser": "5.11.1",
     "image-dimensions": "2.6.0"
   },
   "optionalDependencies": {

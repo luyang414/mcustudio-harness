@@ -1,6 +1,7 @@
 /** 最小 preload：只暴露视图与动作；参数由主进程用协议再校验一次。 */
 
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import { boardImportPathFromText, isBoardImportPath } from '@agent-desktop/desktop-protocol'
 import type {
   CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
@@ -16,6 +17,17 @@ import type { AccountApi } from './account-contract.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 /** Runtime dependencies are bundled into preload.bundle.cjs before launching the sandbox. */
 type CaptionMenuName = 'application' | 'edit'
+
+function boardNetlistPasteText(text: string, file: File): string | undefined {
+  if (typeof text !== 'string' || typeof file?.name !== 'string' || !/\.net$/iu.test(file.name)) return undefined
+  if (boardImportPathFromText(text) !== undefined) return text
+  const clipboardText = text.trim()
+  if (clipboardText !== '' && clipboardText !== file.name) return undefined
+  try {
+    const path = webUtils.getPathForFile(file)
+    return isBoardImportPath(path) ? path : undefined
+  } catch { return undefined }
+}
 
 function installWindowsMenu(): { update(): void; dispose(): void } {
   const host = document.createElement('div')
@@ -300,6 +312,7 @@ const api = Object.freeze({
     associateProjectKnowledge: (input: unknown): Promise<void> => ipcRenderer.invoke('desktop:project-knowledge-associate', input),
     boardImport: {
       pick: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-pick', input),
+      sessionDraft: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-session', input),
       setReport: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-report', input),
       review: (input: unknown): Promise<unknown> => ipcRenderer.invoke('desktop:board-import-review', input),
       discard: (input: unknown): Promise<void> => ipcRenderer.invoke('desktop:board-import-discard', input),
@@ -338,6 +351,8 @@ const api = Object.freeze({
     }),
     studioAssets: Object.freeze<StudioAssetCatalogApi>({
       catalog: () => ipcRenderer.invoke('desktop:studio-assets-catalog'),
+      snapshot: () => ipcRenderer.invoke('desktop:studio-assets-snapshot'),
+      installed: () => ipcRenderer.invoke('desktop:studio-assets-installed'),
       removeTemplate: input => ipcRenderer.invoke('desktop:studio-assets-remove-template', input),
       download: input => ipcRenderer.invoke('desktop:studio-assets-download', input),
     }),
@@ -379,6 +394,7 @@ if (process.argv.includes('--local-dsh-host')) {
     syncWindowsAppearance()
     contextBridge.exposeInMainWorld('localDshHost', Object.freeze({
       studioDesktop,
+      ...(studioDesktop ? { boardNetlistPasteText } : {}),
       getView: api.getView,
       onView: api.onView,
       account: api.account,

@@ -230,6 +230,16 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (result === undefined) throw new RpcError('not-found', 'Attachment not available in this session')
         return result
       }
+      case 'codingBoardImportChunk': {
+        const input = parsed.value as MethodParams['codingBoardImportChunk']
+        const snapshot = current.snapshot()
+        if (!matchesCodingContext(hello?.hostInstanceId, snapshot.coding, input.context) || snapshot.session.status !== 'ready') {
+          throw new RpcError('not-found', 'Inactive netlist preview context')
+        }
+        const chunk = (current as Partial<CodingService>).boardImportChunk?.(input.id, input.index)
+        if (chunk === undefined) throw new RpcError('not-found', 'Netlist preview is no longer available')
+        return chunk
+      }
       case 'codingAction': {
         const input = parsed.value as CodingAction
         const snapshot = current.snapshot()
@@ -262,7 +272,8 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
             case 'decide': {
               const pending = snapshot.pending.find(item => item.id === input.approvalId && item.runId === input.runId)
               if (input.turnId !== coding.activeTurnId || pending === undefined) throw new RpcError('not-found', 'The Coding approval has ended')
-              if (current.decide(input.approvalId, input.decision)) return { sessionId: coding.sessionId }
+              if (input.decision === 'approved-build' && pending.canRememberBuild !== true) break
+              if ((current as CodingService).decide(input.approvalId, input.decision)) return { sessionId: coding.sessionId }
               break
             }
             case 'prompt': {

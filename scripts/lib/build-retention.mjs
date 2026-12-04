@@ -1,3 +1,6 @@
+import { readdirSync, realpathSync, rmSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
 /**
  * 打包产物保留策略的纯函数：从 dist/desktop 的目录名里挑出该清理的旧 win-unpacked 备份。
  *
@@ -17,4 +20,21 @@ export const stalePreviousBuilds = (names, keep = 1) => {
     .sort((a, b) => a.timestamp - b.timestamp)
   const removeCount = Math.max(0, builds.length - keep)
   return builds.slice(0, removeCount).map(({ name }) => name)
+}
+
+const legacyInstaller = /^Agent-Desktop-Setup-\d+\.\d+\.\d+-x64\.exe(?:\.blockmap)?$/u
+
+/** Remove only artifacts from the old installer name and the unpacked build backups. */
+export function cleanObsoleteDesktopArtifacts(directory) {
+  const output = resolve(directory)
+  if (realpathSync.native(output) !== output) throw new Error(`Unexpected desktop output directory: ${output}`)
+  const entries = readdirSync(output, { withFileTypes: true })
+  const backups = stalePreviousBuilds(entries.filter(entry => entry.isDirectory()).map(entry => entry.name), 0)
+  const installers = entries.filter(entry => entry.isFile() && legacyInstaller.test(entry.name)).map(entry => entry.name)
+  for (const name of [...backups, ...installers]) {
+    const path = join(output, name)
+    if (realpathSync.native(path) !== path) throw new Error(`Unexpected obsolete desktop artifact path: ${path}`)
+    rmSync(path, { recursive: backups.includes(name), force: true, maxRetries: 3 })
+  }
+  return [...backups, ...installers]
 }
