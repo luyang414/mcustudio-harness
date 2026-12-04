@@ -111,7 +111,7 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(bridges['mcuDesktop']!)).toEqual(['mcu'])
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
-        'associateProjectKnowledge', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
+        'associateProjectKnowledge', 'boardImport', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
         'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets',
       ])
       await mcu.listFonts()
@@ -145,6 +145,21 @@ describe('sandbox preload bundle', () => {
       expect(requests.at(-1)).toEqual(['desktop:studio-assets-remove-template', template])
       expect(mcu.projectCreation).toBeDefined()
       const projectRoot = 'D:\\project'
+      const boardContext = { projectRoot, detailsRevision: null }
+      const draft = { ...boardContext, id: 'board-draft' }
+      const review = {
+        ...draft, componentRef: 'U18', target: null, boardName: 'START', boardRevision: 'V2', scopeConfirmed: false, confirm: false,
+      }
+      await mcu.boardImport!.pick(boardContext)
+      await mcu.boardImport!.setReport({ ...draft, remove: false })
+      await mcu.boardImport!.review(review)
+      await mcu.boardImport!.discard({ projectRoot, id: draft.id })
+      expect(requests.slice(-4)).toEqual([
+        ['desktop:board-import-pick', boardContext],
+        ['desktop:board-import-report', { ...draft, remove: false }],
+        ['desktop:board-import-review', review],
+        ['desktop:board-import-discard', { projectRoot, id: draft.id }],
+      ])
       expect(Object.keys(mcu.projectCreation!)).toEqual(['preview', 'create', 'cancelPreview', 'readReceipt'])
       await mcu.projectCreation!.readReceipt(projectRoot)
       expect(requests.at(-1)).toEqual(['desktop:project-creation-receipt', { projectRoot }])

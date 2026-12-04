@@ -113,6 +113,7 @@ MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**r
 | 🔌 通信 | **terminal-session** | Agent 终端，内置 SSH、串口和本地进程 | `exec` `start` `send` `read` `serial` `ssh` |
 | 🎯 规划 | **firmware-workflow** | 只读工程发现、命令规划和诊断 | `plan` `diagnose` |
 | 🧭 流程 | **embedded-product-planning** | 完整产品或样机的研发导航：需求、选型、拆解、接线、单模块、联调 | 按需读取 `references/` |
+| 板卡资料 | **altium-board-import** | 指导导出 Altium 整工程 Protel2 网表并核对来源 | [导出及核对](altium-board-import/SKILL.md) |
 
 > [!TIP]
 > `Keil / GCC` 与 `J-Link / OpenOCD / probe-rs` 可自由正交组合，六种搭配均可开箱即用。

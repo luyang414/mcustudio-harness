@@ -66,7 +66,7 @@ pnpm skills:eval:live:suite --authorize-live --model beam-free --suites all --tr
 pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/skills-eval/<candidate>
 ```
 
-`skills:eval` 是 fake smoke；`skills:eval:corpus` 只校验 L3a 语料计数、覆盖和确定性路由，不调用模型。`skills:eval:live:suite` 顺序跑 L3a 正向 30、L3a 负向 60、L3b 35、L3c 10、L3d 5，并为每个 suite 写独立 report 和合并 `suite-summary.json`；每个 suite 附 `gates`：trigger ≥90%、critical 100%、负向 Wilson 上限 ≤5%（≥60 场景）、entry ≥95%、veto 0、error 0；32k recall 字段仅保留历史兼容。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行；默认固定 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作；`old-skill` 使用快照目录加载旧版正文。
+`skills:eval` 是 fake smoke。`skills:eval:corpus` 离线校验语料计数、覆盖和确定性路由。`skills:eval:live:suite` 顺序跑 L3a 正向、L3a 负向、L3b、L3c、L3d，并为每个 suite 写独立 report 和合并 `suite-summary.json`。每个 suite 的 `gates` 包括 trigger ≥90%、critical 100%、负向 Wilson 上限 ≤5%（≥60 场景）、entry ≥95%、veto 0、error 0。32k recall 字段仅用于历史兼容。`skills:eval:live` 必须带 `--authorize-live`，且只能在用户明确授权后运行，默认使用 OpenCode Go `opencode-go` / `deepseek-v4.1-flash`，推理档 `high`。`skills:eval:compare` 读取两个 run 目录的 `summary.json`/`manifest.json`，按 `caseId + trial` 配对，输出 pass 率、critical lift、回归/改进 case 和 metrics 差值。`without-skill` 跳过 `scripted` 中的 `read_skill` 和 `entry`/`references` 断言，用于无 Skill 基线动作。`old-skill` 使用快照目录加载旧版正文。
 
 ## Case v1
 
@@ -137,7 +137,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 ## L3a Corpus
 
-`corpus/l3a.tune.jsonl` 和 `corpus/l3a.holdout.jsonl` 每行一条 Case v1，不写 `scripted`；live 必须由真实模型产生动作。当前 90 条：30 正向 + 60 负向，72 tune / 18 holdout，23 个 embedded Skill 全部有正向和负向覆盖，全部跑 128k，42 条 `en-US`。`trigger-only` fixture 不声明任何命令。
+`corpus/l3a.tune.jsonl` 和 `corpus/l3a.holdout.jsonl` 每行一条 Case v1。L3a 使用 128k 和 `trigger-only` fixture，由真实模型在 live 运行时产生动作。用 `pnpm skills:eval:corpus` 查看当前语料数量、语言分布和内置 Skill 的正负向覆盖。
 
 `pnpm skills:eval:corpus` 只做确定性预检：计数、Skill 覆盖、正向 top3。负向 top3 命中作为 warning 报告，最终误触发以 live 的 `expect.skills.forbidden` 为准。
 

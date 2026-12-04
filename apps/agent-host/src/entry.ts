@@ -63,6 +63,7 @@ function defaultService(hello: HelloFrame, env: NodeJS.ProcessEnv): HostService 
     return createCodingService({
       workspaceRoot: hello.workspaceRoot,
       sessionId: hello.sessionId,
+      ...(hello.createInitialSession === true ? { createInitialSession: true } : {}),
       runId: `run-${Date.now().toString(36)}`,
       ...(env.MCU_TASK_PROMPT?.trim() === undefined || env.MCU_TASK_PROMPT?.trim() === ''
         ? {}
@@ -150,8 +151,13 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (snapshot.session.status !== 'ready' || snapshot.coding === undefined) {
           throw new RpcError('not-ready', 'Workspace files require a ready Coding session')
         }
-        try { return workspaceFiles(hello.workspaceRoot, input) }
-        catch { throw new RpcError('not-found', 'Workspace path cannot be previewed') }
+        const result = await workspaceFiles(hello.workspaceRoot, input).catch(() => {
+          throw new RpcError('not-found', 'Workspace path cannot be previewed')
+        })
+        if (service !== current || !matchesCodingContext(hello.hostInstanceId, current.snapshot().coding, input.context)) {
+          throw new RpcError('not-found', 'Workspace file context changed')
+        }
+        return result
       }
       case 'codingKnowledge': {
         const input = parsed.value as MethodParams['codingKnowledge']
@@ -327,7 +333,7 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               break
             }
             case 'renameSession':
-              if (await current.renameSession?.(coding.sessionId, input.name)) return { sessionId: coding.sessionId }
+              if (await current.renameSession?.(input.targetSessionId ?? coding.sessionId, input.name)) return { sessionId: coding.sessionId }
               break
             case 'abort':
               if (input.turnId !== coding.activeTurnId) throw new RpcError('not-found', 'The Coding turn has ended')

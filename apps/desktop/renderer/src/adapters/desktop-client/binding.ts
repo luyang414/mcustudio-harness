@@ -4,7 +4,7 @@ import type { McuDesktopApi } from '../../api'
 export function bindDesktopView(
   api: Pick<McuDesktopApi, 'getView' | 'onView'>,
   sink: { accept(view: DesktopView): void; reportError(error: unknown): void },
-): { readonly ready: Promise<void>; dispose(): void } {
+): { readonly ready: Promise<void>; accept(view: DesktopView): void; dispose(): void } {
   let disposed = false
   let current: DesktopView | undefined
   const accept = (view: DesktopView): void => {
@@ -25,6 +25,7 @@ export function bindDesktopView(
   })()
   return {
     ready,
+    accept,
     dispose() {
       if (disposed) return
       disposed = true

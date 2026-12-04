@@ -8,7 +8,7 @@ import { resolveEmbeddedPython } from '../src/embedded-python.js'
 const fixture = codingFixture()
 
 const bundledNames = [
-  'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
+  'altium-board-import', 'can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'firmware-workflow', 'gcc', 'iar',
   'instrument-control', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus',
   'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial',
   'static-analysis', 'terminal-session',
@@ -113,6 +113,7 @@ it('reads the Host-provided tool configuration under workspace-write', async ({ 
 
 it('discovers every bundled embeddedskills entry without the knowledge or managed build tools', async () => {
   const service = await fixture.open(fixture.temp(), [
+    { toolCalls: [{ id: 'altium-guide', name: 'read_skill', arguments: { name: 'altium-board-import' } }] },
     { toolCalls: [{ id: 'build-guide', name: 'read_skill', arguments: { name: 'firmware-workflow', path: 'references/session-build.md' } }] },
     { toolCalls: [{ id: 'keil-guide', name: 'read_skill', arguments: { name: 'keil' } }] },
     { toolCalls: [{ id: 'execution-guide', name: 'read_skill', arguments: { name: 'firmware-workflow', path: 'references/execute.md' } }] },
@@ -144,6 +145,7 @@ it('discovers every bundled embeddedskills entry without the knowledge or manage
   expect(await service.prompt('Build and debug the firmware')).toBe(true)
   const results = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
   expect(results).toEqual(expect.arrayContaining([
+    expect.objectContaining({ toolCallId: 'altium-guide', result: expect.stringContaining('Netlist For Project') }),
     expect.objectContaining({ toolCallId: 'build-guide', result: expect.stringContaining('用 `exec_command` 执行') }),
     expect.objectContaining({ toolCallId: 'keil-guide', result: expect.stringContaining('scripts/keil_build.py') }),
     expect.objectContaining({ toolCallId: 'execution-guide', result: expect.stringContaining('构建、烧录和调试的执行顺序') }),

@@ -113,6 +113,7 @@ The MCU Studio bundle adds **iar**, **makefile**, **platformio**, **esp-idf**, *
 | 🔌 Communication | **terminal-session** | Agent terminal for SSH, serial and local processes | `exec` `start` `send` `read` `serial` `ssh` |
 | 🎯 Planning | **firmware-workflow** | Read-only project discovery, planning and diagnostics | `plan` `diagnose` |
 | 🧭 Workflow | **embedded-product-planning** | Product or sample development navigation: requirements, selection, decomposition, wiring, module bring-up, integration | Load `references/` as needed |
+| Board data | **altium-board-import** | Export an Altium project-wide Protel2 netlist and check its provenance | [Export and verify](altium-board-import/SKILL.md) |
 
 > [!TIP]
 > `Keil / GCC` and `J-Link / OpenOCD / probe-rs` can be freely combined orthogonally — all six combinations work out of the box.

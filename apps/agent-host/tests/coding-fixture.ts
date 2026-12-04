@@ -27,7 +27,7 @@ export function codingFixture() {
       roots.push(root)
       return root
     },
-    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; noPreferenceDir?: boolean; failProvider?: string; baseline?: CodingServiceDeps['baseline']; beforeMarkAttempted?: CodingServiceDeps['beforeMarkAttempted'] } = {}) {
+    async open(root: string, turns: readonly FakeTurn[] = [{ text: 'ok' }], options: { sessionId?: string; createInitialSession?: true; env?: NodeJS.ProcessEnv; vision?: boolean; reasoning?: boolean; contextWindow?: number; model?: 'injected' | null; realModelBinding?: boolean; projectResources?: readonly string[]; requests?: unknown[]; noPreferenceDir?: boolean; failProvider?: string; baseline?: CodingServiceDeps['baseline']; beforeMarkAttempted?: CodingServiceDeps['beforeMarkAttempted'] } = {}) {
       const fake = await createFakeModel(turns, options)
       models.push(fake)
       const injected = options.model !== null
@@ -58,7 +58,9 @@ export function codingFixture() {
       const env = options.noPreferenceDir === true
         ? { ...options.env, ...stateRootEnv }
         : { ...options.env, ...stateRootEnv, MCU_PREFERENCE_DIR: preferences }
-      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run', ...(injected ? { model: config } : {}) }, env, {
+      const service = createCodingService({ workspaceRoot: root, sessionId: options.sessionId ?? 'test-session', runId: 'test-run',
+        ...(options.createInitialSession === true ? { createInitialSession: true } : {}), ...(injected ? { model: config } : {}),
+      }, env, {
         ...dependencies, ...(options.projectResources === undefined ? {} : { projectResourceGrants: () => grants }),
         ...(options.baseline === undefined ? {} : { baseline: options.baseline }),
         ...(options.beforeMarkAttempted === undefined ? {} : { beforeMarkAttempted: options.beforeMarkAttempted }),

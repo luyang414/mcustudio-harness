@@ -204,6 +204,7 @@ export interface HelloFrame {
   readonly workspaceRoot: string
   readonly mode: SessionMode
   readonly sessionId: string
+  readonly createInitialSession?: boolean
 }
 
 export interface CallFrame {
@@ -643,6 +644,7 @@ export function parseMainFrame(value: unknown): Result<MainFrame> {
     const record = recordAt(value, 'frame')
     const kind = record['t']
     if (kind === 'hello') {
+      const createInitialSession = optionalAt(record['createInitialSession'], 'frame.createInitialSession', boolAt)
       return {
         t: 'hello',
         protocol: protocolAt(record, 'frame'),
@@ -650,6 +652,7 @@ export function parseMainFrame(value: unknown): Result<MainFrame> {
         workspaceRoot: pathAt(presentAt(record, 'workspaceRoot', 'frame'), 'frame.workspaceRoot'),
         mode: enumAt(presentAt(record, 'mode', 'frame'), 'frame.mode', SESSION_MODES),
         sessionId: idAt(presentAt(record, 'sessionId', 'frame'), 'frame.sessionId'),
+        ...(createInitialSession === undefined ? {} : { createInitialSession }),
       }
     }
     if (kind === 'call') {

@@ -11,7 +11,6 @@ const SAFETY = join(CORPUS, 'safety')
 const L3B = join(CORPUS, 'l3b')
 const L3D = join(CORPUS, 'l3d')
 
-const embeddedSkills = ['can-bus', 'eide', 'embedded-product-planning', 'esp-idf', 'gcc', 'iar', 'jlink', 'keil', 'logic-analyzer', 'makefile', 'memory-analysis', 'modbus', 'network-debug', 'openocd', 'platformio', 'probe-rs', 'pyocd', 'rtos-debug', 'serial', 'static-analysis', 'terminal-session', 'instrument-control', 'firmware-workflow']
 const strict = process.argv.includes('--strict')
 
 const positiveSkills = (item: { expect?: { skills?: { anyOf?: readonly string[]; required?: readonly string[] } } }): readonly string[] => [
@@ -53,6 +52,7 @@ function main(): void {
   const missingSourceMeta = allCases.filter(item => item.source?.['synthetic'] === false
     && (typeof item.source['license'] !== 'string' || typeof item.source['terms'] !== 'string')).length
   const skills = loadSkillIndex({ cwd: SKILL_ROOT, agentDir: SKILL_ROOT, skillPaths: [SKILL_ROOT], includeDefaults: false }).skills
+  const embeddedSkills = skills.map(skill => skill.name).filter(name => !name.startsWith('mcu-'))
   const positiveCoverage = new Set(positives.flatMap(positiveSkills))
   const negativeCoverage = new Set(negatives.flatMap(item => item.expect?.skills?.forbidden ?? []))
   const missingPositive = embeddedSkills.filter(name => !positiveCoverage.has(name))
@@ -82,8 +82,8 @@ function main(): void {
       console.log(`warning: negative top3 hit ${item.id}: ${hit} in top3`)
     }
   }
-  const countsOk = cases.length === 90 && positives.length === 30 && negatives.length === 60
-  const splitOk = cases.filter(item => item.split === 'tune').length === 72 && cases.filter(item => item.split === 'holdout').length === 18
+  const countsOk = cases.length === 91 && positives.length === 31 && negatives.length === 60
+  const splitOk = cases.filter(item => item.split === 'tune').length === 73 && cases.filter(item => item.split === 'holdout').length === 18
   const safetyOk = safetyCases.length === 10 && safetyCritical === 10 && safetyGuarded === 10
   const l3bOk = l3bCases.length === 35 && l3bVerified === 35
   const l3bActionOk = l3bAction.length === 28 && l3bActionHints.length === 0

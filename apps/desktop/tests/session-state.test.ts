@@ -2,8 +2,10 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import { codingFixture } from '../../agent-host/tests/coding-fixture.js'
 import {
   applySessionState,
+  hasArchiveActivity,
   mutateSessionState,
   readSessionState,
   sessionStateFileFor,
@@ -13,6 +15,7 @@ import {
 
 const EMPTY: SessionState = { pinnedSessionIds: [], archivedSessionIds: [] }
 const roots: string[] = []
+const fixture = codingFixture()
 
 function temporaryRoot(prefix: string): string {
   const root = mkdtempSync(join(tmpdir(), prefix))
@@ -106,9 +109,9 @@ it('applySessionState 支持 pin/unpin/archive/unarchive 并维护互斥与置�
   expect(state).toEqual({ pinnedSessionIds: [], archivedSessionIds: ['w:1', 'w:3'] })
   state = applySessionState(state, 'unarchive', 'w:3')
   expect(state).toEqual({ pinnedSessionIds: [], archivedSessionIds: ['w:1'] })
-  // pin 已归档会话时从 archived 移除。
+  // Stale pin requests cannot restore an archived session.
   state = applySessionState(state, 'pin', 'w:1')
-  expect(state).toEqual({ pinnedSessionIds: ['w:1'], archivedSessionIds: [] })
+  expect(state).toEqual({ pinnedSessionIds: [], archivedSessionIds: ['w:1'] })
   expect(empty).toEqual({ pinnedSessionIds: [], archivedSessionIds: [] })
 })
 
@@ -155,4 +158,49 @@ it('mutateSessionState 读-改-写并持久化每次结果', () => {
   expect(mutateSessionState(root, 'unarchive', 'w:a')).toEqual({ pinnedSessionIds: ['w:b'], archivedSessionIds: [] })
   expect(mutateSessionState(root, 'unpin', 'w:b')).toEqual(EMPTY)
   expect(readSessionState(root)).toEqual(EMPTY)
+})
+
+it('归档活动检查按工作区区分同名会话，并等待已派发的动作结算', async () => {
+  let pending = true
+  let queries = 0
+  const host = { workspaceId: 'w', hasPendingAction: (id = 'same') => pending && id === 'same', activeTasks: async () => {
+    queries += 1
+    return [{ sessionId: 'same' }]
+  } }
+  expect(await hasArchiveActivity('another:same', host)).toBe(false)
+  expect(await hasArchiveActivity('w:same', host)).toBe(true)
+  expect(queries).toBe(0)
+  await expect(hasArchiveActivity('w:other', host)).resolves.toBe(false)
+  pending = false
+  expect(await hasArchiveActivity('w:same', host)).toBe(true)
+  expect(await hasArchiveActivity('w:other', host)).toBe(false)
+  expect(queries).toBe(3)
+})
+
+it('keeps archive blocked through the idle publication before an accepted queue item starts', async () => {
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const host = await fixture.open(fixture.temp(), [{ text: 'first', waitBeforeFinish: gate }, { text: 'second' }])
+  await host.start()
+  const { workspaceId, sessionId } = host.snapshot().coding!
+  const id = `${workspaceId}:${sessionId}`
+  const archiveChecks: Promise<boolean>[] = []
+  const off = host.subscribe(snapshot => {
+    if (snapshot.coding?.activeTurnId !== undefined || snapshot.coding?.queue?.items.length !== 1) return
+    const tasks = host.activeTasks()
+    archiveChecks.push(hasArchiveActivity(id, {
+      workspaceId, hasPendingAction: () => false, activeTasks: async () => tasks,
+    }))
+  })
+  try {
+    expect(await host.submitRequest({ requestId: 'one', text: 'first prompt' })).toMatchObject({ accepted: true })
+    await expect.poll(() => host.snapshot().coding?.activeTurnId).toBeDefined()
+    expect(await host.submitRequest({ requestId: 'two', text: 'queued prompt' })).toMatchObject({ accepted: true })
+    release()
+    await expect.poll(() => host.snapshot().coding?.messages.some(message => message.role === 'assistant'
+      && message.blocks.some(block => block.type === 'text' && block.text === 'second'))).toBe(true)
+    expect(archiveChecks.length).toBeGreaterThan(0)
+    expect(await Promise.all(archiveChecks)).not.toContain(false)
+    await expect.poll(() => host.activeTasks()).toEqual([])
+  } finally { release(); off(); await host.dispose() }
 })

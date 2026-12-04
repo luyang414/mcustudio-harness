@@ -120,6 +120,9 @@ export class CodingSubmissions {
   get pending() {
     return this.journal.receipts.some(row => row.state !== 'consumed' && row.acknowledgedAt === undefined)
   }
+  get delivering() {
+    return this.journal.receipts.some(row => row.state === 'accepted')
+  }
   accept(input: CodingSubmission, payload: SubmissionPayload, lane: Receipt['lane']): Receipt | undefined {
     this.pruneAssets()
     const now = Date.now()

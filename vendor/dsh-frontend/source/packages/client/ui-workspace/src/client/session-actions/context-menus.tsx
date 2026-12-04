@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { RemoteEndpoint } from '@deepseek-ai/dsh-api-remote-access/client'
 import type { ShortcutCommandId } from '@deepseek-ai/dsh-client-shortcuts/client'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { MenuContribution, ContextMenuTargetMap } from '@deepseek-ai/dsh-client-ui-context-menu/client'
 import type {
   ArchiveSessionInjected, ForkSessionInjected, PinSessionInjected, RenameSessionInjected, SessionIdInjected,
@@ -9,6 +10,7 @@ import type {
 
 type Actions = Omit<PinSessionInjected & ArchiveSessionInjected, 'hooks'>
   & ForkSessionInjected & RenameSessionInjected & SessionIdInjected
+  & { previewHistory?(sessionId: SessionId, title: string): void }
 
 /**
  * Register built-in actions while retaining the legacy Slot for external components.
@@ -48,6 +50,13 @@ export function registerSessionMenus(ctx: Context, actions: Actions): void {
     id: 'rename', label: t('rename'), icon: { key: 'workspace.rename' }, commandId: 'session.rename' as ShortcutCommandId,
     run: () => { actions.requestSessionRename(target.sessionId, target.displayTitle) },
   }] : [])
+  const previewHistory = actions.previewHistory
+  if (previewHistory !== undefined) {
+    register('history', 250, [], target => archived(target) ? [] : [{
+      id: 'history', label: t('menu.previewHistory'),
+      run: () => { previewHistory(target.sessionId, target.displayTitle) },
+    }])
+  }
   register('fork', 300, ['session/fork'], target => allowed(target, 'session/fork') ? [{
     id: 'fork', label: t('menu.fork'), icon: { key: 'workspace.fork' }, commandId: 'session.fork' as ShortcutCommandId,
     run: () => { actions.forkSession(target.sessionId) },

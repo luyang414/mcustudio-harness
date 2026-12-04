@@ -150,6 +150,19 @@ export class NativeOpen {
     }
   }
 
+  async handle(payload: unknown, rootForContext: (context: unknown) => string, workspaceBusy: boolean) {
+    if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new Error('Invalid native request')
+    const request = payload as Record<string, unknown>
+    const kind = request['kind']
+    if (kind !== 'catalog' && kind !== 'applications' && kind !== 'open') throw new Error('Unsupported native operation')
+    // Metadata reads use a registered workspace root and do not depend on the active Host.
+    if (kind === 'open' && workspaceBusy) throw new Error('Workspace is busy')
+    const root = rootForContext(request['context'])
+    if (kind === 'catalog') return this.catalog(root)
+    if (kind === 'applications') return this.applications(root, request['path'])
+    return this.open(root, request)
+  }
+
   async catalog(root: string) {
     const icons: Record<string, string> = {}
     for (const [id, executable] of this.apps) {

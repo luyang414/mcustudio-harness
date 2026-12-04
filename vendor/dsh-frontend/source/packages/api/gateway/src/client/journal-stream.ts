@@ -15,7 +15,7 @@ function protocolViolation(message: string): RemoteError<'gateway/internal'> {
 
 /** Transport-neutral opening snapshot, durable entry, or cursorless notification. */
 export type RemoteJournalFrame<Entry, Cursor, Page, Notification = never> =
-  | { readonly type: 'opened'; readonly cursor: Cursor; readonly page: Page }
+  | { readonly type: 'opened'; readonly cursor: Cursor; readonly page: Page; readonly provisional?: true }
   | { readonly type: 'entry'; readonly entry: Entry }
   | ([Notification] extends [never]
     ? never
@@ -95,6 +95,8 @@ export abstract class RemoteJournalStream<
   private resumeCursor: Cursor | undefined
   private hasResumeCursor = false
   private generation = 0
+  private provisional = false
+  private windowRevision = 0
   private firstCursor: Cursor | undefined
   private lastCursor: Cursor | undefined
   private started = false
@@ -187,8 +189,10 @@ export abstract class RemoteJournalStream<
    */
   async prepend(request: PageRequest): Promise<void> {
     if (!this.opened || this.disposed) throw new Error(`${this.options.name} is not open`)
+    const revision = this.windowRevision
     const page = await this.readPage(request, this.currentCursor(), this.stream.signal)
     this.stream.signal.throwIfAborted()
+    if (revision !== this.windowRevision) return
     const entries = this.options.entries(page)
     this.assertPage(entries)
     const before = this.firstCursor
@@ -245,8 +249,13 @@ export abstract class RemoteJournalStream<
           continue
         }
         if (item.value.type === 'opened') {
-          throw protocolViolation(`${this.options.name} emitted more than one opening cursor`)
+          if (!this.provisional || item.value.provisional === true) {
+            throw protocolViolation(`${this.options.name} emitted more than one opening cursor`)
+          }
+          this.replaceFromOpening(item.value.page, item.value.cursor, false)
+          continue
         }
+        if (this.provisional) throw protocolViolation(`${this.options.name} emitted a live frame before its authoritative opening`)
         if (item.value.type === 'notification') {
           this.publishNotification(item.value.notification)
           continue
@@ -263,18 +272,18 @@ export abstract class RemoteJournalStream<
     resumed: boolean,
   ): void {
     const opening = this.opening(initial, resumed)
-    this.replaceFromOpening(opening.page, opening.cursor)
+    this.replaceFromOpening(opening.page, opening.cursor, opening.provisional === true)
   }
 
   private opening(
     item: RemoteStreamItem<RemoteJournalFrame<Entry, Cursor, Page, Notification>>,
     resumed: boolean,
-  ): { readonly cursor: Cursor; readonly page: Page } {
+  ): Extract<RemoteJournalFrame<Entry, Cursor, Page, Notification>, { type: 'opened' }> {
     if (item.value.type !== 'opened') {
       throw protocolViolation(`${resumed ? 'resumed ' : ''}${this.options.name} emitted an entry before its opening cursor`)
     }
     const cursor = item.value.cursor
-    if (resumed && this.lastCursor !== undefined
+    if (resumed && !this.provisional && this.lastCursor !== undefined
       && this.options.compare(cursor, this.lastCursor) < 0) {
       throw protocolViolation(
         `${this.options.name} resumed at a cursor behind the last applied entry`,
@@ -282,14 +291,16 @@ export abstract class RemoteJournalStream<
     }
     this.generation = item.generation
     item.accept()
-    return { cursor, page: item.value.page }
+    return item.value
   }
 
   /** Publish a generation's opening page without issuing a second Remote call. */
-  private replaceFromOpening(page: Page, cursor: Cursor): void {
+  private replaceFromOpening(page: Page, cursor: Cursor, provisional: boolean): void {
     this.assertPageThrough(page, cursor)
     const entries = [...this.options.entries(page)]
     this.assertPage(entries)
+    this.provisional = provisional
+    this.windowRevision++
     const first = entries[0]
     this.firstCursor = first === undefined ? undefined : this.options.first(first)
     this.lastCursor = cursor
@@ -377,6 +388,7 @@ export abstract class RemoteJournalStream<
     if (entries === undefined || this.options.compare(this.tailCursor(entries), target) < 0) {
       throw protocolViolation(`${this.options.name} page did not reach its opening cursor`)
     }
+    this.windowRevision++
     const first = entries[0]
     /* v8 ignore next -- a successful positive-cursor replacement page cannot be empty. */
     this.firstCursor = first === undefined ? undefined : this.options.first(first)

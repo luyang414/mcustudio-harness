@@ -35,7 +35,7 @@ export type CodingAction = { readonly context: CodingActionContext } & (
   | { readonly kind: 'selectAgentPreset'; readonly agentPreset: string }
   | { readonly kind: 'compact' }
   | { readonly kind: 'setPermissionMode'; readonly mode: CodingPermissionMode }
-  | { readonly kind: 'renameSession'; readonly name: string }
+  | { readonly kind: 'renameSession'; readonly name: string; readonly targetSessionId?: string }
   | { readonly kind: 'selectModel'; readonly providerId: string; readonly modelId: string; readonly reasoningEffort?: string }
   | { readonly kind: 'forkSession'; readonly sourceMessageId: string }
   | { readonly kind: 'goal'; readonly operation: 'create'; readonly objective: string; readonly maxGoalRounds?: number }
@@ -75,7 +75,7 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
   const kind = enumAt(record['kind'], child(path, 'kind'), ['answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'selectAgentPreset', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
+  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name', 'targetSessionId'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
@@ -109,7 +109,8 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
     case 'selectModel': return { kind, context, providerId: idAt(record['providerId'], child(path, 'providerId')), modelId: idAt(record['modelId'], child(path, 'modelId')),
       ...(record['reasoningEffort'] === undefined ? {} : { reasoningEffort: idAt(record['reasoningEffort'], child(path, 'reasoningEffort')) }) }
     case 'setPermissionMode': return { kind, context, mode: enumAt(record['mode'], child(path, 'mode'), ['read-only', 'workspace-write', 'danger-full-access']) }
-    case 'renameSession': return { kind, context, name: stringAt(record['name'], child(path, 'name'), { min: 1, max: 256 }) }
+    case 'renameSession': return { kind, context, name: stringAt(record['name'], child(path, 'name'), { min: 1, max: 256 }),
+      ...(record['targetSessionId'] === undefined ? {} : { targetSessionId: stringAt(record['targetSessionId'], child(path, 'targetSessionId'), { min: 1, max: 256 }) }) }
     case 'prompt': {
       const text = stringAt(record['text'], child(path, 'text'), { min: 0, max: MAX_PROMPT_CHARS })
       const receipts = optionalAt(record['receipts'], child(path, 'receipts'), (value, field) => {

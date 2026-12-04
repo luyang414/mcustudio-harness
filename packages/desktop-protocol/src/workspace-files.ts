@@ -1,6 +1,6 @@
 import { type CodingActionContext, codingContextAt } from './coding.js'
 import { MAX_PATH_CHARS } from './constants.js'
-import { arrayAt, boolAt, child, enumAt, fail, intAt, optionalAt, pathAt, recordAt, stringAt, textAt } from './validation.js'
+import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, optionalAt, pathAt, recordAt, stringAt, textAt } from './validation.js'
 
 export const MAX_WORKSPACE_ENTRIES = 1000
 export const MAX_WORKSPACE_BYTES = 2 * 1024 * 1024
@@ -13,7 +13,10 @@ type Operation =
   | { readonly kind: 'read'; readonly offset: number; readonly limit: number }
   | { readonly kind: 'readBytes'; readonly offset: number; readonly length?: number; readonly baseFile?: string }
 
-export type WorkspaceFileRequest = Operation & { readonly path: string; readonly context: CodingActionContext }
+export type WorkspaceFileOperation = Operation & { readonly path: string }
+export type WorkspaceFileRequest = WorkspaceFileOperation & { readonly context: CodingActionContext }
+export interface WorkspaceFileScope { readonly workspaceId: string; readonly sessionId: string }
+export type ScopedWorkspaceFileRequest = WorkspaceFileOperation & { readonly scope: WorkspaceFileScope }
 
 export interface WorkspaceFileMetadata {
   readonly absolutePath: string
@@ -32,20 +35,33 @@ export type WorkspaceFileResult =
 const kinds = ['list', 'stat', 'read', 'readBytes', 'references'] as const
 const workspacePath = (value: unknown, path: string) => stringAt(value, path, { min: 0, max: MAX_PATH_CHARS })
 
-export function workspaceFileRequestAt(value: unknown): WorkspaceFileRequest {
+function workspaceFileOperationAt(value: unknown): WorkspaceFileOperation {
   const record = recordAt(value, 'params')
   const kind = enumAt(record['kind'], 'params.kind', kinds)
-  const context = codingContextAt(record['context'], 'params.context')
   const path = workspacePath(record['path'], 'params.path')
-  if (kind === 'list' || kind === 'stat' || kind === 'references') return { kind, context, path }
-  if (kind === 'read') return { kind, context, path,
+  if (kind === 'list' || kind === 'stat' || kind === 'references') return { kind, path }
+  if (kind === 'read') return { kind, path,
     offset: intAt(record['offset'], 'params.offset', { min: 1, max: MAX_WORKSPACE_TEXT_BYTES + 1 }),
     limit: intAt(record['limit'], 'params.limit', { min: 1, max: MAX_WORKSPACE_LINES }),
   }
   const length = optionalAt(record['length'], 'params.length', (input, field) => intAt(input, field, { min: 1, max: MAX_WORKSPACE_BYTES }))
   const baseFile = optionalAt(record['baseFile'], 'params.baseFile', pathAt)
-  return { kind, context, path, offset: intAt(record['offset'], 'params.offset', { min: 0, max: Number.MAX_SAFE_INTEGER }),
+  return { kind, path, offset: intAt(record['offset'], 'params.offset', { min: 0, max: Number.MAX_SAFE_INTEGER }),
     ...(length === undefined ? {} : { length }), ...(baseFile === undefined ? {} : { baseFile }) }
+}
+
+export function workspaceFileRequestAt(value: unknown): WorkspaceFileRequest {
+  const row = recordAt(value, 'params')
+  return { ...workspaceFileOperationAt(row), context: codingContextAt(row['context'], 'params.context') }
+}
+
+export function scopedWorkspaceFileRequestAt(value: unknown): ScopedWorkspaceFileRequest {
+  const row = recordAt(value, 'params')
+  const scope = recordAt(row['scope'], 'params.scope')
+  return { ...workspaceFileOperationAt(row), scope: {
+    workspaceId: idAt(scope['workspaceId'], 'params.scope.workspaceId'),
+    sessionId: idAt(scope['sessionId'], 'params.scope.sessionId'),
+  } }
 }
 
 export function workspaceFileResultAt(value: unknown): WorkspaceFileResult {

@@ -9,7 +9,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProjectSkillFile, ProjectSkillManifest } from './project-skills.js'
-import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
+import type { KnowledgeReferencePin, KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { activePath, resolveClock, validateClockValues } from './clock-resolve.generated.js'
 
 export type PinKind = 'gpio' | 'power' | 'ground' | 'nc' | 'reserved'
@@ -287,10 +287,11 @@ export function readDevicePackage(source: KnowledgeViewSource, part: string): st
   return asString(raw['package'])
 }
 
-function readPins(source: KnowledgeViewSource, options: KnowledgeViewOptions): { data: PinViewData; issues: string[]; gpioPins: number } {
+function readPins(source: KnowledgeViewSource, options: Pick<KnowledgeViewOptions, 'part' | 'packageName'>): { data: PinViewData; issues: string[]; gpioPins: number } {
   const pinsPath = findDevicePath(source.manifest, options.part, 'pins.json')
   if (pinsPath === undefined) throw new KnowledgeViewError('view_file_missing', `pins.json is not declared for ${options.part}`)
-  const raw = readVerifiedJson<Record<string, unknown>>(source, pinsPath)
+  const raw = readVerifiedJson<unknown>(source, pinsPath)
+  if (!isRecord(raw)) throw new KnowledgeViewError('view_json_invalid', 'pins.json must be an object')
   const packageName = asString(raw['package'])
   if (packageName === undefined) throw new KnowledgeViewError('view_json_invalid', 'pins.json.package is missing')
   if (packageName !== options.packageName) {
@@ -706,16 +707,20 @@ function clockChecks(clock: ClockViewData, issues: readonly string[]): Knowledge
   ]
 }
 
+function requireTargetPart(manifest: ProjectSkillManifest, part: string): void {
+  const target = manifest.target
+  const targetParts = asArray(target['parts']) ?? [target['part']]
+  if (!targetParts.includes(part)) {
+    throw new KnowledgeViewError('view_part_mismatch', `part ${part} is not in package target parts`)
+  }
+}
+
 /**
  * 读取一个知识包并生成三视图 DTO + 体检结果。
  * 这是纯读取路径：不执行 query.cjs，不启动子进程，不写任何文件。
  */
 export function readKnowledgeViewsFromSource(source: KnowledgeViewSource, options: KnowledgeViewOptions): KnowledgeViews {
-  const targetParts = asArray(source.manifest.target['parts'])?.filter((item): item is string => typeof item === 'string')
-    ?? (typeof source.manifest.target['part'] === 'string' ? [source.manifest.target['part'] as string] : [])
-  if (!targetParts.includes(options.part)) {
-    throw new KnowledgeViewError('view_part_mismatch', `part ${options.part} is not in package target parts`)
-  }
+  requireTargetPart(source.manifest, options.part)
   const pinResult = readPins(source, options)
   const peripheralResult = readPeripheral(source, options)
   const clockResult = readClock(source, options, peripheralResult.data.instances.map(instance => instance.name))
@@ -761,4 +766,21 @@ export function readInstalledKnowledgeViews(
   const result = readKnowledgeViewsFromSource({ directory: store.directory(available), manifest }, options)
   store.requireAvailable(available)
   return result
+}
+
+/** 校验锁定身份、已安装 manifest 和实际引脚文件，仅消费封装脚数据。 */
+export function readInstalledKnowledgePins(
+  store: KnowledgeSkillStore,
+  pin: KnowledgeReferencePin,
+  options: Pick<KnowledgeViewOptions, 'part' | 'packageName'>,
+): PinViewData {
+  const entry = store.requireAvailable(pin)
+  const manifest = store.manifest(entry)
+  requireTargetPart(manifest, options.part)
+  const { data } = readPins({ directory: store.directory(entry), manifest }, options)
+  if (data.pins.length === 0) {
+    throw new KnowledgeViewError('view_pins_missing', `pins.json has no usable pins for ${options.part}`)
+  }
+  store.requireAvailable(pin)
+  return data
 }

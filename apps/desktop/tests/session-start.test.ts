@@ -2,7 +2,7 @@ import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { bestHistoricalSessionId, lastSessionIdFor } from '../src/session-start.js'
+import { bestHistoricalSessionId, codingStartupTarget, lastSessionIdFor } from '../src/session-start.js'
 
 it('选择最近更新的非空历史会话，跳过空会话', () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-'))
@@ -51,6 +51,37 @@ it('无会话索引或只有空会话时返回 undefined', () => {
     mkdirSync(config, { recursive: true })
     writeFileSync(join(config, 'sessions.json'), JSON.stringify([{ id: 'blank', name: '空', updatedAt: 1, blank: true }]), 'utf8')
     expect(lastSessionIdFor(join(root, '.mcu-desktop'))).toBeUndefined()
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+it('恢复选择跳过本工作区的归档会话，全部归档时要求 Host 准备新会话', () => {
+  const root = mkdtempSync(join(tmpdir(), 'mcu-session-start-archived-'))
+  try {
+    const stateRoot = join(root, '.mcu-desktop')
+    const config = join(stateRoot, 'config')
+    mkdirSync(config, { recursive: true })
+    const index = join(config, 'sessions.json')
+    writeFileSync(index, JSON.stringify([
+      { id: 'desktop-session', name: 'Archived', updatedAt: 200, blank: false },
+      { id: 'active', name: 'Active', updatedAt: 100, blank: false },
+    ]), 'utf8')
+    const archives = new Set(['w:desktop-session', 'another:active'])
+    const workspace = { workspaceId: 'w', path: root, stateRoot }
+    expect(bestHistoricalSessionId([workspace], archives)).toBe('w:active')
+    expect(codingStartupTarget(stateRoot, 'w', archives, 'desktop-session')).toEqual({ sessionId: 'active' })
+    expect(codingStartupTarget(stateRoot, 'w', archives, 'explicit')).toEqual({ sessionId: 'explicit', createInitialSession: true })
+
+    archives.add('w:active')
+    expect(bestHistoricalSessionId([workspace], archives)).toBeUndefined()
+    expect(codingStartupTarget(stateRoot, 'w', archives)).toEqual({ sessionId: expect.stringMatching(/^[\da-f-]{36}$/u), createInitialSession: true })
+
+    writeFileSync(index, JSON.stringify([{ id: 'blank', name: 'Blank', updatedAt: 100, blank: true },
+      { id: 'desktop-session', name: 'Archived', updatedAt: 200, blank: false }]), 'utf8')
+    expect(codingStartupTarget(stateRoot, 'w', archives)).toEqual({ sessionId: 'blank' })
+    writeFileSync(index, '[]', 'utf8')
+    expect(codingStartupTarget(stateRoot, 'w', archives, 'explicit')).toEqual({ sessionId: 'explicit', createInitialSession: true })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

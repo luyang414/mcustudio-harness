@@ -52,6 +52,8 @@ interface ConversationAttachmentFace {
   ): Promise<SubmitOutcome>
   serializeDraftAttachments(attachmentIds: readonly DraftAttachmentId[]): Promise<DraftAttachmentSerializationResult>
   releaseDraftAttachment(id: DraftAttachmentId): void
+  parkDraftAttachments?(sessionId: SessionId, ids: readonly DraftAttachmentId[]): boolean
+  restoreDraftAttachments?(sessionId: SessionId): { readonly ids: readonly DraftAttachmentId[]; readonly discarded: boolean }
 }
 
 /** Session-addressed input facade registry (SessionInputResolver face + composer-layer extras). */
@@ -171,7 +173,9 @@ export class InputHub implements SessionInputResolver {
         const drafts = shell.dispose()
         this.shells.delete(binding)
         const conversation = this.rootCtx.get('conversation') as ConversationAttachmentFace | undefined
-        for (const attachmentId of drafts) conversation?.releaseDraftAttachment(attachmentId)
+        if (session.getSnapshot().subagent !== null || conversation?.parkDraftAttachments?.(binding.sessionId, drafts) !== true) {
+          for (const attachmentId of drafts) conversation?.releaseDraftAttachment(attachmentId)
+        }
       }
     }, 'conversation.input: session shell')
     actx.inject(['inputTriggers'], (scope) => {
@@ -181,6 +185,12 @@ export class InputHub implements SessionInputResolver {
       }, 'conversation.input: reference catalogs')
     })
     shell.setDraft(readConversationDraft(binding.sessionId))
+    const conversation = this.rootCtx.get('conversation') as ConversationAttachmentFace | undefined
+    const restored = conversation?.restoreDraftAttachments?.(binding.sessionId)
+    if (restored !== undefined) {
+      shell.addAttachments(restored.ids)
+      if (restored.discarded) shell.notify('error', this.t('file.notStaged'))
+    }
     return shell
   }
 

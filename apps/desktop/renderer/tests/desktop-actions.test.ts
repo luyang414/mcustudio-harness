@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
 import { build } from 'esbuild'
+import dshManifest from '../../../../vendor/dsh-frontend/manifest.json'
 import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
-import { createDshTransport, reasoningEffortLabel } from '../src/adapters/desktop-client/transport'
+import { createDshTransport, reasoningEffortLabel, type SessionStateSnapshot } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
 
 const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [],
@@ -918,6 +919,128 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('keeps the registered title on membership updates before and after a rename', async () => {
+    const workspace = { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'Custom project' }
+    let push: ((next: DesktopView) => void) | undefined
+    const listWorkspaces = vi.fn(async () => [{ ...workspace }])
+    const carrier = createDshTransport({ getView: async () => view(coding),
+      onView: listener => { push = listener; return () => {} }, listWorkspaces,
+      renameWorkspace: async (_workspaceId, title) => ({ ...workspace, title: workspace.title = title.trim() }),
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', 'workspace/follow', {}, AbortSignal.any([stop.signal, AbortSignal.timeout(2_000)]))
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', value: { items: [workspace] } })
+      const sessions = [{ id: coding.sessionId, name: 'First' }, { id: 'second', name: 'Second' }]
+      push?.(view({ ...coding, sessions }, 2))
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', workspace: {
+        ...workspace, sessionIds: [session, 'ws-a:second'],
+      } })
+      expect(listWorkspaces).toHaveBeenCalledOnce()
+      expect(await carrier.rpc.call('/api', 'workspace/rename', { args: { workspaceId: coding.workspaceId, title: ' Renamed project ' } }))
+        .toMatchObject({ ok: true, value: { workspace: { title: 'Renamed project' } } })
+      const reads = listWorkspaces.mock.calls.length
+      push?.(view({ ...coding, sessions: [...sessions, { id: 'third', name: 'Third' }] }, 3))
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', workspace: {
+        ...workspace, title: 'Renamed project', sessionIds: [session, 'ws-a:second', 'ws-a:third'],
+      } })
+      expect(listWorkspaces).toHaveBeenCalledTimes(reads)
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('shares the catalog across streams and uses the live Host membership without rereading it', async () => {
+    const workspace = { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'A',
+      sessions: [{ id: coding.sessionId, name: 'Current' }] }
+    const listWorkspaces = vi.fn(async () => [workspace, { workspaceId: 'ws-b', path: 'C:/b', title: 'B',
+      sessions: [{ id: 'saved', name: 'Saved' }] }])
+    let push: ((next: DesktopView) => void) | undefined
+    const carrier = createDshTransport({ getView: async () => view(coding),
+      onView: listener => { push = listener; return () => {} }, listWorkspaces,
+      getSessionStates: async () => ({ pinnedSessionIds: [], archivedSessionIds: [] }),
+      setSessionState: async () => ({ pinnedSessionIds: [], archivedSessionIds: [] }),
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(2_000)])
+    try {
+      const access = carrier.rpc.open('/api', 'remoteAccess/follow', {}, signal)
+      const workspaces = carrier.rpc.open('/api', 'workspace/follow', {}, signal)
+      const control = carrier.rpc.open('/api', 'session/control', {}, signal)
+      const [accessBaseline] = await Promise.all([access.next(), workspaces.next(), control.next()])
+      expect(accessBaseline.value).toMatchObject({ type: 'baseline', grants: expect.arrayContaining([
+        { resource: { kind: 'session', id: 'ws-b:saved' }, actions: expect.arrayContaining(['workspace/pinSession']) },
+      ]) })
+      expect.soft(listWorkspaces).toHaveBeenCalledOnce()
+      const update = access.next()
+      void update.catch(() => {})
+      for (let revision = 2; revision < 7; revision += 1) {
+        push?.(view(coding, revision))
+        await new Promise<void>(resolve => setImmediate(resolve))
+      }
+      expect.soft(listWorkspaces).toHaveBeenCalledOnce()
+      push?.(view({ ...coding, sessions: [...workspace.sessions, { id: 'new', name: 'New' }] }, 7))
+      expect((await update).value).toMatchObject({ type: 'upsert', grant: {
+        resource: { kind: 'session', id: 'ws-a:new' }, actions: expect.arrayContaining(['workspace/pinSession']),
+      } })
+      expect((await workspaces.next()).value).toMatchObject({ type: 'upsert', workspace: { sessionIds: [session, 'ws-a:new'] } })
+      expect(listWorkspaces).toHaveBeenCalledOnce()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('refreshes both catalog streams on registration change without requiring a new Host view', async () => {
+    const first = { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'A' }
+    const second = { workspaceId: 'ws-b', path: 'C:/b', title: 'B' }
+    const entries = [first, second]
+    let changed: (() => void) | undefined
+    const off = vi.fn()
+    const listWorkspaces = vi.fn(async () => [...entries])
+    const bridge = { getView: async () => view(coding), onView: () => () => {}, listWorkspaces,
+      onWorkspaceCatalogChanged: (listener: () => void) => { changed = listener; return off },
+      codingAction: async () => ({ sessionId: coding.sessionId }) }
+    const carrier = createDshTransport(bridge)
+    const stop = new AbortController()
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(2_000)])
+    try {
+      const access = carrier.rpc.open('/api', 'remoteAccess/follow', {}, signal)
+      const workspaces = carrier.rpc.open('/api', 'workspace/follow', {}, signal)
+      const [accessBaseline] = await Promise.all([access.next(), workspaces.next()])
+      expect(accessBaseline.value).toMatchObject({ type: 'baseline', grants: expect.arrayContaining([
+        { resource: { kind: 'workspace', id: second.workspaceId }, actions: ['session/create'] },
+      ]) })
+      entries.pop()
+      changed?.()
+      const [accessUpdate, workspaceUpdate] = await Promise.all([access.next(), workspaces.next()])
+      expect(accessUpdate.value).toEqual({ type: 'remove', resource: { kind: 'workspace', id: second.workspaceId } })
+      expect(workspaceUpdate.value).toMatchObject({ type: 'replace', value: { items: [first] } })
+      expect(listWorkspaces).toHaveBeenCalledTimes(2)
+    } finally { stop.abort(); carrier.dispose() }
+    expect(off).toHaveBeenCalledOnce()
+  })
+
+  it('discards a catalog response invalidated while its disk read was pending', async () => {
+    const first = { workspaceId: coding.workspaceId, path: coding.workspaceRoot, title: 'Current' }
+    const removed = { workspaceId: 'ws-removed', path: 'C:/removed', title: 'Removed' }
+    let changed: (() => void) | undefined
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const listWorkspaces = vi.fn(async () => [first]).mockImplementationOnce(async () => {
+      await pending
+      return [first, removed]
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, listWorkspaces,
+      onWorkspaceCatalogChanged: listener => { changed = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    const stop = new AbortController()
+    try {
+      const workspaces = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      const baseline = workspaces.next()
+      await vi.waitFor(() => expect(listWorkspaces).toHaveBeenCalledOnce())
+      changed?.()
+      release()
+      expect((await baseline).value).toMatchObject({ type: 'baseline', value: { items: [first] } })
+      expect(listWorkspaces).toHaveBeenCalledTimes(2)
+    } finally { release(); stop.abort(); carrier.dispose() }
+  })
+
   it('publishes workspace rename and delete actions for every registered workspace', async () => {
     type WorkspaceRow = { workspaceId: string; path: string; title: string; sessions?: { id: string; name: string }[]; detached?: boolean }
     const workspaces: WorkspaceRow[] = [
@@ -1019,17 +1142,12 @@ describe('DSH transport actions', () => {
     let current = view(coding)
     const second = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'desktop-session',
       sessions: [{ id: 'desktop-session', name: 'B current' }, { id: 'saved', name: 'B saved' }] }
-    const open = vi.fn(async () => {
-      current = { ...view(second, 2), hostInstanceId: 'host-b' }
+    const open = vi.fn(async ({ targetSessionId }: { targetSessionId?: string }) => {
+      current = view({ ...second, sessionId: targetSessionId ?? second.sessionId }, 2, 'host-b')
       push?.(current)
       return { workspaceId: second.workspaceId }
     })
-    const action = vi.fn(async (input: CodingAction) => {
-      if (input.kind !== 'switchSession') throw new Error('no mutation should be requested')
-      current = { ...view({ ...second, sessionId: input.targetSessionId }, 3), hostInstanceId: 'host-b' }
-      push?.(current)
-      return { sessionId: input.targetSessionId }
-    })
+    const action = vi.fn()
     const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
       codingAction: action, openWorkspace: open,
       listWorkspaces: async () => [{ workspaceId: second.workspaceId, path: second.workspaceRoot, title: 'b', sessions: second.sessions }] })
@@ -1041,8 +1159,28 @@ describe('DSH transport actions', () => {
       expect(open).not.toHaveBeenCalled()
       const frame = (await follow('ws-b:saved').next()).value
       expect(frame).toMatchObject({ type: 'snapshot', header: { id: 'ws-b:saved', cwd: second.workspaceRoot } })
-      expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId }, workspaceId: second.workspaceId })
-      expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'switchSession', context: { hostInstanceId: 'host-b', workspaceId: second.workspaceId, sessionId: second.sessionId }, targetSessionId: 'saved' })
+      expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId },
+        workspaceId: second.workspaceId, targetSessionId: 'saved' })
+      expect(action).not.toHaveBeenCalled()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('stops the originating follow when Main opens the target in another window', async () => {
+    const getView = vi.fn(async () => view(coding))
+    const openWorkspace = vi.fn(async () => ({ workspaceId: 'ws-b', openedInOtherWindow: true as const }))
+    const codingAction = vi.fn()
+    const carrier = createDshTransport({ getView, onView: () => () => {}, codingAction, openWorkspace,
+      listWorkspaces: async () => [{ workspaceId: 'ws-b', title: 'Other project', path: 'C:/b', sessions: [{ id: 'saved', name: 'Saved' }] }],
+    })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', 'session/follow', { args: {
+        address: { kind: 'session', sessionId: 'ws-b:saved' }, activate: true,
+      } }, stop.signal)
+      await expect(stream.next()).rejects.toMatchObject({ dshRemoteStreamFailure: { code: 'workspace/opened-in-other-window' } })
+      expect(openWorkspace).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceId: 'ws-b', targetSessionId: 'saved' }))
+      expect(getView).toHaveBeenCalledTimes(2)
+      expect(codingAction).not.toHaveBeenCalled()
     } finally { stop.abort(); carrier.dispose() }
   })
 
@@ -1052,14 +1190,472 @@ describe('DSH transport actions', () => {
       { id: 'saved-session', name: 'Saved' },
     ] }
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
-    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: action })
+    const disk = projectJournalMessages(longHistory().messages)
+    const throughSeq = disk.length - 1
+    let releasePage!: () => void
+    const pendingPage = new Promise<void>(resolve => { releasePage = resolve })
+    const query = vi.fn(async (input: CodingQuery) => {
+      if (input.kind !== 'history' || input.workspaceId !== 'ws-a' || input.sessionId !== 'saved-session') throw new Error('wrong scope')
+      if (input.beforeSeq !== undefined) await pendingPage
+      const before = input.beforeSeq ?? disk.length
+      const first = Math.max(0, before - 100)
+      return { kind: 'history' as const, records: disk.slice(first, before), throughSeq,
+        cursor: 'disk-cursor', generation: 'disk-generation', hasMore: first > 0 }
+    })
+    const openWorkspace = vi.fn(async () => ({ workspaceId: 'ws-a' }))
+    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {}, codingAction: action,
+      codingQuery: query, openWorkspace })
+    const stop = new AbortController()
+    const other = new AbortController()
+    const address = { kind: 'session', sessionId: 'ws-a:saved-session' }
+    const open = (signal: AbortSignal) => carrier.rpc.open('/api', 'session/follow', { args: { address, activate: false } }, signal)
+    try {
+      const first = open(stop.signal)
+      const second = open(other.signal)
+      expect((await first.next()).value).toMatchObject({ type: 'snapshot', header: { id: address.sessionId }, cursor: throughSeq, records: disk.slice(-100) })
+      expect((await second.next()).value).toMatchObject({ type: 'snapshot', cursor: throughSeq })
+      const older = carrier.rpc.call('/api', 'session/page', { args: {
+        address, beforeSeq: disk.length - 100, throughSeq, generation: 'disk-generation',
+      } })
+      await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(3))
+      await second.return?.(undefined)
+      releasePage()
+      expect(await older).toMatchObject({ ok: true, value: { records: disk.slice(-200, -100), generation: 'disk-generation' } })
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ generation: 'disk-generation', throughSeq, beforeSeq: disk.length - 100 }))
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: {
+        sessionId: address.sessionId, mode: 'queue', requestId: 'readonly', content: [{ type: 'text', text: 'no' }],
+      } })).toMatchObject({ ok: false })
+      expect(action).not.toHaveBeenCalled()
+      expect(openWorkspace).not.toHaveBeenCalled()
+    } finally { releasePage(); stop.abort(); other.abort(); carrier.dispose() }
+  })
+
+  it('opens and pages another workspace from the DSH read-only history command', async () => {
+    const source = (path: string) => './vendor/dsh-frontend/source/' + path
+    const bundle = await build({ stdin: { contents: `
+      export { ClientSessions } from '${source('packages/api/session-controller/src/client/sessions/service.ts')}';
+      export { RemoteStream } from '${source('packages/api/gateway/src/client/remote-stream.ts')}';
+      export { Context } from '@deepseek-ai/cordis';
+    `, resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm', alias: {
+      ...Object.fromEntries(Object.entries(dshManifest.aliases).map(([name, path]) => [name, source(path)])),
+      '@deepseek-ai/dsh-api-gateway/client': source('packages/api/gateway/src/client/index.ts'),
+    } })
+    const { ClientSessions, RemoteStream, Context } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+    const disk = projectJournalMessages(longHistory().messages)
+    const throughSeq = disk.length - 1
+    const saved = 'ws-b:saved'
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const switchWorkspace = vi.fn(async () => ({ workspaceId: 'ws-b' }))
+    const query = vi.fn(async (input: CodingQuery) => {
+      if (input.kind !== 'history' || input.workspaceId !== 'ws-b' || input.sessionId !== 'saved') throw new Error('wrong scope')
+      const before = input.beforeSeq ?? disk.length
+      return { kind: 'history' as const, records: disk.slice(Math.max(0, before - 100), before), throughSeq,
+        cursor: 'saved', generation: 'saved-generation', hasMore: before > 100 }
+    })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      codingQuery: query, openWorkspace: switchWorkspace,
+      listWorkspaces: async () => [{ workspaceId: 'ws-b', path: 'C:/b', title: 'B', sessions: [{ id: 'saved', name: 'Saved' }] }] })
+    const ctx = new Context()
+    const follow = vi.fn((args: unknown, signal: AbortSignal) => carrier.rpc.open('/api', 'session/follow', { args }, signal))
+    const page = vi.fn((args: unknown, signal: AbortSignal) => carrier.rpc.call('/api', 'session/page', { args }, signal))
+    const client = new ClientSessions(ctx, {
+      $stream: (options: object) => new RemoteStream({ generation: { getSnapshot: () => ({}) } }, options),
+      session: { follow, page },
+    })
+    const publish = vi.fn()
+    const failed = vi.fn()
+    const history = client.previewHistory(saved, { publish, failed })
+    try {
+      await history.open({ maxMessages: 100 })
+      expect(follow).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ activate: false }), expect.any(AbortSignal))
+      expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'replace', entries: disk.slice(-100), hasMore: true }))
+      await history.prepend({ maxMessages: 100, beforeSeq: disk.length - 100 })
+      expect(page).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ throughSeq, generation: 'saved-generation' }), expect.any(AbortSignal))
+      expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'prepend', entries: disk.slice(-200, -100) }))
+      expect(switchWorkspace).not.toHaveBeenCalled()
+      expect(action).not.toHaveBeenCalled()
+      expect(failed).not.toHaveBeenCalled()
+    } finally { await history.dispose(); await ctx.fiber.dispose(); carrier.dispose() }
+  })
+
+  it('renames catalogued inactive sessions without following them or changing workspace', async () => {
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const renameSavedSession = vi.fn(async () => true)
+    const openWorkspace = vi.fn(async () => ({ workspaceId: 'ws-b' }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      renameSavedSession, openWorkspace, getSessionStates: async () => ({ pinnedSessionIds: [], archivedSessionIds: ['ws-b:archived'] }),
+      listWorkspaces: async () => [{ workspaceId: 'ws-a', path: 'C:/a', title: 'A', sessions: [
+        { id: coding.sessionId, name: 'Active' }, { id: 'saved', name: 'Saved A' },
+      ] }, { workspaceId: 'ws-b', path: 'C:/b', title: 'B', sessions: [
+        { id: coding.sessionId, name: 'Saved B' }, { id: 'archived', name: 'Archived' },
+      ] }] })
+    const stop = new AbortController()
+    const rename = (id: string, title: string) => carrier.rpc.call('/api', 'session/rename', { args: { sessionId: id, title } })
+    try {
+      const access = carrier.rpc.open('/api', 'remoteAccess/follow', {}, stop.signal)
+      expect((await access.next()).value).toMatchObject({ grants: expect.arrayContaining([
+        { resource: { kind: 'session', id: 'ws-a:saved' }, actions: ['session/rename'] },
+        { resource: { kind: 'session', id: `ws-b:${coding.sessionId}` }, actions: ['session/rename'] },
+        { resource: { kind: 'session', id: 'ws-b:archived' }, actions: [] },
+      ]) })
+      expect(await rename('ws-a:saved', '  New\nA  ')).toMatchObject({ ok: true, value: { title: 'New A' } })
+      expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'renameSession', context: {
+        hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId,
+      }, targetSessionId: 'saved', name: 'New A' })
+      expect(await rename(`ws-b:${coding.sessionId}`, ' New B ')).toMatchObject({ ok: true, value: { title: 'New B' } })
+      expect(renameSavedSession).toHaveBeenCalledExactlyOnceWith({ context: {
+        hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId,
+      }, workspaceId: 'ws-b', sessionId: coding.sessionId, name: 'New B' })
+      expect(await rename('ws-b:missing', 'no')).toMatchObject({ ok: false })
+      expect(await rename('ws-b:archived', 'no')).toMatchObject({ ok: false })
+      expect(openWorkspace).not.toHaveBeenCalled()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('updates archive visibility and rename grants when another window changes session state', async () => {
+    const saved = 'ws-a:saved'
+    let accept: ((state: SessionStateSnapshot) => void) | undefined
+    const current = { ...coding, sessions: [{ id: coding.sessionId, name: 'Active' }, { id: 'saved', name: 'Saved' }] }
+    const mutate = vi.fn(async () => ({ code: 'workspace/session-archived' as const }))
+    const carrier = createDshTransport({ getView: async () => view(current), onView: () => () => {},
+      codingAction: async () => ({ sessionId: coding.sessionId }),
+      getSessionStates: async () => ({ archivedSessionIds: [], pinnedSessionIds: [] }),
+      onSessionStateChanged: listener => { accept = listener; return () => { accept = undefined } },
+      setSessionState: mutate })
     const stop = new AbortController()
     try {
-      await expect(carrier.rpc.open('/api', 'session/follow', {
-        args: { address: { kind: 'session', sessionId: 'ws-a:saved-session' }, activate: false },
-      }, stop.signal).next()).rejects.toThrow()
+      const workspace = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      const access = carrier.rpc.open('/api', 'remoteAccess/follow', {}, stop.signal)
+      expect((await workspace.next()).value).toMatchObject({ type: 'baseline', value: { archivedSessionIds: [] } })
+      expect((await access.next()).value).toMatchObject({ grants: expect.arrayContaining([
+        expect.objectContaining({ resource: { kind: 'session', id: saved }, actions: expect.arrayContaining(['session/rename']) }),
+      ]) })
+      const pin = () => carrier.rpc.call('/api', 'workspace/pinSession', { args: { sessionId: saved } })
+      expect(await pin()).toMatchObject({ ok: false })
+      accept?.({ archivedSessionIds: [saved], pinnedSessionIds: [] })
+      expect((await workspace.next()).value).toEqual({ type: 'archived', archivedSessionIds: [saved] })
+      expect((await access.next()).value).toMatchObject({ type: 'upsert', grant: {
+        resource: { kind: 'session', id: saved }, actions: expect.not.arrayContaining(['session/rename']),
+      } })
+      expect(await pin()).toMatchObject({ ok: false })
+      expect(mutate).toHaveBeenCalledOnce()
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('shows and pages saved history before the target Host is ready, then follows its live journal', async () => {
+    const second = { ...longHistory(), workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'saved',
+      sessions: [{ id: 'saved', name: 'Saved', createdAt: 1 }] }
+    const disk = projectJournalMessages(second.messages)
+    // Recovery may produce a different tail and even a lower cursor at activation.
+    const ready = boundedView(second, disk.slice(0, -1))
+    let current = view(coding)
+    let push: ((next: DesktopView) => void) | undefined
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const open = vi.fn(async () => {
+      await pending
+      current = view(ready, 2, 'host-b')
+      return { workspaceId: second.workspaceId }
+    })
+    const mutate = vi.fn(async () => ({ sessionId: 'saved' }))
+    const query = vi.fn(async (input: CodingQuery) => {
+      if (input.kind !== 'history' || input.workspaceId !== 'ws-b' || input.sessionId !== 'saved') throw new Error('wrong history scope')
+      const throughSeq = disk.length - 1
+      const before = input.beforeSeq ?? disk.length
+      const first = Math.max(0, before - 100)
+      return { kind: 'history' as const, records: disk.slice(first, before), throughSeq,
+        cursor: 'disk-cursor', generation: 'disk-generation', hasMore: first > 0 }
+    })
+    const listWorkspaces = vi.fn(async () => [{ workspaceId: 'ws-b', path: second.workspaceRoot, title: 'b', sessions: second.sessions }])
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} },
+      codingAction: mutate, codingQuery: query, openWorkspace: open,
+      listWorkspaces })
+    const stop = new AbortController()
+    const address = { kind: 'session', sessionId: 'ws-b:saved' }
+    const follow = carrier.rpc.open('/api', 'session/follow', { args: { address, activate: true } }, stop.signal)
+    try {
+      const catalog = carrier.rpc.open('/api', 'workspace/follow', {}, stop.signal)
+      expect((await catalog.next()).value).toMatchObject({ type: 'baseline' })
+      let first: unknown
+      const opening = follow.next().then(frame => { first = frame.value }, (error: unknown) => { first = error })
+      await vi.waitFor(() => expect(first).toBeDefined(), { timeout: 500 })
+      await opening
+      expect(listWorkspaces).toHaveBeenCalledOnce()
+      expect(first).toMatchObject({
+        type: 'snapshot', localHistoryPreview: true, header: { id: address.sessionId, cwd: second.workspaceRoot },
+        cursor: disk.length - 1, records: disk.slice(-100), hasMore: true,
+      })
+      await vi.waitFor(() => expect(open).toHaveBeenCalledExactlyOnceWith({
+        context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId },
+        workspaceId: 'ws-b', targetSessionId: 'saved',
+      }))
+      const beforeSeq = disk.length - 100
+      expect(await carrier.rpc.call('/api', 'session/page', { args: { address, beforeSeq, throughSeq: disk.length - 1, maxMessages: 500 } }))
+        .toMatchObject({ ok: true, value: { records: disk.slice(beforeSeq - 100, beforeSeq), cursor: disk.length - 1 } })
+      expect(query).toHaveBeenLastCalledWith(expect.objectContaining({ generation: 'disk-generation', throughSeq: disk.length - 1, beforeSeq }))
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: {
+        sessionId: address.sessionId, requestId: 'draft', mode: 'queue', content: [{ type: 'text', text: '保留草稿' }],
+      } })).toMatchObject({ ok: false })
+      expect(mutate).not.toHaveBeenCalled()
+      release()
+      expect((await follow.next()).value).toMatchObject({
+        type: 'snapshot', cursor: disk.length - 2, records: ready.journal!.records,
+      })
+      expect(await carrier.rpc.call('/api', 'session/page', { args: {
+        address, beforeSeq, throughSeq: disk.length - 1, generation: 'disk-generation',
+      } })).toMatchObject({ ok: true, value: { records: disk.slice(beforeSeq - 100, beforeSeq) } })
+      current = view(boundedView(second, disk), 3, 'host-b')
+      push?.(current)
+      expect((await follow.next()).value).toEqual(disk.at(-1))
+    } finally { release(); stop.abort(); carrier.dispose() }
+  })
+
+  it('retains the preview and releases activation after a single preset rejection', async () => {
+    const sessions = [{ id: coding.sessionId, name: 'Open' }, { id: 'broken', name: 'Broken' }, { id: 'healthy', name: 'Healthy' }]
+    let current = view({ ...coding, sessions })
+    let push: ((next: DesktopView) => void) | undefined
+    const agentPresetError = { code: 'agent-preset/unavailable' as const, message: 'Saved preset is unavailable.' }
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'switchSession') throw new Error('Unexpected action')
+      if (input.targetSessionId === 'broken') return { sessionId: coding.sessionId, agentPresetError }
+      current = view({ ...coding, sessions, sessionId: input.targetSessionId }, 2)
+      push?.(current)
+      return { sessionId: input.targetSessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current,
+      onView: listener => { push = listener; return () => {} }, codingAction: action,
+      codingQuery: async () => ({ kind: 'history', records: [], hasMore: false, throughSeq: -1, cursor: 'disk', generation: 'disk' }),
+    })
+    const stop = new AbortController()
+    const follow = (id: string) => carrier.rpc.open('/api', 'session/follow', {
+      args: { address: { kind: 'session', sessionId: `ws-a:${id}` }, activate: true },
+    }, AbortSignal.any([stop.signal, AbortSignal.timeout(1_000)]))
+    try {
+      const broken = follow('broken')
+      expect((await broken.next()).value).toMatchObject({ type: 'snapshot', localHistoryPreview: true })
+      await expect(broken.next()).rejects.toMatchObject({
+        message: agentPresetError.message, dshRemoteStreamFailure: { kind: 'remote', code: agentPresetError.code },
+      })
+      expect(action).toHaveBeenCalledOnce()
+      const healthy = follow('healthy')
+      expect((await healthy.next()).value).toMatchObject({ type: 'snapshot' })
+      expect((await healthy.next()).value).toMatchObject({ type: 'snapshot', header: { id: 'ws-a:healthy' } })
+      expect(action).toHaveBeenCalledTimes(2)
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('keeps a cross-workspace history preview when the target Host rejects its saved preset', async () => {
+    const target = { workspaceId: 'ws-b', path: 'C:/b', title: 'B', sessions: [{ id: 'saved', name: 'Saved' }] }
+    const error = { code: 'agent-preset/unavailable' as const, message: 'Target preset is unavailable.' }
+    const openWorkspace = vi.fn(async () => ({ error }))
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      openWorkspace, listWorkspaces: async () => [target],
+      codingQuery: async () => ({ kind: 'history', records: [], hasMore: false, throughSeq: -1, cursor: 'disk', generation: 'disk' }),
+    })
+    const stop = new AbortController()
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-b:saved' }, activate: true },
+      }, AbortSignal.any([stop.signal, AbortSignal.timeout(1_000)]))
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', localHistoryPreview: true })
+      await expect(follow.next()).rejects.toMatchObject({ message: error.message, dshRemoteStreamFailure: { code: error.code } })
+      expect(openWorkspace).toHaveBeenCalledOnce()
       expect(action).not.toHaveBeenCalled()
     } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('opens the latest history while an earlier history read is still pending', async () => {
+    const options = ['ws-b', 'ws-c'].map(workspaceId => ({
+      ...coding, workspaceId, workspaceRoot: `C:/${workspaceId}`, sessions: [{ id: coding.sessionId, name: workspaceId }],
+    }))
+    let current = view(coding)
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const query = vi.fn(async (input: CodingQuery) => {
+      if (input.kind !== 'history') throw new Error('unexpected query')
+      if (input.workspaceId === 'ws-b') await pending
+      return { kind: 'history' as const, records: [], throughSeq: -1,
+        cursor: 'empty', generation: 'empty', hasMore: false }
+    })
+    const open = vi.fn(async ({ workspaceId }: { workspaceId?: string }) => {
+      current = view(options.find(item => item.workspaceId === workspaceId)!, current.viewRevision + 1, `host-${workspaceId}`)
+      return { workspaceId: workspaceId! }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: () => () => {},
+      openWorkspace: open, codingAction: async () => { throw new Error('unexpected mutation') }, codingQuery: query,
+      listWorkspaces: async () => options.map(item => ({ ...item, path: item.workspaceRoot, title: item.workspaceId })) })
+    const firstStop = new AbortController()
+    const lastStop = new AbortController()
+    const follow = (workspaceId: string, signal: AbortSignal) => carrier.rpc.open('/api', 'session/follow', {
+      args: { address: { kind: 'session', sessionId: `${workspaceId}:${coding.sessionId}` }, activate: true },
+    }, signal)
+    try {
+      const first = follow('ws-b', firstStop.signal).next().catch((error: unknown) => error)
+      await vi.waitFor(() => expect(query).toHaveBeenCalledTimes(1))
+      const last = follow('ws-c', lastStop.signal)
+      expect((await last.next()).value).toMatchObject({ type: 'snapshot', localHistoryPreview: true, header: { id: 'ws-c:same-session' } })
+      firstStop.abort()
+      expect((await last.next()).value).toMatchObject({ type: 'snapshot', header: { id: 'ws-c:same-session' } })
+      release()
+      expect(await first).toMatchObject({ name: 'AbortError' })
+      expect(open).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ workspaceId: 'ws-c', targetSessionId: coding.sessionId }))
+    } finally { release(); firstStop.abort(); lastStop.abort(); carrier.dispose() }
+  })
+
+  it('restores saved selections without treating an empty selection as archived', async () => {
+    const source = (path: string) => './vendor/dsh-frontend/source/' + path
+    const bundle = await build({ stdin: { contents: `export { UiWorkspaceService } from '${source('packages/client/ui-workspace/src/client/navigation.ts')}';`,
+      resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm',
+      alias: Object.fromEntries(Object.entries(dshManifest.aliases).map(([name, path]) => [name, source(path)])),
+    })
+    const { UiWorkspaceService } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+    const sessions = { ids: ['archived', 'latest', 'blank'], byId: {
+      archived: { id: 'archived', updatedAt: 3, blank: false, cwd: 'C:/a' },
+      latest: { id: 'latest', updatedAt: 2, blank: false, cwd: 'C:/a' },
+      blank: { id: 'blank', updatedAt: 1, blank: true, cwd: 'C:/a' },
+    } }
+    const workspaces = { items: [{ workspaceId: 'ws-a', path: 'C:/a', sessionIds: sessions.ids }], archivedSessionIds: ['archived'] }
+    const restore = async (saved: { sessionId?: string; subagentAddress?: { parentSessionId: string } }) => {
+      const service = Object.assign(Object.create(UiWorkspaceService.prototype), {
+        selection: { getSnapshot: () => saved }, lifetime: new AbortController(),
+        ctx: { layout: { beginNavigation: () => new AbortController().signal } },
+        replaceMain: vi.fn(), connectWorkspace: vi.fn(async () => 'new-blank'), restoreBlank: vi.fn(),
+      })
+      await service.restoreSelection(workspaces, sessions)
+      return service
+    }
+    const fresh = await restore({})
+    expect(fresh.connectWorkspace).toHaveBeenCalledExactlyOnceWith('ws-a')
+    expect(fresh.replaceMain).toHaveBeenCalledExactlyOnceWith('new-blank', expect.any(AbortSignal), 'preserve')
+    for (const saved of [{ sessionId: 'archived' }, { subagentAddress: { parentSessionId: 'archived' } }, { sessionId: 'blank' }]) {
+      const service = await restore(saved)
+      expect(service.connectWorkspace).not.toHaveBeenCalled()
+      expect(service.replaceMain).toHaveBeenCalledExactlyOnceWith('latest', expect.any(AbortSignal), 'preserve')
+    }
+  })
+
+  it.each(['saved preview handoff', 'live gap repair'])('ignores a late prepend after %s replaces the journal window', async (cause) => {
+    const root = './vendor/dsh-frontend/'
+    const source = (path: string) => root + 'source/' + path
+    const bundle = await build({ stdin: { contents: `
+      export { SessionEventStream } from '${source('packages/api/session-controller/src/client/transport.ts')}';
+      export { RemoteStream } from '${source('packages/api/gateway/src/client/remote-stream.ts')}';
+    `, resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm', alias: {
+      ...Object.fromEntries(Object.entries(dshManifest.aliases).map(([name, path]) => [name, source(path)])),
+      '@deepseek-ai/dsh-api-gateway/client': source('packages/api/gateway/src/client/index.ts'),
+    } })
+    const { SessionEventStream, RemoteStream } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+    const disk = projectJournalMessages(longHistory().messages)
+    const address = { kind: 'session', sessionId: session }
+    const frame = (records: readonly CodingJournalRecord[]) => ({ type: 'snapshot', header: { id: session },
+      records, cursor: records.at(-1)!.event.seq, hasMore: records[0]!.event.seq > 0, assistantStream: { revision: 0 } })
+    let activate!: () => void
+    let finishPage!: () => void
+    let duplicate!: () => void
+    const activation = new Promise<void>(resolve => { activate = resolve })
+    const pendingPage = new Promise<void>(resolve => { finishPage = resolve })
+    const duplicateFrame = new Promise<void>(resolve => { duplicate = resolve })
+    const failed = vi.fn()
+    const publish = vi.fn()
+    const live = frame(disk.slice(5, 98))
+    const savedPreview = cause === 'saved preview handoff'
+    const remote = {
+      $stream: (options: object) => new RemoteStream({ generation: { getSnapshot: () => ({}) } }, options),
+      session: {
+        async *follow() {
+          yield savedPreview ? { ...frame(disk.slice(5, 100)), localHistoryPreview: true, localHistoryGeneration: 'saved-generation' }
+            : frame(disk.slice(5, 10))
+          await activation
+          if (savedPreview) {
+            yield live
+            yield disk[98]
+          } else {
+            yield disk[11]
+          }
+          await duplicateFrame
+          yield live
+        },
+        page: vi.fn(async (request: { beforeSeq?: number }) => {
+          if (request.beforeSeq === undefined) {
+            return { ok: true, value: { records: disk.slice(7, 12), cursor: 11, hasMore: true } }
+          }
+          await pendingPage
+          return { ok: true, value: { records: disk.slice(0, 5), hasMore: false } }
+        }),
+      },
+    }
+    const stream = new SessionEventStream(remote, address, { failed, publish })
+    try {
+      await stream.open({ maxMessages: 500 })
+      expect(publish).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ type: 'replace', hasMore: true }))
+      const prepend = stream.prepend({ beforeSeq: 5, maxMessages: 500 })
+      expect(remote.session.page).toHaveBeenCalledWith(expect.objectContaining(savedPreview
+        ? { beforeSeq: 5, throughSeq: 99, generation: 'saved-generation' } : { beforeSeq: 5, throughSeq: 9 }), expect.any(AbortSignal))
+      activate()
+      const changes = savedPreview ? ['replace', 'replace', 'append'] : ['replace', 'replace']
+      await vi.waitFor(() => expect(publish.mock.calls.map(([change]) => change.type)).toEqual(changes))
+      finishPage()
+      await prepend
+      expect(publish).toHaveBeenCalledTimes(changes.length)
+      expect(failed).not.toHaveBeenCalled()
+      if (savedPreview) {
+        duplicate()
+        await vi.waitFor(() => expect(failed).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('more than one opening cursor') })))
+      }
+    } finally { activate(); finishPage(); duplicate(); await stream.dispose() }
+  })
+
+  it.each([
+    { workspaceId: 'ws-a', cancelFirst: false },
+    { workspaceId: 'ws-c', cancelFirst: false },
+    { workspaceId: 'ws-c', cancelFirst: true },
+  ])('follows rapid selections to $workspaceId (first selection cancelled: $cancelFirst)', async ({ workspaceId, cancelFirst }) => {
+    const initial = { ...coding, sessions: [{ id: coding.sessionId, name: 'A current' }] }
+    const second = { ...initial, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }
+    const third = { ...initial, workspaceId: 'ws-c', workspaceRoot: 'C:/c' }
+    const workspaces = [initial, second, third]
+    let current = view(initial)
+    let releaseFirst!: () => void
+    const firstSwitch = new Promise<void>(resolve => { releaseFirst = resolve })
+    const open = vi.fn(async ({ context, workspaceId: target }: { context: CodingAction['context']; workspaceId?: string }) => {
+      if (current.viewRevision === 1 && target !== 'ws-b') throw new Error('Workspace is unavailable')
+      if (context.hostInstanceId !== current.hostInstanceId) throw new Error('Inactive workspace context')
+      if (target === 'ws-b') await firstSwitch
+      const next = workspaces.find(item => item.workspaceId === target)!
+      current = view(next, current.viewRevision + 1, `host-${current.viewRevision + 1}`)
+      // The invoke response can arrive before the renderer sees desktop:view.
+      return { workspaceId: next.workspaceId }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: () => () => {}, openWorkspace: open,
+      codingAction: async () => { throw new Error('the target is already active after opening each workspace') },
+      listWorkspaces: async () => workspaces.map(item => ({ ...item, path: item.workspaceRoot, title: item.workspaceId })) })
+    const stop = new AbortController()
+    const firstStop = new AbortController()
+    const follow = (id: string, signal = stop.signal) => carrier.rpc.open('/api', 'session/follow', {
+      args: { address: { kind: 'session', sessionId: `${id}:${coding.sessionId}` }, activate: true },
+    }, signal).next()
+    try {
+      const first = follow('ws-b', firstStop.signal)
+      await vi.waitFor(() => expect(open).toHaveBeenCalledTimes(1))
+      const cancelled = new AbortController()
+      const results = Promise.allSettled([first, follow('ws-c', cancelled.signal), follow(workspaceId)])
+      // Let both followers reach the workspace lookup while Main still owns its first switch.
+      await new Promise<void>(resolve => setImmediate(resolve))
+      cancelled.abort()
+      expect(open).toHaveBeenCalledTimes(1)
+      if (cancelFirst) firstStop.abort()
+      releaseFirst()
+      expect(await results).toMatchObject([
+        cancelFirst ? { status: 'rejected', reason: { name: 'AbortError' } }
+          : { status: 'fulfilled', value: { value: { type: 'snapshot', header: { id: `ws-b:${coding.sessionId}` } } } },
+        { status: 'rejected' },
+        { status: 'fulfilled', value: { value: { type: 'snapshot', header: { id: `${workspaceId}:${coding.sessionId}` } } } },
+      ])
+      expect(open).toHaveBeenCalledTimes(2)
+      expect(open).toHaveBeenLastCalledWith({ workspaceId, targetSessionId: coding.sessionId,
+        context: { hostInstanceId: 'host-2', workspaceId: 'ws-b', sessionId: coding.sessionId } })
+    } finally { releaseFirst(); firstStop.abort(); stop.abort(); carrier.dispose() }
   })
 
   it('waits through a Host replacement before opening the saved session stream', async () => {
@@ -1090,17 +1686,12 @@ describe('DSH transport actions', () => {
     let current = view({ ...coding, sessions: [{ id: coding.sessionId, name: 'A current' }] })
     const detachedSessions = [{ id: 'desktop-session', name: 'B current', createdAt: 1, updatedAt: 2 },
       { id: 'older', name: 'B history', createdAt: 1, updatedAt: 2 }]
-    const open = vi.fn(async () => {
-      current = view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'desktop-session', sessions: detachedSessions }, 2)
+    const open = vi.fn(async ({ targetSessionId }: { targetSessionId?: string }) => {
+      current = view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: targetSessionId ?? 'desktop-session', sessions: detachedSessions }, 2)
       push?.(current)
       return { workspaceId: 'ws-b' }
     })
-    const action = vi.fn(async (input: CodingAction) => {
-      if (input.kind !== 'switchSession') throw new Error('no mutation should be requested')
-      current = view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: input.targetSessionId, sessions: detachedSessions }, 3)
-      push?.(current)
-      return { sessionId: input.targetSessionId, viewRevision: 3 }
-    })
+    const action = vi.fn()
     const workspaces = [
       { workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [{ id: coding.sessionId, name: 'A current' }] },
       { workspaceId: 'ws-b', path: 'C:/b', title: 'b', detached: true, sessions: detachedSessions },
@@ -1119,9 +1710,9 @@ describe('DSH transport actions', () => {
       expect(await carrier.rpc.call('/api', 'workspace/delete', { args: { workspaceId: 'ws-b' } })).toMatchObject({ ok: false })
       const follow = carrier.rpc.open('/api', 'session/follow', { args: { address: { kind: 'session', sessionId: 'ws-b:older' }, activate: true } }, stop.signal)
       expect((await follow.next()).value).toMatchObject({ type: 'snapshot', header: { id: 'ws-b:older', cwd: 'C:/b' } })
-      expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, workspaceId: 'ws-b' })
-      expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'switchSession',
-        context: { hostInstanceId: 'host', workspaceId: 'ws-b', sessionId: 'desktop-session' }, targetSessionId: 'older' })
+      expect(open).toHaveBeenCalledExactlyOnceWith({ context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' },
+        workspaceId: 'ws-b', targetSessionId: 'older' })
+      expect(action).not.toHaveBeenCalled()
       await workspaceStream.return(undefined)
     } finally { stop.abort(); carrier.dispose() }
   })
@@ -1131,7 +1722,7 @@ describe('DSH transport actions', () => {
     let complete!: (result: WorkspaceFileResult) => void
     const read = vi.fn(() => new Promise<WorkspaceFileResult>(resolve => { complete = resolve }))
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
-      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles: read })
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFile: read })
     try {
       await carrier.ready
       const list = (agentId: string) => carrier.rpc.call('/api', 'fileReferences/list', { args: { agentId, query: 'src/' } })
@@ -1139,7 +1730,7 @@ describe('DSH transport actions', () => {
       expect(read).not.toHaveBeenCalled()
       const items = [{ path: 'src/test.ts', kind: 'file' }] as const
       const first = list(session)
-      await vi.waitFor(() => expect(read).toHaveBeenCalledWith({ kind: 'references', path: 'src/', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId } }))
+      await vi.waitFor(() => expect(read).toHaveBeenCalledWith({ kind: 'references', path: 'src/', scope: { workspaceId: 'ws-a', sessionId: coding.sessionId } }))
       complete({ kind: 'references', items })
       expect(await first).toEqual({ ok: true, value: items })
       const second = list(session)
@@ -1287,94 +1878,145 @@ describe('DSH transport actions', () => {
       expect(action).toHaveBeenCalledOnce()
     } finally { carrier.dispose() }
   })
-  it('discards a file response after switching sessions or aborting the read', async () => {
+  it('keeps file requests scoped across a Host switch and discards a cancelled response', async () => {
     let push: ((next: DesktopView) => void) | undefined
     let complete!: (result: { kind: 'stat'; absolutePath: string; version: string }) => void
     const read = vi.fn(() => new Promise<{ kind: 'stat'; absolutePath: string; version: string }>(resolve => { complete = resolve }))
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
-      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles: read })
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFile: read })
     try {
       await carrier.ready
       const first = carrier.rpc.call('/api', 'workspaceFiles/stat', { args: { workspaceFileScopeId: session, path: 'file.txt' } })
       await vi.waitFor(() => expect(read).toHaveBeenCalledOnce())
-      push?.(view({ ...coding, sessionId: 'other' }, 2))
+      push?.(view({ ...coding, workspaceId: 'ws-b' }, 2, 'host-b'))
       complete({ kind: 'stat', absolutePath: 'C:/a/file.txt', version: 'old' })
-      expect(await first).toMatchObject({ ok: false })
-      expect(await carrier.rpc.call('/api', 'workspaceFiles/stat', { args: { workspaceFileScopeId: session, path: 'file.txt' } })).toMatchObject({ ok: false })
-      expect(read).toHaveBeenCalledOnce()
+      expect(await first).toMatchObject({ ok: true, value: { absolutePath: 'C:/a/file.txt' } })
+      expect(read).toHaveBeenCalledExactlyOnceWith({ kind: 'stat', path: 'file.txt', scope: { workspaceId: 'ws-a', sessionId: coding.sessionId } })
       const cancel = new AbortController()
-      const second = carrier.rpc.call('/api', 'workspaceFiles/stat', { args: { workspaceFileScopeId: 'ws-a:other', path: 'file.txt' } }, cancel.signal)
+      const second = carrier.rpc.call('/api', 'workspaceFiles/stat', { args: { workspaceFileScopeId: 'ws-b:same-session', path: 'file.txt' } }, cancel.signal)
       await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2))
       cancel.abort()
-      complete({ kind: 'stat', absolutePath: 'C:/a/file.txt', version: 'new' })
+      complete({ kind: 'stat', absolutePath: 'C:/b/file.txt', version: 'new' })
       expect(await second).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
   })
 
-  it.each([1, 2])('keeps a workspace watch alive when the Host rejects stat request %i after restart', async (restartAt) => {
-    let push: ((next: DesktopView) => void) | undefined
-    const workspaceFiles = vi.fn(async (input: { context: { hostInstanceId: string } }): Promise<WorkspaceFileResult> => {
-      const request = workspaceFiles.mock.calls.length
-      if (request === restartAt) {
-        setTimeout(() => push?.(view(coding, 2, 'host-2')), 0)
-        throw new Error('Inactive file context')
-      }
-      if (request > restartAt) expect(input.context.hostInstanceId).toBe('host-2')
-      return { kind: 'stat' as const, absolutePath: 'C:/a/dir', version: `v${request}` }
+  it('reads a restored directory and Markdown before activating its Coding Host', async () => {
+    const scope = { workspaceId: 'ws-b', sessionId: coding.sessionId }
+    const workspaceFile = vi.fn(async ({ kind, path }: { kind: string; path: string }): Promise<WorkspaceFileResult> => {
+      if (kind === 'stat') return { kind, absolutePath: 'C:/b', version: 'v1' }
+      if (kind === 'list') return { kind, path, entries: [{ name: '需求功能清单.md', type: 'file' }], truncated: false }
+      if (kind === 'readBytes') return { kind, absolutePath: 'C:/b/需求功能清单.md', version: 'v1', offset: 0, base64: 'YWJj', eof: true }
+      return { kind: 'read', absolutePath: 'C:/b/需求功能清单.md', version: 'v1', offset: 1, text: '# 需求', lines: 1, eof: true }
     })
-    const carrier = createDshTransport({ getView: async () => view(coding),
-      onView: listener => { push = listener; return () => {} },
-      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
+    const openWorkspace = vi.fn()
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      openWorkspace, codingAction: async () => { throw new Error('must not activate Coding') },
+      workspaceFile })
     const stop = new AbortController()
     try {
       await carrier.ready
-      const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: 'C:/a/dir' } }, stop.signal)
-      expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
-      expect((await stream.next()).value).toMatchObject({ kind: 'change', change: { version: 'v3' } })
+      const workspaceFileScopeId = `${scope.workspaceId}:${scope.sessionId}`
+      const root = { args: { workspaceFileScopeId, path: '' } }
+      const watch = carrier.rpc.open('/api', 'workspaceFiles/changes', root, stop.signal)
+      const ready = watch.next().catch((error: unknown) => error)
+      const reading = carrier.rpc.call('/api', 'workspaceFiles/read', { args: { workspaceFileScopeId, path: '需求功能清单.md' } }, stop.signal)
+      await vi.waitFor(() => expect(workspaceFile).toHaveBeenCalledTimes(2), { timeout: 500 })
+      expect(await ready).toMatchObject({ value: { kind: 'ready' } })
+      expect(await reading).toMatchObject({ ok: true, value: { text: '# 需求' } })
+      expect(await carrier.rpc.call('/api', 'workspaceFiles/list', root, stop.signal)).toMatchObject({
+        ok: true, value: { entries: [{ name: '需求功能清单.md', type: 'file' }] },
+      })
+      expect(await carrier.rpc.call('/api', 'workspaceFiles/readBytes', {
+        args: { workspaceFileScopeId, path: '需求功能清单.md' },
+      }, stop.signal)).toMatchObject({ ok: true, value: { data: Uint8Array.of(97, 98, 99) } })
+      expect(workspaceFile.mock.calls.flat()).toEqual(expect.arrayContaining([
+        { kind: 'stat', path: '', scope },
+        { kind: 'list', path: '', scope },
+        { kind: 'read', path: '需求功能清单.md', offset: 1, limit: 1000, scope },
+      ]))
+      expect(openWorkspace).not.toHaveBeenCalled()
     } finally { stop.abort(); carrier.dispose() }
   })
 
-  it('reports a watched path disappearing and reappearing without closing the watch', async () => {
+  it.each([false, true])('settles previewed project file reads after routing (other window: %s)', async openedInOtherWindow => {
+    const target = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'saved',
+      sessions: [{ id: 'saved', name: 'Saved' }] }
+    let current = view(coding)
+    let release!: () => void
+    const pending = new Promise<void>(resolve => { release = resolve })
+    const openWorkspace = vi.fn(async () => {
+      await pending
+      if (openedInOtherWindow) return { workspaceId: target.workspaceId, openedInOtherWindow: true as const }
+      current = view(target, 2, 'host-b')
+      return { workspaceId: target.workspaceId }
+    })
+    const workspaceFile = vi.fn(async ({ scope, kind, path }: { scope: { workspaceId: string }; kind: string; path: string }): Promise<WorkspaceFileResult | undefined> => {
+      if (scope.workspaceId !== current.snapshot?.coding?.workspaceId) return undefined
+      if (kind === 'stat') return { kind, absolutePath: 'C:/b', version: 'v1' }
+      if (kind === 'list') return { kind, path, entries: [{ name: 'notes.md', type: 'file' }], truncated: false }
+      return { kind: 'read', absolutePath: 'C:/b/notes.md', version: 'v1', offset: 1, text: 'restored', lines: 1, eof: true }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: () => () => {},
+      listWorkspaces: async () => [{ workspaceId: target.workspaceId, path: target.workspaceRoot, title: 'b', sessions: target.sessions }],
+      codingQuery: async () => ({ kind: 'history', records: [], throughSeq: -1, generation: 'g', cursor: 'c', hasMore: false }),
+      codingAction: vi.fn(), openWorkspace, workspaceFile })
+    const stop = new AbortController()
+    try {
+      const targetId = 'ws-b:saved'
+      const follow = carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: targetId }, activate: true },
+      }, stop.signal)
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', localHistoryPreview: true })
+      const root = { args: { workspaceFileScopeId: targetId, path: '' } }
+      const watch = carrier.rpc.open('/api', 'workspaceFiles/changes', root, stop.signal)
+      const first = watch.next().catch((error: unknown) => error)
+      const list = carrier.rpc.call('/api', 'workspaceFiles/list', root, stop.signal)
+      const read = carrier.rpc.call('/api', 'workspaceFiles/read', {
+        args: { workspaceFileScopeId: 'ws-b:previous-tab', path: 'notes.md' },
+      }, stop.signal)
+      const handedOff = follow.next().catch((error: unknown) => error)
+      await vi.waitFor(() => {
+        expect(workspaceFile).toHaveBeenCalledTimes(3)
+        expect(openWorkspace).toHaveBeenCalledOnce()
+      })
+      release()
+      if (openedInOtherWindow) {
+        expect(await handedOff).toMatchObject({ message: '已在所属工程窗口打开。' })
+        expect(await first).toBeInstanceOf(Error)
+        expect(await list).toMatchObject({ ok: false })
+        expect(await read).toMatchObject({ ok: false })
+        expect(workspaceFile).toHaveBeenCalledTimes(3)
+      } else {
+        expect(await first).toMatchObject({ value: { kind: 'ready' } })
+        expect(await list).toMatchObject({ ok: true, value: { entries: [{ name: 'notes.md' }] } })
+        expect(await read).toMatchObject({ ok: true, value: { text: 'restored' } })
+        expect(await handedOff).toMatchObject({ value: { type: 'snapshot' } })
+      }
+    } finally { release(); stop.abort(); carrier.dispose() }
+  })
+
+  it('reports a watched path disappearing and reappearing when the same workspace replaces its Host', async () => {
+    let push: ((next: DesktopView) => void) | undefined
     const absolutePath = 'C:/a/dir'
     const stat = { kind: 'stat' as const, absolutePath }
-    const workspaceFiles = vi.fn<() => Promise<WorkspaceFileResult>>()
+    const workspaceFiles = vi.fn<() => Promise<WorkspaceFileResult | undefined>>()
       .mockResolvedValueOnce({ ...stat, version: 'v1' })
       .mockResolvedValueOnce({ ...stat, absent: true })
       .mockResolvedValueOnce({ ...stat, version: 'v2' })
-    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
-      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
+      .mockResolvedValueOnce(undefined)
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFile: workspaceFiles })
     const stop = new AbortController()
     try {
       await carrier.ready
       const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: absolutePath } }, stop.signal)
       expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
+      push?.(view(coding, 2, 'host-reopened'))
       expect((await stream.next()).value).toEqual({ kind: 'change', change: { absolutePath, absent: true } })
       expect((await stream.next()).value).toEqual({ kind: 'change', change: { absolutePath, version: 'v2' } })
-    } finally { stop.abort(); carrier.dispose() }
-  })
-
-  it.each([1, 2])('discards a workspace stat when its session changes during request %i', async (switchAt) => {
-    let push: ((next: DesktopView) => void) | undefined
-    const stat = { kind: 'stat' as const, absolutePath: 'C:/a/dir', version: 'v1' }
-    const workspaceFiles = vi.fn(async (): Promise<WorkspaceFileResult> => {
-      const request = workspaceFiles.mock.calls.length
-      if (request === switchAt) push?.(view({ ...coding, sessionId: 'other-session' }, 2))
-      return { ...stat, version: 'v' + request }
-    })
-    const carrier = createDshTransport({ getView: async () => view(coding),
-      onView: listener => { push = listener; return () => {} },
-      codingAction: async () => ({ sessionId: coding.sessionId }), workspaceFiles })
-    const stop = new AbortController()
-    try {
-      await carrier.ready
-      const stream = carrier.rpc.open('/api', 'workspaceFiles/changes', { args: { workspaceFileScopeId: session, path: 'C:/a/dir' } }, stop.signal)
-      if (switchAt === 1) {
-        await expect(stream.next()).rejects.toThrow('当前会话不可用')
-      } else {
-        expect((await stream.next()).value).toMatchObject({ kind: 'ready' })
-        expect((await stream.next()).done).toBe(true)
-      }
-      expect(workspaceFiles).toHaveBeenCalledTimes(switchAt)
+      expect((await stream.next()).done).toBe(true)
+      expect(workspaceFiles).toHaveBeenLastCalledWith({ kind: 'stat', path: absolutePath, scope: { workspaceId: coding.workspaceId, sessionId: coding.sessionId } })
     } finally { stop.abort(); carrier.dispose() }
   })
 
@@ -1430,6 +2072,97 @@ describe('DSH transport actions', () => {
       resolveReply({ kind: 'file', receiptId: 'old', attachment: { attachmentId: 'id', bytes: 9, name: 'test.txt' } })
       expect(await (await response).json()).toMatchObject({ ok: false })
     } finally { carrier.dispose() }
+  })
+
+  it('identifies when an upload scope must be renewed after returning to the same session', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }) })
+    try {
+      await carrier.ready
+      const first = carrier.attachmentDraftScope(session)
+      expect(first).toBeDefined()
+      push?.(view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }, 2, 'host-b'))
+      expect(carrier.attachmentDraftScope(session)).toBeUndefined()
+      expect(carrier.attachmentDraftScope(`ws-b:${coding.sessionId}`)).not.toBe(first)
+      push?.(view(coding, 3, 'host-a-reopened'))
+      const reopened = carrier.attachmentDraftScope(session)
+      expect(reopened).toBeDefined()
+      expect(reopened).not.toBe(first)
+      push?.(view({ ...coding, sessionId: 'other' }, 4, 'host-a-reopened'))
+      push?.(view(coding, 5, 'host-a-reopened'))
+      expect(carrier.attachmentDraftScope(session)).not.toBe(reopened)
+    } finally { carrier.dispose() }
+  })
+
+  it('restores the DSH composer files and renews their receipts before opening one submission', async () => {
+    const source = (path: string) => './vendor/dsh-frontend/source/' + path
+    const bundle = await build({ stdin: { contents: `
+      export { ConversationController } from '${source('packages/client/ui-conversation/src/client/service.ts')}';
+      export { Context } from '@deepseek-ai/cordis';
+    `, resolveDir: process.cwd() }, bundle: true, write: false, platform: 'node', format: 'esm',
+    alias: Object.fromEntries(Object.entries(dshManifest.aliases).map(([name, path]) => [name, source(path)])) })
+    const { ConversationController, Context } = await import('data:text/javascript;base64,' + Buffer.from(bundle.outputFiles[0]!.text).toString('base64'))
+    let scope: number | undefined = 1
+    const otherSession = `ws-b:${coding.sessionId}`
+    const fileTransport = { draftScope: (id: string) => id === session ? scope : id === otherSession && scope === undefined ? 2 : undefined }
+    vi.stubGlobal('__DSH_FILE_UPLOAD__', fileTransport)
+    const ctx = new Context()
+    let sequence = 0
+    const upload = vi.fn(async () => ({ ok: true, value: { receiptId: `file-${++sequence}`, file: { attachmentId: 'id', bytes: 4, name: 'file.txt' } } }))
+    const uploadImage = vi.fn(async () => ({ ok: true, value: { receiptId: `image-${++sequence}` } }))
+    Object.defineProperty(ctx, 'fileUpload', { value: { upload, uploadImage } })
+    const service = new ConversationController(ctx, { input: {}, blocks: {}, maxConcurrentFileUploads: 1 })
+    const prompt = vi.fn(async () => ({ ok: true }))
+    const beginSubmission = vi.fn(() => ({ requestId: 'once', abandon: vi.fn() }))
+    try {
+      const file = new File(['test'], 'file.txt')
+      const image = new File(['test image payload'], 'image.png', { type: 'image/png' })
+      const attachments = service.createDrafts(session, [file, image], true)
+      const ids = attachments.map((attachment: { id: string }) => attachment.id)
+      await vi.waitFor(() => expect(ids.map((id: string) => service.fileUploads.getSnapshot()[id]?.status)).toEqual(['ready', 'ready']))
+      const sessionFace = { sessionId: session, getSnapshot: () => ({ subagent: null }), prompt, beginSubmission }
+      scope = undefined
+      expect(service.parkDraftAttachments(session, ids)).toBe(true)
+      expect(service.restoreDraftAttachments(otherSession)).toEqual({ ids: [], discarded: false })
+      await expect(service.sendSession({ ...sessionFace, sessionId: otherSession }, 'hello', ids, 'queue')).rejects.toThrow('附件不属于当前会话')
+      await expect(service.sendSession(sessionFace, 'hello', ids, 'queue')).rejects.toThrow('会话尚未就绪')
+      expect(beginSubmission).not.toHaveBeenCalled()
+      scope = 3
+      expect(service.restoreDraftAttachments(session)).toEqual({ ids, discarded: false })
+      expect(service.resolveDraftAttachments(ids).map((item: { file: File }) => item.file)).toEqual([file, image])
+      expect(await service.sendSession(sessionFace, 'hello', ids, 'queue')).toEqual({ kind: 'success' })
+      expect(upload).toHaveBeenCalledTimes(2)
+      expect(uploadImage).toHaveBeenCalledTimes(2)
+      expect(beginSubmission).toHaveBeenCalledOnce()
+      expect(prompt).toHaveBeenCalledExactlyOnceWith([
+        { type: 'file', receiptId: 'file-3' }, { type: 'file', receiptId: 'image-4' }, { type: 'text', text: 'hello' },
+      ], 'queue', undefined, 'once')
+      scope = 5
+      upload.mockImplementationOnce(async () => {
+        scope = 6
+        return { ok: true, value: { receiptId: 'late', file: { attachmentId: 'id', bytes: 4, name: 'file.txt' } } }
+      })
+      await expect(service.sendSession(sessionFace, 'hello', ids, 'queue')).rejects.toThrow('会话尚未就绪')
+      expect(beginSubmission).toHaveBeenCalledOnce()
+      expect(prompt).toHaveBeenCalledOnce()
+      expect(service.parkDraftAttachments(session, ids)).toBe(true)
+      vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000 + 1)
+      expect(service.restoreDraftAttachments(session)).toEqual({ ids: [], discarded: true })
+      expect(service.restoreDraftAttachments(session)).toEqual({ ids: [], discarded: false })
+      expect(service.resolveDraftAttachments(ids)).toEqual([])
+
+      const [transferred] = service.createDrafts(session, [image], false)
+      vi.stubGlobal('__DSH_FILE_UPLOAD__', undefined)
+      const [unowned] = service.createDrafts(session, [image], false)
+      vi.stubGlobal('__DSH_FILE_UPLOAD__', fileTransport)
+      service.rebindDraftFiles(otherSession, [transferred.id], false)
+      expect(service.parkDraftAttachments(session, [transferred.id, unowned.id])).toBe(true)
+      expect(service.restoreDraftAttachments(session)).toEqual({ ids: [], discarded: false })
+      expect(service.resolveDraftAttachments([transferred.id, unowned.id])).toEqual([transferred])
+      expect(service.parkDraftAttachments(otherSession, [transferred.id])).toBe(true)
+      expect(service.restoreDraftAttachments(otherSession)).toEqual({ ids: [transferred.id], discarded: false })
+    } finally { vi.restoreAllMocks(); vi.unstubAllGlobals(); await ctx.fiber.dispose() }
   })
 
   it('drops an in-flight reply after a workspace change, even with the same session ID', async () => {
@@ -1856,6 +2589,30 @@ describe('DSH transport actions', () => {
       })
       expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'abort', turnId: 'turn-1' }))
       expect(setSessionState).toHaveBeenCalledWith({ sessionId: session, action: 'archive' })
+    } finally { carrier.dispose() }
+  })
+
+  it('在等待归档状态期间开始的轮次也需要停止确认，并处理主进程迟到的活动拒绝', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
+    const setSessionState = vi.fn(async () => ({ code: 'workspace/session-active' as const }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action,
+      getSessionStates: async () => {
+        push?.(view({ ...coding, activeTurnId: 'new-turn' }, 2))
+        return { pinnedSessionIds: [], archivedSessionIds: [] }
+      }, setSessionState,
+      listWorkspaces: async () => [{ workspaceId: 'ws-a', path: 'C:/a', title: 'a', sessions: [{ id: coding.sessionId, name: 'Current' }] }],
+    })
+    try {
+      const archive = () => carrier.rpc.call('/api', 'workspace/archiveSession', { args: [{ sessionId: session }] })
+      const refused = { ok: false, error: { code: 'workspace/session-active', details: { sessionId: session } } }
+      expect(await archive()).toMatchObject(refused)
+      expect(setSessionState).not.toHaveBeenCalled()
+      push?.(view(coding, 3))
+      expect(await archive()).toMatchObject(refused)
+      expect(setSessionState).toHaveBeenCalledOnce()
+      expect(action).not.toHaveBeenCalled()
     } finally { carrier.dispose() }
   })
 

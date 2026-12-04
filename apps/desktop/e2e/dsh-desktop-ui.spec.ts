@@ -466,17 +466,17 @@ test('原版 DSH 入口经隔离的 Host 收发、停止、切换并恢复会话
       await page.getByRole('button', { name: /^(新建会话|New session)$/iu }).first().click()
       await expect(conversation).toHaveAttribute('data-conversation-session', dshSessionId(second.workspaceId, second.sessionId))
       await expect(page.getByText(/新建会话失败|Failed to create session/u)).toHaveCount(0)
-      const denied = await page.evaluate(async (previous) => {
+      const denied = await page.evaluate(async () => {
         const api = (window as unknown as { localDshHost: LocalDshBridge }).localDshHost
         const current = await api.getView()
         const coding = current.snapshot!.coding!
         const attempts = await Promise.allSettled([
-          api.workspaceFiles!({ kind: 'stat', path: 'example.txt', context: previous }),
+          api.workspaceFile!({ kind: 'stat', path: 'example.txt', scope: { workspaceId: coding.workspaceId, sessionId: 'unregistered-session' } }),
           api.openWorkspace!({ path: 'C:/unselected-directory', context: { hostInstanceId: current.hostInstanceId!, workspaceId: coding.workspaceId, sessionId: coding.sessionId } }),
         ])
-        return attempts.map(result => result.status)
-      }, { hostInstanceId: (await view()).hostInstanceId!, workspaceId: current.workspaceId, sessionId: current.sessionId })
-      expect(denied).toEqual(['rejected', 'rejected'])
+        return attempts.map(result => result.status === 'fulfilled' ? result.value === undefined : result.status)
+      })
+      expect(denied).toEqual([true, 'rejected'])
       await expect(conversation.getByText(prompt, { exact: true })).toHaveCount(0)
       await expect(page.locator('[data-textpreview-body]:visible').filter({ hasText: 'updated-outside-desktop' })).toHaveCount(0)
       await expect(page.getByText(secondRoot.split(/[\\/]/u).at(-1)!, { exact: true }).first()).toBeVisible()

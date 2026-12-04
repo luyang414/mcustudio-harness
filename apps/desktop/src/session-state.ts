@@ -12,6 +12,19 @@ export interface SessionState {
 /** 单次会话状态变更。 */
 export type SessionStateAction = 'pin' | 'unpin' | 'archive' | 'unarchive'
 
+/** Called while Main holds its workspace lock, before the synchronous state write. */
+export async function hasArchiveActivity(sessionId: string, host: {
+  workspaceId: string
+  hasPendingAction(sessionId: string): boolean
+  activeTasks(): Promise<readonly { sessionId: string }[]>
+}): Promise<boolean> {
+  const prefix = `${host.workspaceId}:`
+  if (!sessionId.startsWith(prefix)) return false
+  const localSessionId = sessionId.slice(prefix.length)
+  if (host.hasPendingAction(localSessionId)) return true
+  return (await host.activeTasks()).some(task => task.sessionId === localSessionId)
+}
+
 /** 单个集合最多保留的会话 id 数，避免异常文件无限增长。 */
 const MAX_SESSION_IDS = 5000
 
@@ -72,6 +85,7 @@ export function applySessionState(state: SessionState, action: SessionStateActio
   const archivedWithout = state.archivedSessionIds.filter(id => id !== sessionId)
   switch (action) {
     case 'pin':
+      if (state.archivedSessionIds.includes(sessionId)) return state
       return { pinnedSessionIds: [sessionId, ...pinnedWithout].slice(0, MAX_SESSION_IDS), archivedSessionIds: archivedWithout }
     case 'unpin':
       return { pinnedSessionIds: pinnedWithout, archivedSessionIds: [...state.archivedSessionIds] }
@@ -93,8 +107,9 @@ export function writeSessionState(userDataPath: string, state: SessionState): vo
 
 /** 读-改-写一次会话状态变更，并返回落盘后的新状态。 */
 export function mutateSessionState(dataRoot: string, action: SessionStateAction, sessionId: string): SessionState {
-  const next = applySessionState(readSessionState(dataRoot), action, sessionId)
-  writeSessionState(dataRoot, next)
+  const before = readSessionState(dataRoot)
+  const next = applySessionState(before, action, sessionId)
+  if (next !== before) writeSessionState(dataRoot, next)
   // 与 writeSessionState 的清洗结果保持一致，避免返回未落盘内容。
   return sanitizeSessionState(next)
 }

@@ -1046,7 +1046,9 @@
     {
       "path": "packages/api/gateway/src/client/journal-stream.ts",
       "sourcePath": "packages/api/gateway/src/client/journal-stream.ts",
-      "sha256": "b867f384cc49fca6d8c0cd4731e0e0ec2b6819c2dacefdca78aa51cb8b1ae013"
+      "sha256": "b867f384cc49fca6d8c0cd4731e0e0ec2b6819c2dacefdca78aa51cb8b1ae013",
+      "change": "Accept one authoritative opening after a provisional local opening. Fence late pages when the opening or live gap repair replaces the journal window.",
+      "localSha256": "b0b5faebf578d8b9fd44ae0046802c815770d7736048abb3858bb725affa8017"
     },
     {
       "path": "packages/api/gateway/src/client/remote-events.ts",
@@ -1214,8 +1216,8 @@
       "path": "packages/api/session-controller/src/client/sessions/service.ts",
       "sourcePath": "packages/api/session-controller/src/client/sessions/service.ts",
       "sha256": "f9fd7b4393c50b163c7f992142eb71084116cbbfb06f35112539a9b23aca41f9",
-      "localSha256": "f03190051de8cf8fc529df0f0ccb83b314c83de39da826bb599c5029a78c724d",
-      "change": "Expose local search scan limits, partial read failures and request errors."
+      "localSha256": "ed7af0fc12dfd92ed142e15251ff5ad2aec197f4e58086acf2f4f27c3480d0fb",
+      "change": "Expose a read-only journal for the session history dialog without retaining a live Session."
     },
     {
       "path": "packages/api/session-controller/src/client/sessions/session.ts",
@@ -1230,7 +1232,9 @@
     {
       "path": "packages/api/session-controller/src/client/transport.ts",
       "sourcePath": "packages/api/session-controller/src/client/transport.ts",
-      "sha256": "7fe40a98c22a29ad9fe8b1197aa837e5ddc4b7da6dcbad97fc1b666b7c8208e4"
+      "sha256": "7fe40a98c22a29ad9fe8b1197aa837e5ddc4b7da6dcbad97fc1b666b7c8208e4",
+      "change": "Recognize the local Desktop history preview, bind its live handoff to the same Session address, and pin saved pages to their opening generation.",
+      "localSha256": "16e4f0fa6af1692de60f322e9abb85e76bfe0b09af46e14dd526e45a095e8cb5"
     },
     {
       "path": "packages/api/session-controller/src/types.ts",
@@ -2843,7 +2847,9 @@
     {
       "path": "packages/client/ui-conversation/src/client/input/hub.ts",
       "sourcePath": "packages/client/ui-conversation/src/client/input/hub.ts",
-      "sha256": "126547511612b45d796bd72f84d3ad923612f9dd6e24738d337a31fd49c16417"
+      "sha256": "126547511612b45d796bd72f84d3ad923612f9dd6e24738d337a31fd49c16417",
+      "localSha256": "c6d727f5e474283e6c19d9f566cd90285fc09c28111c04227b11564f064f57bf",
+      "change": "Retain and restore ordinary Desktop draft attachments across input scope replacement."
     },
     {
       "path": "packages/client/ui-conversation/src/client/input/machine.ts",
@@ -2885,7 +2891,9 @@
     {
       "path": "packages/client/ui-conversation/src/client/service.ts",
       "sourcePath": "packages/client/ui-conversation/src/client/service.ts",
-      "sha256": "e11135745dff9c76935acf2736307d9c7272eb8592db01819720ced69705f371"
+      "sha256": "e11135745dff9c76935acf2736307d9c7272eb8592db01819720ced69705f371",
+      "localSha256": "69b4d6a1b44468d8808155acdfc17097cbd8dd174826024f8ef1f23704307127",
+      "change": "Park unsent attachments by session address; release unowned drafts and leave transferred attachments with their current composer."
     },
     {
       "path": "packages/client/ui-conversation/src/client/settings/EnterBehaviorRow.module.css",
@@ -4310,8 +4318,8 @@
       "path": "packages/client/ui-primitives/src/markdown/render.tsx",
       "sourcePath": "packages/client/ui-primitives/src/markdown/render.tsx",
       "sha256": "6683c9d1505b096b11cd7a73d538adb76588d3a4eb2ddd90b9503114e17d5773",
-      "change": "Make a standalone local path in inline code open the file preview, after the turn's file-mention vocabulary declines the token.",
-      "localSha256": "bd34525af316ed3ee0495c0d4f0f174ce71d4bb63d9558d15469be5468c18c16"
+      "change": "Render standalone local paths in inline code as plain file links instead of code chips when a file opener is available, keeping code chrome otherwise.",
+      "localSha256": "18e481318129cffc6bb05c8c3e6da20a9467839ec676f8d7b80e4740f931d6b6"
     },
     {
       "path": "packages/client/ui-primitives/src/markdown/useViewportHighlighting.ts",
@@ -6535,7 +6543,6 @@
       "path": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
       "sourcePath": "packages/client/ui-tool/src/client/tool/ToolCallTree.tsx",
       "sha256": "fbb6a0e2b82db325a90ed1f491deb0972c50fe368ac9b0ca00c7181ede7e054f",
-      "change": "Build-time overlay shows the link from an MCU project package gap to the global knowledge list.",
       "change": "Build-time overlay opens the recorded source evidence from each local knowledge query result, including restored history."
     },
     {
@@ -6871,21 +6878,23 @@
     {
       "path": "packages/client/ui-workspace/src/client/index.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/index.ts",
-      "sha256": "3c0cc86850d325260206dae45164acda7d7340c04a4d39955b4b2a907255ac0a"
+      "sha256": "3c0cc86850d325260206dae45164acda7d7340c04a4d39955b4b2a907255ac0a",
+      "localSha256": "9e393db8708c13a02f548a8a18f657ce74752ca7b41f00da932a2f72d3b96a98",
+      "change": "Register sidebar rename and read-only history. Consume desktop session selections in their owning window."
     },
     {
       "path": "packages/client/ui-workspace/src/client/locales.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/locales.ts",
       "sha256": "9485a1f9ca84c59a25021212fe2df59110d5dcb8cf9c209e63b74ba750bda6f6",
-      "localSha256": "33ee08cca44590a6632a10ded8eec1dcbdd2e87da4879e0bfd20290f30c43d87",
-      "change": "Translate local search limit and failure states."
+      "localSha256": "41d9dc6c58efeaffb6b38fe7f352b6ff5dd392f8a34f62e0c44c0f94f695198b",
+      "change": "Translate local search states and the read-only history dialog."
     },
     {
       "path": "packages/client/ui-workspace/src/client/navigation.ts",
       "sourcePath": "packages/client/ui-workspace/src/client/navigation.ts",
       "sha256": "f9a65b9e80b892219faf1be20631199f9be4f2348a31251167f309e3abcb7018",
-      "change": "Prefer the most recent non-blank Session when a persisted blank selection would otherwise hide history on restart.",
-      "localSha256": "04bdb570ac7e09862b968c81a86a03eb751f0e4193e88849e2a37ffc059c2556"
+      "change": "Restore valid saved selections, distinguish an empty selection, and ignore late cross-window handoffs after another selection.",
+      "localSha256": "65ab8e2e8da94524a0b70ac94b6d5ff0401fdf4f655368d1d1ee404d077e950c"
     },
     {
       "path": "packages/client/ui-workspace/src/client/path-suffix.ts",
@@ -6910,7 +6919,9 @@
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css",
       "sourcePath": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.module.css",
-      "sha256": "ad5b00559833a1521f75f6c8fa00ce8a70ef8c3ebca310874cdbc4593c4cb992"
+      "sha256": "ad5b00559833a1521f75f6c8fa00ce8a70ef8c3ebca310874cdbc4593c4cb992",
+      "localSha256": "dd304d57e264cd23a623dc26785424dc3a2c319a80d27bad42abfe297800818f",
+      "change": "Style the paged read-only history dialog."
     },
     {
       "path": "packages/client/ui-workspace/src/client/rows/WorkspaceBrowser.tsx",
@@ -6930,9 +6941,17 @@
       "sha256": "25060f622ca339c2ef84e6ac29c05d57de18442ecab2f97984806078d3c5ddb7"
     },
     {
+      "path": "packages/client/ui-workspace/src/client/session-actions/SessionHistoryDialog.tsx",
+      "sourcePath": "packages/client/ui-workspace/src/client/session-actions/SessionHistoryDialog.tsx",
+      "sha256": "c6f406500d0755249abb17947163fec797ae2a5c9a02309e39ed11b27cdf37bd",
+      "change": "Local addition. Read bounded text pages without opening a Coding conversation and prepend distinct older events to visible history."
+    },
+    {
       "path": "packages/client/ui-workspace/src/client/session-actions/context-menus.tsx",
       "sourcePath": "packages/client/ui-workspace/src/client/session-actions/context-menus.tsx",
-      "sha256": "89aa141e86321098f5b63c39a0c9fa5fc06058e0489a0334b5b06be6125884df"
+      "sha256": "89aa141e86321098f5b63c39a0c9fa5fc06058e0489a0334b5b06be6125884df",
+      "localSha256": "7491a4d4e41a1514e2df2f9db523398bc7936e2a1f5e8e7fe4981aa945f3994b",
+      "change": "Expose read-only history from the desktop session context menu."
     },
     {
       "path": "packages/client/ui-workspace/src/client/session-actions/derived.ts",

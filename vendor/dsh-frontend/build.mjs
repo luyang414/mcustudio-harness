@@ -45,6 +45,7 @@ const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/
 const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
   projectView,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/BoardImportDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/hardware-project-store.ts'),
   hardwareView,

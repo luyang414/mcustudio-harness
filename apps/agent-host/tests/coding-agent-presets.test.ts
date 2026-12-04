@@ -130,6 +130,24 @@ describe('Coding Agent presets', () => {
     expect(existsSync(join(state, 'config', 'sessions.json'))).toBe(true)
   })
 
+  it('recovers an explicitly requested Pi session omitted from a nonempty index', async () => {
+    const root = fixture.temp()
+    const first = await fixture.open(root)
+    await first.start()
+    const sessionId = (await first.createSession('标准', 'standard'))!
+    expect(await first.prompt('第一轮')).toBe(true)
+    await first.dispose()
+    const index = join(root, '.mcu-desktop', 'config', 'sessions.json')
+    const rows = JSON.parse(readFileSync(index, 'utf8')) as { id: string }[]
+    writeFileSync(index, JSON.stringify(rows.filter(row => row.id !== sessionId)))
+
+    const reopened = await fixture.open(root, undefined, { sessionId, createInitialSession: true })
+    await reopened.start()
+    expect(reopened.snapshot().session.status).toBe('ready')
+    expect(reopened.snapshot().coding).toMatchObject({ sessionId, agentPreset: 'standard', agentPresetReusable: false,
+      sessions: expect.arrayContaining([expect.objectContaining({ id: sessionId, blank: false })]) })
+  })
+
   it('refuses a missing index when the preset proof is gone instead of defaulting to mcu', async () => {
     const root = fixture.temp()
     const first = await fixture.open(root)
@@ -373,6 +391,23 @@ describe('Coding Agent presets', () => {
     await indexed.start()
     expect(indexed.snapshot().coding?.agentPresetReusable).toBe(false)
     expect(await indexed.createSession(undefined, 'mcu', true)).not.toBe('saved')
+  })
+
+  it('prepares an explicit new startup blank alongside saved sessions', async () => {
+    const root = fixture.temp()
+    const config = join(root, '.mcu-desktop', 'config')
+    mkdirSync(config, { recursive: true })
+    writeFileSync(join(config, 'sessions.json'), JSON.stringify([
+      { id: 'saved', name: 'Archived conversation', blank: false, updatedAt: 2 },
+    ]))
+    const service = await fixture.open(root, undefined, { sessionId: 'fresh', createInitialSession: true })
+    await service.start()
+    expect(service.snapshot().coding).toMatchObject({ sessionId: 'fresh', agentPresetReusable: true,
+      sessions: expect.arrayContaining([expect.objectContaining({ id: 'saved', name: 'Archived conversation' }),
+        expect.objectContaining({ id: 'fresh', blank: true })]),
+    })
+    expect(await service.createSession(undefined, 'mcu', true)).toBe('fresh')
+    expect(await service.createSession(undefined, 'mcu', true)).not.toBe('fresh')
   })
 
   it('refuses a missing index with a preset marker when no Pi log can confirm it', async () => {

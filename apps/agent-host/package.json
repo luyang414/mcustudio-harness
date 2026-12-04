@@ -16,6 +16,11 @@
       "import": "./lib/coding-session-catalog.js",
       "default": "./lib/coding-session-catalog.js"
     },
+    "./workspace-files": {
+      "types": "./lib/workspace-files.d.ts",
+      "import": "./lib/workspace-files.js",
+      "default": "./lib/workspace-files.js"
+    },
     "./coding-session-queries": {
       "types": "./lib/coding-session-queries.d.ts",
       "import": "./lib/coding-session-queries.js",
