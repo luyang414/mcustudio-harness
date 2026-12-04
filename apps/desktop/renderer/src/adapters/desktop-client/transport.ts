@@ -131,6 +131,7 @@ export interface LocalDshBridge {
   codingAction(action: CodingAction): Promise<CodingActionResult & { viewRevision?: number }>
   codingAttachment?(input: CodingAttachmentRequest): Promise<CodingAttachmentResult>
   workspaceFile?(input: ScopedWorkspaceFileRequest): Promise<WorkspaceFileResult | undefined>
+  onWorkspaceFileTransition?(listener: (workspaceId: string | undefined) => void): () => void
   getSessionStates?(): Promise<SessionStateSnapshot>
   onSessionStateChanged?(listener: (state: SessionStateSnapshot) => void): () => void
   setSessionState?(input: SessionStateMutation): Promise<SessionStateSnapshot | { code: 'workspace/session-active' | 'workspace/session-archived' }>
@@ -562,6 +563,11 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const lastUser = (coding: CodingView) => coding.messages.filter((message) => message.role === 'user').at(-1)?.id
   let notificationRevision = 0
   const notify = () => { notificationRevision += 1; for (const listener of listeners) listener() }
+  let readableTransitionWorkspace: string | undefined
+  const offWorkspaceFileTransition = api.onWorkspaceFileTransition?.(workspaceId => {
+    readableTransitionWorkspace = workspaceId
+    notify()
+  })
   const offSessionState = api.onSessionStateChanged?.(next => {
     sessionStateRevision++
     sessionState = next
@@ -891,10 +897,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     signal.throwIfAborted()
     if (result?.kind === input.kind) return result
     if (!switching) return undefined
-    // A saved-history preview can mount the file panel before Main moves the window.
-    // Retry only after this window receives the target workspace's view.
+    // A preview can mount before Main has validated the target window.
+    // Retry when Main allows file reads or the final workspace view arrives.
     for await (const view of views(signal)) {
-      if (liveView(view)?.context.workspaceId === workspaceId) {
+      if (readableTransitionWorkspace === workspaceId || liveView(view)?.context.workspaceId === workspaceId) {
         signal.throwIfAborted()
         const retry = await api.workspaceFile?.(input)
         signal.throwIfAborted()
@@ -2434,6 +2440,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   return { rpc: { call, open }, uploadFetch, attachmentDraftScope, exportFetch, saveExport, readRecordContent, resolveRecordContentRef, ready: binding.ready, dispose() {
     preferenceEvents?.removeEventListener('mcu:preferences-changed', preferencesChanged)
     offWorkspaceCatalog?.()
+    offWorkspaceFileTransition?.()
     offSessionState?.()
     lifetime.abort(); binding.dispose()
   } }

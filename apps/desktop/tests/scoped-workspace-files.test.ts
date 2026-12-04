@@ -6,7 +6,7 @@ import { canonicalWorkspaceRoot, workspaceRealPath } from '@agent-desktop/agent-
 import { workspaceFiles } from '@agent-desktop/desktop-host/workspace-files'
 import { LocalWorkspaces } from '../src/local-workspaces.js'
 import { ProjectWindowRegistry } from '../src/project-window-registry.js'
-import { readScopedWorkspaceFile } from '../src/scoped-workspace-files.js'
+import { readScopedWorkspaceFile, workspaceFileProjectKey, type WorkspaceFileTransition } from '../src/scoped-workspace-files.js'
 
 const scope = { workspaceId: 'workspace-b', sessionId: 'same-session' }
 const input = { scope, kind: 'stat', path: 'example.md' }
@@ -25,7 +25,7 @@ it('reads only the root authorized by the window and workspace ID', async () => 
   expect(read).toHaveBeenCalledExactlyOnceWith(workspace.root, { kind: 'stat', path: 'example.md' }, workspace.registeredPath)
 })
 
-it('restores the directory and file from disk without the original session or its Host', async () => {
+it('reads files from disk for the registered project and a validated transition without the target Host', async () => {
   const base = mkdtempSync(join(tmpdir(), 'desktop-file-window-'))
   try {
     const project = join(base, 'project')
@@ -38,10 +38,11 @@ it('restores the directory and file from disk without the original session or it
     const workspaceId = registry.currentIdForPath(project)
     const otherId = registry.registerActive(other).workspaceId
     const windows = new ProjectWindowRegistry()
-    windows.openProject(project, 'sender')
-    const request = (payload: object, id = workspaceId) => readScopedWorkspaceFile(
+    const { projectKey: sourceProjectKey } = windows.openProject(project, 'sender')
+    let transition: WorkspaceFileTransition | undefined
+    const request = (payload: object, id = workspaceId, sender = 'sender') => readScopedWorkspaceFile(
       { scope: { workspaceId: id, sessionId: 'restored-tab' }, ...payload },
-      () => true, () => windows.window('sender')?.projectKey, id => {
+      () => true, id => workspaceFileProjectKey(windows, sender, id, transition), id => {
         const entry = registry.resolveAny(id)
         return { root: workspaceRealPath(entry.path), registeredPath: entry.path }
       }, workspaceFiles)
@@ -56,11 +57,41 @@ it('restores the directory and file from disk without the original session or it
     })
     await expect(request({ kind: 'stat', path: '笔记.md' }, otherId)).resolves.toBeUndefined()
     await expect(request({ kind: 'stat', path: '../other/笔记.md' })).resolves.toBeUndefined()
+
+    transition = { windowId: 'sender', sourceProjectKey, workspaceId: otherId, targetProjectKey: canonicalWorkspaceRoot(other) }
+    await expect(request({ kind: 'read', path: '笔记.md', offset: 1, limit: 10 }, otherId)).resolves.toMatchObject({
+      kind: 'read', text: '其他工程内容',
+    })
+    await expect(request({ kind: 'stat', path: '../project/笔记.md' }, otherId)).resolves.toBeUndefined()
+    await expect(request({ kind: 'stat', path: '笔记.md' }, otherId, 'unrelated')).resolves.toBeUndefined()
+    windows.openProject(other, 'target-window')
+    await expect(request({ kind: 'stat', path: '笔记.md' }, otherId)).resolves.toBeUndefined()
+    windows.detach('target-window')
+    transition = undefined
+    await expect(request({ kind: 'stat', path: '笔记.md' }, otherId)).resolves.toBeUndefined()
     windows.reassignProject('sender', other)
     await expect(request({ kind: 'stat', path: '笔记.md' })).resolves.toBeUndefined()
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
+})
+
+it.each(['revoked', 'other-window', 'committed'] as const)('settles in-flight transition reads when routing is %s', async outcome => {
+  const windows = new ProjectWindowRegistry()
+  const { projectKey: sourceProjectKey } = windows.openProject('C:/a', 'sender')
+  let transition: WorkspaceFileTransition | undefined = {
+    windowId: 'sender', sourceProjectKey, workspaceId: scope.workspaceId, targetProjectKey: projectKey,
+  }
+  const read = vi.fn(async () => stat)
+  const result = readScopedWorkspaceFile(input, () => true,
+    id => workspaceFileProjectKey(windows, 'sender', id, transition), () => workspace, read)
+  expect(read).toHaveBeenCalledOnce()
+  if (outcome === 'other-window') windows.openProject(workspace.root, 'target-window')
+  else {
+    if (outcome === 'committed') windows.reassignProject('sender', workspace.root)
+    transition = undefined
+  }
+  await expect(result).resolves.toEqual(outcome === 'committed' ? stat : undefined)
 })
 
 it('drops the result if the workspace is repointed while the read is pending', async () => {

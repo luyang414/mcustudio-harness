@@ -38,7 +38,7 @@ import { hasArchiveActivity, mutateSessionState, readSessionState, type SessionS
 import { inspectProjectHook, setProjectHookEnabled } from '@agent-desktop/desktop-host/project-hooks'
 import { readCodingSessionCatalog, readCodingSessionEntries, renameSavedCodingSession } from '@agent-desktop/desktop-host/session-catalog'
 import { workspaceFiles } from '@agent-desktop/desktop-host/workspace-files'
-import { readScopedWorkspaceFile } from './scoped-workspace-files.js'
+import { readScopedWorkspaceFile, workspaceFileProjectKey, type WorkspaceFileTransition } from './scoped-workspace-files.js'
 import { bestHistoricalSessionId, codingStartupTarget, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
@@ -2680,13 +2680,15 @@ if (!gotLock) {
       }
       return knowledgeSkillsView(projectRoot)
     })
+    let workspaceFileTransition: (WorkspaceFileTransition & { readonly frame: Electron.WebFrameMain }) | undefined
     ipcMain.handle('desktop:dsh-open-workspace', async (event, payload: unknown) => {
       if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspaceBusy || configuringModel || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
       const input = payload as Record<string, unknown>
       fileContext(input['context'])
       const owner = client
       const senderWindow = windowIdForSender(event.sender)
-      if (senderWindow === undefined || projectWindows.window(senderWindow)?.projectKey !== hostBindings.get(owner)?.projectKey) {
+      const sourceProjectKey = senderWindow === undefined ? undefined : projectWindows.window(senderWindow)?.projectKey
+      if (senderWindow === undefined || sourceProjectKey === undefined || sourceProjectKey !== hostBindings.get(owner)?.projectKey) {
         throw new Error('Inactive workspace window')
       }
       let registeredPath = false
@@ -2743,6 +2745,12 @@ if (!gotLock) {
         const requestedWindow = routeWorkspaceWindow(projectWindows, senderWindow, current.path)
         const preferred = typeof targetSessionId === 'string' ? targetSessionId
           : requestedWindow.existing ? lastWindowSessions.get(requestedWindow.windowId) : undefined
+        const targetFrame = event.senderFrame
+        if (typeof targetSessionId === 'string' && !requestedWindow.existing && targetFrame !== null && !targetFrame.isDestroyed()) {
+          workspaceFileTransition = { windowId: senderWindow, sourceProjectKey, workspaceId: current.workspaceId,
+            targetProjectKey: canonicalWorkspaceRoot(current.path), frame: targetFrame }
+          targetFrame.send('desktop:dsh-workspace-file-transition', current.workspaceId)
+        }
         let replacement: HostClient
         try {
           replacement = await startReplacementHost(owner, createClient('coding', current.path, current.workspaceId, preferred))
@@ -2767,7 +2775,13 @@ if (!gotLock) {
         })
         return openedInOtherWindow ? { workspaceId: current.workspaceId, openedInOtherWindow: true as const } : current
       } finally {
+        const transition = workspaceFileTransition
+        workspaceFileTransition = undefined
         setWorkspaceBusy(false)
+        if (transition !== undefined && !transition.frame.isDestroyed() && transition.frame === event.senderFrame
+          && isLocalDshFrame(event, registeredFrame(event))) {
+          transition.frame.send('desktop:dsh-workspace-file-transition', undefined)
+        }
         // A successful Host replacement refreshes the catalog through the new view.
         if (registeredPath && client === owner) pushWorkspaceCatalogChange()
       }
@@ -2786,9 +2800,11 @@ if (!gotLock) {
     })
     ipcMain.handle('desktop:workspace-files', (event, payload: unknown) => readScopedWorkspaceFile(payload,
       () => acceptingOperations && !dataMaintenance && !dataRestartPending && isLocalDshFrame(event, registeredFrame(event)),
-      () => {
+      workspaceId => {
         const sender = windowIdForSender(event.sender)
-        return sender === undefined ? undefined : projectWindows.window(sender)?.projectKey
+        if (sender === undefined) return undefined
+        const transition = workspaceFileTransition?.frame === event.senderFrame ? workspaceFileTransition : undefined
+        return workspaceFileProjectKey(projectWindows, sender, workspaceId, transition)
       },
       workspaceId => {
         const entry = registry().resolveAny(workspaceId)

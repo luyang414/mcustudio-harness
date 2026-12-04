@@ -440,6 +440,11 @@ if (process.argv.includes('--local-dsh-host')) {
       },
       workspaceFile: (input: ScopedWorkspaceFileRequest): Promise<WorkspaceFileResult | undefined> =>
         ipcRenderer.invoke('desktop:workspace-files', input) as Promise<WorkspaceFileResult | undefined>,
+      onWorkspaceFileTransition: (listener: (workspaceId: string | undefined) => void): (() => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, workspaceId: string | undefined) => listener(workspaceId)
+        ipcRenderer.on('desktop:dsh-workspace-file-transition', handler)
+        return () => ipcRenderer.removeListener('desktop:dsh-workspace-file-transition', handler)
+      },
       codingAttachment: (input: CodingAttachmentRequest): Promise<CodingAttachmentResult> =>
         ipcRenderer.invoke('desktop:coding-attachment', input),
       codingAction: (input: CodingAction): Promise<CodingActionResult> =>

@@ -1939,20 +1939,24 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
-  it.each([false, true])('settles previewed project file reads after routing (other window: %s)', async openedInOtherWindow => {
+  it.each([false, true])('reads previewed project files before Host startup when routed to this window (other window: %s)', async openedInOtherWindow => {
     const target = { ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b', sessionId: 'saved',
       sessions: [{ id: 'saved', name: 'Saved' }] }
     let current = view(coding)
+    let readableWorkspace: string | undefined
+    let notifyFileTransition: ((workspaceId: string | undefined) => void) | undefined
     let release!: () => void
     const pending = new Promise<void>(resolve => { release = resolve })
     const openWorkspace = vi.fn(async () => {
       await pending
       if (openedInOtherWindow) return { workspaceId: target.workspaceId, openedInOtherWindow: true as const }
       current = view(target, 2, 'host-b')
+      readableWorkspace = undefined
+      notifyFileTransition?.(undefined)
       return { workspaceId: target.workspaceId }
     })
     const workspaceFile = vi.fn(async ({ scope, kind, path }: { scope: { workspaceId: string }; kind: string; path: string }): Promise<WorkspaceFileResult | undefined> => {
-      if (scope.workspaceId !== current.snapshot?.coding?.workspaceId) return undefined
+      if (scope.workspaceId !== current.snapshot?.coding?.workspaceId && scope.workspaceId !== readableWorkspace) return undefined
       if (kind === 'stat') return { kind, absolutePath: 'C:/b', version: 'v1' }
       if (kind === 'list') return { kind, path, entries: [{ name: 'notes.md', type: 'file' }], truncated: false }
       return { kind: 'read', absolutePath: 'C:/b/notes.md', version: 'v1', offset: 1, text: 'restored', lines: 1, eof: true }
@@ -1960,7 +1964,11 @@ describe('DSH transport actions', () => {
     const carrier = createDshTransport({ getView: async () => current, onView: () => () => {},
       listWorkspaces: async () => [{ workspaceId: target.workspaceId, path: target.workspaceRoot, title: 'b', sessions: target.sessions }],
       codingQuery: async () => ({ kind: 'history', records: [], throughSeq: -1, generation: 'g', cursor: 'c', hasMore: false }),
-      codingAction: vi.fn(), openWorkspace, workspaceFile })
+      codingAction: vi.fn(), openWorkspace, workspaceFile,
+      onWorkspaceFileTransition: (listener: (workspaceId: string | undefined) => void) => {
+        notifyFileTransition = listener
+        return () => { notifyFileTransition = undefined }
+      } })
     const stop = new AbortController()
     try {
       const targetId = 'ws-b:saved'
@@ -1980,17 +1988,22 @@ describe('DSH transport actions', () => {
         expect(workspaceFile).toHaveBeenCalledTimes(3)
         expect(openWorkspace).toHaveBeenCalledOnce()
       })
-      release()
       if (openedInOtherWindow) {
+        release()
         expect(await handedOff).toMatchObject({ message: '已在所属工程窗口打开。' })
         expect(await first).toBeInstanceOf(Error)
         expect(await list).toMatchObject({ ok: false })
         expect(await read).toMatchObject({ ok: false })
         expect(workspaceFile).toHaveBeenCalledTimes(3)
       } else {
+        readableWorkspace = target.workspaceId
+        notifyFileTransition?.(readableWorkspace)
+        await vi.waitFor(() => expect(workspaceFile).toHaveBeenCalledTimes(6))
         expect(await first).toMatchObject({ value: { kind: 'ready' } })
         expect(await list).toMatchObject({ ok: true, value: { entries: [{ name: 'notes.md' }] } })
         expect(await read).toMatchObject({ ok: true, value: { text: 'restored' } })
+        expect(current.snapshot?.coding?.workspaceId).toBe(coding.workspaceId)
+        release()
         expect(await handedOff).toMatchObject({ value: { type: 'snapshot' } })
       }
     } finally { release(); stop.abort(); carrier.dispose() }
