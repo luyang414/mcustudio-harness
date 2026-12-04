@@ -120,11 +120,11 @@
 
 ### 3B. 拆分 renderer 的会话激活和文件处理
 
-**位置** [DSH transport](../../../apps/desktop/renderer/src/adapters/desktop-client/transport.ts)。新增同层的 `sessions/activation.ts` 和 `files/handlers.ts`。
+**位置** [DSH transport](../../../apps/desktop/renderer/src/adapters/desktop-client/transport.ts)、[会话激活](../../../apps/desktop/renderer/src/adapters/desktop-client/sessions/activation.ts)和[工作区文件](../../../apps/desktop/renderer/src/adapters/desktop-client/files/handlers.ts)。
 
-- [ ] `sessions/activation.ts` 独占 `sessionActivation` 串行尾和 `pendingActivations`，提供 `activate(target, workspaceId, signal, preview)` 与待激活状态查询。请求取消后保留进行中的 Electron 调用占位直到它真正结束，完成时只清理同一个 promise 的登记。实时视图仍由 `binding` 接收和发布，预设选择、审批及问答仍由各自流程写入。保持 `createDshTransport` 的公开接口和网关错误映射。
-- [ ] `files/handlers.ts` 接收已解析的工作区文件作用域、文件 bridge 与取消信号。迁移 `workspaceFiles/list`、`stat`、`read`、`readBytes`，保留当前工作区过渡通知和旧结果失效判断。文件处理不等待激活队列。之后按同样方式拆其他领域，逐个核对请求与回执。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/renderer/tests/desktop-actions.test.ts apps/desktop/renderer/tests/session-history-dialog.test.ts`。验证两次快速选择、只读历史分页、旧请求取消、Host 替换时文件作用域与预设失败后保留草稿。
+- [x] `sessions/activation.ts` 独占 `sessionActivation` 串行尾和 `pendingActivations`，提供 `activate(target, workspaceId, signal, preview)` 与待激活状态查询。请求取消后保留进行中的 Electron 调用占位直到它真正结束，完成时只清理同一个 promise 的登记。实时视图仍由 `binding` 接收和发布，预设选择、审批及问答仍由各自流程写入。保持 `createDshTransport` 的公开接口和网关错误映射。
+- [x] `files/handlers.ts` 接收已解析的工作区文件作用域、文件 bridge 与取消信号。迁移 `workspaceFiles/list`、`stat`、`read`、`readBytes` 和共用读取路径的 `changes`，保留工作区过渡通知和取消后丢弃迟到结果的判断。文件直接请求 Main，目标工程尚未可读时由过渡通知或工作区视图触发重试。
+- [x] 运行 `pnpm exec vitest run apps/desktop/renderer/tests/session-activation.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts apps/desktop/renderer/tests/session-history-dialog.test.ts`。验证两次快速选择、只读历史分页、旧请求取消、同工程较早调用结束后保留新登记、Host 替换时文件作用域与预设失败后保留草稿。
 
 ### 4. 用知识库面板试点 DSH 本地注册
 

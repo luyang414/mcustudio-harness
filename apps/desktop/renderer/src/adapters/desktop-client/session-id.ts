@@ -3,3 +3,10 @@
 export function dshSessionId(workspaceId: string, sessionId: string): string {
   return `${workspaceId}:${sessionId}`
 }
+
+/** DSH 全局会话 ID 由 workspaceId 与 Pi 会话 ID 组成，workspaceId 自身不含冒号。 */
+export function splitDshSessionId(value: string): { workspaceId: string; sessionId: string } | undefined {
+  const separator = value.indexOf(':')
+  if (separator <= 0 || separator >= value.length - 1) return undefined
+  return { workspaceId: value.slice(0, separator), sessionId: value.slice(separator + 1) }
+}

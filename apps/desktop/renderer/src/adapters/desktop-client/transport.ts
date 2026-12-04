@@ -1,9 +1,12 @@
-import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, MAX_WORKSPACE_LINES, RECORD_CONTENT_PAGE_CHARS, boardImportPathFromText, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
+import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, RECORD_CONTENT_PAGE_CHARS, boardImportPathFromText, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
   type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
   type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
-import { bindDesktopView } from './binding'
+import { bindDesktopView, liveView, type LiveView } from './binding'
 import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
-import { dshSessionId } from './session-id'
+import { dshSessionId, splitDshSessionId } from './session-id'
+import { createSessionActivation, SessionActivationError } from './sessions/activation'
+import { createWorkspaceFileHandlers } from './files/handlers'
+import { codedFailure, failure, pollDelay, record, requestOf, streamDenied, streamLost, success, type RecordValue } from './rpc'
 import { terminalCall, terminalGrants, terminalStream } from './terminal'
 import { observeToolResult } from './tool-results'
 import { commandLabel } from './tool-presentation'
@@ -145,16 +148,10 @@ export interface LocalDshBridge {
     Promise<{ workspaceId: string; openedInOtherWindow?: true } | { error: { code: 'agent-preset/unavailable' | 'workspace/session-archived'; message: string } }>
 }
 
-type RecordValue = Record<string, unknown>
-type LiveView = { view: DesktopView; coding: CodingView; context: CodingActionContext; sessionId: string }
-const record = (value: unknown): RecordValue | undefined => typeof value === 'object' && value !== null && !Array.isArray(value) ? value as RecordValue : undefined
-const success = (value: unknown) => ({ ok: true as const, value })
-const failure = (message: string) => ({ ok: false as const, error: { code: 'gateway/internal', message, details: {} } })
 /** DSH 通用设置写入后通知产品层刷新外观/字体预览。 */
 const notifyPreferencesChanged = (): void => {
   if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('mcu:preferences-changed'))
 }
-const codedFailure = (code: string, message: string, details: RecordValue) => ({ ok: false as const, error: { code, message, details } })
 const unavailableWorkspace = (live: LiveView) => codedFailure('workspace/unavailable',
   `工程目录不存在或已移动（${live.coding.workspaceRoot}）。请重新打开工程目录。`, {})
 const unavailable = () => failure('此功能尚未接入本地 Host。')
@@ -164,48 +161,6 @@ const attachmentFailure = (reason: CodingAttachmentError) => {
   if (reason === 'TOO_MANY_ATTACHMENTS') return failure('每条消息最多 4 个附件。')
   return { ok: false as const, error: { code: 'session/attachment-invalid', message: '附件未被 Host 接受。', details: { reason } } }
 }
-const streamLost = () => Object.assign(new Error('本地 Host 已断开。'), { dshRemoteStreamFailure: { kind: 'carrier' } })
-const streamDenied = (message = '当前会话不可用。') => Object.assign(new Error(message), { dshRemoteStreamFailure: { kind: 'remote', code: 'gateway/internal', details: {} } })
-
-class SessionActivationError extends Error {
-  readonly dshRemoteStreamFailure: { kind: 'remote'; code: string; details: RecordValue }
-
-  constructor(code: string, message: string) {
-    super(message)
-    this.dshRemoteStreamFailure = { kind: 'remote', code, details: {} }
-  }
-}
-
-function pollDelay(signal: AbortSignal, delayMs = 1_000): Promise<void> {
-  return new Promise(resolve => {
-    if (signal.aborted) { resolve(); return }
-    const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve() }
-    const timer = setTimeout(done, delayMs)
-    signal.addEventListener('abort', done, { once: true })
-  })
-}
-
-function requestOf(payload: unknown): RecordValue {
-  const args = record(payload)?.['args']
-  if (Array.isArray(args)) return record(args[0]) ?? {}
-  return record(record(args)?.['request']) ?? record(args) ?? {}
-}
-
-function liveView(view: DesktopView | undefined): LiveView | undefined {
-  const coding = view?.snapshot?.coding
-  const hostInstanceId = view?.hostInstanceId
-  if (view?.connection !== 'connected' || coding === undefined || hostInstanceId === undefined) return undefined
-  return { view, coding, context: { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId },
-    sessionId: dshSessionId(coding.workspaceId, coding.sessionId) }
-}
-
-/** DSH 全局会话 ID 由 workspaceId 与 Pi 会话 ID 组成，workspaceId 自身不含冒号。 */
-function splitDshSessionId(value: string): { workspaceId: string; sessionId: string } | undefined {
-  const separator = value.indexOf(':')
-  if (separator <= 0 || separator >= value.length - 1) return undefined
-  return { workspaceId: value.slice(0, separator), sessionId: value.slice(separator + 1) }
-}
-
 function safeSessionLabel(value: string): string {
   return value.replace(/[\]\r\n]/gu, ' ').replace(/\s+/gu, ' ').trim().slice(0, 128) || 'Session'
 }
@@ -530,8 +485,6 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     (api.getSessionStates?.() ?? Promise.resolve({ pinnedSessionIds: [], archivedSessionIds: [] }))
       .then(state => sessionState ??= state).finally(() => { pendingSessionState = undefined }))
   const lifetime = new AbortController()
-  let sessionActivation = Promise.resolve()
-  const pendingActivations = new Map<string, Promise<LiveView>>()
   type HistoryPreview = NonNullable<Awaited<ReturnType<typeof readHistoryPreview>>>
   const historyPreviews = new Map<string, Set<HistoryPreview>>()
   let metadataSeq = -1
@@ -564,9 +517,25 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const lastUser = (coding: CodingView) => coding.messages.filter((message) => message.role === 'user').at(-1)?.id
   let notificationRevision = 0
   const notify = () => { notificationRevision += 1; for (const listener of listeners) listener() }
-  let readableTransitionWorkspace: string | undefined
+  const activation = createSessionActivation({
+    current: () => liveView(current),
+    opening,
+    getView: () => api.getView(),
+    acceptView: view => binding.accept(view),
+    sessionState: sessionStateOf,
+    workspaceCatalog,
+    changeWorkspace,
+    switchSession: action,
+    notify,
+  })
+  const workspaceFiles = createWorkspaceFileHandlers({
+    workspaceFile: input => api.workspaceFile?.(input),
+    current: () => current,
+    views,
+    isActivating: activation.hasPending,
+  })
   const offWorkspaceFileTransition = api.onWorkspaceFileTransition?.(workspaceId => {
-    readableTransitionWorkspace = workspaceId
+    workspaceFiles.setReadableTransition(workspaceId)
     notify()
   })
   const offSessionState = api.onSessionStateChanged?.(next => {
@@ -893,29 +862,6 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     } finally { signal.removeEventListener('abort', cleanup); cleanup() }
   }
 
-  async function fileRead(input: ScopedWorkspaceFileRequest, signal: AbortSignal) {
-    signal.throwIfAborted()
-    const { workspaceId } = input.scope
-    const switching = pendingActivations.has(workspaceId) && liveView(current)?.context.workspaceId !== workspaceId
-    const result = await api.workspaceFile?.(input)
-    signal.throwIfAborted()
-    if (result?.kind === input.kind) return result
-    if (!switching) return undefined
-    // A preview can mount before Main has validated the target window.
-    // Retry when Main allows file reads or the final workspace view arrives.
-    for await (const view of views(signal)) {
-      if (readableTransitionWorkspace === workspaceId || liveView(view)?.context.workspaceId === workspaceId) {
-        signal.throwIfAborted()
-        const retry = await api.workspaceFile?.(input)
-        signal.throwIfAborted()
-        return retry?.kind === input.kind ? retry : undefined
-      }
-      if (!pendingActivations.has(workspaceId) || view.connection === 'disconnected') break
-    }
-    signal.throwIfAborted()
-    return undefined
-  }
-
   async function attachmentRequest(params: unknown, signal: AbortSignal, scope = attachmentScope) {
     signal.throwIfAborted()
     const input = parseHostParams('codingAttachment', params)
@@ -1162,7 +1108,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const scope = { workspaceId: live.context.workspaceId, sessionId: live.context.sessionId }
           const revision = attachmentScope
           try {
-            const result = await fileRead(scopedWorkspaceFileRequestAt({ kind: 'references', scope, path: request['query'] }), signal)
+            const result = await workspaceFiles.read(scopedWorkspaceFileRequestAt({ kind: 'references', scope, path: request['query'] }), signal)
             return revision === attachmentScope && result?.kind === 'references' ? success(result.items) : unavailable()
           } catch { return failure('无法查询此工作区的文件引用。') }
         }
@@ -1247,24 +1193,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const scopeId = request['workspaceFileScopeId']
           const scope = typeof scopeId === 'string' ? splitDshSessionId(scopeId) : undefined
           if (scope === undefined) return failure('文件请求缺少有效的工作区会话。')
-          const kind = endpoint.slice('workspaceFiles/'.length)
-          const range = record(request['range'])
-          const options = record(request['options'])
-          const bytes = record(options?.['range'])
-          try {
-            const input = scopedWorkspaceFileRequestAt({ kind, scope, path: request['path'],
-              offset: kind === 'read' ? range?.['offset'] ?? 1 : bytes?.['offset'] ?? 0,
-              limit: range?.['limit'] ?? MAX_WORKSPACE_LINES, length: bytes?.['length'], baseFile: options?.['baseFile'],
-            })
-            const result = await fileRead(input, signal)
-            if (result === undefined || (result.kind === 'stat' && 'absent' in result)) return failure('无法预览此工作区路径。')
-            if (result.kind === 'readBytes') {
-              const { kind: _kind, base64, ...window } = result
-              return success({ ...window, data: Uint8Array.from(atob(base64), c => c.charCodeAt(0)) })
-            }
-            const { kind: _kind, ...value } = result
-            return success(value)
-          } catch { return failure('无法预览此工作区路径。') }
+          return await workspaceFiles.call(endpoint, scope, request, signal)
         }
         case 'settings/describe': {
           const { coding } = await opening(signal)
@@ -2067,82 +1996,6 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return undefined
   }
 
-  async function followTarget(target: string, start: LiveView, signal: AbortSignal, preview: HistoryPreview | undefined): Promise<LiveView> {
-    const reference = splitDshSessionId(target)
-    if (reference === undefined) throw streamDenied()
-    let live = start
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      signal.throwIfAborted()
-      if (live.sessionId === target) return live
-      if (preview !== undefined && preview.reference.workspaceId !== live.coding.workspaceId) {
-        live = await changeWorkspace({ workspaceId: preview.reference.workspaceId,
-          targetSessionId: preview.reference.sessionId }, signal)
-        continue
-      }
-      let member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
-      if (member === undefined) {
-        const catalog = await workspaceCatalog(live.coding)
-        const owner = catalog.find(item => item.sessions?.some(row => dshSessionId(item.workspaceId, row.id) === target))
-        if (owner === undefined) throw streamDenied()
-        if (owner.workspaceId !== live.coding.workspaceId) {
-          live = await changeWorkspace({ workspaceId: owner.workspaceId, targetSessionId: reference.sessionId }, signal)
-          continue
-        }
-        member = live.coding.sessions?.find(({ id }) => dshSessionId(live.coding.workspaceId, id) === target)
-        if (member === undefined) {
-          // Startup can expose a ready Host before its index finishes moving.
-          await pollDelay(signal, 100)
-          live = await opening(signal)
-          continue
-        }
-      }
-      const changedHost = live.context.hostInstanceId
-      let result: CodingActionResult
-      try {
-        result = await action({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
-      } catch {
-        signal.throwIfAborted()
-        const now = liveView(current)
-        if (now === undefined || now.context.hostInstanceId === changedHost) throw streamDenied()
-        live = now
-        continue
-      }
-      signal.throwIfAborted()
-      if (result.agentPresetError !== undefined) throw new SessionActivationError(result.agentPresetError.code, result.agentPresetError.message)
-      const switched = liveView(current)
-      if (switched?.sessionId === target) return switched
-      live = switched ?? live
-      if (attempt > 0 && live.sessionId !== target) {
-        await pollDelay(signal, 100)
-        live = await opening(signal)
-      }
-    }
-    throw streamDenied()
-  }
-
-  function activateSession(target: string, workspaceId: string, signal: AbortSignal, preview: Promise<HistoryPreview | undefined>) {
-    // Electron invokes already in flight still own Main's workspace lock after the stream is aborted.
-    const next = sessionActivation.then(async () => {
-      signal.throwIfAborted()
-      const saved = await preview
-      signal.throwIfAborted()
-      if ((await sessionStateOf()).archivedSessionIds.includes(target)) {
-        throw new SessionActivationError('workspace/session-archived', '会话已归档，请先取消归档。')
-      }
-      signal.throwIfAborted()
-      binding.accept(await api.getView())
-      return followTarget(target, await opening(signal), signal, saved)
-    }).finally(() => {
-      if (pendingActivations.get(workspaceId) === next) {
-        pendingActivations.delete(workspaceId)
-        notify()
-      }
-    })
-    pendingActivations.set(workspaceId, next)
-    sessionActivation = next.then(() => undefined, () => undefined)
-    return next
-  }
-
   async function* followSession(request: RecordValue, signal: AbortSignal): AsyncGenerator<unknown> {
     const address = record(request['address'])
     const target = address?.['sessionId']
@@ -2155,11 +2008,11 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     let cancelRead!: () => void
     const cancelled = new Promise<undefined>(resolve => { cancelRead = () => resolve(undefined) })
     signal.addEventListener('abort', cancelRead, { once: true })
-    const prepared = Promise.race([readHistoryPreview(target, reference, initial, activate, !activate || pendingActivations.size > 0, signal), cancelled])
+    const prepared = Promise.race([readHistoryPreview(target, reference, initial, activate, !activate || activation.hasPending(), signal), cancelled])
       .finally(() => signal.removeEventListener('abort', cancelRead))
     // Reserve activation order before starting disk reads. Later reads can still
     // finish and show their own history while Main settles an earlier switch.
-    const activated = activate ? activateSession(target, reference.workspaceId, signal, prepared) : initial
+    const activated = activate ? activation.activate(target, reference.workspaceId, signal, prepared) : initial
     void activated.catch(() => {})
     const preview = await prepared
     signal.throwIfAborted()
@@ -2348,21 +2201,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
       const scopeId = request['workspaceFileScopeId']
       const scope = typeof scopeId === 'string' ? splitDshSessionId(scopeId) : undefined
       if (scope === undefined || typeof request['path'] !== 'string') throw streamDenied()
-      const input = scopedWorkspaceFileRequestAt({ kind: 'stat', scope, path: request['path'] })
-      const first = await fileRead(input, signal)
-      if (first?.kind !== 'stat') throw streamDenied('无法观察此工作区路径。')
-      let previous = 'version' in first ? first.version : undefined
-      yield { kind: 'ready' }
-      while (!signal.aborted) {
-        await pollDelay(signal)
-        if (signal.aborted) break
-        const next = await fileRead(input, signal)
-        if (next?.kind !== 'stat') break
-        const version = 'version' in next ? next.version : undefined
-        if (version === previous) continue
-        previous = version
-        yield { kind: 'change', change: { absolutePath: next.absolutePath, ...(version === undefined ? { absent: true } : { version }) } }
-      }
+      yield* workspaceFiles.changes(scope, request['path'], signal)
       return
     }
     const start = await opening(signal)
