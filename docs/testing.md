@@ -28,7 +28,7 @@
 | 硬件三视图 / 引脚 / 外设 / 时钟 | `pnpm exec vitest run apps/agent-host/tests/knowledge-view-reader.test.ts apps/desktop/renderer/tests/hardware-*.test.tsx apps/desktop/renderer/tests/hardware-project-store.test.ts apps/desktop/renderer/tests/peripheral-view.test.tsx apps/desktop/renderer/tests/clock-view.test.tsx`；真实窗口点击与截图用 `node scripts/cdp-hardware-views.mjs --port 9521 --out reports/hardware-ui`（从右栏「项目 → 硬件」进入）；真实 Keil 构建归属用 `node scripts/t4-usart-acceptance.mjs`（需要本机 SDK/UV4，用户明确要求桌面测试时） |
 | 真实 ZIP 导入/查询/页面验收 | 设 `MCU_KNOWLEDGE_ACCEPTANCE_ZIP=<release zip>` 后运行 `apps/desktop/tests/knowledge-zip-release.test.ts` 与 `apps/desktop/tests/knowledge-zip-query-release.test.ts`。查询使用工程锁和已安装内容，核对手册和 SDK 定位。页面锁定、解锁和卸载使用 `pnpm test:cdp:knowledge`（从右栏「项目 → 工程」进入）；真实模型自然问题使用 `pnpm test:cdp:knowledge:model` |
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
-| DSH 知识库注册 | `pnpm exec vitest run tests/dsh-knowledge-panel.test.ts apps/desktop/renderer/tests/register-knowledge-panel.test.tsx` 验证注册、导航清理和工程会话交接。负向夹具分别移除上游锚点、跳过注册覆盖及重复注册调用。常规 DSH 构建检查会话模块产物中存在第一方注册模块和唯一注册调用 |
+| DSH 知识库注册 | `pnpm exec vitest run tests/dsh-knowledge-panel.test.ts apps/desktop/renderer/tests/register-knowledge-panel.test.tsx` 验证注册、导航清理、工程会话首次进入和打开失败回滚。负向夹具覆盖上游锚点缺失、跳过覆盖、重复注册与错误条件。常规 DSH 构建检查会话模块产物中存在第一方注册模块，并且唯一注册调用位于 `studioDesktop` 条件的成立分支 |
 | 文档 / 技能 / 入口 | `pnpm verify:docs`、`pnpm skills:audit`、`pnpm skills:eval:corpus`、`pnpm skills:eval:coverage`、`pnpm skills:eval` |
 | Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
 | Windows 打包 | `pnpm desktop:pack:win` 构建普通交付安装包。`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |

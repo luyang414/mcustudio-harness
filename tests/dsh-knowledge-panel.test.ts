@@ -37,11 +37,12 @@ async function bundleFixture(source: string): Promise<Chunk[]> {
   return [{ type: 'chunk', fileName: 'client.js', code: result.outputFiles[0]!.text, modules: Object.fromEntries(inputs) }]
 }
 
-it('requires the registration module and exactly one call in emitted code', async () => {
-  const entry = `export function apply(ctx) {
+const entry = `export function apply(ctx) {
   const viewTabs = []
   return viewTabs
 }`
+
+it('requires the registration module and exactly one call in emitted code', async () => {
   const patched = overlay.apply(entry)
   const [correct, skipped, duplicate] = await Promise.all([
     bundleFixture(patched),
@@ -51,4 +52,14 @@ it('requires the registration module and exactly one call in emitted code', asyn
   expect(() => overlay.assertEmitted(correct)).not.toThrow()
   expect(() => overlay.assertEmitted(skipped)).toThrow('registration module missing')
   expect(() => overlay.assertEmitted(duplicate)).toThrow('expected one registration call')
+})
+
+it.each([
+  ['missing condition', ''],
+  ['wrong condition', 'if (knowledgePanelHost) '],
+  ['else branch', 'if (knowledgePanelHost?.studioDesktop) {} else '],
+])('rejects a knowledge panel registration with %s', async (_label, guard) => {
+  const patched = overlay.apply(entry).replace('if (knowledgePanelHost?.studioDesktop) ', guard)
+  const files = await bundleFixture(patched)
+  expect(() => overlay.assertEmitted(files)).toThrow('registration must be guarded by studioDesktop')
 })
