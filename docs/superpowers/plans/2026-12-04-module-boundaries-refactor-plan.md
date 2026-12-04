@@ -73,7 +73,7 @@
 
 ### 2A. 将工作区 IPC 和活动 Host 交接收口
 
-**位置** [Main](../../../apps/desktop/src/main.ts)、[工作区和候选 Host](../../../apps/desktop/src/workspace-host.ts)、[窗口登记](../../../apps/desktop/src/project-window-registry.ts)。新增 `apps/desktop/src/workspace/runtime.ts` 和 `apps/desktop/src/workspace/ipc.ts`，沿用现有按域注册方式。[板卡 IPC](../../../apps/desktop/src/board-import/ipc.ts) · [工程创建 IPC](../../../apps/desktop/src/project-creation-ipc.ts)
+**位置** [Main](../../../apps/desktop/src/main.ts)、[工作区运行时](../../../apps/desktop/src/workspace/runtime.ts)、[工作区 IPC](../../../apps/desktop/src/workspace/ipc.ts)、[候选 Host](../../../apps/desktop/src/workspace-host.ts)与[窗口登记](../../../apps/desktop/src/project-window-registry.ts)。
 
 | 状态 | 所有者 | 读写边界 |
 |---|---|---|
@@ -81,9 +81,9 @@
 | 工程操作忙碌状态及文件过渡授权 | `WorkspaceRuntime` | 互斥操作在释放时唤醒挂起的焦点恢复。过渡绑定发起 frame、窗口、源工程、目标 `workspaceId` 和工程 key，`fileTransitionFor(frame)` 只返回对应 frame 的授权 |
 | 窗口归属及真实窗口 | `ProjectWindowRegistry` 与 Main | Registry 管窗口到工程的登记，Main 管 Electron 窗口与焦点，IPC 经已登记窗口取范围 |
 
-- [ ] 先在 Main 保持现有 IPC 注册处，替换 `client`、`workspaceRoot`、`workspaceBusy`、`hostBindings`、`workspaceFileTransition` 的读写源。将初次启动、显式切换、兼容工作区切换及焦点恢复都接入同一个活动绑定更新入口。其他需互斥的操作沿用同一忙碌状态，保留成功、失败与 superseded 路径的释放时机。
-- [ ] 同一变更迁移 `desktop:workspace-files` 与 `desktop:dsh-open-workspace` 注册。两个 handler 通过同一 runtime 写入和读取过渡授权，保留发送方校验、读盘后复核以及完成或失败时的清理与通知。目标工程已有窗口时沿用现有路由。候选 Host 未就绪时保留当前视图，失败或被取代时释放候选。
-- [ ] 新增注册层回归，用暂缓就绪的 Host 验证过渡中的合法目标文件读取、不同 frame/窗口拒绝、目标已有窗口时无临时授权，以及切换失败后目标文件的迟到结果丢弃。运行 `pnpm exec vitest run apps/desktop/tests/workspace-host.test.ts apps/desktop/tests/scoped-workspace-files.test.ts apps/desktop/tests/session-start.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts` 和新增注册层测试。其余 IPC 按域各自验证。
+- [x] 由 `WorkspaceRuntime` 持有活动 Host 和工程根、Host 绑定、忙碌状态及文件过渡授权。初次启动、显式切换、兼容工作区切换、重启及焦点恢复通过同一入口发布活动绑定。需互斥的操作共用忙碌状态，释放后重新检查待恢复窗口的焦点。
+- [x] 将 `desktop:workspace-files` 与 `desktop:dsh-open-workspace` 注册迁至工作区模块。两个 handler 共用过渡授权，复核发送方和读盘结果，并在切换完成或失败时清理授权。目标工程已有窗口时沿用现有路由。候选 Host 未就绪时保留当前视图，失败或被取代时释放候选。
+- [x] 注册层回归覆盖候选就绪前的合法文件读取、不同帧或窗口拒绝、已有目标窗口无临时授权、合法过渡提交后交付迟到读取，以及失败后即使重试同一工程也丢弃原读取结果。运行 [Host 交接检查](../../testing.md#测试与检查)与 Main 文件授权、renderer 桌面动作测试。
 
 ### 2B. 拆分板卡解析、工程配置与知识锁的入口
 

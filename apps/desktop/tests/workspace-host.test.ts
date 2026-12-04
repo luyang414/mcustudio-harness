@@ -79,6 +79,13 @@ it('keeps the current Host when the destination loses focus during startup', asy
   expect(owner.dispose).not.toHaveBeenCalled()
 })
 
+it('disposes the candidate when the previous Host cannot be released', async () => {
+  const owner = { start: vi.fn(), dispose: vi.fn(async () => { throw new Error('retirement failed') }) }
+  const candidate = { start: vi.fn(async () => {}), dispose: vi.fn(async () => {}) }
+  await expect(startReplacementHost(owner, candidate)).rejects.toThrow('retirement failed')
+  expect(candidate.dispose).toHaveBeenCalledOnce()
+})
+
 it('新工作区启动失败时清理候选 Host，原 Host 保持可用；成功才释放原 Host', async () => {
   const owner = { start: vi.fn(), dispose: vi.fn(async () => {}) }
   const failed = { start: vi.fn(async () => { throw new Error('handshake timeout') }), dispose: vi.fn(async () => {}) }

@@ -80,8 +80,8 @@ export async function startReplacementHost<T extends Candidate>(owner: Pick<Host
       }
     }
     if (canCommit?.() === false) throw new WorkspaceBootError('superseded', 'Workspace activation was superseded')
+    await owner.dispose()
   }
   catch (error) { await candidate.dispose(); throw error }
-  await owner.dispose()
   return candidate
 }
