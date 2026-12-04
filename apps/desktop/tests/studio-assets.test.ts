@@ -108,6 +108,18 @@ describe('studio-asset-catalog/1', () => {
     expect(entries[1]).toMatchObject({ vendorDisplayName: '厂商名', contents: { sdk } })
   })
 
+  it('保留未声明器件 Pack 的工具链支持组合', () => {
+    const mdk = { ...template.supports[0]!, devicePack: 'Puya.PY32F0xx_DFP.1.2.7' }
+    const cmake = { ...template.supports[0]!, toolchain: 'CMake' }
+    const iar = { ...template.supports[0]!, toolchain: 'IAR' }
+    const standalone = { ...template.supports[0]!, toolchain: 'Makefile' }
+    const [entry] = parseStudioAssetCatalog(catalog({ ...template, supports: [
+      mdk, { ...cmake, devicePack: '' }, { ...iar, devicePack: ' ' }, standalone,
+      { ...cmake, devicePack: 123 },
+    ] }))
+    expect(entry?.supports).toEqual([mdk, cmake, iar, standalone])
+  })
+
   it('目录不接收仅限本机的发布记录或 file 附件', () => {
     const localCatalog = new URL('file:///fixtures/catalog.json')
     const input = catalog(

@@ -121,16 +121,17 @@ function supportAt(value: unknown): StudioAssetSupport | undefined {
   const library = row['library']
   const toolchain = row['toolchain']
   const sdkVersion = text(row['sdkVersion'])
-  const devicePack = row['devicePack'] === undefined ? undefined : text(row['devicePack'])
+  const devicePack = row['devicePack']
   if (series === undefined || part === undefined || packageName === undefined || sdkVersion === undefined
     || typeof library !== 'string' || !LIBRARIES.has(library) || typeof toolchain !== 'string' || !TOOLCHAINS.has(toolchain)
-    || (row['devicePack'] !== undefined && devicePack === undefined)) return undefined
+    || (devicePack !== undefined && typeof devicePack !== 'string')) return undefined
+  const declaredPack = devicePack?.trim()
   return {
     series, part, packageName,
     library: library as StudioAssetSupport['library'],
     toolchain: toolchain as StudioAssetSupport['toolchain'],
     sdkVersion,
-    ...(devicePack === undefined ? {} : { devicePack }),
+    ...(declaredPack ? { devicePack: declaredPack } : {}),
   }
 }
 
