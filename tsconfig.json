@@ -8,6 +8,9 @@
       "path": "./packages/desktop-protocol"
     },
     {
+      "path": "./packages/board"
+    },
+    {
       "path": "./packages/workspace-fs"
     },
     {

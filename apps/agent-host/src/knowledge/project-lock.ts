@@ -4,10 +4,9 @@
  * 工程只在 `mcustudio.json` 保存 `knowledgeSkills[]`；会话快照在创建/领取时捕获，
  * 后续切版本或料号不改旧会话。这里只读取工程锁，不写 `mcustudio.json`（写入由桌面主进程负责）。
  */
-import { isUtf8 } from 'node:buffer'
 import { createHash } from 'node:crypto'
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readFileSync, readSync, realpathSync, type BigIntStats } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { closeSync, existsSync, openSync, readSync } from 'node:fs'
+import { readProjectConfig, type ProjectConfigReadOptions } from '../project-config.js'
 import type { KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
 import { KNOWLEDGE_SKILL_ID, KNOWLEDGE_VERSION } from './skill-store.js'
 import type { ClockInputs } from './view-reader.js'
@@ -48,11 +47,6 @@ export interface KnowledgeSnapshot {
   readonly skills: readonly KnowledgeSkillPin[]
 }
 
-export interface ProjectLockReadOptions {
-  /** Test seam for an atomic save between `lstat` and `open`. */
-  readonly testHooks?: { readonly afterLstat?: () => void }
-}
-
 export interface ResolvedKnowledgeSnapshot {
   readonly entries: readonly KnowledgeSkillEntry[]
   readonly paths: readonly string[]
@@ -80,56 +74,6 @@ function targetAt(value: unknown): KnowledgeTarget | undefined {
     || typeof value['vendor'] !== 'string' || value['vendor'] === ''
     || typeof value['subject'] !== 'string' || value['subject'] === '') return undefined
   return { domain: value['domain'], vendor: value['vendor'], subject: value['subject'] }
-}
-
-/** 与桌面 project-config 的读取边界一致：普通文件、UTF-8、schemaVersion 1。 */
-export function readProjectConfig(workspaceRoot: string, options: ProjectLockReadOptions = {}): { value?: Record<string, unknown>; missing?: true; problem?: string } {
-  let root: string
-  try {
-    root = realpathSync.native(resolve(workspaceRoot))
-    if (!lstatSync(root, { bigint: true }).isDirectory()) return { problem: '工程根目录不可用。' }
-  } catch (error) {
-    return { problem: `工程根目录不可用: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  const file = join(root, 'mcustudio.json')
-  let info: BigIntStats | undefined
-  try {
-    info = lstatSync(file, { bigint: true, throwIfNoEntry: false })
-  } catch (error) {
-    return { problem: `mcustudio.json 不可读: ${error instanceof Error ? error.message : String(error)}` }
-  }
-  if (info === undefined) return { missing: true }
-  if (!info.isFile() || info.nlink !== 1n) return { problem: 'mcustudio.json 必须是工程根目录中的普通文件。' }
-  let fd: number | undefined
-  try {
-    options.testHooks?.afterLstat?.()
-    fd = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
-    const before = fstatSync(fd, { bigint: true })
-    if (!unchangedConfig(info, before)) return { problem: 'mcustudio.json 已变更，请重试。' }
-    const bytes = readFileSync(fd)
-    const after = fstatSync(fd, { bigint: true })
-    if (!unchangedConfig(info, after)) return { problem: 'mcustudio.json 已变更，请重试。' }
-    if (!isUtf8(bytes)) return { problem: 'mcustudio.json 必须使用 UTF-8 编码。' }
-    const value: unknown = JSON.parse(bytes.toString('utf8'))
-    if (!isRecord(value)) return { problem: 'mcustudio.json 顶层必须是对象' }
-    if (value['schemaVersion'] !== undefined && value['schemaVersion'] !== 1) {
-      return { problem: `不支持的 mcustudio.json schemaVersion：${String(value['schemaVersion'])}` }
-    }
-    return { value }
-  } catch (error) {
-    return { problem: `mcustudio.json 不可读: ${error instanceof Error ? error.message : String(error)}` }
-  } finally {
-    if (fd !== undefined) closeSync(fd)
-  }
-}
-
-function sameFile(left: BigIntStats, right: BigIntStats): boolean {
-  return left.dev === right.dev && left.ino === right.ino
-}
-
-function unchangedConfig(initial: BigIntStats, current: BigIntStats): boolean {
-  return current.isFile() && current.nlink === 1n && sameFile(initial, current)
-    && initial.size === current.size && initial.mtimeNs === current.mtimeNs && initial.ctimeNs === current.ctimeNs
 }
 
 function projectClockInputs(clock: unknown, part: string, packageName: string): ClockInputs | undefined {
@@ -168,7 +112,7 @@ export function readProjectClockInputs(workspaceRoot: string, part: string, pack
 }
 
 /** 读取工程锁；缺文件或空锁返回 unbound，格式错误失败关闭。 */
-export function readProjectKnowledgeLock(workspaceRoot: string, options: ProjectLockReadOptions = {}): KnowledgeProjectLock {
+export function readProjectKnowledgeLock(workspaceRoot: string, options: ProjectConfigReadOptions = {}): KnowledgeProjectLock {
   const config = readProjectConfig(workspaceRoot, options)
   if (config.problem !== undefined) {
     return { status: 'invalid', targets: [], skills: [], problem: config.problem }

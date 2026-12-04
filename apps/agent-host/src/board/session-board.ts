@@ -1,7 +1,5 @@
+import { BOARD_DIRECTORY, collectBoardPinConnections, readBoardBuildTarget, sameBuildTarget, type ProjectBoard } from '@agent-desktop/board'
 import type { KnowledgeSkillPin, KnowledgeSnapshot } from '../knowledge/project-lock.js'
-import { collectBoardPinConnections } from './altium-protel2.js'
-import { sameBuildTarget } from './build-targets.js'
-import { BOARD_DIRECTORY, readBoardBuildTarget, type ProjectBoard } from './snapshot.js'
 
 function boardSummary(board: Extract<ProjectBoard, { status: 'ready' }>) {
   const { binding, metadata, netlist } = board

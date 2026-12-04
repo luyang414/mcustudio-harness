@@ -8,6 +8,7 @@ const here = dirname(fileURLToPath(import.meta.url))
 const workspaceAliases = [
   'runtime-contracts',
   'desktop-protocol',
+  'board',
   'workspace-fs',
   'runtime-pi',
   'verifier',

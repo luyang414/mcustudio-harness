@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { KnowledgeSkillStore, projectSkillDigest, type KnowledgeSkillPin } from '@agent-desktop/desktop-host/knowledge'
 import { afterEach, describe, expect, it } from 'vitest'
-import { parseAltiumProtel2 } from '../src/altium-protel2.js'
+import { parseAltiumProtel2 } from '@agent-desktop/board'
 import { readBoardMcuConnections } from '../src/board-import/mcu-connections.js'
 
 const part = 'DEMO-1'

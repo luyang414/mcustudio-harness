@@ -1,5 +1,5 @@
 import { BOARD_IMPORT_CHUNK_BYTES, type CodingBoardImportChunk } from '@agent-desktop/desktop-protocol'
-import { boardDigest, parseAltiumProtel2, type BoardNetlistSource } from '@agent-desktop/desktop-host/knowledge'
+import { boardDigest, parseAltiumProtel2, type BoardNetlistSource } from '@agent-desktop/board'
 
 export async function readSessionBoardSource(read: (index: number) => Promise<CodingBoardImportChunk>): Promise<BoardNetlistSource> {
   const first = await read(0)

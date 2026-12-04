@@ -1,14 +1,13 @@
+import { collectBoardPinConnections, type Protel2Component, type Protel2Endpoint, type Protel2Netlist } from '@agent-desktop/board'
 import {
   KnowledgeSkillStoreError,
   KnowledgeViewError,
-  collectBoardPinConnections,
   readInstalledKnowledgePins,
   readProjectKnowledgeLock,
   type KnowledgeSkillStore,
   type PinViewData,
   type PinViewItem,
 } from '@agent-desktop/desktop-host/knowledge'
-import type { Protel2Component, Protel2Endpoint, Protel2Netlist } from '../altium-protel2.js'
 
 interface BoardNetConnection {
   readonly netName: string

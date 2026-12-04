@@ -1,4 +1,4 @@
-import type { BoardBinding } from '@agent-desktop/desktop-host/knowledge'
+import type { BoardBinding } from '@agent-desktop/board'
 
 export interface HardwareDraft {
   part: string
@@ -32,7 +32,7 @@ export interface ProjectKnowledgeAssociationInput {
   readonly detailsRevision: string | null
 }
 
-export type { ProjectBuildEntry, ProjectBuildTarget } from '@agent-desktop/desktop-host/knowledge'
+export type { ProjectBuildEntry, ProjectBuildTarget } from '@agent-desktop/board'
 
 export interface ProjectMetadata {
   readonly displayName?: string

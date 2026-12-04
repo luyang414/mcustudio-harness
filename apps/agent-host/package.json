@@ -44,6 +44,7 @@
   },
   "dependencies": {
     "@agent-desktop/agent-host": "workspace:*",
+    "@agent-desktop/board": "workspace:*",
     "@agent-desktop/context-engine": "workspace:*",
     "@agent-desktop/desktop-protocol": "workspace:*",
     "@agent-desktop/event-store": "workspace:*",
@@ -57,7 +58,6 @@
     "@agent-desktop/verifier": "workspace:*",
     "@agent-desktop/workspace-fs": "workspace:*",
     "diff": "^9.0.0",
-    "fast-xml-parser": "5.11.1",
     "image-dimensions": "2.6.0"
   },
   "optionalDependencies": {

@@ -87,11 +87,11 @@
 
 ### 2B. 拆分板卡解析、工程配置与知识锁的入口
 
-**位置** [Host 板卡快照](../../../apps/agent-host/src/board/snapshot.ts)、[工程知识锁](../../../apps/agent-host/src/knowledge/project-lock.ts)、[知识导出](../../../apps/agent-host/src/knowledge/index.ts)、[Main 板卡保存](../../../apps/desktop/src/board-import/save.ts)和 [Main 工程配置](../../../apps/desktop/src/project-config.ts)。
+**位置** [板卡共享入口](../../../packages/board/src/index.ts)、[Host 会话板卡装配](../../../apps/agent-host/src/board/project-board.ts)、[Host 工程配置读取](../../../apps/agent-host/src/project-config.ts)、[工程知识锁](../../../apps/agent-host/src/knowledge/project-lock.ts)、[Main 板卡保存](../../../apps/desktop/src/board-import/save.ts)和 [Main 工程配置](../../../apps/desktop/src/project-config.ts)。
 
-- [ ] 新增 `packages/board`，以 `@agent-desktop/board` 对 Main 和 Host 提供 `altium-protel2.ts`、`build-targets.ts`、`import-source.ts` 与快照读取/校验。把 `readProjectBoard` 的会话装配留在 Host，由它读取工程配置，将 `boardBinding`、硬件信息及配置无效状态交给板卡校验。板卡包只依赖协议及自身需要的基础能力。
-- [ ] Main 的板卡导入和 Host 的会话板卡工具改用共享入口，移除 `knowledge/index.ts` 中板卡重导出。知识锁的读写继续归知识域。保留板卡快照、工程配置与知识锁格式。按 1A 同样核对包声明、project references、Vitest、构建和暂存解析。
-- [ ] 运行 `pnpm exec vitest run apps/desktop/tests/board-import-preview.test.ts apps/desktop/tests/project-config.test.ts apps/desktop/tests/knowledge-library-ipc.test.ts apps/agent-host/tests/coding-board-binding.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts`、两项依赖门禁及 `pnpm build`。验收图上板卡包无指向 Host 应用的依赖，Main 板卡功能由共享入口取得。
+- [x] 新增 `packages/board`，以 `@agent-desktop/board` 对 Main 和 Host 提供 `altium-protel2.ts`、`build-targets.ts`、`import-source.ts` 与快照读取/校验。把 `readProjectBoard` 的会话装配留在 Host，由它读取工程配置，将 `boardBinding`、硬件信息及配置无效状态交给板卡校验。板卡包只依赖协议及自身需要的基础能力。
+- [x] Main 的板卡导入和 Host 的会话板卡工具改用共享入口，移除 `knowledge/index.ts` 中板卡重导出。知识锁的读写继续归知识域。保留板卡快照、工程配置与知识锁格式。按 1A 同样核对包声明、project references、Vitest、构建和暂存解析。
+- [x] 运行 `pnpm exec vitest run packages/board/tests apps/desktop/tests/board-import-preview.test.ts apps/desktop/tests/project-config.test.ts apps/desktop/tests/knowledge-library-ipc.test.ts apps/agent-host/tests/coding-board-binding.test.ts apps/agent-host/tests/coding-knowledge-snapshot.test.ts`、两项依赖门禁及 `pnpm build`。验收图上板卡包无指向 Host 应用的依赖，Main 板卡功能由共享入口取得。
 
 ### 3A0. 定义 Host 会话运行状态的所有权
 

@@ -87,6 +87,9 @@ importers:
       '@agent-desktop/agent-host':
         specifier: workspace:*
         version: link:../../packages/agent-host
+      '@agent-desktop/board':
+        specifier: workspace:*
+        version: link:../../packages/board
       '@agent-desktop/context-engine':
         specifier: workspace:*
         version: link:../../packages/context-engine
@@ -126,9 +129,6 @@ importers:
       diff:
         specifier: ^9.0.0
         version: 9.0.0
-      fast-xml-parser:
-        specifier: 5.11.1
-        version: 5.11.1
       image-dimensions:
         specifier: 2.6.0
         version: 2.6.0
@@ -142,6 +142,9 @@ importers:
       7z-wasm:
         specifier: 1.2.0
         version: 1.2.0
+      '@agent-desktop/board':
+        specifier: workspace:*
+        version: link:../../packages/board
       '@agent-desktop/desktop-host':
         specifier: workspace:*
         version: link:../agent-host
@@ -249,6 +252,15 @@ importers:
       '@agent-desktop/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
+
+  packages/board:
+    dependencies:
+      '@agent-desktop/desktop-protocol':
+        specifier: workspace:*
+        version: link:../desktop-protocol
+      fast-xml-parser:
+        specifier: 5.11.1
+        version: 5.11.1
 
   packages/context-engine:
     dependencies:

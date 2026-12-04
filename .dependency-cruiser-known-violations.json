@@ -1,40 +1,6 @@
 [
   {
     "type": "dependency",
-    "from": "apps/desktop/src/altium-protel2.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "apps/desktop/src/board-import/difference.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "apps/desktop/src/board-import/ipc.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
     "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
@@ -43,6 +9,7 @@
       "aliased-tsconfig",
       "aliased-tsconfig-paths",
       "local",
+      "type-only",
       "import"
     ],
     "rule": {
@@ -69,24 +36,6 @@
   },
   {
     "type": "dependency",
-    "from": "apps/desktop/src/board-import/preview-contract.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "apps/desktop/src/board-import/preview.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
     "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
@@ -95,40 +44,7 @@
       "aliased-tsconfig",
       "aliased-tsconfig-paths",
       "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "apps/desktop/src/board-import/save.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "apps/desktop/src/board-import/session-source.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
+      "type-only",
       "import"
     ],
     "rule": {
@@ -335,7 +251,7 @@
       "aliased-tsconfig",
       "aliased-tsconfig-paths",
       "local",
-      "import"
+      "export"
     ],
     "rule": {
       "severity": "error",
@@ -361,24 +277,6 @@
   },
   {
     "type": "dependency",
-    "from": "apps/desktop/src/project-details.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "type-only",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "apps/desktop/src/project-generator.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
     "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
@@ -388,23 +286,6 @@
       "aliased-tsconfig-paths",
       "local",
       "export"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "desktop-main-no-host-business-imports"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "apps/desktop/src/project-mcu.ts",
-    "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
-    "dependencyTypes": [
-      "aliased",
-      "aliased-tsconfig",
-      "aliased-tsconfig-paths",
-      "local",
-      "import"
     ],
     "rule": {
       "severity": "error",

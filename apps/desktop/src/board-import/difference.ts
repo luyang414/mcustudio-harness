@@ -1,4 +1,4 @@
-import { collectBoardPinConnections, type BoardSnapshot, type Protel2Netlist } from '@agent-desktop/desktop-host/knowledge'
+import { collectBoardPinConnections, type BoardSnapshot, type Protel2Netlist } from '@agent-desktop/board'
 import type { BoardImportDifference } from './preview-contract.js'
 
 export function compareBoardSnapshots(

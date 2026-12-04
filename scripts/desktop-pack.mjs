@@ -170,6 +170,7 @@ function verifyStage() {
   // 工作区包是纯 ESM（exports 只有 import 条件），CJS require.resolve 会误报。
   // 在 stage 目录里起一个 ESM 子进程做真实解析（-e 模块的 URL 以 cwd 为基准）。
   const packageNames = [
+    '@agent-desktop/board',
     '@agent-desktop/desktop-host/entry',
     '@agent-desktop/desktop-protocol',
     '@agent-desktop/workspace-fs',
@@ -259,6 +260,7 @@ if (forbidden.length > 0) {
   fail(`packaged output contains ${forbidden.length} source/test file(s)`)
 }
 for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
+  'node_modules/@agent-desktop/board/lib/index.js',
   'node_modules/@agent-desktop/desktop-host/lib/process.js',
   'node_modules/@agent-desktop/workspace-fs/lib/index.js']) {
   if (!archiveEntries.has(required)) fail(`resources/app.asar is missing ${required}`)

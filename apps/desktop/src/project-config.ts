@@ -8,7 +8,7 @@ import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
-import { readBoardBinding, type BoardBinding } from '@agent-desktop/desktop-host/knowledge'
+import { readBoardBinding, type BoardBinding } from '@agent-desktop/board'
 import {
   PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES,
   type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch, type ProjectDetailsSaveResult, type ProjectDetailsSnapshot,

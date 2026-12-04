@@ -220,7 +220,8 @@ function classify(path) {
     return dshContractFiles.has(path) ? ['tsc', 'app', 'dsh'] : ['tsc', 'app']
   }
   if (path.startsWith('packages/desktop-protocol/src/')) return ['tsc', 'app', 'dsh']
-  if (path.startsWith('packages/workspace-fs/src/') || path.startsWith('apps/agent-host/src/knowledge/') || mainSharedHostFiles.has(path)) return ['tsc', 'app']
+  if (path.startsWith('packages/board/src/') || path.startsWith('packages/workspace-fs/src/')) return ['tsc', 'app']
+  if (path.startsWith('apps/agent-host/src/knowledge/') || mainSharedHostFiles.has(path)) return ['tsc', 'app']
   if (path.startsWith('packages/') || path.startsWith('apps/agent-host/src/')) return ['tsc', 'host']
   if (path === 'apps/desktop/tsconfig.json' || path === 'tsconfig.json' || path === 'tsconfig.base.json') {
     return ['tsc', 'app']

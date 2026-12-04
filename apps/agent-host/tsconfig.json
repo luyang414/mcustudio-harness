@@ -16,6 +16,9 @@
       "path": "../../packages/agent-host"
     },
     {
+      "path": "../../packages/board"
+    },
+    {
       "path": "../../packages/context-engine"
     },
     {

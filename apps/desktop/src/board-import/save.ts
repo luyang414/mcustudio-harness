@@ -3,10 +3,10 @@ import { lstatSync, mkdirSync, realpathSync, renameSync, rmdirSync, unlinkSync, 
 import { join } from 'node:path'
 import {
   BOARD_DIRECTORY, BOARD_FACTS_LIMIT, BOARD_SNAPSHOT_FORMAT, boardDigest, boardSnapshotDirectory,
-  inspectProjectBuildTargets, readBoardBinding, sameBuildTarget, type BoardBinding, type BoardSnapshotMetadata,
-} from '@agent-desktop/desktop-host/knowledge'
+  inspectProjectBuildTargets, readBoardBinding, sameBuildTarget,
+  type BoardBinding, type BoardNetlistSource, type BoardReportSource, type BoardSnapshotMetadata,
+} from '@agent-desktop/board'
 import { saveProjectBoardBinding } from '../project-config.js'
-import type { BoardNetlistSource, BoardReportSource } from './preview.js'
 import type { BoardImportContext, BoardImportFields, BoardImportReview } from './preview-contract.js'
 
 export function saveBoardImport(

@@ -1,13 +1,12 @@
 import {
   inspectProjectBuildTargets, readBoardBuildTarget, readStoredBoard, sameBuildTarget,
-  type BoardNetlistSource, type BoardReportSource, type KnowledgeSkillStore, type Protel2Component,
-} from '@agent-desktop/desktop-host/knowledge'
+  type BoardNetlistSource, type BoardReportSource, type Protel2Component,
+} from '@agent-desktop/board'
+import type { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
 import { readProjectDetailsSnapshot } from '../project-config.js'
 import { compareBoardSnapshots } from './difference.js'
 import { readBoardMcuConnections } from './mcu-connections.js'
 import type { BoardImportContext, BoardImportFields, BoardImportReview } from './preview-contract.js'
-
-export { loadBoardNetlist, loadBoardReport, type BoardNetlistSource, type BoardReportSource } from '@agent-desktop/desktop-host/knowledge'
 
 export const emptyBoardImportFields: BoardImportFields = {
   target: null, componentRef: '', boardName: '', boardRevision: '', scopeConfirmed: false,

@@ -14,6 +14,9 @@
     "declarationMap": true,
     "sourceMap": true,
     "paths": {
+      "@agent-desktop/board": [
+        "./packages/board/src/index.ts"
+      ],
       "@agent-desktop/workspace-fs": [
         "./packages/workspace-fs/src/index.ts"
       ],

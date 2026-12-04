@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
 import { BOARD_SOURCE_LIMIT } from '@agent-desktop/desktop-protocol'
-import { readProjectConfig } from '../knowledge/project-lock.js'
 import type { Protel2Netlist } from './altium-protel2.js'
 import { inspectProjectBuildTargets, sameBuildTarget, type ProjectBuildTarget } from './build-targets.js'
 
@@ -181,13 +180,16 @@ export function readStoredBoard(root: string, value: unknown): StoredBoard {
   }
 }
 
-export function readProjectBoard(root: string): ProjectBoard {
-  const config = readProjectConfig(root)
-  if (config.problem !== undefined) return { status: 'unavailable', reason: 'invalid-project-config' }
-  const board = readStoredBoard(root, config.value?.boardBinding)
+export function readApplicableBoard(root: string, config: {
+  readonly boardBinding?: unknown
+  readonly hardware?: unknown
+  readonly invalid?: boolean
+}): ProjectBoard {
+  if (config.invalid === true) return { status: 'unavailable', reason: 'invalid-project-config' }
+  const board = readStoredBoard(root, config.boardBinding)
   if (board.status !== 'ready') return board
   const { binding } = board
-  const hardware = config.value?.hardware
+  const { hardware } = config
   if (!record(hardware) || typeof hardware.part !== 'string' || hardware.part.trim() !== binding.part
     || typeof hardware.packageName !== 'string' || hardware.packageName.trim() !== binding.packageName) {
     return { status: 'inapplicable', binding, reason: 'hardware-changed' }

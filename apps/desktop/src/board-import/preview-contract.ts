@@ -1,6 +1,5 @@
 import type { CodingActionContext } from '@agent-desktop/desktop-protocol'
-import type { BoardBinding } from '@agent-desktop/desktop-host/knowledge'
-import type { Protel2Component } from '../altium-protel2.js'
+import type { BoardBinding, Protel2Component } from '@agent-desktop/board'
 import type { HardwareDraft, ProjectBuildTarget } from '../project-details.js'
 import type { BoardMcuConnections } from './mcu-connections.js'
 

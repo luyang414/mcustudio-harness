@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import { boardDigest, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { boardDigest, loadBoardNetlist, loadBoardReport, type BoardNetlistSource, type BoardReportSource } from '@agent-desktop/board'
+import type { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
 import type { ProjectBuildTarget } from '../project-details.js'
-import {
-  emptyBoardImportFields, loadBoardNetlist, loadBoardReport, reviewBoardImport, suggestBoardComponent,
-  type BoardNetlistSource, type BoardReportSource,
-} from './preview.js'
+import { emptyBoardImportFields, reviewBoardImport, suggestBoardComponent } from './preview.js'
 import type { BoardImportContext, BoardImportDraft } from './preview-contract.js'
 import { saveBoardImport } from './save.js'
 

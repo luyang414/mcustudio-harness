@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { parseAltiumProtel2 } from '../src/altium-protel2.js'
+import { parseAltiumProtel2 } from '@agent-desktop/board'
 
 const component = (ref: string, part = '') => [
   '[', 'DESIGNATOR', ref, 'FOOTPRINT', '', 'PARTTYPE', part, 'DESCRIPTION', '', '*', ']',

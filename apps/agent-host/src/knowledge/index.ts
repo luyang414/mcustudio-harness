@@ -142,14 +142,3 @@ export {
   type KnowledgeDocument,
   type KnowledgeSdk,
 } from './knowledge-contents.js'
-
-export { collectProjectFiles, inspectProjectBuildTargets, normalizePart, readSmallFile, sameBuildTarget } from '../board/build-targets.js'
-export type { ProjectBuildEntry, ProjectBuildTarget } from '../board/build-targets.js'
-export { collectBoardPinConnections, parseAltiumProtel2 } from '../board/altium-protel2.js'
-export type { Protel2Component, Protel2Endpoint, Protel2Netlist } from '../board/altium-protel2.js'
-export { loadBoardNetlist, loadBoardReport, type BoardNetlistSource, type BoardReportSource } from '../board/import-source.js'
-export {
-  BOARD_DIRECTORY, BOARD_FACTS_LIMIT, BOARD_REPORT_LIMIT, BOARD_SNAPSHOT_FORMAT, BOARD_SOURCE_LIMIT,
-  boardDigest, boardSnapshotDirectory, readBoardBinding, readBoardBuildTarget, readProjectBoard, readStoredBoard,
-  type BoardBinding, type BoardSnapshot, type BoardSnapshotMetadata,
-} from '../board/snapshot.js'

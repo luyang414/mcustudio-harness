@@ -53,13 +53,14 @@ it('rejects missing or unsafe account endpoints before writing package configura
   } finally { run.dispose() }
 })
 
-it('cleans generated desktop, Host, protocol and workspace file outputs before a release build', () => {
+it('cleans generated desktop and shared package outputs before a release build', () => {
   const run = createRunTemp('pack')
   try {
     const generated = [
       'apps/desktop/lib/knowledge-browser.js',
       'apps/agent-host/lib/knowledge/runtime.js',
       'packages/agent-host/lib/workspace-path.js',
+      'packages/board/lib/index.js',
       'packages/desktop-protocol/lib/project-knowledge.d.ts',
       'packages/workspace-fs/lib/index.js',
       'apps/desktop/tsconfig.tsbuildinfo',
