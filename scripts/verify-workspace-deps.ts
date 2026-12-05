@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import ts from 'typescript'
+import ts from 'typescript6'
 import { readTypeScriptImports, typescriptSourceExtensions } from './lib/typescript-imports.js'
 
 export function scanWorkspaceDeps(repoRoot: string): string[] {

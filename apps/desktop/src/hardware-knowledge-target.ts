@@ -7,7 +7,13 @@ type Target = Pick<CodingKnowledgeBindingView, 'part' | 'packageName' | 'skills'
 type SkillPin = Pick<CodingKnowledgeBindingView['skills'][number], 'skillId' | 'version' | 'contentFingerprint'>
 type ProjectPackStore = Pick<KnowledgeSkillStore, 'get' | 'manifest' | 'directory'>
 
-export function hardwareKnowledgeTarget(binding: CodingKnowledgeBindingView, project?: Target) {
+export interface HardwareKnowledgeTarget {
+  readonly part: string
+  readonly packageName: string
+  readonly skills: readonly SkillPin[]
+}
+
+export function hardwareKnowledgeTarget(binding: CodingKnowledgeBindingView, project?: Target): HardwareKnowledgeTarget | undefined {
   const target = binding.status === 'preview' ? project : binding.status === 'snapshot' ? binding : undefined
   if (target?.part === undefined || target.part === '' || target.packageName === undefined || target.packageName === '') return undefined
   return { part: target.part, packageName: target.packageName, skills: target.skills }

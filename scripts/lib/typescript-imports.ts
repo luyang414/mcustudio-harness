@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript6'
 
 export const typescriptSourceExtensions = ['.ts', '.tsx', '.cts', '.mts']
 

@@ -21,8 +21,5 @@ export default defineConfig({
       fileName: () => 'app.js',
       cssFileName: 'app',
     },
-    rollupOptions: {
-      output: { inlineDynamicImports: true },
-    },
   },
 })

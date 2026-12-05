@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import ts from 'typescript'
+import ts from 'typescript6'
 import { replaceOnce } from '../../scripts/dsh-reference-preview.mjs'
 
 const functionName = 'registerKnowledgePanel'

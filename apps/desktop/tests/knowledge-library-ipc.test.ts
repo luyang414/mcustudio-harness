@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { runInNewContext } from 'node:vm'
-import ts from 'typescript'
+import ts from 'typescript6'
 import { expect, it, vi } from 'vitest'
 
 const channels = [

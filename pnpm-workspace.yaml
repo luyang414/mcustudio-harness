@@ -13,6 +13,11 @@ overrides:
   mdast-util-gfm-autolink-literal: 2.0.1
   micromark-extension-gfm-autolink-literal: 2.1.0
 
+packageExtensions:
+  dependency-cruiser@18.9.0:
+    dependencies:
+      typescript: 6.0.3
+
 # Preserve the browser behavior of the pinned DSH build inputs.
 patchedDependencies:
   '@fortune-sheet/core@1.0.4': vendor/dsh-frontend/patches/@fortune-sheet__core@1.0.4.patch
@@ -38,3 +43,18 @@ allowBuilds:
   '@google/genai': false
   protobufjs: false
   '@napi-rs/canvas': false
+
+# lefthook 2.3.1 发布不足最小等待期，本轮升级显式放行；等待期后可移除。
+minimumReleaseAgeExclude:
+  - lefthook-android-arm64@2.3.1
+  - lefthook-darwin-arm64@2.3.1
+  - lefthook-darwin-x64@2.3.1
+  - lefthook-freebsd-arm64@2.3.1
+  - lefthook-freebsd-x64@2.3.1
+  - lefthook-linux-arm64@2.3.1
+  - lefthook-linux-x64@2.3.1
+  - lefthook-openbsd-arm64@2.3.1
+  - lefthook-openbsd-x64@2.3.1
+  - lefthook-windows-arm64@2.3.1
+  - lefthook-windows-x64@2.3.1
+  - lefthook@2.3.1

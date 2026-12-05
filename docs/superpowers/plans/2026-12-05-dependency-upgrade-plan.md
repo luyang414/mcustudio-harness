@@ -58,6 +58,8 @@
 | secretlint | 13.1.0 | **14.1.0**；移除已废弃的 `@secretlint/secretlint-rule-preset-recommend` |
 | `@types/node` | 24.19.2 | **24.x**（保持 24 系列；当前 24.19.2 或最新 24.x，不升 26） |
 
+TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本号。仓库保留一个 dev-only `typescript6` alias（`npm:typescript@6.0.3`）给依赖检查脚本、compiler-API 测试和 DSH `branding.mjs`/`knowledge-panel.mjs`；dependency-cruiser 18.9.0 通过 `packageExtensions` 使用 TS 6.0.3。产品 `tsc` 和类型检查使用 TS 7.0.2，后续迁移到 Babel/esbuild 后移除 alias。
+
 ### 生产依赖
 
 | 项 | 当前 | 目标 |
@@ -131,13 +133,14 @@
 
 ### 3. TypeScript 7、tsdown 0.23.8、Vite 8 与 Vitest 5
 
-- [ ] TypeScript 7.0.2：迁移 `tsconfig`、project references、tests/scripts/renderer 配置，清理已废弃编译选项。
-- [ ] 同批升级 `tsdown` 0.23.8。0.22.2 的 peer 只到 TypeScript 6，不能先切 TS 7 再等 DSH 批次；0.23.8 的 peer 包含 TypeScript 7。本批 DSH 构建必须通过，不保留长期 TS 6 隔离环境。当前 DSH 源码若失败，在本批修复或把 DSH 源码升级前移，不把问题留给第 6 批。
-- [ ] Vite 8.4.1：迁移桌面 renderer 和 DSH 构建配置，验证 `pnpm build` 与 `pnpm desktop:dsh:build`。
-- [ ] Vitest 5.1.2 与 `@vitest/coverage-v8` 5.1.2：迁移测试配置，运行 `pnpm test` 和 **`pnpm test:coverage`**，确认 [vitest.config.ts](../../../vitest.config.ts) 的 75/75/75/65 阈值仍执行。
-- [ ] oxlint 1.96.0、dependency-cruiser 18.9.0、Playwright 1.65.2、lefthook 2.3.1。
-- [ ] secretlint 14.1.0：移除废弃 preset 包，更新 `.secretlintrc`，运行 `pnpm verify:secrets`。
-- **验收**：工具链全部为最新稳定版；TS 7 与 DSH 构建链同批通过；覆盖率阈值有实际执行记录。
+- [x] TypeScript 7.0.2：迁移 `tsconfig`、project references、tests/scripts/renderer 配置。补齐 `apps/desktop` 到 `apps/agent-host` 的 project reference，并给 `hardwareKnowledgeTarget` 加显式返回类型。
+- [x] TypeScript 7 native compiler 不再提供旧 JS compiler API：保留 dev-only `typescript6` alias 6.0.3，供 `scripts/lib/typescript-imports.ts`、边界检查、compiler-API 测试和 DSH `branding.mjs`/`knowledge-panel.mjs` 使用；dependency-cruiser 18.9.0 通过 `packageExtensions` 使用 TS 6.0.3。产品 `tsc` 仍是 TS 7.0.2，后续迁移到 Babel/esbuild 后移除 alias。
+- [x] 同批升级 `tsdown` 0.23.8。0.22.2 的 peer 只到 TypeScript 6；0.23.8 与当前 DSH 源码构建通过，DSH 本地 peer 使用 TS 6.0.3。不保留产品编译的 TS 6 依赖。
+- [x] Vite 8.4.1：迁移桌面 renderer 和 DSH 构建配置，删除 Vite 8 下多余的 `inlineDynamicImports`；`pnpm build` 与 `pnpm desktop:dsh:build` 通过。
+- [x] Vitest 5.1.2 与 `@vitest/coverage-v8` 5.1.2：迁移测试配置，`pnpm test` 通过；运行 **`pnpm test:coverage`**，[vitest.config.ts](../../../vitest.config.ts) 的 75/75/75/65 阈值实际执行并通过。
+- [x] oxlint 1.96.0、dependency-cruiser 18.9.0、Playwright 1.65.2、lefthook 2.3.1。
+- [x] secretlint 14.1.0：移除废弃 preset 包，保留 `.secretlintrc` 的规则 ID，`pnpm verify:secrets` 通过。
+- **验收**：工具链全部为最新稳定版；TS 7、tsdown 0.23.8 和 DSH 构建同批通过；dev-only TS6 alias 有文档和后续移除计划；覆盖率阈值有实际执行记录。
 
 ### 4. 生产库与安全复核
 
@@ -184,6 +187,7 @@
 |---|---|
 | Electron 45 原生模块 ABI、`node-pty`/`koffi`、ConPTY 打包 | 单独一批；先跑实际加载探针，再打包；失败可单独回退该批 |
 | TypeScript 7 / tsdown 0.23.8 / Vite 8 / Vitest 5 迁移 | 同一批但分步提交；先 typecheck，再 test/build/coverage |
+| TypeScript 7 native compiler API 与 dependency-cruiser | dev-only `typescript6` alias + dependency-cruiser `packageExtensions`；后续迁移到 Babel/esbuild 后移除 |
 | React 19 与 DSH vendor 版本不一致 | 与 DSH 批次协同；最终检查 DSH 产物和桌面包的 React 解析 |
 | pnpm 12 锁文件或 `deploy --prod` 变化 | 第 1 批先验证 deploy 和打包；记录实际退出码 |
 | DSH 上游不稳定或不可达 | 保留当前固定提交，记录阻断；不把 vendor devDeps 当独立升级项 |
@@ -192,6 +196,8 @@
 ## 例外与判定
 
 - `@secretlint/secretlint-rule-preset-recommend` 不升级，直接随 secretlint 14 移除。
+- `typescript6` alias 只用于 compiler-API 工具和测试，不进入产品编译或交付；迁移到 Babel/esbuild 后移除。
+- dependency-cruiser 18.9.0 通过 `packageExtensions` 固定 TypeScript 6.0.3，避免 TS 7.0 尚不受其支持。
 - 本轮统一 Node 24.23.0：开发/CI 独立安装，Electron 内置同一版本；`@types/node` 保持 24 系列。Node 26 只在以后工具链明确要求时另开开发环境升级批。
 - `@types/react`/`@types/react-dom` 只在 React 19 批次升级。
 - DSH vendor 内的 devDependencies 不逐个升级；随 DSH 源码整体更新。

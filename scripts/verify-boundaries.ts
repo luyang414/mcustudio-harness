@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import ts from 'typescript'
+import ts from 'typescript6'
 import { readTypeScriptImports, typescriptSourceExtensions } from './lib/typescript-imports.js'
 
 const hostPath = 'apps/agent-host'

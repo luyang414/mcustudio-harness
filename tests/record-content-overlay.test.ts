@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { readFileSync } from 'node:fs'
-import ts from 'typescript'
+import ts from 'typescript6'
 // @ts-expect-error Build overlays are plain JavaScript.
 import { localRecordContentChatSource, localRecordContentTrajectorySource } from '../vendor/dsh-frontend/record-content.mjs'
 

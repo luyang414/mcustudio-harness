@@ -1,4 +1,4 @@
-import ts from 'typescript'
+import ts from 'typescript6'
 
 // Product copy only. Upstream keys, module IDs, model IDs and source files stay intact.
 const copy = {
