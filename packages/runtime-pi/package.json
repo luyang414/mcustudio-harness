@@ -18,6 +18,6 @@
     "@mcustudio/event-store": "workspace:*",
     "@mcustudio/runtime-contracts": "workspace:*",
     "@earendil-works/pi-coding-agent": "1.8.0",
-    "yaml": "2.9.0"
+    "yaml": "2.9.1"
   }
 }

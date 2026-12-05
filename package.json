@@ -70,7 +70,7 @@
     "electron": "44.7.0",
     "electron-builder": "26.17.0",
     "esbuild": "^0.28.2",
-    "koffi": "3.1.1",
+    "koffi": "3.4.0",
     "lefthook": "^2.3.1",
     "oxlint": "^1.96.0",
     "playwright": "1.65.2",
@@ -80,6 +80,6 @@
     "typescript6": "npm:typescript@6.0.3",
     "vite": "8.4.1",
     "vitest": "^5.1.2",
-    "yaml": "2.9.0"
+    "yaml": "2.9.1"
   }
 }

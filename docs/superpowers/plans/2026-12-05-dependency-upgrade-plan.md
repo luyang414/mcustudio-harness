@@ -144,9 +144,9 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 
 ### 4. 生产库与安全复核
 
-- [ ] `yaml` 2.9.1、`diff` 9.0.0、`koffi` 3.4.0；`fast-xml-parser` 已在第 2 批升至 5.12.1 的此处复核。
-- [ ] 跑 `packages/board`、`packages/runtime-pi` 和桌面相关测试；确认网表导入、provider WebSocket 和文件匹配行为。
-- [ ] `pnpm audit --json` 按四组复核：Host 生产、Electron、DSH、构建工具链的 high/critical 变化。
+- [x] `yaml` 2.9.1、`diff` 9.0.0、`koffi` 3.4.0 已落地；`fast-xml-parser` 复核仍为 5.12.1。`pnpm why` 确认 koffi 只有 3.4.0；`diff` 8.0.4 只由 Pi 传递保留，`yaml` 2.9.0 只由 Pi/DSH 源码保留。
+- [x] `packages/board`、`packages/runtime-pi`、`apps/agent-host/tests/turn-changes.test.ts`、`apps/desktop/tests/user-terminals.test.ts`、`packages/sandbox/tests/win32-units.test.ts` 共 29 个文件 / 300 用例通过；全量 `pnpm test` 285 个文件 / 2493 用例通过；`pnpm build` 与 `pnpm desktop:pack:win` 通过，Koffi 3.4.0 在 Electron 44.7.0 运行时探针中加载，打包产物包含 `@koromix/koffi-win32-x64`。
+- [x] `pnpm audit --json`：0 critical，21 high（Electron 1、tar 20），5 moderate，1 low；Host 生产 0，DSH 交付物无 high/critical（uuid moderate、katex low），Electron 与 tar 的 high 留第 5 批。
 - **验收**：生产依赖全部到目标版本；锁文件变化可解释；未关闭项仍有批次。
 
 ### 5. Electron 45 与打包
