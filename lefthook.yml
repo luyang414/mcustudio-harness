@@ -2,12 +2,12 @@
 pre-commit:
   jobs:
     - name: lint
-      run: pnpm lint
+      run: corepack pnpm@12.26.0 lint
     - name: secrets
-      run: pnpm verify:secrets
+      run: corepack pnpm@12.26.0 verify:secrets
     - name: whitespace
       run: git diff --cached --check
 pre-push:
   jobs:
     - name: typecheck
-      run: pnpm run typecheck
+      run: corepack pnpm@12.26.0 run typecheck
