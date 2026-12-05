@@ -14,7 +14,7 @@ Electron 进程、preload、Host 生命周期、工作区注册表和切换规�
 
 新建工程只接受已存在父目录下的单段工程名称；预览和写入前分别核对目标目录身份、空目录状态和链接跳转，目标缺失时才由创建服务排他创建。资源目录使用配置的后台地址和受控重定向。HTTP 附件必须与配置的后台同源，HTTPS 请求的重定向继续使用 HTTPS。归档校验大小、SHA-256、条目数、解包上限和路径，7z 使用内存文件系统解包；模板逐文件核对清单和内容指纹。默认信任配置的发行源交付的可执行模板。启用模板审阅时，`plan`、`create` 前还会匹配可信审阅记录。未通过校验的模板不执行；下载失败、取消、安装失败或静态校验失败不写工程配置，清理只移除本次创建且未被改动的文件和空目录。
 
-Coding 的 `list_files` 最多返回 1000 项并显式标记截断；`delete_file` 支持文件或空目录，拒绝工作区根目录及非空目录，空目录撤回保留类型并检查并发冲突。Coding 的 `find_files` 使用受控 `rg --files` 做路径 glob，`search_files` 使用 `rg --json` 做内容搜索，支持 glob、context、limit 和大小写；结果区分完整、不完整、不可用、失败和取消，无匹配不伪造剩余数量。旧会话搜索仍保留原有 16 MiB/4000 项/1 MiB 单文件边界。
+Coding 的 `list_files` 最多返回 1000 项并显式标记截断；`delete_file` 支持文件或空目录，拒绝工作区根目录及非空目录，空目录撤回保留类型并检查并发冲突。Coding 的 `find_files` 使用受控 `rg --files` 做路径 glob，`search_files` 使用 `rg --json` 做内容搜索，支持 glob、context、limit 和大小写；结果区分完整、不完整、不可用、失败和取消，无匹配不伪造剩余数量。兼容文件搜索和默认 Coding 检索的限额见[搜索与读取边界](subsystems/coding-tools.md#搜索与读取边界)。会话搜索另见[查询与限额](subsystems/desktop-protocol.md#查询与限额)。
 
 ### 会话上下文与资源
 
@@ -64,7 +64,7 @@ DSH 本地 Host 默认 `workspace-write`。设置页「命令审批」控制该�
 
 命令输出先按当前会话保存到私有状态目录，保存成功才向模型提供首尾预览、省略数量和 `read_output` 指引；完整捕获 stdout / stderr 同时保留在 Pi 工具结果 details，持久化失败则返回完整内联结果及失败提示。`read_output(toolCallId, offset, limit)` 按 Unicode 码点连续读取 stdout 后的 stderr；每页除 `limit` 上限外还按**最终可见 UTF-8 字节预算 24 KiB** 分页（命令与 MCP 共用），并按消毒后的字节数反算本页大小，`nextOffset` 跟随本页实际返回的文本，不会跳过正文。回读正文作为外部数据复用 `wrapUntrusted` 来源保护（只包裹 `text` 字段，`offset` / `nextOffset` / `totalCharacters` 等分页元数据保持可信），`available_skills`、`mcu-status` 等保留标记在回读时同样被消毒；返回流边界、总量和下一偏移。同一会话重开可取回持久输出，其他会话不能按同一调用 ID 读取。内存缓存最多 100 条、总量目标 4 MiB，淘汰后可回读磁盘；单个持久 JSON 限 32 MiB，写入使用哈希会话/调用名及排他临时文件，读写拒绝符号链接。Windows 文件权限仍受现有 ACL partial 边界约束。执行器默认对 stdout / stderr 各保留最多 64 KiB（Windows 按字节，兼容执行路径按字符截断），超限丢弃部分无法恢复；它与预览截断分别标明。Coding 的 MCP 文本结果超过 24 KiB 时先按会话保存完整正文（复用 `CommandOutputStore` 的兼容字段，不改 `CommandOutputEntry` 结构）；小结果保持原有逐块返回，只有超阈值才合并为一个有界预览块。只有保存成功才向模型提供首尾预览、省略数量与 `read_output` 指引；保存失败时把失败原因与「无回读记录、内联正文可能被截断」的提示放在**模型正文开头**，确保截断前可见，同时保留完整内联结果。预览 head/tail 各 8 KiB 且续读指引用纯文本，跨会话按 `toolCallId` 读取被拒绝。保存一次有界结果不能恢复未捕获的部分，`read_file` 的原生续读与 `find_files` / `search_files` 的结果上限保持原样。
 
-Windows ACL 是 `partial`：限制写入，读取、网络和进程可见性不受限；既有外部硬链接仍有风险，无法设置 Low 标签时可退为 DACL-only。UI 必须显示真实等级，不能声称完整隔离。只读 ACL 不能降级绕过；工作区模式临时申请 `danger-full-access` 逐次批准，实际绝对执行路径绑定审批票据。取消和超时清理整个子进程树。`run_in_background` 启动的命令沿用同一审批判定、执行器和进程树清理，任务最多 10 个、活动输出保留 256 KiB；会话关闭、权限降低和 Host 退出会取消并等待活动任务收敛，输出作为外部数据回读。ACL/Job 路径可清理整棵进程树；policy-only 降级路径仅能对当前进程树执行 `taskkill /T`，父进程自行退出后新建的 detached 孙进程不在可追踪范围。
+Windows ACL 是 `partial`：限制写入，读取、网络和进程可见性不受限；既有外部硬链接仍有风险，无法设置 Low 标签时可退为 DACL-only。UI 必须显示真实等级，不能声称完整隔离。只读 ACL 不能降级绕过；工作区模式临时申请 `danger-full-access` 逐次批准，实际绝对执行路径绑定审批票据。取消和超时时，由实际执行器清理可追踪的进程。ACL/Job 路径用 Job 对象清理整棵进程树。Windows policy-only 降级路径用 `taskkill /T` 清理当前进程树，父进程自行退出后新建的分离孙进程不可追踪。[后台任务](subsystems/coding-tools.md#后台任务)沿用同一审批、执行和清理边界。
 
 Windows 项目命令经 `.cmd` 等包装入口时拒绝参数中的双引号，返回可读错误且不启动命令；需要双引号字面值的参数应使用直接可执行入口，不能套用反斜杠转义生成 cmd 命令行。
 
@@ -78,11 +78,13 @@ DSH Coding Host 与兼容 Host 使用显式可信的 stdio MCP 服务器（`MCU_
 
 ### 凭据与私有数据
 
-凭据仅在 Host 使用，不进入源码、renderer 快照、日志、导出或模型设置回填。启动密钥通过环境注入；窗口凭据不能以明文配置持久化。敏感材料使用加密外置引用。数据备份排除 `credentials/`、`secrets/`、`cache/`、`logs/` 和 `backups/`，但包含 Chromium localStorage 中的输入框草稿；导入只接受带兼容 manifest 且文件数/字节数一致的 ZIP，解压阶段限制大小与条目数，拒绝绝对路径、`..` 和不允许的顶层条目；导入与重置前先自动备份，导入不恢复 MCP 信任授权，服务器需重新逐项确认。`.env*`、`.mcu-desktop/`、私有需求归档与本地工具目录不进入公开清单或提交。
+应用不把模型密钥写入 renderer 状态快照、日志和会话导出，也不回填模型设置。显式由环境注入的模型密钥用于运行时。数据备份排除 `credentials/`、`secrets/`、`cache/`、`logs/` 和 `backups/`，但包含 Chromium localStorage 中的输入框草稿；导入只接受带兼容 manifest 且文件数/字节数一致的 ZIP，解压阶段限制大小与条目数，拒绝绝对路径、`..` 和不允许的顶层条目；导入与重置前先自动备份，导入不恢复 MCP 信任授权，服务器需重新逐项确认。`.env*`、`.mcu-desktop/`、私有需求归档与本地工具目录不进入公开清单或提交。
 
 漏洞报告方式见 [SECURITY.md](../SECURITY.md)。
 
-Pi `ModelRuntime.login` 将凭据写入 Agent 目录的 `auth.json`。自定义服务器写入 `models.json` 的 `providers.<id>`。提供方列表只暴露 `hasKey`。设置状态读取使用独立于会话 binding 的只读 `ModelRuntime`，禁用创建时刷新。
+默认 DSH 通过 Pi `ModelRuntime.login` 把提供方 API Key 写入 Agent 目录的 `auth.json`。自定义服务器填写的 Key 保存在 `models.json` 的 `providers.<id>.apiKey`。两者均为 Pi 配置中的明文字段，需作为私有凭据文件管理。提供方列表只暴露 `hasKey`。读取设置状态使用独立于会话 binding 的只读 `ModelRuntime`，创建时禁用刷新。
+
+桌面应用账号令牌和兼容桌面单独保存的工作区 API Key 使用 Electron `safeStorage` 加密。
 
 模型与推理等级从 composer 菜单选择。通过「设置 → 提供方」管理密钥与自定义服务器，通过独立的[模型设置](subsystems/desktop-renderer.md#模型高级配置)管理模型可见性和能力覆盖。会话模型目录接 Pi 真实 provider 目录：列出所有在 `auth.json` 有凭据的 provider 及其模型（内置 provider 与 `models.json` 自定义服务器），推理等级取自模型真实 `thinkingLevelMap`（并带 `defaultEffort`），当前模型即便不在目录中也保留显示。选择另一目录模型时按空闲校验：轮次未运行才切换，构建新 `ModelProviderConfig` 重建会话（历史在会话文件中，重开恢复），运行中拒绝；同一模型只调整推理等级。选择以完整路由（provider/model/api/baseUrl）与显式 effort 写入会话自定义条目 `desktop.model-selection`（v2）；旧 v1 仅 effort 记录继续按当前模型解释。每次成功选择同时由 Electron Main 写入全局 `defaultModelSelection`，之后的新会话默认沿用；没有会话或全局 effort 时按模型目录 `defaultEffort`（无推理能力则 `off`）。绑定优先使用 Pi 真实目录（保留 reasoning/凭据关联），只有显式覆盖 baseUrl/api 才注册单模型。助手历史保留 provider/model 与精确 input/output/cacheRead/cacheWrite/total 计费桶，原版本轮用量和实验统计视图据此显示；未收到合法用量时隐藏，不估算补数。缺少的性能计时指标保持未知；Pi 全零用量占位不作为实测 0 展示。
 

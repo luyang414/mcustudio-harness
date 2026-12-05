@@ -19,7 +19,8 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `vendor/dsh-frontend/` | 固定 DSH 的 HTML、完整前端来源、注册依赖图、资产、构建覆盖与来源 hash |
 | `apps/desktop/src/` | Electron main / preload、Host 客户端、工程创建服务与资源目录、工程窗登记与任务首页、本地 DSH 入口、工作区注册与用户终端 |
 | `apps/desktop/renderer/src/adapters/desktop-client/` | DSH 客户端与本地协议适配，保持浏览器边界。`sessions/activation.ts` 管理会话激活队列，`files/handlers.ts` 按工作区作用域处理文件读取与观察 |
-| `apps/desktop/renderer/src/` 其余部分 | 显式兼容 renderer；供兼容入口与 E2E 使用，停止扩建 |
+| `apps/desktop/renderer/src/mcu/`、`account/`、`ui/` | 默认 DSH 注入的第一方项目、硬件、知识库、改动审查和账号界面，以及共享界面组件。接入由 `vendor/dsh-frontend/build.mjs` 管理 |
+| `apps/desktop/renderer/src/main.tsx`、`App.tsx` 及其兼容组件 | Vite 构建的兼容 renderer，供 `--compat-desktop` 与对应测试使用。旧界面停止扩建 |
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；装配项目知识库 Skill、查询与取证 |
 | `apps/agent-host/src/session/` | 活动会话身份与 Pi 资源、轮次与队列状态，以及会话切换、关闭和删除的协调 |
 | `apps/agent-host/src/agent-presets/` | 内置 Agent 预设注册表、会话组合边界与默认预设 |

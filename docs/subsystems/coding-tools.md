@@ -16,6 +16,7 @@
 
 ## 搜索与读取边界
 
+- 兼容桌面的 `searchFiles` 扫描工作区文件内容，最多扫描 4000 个条目和 16 MiB，单文件上限 1 MiB。DSH 会话搜索读取会话日志，限额见[查询与限额](desktop-protocol.md#查询与限额)。
 - 内容搜索使用结构化输出，保留 3 秒期限和 64 KiB 可见结果预算；预算到限时保留已有结果并报告不完整。`rg` 退出 1 映射无匹配，退出 2、进程不可用和取消分别映射真实状态；后端缺失不降格为成功空结果。
 - 默认尊重 ignore 规则，额外排除 `node_modules`、`.git`、`.mcu-desktop`、`.env*`，不跟随符号链接或 junction。处理 Windows 大小写、路径别名和越界根；后端遍历与返回内容均不得绕过 `workspacePath` 的保护，仅在输出后过滤不算满足边界。受限模式下拒绝或取消不通过 shell 重试绕过。
 - `read_file` 正文连同行号、路径头和分页提示合计采用 48 KiB 预算，为后续包装留余量，总工具文本不得超过后续 64 KiB 包装上限；多字节字符不能拆坏，超长行需明确标记未完整返回，不把被丢弃内容标成可恢复的完整行。
@@ -24,7 +25,7 @@
 
 ## 后台任务
 
-`exec_command(run_in_background=true)` 沿用同一沙箱/审批判定、workspace 路径边界和真实执行器；需要确认时，审批卡显示 24 小时后台执行时限与 `job_output`/`job_kill` 提示。命令立即返回 `jobId`，进程生命周期由 Host 会话管理，最多 10 个活动任务。`job_output(job_id, wait?, timeout_ms?)` 按模型读取游标返回 stdout/stderr 增量，单页不超过 48 KiB；未读完时游标停在已交付正文之后，下一次继续读取，执行器丢弃部分明确标记不可恢复。`wait` 超时仍保留 running；`job_list()` 列当前会话任务；`job_kill(job_id, reason?)` 请求取消并立即返回，使用 `job_output` 或 `job_list` 确认终态。活动输出保留 256 KiB，命令退出码写入任务终态，输出正文按外部数据包装。会话关闭、权限降低和 Host 退出会取消并等待任务结束，不把活动任务遗留为孤儿进程；知识包版本切换只重建 Skill 和工具闭包，不终止同一会话的后台任务或改变其 `jobId`。ACL/Job 路径可由 Job 对象清理整棵进程树，policy-only 降级路径用 `taskkill /T` 清理当前进程树，命令自行退出后由子进程再创建的 detached 孙进程不在可追踪范围。
+`exec_command(run_in_background=true)` 沿用同一沙箱/审批判定、workspace 路径边界和真实执行器；需要确认时，审批卡显示 24 小时后台执行时限与 `job_output`/`job_kill` 提示。命令立即返回 `jobId`，进程生命周期由 Host 会话管理，最多 10 个活动任务。`job_output(job_id, wait?, timeout_ms?)` 按模型读取游标返回 stdout/stderr 增量，单页不超过 48 KiB；未读完时游标停在已交付正文之后，下一次继续读取，执行器丢弃部分明确标记不可恢复。`wait` 超时仍保留 running；`job_list()` 列当前会话任务；`job_kill(job_id, reason?)` 请求取消并立即返回，使用 `job_output` 或 `job_list` 确认终态。活动输出保留 256 KiB，命令退出码写入任务终态，输出正文按外部数据包装。会话关闭、权限降低和 Host 退出会取消并等待任务收敛，进程回收遵循[实际执行器的清理边界](../security.md#文件与执行)。知识包版本切换只重建 Skill 和工具闭包，同一会话的后台任务和 `jobId` 继续有效。
 
 ## 任务清单
 

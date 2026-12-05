@@ -6,7 +6,7 @@
 
 循环、并行工具调度、SessionManager、ResourceLoader 和 Compaction 继续归 Pi，只有 `packages/runtime-pi` 引入 Pi SDK。`openHostSession` 的 `agentDir` 指向 stateRoot 的 `agent/`，保存会话、压缩设置和子智能体 delegation；`resourceAgentDir` 指向只读 Pi home（默认 `~/.pi/agent`，可由 `MCU_PI_AGENT_DIR` 覆盖），只加载全局 Skill、AGENTS 与 prompts，不写入 settings。现有 Pi 默认并行执行同一助手消息中的多个工具，不新增循环或并行执行器；兼容 task 的 ApprovalService、Verifier 和完成语义不随本页改变。语义事件记录审计元数据并关联 Pi 正文，不再复制一套完整消息历史；旧记录缺少采样不回填伪造时间。
 
-当前代码已有四类上下文、来源持久化、技能目录与正文加载的区分，以及命令结果保存、`read_output` 和聊天/轨迹完整内容分页。Coding 通过 Pi 公开 provider 回调记录 `model.attempt.*`、`turn.*`、`tool.call/result` 语义事件；旧 `model.requested` 仍来自 `message_start`，仅作兼容，不作为请求起点。`read_file` 使用有界窗口，模型可见正文含真实路径、行号和继续读取位置。旧会话搜索仍保留原有 16 MiB/4000 项/1 MiB 单文件边界。
+当前代码已有四类上下文、来源持久化、技能目录与正文加载的区分，以及命令结果保存、`read_output` 和聊天/轨迹完整内容分页。Coding 通过 Pi 公开 provider 回调记录 `model.attempt.*`、`turn.*`、`tool.call/result` 语义事件；旧 `model.requested` 仍来自 `message_start`，仅作兼容，不作为请求起点。`read_file` 使用有界窗口，模型可见正文含真实路径、行号和继续读取位置。会话搜索与历史读取的上限见[桌面协议](desktop-protocol.md#查询与限额)。
 
 ## 语义事件
 
