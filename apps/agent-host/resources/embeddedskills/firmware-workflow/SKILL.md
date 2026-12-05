@@ -26,6 +26,7 @@ argument-hint: "[plan|diagnose|doctor|recommend] ..."
 | 只编译或构建 | [会话内执行构建](references/session-build.md) | 核对工程入口、配置、原生日志和产物。 |
 | 只检查环境、诊断项目或制定执行计划 | [规划与诊断命令](README.md) | 交付只读证据、候选或缺项。 |
 | 烧录、串联多个阶段，或需要设备验证 | [执行与结果交接](references/execute.md) | 确认目标、产物和设备动作，按本轮授权执行，在失败或证据不足的阶段停下。 |
-| 调试固件、停在 `main`、附加、单步或采集崩溃现场 | [GDB 会话指南](references/gdb-sessions.md) | 按后端和目标状态选动作，保留现场与调试回执。 |
+| 接续 IAR 构建做源码断点、读变量 | `read_skill(name="iar", path="references/c-spy.md")` | 用选定的 EWARM Configuration、符号文件和 C-SPY 设置采集。 |
+| GDB 调试、附加、单步或采集崩溃现场 | [GDB 会话指南](references/gdb-sessions.md) | 按后端和目标状态选动作，保留现场与调试回执。 |
 | 电脑端查看串口、抓日志或发数据 | 用 `read_skill` 加载 `serial` | 核对端口和帧参数，按任务读取或发送，并记录实际结果。 |
 | 定义产品、选型或决定下一阶段 | 用 `read_skill` 加载 `embedded-product-planning` | 收敛当前阶段的问题和下一步。 |

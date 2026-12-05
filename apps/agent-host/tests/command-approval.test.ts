@@ -8,6 +8,8 @@ describe('command approval: device writes stay explicit', () => {
     { command: 'node', args: ['--test'] },
     { command: 'git', args: ['status'] },
     { command: 'python', args: ['-B', 'serial_monitor.py', '--port', 'COM3'] },
+    { command: 'python', args: ['-B', 'iar_debug.py', 'inspect', '--project', 'firmware.ewp'] },
+    { command: 'C:/IAR/bin/CSpyBat.exe', args: ['--help'] },
   ])('keeps ordinary workspace command auto: $command $args', params => {
     expect(requiresDeviceApproval(params)).toBe(false)
   })
@@ -22,6 +24,9 @@ describe('command approval: device writes stay explicit', () => {
     { command: 'cmake', args: ['--build', 'out', '--target', 'all', 'flash_board'] },
     { command: 'cmake', args: ['--build', 'out', '--', 'flash_board'] },
     { command: 'C:/Keil/UV4.exe', args: ['-f', 'project.uvprojx'] },
+    { command: 'C:/IAR/bin/CSpyBat.exe', args: ['-f', 'firmware.Debug.general.xcl'] },
+    { command: 'py.exe', args: ['-3', '-B', 'iar_debug.py', 'run'] },
+    { command: 'python', args: ['-B', 'iar_debug.py', 'run'] },
   ])('requires confirmation for device writes: $command $args', params => {
     expect(requiresDeviceApproval(params)).toBe(true)
   })

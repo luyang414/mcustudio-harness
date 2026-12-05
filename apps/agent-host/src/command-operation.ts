@@ -164,7 +164,8 @@ function wrapperBuild(wrapper: 'keil' | 'gcc', script: string, action: string | 
 function scriptOperation(name: string, command: string, args: readonly string[]): CommandOperation {
   const python = /^python(?:3(?:\.\d+)?)?$/u.test(name)
   const isPython = python || name === 'py'
-  const skip = isPython && args[0] === '-B' ? 1 : 0
+  const launcher = name === 'py' && /^-3(?:\.\d+)?$/u.test(args[0] ?? '') ? 1 : 0
+  const skip = isPython && args[launcher] === '-B' ? launcher + 1 : launcher
   const direct = name.endsWith('.py')
   const script = direct ? command : args[skip]
   if (script === undefined) return UNKNOWN
@@ -179,6 +180,7 @@ function scriptOperation(name: string, command: string, args: readonly string[])
     return { kind, ...(build === undefined ? {} : { build }) }
   }
   if (!isPython && !direct) return UNKNOWN
+  if (scriptName === 'iar_debug.py' && scriptArgs[0] === 'run') return { kind: 'flash' }
   if (scriptName === 'eide_build.py' || scriptName === 'keil_project.py') return { kind: actionKind(scriptArgs[0]) }
   if (scriptName === 'idf.py') {
     const actions = scriptArgs.filter((arg, index) => !['-C', '-B', '-p', '-b', '-D'].includes(scriptArgs[index - 1] ?? ''))
@@ -208,6 +210,7 @@ export function classifyCommand(input: unknown, workspaceRoot?: string, resolved
   if (PROBE_FLASH.test(text)) return { kind: 'flash' }
   if (DEVICE_COMMAND.test(text)) return { kind: 'device-write' }
   const name = commandFileName(resolvedExecutable ?? command)
+  if (name === 'cspybat' && !(args.length === 1 && args[0] === '--help')) return { kind: 'flash' }
   if (name === 'iarbuild') return iar(args)
   if (name === 'uv4') return keil(args)
   if (name === 'cmake') return cmake(args, workspaceRoot, typeof record['cwd'] === 'string' ? record['cwd'] : '.')

@@ -94,6 +94,12 @@ it('selects the firmware build route separately from explaining an existing erro
   expect(prompt).toContain('Compare on-target observations against the requested functional checks')
 })
 
+it('routes IAR source debugging to C-SPY when continuing from an IAR build', () => {
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toMatch(/continuation of an IAR build.*read_skill.*iar.*references\/c-spy\.md/u)
+  expect(buildStandardCodingSystemPrompt('workspace-write', false)).not.toContain('references/c-spy.md')
+})
+
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {
   const root = mkdtempSync(join(tmpdir(), 'coding-prompt-'))
   const preferences = mkdtempSync(join(tmpdir(), 'coding-prompt-preferences-'))

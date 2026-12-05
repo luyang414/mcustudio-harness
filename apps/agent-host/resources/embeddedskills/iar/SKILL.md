@@ -1,15 +1,18 @@
 ---
 name: iar
 description: >-
-  Discover and build IAR Embedded Workbench (IAR/EWARM) .ewp projects. Select a Configuration, call
-  IarBuild for incremental build, rebuild, or clean, and locate the ELF/HEX/BIN artifacts. For Keil or
-  CMake projects use the matching build Skill; use a probe Skill for flashing or debugging and a serial
-  Skill for serial traffic.
+  Use for IAR Embedded Workbench (EWARM) .ewp build configuration, IarBuild, and native C-SPY
+  source debugging with CSpyBat, generated .xcl settings, and breakpoint capture. For other
+  toolchains, GDB probe operations, or serial traffic, use their dedicated Skills.
 metadata:
-  keywords: "IAR,EWARM,ewp,IarBuild,Configuration,增量构建,编译"
+  keywords: "IAR,EWARM,ewp,IarBuild,Configuration,增量构建,编译,IAR调试,C-SPY,CSpyBat,xcl,源码断点"
 ---
 
 # IAR Embedded Workbench
+
+用 IAR 产物做源码断点、读变量或查看一处寄存器时，读取 `read_skill(name="iar", path="references/c-spy.md")`。核对目标 Configuration 和 IAR 生成的 C-SPY 设置。GDB 附加、仅烧录和串口采集按对应后端 Skill 执行。
+
+## 构建
 
 只查询 IarBuild 安装路径时，按第 2 步运行只读诊断并返回结果。
 

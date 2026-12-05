@@ -1,5 +1,5 @@
 /** Guard hardware flashing until this turn has a successful build and no later source edit. */
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import type { ToolRunEvidence } from './claim-guard.js'
 import { classifyCommand } from './command-operation.js'
@@ -26,7 +26,12 @@ export function isSourceEditTool(name: string): boolean {
 
 /** A flash request is gated only when the workspace exposes a recognized build entry. */
 export function hasBuildEntry(workspaceRoot: string): boolean {
-  return BUILD_ENTRIES.some(entry => existsSync(join(workspaceRoot, entry)))
+  return BUILD_ENTRIES.some(entry => existsSync(join(workspaceRoot, entry))) || ['', 'EWARM'].some(directory => {
+    try {
+      return readdirSync(join(workspaceRoot, directory), { withFileTypes: true }).some(entry =>
+        entry.isFile() && /\.ewp$/iu.test(entry.name))
+    } catch { return false }
+  })
 }
 
 function successfulOperation(evidence: ToolRunEvidence, workspaceRoot?: string) {

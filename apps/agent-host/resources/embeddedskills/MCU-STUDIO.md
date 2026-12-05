@@ -20,6 +20,7 @@
 | `debug-jlink` | [jlink](jlink/SKILL.md)、[GDB 会话指南](firmware-workflow/references/gdb-sessions.md) | 下载调试、附加、采集异常现场与 RTT |
 | `debug-cmsis-dap` | [pyocd](pyocd/SKILL.md)、[GDB 会话指南](firmware-workflow/references/gdb-sessions.md) | 启动 pyOCD GDB Server 后下载、附加和采集异常现场 |
 | `debug-platformio` | [platformio](platformio/SKILL.md) | 按构建环境启动调试 |
+| IAR C-SPY 源码调试 | [iar](iar/SKILL.md)、[C-SPY 批处理调试](iar/references/c-spy.md) | 复用当前 EWARM 配置和符号文件，采集源码断点与变量 |
 | `rtos-debug` | [rtos-debug](rtos-debug/SKILL.md) | 用 GDB 和符号文件检查 RTOS 任务和内核证据 |
 | `serial-monitor` | [serial](serial/SKILL.md) | 选择串口、监听、发送、记录 |
 | `serial-shell` | [serial 的 Shell 功能](serial/references/shell.md) | 根据提示符或静默间隔逐条执行设备命令 |

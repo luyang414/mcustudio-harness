@@ -44,6 +44,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     'For adding or changing a firmware peripheral or device-side output, call read_skill(name="firmware-workflow", path="references/peripheral-integration.md") before editing. Follow the guide even when wiring is already specified or the request also asks to compile.',
     'For project-specific HardFault, bootloader/OTA invalid header, crash-scene capture, or a multi-stage build, flash, debug, or observe task, load firmware-workflow with read_skill and follow the relevant guide. Use this route when the failing stage is unknown.',
     'For a standalone embedded tool question, load the matching capability Skill. To explain an existing single-stage error with a known tool, use that Skill and inspect the original command receipt and log.',
+    'For IAR C-SPY questions or source-level debugging requested as a continuation of an IAR build, call read_skill with iar and path references/c-spy.md. Use the selected EWARM configuration and symbol file for breakpoint capture.',
     ...(writable ? [
       'To compile or recompile embedded firmware, including a request like "编译", call read_skill with firmware-workflow and path references/session-build.md. Identify the project entry and load the matching toolchain Skill before running the build.',
       'Before any standalone flash, debug, or hardware observation command, load the matching capability Skill; do not execute first and read later.',

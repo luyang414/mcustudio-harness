@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -58,6 +58,7 @@ describe('build-before-flash gate', () => {
 
   it.each([
     { command: 'python', args: ['-B', 'keil_build.py', 'flash'] },
+    { command: 'python', args: ['-B', 'iar_debug.py', 'run'] },
     { command: 'cmake', args: ['--build', 'out', '--target', 'all', 'flash_board'] },
   ])('requires a prior build for toolchain flashing: $command $args', args => {
     expect(isFlashCommand(args)).toBe(true)
@@ -90,6 +91,17 @@ describe('build-before-flash gate', () => {
     try {
       expect(hasBuildEntry(root)).toBe(false)
       writeFileSync(join(root, 'Makefile'), 'all:\n\t@true\n', 'utf8')
+      expect(hasBuildEntry(root)).toBe(true)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('recognizes an IAR project with its own basename in the EWARM directory', () => {
+    const root = mkdtempSync(join(tmpdir(), 'mcu-iar-build-entry-'))
+    try {
+      mkdirSync(join(root, 'EWARM'))
+      writeFileSync(join(root, 'EWARM', 'firmware.ewp'), '<project/>')
       expect(hasBuildEntry(root)).toBe(true)
     } finally {
       rmSync(root, { recursive: true, force: true })

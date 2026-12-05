@@ -13,7 +13,7 @@
 | --- | --- |
 | 发现与构建 | `keil`、`iar`、`gcc`（CMake）、`makefile`、`eide`、`platformio`、`esp-idf` |
 | 下载 | `jlink`、`openocd`、`probe-rs`、`pyocd`、`keil`、`platformio`、`esp-idf` |
-| 在线调试与异常现场 | `jlink`、`openocd`、`probe-rs`、`pyocd`、`platformio`、`esp-idf`、`rtos-debug`。调试方式见 [GDB 会话指南](gdb-sessions.md) |
+| 在线调试与异常现场 | IAR 源码断点使用 `read_skill(name="iar", path="references/c-spy.md")`。其他后端用 `jlink`、`openocd`、`probe-rs`、`pyocd`、`platformio`、`esp-idf`、`rtos-debug`，见 [GDB 会话指南](gdb-sessions.md)。 |
 | 日志、设备 Shell 和硬件信号 | `serial`、`terminal-session`、`network-debug`、`can-bus`、`modbus`、`instrument-control`、`logic-analyzer` |
 | 编译产物与源码分析 | `memory-analysis`、`static-analysis` |
 
