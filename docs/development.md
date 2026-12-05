@@ -2,7 +2,7 @@
 
 ## 开发运行
 
-使用 Node.js 24 LTS 与 pnpm 11.1.3，Windows 桌面测试需要图形会话。依赖版本与补丁由锁文件管理，安装使用 `pnpm install --frozen-lockfile`。
+使用 Node.js 24.23.0 与 pnpm 12.26.0，Windows 桌面测试需要图形会话。依赖版本与补丁由锁文件管理，安装使用 `pnpm install --frozen-lockfile`。
 
 ```sh
 pnpm install --frozen-lockfile
@@ -22,6 +22,7 @@ pnpm desktop:dsh:host
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
+| `pnpm verify:electron-runtime` | 断言 Electron 45.6.1 / Node 24.23.0 并加载 node-pty、koffi |
 | `pnpm --filter @mcustudio/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 在 `dist/desktop/` 生成未签名的 Windows x64 安装包。安装向导默认选当前用户，可更改安装目录。安装后从本地资产启动 DSH |
 | `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--clock <clock.values.json>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |
@@ -33,7 +34,7 @@ pnpm desktop:dsh:host
 
 `pnpm desktop:dsh:dev` 首次运行会构建 TypeScript 与 DSH。之后，renderer 和 DSH 源码变更会重建 DSH 并刷新页面。Main/preload、Main 直接引用的 Host 模块、`packages/board` 和 `packages/workspace-fs` 源码变更会重建 preload 并重启 Electron。`packages/desktop-protocol` 和注入 DSH 的 Main 契约文件变更还会重建 DSH。其余 Host 与工作区包源码变更在编译后请求重启 Host，忙碌时跳过。文件分类以[开发监听脚本](../scripts/desktop-dsh-dev.mjs)为准。
 
-开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，重建改变资源文件名后仍能刷新。打包版本使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后先同步 `manifest.json` 的 hash。
+开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，重建改变资源文件名后仍能刷新。打包版本使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后先同步 `manifest.json` 的 hash；当前基线为 DSH `0.2.2-rc.5`（`9c2670d3bce5275e0d1610272958121af87787bb`）。
 
 Windows 安装包将桌面和 Host 代码放在 `resources/app.asar`，需要直接从磁盘加载的原生依赖随 `resources/app.asar.unpacked` 交付。内置 Skill 的指令、引用和脚本完整安装到 `resources/embeddedskills`，供 Host 和外部程序访问。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 

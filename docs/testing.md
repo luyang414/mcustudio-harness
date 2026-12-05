@@ -30,7 +30,7 @@
 | 移植源码 / 来源 | `pnpm verify:vendor`、来源 hash 核验；涉及前端再跑 `pnpm desktop:dsh:build`，桌面冒烟仅在用户明确要求时运行 |
 | DSH 知识库注册 | `pnpm exec vitest run tests/dsh-knowledge-panel.test.ts apps/desktop/renderer/tests/register-knowledge-panel.test.tsx` 验证注册、导航清理、工程会话首次进入和打开失败回滚。负向夹具覆盖上游锚点缺失、跳过覆盖、重复注册与错误条件。常规 DSH 构建检查会话模块产物中存在第一方注册模块，并且唯一注册调用位于 `studioDesktop` 条件的成立分支 |
 | 文档 / 技能 / 入口 | `pnpm verify:docs`、`pnpm skills:audit`、`pnpm skills:eval:corpus`、`pnpm skills:eval:coverage`、`pnpm skills:eval` |
-| Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
+| Electron / preload / Host 连接 / 界面 | 相关单元测试、类型检查与构建；`pnpm verify:electron-runtime` 断言 Electron 45.6.1 / Node 24.23.0 并加载原生模块；指定 `dsh-*.spec.ts`、旧兼容 UI 和完整 `pnpm test:e2e` 均仅在用户明确要求时运行 |
 | Windows 打包 | `pnpm desktop:pack:win` 构建普通交付安装包。`pnpm test:e2e:packaged` 仅在用户明确要求时运行 |
 | 嵌入式 Skills 硬件闭环 | `pnpm test:hil:usart -- --project all` 先验证 5 个 USART 工程的 Keil→pyOCD→GDB→serial 基线；再用 `pnpm test:cdp:embeddedskills -- --project all` 跑真实模型 + CDP 会话，并独立复核同一工作区。默认模型为 OpenCode Go 的 `hy4-flash-free`（`high`）；`--model go|beam|hy4|free` 可切换。`--discovery` 使用正常开发口吻且不预置 COM/探针/Pack，验证 Skill 自动识别，并断言技能先于执行加载、按“发现→编译→烧录→调试→串口”顺序、使用发现的探针和 COM、不复制 Pack、不使用 danger-full-access；失败保留 `messages.json`、`tools.json`、`approvals.json`、`view.json`/`view-last.json`、`electron.log` 和 `desktop-lifecycle.jsonl` 供复核；默认隐藏窗口运行；需要 CMSIS-DAP 探针、`MCU_USART_COM` 指向目标 USB-TTL 串口、SDK 与 Pack；`--project <name>` 可单工程运行。真实模型和烧录仅在用户明确授权后运行 |
 | 凭据 / 提交内容 | `pnpm verify:secrets`、`git diff --check` |

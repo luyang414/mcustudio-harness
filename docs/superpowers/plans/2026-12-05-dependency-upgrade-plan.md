@@ -68,8 +68,8 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 | `fast-xml-parser` | 5.11.1 | **5.12.1** |
 | `koffi` | 3.1.1 | **3.4.0** |
 | `diff` | 8.0.4 | **9.0.0** |
-| `react` / `react-dom` | 18.3.1 | **19.3.1**，与 DSH 源码升级同批 |
-| `@types/react` / `@types/react-dom` | 18.3.31 / 18.3.7 | **19.3.3 / 19.3.0**，只在 React 19 批次升级 |
+| `react` / `react-dom` | 18.3.1 | **保持 18.3.1**；DSH RC5 仍使用 React 18，React 19 推迟到 0.2.3+ |
+| `@types/react` / `@types/react-dom` | 18.3.31 / 18.3.7 | **保持 18.3.31 / 18.3.7**，随 React 19 批次再升 |
 | `zod`（Pi / DSH 传递） | 4.4.3 | **4.6.7** |
 | `ws`（Pi 传递） | 8.22.2 | **8.23.1** |
 | `minimatch`（Pi 传递） | 11.0.9 | **11.0.10** |
@@ -84,11 +84,11 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 | `@electron/asar` | 3.4.1 | **4.3.4** |
 | cross-spawn | 7.0.6 | **>=7.1.2**；8.0.0 仅在工具链 peer 验证通过后采用 |
 | tar / glob / minimatch（构建工具链） | electron-builder 当前解析 | 随 electron-builder/asar 升级；不足时用 `pnpm-workspace.yaml` 顶层 `overrides` 补丁 |
-| `node-pty` | 1.2.0-beta.15 | 优先 stable **1.1.0**；若 ConPTY 功能回退，固定 **1.2.0-beta.19** 并记录原因 |
+| `node-pty` | 1.2.0-beta.15 | **1.2.0-beta.19**；stable 1.1.0 早于当前 beta 线，会回退 ConPTY 1.25.260303002 |
 
 ### DSH vendor
 
-当前 `vendor/dsh-frontend/manifest.json` 固定提交为 `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`。DSH 不是 npm semver 包，不能逐个升级 `vendor/dsh-frontend` 的 devDependencies；先确定上游最新稳定提交/tag，再整体更新源码、manifest、哈希和[来源台账](../../../vendor-provenance.md)。DSH 交付物至少复核：`dompurify >=3.5.0`、`katex >=0.18.2`、`uuid >=11.1.1`、`fast-xml-parser >=5.12.1`、`zod >=4.6.6`。React 19 与本批同批，最终检查 DSH 产物只解析一个 React 19.3.1。
+当前 `vendor/dsh-frontend/manifest.json` 固定提交为 `9c2670d3bce5275e0d1610272958121af87787bb`（DSH `0.2.2-rc.5`）。DSH 不是 npm semver 包，不能逐个升级 `vendor/dsh-frontend` 的 devDependencies；本轮已整体更新源码、manifest、哈希和[来源台账](../../../vendor-provenance.md)。DSH 交付物至少复核：`dompurify >=3.5.0`、`katex >=0.18.2`、`uuid >=11.1.1`、`fast-xml-parser >=5.12.1`、`zod >=4.6.6`。RC5 仍使用 React 18，按评审本轮保持 React 18.3.1；React 19 推迟到 DSH 0.2.3+ 迁移。
 
 ## 全局约束
 
@@ -173,14 +173,32 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 
 ### 7. 最终验收
 
-- [ ] `pnpm install --frozen-lockfile`。
-- [ ] `pnpm lint`、`pnpm typecheck`、`pnpm test`、**`pnpm test:coverage`**、`pnpm build`。
-- [ ] `pnpm desktop:dsh:build` 和 `node vendor/dsh-frontend/build.mjs --verify`。
-- [ ] `pnpm desktop:pack:win`。
-- [ ] `pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm verify:vendor`、`pnpm verify:docs`、`pnpm verify:secrets`、`pnpm skills:audit`。
-- [ ] 完整 `pnpm audit --json` 按四组汇总：Host、Electron、DSH 交付物 critical/high 为 0；构建工具链 critical 为 0，high 已修复或有可达性证据。
-- [ ] 更新[开发运行](../../development.md#开发运行)的 Node/pnpm 版本、[检查矩阵](../../testing.md#测试与检查)的命令变化、[架构](../../architecture.md#架构)的 DSH/Electron 边界，并同步 `docs/public-manifest.json`。
-- [ ] 记录最终版本台账、安装包体积和例外项，按人工审核结果提交/合并。
+- [x] `pnpm install --frozen-lockfile` 通过。
+- [x] `pnpm lint`、`pnpm typecheck`、`pnpm test`、**`pnpm test:coverage`**、`pnpm build` 通过；全量 285 个测试文件 / 2493 个用例通过，覆盖率 statements 87.93%、branches 81.14%、functions 93.14%、lines 92.23%。
+- [x] `pnpm desktop:dsh:build` 和 `node vendor/dsh-frontend/build.mjs --verify` 通过（2558 个 DSH 输入）。
+- [x] `pnpm desktop:pack:win` 通过；`app.asar` 8586 个条目，Pi 1.8.0，无自家 `src/tests`，`embeddedskills` 在 asar 外。
+- [x] `pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm verify:vendor`、`pnpm verify:docs`、`pnpm verify:secrets`、`pnpm skills:audit` 通过（技能审计 0 error / 2 个既有 warning）。
+- [x] 完整 `pnpm audit --json`：0 critical、0 high、4 moderate（uuid、minimatch ×2、glob）、1 low（katex）；`pnpm audit --prod` 为 0。Host、Electron、DSH 交付物 critical/high 为 0；构建工具链 high 已用 scoped tar 8.0.2 清除。
+- [x] 更新[开发运行](../../development.md#开发运行)的 Node/pnpm 版本、[检查矩阵](../../testing.md#测试与检查)的 Electron 探针、[架构](../../architecture.md#架构)的 Pi/DSH 边界；没有新增公开文件，`docs/public-manifest.json` 无需变化。
+- [x] 最终版本台账、安装包体积和例外项见下节；等待人工审核后合并。
+
+## 最终版本台账
+
+| 项 | 结果 |
+|---|---|
+| Node / pnpm | 24.23.0 / 12.26.0（CI、开发机、Electron 45.6.1 内置 Node 一致） |
+| TypeScript / tsdown | 7.0.2 / 0.23.8；dev-only `typescript6` 6.0.3 |
+| Electron / electron-builder / asar | 45.6.1 / 26.18.0 / 4.3.4 |
+| Vite / Vitest / coverage | 8.4.1 / 5.1.2 / 5.1.2 |
+| Playwright / oxlint / dependency-cruiser | 1.65.2 / 1.96.0 / 18.9.0 |
+| lefthook / secretlint / esbuild | 2.3.1 / 14.1.0 / 0.28.2 |
+| Pi / koffi / node-pty | 1.8.0 / 3.4.0 / 1.2.0-beta.19 |
+| yaml / diff / fast-xml-parser | 2.9.1 / 9.0.0 / 5.12.1 |
+| DSH / React | 0.2.2-rc.5（`9c2670d3bce5275e0d1610272958121af87787bb`）/ 18.3.1 |
+| 安全（完整 / `--prod`） | 0 critical、0 high / 0 全部 |
+| Windows 安装包 | 141,434,435 字节；`McuStudio Harness` 0.0.0 |
+
+例外项见下节“例外与判定”。
 
 ## 风险与回退
 
@@ -201,7 +219,9 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 - dependency-cruiser 18.9.0 通过 `packageExtensions` 固定 TypeScript 6.0.3，避免 TS 7.0 尚不受其支持。
 - 本轮统一 Node 24.23.0：开发/CI 独立安装，Electron 内置同一版本；`@types/node` 保持 24 系列。Node 26 只在以后工具链明确要求时另开开发环境升级批。
 - `@types/react`/`@types/react-dom` 只在 React 19 批次升级。
+- React 19 本轮不升级：DSH `0.2.2-rc.5` 仍声明 React 18；等待 DSH 0.2.3+ 的 React 19 迁移，避免在 DSH 与服务端 UI 中混入两套 React。
 - DSH vendor 内的 devDependencies 不逐个升级；随 DSH 源码整体更新。
-- `node-pty` 优先 1.1.0 stable；若 ConPTY 功能回退，固定 1.2.0-beta.19 并写明原因和实际加载结果。
+- `node-pty` 固定 1.2.0-beta.19：stable 1.1.0 早于当前 beta 线，会回退 ConPTY 1.25.260303002；已在 Electron 45.6.1 下实际加载。
 - `cross-spawn` 8.0.0 只在 electron-builder 工具链 peer 验证通过后采用；否则至少 7.1.2。
+- 构建工具链 tar 固定 8.0.2；剩余 minimatch/glob/uuid/katex 低级别项见台账。
 - 所有例外必须在最终版本台账中写明当前值、原因和验证结果。
