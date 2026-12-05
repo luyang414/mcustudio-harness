@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url'
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const require = createRequire(import.meta.url)
 const electronBinary = require('electron')
-const signalDirectory = join(root, '.dsh-reference', 'dev')
+const signalDirectory = join(root, '.cache', 'dsh-dev')
 const signalNames = ['reload', 'host-restart']
 const dshContractFiles = new Set([
   'apps/desktop/src/account-contract.ts',

@@ -132,12 +132,15 @@ export async function fixtureBundle(source, upstream, aliases) {
   return output.outputFiles[0].text
 }
 
-export function selectModules(manifest) {
+export function selectModules(manifest, { upstreamReference = false } = {}) {
   const first = Object.values(json(new URL('./dsh-reference-first-cut.json', import.meta.url))).flat().map(name => `${scope}${name}`)
-  const cut = new Set([...first, ...remove])
+  const excluded = [...first, ...remove]
+  // RC5's upstream notifications module injects the excluded account settings service.
+  if (upstreamReference) excluded.push(`${scope}ui-account-notifications`)
+  const cut = new Set(excluded)
   const keep = manifest.modules.filter(row => !cut.has(row.id)).map(row => row.id === shellId || row.id === `${scope}ui-entry-customization`
     ? { ...row, inject: row.inject.filter(id => id !== pluginManager), ...(row.external === undefined ? {} : { external: row.external.filter(id => id.replace(/\/client$/, '') !== pluginManager) }) } : row)
-  if (cut.size !== first.length + remove.length || keep.length + cut.size !== manifest.modules.length) throw new Error('Invalid preview cut roster')
+  if (cut.size !== excluded.length || keep.length + cut.size !== manifest.modules.length) throw new Error('Invalid preview cut roster')
   if (!keep.some(row => row.id === shellId) || !keep.some(row => row.id === bootstrapId)) throw new Error('Missing shell or bootstrap module')
   for (const { id, inject = [], external = [] } of keep) {
     const blocked = [...inject, ...external].filter(dep => cut.has(dep.replace(/\/client$/, '')))
@@ -185,25 +188,25 @@ export async function prepareReferenceAssets(upstream, { useDomShortcuts = false
     cwd: repo, env, stdio: 'inherit',
   })
   const commit = execFileSync('git', ['-C', upstream, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim()
-  const reference = join(repo, '.dsh-reference', commit)
-  const modules = selectModules(json(join(reference, 'manifest.json')))
+  const reference = join(repo, '.cache', 'dsh-reference', commit)
+  const modules = selectModules(json(join(reference, 'manifest.json')), { upstreamReference: true })
   const source = join(reference, 'source')
   const dist = join(upstream, 'apps/web/dist')
   const { bootInjections } = await import(pathToFileURL(join(upstream, 'packages/client/modules/lib/index.js')).href)
   const [shell, fixture] = await Promise.all([shellBundle(source), fixtureBundle(source, upstream)])
   const bundles = new Map(modules.map(({ id, bundle }) => [id, id === shellId ? shell : readFileSync(join(upstream, bundle), 'utf8')]))
-  bundles.set(layoutId, replaceOnce(bundles.get(layoutId), '{}.DSH_CLIENT_TITLE ?? t("brand.localBuild")', JSON.stringify(brandName)))
+  bundles.set(layoutId, replaceOnce(bundles.get(layoutId), '{}.DSH_CLIENT_TITLE??t(`brand.localBuild`)', JSON.stringify(brandName)))
   if (useDomShortcuts) {
     // Keep the desktop layout marker and use the existing Web shortcut registry until the native bridge is ported.
     bundles.set(shortcutsId, replaceOnce(bundles.get(shortcutsId),
-      'runtime: desktop === void 0 ? "web" : "desktop",', 'runtime: "web",'))
+      'runtime:desktop===void 0?`web`:`desktop`,', 'runtime:"web",'))
   }
   const roots = new Map(modules.map(({ id, package: pkg }) => [id, join(upstream, pkg, 'lib')]))
   return assembleAssets({ dist, modules, bootInjections, fixture, bundles, roots, upstreamBuild: true })
 }
 
 export async function prepareLocalReferenceAssets({ localHost = false } = {}) {
-  const root = join(repo, '.dsh-reference/local-dist')
+  const root = join(repo, 'dist/dsh')
   const manifest = json(join(repo, 'vendor/dsh-frontend/manifest.json'))
   const { commit, modules: built } = json(join(root, 'build.json'))
   const modules = selectModules(manifest)
@@ -215,11 +218,11 @@ export async function prepareLocalReferenceAssets({ localHost = false } = {}) {
     throw new Error('Local DSH build does not match the selected boot graph; run pnpm desktop:dsh:build')
   }
   const { bootInjections } = await import('../vendor/dsh-frontend/boot-injections.mjs')
-  const roots = new Map(modules.map(({ id }) => [id, join(root, 'plugins', id)]))
+  const roots = new Map(modules.map(({ id, package: pkg }) => [id, join(root, pkg, 'lib')]))
   const bundles = new Map(modules.map(({ id }) => [id, readFileSync(join(roots.get(id), built[id].entry), 'utf8')]))
   const shared = modules.flatMap(({ id }) => built[id].shared.map(name => readFileSync(join(roots.get(id), name), 'utf8')))
   const transport = readFileSync(join(root, localHost ? 'host-transport.js' : 'fixture.js'), 'utf8')
-  return assembleAssets({ dist: join(root, 'web'), modules, bootInjections, fixture: transport, bundles, roots, shared, localHost })
+  return assembleAssets({ dist: join(root, 'apps/web/dist'), modules, bootInjections, fixture: transport, bundles, roots, shared, localHost })
 }
 
 function assembleAssets({ dist, modules, bootInjections, fixture, bundles, roots, shared = [], upstreamBuild = false, localHost = false }) {

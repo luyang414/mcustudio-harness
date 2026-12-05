@@ -3088,7 +3088,7 @@ if (!gotLock) {
       } catch (error) { diagnostic('knowledge.recovery-failed', diagnosticError(error)) }
     }
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
-      ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', '.dsh-reference', 'local-dist', 'desktop'),
+      ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', 'dist', 'dsh', 'desktop'),
     { watchRoutes: !app.isPackaged && process.env.MCU_DSH_DEV === '1' })
     // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。
     const stored = localDsh ? undefined : loadCredential(workspace.root)
@@ -3106,7 +3106,7 @@ if (!gotLock) {
     window = createWindow()
     if (localDsh && !app.isPackaged && process.env.MCU_DSH_DEV === '1' && !e2e && !smoke) {
       startDevReload({
-        directory: join(here, '../../..', '.dsh-reference', 'dev'),
+        directory: join(here, '../../..', '.cache', 'dsh-dev'),
         reload: () => {
           if (window === undefined || window.isDestroyed()) return
           window.webContents.reload()

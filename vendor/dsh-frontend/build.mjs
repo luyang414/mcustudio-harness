@@ -18,7 +18,7 @@ import { knowledgePanelOverlay } from './knowledge-panel.mjs'
 
 const root = import.meta.dirname
 const source = join(root, 'source')
-const output = resolve(root, '../../.dsh-reference/local-dist')
+const output = resolve(root, '../../dist/dsh')
 const json = path => JSON.parse(readFileSync(path, 'utf8'))
 const manifest = json(join(root, 'manifest.json'))
 const aliases = Object.fromEntries(Object.entries(manifest.aliases).map(([name, path]) => [name, join(source, path)]))
@@ -613,7 +613,7 @@ async function buildShell() {
     }],
     esbuild: { jsx: 'automatic' }, resolve: { dedupe: ['react', 'react-dom'] }, define: defines,
     build: {
-      target: 'es2022', outDir: join(output, 'web'), emptyOutDir: true, reportCompressedSize: false,
+      target: 'es2022', outDir: join(output, 'apps/web/dist'), emptyOutDir: true, reportCompressedSize: false,
       chunkSizeWarningLimit: 1100,
       rollupOptions: { output: {
         assetFileNames: asset => /\.(woff2|woff|ttf)$/.test(asset.names[0] ?? '') ? 'assets/fonts/[name]-[hash][extname]' : 'assets/[name]-[hash][extname]',
@@ -643,7 +643,7 @@ async function buildModule({ id, package: dir, external = [] }) {
     },
   })
   try {
-    const { output: files } = await bundle.write({ ...config.outputOptions, dir: join(output, 'plugins', id), format: 'cjs', dynamicImportInCjs: false })
+    const { output: files } = await bundle.write({ ...config.outputOptions, dir: join(output, dir, 'lib'), format: 'cjs', dynamicImportInCjs: false })
     const entry = files.find(row => row.type === 'chunk' && row.isEntry)
     if (!entry) throw new Error(`No entry emitted for ${id}`)
     if (id === knowledgePanelOverlay.moduleId) knowledgePanelOverlay.assertEmitted(files)

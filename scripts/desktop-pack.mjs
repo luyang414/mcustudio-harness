@@ -48,7 +48,7 @@ for (const task of ['build', 'desktop:dsh:build']) {
 for (const artifact of [
   'apps/desktop/lib/main.js',
   `apps/desktop/${desktopPreload}`,
-  '.dsh-reference/local-dist/desktop/routes.json',
+  'dist/dsh/desktop/routes.json',
   'apps/agent-host/lib/entry.js',
   'apps/agent-host/lib/process.js',
   builderConfig,
@@ -97,7 +97,7 @@ try { stageDesktopAccountEnv(stage, join(root, '.env')) }
 catch (error) { fail(error.message) }
 
 // Only route-addressable production assets are staged; no preview or source maps.
-const localAssets = join(root, '.dsh-reference', 'local-dist')
+const localAssets = join(root, 'dist', 'dsh')
 const dshAssets = join(localAssets, 'desktop')
 const routes = JSON.parse(readFileSync(join(dshAssets, 'routes.json'), 'utf8'))
 const dshStage = join(stage, 'dsh-desktop')

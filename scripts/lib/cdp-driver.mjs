@@ -32,7 +32,7 @@ export function preflight() {
     ? join(repo, 'node_modules', 'electron', 'dist', 'electron.exe')
     : join(repo, 'node_modules', '.bin', 'electron')
   if (!existsSync(electronBin)) throw new Error('未找到 Electron，请先 pnpm install')
-  if (!existsSync(join(repo, 'apps', 'desktop', 'lib', 'main.js')) || !existsSync(join(repo, '.dsh-reference', 'local-dist'))) {
+  if (!existsSync(join(repo, 'apps', 'desktop', 'lib', 'main.js')) || !existsSync(join(repo, 'dist', 'dsh', 'desktop', 'routes.json'))) {
     throw new Error('缺少构建产物：请先 pnpm build && pnpm desktop:dsh:build')
   }
   return electronBin

@@ -18,7 +18,7 @@ function isPreviewUrl(raw) {
 }
 
 protocol.registerSchemesAsPrivileged([{ scheme, privileges: { standard: true, secure: true, supportFetchAPI: true } }])
-const profile = fileURLToPath(new URL(`../.dsh-reference/electron${smoke ? '-smoke' : ''}-profile/`, import.meta.url))
+const profile = fileURLToPath(new URL(`../.cache/dsh-reference/electron${smoke ? '-smoke' : ''}-profile/`, import.meta.url))
 mkdirSync(profile, { recursive: true })
 app.setPath('userData', profile)
 app.on('window-all-closed', () => app.quit())

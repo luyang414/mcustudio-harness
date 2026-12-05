@@ -18,7 +18,7 @@ const requiredPublicFiles = [
 const errors: string[] = []
 const privatePrefixes = [
   'docs/requirements/', '深入Agent/', '.workbuddy/', '.idea/', '.mcu-desktop/', '.dsh-reference/',
-  'node_modules/', '.agents/worktrees/',
+  'node_modules/', '.agents/worktrees/', '.cache/dsh-reference/', '.cache/dsh-dev/', 'dist/dsh/',
 ]
 const root = realpathSync('.')
 const permitted = (path: string): boolean => {

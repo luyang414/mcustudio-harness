@@ -7,7 +7,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 const commit = '9c2670d3bce5275e0d1610272958121af87787bb'
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const upstream = resolve(process.env.DSH_SOURCE_ROOT ?? 'D:/WorkSpace/deepseek-harness')
-const output = join(repo, '.dsh-reference', commit)
+const referenceRoot = join(repo, '.cache', 'dsh-reference')
+const output = join(referenceRoot, commit)
 const snapshot = join(output, 'source')
 const manifestFile = join(output, 'manifest.json')
 const verify = process.argv[2] === '--verify'
@@ -127,7 +128,7 @@ for (const [path, { mode, type }] of files) {
 
 if (!verify) {
   if (existsSync(output)) throw new Error(`Snapshot already exists: ${output}. Use --verify to check it.`)
-  mkdirSync(join(repo, '.dsh-reference'), { recursive: true })
+  mkdirSync(referenceRoot, { recursive: true })
   mkdirSync(output)
   mkdirSync(snapshot)
   const archive = join(output, 'source.tar')

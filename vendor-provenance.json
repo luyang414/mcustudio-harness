@@ -516,8 +516,8 @@
         "THIRD_PARTY_NOTICES.md"
       ],
       "targetPath": [
-        ".dsh-reference/<sourceCommit>/source/",
-        ".dsh-reference/<sourceCommit>/manifest.json"
+        ".cache/dsh-reference/<sourceCommit>/source/",
+        ".cache/dsh-reference/<sourceCommit>/manifest.json"
       ],
       "kind": "design-reference",
       "changeSummary": "从 Git 对象原样导出完整 Web 客户端参考基线。用上游 patch 合成与模块排序函数获得原装配，沿浏览器 sourcemap 纳入跨包运行时来源；所有参考副本只在本地，独立于本项目生产依赖、构建与打包。",

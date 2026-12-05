@@ -32,9 +32,11 @@ pnpm desktop:dsh:host
 
 `pnpm desktop:pack:win` 仅从仓库根 `.env` 读取 `MCU_ACCOUNT_API_BASE`。打包脚本只将该公开地址写入产物的 `resources/.env` 并核对文件内容。未配置地址时打包失败。已安装桌面可在 `~/.mcustudio-harness/.env`（或 `MCUSTUDIO_HOME` 下的 `.env`）中覆盖该地址，修改后重启应用。
 
+DSH 构建在 `dist/dsh/` 下沿用上游目录结构，Web 输出到 `apps/web/dist/`，客户端模块输出到各自包的 `lib/`。本地桌面路由和资源放在 `dist/dsh/desktop/`，打包时复制到安装资源目录 `resources/dsh-desktop/`。上游对照快照与预览用户数据保存在 `.cache/dsh-reference/`。
+
 `pnpm desktop:dsh:dev` 首次运行会构建 TypeScript 与 DSH。之后，renderer 和 DSH 源码变更会重建 DSH 并刷新页面。Main/preload、Main 直接引用的 Host 模块、`packages/board` 和 `packages/workspace-fs` 源码变更会重建 preload 并重启 Electron。`packages/desktop-protocol` 和注入 DSH 的 Main 契约文件变更还会重建 DSH。其余 Host 与工作区包源码变更在编译后请求重启 Host，忙碌时跳过。文件分类以[开发监听脚本](../scripts/desktop-dsh-dev.mjs)为准。
 
-开发进程通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，重建改变资源文件名后仍能刷新。打包版本使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后先同步 `manifest.json` 的 hash；当前基线为 DSH `0.2.2-rc.5`（`9c2670d3bce5275e0d1610272958121af87787bb`）。
+开发进程将刷新与 Host 重启信号写到 `.cache/dsh-dev/`，通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，重建改变资源文件名后仍能刷新。打包版本使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后先同步 `manifest.json` 的 hash；当前基线为 DSH `0.2.2-rc.5`（`9c2670d3bce5275e0d1610272958121af87787bb`）。
 
 Windows 安装包将桌面和 Host 代码放在 `resources/app.asar`，需要直接从磁盘加载的原生依赖随 `resources/app.asar.unpacked` 交付。内置 Skill 的指令、引用和脚本完整安装到 `resources/embeddedskills`，供 Host 和外部程序访问。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 
@@ -80,4 +82,4 @@ pnpm exec tsx scripts/evaluate-coding-subagents.ts --mode roles
 
 可用 `--output <新目录>`、`--tasks "simple,trace-ingest"` 限定样本；任务 ID 从 `scripts/lib/subagent-evaluation-fixture.ts` 读取。`--provider` 可选已配置的同路由 provider 别名，`--agent-dir <Pi用户目录>` 只改变模型凭据读取位置，提示模板和偏好仍隔离。每次运行使用全新项目和会话，拒绝覆盖同名样本；单样本 120 秒后取消，连续两次未完成则停止。默认任务与重复数对应 60 次真实模型运行，会产生 API 用量；基线/候选按任务交错，每轮交换先后顺序。
 
-结果默认保存在被 Git 忽略的本地评估目录，包含输入指纹、Harness 源码哈希、固定条件、每次报告、子报告及父/子/合计统计。缓存由提供方管理，未强制冷缓存；价目未知时不输出费用。汇总先校验相同条件和配对次数，再给出各任务的最小值、中位数、最大值；任一用量不完整时不生成该组完整 token 汇总。`qualityGate: not-evaluated` 和机械事实命中不能冒充质量通过，需另行对照源码核查结论、引用、未确认项、虚构实测与委派合理性。`--mode roles` 单独检查三个角色、两个 scout 同步提交、reviewer 缺 diff 返回、父取消和子提供方故障，默认每项一次，仅运行候选；故障项由运行器注入子请求错误，父模型仍是真实提供方，明确记录 `injectedChildError`；取消项在子会话运行后取消父轮次，缺失的中断用量保持未知。它们是显式委派的能力与生命周期检查，不与自主委派收益混算。小型合成工程不能证明真实复杂工程的生产力收益。
+结果默认保存在当前目录下的 `.cache/evaluations/subagents-<时间戳>/`，已由 Git 忽略。每次运行包含输入指纹、Harness 源码哈希、固定条件、每次报告、子报告及父/子/合计统计。缓存由提供方管理，未强制冷缓存；价目未知时不输出费用。汇总先校验相同条件和配对次数，再给出各任务的最小值、中位数、最大值；任一用量不完整时不生成该组完整 token 汇总。`qualityGate: not-evaluated` 和机械事实命中不能冒充质量通过，需另行对照源码核查结论、引用、未确认项、虚构实测与委派合理性。`--mode roles` 单独检查三个角色、两个 scout 同步提交、reviewer 缺 diff 返回、父取消和子提供方故障，默认每项一次，仅运行候选；故障项由运行器注入子请求错误，父模型仍是真实提供方，明确记录 `injectedChildError`；取消项在子会话运行后取消父轮次，缺失的中断用量保持未知。它们是显式委派的能力与生命周期检查，不与自主委派收益混算。小型合成工程不能证明真实复杂工程的生产力收益。

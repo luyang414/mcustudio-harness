@@ -176,7 +176,7 @@ async function main(): Promise<void> {
   const repetitions = Number(args.get('--repetitions') ?? (mode === 'roles' ? 1 : 3))
   const schedule = evaluationSchedule(selected.map(task => task.id), repetitions).filter(entry => mode !== 'roles' || entry.variant === 'candidate')
   stage = 'output-directory'
-  const outputDir = resolve(args.get('--output') ?? join('.mcu-desktop', 'evaluations', `subagents-${Date.now()}`))
+  const outputDir = resolve(args.get('--output') ?? join('.cache', 'evaluations', `subagents-${Date.now()}`))
   mkdirSync(outputDir, { recursive: true })
   const model: ModelProviderConfig = {
     providerId: args.get('--provider') ?? opencodeGoModel.providerId,

@@ -1,6 +1,8 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it } from 'vitest'
 import { createFakeModel } from '../packages/runtime-pi/tests/fake-provider.ts'
 import { runEvaluationCase } from '../scripts/evaluate-coding-subagents.ts'
@@ -8,6 +10,28 @@ import { evaluationFiles, evaluationTasks, roleProbeTasks } from '../scripts/lib
 
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) })
+
+const script = fileURLToPath(new URL('../scripts/evaluate-coding-subagents.ts', import.meta.url))
+
+it.each([
+  { outputArgs: [], parent: join('.cache', 'evaluations'), expected: /^subagents-\d+$/u },
+  { outputArgs: ['--output', 'custom/results'], parent: 'custom', expected: /^results$/u },
+])('creates results under $parent', ({ outputArgs, parent, expected }) => {
+  const root = mkdtempSync(join(tmpdir(), 'subagent-eval-output-'))
+  roots.push(root)
+  const agentDir = join(root, 'empty-agent')
+  mkdirSync(agentDir)
+  writeFileSync(join(agentDir, 'auth.json'), '{}')
+  const result = spawnSync(process.execPath, [
+    '--import', import.meta.resolve('tsx'), script,
+    '--agent-dir', agentDir, '--provider', 'subagent-output-test-no-credentials', ...outputArgs,
+  ], { cwd: root, encoding: 'utf8', timeout: 10_000 })
+  if (result.error !== undefined) throw result.error
+  expect(result.status).toBe(1)
+  expect(result.stderr).toContain('Evaluation failed at model-binding')
+  expect(existsSync(join(root, '.mcu-desktop'))).toBe(false)
+  expect(readdirSync(join(root, parent))).toEqual([expect.stringMatching(expected)])
+})
 
 it('uses isolated real Host sessions and persists complete parent+child accounting without credential config', async () => {
   const root = mkdtempSync(join(tmpdir(), 'subagent-eval-'))

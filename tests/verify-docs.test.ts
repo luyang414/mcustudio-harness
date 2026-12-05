@@ -77,11 +77,16 @@ describe('verify-docs', () => {
     expectFailure(root, 'docs/AGENTS.md: broken relative link missing.md')
   })
 
-  it('rejects a private path in the public manifest', () => {
+  it.each([
+    'docs/requirements/secret.md',
+    '.cache/dsh-reference/snapshot/source/README.md',
+    '.cache/dsh-dev/reload',
+    'dist/dsh/apps/web/dist/index.html',
+  ])('rejects the private path %s in the public manifest', (path) => {
     const root = fixture()
-    write(root, 'docs/requirements/secret.md', '# secret\n')
-    manifest(root, ['README.md', 'AGENTS.md', 'docs/AGENTS.md', 'docs/product.md', 'docs/engineering.md', 'docs/public-manifest.json', 'docs/requirements/secret.md'])
-    expectFailure(root, 'docs/requirements/secret.md: private or non-canonical path must not be in public-manifest')
+    write(root, path, '# secret\n')
+    manifest(root, ['README.md', 'AGENTS.md', 'docs/AGENTS.md', 'docs/product.md', 'docs/engineering.md', 'docs/public-manifest.json', path])
+    expectFailure(root, `${path}: private or non-canonical path must not be in public-manifest`)
   })
 
   it('rejects a document over its character budget', () => {
