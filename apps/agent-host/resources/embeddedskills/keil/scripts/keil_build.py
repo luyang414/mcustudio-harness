@@ -77,7 +77,7 @@ GENERATED_OUTPUT_SUFFIXES = {
 SOURCE_MANIFEST_SUFFIXES = {".c", ".h", ".s", ".ld", ".icf", ".uvprojx", ".uvproj", ".uvmpw", ".ewp"}
 SOURCE_MANIFEST_SKIP = {
     ".git",
-    ".embeddedskills",
+    ".mcustudio",
     "MDK-ARM",
     "EWARM",
     "EIDE",
@@ -515,9 +515,11 @@ def run_uv4(
     status, description = ERRORLEVEL_MAP.get(proc.returncode, ("error", f"未知返回码: {proc.returncode}"))
     details.update(errorlevel=proc.returncode, errorlevel_desc=description)
     if action == "flash":
-        failure = FLASH_FAILURE.search("\n".join((proc.stdout, proc.stderr, content)))
+        flash_output = "\n".join((proc.stdout, proc.stderr, content))
+        failure = FLASH_FAILURE.search(flash_output)
         if failure:
             return _uv4_error(action, "flash_failed", failure.group(0).strip(), details)
+        details["verified"] = FLASH_VERIFIED.search(flash_output) is not None
     if status == "error" or metrics["errors"]:
         error = _extract_uv4_error(action, proc, log_file, description)
         return _uv4_error(action, error["code"], error["message"], details)
@@ -556,6 +558,7 @@ def run_uv4(
 
 
 FLASH_FAILURE = re.compile(r"Flash Download failed[^\r\n]*|Programming Failed!?", re.I)
+FLASH_VERIFIED = re.compile(r"^[ \t]*Verify OK\.?[ \t]*\r?$", re.I | re.M)
 
 
 def _verified_fingerprints(project: Path, common: ET.Element, attempt: dict, digest: str, manifest: str) -> dict:
@@ -768,12 +771,12 @@ def main() -> None:
             target = last_build.get("target")
             parameter_sources["target"] = "state:target"
 
-        # log_dir: CLI > 工程级配置 > 环境级配置 > 默认值(.embeddedskills/build)
+        # log_dir: CLI > 工程级配置 > 环境级配置 > 默认值(.mcustudio/embeddedskills/build)
         log_dir_raw = (
             args.log_dir or project_config.get("log_dir") or local_config.get("log_dir")
         )
         log_dir = _resolve_workspace_path(
-            workspace, log_dir_raw, ".embeddedskills/build"
+            workspace, log_dir_raw, ".mcustudio/embeddedskills/build"
         )
         if args.log_dir:
             parameter_sources["log_dir"] = "cli"

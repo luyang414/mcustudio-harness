@@ -5,8 +5,8 @@
 import { readFileSync, statSync } from 'node:fs'
 import { extname, relative } from 'node:path'
 import { imageDimensionsFromData } from 'image-dimensions'
-import { neutralizeReservedMarkers, normalizeCodingImage } from '@agent-desktop/runtime-pi'
-import { workspacePath } from '@agent-desktop/workspace-fs'
+import { neutralizeReservedMarkers, normalizeCodingImage } from '@mcustudio/runtime-pi'
+import { workspacePath } from '@mcustudio/workspace-fs'
 
 /** 与桌面附件单图上限保持一致；避免把超大图片写入 Pi 会话历史。 */
 export const MAX_IMAGE_BYTES = 2 * 1024 * 1024

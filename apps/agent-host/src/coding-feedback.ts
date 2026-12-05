@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackItem, type CodingFeedbackRequest, type CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
-import type { HostSessionHandle } from '@agent-desktop/runtime-pi'
+import { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackItem, type CodingFeedbackRequest, type CodingFeedbackResult } from '@mcustudio/desktop-protocol'
+import type { HostSessionHandle } from '@mcustudio/runtime-pi'
 
 const key = 'desktop.feedback'
 /** Human annotations live in Pi custom entries, outside model messages. */

@@ -1,4 +1,4 @@
-# Agent Desktop
+# McuStudio Harness
 
 单 Agent 通用 Coding 桌面，采用 Electron、DSH React 前端与独立 Pi Host，当前处于 pre-alpha。
 

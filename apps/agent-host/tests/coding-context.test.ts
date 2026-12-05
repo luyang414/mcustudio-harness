@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
-import { parseSnapshot } from '@agent-desktop/desktop-protocol'
+import { parseSnapshot } from '@mcustudio/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()

@@ -184,7 +184,7 @@ All scripts return a unified JSON structure that AI parses directly for status, 
   "action": "build",
   "summary": "Build successful, 0 errors, 2 warnings",
   "details": { "warnings": ["unused variable 'x' at main.c:42"] },
-  "artifacts": { "hex": ".embeddedskills/build/output.hex" },
+  "artifacts": { "hex": ".mcustudio/embeddedskills/build/output.hex" },
   "next_actions": ["flash to device"]
 }
 ```
@@ -197,14 +197,14 @@ All scripts return a unified JSON structure that AI parses directly for status, 
 
 ```
 Tool paths          CLI → skill/config.json → PATH
-Project parameters  CLI → .embeddedskills/config.json → .embeddedskills/state/<skill>.json → discovery or defaults
+Project parameters  CLI → .mcustudio/embeddedskills/config.json → .mcustudio/embeddedskills/state/<skill>.json → discovery or defaults
 ```
 
 **Unified Log Directories:**
 
 ```
 workspace/
-└── .embeddedskills/
+└── .mcustudio/embeddedskills/
     ├── build/          ← Build logs and hex/bin artifacts
     └── logs/
         ├── serial/     ← Serial monitor logs

@@ -1,4 +1,4 @@
-import { decideView, type CodingActionContext, type CodingView, type DesktopView } from '@agent-desktop/desktop-protocol'
+import { decideView, type CodingActionContext, type CodingView, type DesktopView } from '@mcustudio/desktop-protocol'
 import type { McuDesktopApi } from '../../api'
 import { dshSessionId } from './session-id'
 

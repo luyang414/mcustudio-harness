@@ -2,10 +2,10 @@ import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_META
 import { SUBMISSION_LIMIT, submissionDigest, type CodingSubmission, type CodingSubmissions } from './coding-submissions.js'
 import type { CodingChangePreview, CodingQuestionRef, CodingQuestionSubmission,
   CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
-  CodingTurnChangesSummary, ApprovalView as ProtocolApprovalView, CommandApprovalPolicy } from '@agent-desktop/desktop-protocol'
+  CodingTurnChangesSummary, ApprovalView as ProtocolApprovalView, CommandApprovalPolicy } from '@mcustudio/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
-import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@agent-desktop/desktop-protocol'
+import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@mcustudio/desktop-protocol'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
 
 import { execFile } from 'node:child_process'
@@ -22,14 +22,14 @@ import {
   searchWorkspace,
   transcriptOf,
   type BackgroundJobManager,
-} from '@agent-desktop/agent-host'
-import { SemanticEventStore } from '@agent-desktop/event-store'
-import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@agent-desktop/mcp-client'
+} from '@mcustudio/agent-host'
+import { SemanticEventStore } from '@mcustudio/event-store'
+import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@mcustudio/mcp-client'
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
-import { isPathInside, optionalAbsolutePath, protectedWorkspaceName, workspaceIdForRoot, workspacePath } from '@agent-desktop/workspace-fs'
+import { isPathInside, optionalAbsolutePath, protectedWorkspaceName, workspaceIdForRoot, workspacePath } from '@mcustudio/workspace-fs'
 import { resolveStateRoot } from './state-root.js'
 import type { CodingApprovalDecision, CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
-  CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingTerminalView, FileEntryView } from '@agent-desktop/desktop-protocol'
+  CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingTerminalView, FileEntryView } from '@mcustudio/desktop-protocol'
 import {
   createModelBinding,
   defaultAgentDir,
@@ -67,8 +67,8 @@ import {
   type ProjectResourceGrant,
   type SaveCustomEndpointInput,
   type ToolDefinition,
-} from '@agent-desktop/runtime-pi'
-import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@agent-desktop/sandbox'
+} from '@mcustudio/runtime-pi'
+import { BACKGROUND_COMMAND_TIMEOUT_MS, resolveExecutable, type SandboxEnforcement } from '@mcustudio/sandbox'
 import { persistModel, readPersistedModel } from './model-config.js'
 import { isPermissionMode, readHostPreferences, readProjectResourceGrants, readSessionPermissionGrant, writeSessionPermissionGrant } from './preferences.js'
 import { buildCodingSystemPromptForPreset, codingRuntimeContext } from './coding-system-prompt.js'
@@ -76,14 +76,14 @@ import { DEFAULT_AGENT_PRESET, agentPresetRoster, isAgentPresetId, resolveReques
 import { createProjectHook } from './project-hooks.js'
 import { resolveEmbeddedPython } from './embedded-python.js'
 import { sessionFeedback } from './coding-feedback.js'
-import type { CodingFeedbackRequest, CodingFeedbackResult } from '@agent-desktop/desktop-protocol'
-import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@agent-desktop/desktop-protocol'
+import type { CodingFeedbackRequest, CodingFeedbackResult } from '@mcustudio/desktop-protocol'
+import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult } from '@mcustudio/desktop-protocol'
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
 import { boardContext, sessionBoardTool } from './board/session-board.js'
 import { netlistContext, previewSessionNetlist, sessionNetlistChunk, sessionNetlistTool, type SessionNetlist } from './board/session-netlist.js'
-import { boardImportPathFromText, isBoardImportPath, type CodingBoardImportChunk } from '@agent-desktop/desktop-protocol'
-import type { ProjectBoard } from '@agent-desktop/board'
+import { boardImportPathFromText, isBoardImportPath, type CodingBoardImportChunk } from '@mcustudio/desktop-protocol'
+import type { ProjectBoard } from '@mcustudio/board'
 import { readProjectBoard } from './board/project-board.js'
 import { defaultKnowledgeReviewFile, generatorReviewFile, readKnowledgeReviews, reviewedForGenerator } from './knowledge/review.js'
 import { captureKnowledgeSnapshot } from './knowledge/project-lock.js'
@@ -239,14 +239,14 @@ export interface CodingService extends HostService {
   searchFiles(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
-  modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]>
+  modelCatalog(): Promise<readonly import('@mcustudio/runtime-pi').ModelCatalogEntryView[]>
   providerStatus(): Promise<ProviderStatusReportView>
   setProviderApiKey(providerId: string, apiKey: string): Promise<boolean>
   clearProviderCredential(providerId: string): Promise<boolean>
   listCustomEndpoints(): readonly CustomEndpointView[]
   saveCustomEndpoint(input: SaveCustomEndpointInput): CustomEndpointView
   removeCustomEndpoint(id: string): readonly CustomEndpointView[]
-  probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
+  probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@mcustudio/runtime-pi').CustomEndpointModelView[]>
   /** Host 权威的当前会话知识绑定；硬件页签必须以此为准。 */
   knowledgeBinding(): CodingKnowledgeBindingView | undefined
 }
@@ -1497,12 +1497,16 @@ export function createCodingService(
       const fields = toolResultFields(event.result, event.isError, false, event.toolCallId)
       if (call !== undefined) Object.assign(call, fields)
       const input = execution.toolInputs.get(event.toolCallId) ?? { args: {} }
+      const commandDetails = event.toolName === 'exec_command' ? recordOf(event.result.details) : undefined
+      const stdout = commandDetails?.['stdout']
+      const stderr = commandDetails?.['stderr']
       const evidence: ToolRunEvidence = {
         tool: event.toolName,
         ...input,
         status: fields.status,
         ...(fields.exitCode === undefined ? {} : { exitCode: fields.exitCode }),
-        ...(fields.result === undefined ? {} : { output: fields.result }),
+        ...(typeof stdout === 'string' ? { stdout } : {}),
+        ...(typeof stderr === 'string' ? { stderr } : {}),
       }
       execution.toolEvidence.push(evidence)
       if (isSourceEditTool(event.toolName)) execution.sourceChangedAfterBuild = true
@@ -1724,6 +1728,8 @@ export function createCodingService(
       return { ...readVerifiedSkillText(directory, manifest, path), filePath: join(directory, manifest.entry) }
     }
     const availableKnowledgePins = knowledgeSnapshot?.skills.filter(pin => knowledgeEntries.some(entry => sameKnowledgePin(pin, entry))) ?? []
+    const queryKnowledgePins = availableKnowledgePins.filter(pin => knowledgeEntries.some(entry =>
+      entry.querySha256 !== undefined && sameKnowledgePin(pin, entry)))
     const documentPins = availableKnowledgePins.length === 0 ? undefined : () => availableKnowledgePins
     let offeredGoal: Pick<CodingGoalView, 'id' | 'revision'> | null = null
     let boardTurn: { id: string; board: ProjectBoard } | undefined
@@ -1748,7 +1754,7 @@ export function createCodingService(
       dynamicSuffix: [
         ...(knowledgeEntries.length === 0 || knowledgeSnapshot?.part === undefined || knowledgeSnapshot.packageName === undefined ? []
           : [
-            `Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. This turn's target comes from \`mcustudio.json\` \`hardware\`. Use these exact values for knowledge_query.`,
+            `Knowledge binding target: device=${knowledgeSnapshot.part}; package=${knowledgeSnapshot.packageName}. This turn's target comes from \`mcustudio.json\` \`hardware\`.`,
             '`projectCreation` records the original selection. Before reporting current project settings, reread the live file or inspect the actual build target as appropriate.',
           ]),
         ...(knowledgeProblem === undefined ? [] : [
@@ -1769,14 +1775,18 @@ export function createCodingService(
         offeredGoal = goal?.phase === 'active' ? { id: goal.id, revision: goal.revision } : null
         const knowledgeGuidance = (): string | undefined => {
           if (knowledgeEntries.length === 0) return undefined
-          const queryAvailable = canMutate && knowledgeEntries.some(entry => {
-            const current = knowledgeStore?.get(entry.skillId, entry.version)
-            return current !== undefined && current.contentFingerprint === entry.contentFingerprint
-          })
-          const tools = queryAvailable
-            ? 'Use knowledge_query for structured facts.'
-            : 'knowledge_query is unavailable in this mode.'
-          return `Pinned knowledge skills: ${knowledgeEntries.map(entry => `${entry.skillId}@${entry.version}`).join(', ')}. Read the matching SKILL.md with read_skill. ${tools} Use find_files, search_files and read_file under knowledge://<skillId>/sdk and /manual for original evidence. Map sdk_path and line to a path under /sdk and a 1-based offset; map chunk_id to a .md file under /manual. Prefer these tools if a bundled Skill uses older source-tool names. Do not substitute another version by name.`
+          const labels = (pins: readonly KnowledgeSkillPin[]) => pins.map(pin => `${pin.skillId}@${pin.version}`).join(', ')
+          const sourcesOnly = availableKnowledgePins.filter(pin => !queryKnowledgePins.includes(pin))
+          return [
+            `Pinned knowledge skills: ${labels(availableKnowledgePins)}. Read the matching SKILL.md with read_skill.`,
+            ...(queryKnowledgePins.length === 0 ? ['No pinned package provides a query script.'] : [
+              `Query-enabled packages: ${labels(queryKnowledgePins)}.`,
+              canMutate ? 'Use knowledge_query for these packages with the exact device and package from the knowledge binding target.'
+                : 'knowledge_query is unavailable in this mode.',
+            ]),
+            ...(sourcesOnly.length === 0 ? [] : [`Sources-only packages: ${labels(sourcesOnly)}.`]),
+            'Use find_files, search_files and read_file under knowledge://<skillId>/sdk and /manual for original evidence. Map sdk_path and line to a path under /sdk and a 1-based offset; map chunk_id to a .md file under /manual. Prefer these tools if a bundled Skill uses older source-tool names. Do not substitute another version by name.',
+          ].join(' ')
         }
         const guidance = knowledgeGuidance()
         const turn = preset.id === 'mcu' ? execution.run?.turnId : undefined
@@ -2032,11 +2042,10 @@ export function createCodingService(
             })
           }
         }
-        // 受控开关：知识工具是只读工具，按原工具注册处加入，不改变其它工具语义。
-        if (canMutate && knowledgeStore !== undefined && knowledgeSnapshot !== undefined && knowledgeEntries.length > 0) tools.push({
+        if (canMutate && knowledgeStore !== undefined && knowledgeSnapshot !== undefined && queryKnowledgePins.length > 0) tools.push({
           name: 'knowledge_query',
           label: 'Query Knowledge Skill',
-          description: 'Query a pinned project knowledge Skill. Read its SKILL.md first and pass the request fields declared by that Skill; the Host verifies the locked version and package integrity before executing. For action "pins", the returned candidates are the package\'s authoritative pin/AF data.',
+          description: 'Query a pinned project knowledge Skill that provides a query script. Read its SKILL.md first and pass the request fields declared by that Skill; the Host verifies the locked version and package integrity before executing. For action "pins", the returned candidates are the package\'s authoritative pin/AF data.',
           parameters: {
             type: 'object',
             additionalProperties: false,
@@ -3486,11 +3495,11 @@ export function createCodingService(
           return { accepted: true }
         } catch { return { code: 'session/update-queue-failed' } }
       }
+      const index = queue.items.findIndex(item => item.id === itemId)
+      if (index === -1) return { code: 'session/queue-item-not-found' }
       // Pi cannot remove just one Agent-core steering item. Legacy queue
       // reconstruction would clear the durable item as a side effect.
       if (queue.durableSteering.size > 0) return { code: 'session/update-queue-failed' }
-      const index = queue.items.findIndex(item => item.id === itemId)
-      if (index === -1) return { code: 'session/queue-item-not-found' }
       // 插话（steer）只在运行中可用：Pi 会把它投递到 steering 通道、先于下一轮 LLM。
       if (action.type === 'steer' && !(execution.run?.state === 'running' || execution.turn !== undefined)) return { code: 'session/steer-unavailable' }
       // 与 ThinkRail 一致的“排空 + 重建”算法：Pi 队列是纯文本、无 id，逐条 clearQueue 后按原顺序重投。
@@ -3593,7 +3602,7 @@ export function createCodingService(
     async providerStatus(): Promise<ProviderStatusReportView> {
       return listProviderStatus(await getProviderRuntime(), providerPaths)
     },
-    async modelCatalog(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]> {
+    async modelCatalog(): Promise<readonly import('@mcustudio/runtime-pi').ModelCatalogEntryView[]> {
       if (execution.finalizing()) await execution.settleFinalizing()
       refreshModelMetadata()
       return configuredCatalog()
@@ -3628,7 +3637,7 @@ export function createCodingService(
       providerRuntime = undefined
       return next
     },
-    async probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@agent-desktop/runtime-pi').CustomEndpointModelView[]> {
+    async probeCustomEndpoint(baseUrl: string, apiKey?: string): Promise<import('@mcustudio/runtime-pi').CustomEndpointModelView[]> {
       return probeCustomEndpoint({ baseUrl, ...(apiKey === undefined ? {} : { apiKey }) })
     },
     knowledgeBinding() {

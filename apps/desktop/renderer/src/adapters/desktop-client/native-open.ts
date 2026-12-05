@@ -1,4 +1,4 @@
-import type { CodingActionContext } from '@agent-desktop/desktop-protocol'
+import type { CodingActionContext } from '@mcustudio/desktop-protocol'
 import type { LocalDshBridge } from './transport'
 
 export function nativeOpenTransport(api: LocalDshBridge, context: () => CodingActionContext | undefined) {

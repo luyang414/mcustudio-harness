@@ -40,35 +40,35 @@ Windows 或 Linux，Python 3.10+、CMake、工程的生成器与 ARM GCC 工具�
 - `toolchain_path`：工具链 bin 目录，为空时从 PATH 查找
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
-### 工程级配置（workspace/.embeddedskills/config.json）
+### 工程级配置（workspace/.mcustudio/embeddedskills/config.json）
 
-工程级共享配置统一保存在工作区的 `.embeddedskills/config.json` 中：
+工程级共享配置统一保存在工作区的 `.mcustudio/embeddedskills/config.json` 中：
 
 ```json
 {
   "gcc": {
     "project": "",
     "preset": "",
-    "log_dir": ".embeddedskills/build"
+    "log_dir": ".mcustudio/embeddedskills/build"
   }
 }
 ```
 
 - `project`：默认工程路径（相对 workspace），构建成功后会自动更新
 - `preset`：默认 CMake preset 名称，构建成功后会自动更新
-- `log_dir`：构建日志输出目录，默认 `.embeddedskills/build`
+- `log_dir`：构建日志输出目录，默认 `.mcustudio/embeddedskills/build`
 
 ### 参数解析优先级
 
 参数解析顺序（从高到低）：
 1. CLI 显式参数
-2. 工程级配置（.embeddedskills/config.json）
-3. .embeddedskills/state/gcc.json（上次构建记录）
+2. 工程级配置（.mcustudio/embeddedskills/config.json）
+3. .mcustudio/embeddedskills/state/gcc.json（上次构建记录）
 4. 搜索/询问
 
 工具路径依次读取 CLI、本机配置和 PATH。
 
-冲突解决规则：同一参数存在多个来源时，以序号最小的来源为准；高序号来源仅在低序号来源未提供该参数时生效。例如：CLI 已指定 `--preset Debug`，则忽略 .embeddedskills/state/gcc.json 中记录的上次 preset。
+冲突解决规则：同一参数存在多个来源时，以序号最小的来源为准；高序号来源仅在低序号来源未提供该参数时生效。例如：CLI 已指定 `--preset Debug`，则忽略 .mcustudio/embeddedskills/state/gcc.json 中记录的上次 preset。
 
 ## 子命令
 
@@ -171,7 +171,7 @@ python -B "<skill-dir>/scripts/gcc_size.py" compare \
 - 不修改 CMakeLists.txt 或任何 CMake 配置文件
 - 当前 skill 仅覆盖 CMake 型 GCC 工程，不对纯 Makefile 工程做识别和构建
 - 不自动猜测工程路径或 preset，有歧义时必须询问用户
-- 参数解析优先级为：工程参数：CLI 显式参数 > 工程级配置 > `.embeddedskills/state/gcc.json` > 搜索/询问
+- 参数解析优先级为：工程参数：CLI 显式参数 > 工程级配置 > `.mcustudio/embeddedskills/state/gcc.json` > 搜索/询问
 - `clean` 不在自动流程中隐式执行
 - 构建失败时优先展示首个错误和日志文件路径
 - 结果回显中始终包含工程名、preset 名、构建目录路径；构建成功时优先回显 `elf_file`

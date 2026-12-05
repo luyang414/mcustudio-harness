@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CodingKnowledgeResult, KnowledgeEvidence, KnowledgeEvidenceRef } from '@agent-desktop/desktop-protocol'
+import type { CodingKnowledgeResult, KnowledgeEvidence, KnowledgeEvidenceRef } from '@mcustudio/desktop-protocol'
 import css from './WorkspacePanels.module.css'
 import { Button } from '../ui'
 

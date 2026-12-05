@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { SemanticEventStore } from '@agent-desktop/event-store'
+import { SemanticEventStore } from '@mcustudio/event-store'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()

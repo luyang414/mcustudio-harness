@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/mcp-client",
+  "name": "@mcustudio/mcp-client",
   "version": "0.0.0",
   "private": true,
   "type": "module",

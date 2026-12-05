@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { MAX_PROMPT_CHARS, type CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
-import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
+import { MAX_PROMPT_CHARS, type CodingQueueRecovery } from '@mcustudio/desktop-protocol'
+import type { HostMessageEntry } from '@mcustudio/runtime-pi'
 import type { PreparedAttachments } from './coding-attachments.js'
 
 export const SUBMISSION_LIMIT = 16

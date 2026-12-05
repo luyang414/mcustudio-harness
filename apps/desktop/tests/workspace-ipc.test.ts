@@ -7,7 +7,7 @@ import { LocalWorkspaces } from '../src/local-workspaces.js'
 import { ProjectWindowRegistry } from '../src/project-window-registry.js'
 import { registerWorkspaceIpc } from '../src/workspace/ipc.js'
 import { WorkspaceRuntime } from '../src/workspace/runtime.js'
-import { canonicalWorkspaceRoot, workspaceFiles } from '@agent-desktop/workspace-fs'
+import { canonicalWorkspaceRoot, workspaceFiles } from '@mcustudio/workspace-fs'
 
 const rootSession = 'source-session'
 const targetSessionId = 'target-session'

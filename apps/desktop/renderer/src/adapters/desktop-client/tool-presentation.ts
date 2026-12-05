@@ -1,4 +1,4 @@
-import { journalToolPresentation, journalToolResultPresentation } from '@agent-desktop/desktop-protocol'
+import { journalToolPresentation, journalToolResultPresentation } from '@mcustudio/desktop-protocol'
 
 /** Display only; execution always uses the original structured Host arguments. */
 export function commandLabel(command: string, args: readonly string[]): string {

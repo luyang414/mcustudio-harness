@@ -1,4 +1,4 @@
-import type { ApprovalView } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView } from '@mcustudio/desktop-protocol'
 
 /** The same minimal unified diff shape `applyUnifiedDiff` consumes. */
 export const FROZEN_DIFF = [

@@ -1,12 +1,12 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import type { ApplyJournal, ApprovalChannel, ApprovalPrompt } from '@agent-desktop/approval-service'
-import { recordRunState, type SemanticEventStore } from '@agent-desktop/event-store'
-import { filePrecondition, type ProposalStore } from '@agent-desktop/proposal-store'
-import type { PolicyEngine } from '@agent-desktop/policy-engine'
-import { toolsForMode, type SessionMode, type ToolRegistry } from '@agent-desktop/tool-registry'
-import { CommandAbortedError, CommandDeniedError, CommandExecutor, FileExecutor, proposalTargetPath, type AclCapability, type DangerApproval, type IntegrityLevel, type SandboxEnforcement, type SandboxMode } from '@agent-desktop/sandbox'
+import type { ApplyJournal, ApprovalChannel, ApprovalPrompt } from '@mcustudio/approval-service'
+import { recordRunState, type SemanticEventStore } from '@mcustudio/event-store'
+import { filePrecondition, type ProposalStore } from '@mcustudio/proposal-store'
+import type { PolicyEngine } from '@mcustudio/policy-engine'
+import { toolsForMode, type SessionMode, type ToolRegistry } from '@mcustudio/tool-registry'
+import { CommandAbortedError, CommandDeniedError, CommandExecutor, FileExecutor, proposalTargetPath, type AclCapability, type DangerApproval, type IntegrityLevel, type SandboxEnforcement, type SandboxMode } from '@mcustudio/sandbox'
 import {
   isBudgetExhausted,
   isTerminal,
@@ -16,8 +16,8 @@ import {
   type RunState,
   type SuccessContract,
   type VerificationContext,
-} from '@agent-desktop/verifier'
-import { ApprovalLedger, type ExternalToolBinding } from '@agent-desktop/runtime-pi'
+} from '@mcustudio/verifier'
+import { ApprovalLedger, type ExternalToolBinding } from '@mcustudio/runtime-pi'
 import type {
   ApprovalDecision,
   ApprovalDescriptor,
@@ -29,7 +29,7 @@ import type {
   ToolCallContext,
   VerifierGate,
   VerifierVerdict,
-} from '@agent-desktop/runtime-contracts'
+} from '@mcustudio/runtime-contracts'
 import { AgentHost } from './host.js'
 import { ChatRunController, type ChatCompletionPolicy } from './chat.js'
 import { CommandNotFoundError } from './errors.js'

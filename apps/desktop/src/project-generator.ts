@@ -1,1 +1,1 @@
-export { createProjectGenerator, generatorEntry } from '@agent-desktop/desktop-host/knowledge'
+export { createProjectGenerator, generatorEntry } from '@mcustudio/desktop-host/knowledge'

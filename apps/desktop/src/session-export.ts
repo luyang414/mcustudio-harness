@@ -2,9 +2,9 @@ import { existsSync } from 'node:fs'
 import { open } from 'node:fs/promises'
 import { join } from 'node:path'
 import { strToU8, zipSync } from 'fflate'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
-import { sessionFileFor } from '@agent-desktop/desktop-host/session-catalog'
-import { assertStateRootPath, isPathInside } from '@agent-desktop/workspace-fs'
+import type { CodingView } from '@mcustudio/desktop-protocol'
+import { sessionFileFor } from '@mcustudio/desktop-host/session-catalog'
+import { assertStateRootPath, isPathInside } from '@mcustudio/workspace-fs'
 
 function sessionLogWithin(stateRoot: string, sessionId: string): string {
   assertStateRootPath(stateRoot)

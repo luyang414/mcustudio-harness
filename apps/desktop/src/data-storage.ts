@@ -2,8 +2,8 @@
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join, relative, sep } from 'node:path'
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
-import { assertOwnedStateRoot, canonicalWorkspaceRoot, workspaceLegacyId } from '@agent-desktop/workspace-fs'
-import { KnowledgeSkillStore, KNOWLEDGE_REGISTRY_FORMAT, KNOWLEDGE_SKILL_ID, KNOWLEDGE_VERSION } from '@agent-desktop/desktop-host/knowledge'
+import { assertOwnedStateRoot, canonicalWorkspaceRoot, workspaceLegacyId } from '@mcustudio/workspace-fs'
+import { KnowledgeSkillStore, KNOWLEDGE_REGISTRY_FORMAT, KNOWLEDGE_SKILL_ID, KNOWLEDGE_VERSION } from '@mcustudio/desktop-host/knowledge'
 import type { AppPaths } from './app-paths.js'
 import { sessionStateFileFor } from './session-state.js'
 

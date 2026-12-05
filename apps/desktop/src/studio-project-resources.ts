@@ -9,7 +9,7 @@ import {
   type InstalledTemplate,
   type KnowledgeSkillStore,
   type ProjectGeneratorManifest,
-} from '@agent-desktop/desktop-host/knowledge'
+} from '@mcustudio/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill, type PreparedKnowledgeSkillInstall } from './knowledge-install.js'
 import { extractTemplateZip } from './knowledge-zip.js'
 import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'

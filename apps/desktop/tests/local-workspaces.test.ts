@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmdirSync, rmSync, sy
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { canonicalWorkspaceRoot, workspaceLegacyId } from '@agent-desktop/workspace-fs'
+import { canonicalWorkspaceRoot, workspaceLegacyId } from '@mcustudio/workspace-fs'
 import { LocalWorkspaces, workspaceIdForPath } from '../src/local-workspaces.js'
 
 it('最近工作区超过上限时保留初始工作区、当前活动项和新选择项', () => {

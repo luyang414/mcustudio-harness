@@ -321,13 +321,13 @@ with patch.object(transport, "serial_module", return_value=(serial, lister)):
                 if file.is_file()
             ),
         )
-        self.assertFalse((projects / ".embeddedskills").exists())
+        self.assertFalse((projects / ".mcustudio" / "embeddedskills").exists())
 
     def test_eide_project_config_precedes_machine_defaults_and_preserves_error_exit(
         self,
     ):
-        path = self.workspace / ".embeddedskills" / "config.json"
-        path.parent.mkdir()
+        path = self.workspace / ".mcustudio" / "embeddedskills" / "config.json"
+        path.parent.mkdir(parents=True)
         path.write_text(
             json.dumps({"eide": {"project": "selected", "config": "Selected"}}),
             encoding="utf-8",
@@ -400,7 +400,7 @@ with patch.object(eide_build, "load_local_config", return_value={
                 self.assertEqual(proc.returncode, 0, proc.stderr)
         for name in ENTRYPOINTS.keys() - {"terminal-session", "firmware-workflow"}:
             state_name = STATE_NAMES.get(name, name)
-            path = self.workspace / ".embeddedskills" / "state" / f"{state_name}.json"
+            path = self.workspace / ".mcustudio" / "embeddedskills" / "state" / f"{state_name}.json"
             self.assertEqual(
                 json.loads(path.read_text(encoding="utf-8"))["last_build"]["provider"],
                 name,
@@ -432,7 +432,7 @@ with patch.object(eide_build, "load_local_config", return_value={
         for process in processes:
             _, stderr = process.communicate(timeout=20)
             self.assertEqual(process.returncode, 0, stderr)
-        path = self.workspace / ".embeddedskills" / "config.json"
+        path = self.workspace / ".mcustudio" / "embeddedskills" / "config.json"
         self.assertEqual(
             json.loads(path.read_text(encoding="utf-8")),
             {"can": {"setting": 19}, "serial": {"setting": 19}},

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/tool-registry",
+  "name": "@mcustudio/tool-registry",
   "version": "0.0.0",
   "private": true,
   "type": "module",

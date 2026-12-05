@@ -1,8 +1,8 @@
 import {
   boundJournalRecords, projectJournalMessages, summarizeJournalUsage,
   type CodingJournalUsage, type CodingMessageView,
-} from '@agent-desktop/desktop-protocol'
-import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
+} from '@mcustudio/desktop-protocol'
+import type { HostMessageEntry } from '@mcustudio/runtime-pi'
 import { projectCodingMessages } from './coding-messages.js'
 
 type ProjectionInput = Parameters<typeof projectCodingMessages>

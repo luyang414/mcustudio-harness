@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { assertOwnedStateRoot, isPathInside, optionalAbsolutePath } from '@agent-desktop/workspace-fs'
+import { assertOwnedStateRoot, isPathInside, optionalAbsolutePath } from '@mcustudio/workspace-fs'
 
 /** 桌面端所有可写路径的唯一来源。Electron profile 与应用数据根分开。 */
 export interface AppPaths {

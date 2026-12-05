@@ -26,7 +26,7 @@ python -B "<skill-dir>/scripts/workflow.py" tool --workspace . --name uv4 --path
 
 `plan` 和 `diagnose` 可通过 `--project`、`--build-profile`、`--firmware`、`--elf` 及各阶段的 `--*-backend` 提供规划参数。调用前用 `--help` 核对可选后端。用 `--tool-config` 指定用户级工具路径 JSON，省略时读取 Skill 目录的 `config.json`。
 
-脚本从工作区 `.embeddedskills/config.json` 的 `workflow` 段读取默认值。
+脚本从工作区 `.mcustudio/embeddedskills/config.json` 的 `workflow` 段读取默认值。
 
 ```json
 {

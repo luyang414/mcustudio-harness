@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs'
 import { extname, join } from 'node:path'
 import { isUtf8 } from 'node:buffer'
 import type { KnowledgeSkillManifest } from './skill-store.js'
-import type { KnowledgeEvidenceRef } from '@agent-desktop/desktop-protocol'
+import type { KnowledgeEvidenceRef } from '@mcustudio/desktop-protocol'
 import type { ProjectSkillFile } from './project-skills.js'
 
 const MANUAL_CHUNKS = 'references/sources/chunks.jsonl'

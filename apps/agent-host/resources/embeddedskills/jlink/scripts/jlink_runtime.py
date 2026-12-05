@@ -17,7 +17,7 @@ from typing import Any
 from jlink_connection import project_sections
 
 
-STATE_DIR_NAME = ".embeddedskills"
+STATE_DIR_NAME = Path(".mcustudio") / "embeddedskills"
 STATE_FILE_NAME = Path("state") / "jlink.json"
 PROJECT_CONFIG_FILE_NAME = "config.json"
 SKILL_NAME = "jlink"
@@ -61,7 +61,7 @@ def save_local_config(data: dict, script_file: str = "") -> None:
 
 
 def load_project_config(workspace: str | None = None) -> dict:
-    """从 workspace/.embeddedskills/config.json 读取本 skill 的工程级配置
+    """从 workspace/.mcustudio/embeddedskills/config.json 读取本 skill 的工程级配置
     参数: workspace - 工作区路径，None 时使用 cwd
     返回: 该 skill 对应的配置字典
     """
@@ -77,9 +77,9 @@ def load_project_connection(workspace: str | None = None) -> tuple[dict, dict]:
 
 
 def save_project_config(workspace: str | None = None, values: dict | None = None) -> None:
-    """写回工程级配置到 workspace/.embeddedskills/config.json
+    """写回工程级配置到 workspace/.mcustudio/embeddedskills/config.json
     - 只更新本 skill 的配置部分，不覆盖其他 skill 的配置
-    - 目录不存在时自动创建 .embeddedskills/
+    - 目录不存在时自动创建 .mcustudio/embeddedskills/
     - jlink_runtime 中 skill_name 硬编码为 "jlink"
     """
     if values is None:

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@mcustudio/desktop-protocol'
 import { historyPage, SessionJournal } from '../src/adapters/desktop-client/projection'
 
 const coding: CodingView = { workspaceId: 'w', workspaceRoot: 'C:/w', sessionId: 's', permissionMode: 'read-only', toolCalls: [],

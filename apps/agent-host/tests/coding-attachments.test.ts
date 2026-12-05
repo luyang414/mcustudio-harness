@@ -2,7 +2,7 @@ import { restoreLegacyImageMetadata, committedImage, committedToolImage } from '
 import { expect, it } from 'vitest'
 import { readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseSnapshot } from '@agent-desktop/desktop-protocol'
+import { parseSnapshot } from '@mcustudio/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 import { queryCodingSessions } from '../src/coding-session-queries.ts'
 

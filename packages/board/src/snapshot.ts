@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync } from 'node:fs'
 import { join } from 'node:path'
-import { BOARD_SOURCE_LIMIT } from '@agent-desktop/desktop-protocol'
+import { BOARD_SOURCE_LIMIT } from '@mcustudio/desktop-protocol'
 import type { Protel2Netlist } from './altium-protel2.js'
 import { inspectProjectBuildTargets, sameBuildTarget, type ProjectBuildTarget } from './build-targets.js'
 

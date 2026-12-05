@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync,
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
-import { KnowledgeSkillStore, TemplateStore, defaultKnowledgeReviewFile, projectSkillDigest } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, TemplateStore, defaultKnowledgeReviewFile, projectSkillDigest } from '@mcustudio/desktop-host/knowledge'
 import { buildPuyaKnowledgeSource, buildPuyaTemplateSource } from '../../agent-host/tests/fixtures/studio-resources.ts'
 import { codingFixture } from '../../agent-host/tests/coding-fixture.ts'
 import { inspectProjectHook, projectHookFiles, setProjectHookEnabled } from '../../agent-host/src/project-hooks.js'

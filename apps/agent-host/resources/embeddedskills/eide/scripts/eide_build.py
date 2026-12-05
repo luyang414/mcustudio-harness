@@ -603,7 +603,7 @@ def main() -> None:
             or local_config.get("log_dir")
         )
         log_dir = normalize_path_with_base(
-            log_dir_raw or ".embeddedskills/build", workspace
+            log_dir_raw or ".mcustudio/embeddedskills/build", workspace
         )
         if args.log_dir:
             parameter_sources["log_dir"] = "cli"

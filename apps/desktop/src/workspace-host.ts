@@ -1,5 +1,5 @@
 import type { HostClient } from './host-client.js'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import type { ProjectWindowRegistry } from './project-window-registry.js'
 
 export function projectHostView(view: DesktopView, hostProjectKey: string | undefined, windowProjectKey: string | undefined): DesktopView {

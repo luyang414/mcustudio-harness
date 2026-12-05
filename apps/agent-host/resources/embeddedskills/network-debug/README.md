@@ -37,9 +37,9 @@ Claude Code skill，用于嵌入式网络通信调试：接口发现、抓包、
 | `tshark_exe` | 是 | tshark 路径或命令名 |
 | `capinfos_exe` | 否 | capinfos 路径或命令名 |
 
-### 工程级配置 (`.embeddedskills/config.json`)
+### 工程级配置 (`.mcustudio/embeddedskills/config.json`)
 
-工作区下的 `.embeddedskills/config.json` 存放工程级网络配置：
+工作区下的 `.mcustudio/embeddedskills/config.json` 存放工程级网络配置：
 
 ```json
 {
@@ -52,7 +52,7 @@ Claude Code skill，用于嵌入式网络通信调试：接口发现、抓包、
     "timeout_ms": 1000,
     "scan_ports": "",
     "capture_format": "pcapng",
-    "log_dir": ".embeddedskills/logs/net"
+    "log_dir": ".mcustudio/embeddedskills/logs/net"
   }
 }
 ```
@@ -67,15 +67,15 @@ Claude Code skill，用于嵌入式网络通信调试：接口发现、抓包、
 | `timeout_ms` | 否 | ping/scan 超时毫秒数，默认 1000 |
 | `scan_ports` | 否 | 默认扫描端口范围，为空时使用嵌入式常用端口集 |
 | `capture_format` | 否 | 抓包格式：`pcapng` 或 `pcap`，默认 `pcapng` |
-| `log_dir` | 否 | 日志输出目录，默认 `.embeddedskills/logs/net` |
+| `log_dir` | 否 | 日志输出目录，默认 `.mcustudio/embeddedskills/logs/net` |
 
 ### 参数解析优先级
 
 1. **CLI 参数** (`--interface`, `--target` 等) - 最高优先级
-2. **工程级配置** (`.embeddedskills/config.json` 中的 `network-debug` 部分)
-3. **状态文件** (`.embeddedskills/state/net.json` 中的历史记录)
+2. **工程级配置** (`.mcustudio/embeddedskills/config.json` 中的 `network-debug` 部分)
+3. **状态文件** (`.mcustudio/embeddedskills/state/net.json` 中的历史记录)
 4. **默认值** - 最低优先级
 
 ### 配置写回
 
-成功执行后，确认的参数会自动写回 `.embeddedskills/config.json`，方便下次使用。
+成功执行后，确认的参数会自动写回 `.mcustudio/embeddedskills/config.json`，方便下次使用。

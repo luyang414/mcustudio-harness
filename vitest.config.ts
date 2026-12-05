@@ -22,15 +22,15 @@ const workspaceAliases = [
   'context-engine',
   'mcp-client',
 ].map((name) => ({
-  find: `@agent-desktop/${name}`,
+  find: `@mcustudio/${name}`,
   replacement: join(here, 'packages', name, 'src/index.ts'),
 }))
 
 export default defineConfig({
   resolve: {
     alias: [
-      { find: '@agent-desktop/desktop-host/knowledge', replacement: join(here, 'apps/agent-host/src/knowledge/index.ts') },
-      { find: '@agent-desktop/desktop-host/project-hooks', replacement: join(here, 'apps/agent-host/src/project-hooks.ts') },
+      { find: '@mcustudio/desktop-host/knowledge', replacement: join(here, 'apps/agent-host/src/knowledge/index.ts') },
+      { find: '@mcustudio/desktop-host/project-hooks', replacement: join(here, 'apps/agent-host/src/project-hooks.ts') },
       ...workspaceAliases,
     ],
   },

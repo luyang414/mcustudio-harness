@@ -1,5 +1,5 @@
 import { dirname } from 'node:path'
-import { KnowledgeSkillReferencedError, registeredProjectKnowledgeReferences, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillReferencedError, registeredProjectKnowledgeReferences, type KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import type { KnowledgeSkillPin } from './knowledge-skills-contract.js'
 
 export function prepareKnowledgeLibraryRemoval(store: KnowledgeSkillStore, pin: KnowledgeSkillPin) {

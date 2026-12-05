@@ -2,12 +2,12 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ApprovalService } from '@agent-desktop/approval-service'
-import { recordRunState, replaySession, SemanticEventStore } from '@agent-desktop/event-store'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { filePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
-import { defaultToolRegistry } from '@agent-desktop/tool-registry'
-import { transition, verifyContract, type RunState, type VerificationContext } from '@agent-desktop/verifier'
+import { ApprovalService } from '@mcustudio/approval-service'
+import { recordRunState, replaySession, SemanticEventStore } from '@mcustudio/event-store'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import { filePrecondition, ProposalStore } from '@mcustudio/proposal-store'
+import { defaultToolRegistry } from '@mcustudio/tool-registry'
+import { transition, verifyContract, type RunState, type VerificationContext } from '@mcustudio/verifier'
 import { FileExecutor } from '../src/index.ts'
 
 const roots: string[] = []

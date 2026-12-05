@@ -1,6 +1,6 @@
 /** Session-level entry for the local turn reviews. */
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { CodingTurnChangesEntry, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingTurnChangesEntry, DesktopView } from '@mcustudio/desktop-protocol'
 import css from './ChangesReviewPage.module.css'
 import { GitChangesPanel } from './GitChangesPanel'
 import { EmptyState, IconButton } from '../ui'

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { RevisionStore } from '@agent-desktop/context-engine'
+import { RevisionStore } from '@mcustudio/context-engine'
 import { buildSessionContext } from '../src/index.ts'
 
 const roots: string[] = []

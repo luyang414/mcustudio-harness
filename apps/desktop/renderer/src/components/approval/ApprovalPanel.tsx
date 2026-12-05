@@ -1,6 +1,6 @@
 /** Local composition of the ported approval components over the frozen snapshot. */
 
-import type { ApprovalView, EnforcementLevel } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView, EnforcementLevel } from '@mcustudio/desktop-protocol'
 import { ApprovalCard, type ApprovalDecisionValue } from './ApprovalCard'
 import { approvalWarning } from './approval-warning'
 

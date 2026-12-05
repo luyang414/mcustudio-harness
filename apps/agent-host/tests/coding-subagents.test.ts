@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { subagentDirectory } from '@agent-desktop/runtime-pi'
+import { subagentDirectory } from '@mcustudio/runtime-pi'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()

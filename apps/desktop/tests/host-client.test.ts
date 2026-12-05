@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { PROTOCOL_VERSION, type SnapshotV1 } from '@mcustudio/desktop-protocol'
 import { createHostClient, waitForPendingHostExits, type HostProcessLike, type HostTransport } from '../src/host-client.ts'
 import { restartHostWithLock } from '../src/restart-host.js'
 

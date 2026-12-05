@@ -1,4 +1,4 @@
-# Agent Desktop：工程手册
+# McuStudio Harness：工程手册
 
 [产品与验收](product.md)定义交付范围；本文是工程入口与索引，文档分类和事实归属见[文档标准](AGENTS.md)。
 

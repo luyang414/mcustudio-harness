@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import type { ModelProviderConfig } from '@agent-desktop/runtime-pi'
+import type { ModelProviderConfig } from '@mcustudio/runtime-pi'
 
 export function modelFileFor(stateRoot: string): string {
   return join(stateRoot, 'config', 'model.json')

@@ -1,7 +1,7 @@
 /** 用户级 MCP 信任授权：只有 Main 在用户确认后写入，Host 只读。 */
 import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { mcpServerConfigHash, type McpServerConfig } from '@agent-desktop/mcp-client'
+import { mcpServerConfigHash, type McpServerConfig } from '@mcustudio/mcp-client'
 
 export interface McpTrustGrant {
   readonly workspaceId: string

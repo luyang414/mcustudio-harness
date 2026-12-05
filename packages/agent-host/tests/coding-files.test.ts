@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { ApprovalLedger, wrapUntrusted } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger, wrapUntrusted } from '@mcustudio/runtime-pi'
 import { createCodingTools } from '../src/coding-tools.ts'
 
 const roots: string[] = []

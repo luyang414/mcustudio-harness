@@ -1,4 +1,4 @@
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { thinkingLevelsOf } from '@mcustudio/runtime-pi'
 /**
  * 生产入口回归：提交任务 → 审批 → 执行 → 验证 → 终态 → 再次提交。
  * 用离线 provider 装配真实 Pi 会话；断言全部来自事件日志 / 会话文件 / 请求内容。
@@ -7,7 +7,7 @@ import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SemanticEventStore } from '@agent-desktop/event-store'
+import { SemanticEventStore } from '@mcustudio/event-store'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHostService, type HostService } from '../src/service.ts'
 import { createFakeModel, type FakeModelHandle } from '../../../packages/runtime-pi/tests/fake-provider.ts'

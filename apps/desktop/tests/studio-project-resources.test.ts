@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { KnowledgeSkillStore, TemplateStore } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, TemplateStore } from '@mcustudio/desktop-host/knowledge'
 import { buildPuyaKnowledgeSource, buildPuyaTemplateSource } from '../../agent-host/tests/fixtures/studio-resources.ts'
 import { prepareKnowledgePackage, resolveInstalledTemplate } from '../src/studio-project-resources.ts'
 

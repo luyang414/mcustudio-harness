@@ -34,30 +34,30 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 - `uv4_exe` 保存 Skill 本机的 UV4.exe 完整路径。执行按 `--uv4`、`--tool-config` 的 `tools.uv4`、Skill 本机的 `uv4_exe`、工程 `mcustudio.json.tools.uv4`、自动发现的顺序取值。显式值不可用时先修正对应字段。执行回执的 `details.uv4` 和 `context.parameter_sources.uv4` 分别给出实际路径和来源。
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
-### 工程级配置（workspace/.embeddedskills/config.json）
+### 工程级配置（workspace/.mcustudio/embeddedskills/config.json）
 
-工程级共享配置统一保存在工作区的 `.embeddedskills/config.json` 中：
+工程级共享配置统一保存在工作区的 `.mcustudio/embeddedskills/config.json` 中：
 
 ```json
 {
   "keil": {
     "project": "",
     "target": "",
-    "log_dir": ".embeddedskills/build"
+    "log_dir": ".mcustudio/embeddedskills/build"
   }
 }
 ```
 
 - `project`：默认工程路径（相对 workspace），构建成功后会自动更新
 - `target`：默认 Target 名称，构建成功后会自动更新
-- `log_dir`：构建日志输出目录，默认 `.embeddedskills/build`
+- `log_dir`：构建日志输出目录，默认 `.mcustudio/embeddedskills/build`
 
 ### 参数解析优先级
 
 参数解析顺序（从高到低）：
 1. CLI 显式参数
-2. 工程级配置（.embeddedskills/config.json）
-3. `.embeddedskills/state/keil.json`（上次构建记录）
+2. 工程级配置（.mcustudio/embeddedskills/config.json）
+3. `.mcustudio/embeddedskills/state/keil.json`（上次构建记录）
 4. 搜索/询问
 
 需要确认自动发现或登记安装路径时，用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 找到诊断入口。

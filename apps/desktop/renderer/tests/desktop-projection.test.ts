@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { build } from 'esbuild'
-import type { CodingMessageBlock, CodingMessageView, CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
-import { boundJournalRecords, projectJournalMessages } from '@agent-desktop/desktop-protocol'
+import type { CodingMessageBlock, CodingMessageView, CodingView, DesktopView } from '@mcustudio/desktop-protocol'
+import { boundJournalRecords, projectJournalMessages } from '@mcustudio/desktop-protocol'
 import { SessionJournal, sessionProjection } from '../src/adapters/desktop-client/projection'
 import { createLiveCommandOutputSource } from '../src/adapters/desktop-client/live-command-output'
 import { createLiveSubagentStatusSource, recordedSubagentStatus } from '../src/adapters/desktop-client/live-subagent-status'
@@ -413,6 +413,17 @@ describe('DSH journal projection', () => {
     })
     expect(sessionProjection(bounded).values).toMatchObject({
       tokenUsage: { uncachedInputTokens: 500, outputTokens: 120, cacheReadTokens: 30, cacheWriteTokens: 5 },
+    })
+  })
+
+  it('projects steering messages only to next-step while keeping them correlated to their request', () => {
+    const queued: CodingView = { ...coding([user, draft('working')], true), queue: { items: [
+      { id: 's:ready-to-steer', requestId: 'req-steer', text: 'Steer now', lane: 'steer' },
+      { id: 's:waiting', requestId: 'req-waiting', text: 'Follow up', lane: 'follow-up' },
+    ] } }
+    expect(sessionProjection(queued).values.inbox).toEqual({
+      'next-turn': [{ id: 's:waiting', source: { kind: 'user', rpcId: 'req-waiting' }, content: [{ type: 'text', text: 'Follow up' }] }],
+      'next-step': [{ id: 's:ready-to-steer', source: { kind: 'user', rpcId: 'req-steer' }, content: [{ type: 'text', text: 'Steer now' }] }],
     })
   })
 

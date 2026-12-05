@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { canonicalWorkspaceRoot, sameWorkspace, workspaceIdForRoot, workspaceLegacyId } from '@agent-desktop/workspace-fs'
+import { canonicalWorkspaceRoot, sameWorkspace, workspaceIdForRoot, workspaceLegacyId } from '@mcustudio/workspace-fs'
 import { workspaceIdsByCanonicalRoot, type WorkspaceIdentityRow } from './workspace-identity-rows.js'
 
 /** 已登记工作区与“删除后仍保留会话”的未分组根。 */

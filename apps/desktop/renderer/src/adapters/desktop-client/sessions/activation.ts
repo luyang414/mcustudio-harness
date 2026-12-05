@@ -1,4 +1,4 @@
-import type { CodingAction, CodingActionResult, CodingView, CodingWorkspaceSummary, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingAction, CodingActionResult, CodingView, CodingWorkspaceSummary, DesktopView } from '@mcustudio/desktop-protocol'
 import type { LiveView } from '../binding'
 import { pollDelay, streamDenied, type RecordValue } from '../rpc'
 import { dshSessionId, splitDshSessionId } from '../session-id'

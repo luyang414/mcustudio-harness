@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { ApprovalLedger, MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger, MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@mcustudio/runtime-pi'
 import { BackgroundJobManager } from '../src/background-jobs.ts'
 import { createCodingTools } from '../src/coding-tools.ts'
 

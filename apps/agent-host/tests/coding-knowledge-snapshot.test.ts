@@ -363,6 +363,49 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(catalog.skills.map(skill => skill.name)).toContain('kb-mcu-demo-demo')
   })
 
+  it('offers source reads without a query tool for a sources-only package', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const sources = store.install(buildSourceSkill())
+    writeProject(root, 'DEMO-1', 'LQFP48', [sources])
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'source-skill', name: 'read_skill', arguments: { name: sources.skillId } }] },
+      { text: 'done' },
+    ], { env: { MCU_PREFERENCE_DIR: preference }, requests })
+    await service.start()
+    await service.prompt('读取已绑定资料')
+    expect(resultOf(service, 'source-skill')).toContain('# Demo')
+    expect(JSON.stringify(requests[0])).not.toContain('"name":"knowledge_query"')
+    expect(JSON.stringify(requests[0])).toContain('No pinned package provides a query script')
+    const { workspaceId, sessionId } = service.snapshot().coding!
+    await expect(service.knowledge({ kind: 'preview', context: { workspaceId, sessionId, hostInstanceId: 'test' },
+      pin: sources, request: { action: 'demo' } })).rejects.toThrow(/knowledge_query_not_supported/u)
+  })
+
+  it('offers queries only for the package with a query script in a mixed binding', async () => {
+    const root = fixture.temp()
+    const preference = fixture.temp()
+    const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
+    const query = store.install(buildQuerySkill())
+    const sources = store.install(buildSkill('0.1.0', 'demo', 'sources'))
+    writeProject(root, 'DEMO-1', 'LQFP48', [query, sources])
+    const request = { packageId: 'demo.mcu', packageVersion: '0.1.0', device: 'DEMO-1', package: 'LQFP48', action: 'demo' }
+    const requests: unknown[] = []
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'query-sources', name: 'knowledge_query', arguments: { skill: sources.skillId, request } }] },
+      { toolCalls: [{ id: 'query-backed', name: 'knowledge_query', arguments: { skill: query.skillId, request } }] },
+      { text: 'done' },
+    ], { env: { MCU_PREFERENCE_DIR: preference }, requests })
+    await service.start()
+    await service.prompt('查询已绑定知识')
+    expect(JSON.stringify(requests[0])).toContain(`Query-enabled packages: ${query.skillId}@${query.version}`)
+    expect(JSON.stringify(requests[0])).toContain(`Sources-only packages: ${sources.skillId}@${sources.version}`)
+    expect(resultOf(service, 'query-sources')).toContain(`knowledge_query_not_supported: ${sources.skillId}@${sources.version}`)
+    expect(resultOf(service, 'query-backed')).toContain('"value": 7')
+  })
+
   it('executes knowledge_query for a pinned skill without a separate authorization or review', async () => {
     const root = fixture.temp()
     const preference = fixture.temp()
@@ -899,7 +942,7 @@ describe('Coding knowledge snapshot persistence', () => {
     const root = fixture.temp()
     const preference = fixture.temp()
     const store = new KnowledgeSkillStore({ root: join(preference, 'knowledge') })
-    const installed = store.install(buildSkill())
+    const installed = store.install(buildQuerySkill())
     writeProject(root, 'DEMO-1', 'LQFP48', [{
       skillId: installed.skillId,
       version: installed.version,
@@ -914,6 +957,7 @@ describe('Coding knowledge snapshot persistence', () => {
     expect(await service.setPermissionMode('read-only')).toBe(true)
     await service.prompt('只读取证')
     expect(JSON.stringify(requests)).toContain('knowledge_query is unavailable')
+    expect(JSON.stringify(requests[0])).not.toContain('"name":"knowledge_query"')
   })
 
   it('accepts a first-message skill command from the newly pinned catalog', async () => {

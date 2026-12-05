@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process'
 import { isAbsolute, relative, sep } from 'node:path'
 import { promisify } from 'node:util'
-import { resolveExecutable } from '@agent-desktop/sandbox'
+import { resolveExecutable } from '@mcustudio/sandbox'
 
 const execFileAsync = promisify(execFile)
 const probe = 'import sys; print(sys.executable if sys.version_info >= (3, 10) else "")'

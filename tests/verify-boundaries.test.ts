@@ -10,9 +10,9 @@ const script = fileURLToPath(new URL('../scripts/verify-boundaries.ts', import.m
 const repoRoot = fileURLToPath(new URL('../', import.meta.url))
 const baseline = '.dependency-cruiser-known-violations.json'
 const hostManifest = 'apps/agent-host/package.json'
-const filesImport = "import { stat } from '@agent-desktop/desktop-host/workspace-files'; export { stat }"
-const processImport = "import { launch } from '@agent-desktop/desktop-host/process'; export { launch }"
-const processResolve = "export const hostEntry = require.resolve(\n  '@agent-desktop/desktop-host/process',\n)"
+const filesImport = "import { stat } from '@mcustudio/desktop-host/workspace-files'; export { stat }"
+const processImport = "import { launch } from '@mcustudio/desktop-host/process'; export { launch }"
+const processResolve = "export const hostEntry = require.resolve(\n  '@mcustudio/desktop-host/process',\n)"
 
 describe('workspace dependency boundary checker', () => {
   let root: string
@@ -37,7 +37,7 @@ describe('workspace dependency boundary checker', () => {
     copyFileSync(new URL('../.dependency-cruiser.cjs', import.meta.url), join(root, '.dependency-cruiser.cjs'))
     write('tsconfig.base.json', JSON.stringify({ compilerOptions: { paths: { '@fixture/host': ['./apps/agent-host/src/file-operations.ts'] } } }))
     write(hostManifest, JSON.stringify({
-      name: '@agent-desktop/desktop-host',
+      name: '@mcustudio/desktop-host',
       exports: {
         './workspace-files': { import: './lib/file-operations.js' },
         './process': { import: './lib/process.js' },
@@ -56,13 +56,13 @@ describe('workspace dependency boundary checker', () => {
   it('maps the real Host public entry points to their source files', () => {
     const paths = loadHostExportPaths(repoRoot)
     expect(paths).toMatchObject({
-      '@agent-desktop/desktop-host/session-catalog': ['./apps/agent-host/src/coding-session-catalog.ts'],
-      '@agent-desktop/desktop-host/knowledge': ['./apps/agent-host/src/knowledge/index.ts'],
-      '@agent-desktop/desktop-host/coding-session-queries': ['./apps/agent-host/src/coding-session-queries.ts'],
-      '@agent-desktop/desktop-host/project-hooks': ['./apps/agent-host/src/project-hooks.ts'],
-      '@agent-desktop/desktop-host/process': ['./apps/agent-host/src/process.ts'],
+      '@mcustudio/desktop-host/session-catalog': ['./apps/agent-host/src/coding-session-catalog.ts'],
+      '@mcustudio/desktop-host/knowledge': ['./apps/agent-host/src/knowledge/index.ts'],
+      '@mcustudio/desktop-host/coding-session-queries': ['./apps/agent-host/src/coding-session-queries.ts'],
+      '@mcustudio/desktop-host/project-hooks': ['./apps/agent-host/src/project-hooks.ts'],
+      '@mcustudio/desktop-host/process': ['./apps/agent-host/src/process.ts'],
     })
-    expect(paths['@agent-desktop/desktop-host/workspace-files']).toBeUndefined()
+    expect(paths['@mcustudio/desktop-host/workspace-files']).toBeUndefined()
   })
 
   it('resolves a public Host alias to the source file named by its export', () => {
@@ -81,7 +81,7 @@ describe('workspace dependency boundary checker', () => {
       type: 'dependency',
       from: 'apps/desktop/src/main.ts',
       to: 'apps/agent-host/src/file-operations.ts',
-      unresolvedTo: '@agent-desktop/desktop-host/workspace-files',
+      unresolvedTo: '@mcustudio/desktop-host/workspace-files',
       dependencyTypes: ['aliased', 'aliased-tsconfig', 'aliased-tsconfig-paths', 'local', 'import'],
       rule: { name: 'desktop-main-no-host-business-imports', severity: 'error' },
     }]))
@@ -109,8 +109,8 @@ describe('workspace dependency boundary checker', () => {
 
   it.each([
     ['static import', processImport],
-    ['require', "export const host = require('@agent-desktop/desktop-host/process')"],
-    ['dynamic import', "export const host = import('@agent-desktop/desktop-host/process')"],
+    ['require', "export const host = require('@mcustudio/desktop-host/process')"],
+    ['dynamic import', "export const host = import('@mcustudio/desktop-host/process')"],
   ])('rejects loading the Host process from Main with %s', (_syntax, loadProcess) => {
     write('apps/desktop/src/main.ts', `${processResolve}\n${loadProcess}`)
     const denied = run()
@@ -141,18 +141,18 @@ describe('workspace dependency boundary checker', () => {
 
   it('rejects the real startup expression if its process export is missing', () => {
     write('apps/desktop/src/main.ts', processResolve)
-    write(hostManifest, JSON.stringify({ name: '@agent-desktop/desktop-host', exports: {} }))
+    write(hostManifest, JSON.stringify({ name: '@mcustudio/desktop-host', exports: {} }))
 
     const result = run()
     expect(result.status, result.report).toBe(1)
-    expect(result.report).toContain('@agent-desktop/desktop-host/process')
+    expect(result.report).toContain('@mcustudio/desktop-host/process')
     expect(result.report).toContain('process.ts')
   })
 
   it('rejects a Host subpath after it is removed from exports', () => {
     write('apps/desktop/src/main.ts', `${processResolve}\n${filesImport}`)
     write(hostManifest, JSON.stringify({
-      name: '@agent-desktop/desktop-host',
+      name: '@mcustudio/desktop-host',
       exports: { './process': { import: './lib/process.js' } },
     }))
 
@@ -160,13 +160,13 @@ describe('workspace dependency boundary checker', () => {
 
     expect(result.status, result.report).toBe(1)
     expect(result.report).toContain('desktop-host-imports-resolve')
-    expect(result.report).toContain('@agent-desktop/desktop-host/workspace-files')
+    expect(result.report).toContain('@mcustudio/desktop-host/workspace-files')
   })
 
   it('ignores an obsolete Host import in previously compiled desktop output', () => {
     write('apps/desktop/lib/main.js', filesImport)
     write(hostManifest, JSON.stringify({
-      name: '@agent-desktop/desktop-host',
+      name: '@mcustudio/desktop-host',
       exports: { './process': { import: './lib/process.js' } },
     }))
 
@@ -186,7 +186,7 @@ describe('workspace dependency boundary checker', () => {
 
   it.each([
     '../../agent-host/src/index.js',
-    '@agent-desktop/agent-host/unexported',
+    '@mcustudio/agent-host/unexported',
   ])('rejects workspace-fs importing agent-host through %s', (specifier) => {
     write('packages/agent-host/src/index.ts', 'export const stat = true')
     write('packages/workspace-fs/src/index.ts', `export { stat } from '${specifier}'`)

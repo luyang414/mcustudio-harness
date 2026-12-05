@@ -1,5 +1,5 @@
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
-import * as runtimePi from '@agent-desktop/runtime-pi'
+import { thinkingLevelsOf } from '@mcustudio/runtime-pi'
+import * as runtimePi from '@mcustudio/runtime-pi'
 import { createHash } from 'node:crypto'
 /** 运行中发送消息的队列：镜像 Pi followUp/steer，DSH 队列条据此渲染并提供编辑/删除/插话。 */
 
@@ -9,7 +9,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createCodingService } from '../src/coding-service.ts'
 import { createFakeModel, type FakeModelHandle } from '../../../packages/runtime-pi/tests/fake-provider.ts'
-import { parseHostFrame } from '@agent-desktop/desktop-protocol'
+import { parseHostFrame } from '@mcustudio/desktop-protocol'
 import { sessionFileFor } from '../src/coding-session-catalog.ts'
 
 const roots: string[] = []
@@ -261,6 +261,24 @@ describe('运行中队列', () => {
       expect(await service.updateQueue(only.id, { type: 'steer' })).toEqual({ accepted: true })
       await waitFor(() => (service.snapshot().coding?.queue?.items ?? []).every((item) => item.lane === 'steer')
         || (service.snapshot().coding?.queue?.items.length ?? 0) === 0)
+    } finally {
+      await service.abort()
+      await service.dispose()
+    }
+  })
+
+  it('treats a repeated steer of a durable submission as an already claimed queue row', async () => {
+    const service = await runningService()
+    try {
+      expect(await service.submitRequest({ requestId: 'first', text: 'first queued', delivery: 'queue' })).toEqual({ accepted: true })
+      expect(await service.submitRequest({ requestId: 'second', text: 'second queued', delivery: 'queue' })).toEqual({ accepted: true })
+      const first = service.snapshot().coding!.queue!.items.find(row => row.requestId === 'first')!
+      expect(await service.updateQueue(first.id, { type: 'steer' })).toEqual({ accepted: true })
+      expect(await service.updateQueue(first.id, { type: 'steer' })).toEqual({ code: 'session/queue-item-not-found' })
+      expect(service.snapshot().coding!.queue!.items).toMatchObject([
+        { requestId: 'first', lane: 'steer' },
+        { requestId: 'second', lane: 'follow-up' },
+      ])
     } finally {
       await service.abort()
       await service.dispose()

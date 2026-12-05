@@ -157,7 +157,7 @@ def main():
         error = {
             "status": "error",
             "action": "ping",
-            "error": {"code": "no_target", "message": "未配置目标地址，请用 --target 指定或在 .embeddedskills/config.json 中配置"},
+            "error": {"code": "no_target", "message": "未配置目标地址，请用 --target 指定或在 .mcustudio/embeddedskills/config.json 中配置"},
         }
         output_json(error)
         sys.exit(1)

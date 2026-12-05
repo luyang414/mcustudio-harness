@@ -5,7 +5,7 @@
  * chooses prompt sections, tool groups and bundled skill roots, but never
  * grants permissions, MCP trust, project-resource trust or model access.
  */
-import type { AgentPresetView } from '@agent-desktop/desktop-protocol'
+import type { AgentPresetView } from '@mcustudio/desktop-protocol'
 
 /** Presets that can compose a Coding session in this release. */
 export type AgentPresetId = 'standard' | 'mcu'

@@ -115,7 +115,7 @@ function sourceHashes(project) {
   const hashes = {}
   const walk = directory => {
     for (const entry of readdirSync(directory, { withFileTypes: true })) {
-      if (entry.name === 'MDK-ARM' || entry.name === 'EIDE' || entry.name === 'EWARM' || entry.name === '.embeddedskills') continue
+      if (entry.name === 'MDK-ARM' || entry.name === 'EIDE' || entry.name === 'EWARM' || entry.name === '.mcustudio') continue
       const path = join(directory, entry.name)
       if (entry.isDirectory()) walk(path)
       else if (/\.(?:c|h|s|ld)$/u.test(entry.name)) {
@@ -133,7 +133,7 @@ function build(project, evidence) {
     'rebuild', '--uv4', uv4,
     '--project', join(project, 'MDK-ARM', 'Project.uvprojx'),
     '--target', 'Project', '--workspace', project,
-    '--log-dir', join(project, '.embeddedskills', 'build'), '--json',
+    '--log-dir', join(project, '.mcustudio', 'embeddedskills', 'build'), '--json',
   ], 'Keil rebuild', { cwd: project })
   writeFileSync(join(evidence, 'build.json'), JSON.stringify(result, null, 2))
   ensure(result.metrics?.errors === 0, 'Keil rebuild reported errors')

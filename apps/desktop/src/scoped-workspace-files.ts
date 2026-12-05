@@ -1,5 +1,5 @@
-import { parseHostResult, scopedWorkspaceFileRequestAt, type WorkspaceFileOperation, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
-import { canonicalWorkspaceRoot } from '@agent-desktop/workspace-fs'
+import { parseHostResult, scopedWorkspaceFileRequestAt, type WorkspaceFileOperation, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
+import { canonicalWorkspaceRoot } from '@mcustudio/workspace-fs'
 import type { ProjectWindowRegistry } from './project-window-registry.js'
 
 interface ResolvedWorkspace {

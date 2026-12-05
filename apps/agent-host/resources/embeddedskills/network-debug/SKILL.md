@@ -23,7 +23,7 @@ Windows 或 Linux，Python 3.10+。抓包和分析需要 Wireshark CLI 与对应
 
 - 脚本目录: `<skill-dir>/scripts/`
 - 环境级配置: `<skill-dir>/config.json`（仅工具路径）
-- 工程级配置: `<workspace>/.embeddedskills/config.json`（网络参数）
+- 工程级配置: `<workspace>/.mcustudio/embeddedskills/config.json`（网络参数）
 - 协议参考: `<skill-dir>/references/common_protocols.json`
 
 ## 依赖
@@ -49,9 +49,9 @@ Windows 或 Linux，Python 3.10+。抓包和分析需要 Wireshark CLI 与对应
 }
 ```
 
-### 工程级配置 (`.embeddedskills/config.json`)
+### 工程级配置 (`.mcustudio/embeddedskills/config.json`)
 
-工作区下的 `.embeddedskills/config.json` 存放工程级网络配置：
+工作区下的 `.mcustudio/embeddedskills/config.json` 存放工程级网络配置：
 
 ```json
 {
@@ -64,7 +64,7 @@ Windows 或 Linux，Python 3.10+。抓包和分析需要 Wireshark CLI 与对应
     "timeout_ms": 1000,
     "scan_ports": "",
     "capture_format": "pcapng",
-    "log_dir": ".embeddedskills/logs/net"
+    "log_dir": ".mcustudio/embeddedskills/logs/net"
   }
 }
 ```
@@ -72,8 +72,8 @@ Windows 或 Linux，Python 3.10+。抓包和分析需要 Wireshark CLI 与对应
 ### 参数解析优先级
 
 1. **CLI 参数** (`--interface`, `--target` 等) - 最高优先级
-2. **工程级配置** (`.embeddedskills/config.json` 中的 `network-debug` 部分)
-3. **状态文件** (`.embeddedskills/state/net.json` 中的历史记录)
+2. **工程级配置** (`.mcustudio/embeddedskills/config.json` 中的 `network-debug` 部分)
+3. **状态文件** (`.mcustudio/embeddedskills/state/net.json` 中的历史记录)
 4. **默认值** - 最低优先级
 
 连接和采集参数按优先级解析，脚本通过 CLI 参数接收覆盖值。若配置缺少必要项或连接失败，询问用户并引导修改配置。
@@ -197,7 +197,7 @@ python <skill-dir>/scripts/net_stats.py [--interface <接口>] [--duration <秒>
 - 按优先级解析参数：CLI > 工程级配置 > 状态文件 > 默认值
 - 优先用解析后的参数直接执行，不额外询问
 - 连接失败时再询问用户并引导修改配置
-- 成功执行后，确认的参数自动写回 `.embeddedskills/config.json`
+- 成功执行后，确认的参数自动写回 `.mcustudio/embeddedskills/config.json`
 - 未给扫描范围时默认收敛到单主机、小范围端口
 - 结果中明确回显目标范围、过滤器和持续时间
 - 抓包结果优先总结异常协议、重传、RST 等

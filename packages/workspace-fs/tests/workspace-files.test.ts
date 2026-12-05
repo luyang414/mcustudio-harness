@@ -2,8 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { MAX_WORKSPACE_BYTES, parseHostParams, parseHostResult, type WorkspaceFileRequest } from '@agent-desktop/desktop-protocol'
-import { workspaceFiles } from '@agent-desktop/workspace-fs'
+import { MAX_WORKSPACE_BYTES, parseHostParams, parseHostResult, type WorkspaceFileRequest } from '@mcustudio/desktop-protocol'
+import { workspaceFiles } from '@mcustudio/workspace-fs'
 
 const roots: string[] = []
 const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }

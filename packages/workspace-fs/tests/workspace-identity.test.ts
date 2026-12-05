@@ -10,7 +10,7 @@ import {
   workspaceIdForRoot,
   workspaceLegacyId,
   workspaceRealPath,
-} from '@agent-desktop/workspace-fs'
+} from '@mcustudio/workspace-fs'
 
 const roots: string[] = []
 const temp = () => {

@@ -50,6 +50,8 @@ SOFTWARE.
 下列 Skill 随源码保存在 `.agents/skills/`，各目录保留独立许可。
 
 - Addy Osmani 的 `api-and-interface-design`、`ci-cd-and-automation`、`code-simplification`、`observability-and-instrumentation`、`performance-optimization`、`spec-driven-development` 使用 MIT。 [许可文本](.agents/skills/api-and-interface-design/LICENSE)
+- `source-driven-development` 与 `accessibility-engineering` 按 Harness 的依赖验证和桌面验收流程改写，各目录保留 MIT 许可。 [版本取证上游](https://github.com/addyosmani/agent-skills/blob/57d90c8b288b6d87787e6451f24af6e095ef4488/skills/source-driven-development/SKILL.md) · [无障碍上游](https://github.com/addyosmani/agent-skills/blob/57d90c8b288b6d87787e6451f24af6e095ef4488/skills/accessibility-engineering/SKILL.md) · [许可文本](.agents/skills/source-driven-development/LICENSE)
+- `mcu-code-review` 的可达性、回归归因和信任边界检查借鉴上游评审方法，`mcu-doc` 的示例复核借鉴上游文档审校流程。 [代码评审](https://github.com/addyosmani/agent-skills/blob/57d90c8b288b6d87787e6451f24af6e095ef4488/skills/code-review-and-quality/SKILL.md#review-process) · [安全审查](https://github.com/addyosmani/agent-skills/blob/57d90c8b288b6d87787e6451f24af6e095ef4488/skills/security-and-hardening/SKILL.md#process-threat-model-first) · [文档审校](https://github.com/addyosmani/agent-skills/blob/57d90c8b288b6d87787e6451f24af6e095ef4488/skills/documentation-and-adrs/SKILL.md#prose-review) · [许可文本](.agents/skills/source-driven-development/LICENSE)
 - Matt Pocock 的 `codebase-design` 使用 MIT。 [许可文本](.agents/skills/codebase-design/LICENSE)
 - Context Engineering Agent Skills Contributors 的 `evaluation` 使用 MIT。 [许可文本](.agents/skills/evaluation/LICENSE)
 - Trail of Bits 的 `property-based-testing` 使用 CC BY-SA 4.0。本地将 `effort` 移入 `metadata`。 [来源与署名](.agents/skills/property-based-testing/NOTICE) · [许可文本](.agents/skills/property-based-testing/LICENSE)

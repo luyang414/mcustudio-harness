@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import { dshSessionId } from './session-id'
 
 interface ContextPressure {

@@ -8,9 +8,9 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative } from 'node:path'
-import { readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@agent-desktop/desktop-protocol'
-import { readRootProjectInstructions, type ProjectResourceGrant } from '@agent-desktop/runtime-pi'
-import { assertAbsolutePath, isPathInside, sameWorkspace, workspaceLegacyId } from '@agent-desktop/workspace-fs'
+import { readModelOverrides, type CodingPermissionMode, type CommandApprovalPolicy, type ModelOverride } from '@mcustudio/desktop-protocol'
+import { readRootProjectInstructions, type ProjectResourceGrant } from '@mcustudio/runtime-pi'
+import { assertAbsolutePath, isPathInside, sameWorkspace, workspaceLegacyId } from '@mcustudio/workspace-fs'
 import { acquireDirectoryLock } from './directory-lock.js'
 
 /** 用户偏好文件名（与 Main 的 `preferences.json` 一致）。 */

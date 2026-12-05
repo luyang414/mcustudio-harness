@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { parseSnapshot } from '@agent-desktop/desktop-protocol'
+import { parseSnapshot } from '@mcustudio/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()

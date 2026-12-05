@@ -1,8 +1,8 @@
 import {
   inspectProjectBuildTargets, readBoardBuildTarget, readStoredBoard, sameBuildTarget,
   type BoardNetlistSource, type BoardReportSource, type Protel2Component,
-} from '@agent-desktop/board'
-import type { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+} from '@mcustudio/board'
+import type { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import { readProjectDetailsSnapshot } from '../project-config.js'
 import { compareBoardSnapshots } from './difference.js'
 import { readBoardMcuConnections } from './mcu-connections.js'

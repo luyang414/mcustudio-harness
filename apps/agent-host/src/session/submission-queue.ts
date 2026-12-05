@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto'
-import { codingQueueRecoveryAt, type CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
-import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
+import { codingQueueRecoveryAt, type CodingQueueRecovery } from '@mcustudio/desktop-protocol'
+import type { HostMessageEntry } from '@mcustudio/runtime-pi'
 import { CodingSubmissions } from '../coding-submissions.js'
 
 type QueueItem = { id: string; text: string; lane: 'follow-up' | 'steer' }

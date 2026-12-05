@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectJournalMessages, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
+import { projectJournalMessages, type CodingMessageView, type CodingView } from '@mcustudio/desktop-protocol'
 import { observeToolResult } from '../src/adapters/desktop-client/tool-results'
 
 const coding: CodingView = { workspaceId: 'w', workspaceRoot: 'C:/w', sessionId: 's', permissionMode: 'read-only', toolCalls: [], messages: [

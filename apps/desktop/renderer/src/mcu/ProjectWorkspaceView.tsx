@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES, type KnowledgeHardwareTarget, type McuPartDetection, type ProjectMetadataPatch } from '../../../src/project-details'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import type { BoardImportApi, BoardImportDraft } from '../../../src/board-import/preview-contract'
 import type { ProjectInfo } from '../api'
 import { openKnowledgePackages } from './KnowledgePackagesPage'

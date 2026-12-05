@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_TEXT_CHARS, parseSnapshot } from '@agent-desktop/desktop-protocol'
+import { MAX_TEXT_CHARS, parseSnapshot } from '@mcustudio/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 describe('parseSnapshot', () => {

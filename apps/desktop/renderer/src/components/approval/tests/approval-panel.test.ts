@@ -1,7 +1,7 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'
-import type { ApprovalView } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView } from '@mcustudio/desktop-protocol'
 import { ApprovalPanel } from '../ApprovalPanel'
 import { FROZEN_DIFF, makeApproval } from './fixture'
 

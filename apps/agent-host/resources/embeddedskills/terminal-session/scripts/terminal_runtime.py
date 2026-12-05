@@ -44,7 +44,7 @@ def read_mapping(path: Path) -> dict:
 
 def settings(args) -> tuple[dict, dict]:
     local = read_mapping(Path(__file__).resolve().parents[1] / "config.json")
-    project = read_mapping(args.workspace / ".embeddedskills" / "config.json").get(
+    project = read_mapping(args.workspace / ".mcustudio" / "embeddedskills" / "config.json").get(
         "terminal", {}
     )
     if not isinstance(project, dict):

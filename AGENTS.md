@@ -1,6 +1,6 @@
 # AGENTS.md
 
-通用 Coding 桌面 Agent Desktop（pre-alpha）。当前需求只有[产品与验收](docs/product.md)，工程事实入口见[工程手册](docs/engineering.md)，文档归属见[文档标准](docs/AGENTS.md)。
+通用 Coding 桌面 McuStudio Harness（pre-alpha）。当前需求只有[产品与验收](docs/product.md)，工程事实入口见[工程手册](docs/engineering.md)，文档归属见[文档标准](docs/AGENTS.md)。
 
 ## 常驻规则
 

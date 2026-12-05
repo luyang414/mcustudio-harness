@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import { createTurnChangesFetch } from '../src/adapters/desktop-client/turn-changes-fetch'
 
 const view = (sessionId = 's1'): DesktopView => ({

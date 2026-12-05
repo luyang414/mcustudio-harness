@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/approval-service",
+  "name": "@mcustudio/approval-service",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,9 +15,9 @@
     "lib"
   ],
   "dependencies": {
-    "@agent-desktop/proposal-store": "workspace:*",
-    "@agent-desktop/policy-engine": "workspace:*",
-    "@agent-desktop/tool-registry": "workspace:*",
-    "@agent-desktop/event-store": "workspace:*"
+    "@mcustudio/proposal-store": "workspace:*",
+    "@mcustudio/policy-engine": "workspace:*",
+    "@mcustudio/tool-registry": "workspace:*",
+    "@mcustudio/event-store": "workspace:*"
   }
 }

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { workspaceIdForRoot } from '@agent-desktop/workspace-fs'
+import { workspaceIdForRoot } from '@mcustudio/workspace-fs'
 import { resolveStateRoot } from '../src/state-root.ts'
 
 const roots: string[] = []

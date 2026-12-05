@@ -11,9 +11,9 @@ import {
   reviewedForGenerator,
   syncProjectKnowledgeReference,
   type InstalledTemplate,
-} from '@agent-desktop/desktop-host/knowledge'
-import { enableGeneratedProjectHook, projectHookFiles } from '@agent-desktop/desktop-host/project-hooks'
-import type { ProjectCreationContents, ProjectCreationKnowledgeInfo, ProjectCreationKnowledgePin, ProjectCreationTemplatePin } from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-host/knowledge'
+import { enableGeneratedProjectHook, projectHookFiles } from '@mcustudio/desktop-host/project-hooks'
+import type { ProjectCreationContents, ProjectCreationKnowledgeInfo, ProjectCreationKnowledgePin, ProjectCreationTemplatePin } from '@mcustudio/desktop-protocol'
 import type { AppPaths } from './app-paths.js'
 import { extractStudioArchive } from './knowledge-archive.js'
 import { prepareKnowledgePackage } from './studio-project-resources.js'

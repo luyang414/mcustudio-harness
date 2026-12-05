@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import { createLiveContextPressure } from '../src/adapters/desktop-client/live-context-pressure'
 
 it('shows only the active session reading and clears unknown or disconnected readings', () => {

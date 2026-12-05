@@ -25,11 +25,11 @@ Windows 或 Linux，Python 3.10+ 和 pyserial。mux 需要 Linux、socat 和 PTY
 
 ### 环境级配置 (`skill/config.json`)
 
-serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属于工程级配置，统一在工作区的 `.embeddedskills/config.json` 中管理。
+serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属于工程级配置，统一在工作区的 `.mcustudio/embeddedskills/config.json` 中管理。
 
-### 工程级配置 (`.embeddedskills/config.json`)
+### 工程级配置 (`.mcustudio/embeddedskills/config.json`)
 
-工作区下的 `.embeddedskills/config.json` 存放工程级串口配置：
+工作区下的 `.mcustudio/embeddedskills/config.json` 存放工程级串口配置：
 
 ```json
 {
@@ -41,7 +41,7 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
     "stopbits": 1,
     "encoding": "utf-8",
     "timeout_sec": 1.0,
-    "log_dir": ".embeddedskills/logs/serial"
+    "log_dir": ".mcustudio/embeddedskills/logs/serial"
   }
 }
 ```
@@ -55,13 +55,13 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
 | `stopbits` | 停止位：1/1.5/2 | `1` |
 | `encoding` | 文本编码 | `utf-8` |
 | `timeout_sec` | 读写超时（秒） | `1.0` |
-| `log_dir` | 日志输出目录 | `.embeddedskills/logs/serial` |
+| `log_dir` | 日志输出目录 | `.mcustudio/embeddedskills/logs/serial` |
 
 ### 参数解析优先级
 
 1. **CLI 参数** (`--port`, `--baudrate` 等) - 最高优先级
-2. **工程级配置** (`.embeddedskills/config.json` 中的 `serial` 部分)
-3. **状态文件** (`.embeddedskills/state/serial.json` 中的历史记录)
+2. **工程级配置** (`.mcustudio/embeddedskills/config.json` 中的 `serial` 部分)
+3. **状态文件** (`.mcustudio/embeddedskills/state/serial.json` 中的历史记录)
 4. **默认值** - 最低优先级
 
 ### 自动扫描行为
@@ -219,14 +219,14 @@ python -B "<skill-dir>/scripts/serial_mux.py" stop
 
 ### Mux 状态持久化
 
-mux 进程 PID 保存到 `.embeddedskills/state/serial.json` 的 `serial_mux` 段。脚本退出后下次调用 `status` 会检测进程是否仍存活，自动清理僵尸 PID。`start` 成功后会把已确认的串口配置写回 `.embeddedskills/config.json`，方便后续无参命令复用。`stop` 命令会终止 mux 与 socat PTY 进程，并删除残留的 `/tmp/serial_mux_vserial` 符号链接。
+mux 进程 PID 保存到 `.mcustudio/embeddedskills/state/serial.json` 的 `serial_mux` 段。脚本退出后下次调用 `status` 会检测进程是否仍存活，自动清理僵尸 PID。`start` 成功后会把已确认的串口配置写回 `.mcustudio/embeddedskills/config.json`，方便后续无参命令复用。`stop` 命令会终止 mux 与 socat PTY 进程，并删除残留的 `/tmp/serial_mux_vserial` 符号链接。
 
 ## 核心规则
 
 - 对接现有固件时，波特率、帧格式和编码以工程或对端配置为准。表中的默认值仅用于参数解析，无法说明板上实际配置。
 - 参数解析优先级为 CLI、工程级配置、状态文件、默认值。
 - 未指定 `port` 时按上面的自动扫描规则选端口，仍有多个候选时请用户选择。
-- 成功执行后，确认的参数自动写回 `.embeddedskills/config.json`
+- 成功执行后，确认的参数自动写回 `.mcustudio/embeddedskills/config.json`
 - 未明确说明用途时不主动发送任何串口数据
 - `--json` 输出的持续流使用 JSON Lines，摘要写 stderr 不污染数据流
 - 正则过滤失败不应导致监控退出

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { KnowledgeSkillEntry } from '@agent-desktop/desktop-host/knowledge'
+import type { KnowledgeSkillEntry } from '@mcustudio/desktop-host/knowledge'
 import { afterEach, describe, expect, it } from 'vitest'
 import { buildKnowledgeViewWorkerData, knowledgeViewOptions } from '../src/knowledge-view-worker-input.ts'
 import { readProjectClockInputs } from '../src/project-config.ts'

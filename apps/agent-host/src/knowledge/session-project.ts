@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join } from 'node:path'
-import type { ApprovalGate } from '@agent-desktop/runtime-contracts'
+import type { ApprovalGate } from '@mcustudio/runtime-contracts'
 import { createProjectGenerator, generatorEntry } from './project-generator.js'
 import type { ProjectGeneratorPin, ProjectGeneratorRequest } from './project-generator-contract.js'
 import { publishNewProjectConfig } from './project-config-write.js'

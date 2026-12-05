@@ -525,7 +525,7 @@ def main() -> None:
             action=args.action,
             summary="缺少必要参数: chip",
             context=parameter_context(provider="probe-rs", workspace=str(workspace), parameter_sources=parameter_sources, config_path=config_path),
-            error={"code": "missing_chip", "message": "必须提供 --chip，或通过 .embeddedskills/config.json 的 probe-rs 段配置"},
+            error={"code": "missing_chip", "message": "必须提供 --chip，或通过 .mcustudio/embeddedskills/config.json 的 probe-rs 段配置"},
             timing=make_timing(started_at, (time.time() - started_ts) * 1000),
         )
         if args.as_json:

@@ -2,8 +2,8 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { expect, it } from 'vitest'
-import { ApprovalLedger } from '@agent-desktop/runtime-pi'
-import { resolveExecutable } from '@agent-desktop/sandbox'
+import { ApprovalLedger } from '@mcustudio/runtime-pi'
+import { resolveExecutable } from '@mcustudio/sandbox'
 import { codingCommandAccess, createCodingTools } from '../src/coding-tools.ts'
 
 it('逐次命令超时有界，并且不能修改已授权的时限', async () => {

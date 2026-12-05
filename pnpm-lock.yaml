@@ -84,46 +84,46 @@ importers:
 
   apps/agent-host:
     dependencies:
-      '@agent-desktop/agent-host':
+      '@mcustudio/agent-host':
         specifier: workspace:*
         version: link:../../packages/agent-host
-      '@agent-desktop/board':
+      '@mcustudio/board':
         specifier: workspace:*
         version: link:../../packages/board
-      '@agent-desktop/context-engine':
+      '@mcustudio/context-engine':
         specifier: workspace:*
         version: link:../../packages/context-engine
-      '@agent-desktop/desktop-protocol':
+      '@mcustudio/desktop-protocol':
         specifier: workspace:*
         version: link:../../packages/desktop-protocol
-      '@agent-desktop/event-store':
+      '@mcustudio/event-store':
         specifier: workspace:*
         version: link:../../packages/event-store
-      '@agent-desktop/mcp-client':
+      '@mcustudio/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client
-      '@agent-desktop/policy-engine':
+      '@mcustudio/policy-engine':
         specifier: workspace:*
         version: link:../../packages/policy-engine
-      '@agent-desktop/proposal-store':
+      '@mcustudio/proposal-store':
         specifier: workspace:*
         version: link:../../packages/proposal-store
-      '@agent-desktop/runtime-contracts':
+      '@mcustudio/runtime-contracts':
         specifier: workspace:*
         version: link:../../packages/runtime-contracts
-      '@agent-desktop/runtime-pi':
+      '@mcustudio/runtime-pi':
         specifier: workspace:*
         version: link:../../packages/runtime-pi
-      '@agent-desktop/sandbox':
+      '@mcustudio/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
-      '@agent-desktop/tool-registry':
+      '@mcustudio/tool-registry':
         specifier: workspace:*
         version: link:../../packages/tool-registry
-      '@agent-desktop/verifier':
+      '@mcustudio/verifier':
         specifier: workspace:*
         version: link:../../packages/verifier
-      '@agent-desktop/workspace-fs':
+      '@mcustudio/workspace-fs':
         specifier: workspace:*
         version: link:../../packages/workspace-fs
       diff:
@@ -142,22 +142,22 @@ importers:
       7z-wasm:
         specifier: 1.2.0
         version: 1.2.0
-      '@agent-desktop/board':
+      '@mcustudio/board':
         specifier: workspace:*
         version: link:../../packages/board
-      '@agent-desktop/desktop-host':
+      '@mcustudio/desktop-host':
         specifier: workspace:*
         version: link:../agent-host
-      '@agent-desktop/desktop-protocol':
+      '@mcustudio/desktop-protocol':
         specifier: workspace:*
         version: link:../../packages/desktop-protocol
-      '@agent-desktop/mcp-client':
+      '@mcustudio/mcp-client':
         specifier: workspace:*
         version: link:../../packages/mcp-client
-      '@agent-desktop/sandbox':
+      '@mcustudio/sandbox':
         specifier: workspace:*
         version: link:../../packages/sandbox
-      '@agent-desktop/workspace-fs':
+      '@mcustudio/workspace-fs':
         specifier: workspace:*
         version: link:../../packages/workspace-fs
       '@xterm/addon-serialize':
@@ -197,65 +197,65 @@ importers:
 
   packages/agent-host:
     dependencies:
-      '@agent-desktop/approval-service':
+      '@mcustudio/approval-service':
         specifier: workspace:*
         version: link:../approval-service
-      '@agent-desktop/context-engine':
+      '@mcustudio/context-engine':
         specifier: workspace:*
         version: link:../context-engine
-      '@agent-desktop/event-store':
+      '@mcustudio/event-store':
         specifier: workspace:*
         version: link:../event-store
-      '@agent-desktop/policy-engine':
+      '@mcustudio/policy-engine':
         specifier: workspace:*
         version: link:../policy-engine
-      '@agent-desktop/proposal-store':
+      '@mcustudio/proposal-store':
         specifier: workspace:*
         version: link:../proposal-store
-      '@agent-desktop/runtime-contracts':
+      '@mcustudio/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
-      '@agent-desktop/runtime-pi':
+      '@mcustudio/runtime-pi':
         specifier: workspace:*
         version: link:../runtime-pi
-      '@agent-desktop/sandbox':
+      '@mcustudio/sandbox':
         specifier: workspace:*
         version: link:../sandbox
-      '@agent-desktop/tool-registry':
+      '@mcustudio/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
-      '@agent-desktop/verifier':
+      '@mcustudio/verifier':
         specifier: workspace:*
         version: link:../verifier
-      '@agent-desktop/workspace-fs':
+      '@mcustudio/workspace-fs':
         specifier: workspace:*
         version: link:../workspace-fs
       image-dimensions:
         specifier: 2.6.0
         version: 2.6.0
     devDependencies:
-      '@agent-desktop/mcp-client':
+      '@mcustudio/mcp-client':
         specifier: workspace:*
         version: link:../mcp-client
 
   packages/approval-service:
     dependencies:
-      '@agent-desktop/event-store':
+      '@mcustudio/event-store':
         specifier: workspace:*
         version: link:../event-store
-      '@agent-desktop/policy-engine':
+      '@mcustudio/policy-engine':
         specifier: workspace:*
         version: link:../policy-engine
-      '@agent-desktop/proposal-store':
+      '@mcustudio/proposal-store':
         specifier: workspace:*
         version: link:../proposal-store
-      '@agent-desktop/tool-registry':
+      '@mcustudio/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
 
   packages/board:
     dependencies:
-      '@agent-desktop/desktop-protocol':
+      '@mcustudio/desktop-protocol':
         specifier: workspace:*
         version: link:../desktop-protocol
       fast-xml-parser:
@@ -264,10 +264,10 @@ importers:
 
   packages/context-engine:
     dependencies:
-      '@agent-desktop/runtime-contracts':
+      '@mcustudio/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
-      '@agent-desktop/runtime-pi':
+      '@mcustudio/runtime-pi':
         specifier: workspace:*
         version: link:../runtime-pi
 
@@ -279,7 +279,7 @@ importers:
 
   packages/policy-engine:
     dependencies:
-      '@agent-desktop/tool-registry':
+      '@mcustudio/tool-registry':
         specifier: workspace:*
         version: link:../tool-registry
 
@@ -287,16 +287,16 @@ importers:
 
   packages/runtime-contracts:
     dependencies:
-      '@agent-desktop/event-store':
+      '@mcustudio/event-store':
         specifier: workspace:*
         version: link:../event-store
 
   packages/runtime-pi:
     dependencies:
-      '@agent-desktop/event-store':
+      '@mcustudio/event-store':
         specifier: workspace:*
         version: link:../event-store
-      '@agent-desktop/runtime-contracts':
+      '@mcustudio/runtime-contracts':
         specifier: workspace:*
         version: link:../runtime-contracts
       '@earendil-works/pi-coding-agent':
@@ -308,7 +308,7 @@ importers:
 
   packages/sandbox:
     dependencies:
-      '@agent-desktop/proposal-store':
+      '@mcustudio/proposal-store':
         specifier: workspace:*
         version: link:../proposal-store
 
@@ -318,7 +318,7 @@ importers:
 
   packages/workspace-fs:
     dependencies:
-      '@agent-desktop/desktop-protocol':
+      '@mcustudio/desktop-protocol':
         specifier: workspace:*
         version: link:../desktop-protocol
 

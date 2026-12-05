@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import type { CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingView, DesktopView } from '@mcustudio/desktop-protocol'
 import { createDshTransport } from '../src/adapters/desktop-client/transport'
 
 const coding: CodingView = { workspaceRoot: 'C:/a', workspaceId: 'w1', sessionId: 's1', permissionMode: 'read-only', messages: [], toolCalls: [] }

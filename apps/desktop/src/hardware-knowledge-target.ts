@@ -1,5 +1,5 @@
-import type { CodingKnowledgeBindingView } from '@agent-desktop/desktop-protocol'
-import type { KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import type { CodingKnowledgeBindingView } from '@mcustudio/desktop-protocol'
+import type { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import type { HardwareViewPack } from './hardware-views-contract.js'
 import { knowledgeTargetProblem } from './knowledge-targets.js'
 

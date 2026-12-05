@@ -93,8 +93,8 @@ Skills use a three-layer configuration with priority from high to low:
 ```
 CLI args
   └─► skill/config.json              ← Tool paths, local hardware params (UV4.exe, JLink.exe, etc.)
-        └─► .embeddedskills/config.json  ← Project defaults (target chip, interface, log dirs)
-              └─► .embeddedskills/state/<skill>.json  ← Runtime state (last build/flash/debug record)
+        └─► .mcustudio/embeddedskills/config.json  ← Project defaults (target chip, interface, log dirs)
+              └─► .mcustudio/embeddedskills/state/<skill>.json  ← Runtime state (last build/flash/debug record)
                     └─► Defaults
 ```
 
@@ -149,7 +149,7 @@ The Skill's `description` field defines trigger keywords. The AI automatically r
 
 <br>
 
-Each invocation result is automatically recorded in the `.embeddedskills/` folder under the project directory for subsequent troubleshooting:
+Each invocation result is automatically recorded in the `.mcustudio/embeddedskills/` folder under the project directory for subsequent troubleshooting:
 
 ![Log file example](Zassets/局部截取_20260415_225229.png)
 ![Log content](Zassets/局部截取_20260415_225317.png)

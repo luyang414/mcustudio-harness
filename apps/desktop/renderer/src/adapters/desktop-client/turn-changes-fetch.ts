@@ -1,4 +1,4 @@
-import type { CodingTurnChangesDiff, CodingTurnChangesSummary, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingTurnChangesDiff, CodingTurnChangesSummary, DesktopView } from '@mcustudio/desktop-protocol'
 import { dshSessionId } from './session-id'
 
 /** The local bridge methods the DSH changed-files routes need. */

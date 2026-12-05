@@ -1,7 +1,7 @@
-import { MAX_TEXT_CHARS } from '@agent-desktop/desktop-protocol'
+import { MAX_TEXT_CHARS } from '@mcustudio/desktop-protocol'
 import { expect, it } from 'vitest'
-import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
-import type { SemanticEvent } from '@agent-desktop/event-store'
+import type { HostMessageEntry } from '@mcustudio/runtime-pi'
+import type { SemanticEvent } from '@mcustudio/event-store'
 import { projectCodingMessages, restoreModelRetries, toolResultFields } from '../src/coding-messages.ts'
 
 const failed = { id: 'pi-error', timestamp: new Date(200).toISOString(), message: {

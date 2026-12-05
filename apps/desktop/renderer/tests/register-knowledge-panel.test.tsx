@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactElement } from 'react'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import { afterEach, expect, it, vi } from 'vitest'
 import { KNOWLEDGE_PACKAGES_PANEL, openKnowledgePackages, type KnowledgePackagesPage } from '../src/mcu/KnowledgePackagesPage'
 import { createProjectSessionEntry } from '../src/mcu/project-session-entry'

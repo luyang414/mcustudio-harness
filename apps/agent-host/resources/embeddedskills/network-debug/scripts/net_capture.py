@@ -107,7 +107,7 @@ def main():
             "action": "capture",
             "error": {
                 "code": "no_interface",
-                "message": "未配置抓包接口，请用 --interface 指定或在 .embeddedskills/config.json 中配置",
+                "message": "未配置抓包接口，请用 --interface 指定或在 .mcustudio/embeddedskills/config.json 中配置",
             },
         }
         output_json(error)

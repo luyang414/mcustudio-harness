@@ -6,7 +6,7 @@
 
 import { lstatSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, relative, resolve } from 'node:path'
-import { assertValidContract, type SuccessContract } from '@agent-desktop/verifier'
+import { assertValidContract, type SuccessContract } from '@mcustudio/verifier'
 
 export class ContractLoadError extends Error {
   constructor(message: string) {

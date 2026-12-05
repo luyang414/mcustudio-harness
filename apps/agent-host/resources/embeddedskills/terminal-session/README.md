@@ -25,7 +25,7 @@ python -B "<skill-dir>/scripts/terminal.py" --json read board --hex --timeout 2
 python -B "<skill-dir>/scripts/terminal.py" --json stop board
 ```
 
-串口会话参数优先读取 CLI，其次读取工作区 `.embeddedskills/config.json` 的 `terminal.serial` 段。可配置 `port`、`baudrate`、`bytesize`、`parity`、`stopbits`。缺少端口时先扫描并确定目标。日志保存原始接收字节。前台查看可用 `attach board --eol crlf`，退出前台后可继续用 Agent 命令操作会话。
+串口会话参数优先读取 CLI，其次读取工作区 `.mcustudio/embeddedskills/config.json` 的 `terminal.serial` 段。可配置 `port`、`baudrate`、`bytesize`、`parity`、`stopbits`。缺少端口时先扫描并确定目标。日志保存原始接收字节。前台查看可用 `attach board --eol crlf`，退出前台后可继续用 Agent 命令操作会话。
 
 ## SSH
 

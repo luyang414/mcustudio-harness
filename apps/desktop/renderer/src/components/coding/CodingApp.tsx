@@ -9,7 +9,7 @@ import type {
   FileEntryView,
   ModelEntryView,
   SnapshotV1,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import { ApprovalPanel } from '../approval'
 import { dialog } from '../dialog'
 import { writeClipboard } from '../diff'

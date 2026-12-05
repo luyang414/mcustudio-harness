@@ -1,5 +1,5 @@
 /** 硬件视图 Worker 的结构化输入；只让已校验的工程时钟证据跨线程。 */
-import type { ClockInputs, KnowledgeSkillEntry, KnowledgeViewOptions } from '@agent-desktop/desktop-host/knowledge'
+import type { ClockInputs, KnowledgeSkillEntry, KnowledgeViewOptions } from '@mcustudio/desktop-host/knowledge'
 
 export interface KnowledgeViewWorkerData {
   readonly root: string

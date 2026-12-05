@@ -1,4 +1,4 @@
-import type { BoardBinding } from '@agent-desktop/board'
+import type { BoardBinding } from '@mcustudio/board'
 
 export interface HardwareDraft {
   part: string
@@ -32,7 +32,7 @@ export interface ProjectKnowledgeAssociationInput {
   readonly detailsRevision: string | null
 }
 
-export type { ProjectBuildEntry, ProjectBuildTarget } from '@agent-desktop/board'
+export type { ProjectBuildEntry, ProjectBuildTarget } from '@mcustudio/board'
 
 export interface ProjectMetadata {
   readonly displayName?: string

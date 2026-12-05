@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/context-engine",
+  "name": "@mcustudio/context-engine",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,7 +15,7 @@
     "lib"
   ],
   "dependencies": {
-    "@agent-desktop/runtime-pi": "workspace:*",
-    "@agent-desktop/runtime-contracts": "workspace:*"
+    "@mcustudio/runtime-pi": "workspace:*",
+    "@mcustudio/runtime-contracts": "workspace:*"
   }
 }

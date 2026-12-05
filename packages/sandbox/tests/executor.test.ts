@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { filePrecondition, ProposalStore } from '@agent-desktop/proposal-store'
-import type { Proposal } from '@agent-desktop/proposal-store'
+import { filePrecondition, ProposalStore } from '@mcustudio/proposal-store'
+import type { Proposal } from '@mcustudio/proposal-store'
 import { CommandDeniedError, CommandExecutor, ExecutorError, FileExecutor, resolveExecutable } from '../src/index.ts'
 
 const roots: string[] = []

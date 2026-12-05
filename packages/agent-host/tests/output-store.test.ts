@@ -15,7 +15,7 @@ it('更新旧命令后仍淘汰其他旧输出，并只允许最新单条超过�
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApprovalLedger } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger } from '@mcustudio/runtime-pi'
 import { createCodingTools } from '../src/coding-tools.ts'
 
 it('durably retains opaque IDs for the same session only', () => {

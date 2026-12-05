@@ -20,7 +20,7 @@ BUILD_BACKENDS = ("gcc", "keil", "eide")
 PROBE_BACKENDS = ("pyocd", "jlink", "openocd", "probe-rs")
 STAGES = ("build", "flash", "debug", "observe")
 ARTIFACT_SUFFIXES = {".elf", ".axf", ".hex", ".bin"}
-SKIP_DIRECTORIES = {".git", ".venv", ".embeddedskills", "node_modules", "__pycache__"}
+SKIP_DIRECTORIES = {".git", ".venv", ".mcustudio", "node_modules", "__pycache__"}
 NATIVE_TOOLS = {
     "uv4": ("UV4.exe", "UV4"),
     "iarbuild": ("IarBuild.exe", "IarBuild"),
@@ -1546,7 +1546,7 @@ def main(argv=None) -> int:
                 sys.stdout.reconfigure(encoding="utf-8")
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
-        workspace_config = read_object(args.workspace / ".embeddedskills" / "config.json")
+        workspace_config = read_object(args.workspace / ".mcustudio" / "embeddedskills" / "config.json")
         config = section(workspace_config, "workflow")
         config_path = (
             args.tool_config or Path(__file__).resolve().parents[1] / "config.json"

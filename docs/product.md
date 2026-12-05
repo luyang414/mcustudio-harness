@@ -1,10 +1,10 @@
-# Agent Desktop：产品与验收
+# McuStudio Harness：产品与验收
 
-本文是唯一产品需求基线。工程实现、安全约束、开发和测试见[工程手册](engineering.md)。
+本文是唯一需求基线。工程实现、安全约束、开发和测试见[工程手册](engineering.md)。
 
 ## 产品目标
 
-交付能承担日常开发的单主 Agent 通用 Coding 桌面：理解工程、获取上下文、跨文件修改、执行项目构建与测试、根据真实诊断修复、检查改动、停止并恢复。普通工程目录无需 `harness.contract.json`。
+交付能承担日常开发的单主 Agent 通用 Coding 桌面：理解工程、获取上下文、跨文件修改、执行项目构建与测试、根据真实诊断修复、检查改动、停止并恢复。普通工程无需 `harness.contract.json`。
 
 采用 Electron + React + TypeScript，前端从固定 DSH 提交 `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159` 的 `index.html`、注册图和依赖闭包整体移植，再删除无关功能。保留原工作台、消息流、设置、文件面板、文档预览、菜单、快捷键与布局；使用自有品牌。DSH 文件预览为只读视图，代码修改通过 Agent 工具完成。运行时接独立 Pi Host，复用 Pi 的 Agent Loop、会话、资源加载与压缩。
 

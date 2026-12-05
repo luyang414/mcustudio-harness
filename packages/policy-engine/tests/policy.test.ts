@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { defaultToolRegistry } from '@agent-desktop/tool-registry'
+import { defaultToolRegistry } from '@mcustudio/tool-registry'
 import { PolicyEngine } from '../src/index.ts'
 
 const roots: string[] = []

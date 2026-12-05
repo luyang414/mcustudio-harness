@@ -76,7 +76,7 @@
   "verifier": {
     "files": [
       {
-        "path": ".embeddedskills/config.json",
+        "path": ".mcustudio/embeddedskills/config.json",
         "contains": "fixture"
       }
     ]

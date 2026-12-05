@@ -10,7 +10,7 @@
 
 ## 第一批 · 修复烧录结果与放行条件
 
-开始每项前，检查目标文件的暂存和未暂存差异，以当前工作树的 `.embeddedskills` 路径为基线。使用临时工作区、模拟子进程和合成工具日志，记录改动前失败用例以及改动后的结果。
+开始每项前，检查目标文件的暂存和未暂存差异，以当前工作树的 `.mcustudio/embeddedskills` 路径为基线。使用临时工作区、模拟子进程和合成工具日志，记录改动前失败用例以及改动后的结果。
 
 ### 任务 1 · J-Link 只凭本次下载判定烧录成功
 
@@ -35,7 +35,7 @@
 
 - [x] 先用模拟 UV4 的 `-o` 输出复现两个失败用例。一个只写 `Build target` 标题，一个先写旧成功日志、再让同一 Target 重建失败。两例随后调用 `flash`，断言 `build_not_clean` 且 UV4 的模拟调用中没有 `-f`。
 - [x] 给每次 UV4 调用独立日志。解析子工程和具体 Target，核对原生完成摘要、退出码及输出路径。按该 Target 的真实输出设置定位文件，用执行前后的文件指纹和生成日志识别本次产物。只在日志明确表示增量无需重建、输入摘要一致且文件仍匹配时沿用已验证产物。保留现有 `source_manifest_sha256`、`artifact_sha256` 和 UV4 发现规则。
-- [x] 在 `.embeddedskills/state/keil.json` 下以规范化子工程路径和准确 Target 保存 `build_attempts`。每次新的 build/rebuild 在调用 UV4 前持锁保存 `pending`，结束后记录结果及通过验证的产物指纹。clean 或影响多个 Target 的动作在启动前清除对应范围的烧录资格。复用现有锁和原子写入，保证同一工作区的构建、清理、烧录预检和调用串行；记录无法可靠读写时返回失败。
+- [x] 在 `.mcustudio/embeddedskills/state/keil.json` 下以规范化子工程路径和准确 Target 保存 `build_attempts`。每次新的 build/rebuild 在调用 UV4 前持锁保存 `pending`，结束后记录结果及通过验证的产物指纹。clean 或影响多个 Target 的动作在启动前清除对应范围的烧录资格。复用现有锁和原子写入，保证同一工作区的构建、清理、烧录预检和调用串行；记录无法可靠读写时返回失败。
 - [x] 在实际调用 UV4 的 `-f` 前，于同一锁内检查最新尝试、工程文件和源码输入摘要、当前 Target 的文件路径与产物指纹。日志路径和旧 `last_build` 可作诊断或参数提示。旧工程首次需要执行一轮可验证的构建；如果这轮只是增量空跑且没有可信产物记录，回执提示执行 `rebuild`。工作区聚合工程的烧录提示改选具体 `.uvprojx`／`.uvproj` 和 Target。
 - [x] 保留已有 JSON 键和日志回执。UV4 完成构建但无法证明产物归属时，回执明确说明缺少可用产物，省略未经验证的烧录路径，并保持烧录门禁关闭。同步 Skill 的状态解释和后续动作，Workflow 根据本轮回执交接实际已验证的产物。
 - [x] 用同一 CLI 夹具运行以下矩阵。每条拒绝测试都断言 UV4 未收到烧录调用；成功测试验证回执中的文件与实际哈希相符。
@@ -71,7 +71,7 @@ git diff --check
 ## 第二批 · 试点统一工具解析
 
 - [x] 首批稳定后，用 Workflow `diagnose` 和 Keil 运行入口核对同一临时工程、同一用户配置下的有效工具路径和 `parameter_sources`。沿用当前 `tools.json`、`mcustudio.json`、显式参数和 Windows 有界发现。坏显式值返回对应来源和字段；缺配置走既有自动发现。覆盖显式参数、用户配置、工程登记、PATH／已知安装及全部缺失。Workflow 和 Keil 如需同时修改 `tool_discovery.py`，同步两份副本并由来源检查核对。 [本机工具配置](../../development.md#嵌入式工具环境) · [上游解析规范](https://github.com/zhinkgit/embeddedskills/blob/v0.3.0/docs/runtime-resolution-spec.md)
-- [x] 在 J-Link 执行入口试点 `serial_no`。显式 CLI 优先，其次是项目绑定、本机默认与运行状态。把实际选到的探针来源写入回执。再用 GDB／RTT 两个入口验证各自支持的端口参数，覆盖项目值应优先和允许的 `0` 是有效值。核对 Workflow 的计划展示与对应入口的模拟原生命令参数。配置继续使用 `.embeddedskills` 和 Harness 现有用户目录。
+- [x] 在 J-Link 执行入口试点 `serial_no`。显式 CLI 优先，其次是项目绑定、本机默认与运行状态。把实际选到的探针来源写入回执。再用 GDB／RTT 两个入口验证各自支持的端口参数，覆盖项目值应优先和允许的 `0` 是有效值。核对 Workflow 的计划展示与对应入口的模拟原生命令参数。配置继续使用 `.mcustudio/embeddedskills` 和 Harness 现有用户目录。
 - [x] 使用临时用户配置和模拟安装路径，运行 `pnpm exec vitest run apps/agent-host/tests/embedded-skills.test.ts` 与受影响的 Python 单测，再跑首批的结构、离线及来源门禁。通过标准为同一配置在诊断、模拟执行与回执中呈现一致结果，项目探针设置可覆盖本机默认，已有项目配置和自动发现按原约定可用。
 
 ## 按需纳入

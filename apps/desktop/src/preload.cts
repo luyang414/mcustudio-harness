@@ -1,12 +1,12 @@
 /** 最小 preload：只暴露视图与动作；参数由主进程用协议再校验一次。 */
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { boardImportPathFromText, isBoardImportPath } from '@agent-desktop/desktop-protocol'
+import { boardImportPathFromText, isBoardImportPath } from '@mcustudio/desktop-protocol'
 import type {
   CodingAction, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
   CodingTurnChangesEntry, CodingTurnChangesSummary,
-  DesktopView, DshCodingActionResult, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  DesktopView, DshCodingActionResult, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'

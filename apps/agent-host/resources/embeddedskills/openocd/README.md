@@ -45,9 +45,9 @@ Claude Code skill，通过 OpenOCD 进行探针探测、固件烧录、Flash 擦
 | `telnet_port` | 否 | Telnet 端口，默认 4444 |
 | `gdb_exe` | 否 | arm-none-eabi-gdb 路径，GDB 调试子命令需要 |
 
-### 工程级配置（.embeddedskills/config.json）
+### 工程级配置（.mcustudio/embeddedskills/config.json）
 
-board/interface/target 等工程参数统一在工作区的 `.embeddedskills/config.json` 中管理：
+board/interface/target 等工程参数统一在工作区的 `.mcustudio/embeddedskills/config.json` 中管理：
 
 ```json
 {

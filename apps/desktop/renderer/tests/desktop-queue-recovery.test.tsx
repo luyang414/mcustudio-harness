@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { CodingQueueRecovery, CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingQueueRecovery, CodingView, DesktopView } from '@mcustudio/desktop-protocol'
 import { sessionProjection, SessionJournal } from '../src/adapters/desktop-client/projection'
 import { acknowledgeQueueRecovery, copyQueueRecoveryOriginal, queueRecoveryLocksQueue, queueRecoveryPanelView } from '../../../../vendor/dsh-frontend/source/packages/client/ui-conversation/src/client/queue/queue-recovery.ts'
 

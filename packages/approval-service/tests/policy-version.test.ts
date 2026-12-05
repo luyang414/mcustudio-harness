@@ -2,10 +2,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { SemanticEventStore } from '@agent-desktop/event-store'
-import { PolicyEngine, type PolicyDecision, type PolicyRequest } from '@agent-desktop/policy-engine'
-import { nonePrecondition, ProposalStore, sha256 } from '@agent-desktop/proposal-store'
-import { defaultToolRegistry } from '@agent-desktop/tool-registry'
+import { SemanticEventStore } from '@mcustudio/event-store'
+import { PolicyEngine, type PolicyDecision, type PolicyRequest } from '@mcustudio/policy-engine'
+import { nonePrecondition, ProposalStore, sha256 } from '@mcustudio/proposal-store'
+import { defaultToolRegistry } from '@mcustudio/tool-registry'
 import { ApprovalService, type ApprovalChannel, type PolicyGate } from '../src/index.ts'
 
 const roots: string[] = []

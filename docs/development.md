@@ -1,4 +1,4 @@
-# Agent Desktop：开发运行
+# McuStudio Harness：开发运行
 
 ## 开发运行
 
@@ -22,7 +22,7 @@ pnpm desktop:dsh:host
 | `pnpm desktop:dsh:preview` | 构建并启动内存预览 |
 | `pnpm desktop:dsh:build` | 从仓库内固定来源构建 DSH 前端 |
 | `node vendor/dsh-frontend/build.mjs --verify` | 只核验来源清单与 hash |
-| `pnpm --filter @agent-desktop/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
+| `pnpm --filter @mcustudio/desktop start` | 启动已构建的 DSH 桌面。调试 chat/task 兼容工作台时传 `--compat-desktop`。 |
 | `pnpm desktop:pack:win` | 在 `dist/desktop/` 生成未签名的 Windows x64 安装包。安装向导默认选当前用户，可更改安装目录。安装后从本地资产启动 DSH |
 | `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--clock <clock.values.json>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |
 | `pnpm evaluate:system-prompt` | 输出逐变体 content hash、token 估算与 7 类评估任务覆盖到 `.cache/prompt-eval/latest.json`；`-- --baseline <report.json>` 对比改动 |
@@ -43,7 +43,7 @@ Windows 安装包将桌面和 Host 代码放在 `resources/app.asar`，需要直
 
 通过 pnpm desktop:dsh:host 启动的会话使用内置 embeddedskills。安装 Python 3.10+ 和所用工具链。有多套 Python 时用 MCU_PYTHON 指定解释器绝对路径。可从工作区会话要求「检查本机嵌入式工具环境」，运行 workflow diagnose 查看解释器、可发现的 Python 依赖与本机程序路径。工具路径按用户工具配置和工程 `mcustudio.json` 的 `tools`、环境变量、`PATH`、Windows 注册表、常见安装目录解析；Keil 支持 `MCU_UV4`、`KEIL_ROOT`、`KEIL_PATH`，IAR 支持 `MCU_BUILD_IAR`、`IAR_ROOT`、`EWARM_ROOT`。找不到时停止并要求用户提供完整路径，发现过程不递归扫描整个磁盘。
 
-需要长期保存 Keil、IAR 或探针工具路径时，按配置示例保存到 `<home>/embeddedskills/tools.json`。`<home>` 默认是 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。将同一文件通过 `--tool-config` 传给 Workflow 诊断和 Keil 执行，两者都接受 `--uv4` 覆盖本次解析。单个工程可用 `workflow.py tool --name <工具名> --path <完整路径>` 登记到工程根 `mcustudio.json` 的 `tools` 段。该段保存本机路径，换机后重新登记。J-Link 的探针与端口绑定保存在工程 `.embeddedskills/config.json`。 [工具配置示例](../apps/agent-host/resources/embeddedskills/firmware-workflow/config.example.json) · [Keil 配置](../apps/agent-host/resources/embeddedskills/keil/SKILL.md#配置) · [J-Link 配置](../apps/agent-host/resources/embeddedskills/jlink/SKILL.md#配置)
+需要长期保存 Keil、IAR 或探针工具路径时，按配置示例保存到 `<home>/embeddedskills/tools.json`。`<home>` 默认是 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。将同一文件通过 `--tool-config` 传给 Workflow 诊断和 Keil 执行，两者都接受 `--uv4` 覆盖本次解析。单个工程可用 `workflow.py tool --name <工具名> --path <完整路径>` 登记到工程根 `mcustudio.json` 的 `tools` 段。该段保存本机路径，换机后重新登记。J-Link 的探针与端口绑定保存在工程 `.mcustudio/embeddedskills/config.json`。已有工程如需沿用配置，将原 `.embeddedskills/config.json` 中的项目设置迁入这个文件。 [工具配置示例](../apps/agent-host/resources/embeddedskills/firmware-workflow/config.example.json) · [Keil 配置](../apps/agent-host/resources/embeddedskills/keil/SKILL.md#配置) · [J-Link 配置](../apps/agent-host/resources/embeddedskills/jlink/SKILL.md#配置)
 
 嵌入式 Skills 的硬件闭环先跑 `pnpm test:hil:usart -- --project all`（不接模型，直接执行 Keil/pyOCD/GDB/serial 脚本），再跑 `pnpm test:cdp:embeddedskills -- --project all`（真实模型 + CDP 会话 + 同一工作区的独立复核）。默认使用 OpenCode Go 的 `hy4-flash-free`（`high` 推理，走 Go 凭据）；`--model go|beam|hy4|free` 可切换 `deepseek-v4.1-flash`、`beam-free`、`hy4-flash-free` 或 OpenCode Zen 的 `deepseek-v4.1-flash-free`。加 `--discovery` 时不预写项目配置、不在 prompt 中给 COM/探针/Pack，用正常开发口吻让模型自行发现环境；默认隐藏窗口运行（`MCU_DESKTOP_HIDDEN=1`），需要观察界面时设 `MCU_DESKTOP_HIDDEN=0`。默认 SDK 为 `D:/Data/PY32F072_Firmware_V1.1.4`，可用 `MCU_USART_SDK`、`MCU_USART_PACK`、`MCU_USART_PROBE`、`MCU_USART_COM`、`MCU_PYTHON` 覆盖；脚本在临时 SDK 镜像中构建，不修改原始工程。真实模型和硬件烧录仅在用户明确要求后运行。
 

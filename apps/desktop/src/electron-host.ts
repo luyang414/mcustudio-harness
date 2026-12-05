@@ -8,7 +8,7 @@ const require = createRequire(import.meta.url)
 const electron = require('electron') as typeof import('electron')
 
 export interface ElectronHostOptions {
-  /** 已编译的 Host 进程入口（`@agent-desktop/desktop-host/process`）。 */
+  /** 已编译的 Host 进程入口（`@mcustudio/desktop-host/process`）。 */
   entry: string
   env: NodeJS.ProcessEnv
   diagnostic?: LifecycleRecord

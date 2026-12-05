@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { workspacePath } from '@agent-desktop/workspace-fs'
+import { workspacePath } from '@mcustudio/workspace-fs'
 
 const roots: string[] = []
 const temp = () => { const root = mkdtempSync(join(tmpdir(), 'mcu-tool-path-')); roots.push(root); return root }

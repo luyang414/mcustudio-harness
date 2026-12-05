@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/board",
+  "name": "@mcustudio/board",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "files": ["lib"],
   "dependencies": {
-    "@agent-desktop/desktop-protocol": "workspace:*",
+    "@mcustudio/desktop-protocol": "workspace:*",
     "fast-xml-parser": "5.11.1"
   }
 }

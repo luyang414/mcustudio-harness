@@ -26,6 +26,6 @@ argument-hint: "[exec|start|list|status|send|read|stop|attach|serial|ssh] ..."
 
 SSH 使用 OpenSSH Host 别名和密钥认证。遇到未知主机密钥时，默认保留验证失败，只有显式 `--accept-new-host-key` 才接受新密钥。写 SSH 配置使用明确的 `hosts add`，隧道使用 `ssh tunnel start`。探测只运行内置命令。
 
-JSON 模式返回 `status`、`action`、`summary`、`details`，失败附带 `error.code` 和 `error.message`，同时返回非零退出码。会话状态保存在工作区 `.embeddedskills/state/terminal.json`。
+JSON 模式返回 `status`、`action`、`summary`、`details`，失败附带 `error.code` 和 `error.message`，同时返回非零退出码。会话状态保存在工作区 `.mcustudio/embeddedskills/state/terminal.json`。
 
 更多参数与用法见 [README](README.md)，随包提供 [本机配置示例](config.example.json)。

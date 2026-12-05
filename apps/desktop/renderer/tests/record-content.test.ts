@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { createRecordContentController, recordContentOmitted, recordContentRef, subagentTaskContent } from '../src/adapters/desktop-client/record-content'
-import type { CodingQueryResult } from '@agent-desktop/desktop-protocol'
+import type { CodingQueryResult } from '@mcustudio/desktop-protocol'
 
 it('replaces each page and pins subsequent reads to the first revision', async () => {
   const reads: unknown[] = []

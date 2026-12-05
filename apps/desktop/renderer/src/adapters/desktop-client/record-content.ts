@@ -1,4 +1,4 @@
-import { type CodingQueryResult, type CodingRecordContentRef } from '@agent-desktop/desktop-protocol'
+import { type CodingQueryResult, type CodingRecordContentRef } from '@mcustudio/desktop-protocol'
 
 type Page = Extract<CodingQueryResult, { kind: 'recordContent' }>
 export const recordContentRangeLabel = (page: Page) => `字符 ${page.totalChars === 0 ? 0 : page.offset + 1}–${page.offset + page.text.length} / 共 ${page.totalChars} 字符`

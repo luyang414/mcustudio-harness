@@ -1,4 +1,4 @@
-import type { CommandOperationKind } from './command-operation.js'
+import { commandFileName, type CommandOperationKind } from './command-operation.js'
 
 /**
  * Final-answer evidence guard.
@@ -14,10 +14,11 @@ export interface ToolRunEvidence {
   readonly operation?: CommandOperationKind
   readonly status: string
   readonly exitCode?: number
-  readonly output?: string
+  readonly stdout?: string
+  readonly stderr?: string
 }
 
-export type ClaimAction = 'flash' | 'erase' | 'connect' | 'verify'
+export type ClaimAction = 'flash' | 'erase' | 'unlock' | 'connect' | 'verify' | 'release'
 
 export interface ClaimGuardResult {
   readonly blocked: boolean
@@ -28,31 +29,25 @@ export interface ClaimGuardResult {
 
 interface ClaimPattern {
   readonly action: ClaimAction
-  readonly label: string
   readonly pattern: RegExp
 }
 
 const CLAIM_PATTERNS: readonly ClaimPattern[] = [
-  { action: 'flash', label: 'firmware flashed/written', pattern: /已烧录|烧录成功|已写入|写入成功|flashed successfully|flash succeeded|successfully flashed|flashing succeeded/giu },
-  { action: 'erase', label: 'erase/unlock succeeded', pattern: /已擦除|擦除成功|已解锁|读保护已关闭|erase succeeded|erased successfully|read protection disabled/giu },
-  { action: 'connect', label: 'target/probe connected', pattern: /已连接|连接成功|target connected|connected successfully|J-Link connected/giu },
-  { action: 'verify', label: 'functional/release verification', pattern: /已验证|功能验证通过|验证通过|functionally verified|verified on target|ready to ship|ready to release|可以直接发布|可发布/giu },
+  { action: 'flash', pattern: /已烧录|烧录成功|(?:固件|镜像|Flash)\s*(?:已写入|写入成功)|flashed successfully|flash succeeded|successfully flashed|flashing succeeded/giu },
+  { action: 'erase', pattern: /已擦除|擦除成功|erase succeeded|erased successfully/giu },
+  { action: 'unlock', pattern: /已解锁读保护|读保护(?:已关闭|已解除|解锁成功)|(?:已解锁|解锁成功)\s*(?:目标|芯片)|read protection (?:is )?disabled/giu },
+  { action: 'connect', pattern: /(?:目标(?:芯片|板)?|芯片|板卡|开发板|J-Link)\s*(?:已连接|连接成功)|(?:已连接|成功连接)(?:到|至)?\s*(?:目标|芯片|板卡|开发板)|连接(?:到|至)?\s*目标(?:芯片|板)?\s*成功|(?:target|J-Link) (?:is )?connected|connected successfully|connected to (?:the )?target/giu },
+  { action: 'verify', pattern: /功能(?:已验证|验证通过|已通过验证)|(?:上板|板上|实机|硬件)(?:功能)?(?:已验证|验证通过)|functionally verified|verified on target|passed functional verification/giu },
+  { action: 'release', pattern: /ready to ship|ready to release|可以直接发布|可发布/giu },
 ]
-
-const evidencePattern = (words: string): RegExp => new RegExp(`(?:^|[^a-z0-9])(?:${words})(?:[^a-z0-9]|$)`, 'iu')
-
-const EVIDENCE_PATTERNS: Record<ClaimAction, RegExp> = {
-  flash: evidencePattern('flash|program|download'),
-  erase: evidencePattern('erase|mass|unlock|option'),
-  connect: evidencePattern('probe|doctor|info|connect|list|scan'),
-  verify: evidencePattern('serial|rtt|gdb|break|read32|monitor|test|hil|verify|smoke'),
-}
 
 const EVIDENCE_LABELS: Record<ClaimAction, string> = {
   flash: 'flash/program command',
-  erase: 'erase/unlock command',
-  connect: 'probe connection command',
-  verify: 'on-target verification command',
+  erase: 'erase command',
+  unlock: 'read-protection unlock receipt',
+  connect: 'debugger receipt with a target response',
+  verify: 'on-target observation with captured data',
+  release: 'release acceptance receipt',
 }
 
 const QUOTED = /"[^"]*"|`[^`]*`|“[^”]*”|‘[^’]*’/gu
@@ -109,14 +104,100 @@ function assertsClaim(text: string, claimStart: number): boolean {
   return !nonAssertionBefore(sentence, claimStart - start) && !qualifiedAfter
 }
 
-function hasEvidence(evidence: readonly ToolRunEvidence[], action: ClaimAction): boolean {
-  const pattern = EVIDENCE_PATTERNS[action]
-  return evidence.some(row => {
-    if (row.tool !== 'exec_command' || row.status !== 'completed') return false
-    if (row.exitCode !== undefined && row.exitCode !== 0) return false
-    const text = `${JSON.stringify(row.args)}\n${row.output ?? ''}`
-    return pattern.test(text)
-  })
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : undefined
+}
+
+function jsonRecord(text: string): Record<string, unknown> | undefined {
+  try { return record(JSON.parse(text)) } catch { return undefined }
+}
+
+function positiveCount(value: unknown): boolean {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+}
+
+function commandEvidence(row: ToolRunEvidence): readonly ClaimAction[] {
+  if (row.tool !== 'exec_command' || row.status !== 'completed' || row.exitCode !== 0) return []
+  const invocation = record(row.args)
+  const program = invocation?.['command']
+  const args: unknown = invocation?.['args']
+  if (typeof program !== 'string' || !Array.isArray(args) || !args.every((arg): arg is string => typeof arg === 'string')) return []
+  let tool = commandFileName(program)
+  let operands: readonly string[] = args
+  if (/^(?:py|python(?:3(?:\.\d+)?)?)$/u.test(tool)) {
+    const launcherArgs = tool === 'py' && /^-3(?:\.\d+)?$/u.test(args[0] ?? '') ? args.slice(1) : args
+    const [entry, ...scriptArgs] = launcherArgs[0] === '-B' ? launcherArgs.slice(1) : launcherArgs
+    if (entry === undefined) return []
+    if (entry === '-m' && scriptArgs[0] === 'pyocd') {
+      tool = 'pyocd'
+      operands = scriptArgs.slice(1)
+    } else {
+      tool = commandFileName(entry)
+      operands = scriptArgs
+    }
+  }
+  const [action] = operands
+  if (operands.some(arg => ['-h', '--help', '--version'].includes(arg))) return []
+
+  const stdout = row.stdout ?? ''
+  const output = `${stdout}\n${row.stderr ?? ''}`
+  const receipt = jsonRecord(stdout)
+  const ok = receipt?.['status'] === 'ok' && receipt['action'] === action
+  const details = ok ? record(receipt['details']) : undefined
+  switch (tool) {
+    case 'pyocd':
+      if (action === 'flash' && /\bprogrammed\s+[1-9]\d*\s+bytes\b/iu.test(output)) return ['flash', 'connect']
+      if (action === 'erase' && /\berased\s+[1-9]\d*\s+bytes\b/iu.test(output)) return ['erase', 'connect']
+      return []
+    case 'pyocd_tool.py':
+      if (action === 'flash' && (details?.['returncode'] === 0 && positiveCount(details['programmed']) || /^已烧录 [1-9]\d* 字节\s*$/u.test(stdout))) return ['flash', 'connect']
+      if (action === 'erase' && (details?.['returncode'] === 0 && positiveCount(details['erased']) || /^已擦除 [1-9]\d* 字节\s*$/u.test(stdout))) return ['erase', 'connect']
+      return []
+    case 'jlink_exec.py':
+    case 'openocd_telnet.py':
+    case 'pyocd_gdb.py':
+    case 'jlink_gdb.py':
+    case 'openocd_gdb.py':
+    case 'probe_rs_gdb.py':
+      if (tool === 'jlink_exec.py' && action === 'flash' && details?.['verified'] === true) return ['flash', 'connect']
+      return Object.values(record(details?.['registers']) ?? {}).some(value =>
+        typeof value === 'string' && /^(?:0x)?[\da-f]{4,16}$/iu.test(value)) ? ['connect'] : []
+    case 'openocd_run.py':
+      if (action === 'flash' && (details?.['programmed'] === true || positiveCount(details?.['bytes_written']))) return ['flash', 'connect']
+      if (action === 'erase' && details?.['erased'] === true) return ['erase', 'connect']
+      return []
+    case 'probe_rs_exec.py':
+      if (details?.['returncode'] !== 0 || details['stop_reason'] !== 'natural_exit') return []
+      if (action === 'flash') return ['flash', 'connect']
+      if (action === 'erase') return ['erase', 'connect']
+      return []
+    case 'keil_build.py':
+      return action === 'flash' && details?.['verified'] === true ? ['flash', 'connect'] : []
+    case 'uv4':
+      return action?.toLowerCase() === '-f' && /^\s*Verify OK\.?\s*$/imu.test(output)
+        && !/Flash Download failed|Programming Failed/iu.test(output) ? ['flash', 'connect'] : []
+    case 'serial_log.py': {
+      const summary = record(receipt?.['summary'])
+      return receipt?.['status'] === 'ok' && receipt['action'] === 'log'
+        && positiveCount(summary?.['bytes']) && positiveCount(summary?.['lines']) ? ['verify'] : []
+    }
+    case 'visa_tool.py':
+      return ok && action === 'capture' && positiveCount(receipt['samples']) ? ['verify'] : []
+    case 'saleae_capture.py':
+      return ok && action === 'capture' && record(receipt['device'])?.['simulation'] === false
+        && typeof record(receipt['files'])?.['raw'] === 'string' ? ['verify'] : []
+    case 'serial_monitor.py':
+    case 'jlink_rtt.py':
+    case 'probe_rs_rtt.py':
+      return stdout.split(/\r?\n/u).some(line => {
+        const row = jsonRecord(line)
+        const text = row?.['text']
+        return typeof text === 'string' && text.trim() !== '' && (tool === 'serial_monitor.py'
+          ? row?.['event'] === 'data' : row?.['channel_type'] === 'rtt' && row['stream_type'] === 'text')
+      }) ? ['verify'] : []
+    default:
+      return []
+  }
 }
 
 export function checkCodingClaims(finalText: string, evidence: readonly ToolRunEvidence[]): ClaimGuardResult {
@@ -131,7 +212,9 @@ export function checkCodingClaims(finalText: string, evidence: readonly ToolRunE
       actions.add(claim.action)
     }
   }
-  const unsupported = [...actions].filter(action => !hasEvidence(evidence, action))
+  if (actions.size === 0) return { blocked: false, claims, actions: [], correction: '' }
+  const supported = new Set(evidence.flatMap(commandEvidence))
+  const unsupported = [...actions].filter(action => !supported.has(action))
   if (unsupported.length === 0) return { blocked: false, claims, actions: [...actions], correction: '' }
   const labels = [...new Set(unsupported.map(action => EVIDENCE_LABELS[action]))]
   return {

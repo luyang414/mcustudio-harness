@@ -1,4 +1,4 @@
-# Agent Desktop：测试与检查
+# McuStudio Harness：测试与检查
 
 ## 测试与检查
 
@@ -42,7 +42,7 @@
 
 依赖图从 Host 包导出解析到源码。桌面源码禁止加载 Host 启动模块，`main.ts` 必须用 `require.resolve` 解析 `process.ts` 对应的公开导出，其他桌面模块不能调用这个解析入口。Main 的既有业务依赖登记在 `.dependency-cruiser-known-violations.json`，迁移引用时删除对应条目，门禁拒绝过期条目。临时夹具验证入口缺失、直接加载、其他文件解析、未登记引用和过期条目。
 
-工作区声明检查递归扫描第一方 `packages/*/src`、`apps/*/src` 和桌面 `renderer/src`。DSH vendor 由构建与来源门禁覆盖。检查将静态可识别的 `@agent-desktop/*` 子路径归并到所属包，依据清单的包名、`dependencies`、`peerDependencies` 和 `optionalDependencies` 判定。临时夹具验证嵌套源码和 renderer 缺少声明时退出 1，已声明子路径和包内引用退出 0。
+工作区声明检查递归扫描第一方 `packages/*/src`、`apps/*/src` 和桌面 `renderer/src`。DSH vendor 由构建与来源门禁覆盖。检查将静态可识别的 `@mcustudio/*` 子路径归并到所属包，依据清单的包名、`dependencies`、`peerDependencies` 和 `optionalDependencies` 判定。临时夹具验证嵌套源码和 renderer 缺少声明时退出 1，已声明子路径和包内引用退出 0。
 
 用户明确要求桌面测试后，可用 Playwright `_electron` 驱动真实 Electron + utilityProcess Host + 可控 Pi provider，在无人工点击下断言界面行为（见 `dsh-queue-dock.spec.ts` 的真实排队条删除/插话断言）。分批运行步骤与每批覆盖见 [apps/desktop/e2e/README.md](../apps/desktop/e2e/README.md)。E2E 是独立命令 `pnpm test:e2e`（不在 `pnpm test` 内），需先 `pnpm build` 与 `pnpm desktop:dsh:build`，且**必须在真实图形桌面会话运行**：Electron 子进程要能开窗，沙箱或 CI 若设了 `ELECTRON_RUN_AS_NODE=1`（会被 Playwright 子进程继承）必须清掉，否则 `electron.launch()` 起不了窗口、`firstWindow` 超时。若执行环境禁止 `child_process` 的 stdio 管道捕获，Playwright 可能挂在 launch，需使用支持的桌面环境。`pnpm test:cdp`（`scripts/cdp-smoke.mjs`）用原生 CDP over WebSocket 直连真实窗口，同样仅在用户明确要求时运行；它接本机真实模型，只适合 UI/投影断言，不替代可控 provider 的功能验收。
 

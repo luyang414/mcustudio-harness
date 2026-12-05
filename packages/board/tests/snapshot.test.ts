@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { readApplicableBoard, readStoredBoard } from '@agent-desktop/board'
+import { readApplicableBoard, readStoredBoard } from '@mcustudio/board'
 
 it('keeps invalid config, missing bindings, and malformed bindings distinct', () => {
   const root = 'unused-project'

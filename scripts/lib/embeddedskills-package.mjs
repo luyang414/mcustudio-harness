@@ -5,7 +5,7 @@ const { files } = JSON.parse(readFileSync(new URL('../embeddedskills-files.json'
 const resourcePaths = Object.keys(files).filter(path => !path.startsWith('.github/')
   && !path.startsWith('.') && !path.split('/').includes('tests'))
 
-export const stagedEmbeddedSkills = 'node_modules/@agent-desktop/desktop-host/resources/embeddedskills'
+export const stagedEmbeddedSkills = 'node_modules/@mcustudio/desktop-host/resources/embeddedskills'
 
 export function missingEmbeddedSkillFiles(root) {
   return resourcePaths.filter(path => {

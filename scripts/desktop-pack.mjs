@@ -81,7 +81,7 @@ console.log('DESKTOP_PACK_STORE', store)
 
 // 1. 冻结锁文件的生产依赖暂存；--legacy 会重新解析依赖，禁止使用。
 const deploy = run('pnpm', [
-  '--filter', '@agent-desktop/desktop',
+  '--filter', '@mcustudio/desktop',
   '--config.node-linker=hoisted',
   '--store-dir', store,
   'deploy', '--prod', stage,
@@ -170,10 +170,10 @@ function verifyStage() {
   // 工作区包是纯 ESM（exports 只有 import 条件），CJS require.resolve 会误报。
   // 在 stage 目录里起一个 ESM 子进程做真实解析（-e 模块的 URL 以 cwd 为基准）。
   const packageNames = [
-    '@agent-desktop/board',
-    '@agent-desktop/desktop-host/entry',
-    '@agent-desktop/desktop-protocol',
-    '@agent-desktop/workspace-fs',
+    '@mcustudio/board',
+    '@mcustudio/desktop-host/entry',
+    '@mcustudio/desktop-protocol',
+    '@mcustudio/workspace-fs',
     '@earendil-works/pi-coding-agent',
     'koffi',
     '7z-wasm',
@@ -251,7 +251,7 @@ collect(output)
 const forbidden = [...files, ...Array.from(archiveEntries, path => join(archive, path))].filter(file => {
   const rel = relative(output, file)
   if (rel.endsWith('.tsbuildinfo') || rel.includes(`${sep}test-results${sep}`)) return true
-  const own = `${sep}node_modules${sep}@agent-desktop${sep}`
+  const own = `${sep}node_modules${sep}@mcustudio${sep}`
   if (!rel.includes(own)) return false
   return /(^|[\\/])(src|tests)[\\/]/.test(rel) || rel.endsWith('.ts') || rel.endsWith('.map')
 })
@@ -260,9 +260,9 @@ if (forbidden.length > 0) {
   fail(`packaged output contains ${forbidden.length} source/test file(s)`)
 }
 for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
-  'node_modules/@agent-desktop/board/lib/index.js',
-  'node_modules/@agent-desktop/desktop-host/lib/process.js',
-  'node_modules/@agent-desktop/workspace-fs/lib/index.js']) {
+  'node_modules/@mcustudio/board/lib/index.js',
+  'node_modules/@mcustudio/desktop-host/lib/process.js',
+  'node_modules/@mcustudio/workspace-fs/lib/index.js']) {
   if (!archiveEntries.has(required)) fail(`resources/app.asar is missing ${required}`)
 }
 if (archiveEntries.has(stagedEmbeddedSkills)) fail('embeddedskills must be shipped outside resources/app.asar')

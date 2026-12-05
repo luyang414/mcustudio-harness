@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { codingTurnChangesDiffAt, codingTurnChangesSummaryAt, parseHostResult, projectJournalMessages,
-  type CodingMessageView } from '@agent-desktop/desktop-protocol'
+  type CodingMessageView } from '@mcustudio/desktop-protocol'
 
 const summary = {
   turn: 2,

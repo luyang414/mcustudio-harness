@@ -1,6 +1,6 @@
 /** 会话上下文装配：把 context-engine 的装配器/Skills/Revision 收敛为一次可复用构建。 */
 
-import type { StatusBarState } from '@agent-desktop/context-engine'
+import type { StatusBarState } from '@mcustudio/context-engine'
 import {
   ContextAssembler,
   SkillCatalog,
@@ -12,7 +12,7 @@ import {
   type McpServerRevision,
   type RevisionStore,
   type ToolRevision,
-} from '@agent-desktop/context-engine'
+} from '@mcustudio/context-engine'
 
 export interface SessionContextOptions {
   /** 静态系统提示词基座；不得含时间戳/租户/模式开关。 */

@@ -1,7 +1,7 @@
 import { closeSync, openSync, readSync, statSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@agent-desktop/event-store'
+import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@mcustudio/event-store'
 import type {
   AgentBeforeSettleEvent,
   AgentSessionEvent,

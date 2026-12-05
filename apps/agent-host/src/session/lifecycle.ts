@@ -1,4 +1,4 @@
-import type { CodingAgentPresetErrorCode } from '@agent-desktop/desktop-protocol'
+import type { CodingAgentPresetErrorCode } from '@mcustudio/desktop-protocol'
 import { resolveRequestedAgentPreset, resolveSavedAgentPreset, type AgentPresetDefinition } from '../agent-presets/index.js'
 import type { CodingSessionIndexRow } from '../coding-session-catalog.js'
 

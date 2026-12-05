@@ -1,5 +1,5 @@
-import type { CodingActionContext } from '@agent-desktop/desktop-protocol'
-import type { BoardBinding, Protel2Component } from '@agent-desktop/board'
+import type { CodingActionContext } from '@mcustudio/desktop-protocol'
+import type { BoardBinding, Protel2Component } from '@mcustudio/board'
 import type { HardwareDraft, ProjectBuildTarget } from '../project-details.js'
 import type { BoardMcuConnections } from './mcu-connections.js'
 

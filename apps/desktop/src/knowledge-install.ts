@@ -1,4 +1,4 @@
-import { readKnowledgeContents, type KnowledgeSkillManifest, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@agent-desktop/desktop-host/knowledge'
+import { readKnowledgeContents, type KnowledgeSkillManifest, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 

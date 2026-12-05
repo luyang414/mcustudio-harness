@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/runtime-pi",
+  "name": "@mcustudio/runtime-pi",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,8 +15,8 @@
     "lib"
   ],
   "dependencies": {
-    "@agent-desktop/event-store": "workspace:*",
-    "@agent-desktop/runtime-contracts": "workspace:*",
+    "@mcustudio/event-store": "workspace:*",
+    "@mcustudio/runtime-contracts": "workspace:*",
     "@earendil-works/pi-coding-agent": "1.8.0",
     "yaml": "2.9.0"
   }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import type { CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
+import type { CodingQueueRecovery } from '@mcustudio/desktop-protocol'
 import { copyQueueRecoveryOriginal, queueRecoveryPanelView } from './queue-recovery.ts'
 import css from './QueueRecoveryPanel.module.css'
 

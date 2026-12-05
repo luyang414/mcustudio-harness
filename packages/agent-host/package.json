@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/agent-host",
+  "name": "@mcustudio/agent-host",
   "version": "0.0.0",
   "private": true,
   "type": "module",
@@ -15,20 +15,20 @@
     "lib"
   ],
   "dependencies": {
-    "@agent-desktop/verifier": "workspace:*",
-    "@agent-desktop/event-store": "workspace:*",
-    "@agent-desktop/proposal-store": "workspace:*",
-    "@agent-desktop/policy-engine": "workspace:*",
-    "@agent-desktop/tool-registry": "workspace:*",
-    "@agent-desktop/approval-service": "workspace:*",
-    "@agent-desktop/sandbox": "workspace:*",
-    "@agent-desktop/runtime-pi": "workspace:*",
-    "@agent-desktop/context-engine": "workspace:*",
-    "@agent-desktop/runtime-contracts": "workspace:*",
-    "@agent-desktop/workspace-fs": "workspace:*",
+    "@mcustudio/verifier": "workspace:*",
+    "@mcustudio/event-store": "workspace:*",
+    "@mcustudio/proposal-store": "workspace:*",
+    "@mcustudio/policy-engine": "workspace:*",
+    "@mcustudio/tool-registry": "workspace:*",
+    "@mcustudio/approval-service": "workspace:*",
+    "@mcustudio/sandbox": "workspace:*",
+    "@mcustudio/runtime-pi": "workspace:*",
+    "@mcustudio/context-engine": "workspace:*",
+    "@mcustudio/runtime-contracts": "workspace:*",
+    "@mcustudio/workspace-fs": "workspace:*",
     "image-dimensions": "2.6.0"
   },
   "devDependencies": {
-    "@agent-desktop/mcp-client": "workspace:*"
+    "@mcustudio/mcp-client": "workspace:*"
   }
 }

@@ -70,14 +70,14 @@ function allowedCommand(pending) {
     if (argv[0] === '-m' && /^json\.tool$/u.test(argv[1] ?? '')) return true
     if (cIndex >= 0) {
       const code = argv.slice(cIndex + 1).join(' ')
-      const evidenceWrite = /\.embeddedskills[\\/]evidence/iu.test(code)
+      const evidenceWrite = /\.mcustudio[\\/]embeddedskills[\\/]evidence/iu.test(code)
       const pyocdTargets = /subprocess\.(?:check_output|run)\([^)]*['"]-m['"]\s*,\s*['"]pyocd['"]/iu.test(code)
         && /\b(?:list|targets)\b/iu.test(code)
       const dangerous = /(?:subprocess|os\.system|os\.popen|os\.remove|os\.unlink|os\.rename|os\.replace|write_text|write_bytes|shutil\.(?!which|copy|copyfile|copy2)|socket|urllib|requests|eval\(|exec\()/iu.test(code)
       const unsafeWrite = /(?:open\([^)]*,\s*['"][^'"]*[wax]|\.write\(|\.truncate\()/iu.test(code) && !evidenceWrite
       return (!dangerous || pyocdTargets) && !unsafeWrite
     }
-    if (joined.includes('.embeddedskills/') && /\.py(?:\s|$)/u.test(joined)) return true
+    if (/\.mcustudio[\\/]embeddedskills[\\/]/u.test(joined) && /\.py(?:\s|$)/u.test(joined)) return true
     if (/\.py(?:\s|$)/u.test(joined) && !/[a-z]:[\\/]/iu.test(joined)) return true
     return ((joined.includes(SKILL_ROOT) || joined.includes('/embeddedskills/')) && /\.py(?:\s|$)/u.test(joined)) || joined.includes('-m pyocd')
   }
@@ -176,7 +176,7 @@ async function decideAll(cdp, seen, snapshot) {
 
 function projectConfig(project, name) {
   const config = PROJECTS[name]
-  const path = join(project, '.embeddedskills', 'config.json')
+  const path = join(project, '.mcustudio', 'embeddedskills', 'config.json')
   let current = {}
   if (existsSync(path)) {
     try { current = JSON.parse(readFileSync(path, 'utf8')) } catch { current = {} }
@@ -192,7 +192,7 @@ function projectConfig(project, name) {
       keil: { project: 'MDK-ARM/Project.uvprojx', target: 'Project' },
       pyocd: { target: 'PY32F072xB', pack, probe, frequency: 1000000 },
     },
-    keil: { project: 'MDK-ARM/Project.uvprojx', target: 'Project', log_dir: '.embeddedskills/build' },
+    keil: { project: 'MDK-ARM/Project.uvprojx', target: 'Project', log_dir: '.mcustudio/embeddedskills/build' },
     pyocd: { target: 'PY32F072xB', pack, probe, frequency: 1000000, gdb_port: 3333 },
     serial: { port: com, baudrate: config.baud, bytesize: 8, parity: 'none', stopbits: 1 },
   }
@@ -215,7 +215,7 @@ function promptFor(name) {
     '只能使用工作区工具；每一步都要保留真实命令回执、JSON、日志或原始字节作为证据。',
     '先 read_skill 读取 firmware-workflow、keil、pyocd、terminal-session、serial 的说明，再按实际工具执行；不要修改工程源码，不要 mass erase。',
     'exec_command 一律使用 workspace-write；embeddedskills 目录在工作区外，但只读执行技能脚本是允许的，不要使用 danger-full-access。',
-    '工作区 .embeddedskills/config.json 和用户级 embeddedskills/tools.json 已给出已验证的工程、Target、Pack、探针和串口配置；直接信任并复用，不要反复探测环境。',
+    '工作区 .mcustudio/embeddedskills/config.json 和用户级 embeddedskills/tools.json 已给出已验证的工程、Target、Pack、探针和串口配置；直接信任并复用，不要反复探测环境。',
     `已知工具：Python=${python}，UV4=${uv4}，arm-none-eabi-gdb=${gdb}；pyOCD 通过 “python -m pyocd” 使用，不要求 pyocd.exe。如果路径可用就直接使用，不要安装或修改系统工具。`,
     '编译：Keil MDK-ARM/Project.uvprojx 的 Project Target，确认 0 errors，产物为 MDK-ARM/Output/Project.hex 和 .axf。',
     `烧录：pyOCD，target PY32F072xB，pack ${pack}，探针 ${probe}，烧录后复位。`,
@@ -229,7 +229,7 @@ async function runModel(name) {
   const evidence = join(output, name)
   mkdirSync(evidence, { recursive: true })
   const project = await prepare(root, name)
-  if (discovery) rmSync(join(project, '.embeddedskills'), { recursive: true, force: true })
+  if (discovery) rmSync(join(project, '.mcustudio', 'embeddedskills'), { recursive: true, force: true })
   else projectConfig(project, name)
   const before = sourceHashes(project)
   let discoveryInfo
@@ -393,7 +393,7 @@ async function runModel(name) {
       const commandText = approved.join('\n')
       const workspaceConfig = (() => {
         try {
-          return JSON.parse(readFileSync(join(project, '.embeddedskills', 'config.json'), 'utf8'))
+          return JSON.parse(readFileSync(join(project, '.mcustudio', 'embeddedskills', 'config.json'), 'utf8'))
         } catch { return {} }
       })()
       const configuredPort = workspaceConfig?.serial?.port

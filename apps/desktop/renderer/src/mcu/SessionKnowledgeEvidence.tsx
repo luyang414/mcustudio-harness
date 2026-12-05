@@ -1,7 +1,7 @@
 import {
   knowledgeQueryEvidenceAt, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult,
   type KnowledgeEvidenceRef, type KnowledgeQueryEvidence,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import css from './WorkspacePanels.module.css'
 import { KnowledgeEvidenceView } from './KnowledgeEvidenceView'

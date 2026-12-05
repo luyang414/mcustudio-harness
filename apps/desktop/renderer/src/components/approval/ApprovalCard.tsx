@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import type { ApprovalView } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView } from '@mcustudio/desktop-protocol'
 import { DiffBlock } from '../diff/DiffBlock'
 import type { ApprovalWarningContent } from './approval-warning'
 import { ApprovalWarning } from './ApprovalWarning'

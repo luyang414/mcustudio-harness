@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { ApprovalLedger } from '@agent-desktop/runtime-pi'
+import { ApprovalLedger } from '@mcustudio/runtime-pi'
 import { createCodingTools } from '../src/coding-tools.ts'
 
 function tools(mode: 'read-only' | 'workspace-write' = 'workspace-write', planMode = false) {

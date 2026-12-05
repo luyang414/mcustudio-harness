@@ -2,10 +2,10 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { SemanticEventStore } from '@agent-desktop/event-store'
-import { defaultToolRegistry } from '@agent-desktop/tool-registry'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { filePrecondition, nonePrecondition, ProposalError, ProposalStore } from '@agent-desktop/proposal-store'
+import { SemanticEventStore } from '@mcustudio/event-store'
+import { defaultToolRegistry } from '@mcustudio/tool-registry'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import { filePrecondition, nonePrecondition, ProposalError, ProposalStore } from '@mcustudio/proposal-store'
 import { ApprovalService, type ApprovalChannel } from '../src/index.ts'
 
 const roots: string[] = []
@@ -26,7 +26,7 @@ afterEach(() => {
   }
 })
 
-function harness(channel: ApprovalChannel, timeoutMs = 5000, onApply?: (proposal: import('@agent-desktop/proposal-store').Proposal) => void) {
+function harness(channel: ApprovalChannel, timeoutMs = 5000, onApply?: (proposal: import('@mcustudio/proposal-store').Proposal) => void) {
   const workspace = temp('mcu-ws-')
   const proposals = ProposalStore.open(temp('mcu-prop-'))
   const events = SemanticEventStore.open(temp('mcu-evt-'))

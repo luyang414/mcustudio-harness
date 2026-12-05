@@ -8,7 +8,7 @@ import { isUtf8 } from 'node:buffer'
 import { createHash, randomUUID } from 'node:crypto'
 import { closeSync, constants, existsSync, fchmodSync, fstatSync, fsyncSync, linkSync, lstatSync, openSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync, type BigIntStats } from 'node:fs'
 import { join } from 'node:path'
-import { readBoardBinding, type BoardBinding } from '@agent-desktop/board'
+import { readBoardBinding, type BoardBinding } from '@mcustudio/board'
 import {
   PROJECT_DETAIL_TEXT_LIMIT, PROJECT_LIBRARY_TYPES,
   type HardwareDraft, type ProjectDetails, type ProjectDetailsPatch, type ProjectDetailsSaveResult, type ProjectDetailsSnapshot,
@@ -17,7 +17,7 @@ import {
 import { inspectProjectFiles } from './project-mcu.js'
 
 export type { HardwareDraft, ProjectDetails, ProjectDetailsPatch } from './project-details.js'
-export { readProjectClockInputs, readProjectClockSnapshot } from '@agent-desktop/desktop-host/knowledge'
+export { readProjectClockInputs, readProjectClockSnapshot } from '@mcustudio/desktop-host/knowledge'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

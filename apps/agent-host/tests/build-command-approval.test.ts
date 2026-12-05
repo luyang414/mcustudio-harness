@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { ApprovalRequest } from '@agent-desktop/runtime-pi'
+import type { ApprovalRequest } from '@mcustudio/runtime-pi'
 import { describe, expect, it } from 'vitest'
 import { buildCommandApproval } from '../src/build-command-approval.js'
 import { requiresDeviceApproval } from '../src/command-approval.js'

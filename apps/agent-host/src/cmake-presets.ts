@@ -1,6 +1,6 @@
 import { lstatSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { workspacePath } from '@agent-desktop/workspace-fs'
+import { workspacePath } from '@mcustudio/workspace-fs'
 
 type Preset = {
   name?: unknown

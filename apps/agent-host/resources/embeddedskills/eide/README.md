@@ -43,16 +43,16 @@ Claude Code skill，驱动 EIDE (Embedded IDE) 进行工程扫描、构建配置
 | `toolchain_prefix` | 否 | size 分析用的工具链前缀，默认 `arm-none-eabi-` |
 | `operation_mode` | 否 | `1` 直接执行 / `2` 输出风险摘要 / `3` 执行前确认 |
 
-### 工程级配置（workspace/.embeddedskills/config.json）
+### 工程级配置（workspace/.mcustudio/embeddedskills/config.json）
 
-工程级共享配置保存在工作区的 `.embeddedskills/config.json` 中：
+工程级共享配置保存在工作区的 `.mcustudio/embeddedskills/config.json` 中：
 
 ```json
 {
   "eide": {
     "project": "",
     "config": "",
-    "log_dir": ".embeddedskills/build"
+    "log_dir": ".mcustudio/embeddedskills/build"
   }
 }
 ```
@@ -61,14 +61,14 @@ Claude Code skill，驱动 EIDE (Embedded IDE) 进行工程扫描、构建配置
 |------|------|
 | `project` | 默认工程根目录（相对 workspace，包含 `.eide/eide.yml`） |
 | `config` | 默认构建配置名称 |
-| `log_dir` | 构建日志输出目录，默认 `.embeddedskills/build` |
+| `log_dir` | 构建日志输出目录，默认 `.mcustudio/embeddedskills/build` |
 
 ### 参数解析优先级
 
 参数解析顺序（从高到低）：
 1. CLI 显式参数
-2. 工程级配置（.embeddedskills/config.json）
-3. .embeddedskills/state/eide.json（上次构建记录）
+2. 工程级配置（.mcustudio/embeddedskills/config.json）
+3. .mcustudio/embeddedskills/state/eide.json（上次构建记录）
 4. 搜索/询问
 
 工具路径依次读取 CLI、本机配置和 PATH。

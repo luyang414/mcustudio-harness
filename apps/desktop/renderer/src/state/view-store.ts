@@ -1,7 +1,7 @@
 /** 只读视图 store：renderer 只按 viewRevision 合并，不比较 Host 的 seq。 */
 
 import { useSyncExternalStore } from 'react'
-import { decideView, type DesktopView, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { decideView, type DesktopView, type SnapshotV1 } from '@mcustudio/desktop-protocol'
 import type { McuDesktopApi } from '../api'
 import { bindDesktopView } from '../adapters/desktop-client/binding'
 

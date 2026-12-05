@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { boundJournalRecords, journalRecordIdentity, type CodingQueryResult, type CodingJournalRecord, type DesktopView } from '@agent-desktop/desktop-protocol'
+import { boundJournalRecords, journalRecordIdentity, type CodingQueryResult, type CodingJournalRecord, type DesktopView } from '@mcustudio/desktop-protocol'
 import { createDshTransport } from '../src/adapters/desktop-client/transport'
 
 const row: CodingJournalRecord = { type: 'event', event: { type: 'user/message', seq: 1, time: 1, data: { id: 'u', source: { kind: 'user' }, content: [{ type: 'text', text: 'saved' }] } } }

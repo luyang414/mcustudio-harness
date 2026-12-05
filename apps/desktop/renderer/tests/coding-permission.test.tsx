@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it } from 'vitest'
-import type { SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import type { SnapshotV1 } from '@mcustudio/desktop-protocol'
 import { CodingApp } from '../src/components/coding/CodingApp'
 
 it('兼容桌面顶部准确显示完全权限', () => {

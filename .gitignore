@@ -19,7 +19,7 @@ coverage/
 apps/desktop/renderer-dist/
 /.dsh-reference/
 .mcu-desktop/
-/.embeddedskills/
+/.mcustudio/
 .turbo/
 .pnpm-store/
 *.tsbuildinfo

@@ -1,6 +1,6 @@
 /** Local presentation layer: derive risk-notice copy from the frozen approval view. */
 
-import type { ApprovalView, EnforcementLevel } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView, EnforcementLevel } from '@mcustudio/desktop-protocol'
 
 export interface ApprovalWarningContent {
   readonly label: string

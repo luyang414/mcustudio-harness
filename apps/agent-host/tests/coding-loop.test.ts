@@ -1,4 +1,4 @@
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { thinkingLevelsOf } from '@mcustudio/runtime-pi'
 /** 真实 Coding 开发闭环：读 → 改 → 跑 → 诊断 → 修复。 */
 
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'

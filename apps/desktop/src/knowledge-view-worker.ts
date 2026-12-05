@@ -3,7 +3,7 @@ import { parentPort, workerData } from 'node:worker_threads'
 import {
   KnowledgeSkillStore,
   readInstalledKnowledgeViews,
-} from '@agent-desktop/desktop-host/knowledge'
+} from '@mcustudio/desktop-host/knowledge'
 import { knowledgeViewOptions, type KnowledgeViewWorkerData } from './knowledge-view-worker-input.js'
 
 const input = workerData as KnowledgeViewWorkerData

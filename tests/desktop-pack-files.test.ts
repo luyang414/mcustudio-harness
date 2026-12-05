@@ -76,7 +76,7 @@ it('cleans generated desktop and shared package outputs before a release build',
 it('rejects retired staged files and requires the new query executor and reviews', () => {
   const run = createRunTemp('pack')
   try {
-    const host = 'node_modules/@agent-desktop/desktop-host'
+    const host = 'node_modules/@mcustudio/desktop-host'
     const current = [`${host}/lib/knowledge/query-executor.js`, `${host}/resources/knowledge-reviews.json`]
     expect(missingKnowledgeFiles(run.path)).toEqual(current)
     writeFiles(run.path, [...current, 'lib/project-mcu.js', `${host}/resources/embeddedskills/example/script.py`])
@@ -86,7 +86,7 @@ it('rejects retired staged files and requires the new query executor and reviews
     const obsolete = [
       'lib/knowledge-browser.js',
       `${host}/lib/knowledge/runtime.js`,
-      'node_modules/@agent-desktop/desktop-protocol/lib/project-knowledge.d.ts',
+      'node_modules/@mcustudio/desktop-protocol/lib/project-knowledge.d.ts',
     ]
     writeFiles(run.path, obsolete)
     expect(obsoleteKnowledgeFiles(run.path)).toEqual(obsolete)

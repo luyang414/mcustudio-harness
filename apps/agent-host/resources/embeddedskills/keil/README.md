@@ -34,16 +34,16 @@ Claude Code skill，驱动 Keil MDK 进行工程扫描、Target 枚举、编译�
 | `uv4_exe` | 是 | UV4.exe 完整路径 |
 | `operation_mode` | 否 | `1` 直接执行 / `2` 输出风险摘要 / `3` 执行前确认 |
 
-### 工程级配置（workspace/.embeddedskills/config.json）
+### 工程级配置（workspace/.mcustudio/embeddedskills/config.json）
 
-工程级共享配置保存在工作区的 `.embeddedskills/config.json` 中：
+工程级共享配置保存在工作区的 `.mcustudio/embeddedskills/config.json` 中：
 
 ```json
 {
   "keil": {
     "project": "",
     "target": "",
-    "log_dir": ".embeddedskills/build"
+    "log_dir": ".mcustudio/embeddedskills/build"
   }
 }
 ```
@@ -52,14 +52,14 @@ Claude Code skill，驱动 Keil MDK 进行工程扫描、Target 枚举、编译�
 |------|------|
 | `project` | 默认工程路径（相对 workspace） |
 | `target` | 默认 Target 名称 |
-| `log_dir` | 构建日志输出目录，默认 `.embeddedskills/build` |
+| `log_dir` | 构建日志输出目录，默认 `.mcustudio/embeddedskills/build` |
 
 ### 参数解析优先级
 
 参数解析顺序（从高到低）：
 1. CLI 显式参数
-2. 工程级配置（.embeddedskills/config.json）
-3. .embeddedskills/state/keil.json（上次构建记录）
+2. 工程级配置（.mcustudio/embeddedskills/config.json）
+3. .mcustudio/embeddedskills/state/keil.json（上次构建记录）
 4. 搜索/询问
 
 用户工具配置、本机配置和 UV4 发现顺序见 [Skill 配置](SKILL.md#配置)。

@@ -32,7 +32,7 @@ function run(command, args, cwd) {
 function build(label) {
   const result = run('python', [
     buildScript, 'rebuild', '--uv4', uv4, '--project', projectFile,
-    '--target', 'Project', '--workspace', projectRoot, '--log-dir', join(projectRoot, '.embeddedskills', 'build'), '--json',
+    '--target', 'Project', '--workspace', projectRoot, '--log-dir', join(projectRoot, '.mcustudio', 'embeddedskills', 'build'), '--json',
   ], projectRoot)
   const text = (result.stdout ?? '').trim()
   if (result.status !== 0) throw new Error(`${label} build failed (${result.status}):\n${text}\n${result.stderr ?? ''}`)

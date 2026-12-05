@@ -2,7 +2,7 @@
 
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
-import { optionalAbsolutePath, workspaceIdForRoot } from '@agent-desktop/workspace-fs'
+import { optionalAbsolutePath, workspaceIdForRoot } from '@mcustudio/workspace-fs'
 import { sessionFileFor } from './coding-session-catalog.js'
 import { resolveStateRoot } from './state-root.js'
 import {
@@ -16,23 +16,23 @@ import {
   type SessionContextBuild,
   type TranscriptMessage,
   type VerificationView,
-} from '@agent-desktop/agent-host'
-import { RevisionStore } from '@agent-desktop/context-engine'
+} from '@mcustudio/agent-host'
+import { RevisionStore } from '@mcustudio/context-engine'
 import { MAX_LOG_BYTES, type ApprovalView as ProtocolApprovalView, type BuildView, type CodingAttachmentError, type CodingAttachmentStage,
-  type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingView, type FileEntryView } from '@agent-desktop/desktop-protocol'
-import { SemanticEventStore } from '@agent-desktop/event-store'
-import { loadMcpConfig, McpManager } from '@agent-desktop/mcp-client'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { ProposalStore } from '@agent-desktop/proposal-store'
+  type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingView, type FileEntryView } from '@mcustudio/desktop-protocol'
+import { SemanticEventStore } from '@mcustudio/event-store'
+import { loadMcpConfig, McpManager } from '@mcustudio/mcp-client'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import { ProposalStore } from '@mcustudio/proposal-store'
 import {
   createModelBinding,
   readModelConfig,
   type ModelBinding,
   type ModelProviderConfig,
-} from '@agent-desktop/runtime-pi'
-import { resolveExecutable, type SandboxEnforcement, type SandboxMode } from '@agent-desktop/sandbox'
-import { toolsForMode, type SessionMode } from '@agent-desktop/tool-registry'
-import { isTerminal, type SuccessContract } from '@agent-desktop/verifier'
+} from '@mcustudio/runtime-pi'
+import { resolveExecutable, type SandboxEnforcement, type SandboxMode } from '@mcustudio/sandbox'
+import { toolsForMode, type SessionMode } from '@mcustudio/tool-registry'
+import { isTerminal, type SuccessContract } from '@mcustudio/verifier'
 import { commandKey, loadWorkspaceContract } from './contract.js'
 
 export type HostServiceMode = 'demo' | 'workspace'
@@ -96,7 +96,7 @@ export interface HostService {
   /** 提交一轮任务：每个任务是一个新 Run，沿用同一 Session 的 transcript。 */
   prompt(text: string, attachments?: readonly string[]): Promise<boolean>
   /** 只受理不等待：RPC 用它在模型运行期间仍能响应停止与审批。 */
-  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string; skillError?: 'skill-unavailable'; submissionError?: import('@agent-desktop/desktop-protocol').CodingSubmissionError }>
+  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string; skillError?: 'skill-unavailable'; submissionError?: import('@mcustudio/desktop-protocol').CodingSubmissionError }>
   stageAttachment?(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment?(attachmentId: string): CodingImageBytes | undefined
   submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable' }>
@@ -119,13 +119,13 @@ export interface HostService {
   goalResume?(ref: { id: string; revision: number }): Promise<CodingGoalView | undefined>
   goalClear?(ref: { id: string; revision: number }): Promise<{ id: string; revision: number } | undefined>
   setPlanMode?(active: boolean): Promise<boolean>
-  codingQuery?(query: import('@agent-desktop/desktop-protocol').CodingQuery, trustedWorkspaces: readonly import('./coding-session-queries.js').CodingQueryWorkspace[], signal?: AbortSignal): Promise<import('@agent-desktop/desktop-protocol').CodingQueryResult>
+  codingQuery?(query: import('@mcustudio/desktop-protocol').CodingQuery, trustedWorkspaces: readonly import('./coding-session-queries.js').CodingQueryWorkspace[], signal?: AbortSignal): Promise<import('@mcustudio/desktop-protocol').CodingQueryResult>
   answerQuestion?(input: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
   cancelQuestion?(ref: import('../../../packages/desktop-protocol/src/coding-questions.js').CodingQuestionRef): Promise<boolean>
-  updateQueue?(itemId: string, action: import('@agent-desktop/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
+  updateQueue?(itemId: string, action: import('@mcustudio/desktop-protocol').CodingQueueAction): Promise<{ accepted: true } | { code: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed' }>
   acknowledgeQueueRecovery?(input: { recoveryId: string; revision: number }): Promise<boolean>
   forkSession?(sourceMessageId: string): Promise<string | undefined>
-  feedback?(request: import('@agent-desktop/desktop-protocol').CodingFeedbackRequest): Promise<import('@agent-desktop/desktop-protocol').CodingFeedbackResult>
+  feedback?(request: import('@mcustudio/desktop-protocol').CodingFeedbackRequest): Promise<import('@mcustudio/desktop-protocol').CodingFeedbackResult>
   /** Coding 模式的会话管理；旧 chat/task 不提供。 */
   createSession?(name?: string, agentPreset?: string): Promise<string | undefined>
   switchSession?(sessionId: string, agentPreset?: string): Promise<boolean>
@@ -136,9 +136,9 @@ export interface HostService {
   readFile?(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
   previewRevert?(): Promise<import('../../../packages/desktop-protocol/src/coding-changes.js').CodingChangePreview>
   revertChanges?(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
-  turnChangesList?(): Promise<readonly { readonly seq: number; readonly summary: import('@agent-desktop/desktop-protocol').CodingTurnChangesSummary }[]>
-  turnChangesSummary?(seq: number): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesSummary | undefined>
-  turnChangesDiff?(seq: number, index: number): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesDiff | undefined>
+  turnChangesList?(): Promise<readonly { readonly seq: number; readonly summary: import('@mcustudio/desktop-protocol').CodingTurnChangesSummary }[]>
+  turnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummary | undefined>
+  turnChangesDiff?(seq: number, index: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiff | undefined>
   compactContext?(instructions?: string): Promise<boolean>
   terminalOpen?(): Promise<{ id: string }>
   terminalInput?(data: string): Promise<boolean>
@@ -148,19 +148,19 @@ export interface HostService {
   searchFiles?(query: string, path?: string): Promise<{ matches: readonly string[]; truncated: boolean }>
   readCommandOutput?(toolCallId: string): Promise<{ command: string; exitCode: number | null; stdout: string; stderr: string } | undefined>
   listModels?(): Promise<readonly { providerId: string; modelId: string; name: string }[]>
-  modelCatalog?(): Promise<readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]>
+  modelCatalog?(): Promise<readonly import('@mcustudio/runtime-pi').ModelCatalogEntryView[]>
   refreshModelCatalog?(providerId?: string): Promise<{
-    readonly models: readonly import('@agent-desktop/runtime-pi').ModelCatalogEntryView[]
+    readonly models: readonly import('@mcustudio/runtime-pi').ModelCatalogEntryView[]
     readonly aborted: boolean
     readonly failedProviders: readonly string[]
   }>
-  providerStatus?(): Promise<import('@agent-desktop/runtime-pi').ProviderStatusReportView>
+  providerStatus?(): Promise<import('@mcustudio/runtime-pi').ProviderStatusReportView>
   setProviderApiKey?(providerId: string, apiKey: string): Promise<boolean>
   clearProviderCredential?(providerId: string): Promise<boolean>
-  listCustomEndpoints?(): readonly import('@agent-desktop/runtime-pi').CustomEndpointView[]
-  saveCustomEndpoint?(input: import('@agent-desktop/runtime-pi').SaveCustomEndpointInput): import('@agent-desktop/runtime-pi').CustomEndpointView
-  removeCustomEndpoint?(id: string): readonly import('@agent-desktop/runtime-pi').CustomEndpointView[]
-  probeCustomEndpoint?(baseUrl: string, apiKey?: string): Promise<readonly import('@agent-desktop/runtime-pi').CustomEndpointModelView[]>
+  listCustomEndpoints?(): readonly import('@mcustudio/runtime-pi').CustomEndpointView[]
+  saveCustomEndpoint?(input: import('@mcustudio/runtime-pi').SaveCustomEndpointInput): import('@mcustudio/runtime-pi').CustomEndpointView
+  removeCustomEndpoint?(id: string): readonly import('@mcustudio/runtime-pi').CustomEndpointView[]
+  probeCustomEndpoint?(baseUrl: string, apiKey?: string): Promise<readonly import('@mcustudio/runtime-pi').CustomEndpointModelView[]>
   dispose(): Promise<void>
 }
 

@@ -8,8 +8,8 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { relative } from 'node:path'
 import { createInterface } from 'node:readline'
-import { MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
-import { workspacePath } from '@agent-desktop/workspace-fs'
+import { MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@mcustudio/runtime-pi'
+import { workspacePath } from '@mcustudio/workspace-fs'
 
 export const MAX_READ_LINES = 2000
 const OUTPUT_BYTES = 48 * 1024

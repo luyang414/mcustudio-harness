@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, projectJournalMessages, type CodingJournalRecord, type CodingMessageView, type CodingQuestionView, type CodingView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, projectJournalMessages, type CodingJournalRecord, type CodingMessageView, type CodingQuestionView, type CodingView } from '@mcustudio/desktop-protocol'
 import { permissionOptions } from './permissions.js'
 
 type Event = { readonly seq: number; readonly type: string; readonly time: number; readonly data: Record<string, unknown>; readonly surfaceOp?: 'append' }
@@ -48,11 +48,15 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
   const model = coding.model?.configured === true ? { provider: coding.model.providerId, model: coding.model.modelId,
     ...(coding.model.reasoningEffort === undefined ? {} : { reasoningEffort: coding.model.reasoningEffort }) } : null
   const usage = tokenUsage(coding)
-  // DSH 队列条读取 inbox.next-turn；每行 source.rpcId 匹配对应提交的 requestId 才会让「发送中」回声退役。
-  const turnRows = (coding.queue?.items ?? []).map(item => {
+  // DSH only steers next-turn rows. Keep accepted steering in next-step so its submission echo can settle.
+  const turnRows = []
+  const stepRows = []
+  for (const item of coding.queue?.items ?? []) {
     const rpcId = item.requestId ?? queueRpcIds.get(item.text)
-    return { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
-  })
+    const row = { id: item.id, source: { kind: 'user', ...(rpcId === undefined ? {} : { rpcId }) }, content: [{ type: 'text', text: item.text }] }
+    if (item.lane === 'steer') stepRows.push(row)
+    else turnRows.push(row)
+  }
   const userQuestions = {
     active: (coding.questions ?? []).filter(row => row.status === 'waiting').map(row => ({ callId: row.callId,
       questions: dshQuestionItems(row),
@@ -87,7 +91,7 @@ export function sessionProjection(coding: CodingView, asOfSeq = -1, queueRpcIds:
     todos: coding.todos ?? [],
     userQuestions,
     ...(usage === undefined ? {} : { tokenUsage: usage }),
-    inbox: { 'next-turn': turnRows, 'next-step': [], ...(coding.queue?.recovery === undefined ? {} : { localQueueRecovery: coding.queue.recovery }) },
+    inbox: { 'next-turn': turnRows, 'next-step': stepRows, ...(coding.queue?.recovery === undefined ? {} : { localQueueRecovery: coding.queue.recovery }) },
   } }
 }
 

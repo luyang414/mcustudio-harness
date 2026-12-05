@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, rmSync, wr
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
-import type { ProjectCreationRequest } from '@agent-desktop/desktop-protocol'
+import type { ProjectCreationRequest } from '@mcustudio/desktop-protocol'
 import {
   ProjectCreationService,
   readProjectCreationReceipt,
@@ -284,7 +284,7 @@ describe('Main 工程创建服务', () => {
     expect(readProjectCreationReceipt(projectRoot)).not.toBeNull()
   })
 
-  it('保留模板提供的 .gitignore，取消预览时不执行 Git', async () => {
+  it('保留模板提供的 .gitignore 内容并补齐技能忽略项，取消预览时不执行 Git', async () => {
     const runGitInit = vi.fn(async () => {})
     const generator = fakeGenerator({ onCreate: ({ projectRoot }) => {
       mkdirSync(projectRoot, { recursive: true })
@@ -300,7 +300,13 @@ describe('Main 工程创建服务', () => {
     const preview = await service.preview(input, gitContext)
     if (preview.status !== 'ok') throw new Error(preview.message)
     expect(await service.create(preview.preview.previewId, gitContext)).toMatchObject({ status: 'ok' })
-    expect(readFileSync(join(preview.preview.projectRoot, '.gitignore'), 'utf8')).toBe('/custom-output/\n')
+    const ignore = readFileSync(join(preview.preview.projectRoot, '.gitignore'), 'utf8')
+    expect(ignore).toContain('/custom-output/')
+    expect(ignore).toContain('/.mcustudio/embeddedskills/state/')
+    expect(ignore).toContain('/.mcustudio/embeddedskills/build/')
+    expect(ignore).toContain('/.mcustudio/embeddedskills/logs/')
+    expect(ignore).toContain('/.mcustudio/embeddedskills/evidence/')
+    expect(ignore).toContain('/.mcustudio/embeddedskills/*.lock')
     expect(runGitInit).toHaveBeenCalledTimes(1)
   })
 

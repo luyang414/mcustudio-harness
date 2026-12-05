@@ -1,9 +1,9 @@
 /** 桌面审批台：把 ApprovalChannel 变成可查询、可决策的队列，并暴露只读快照。 */
 
-import type { ApprovalChannel, ApprovalPrompt } from '@agent-desktop/approval-service'
-import type { SandboxEnforcement } from '@agent-desktop/sandbox'
-import type { HostStateHooks } from '@agent-desktop/runtime-contracts'
-import type { RunState } from '@agent-desktop/verifier'
+import type { ApprovalChannel, ApprovalPrompt } from '@mcustudio/approval-service'
+import type { SandboxEnforcement } from '@mcustudio/sandbox'
+import type { HostStateHooks } from '@mcustudio/runtime-contracts'
+import type { RunState } from '@mcustudio/verifier'
 import {
   createHostComposition,
   type HostComposition,

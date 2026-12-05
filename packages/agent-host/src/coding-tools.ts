@@ -8,11 +8,11 @@ import {
   wrapUntrusted,
   type HostToolResult,
   type ToolDefinition,
-} from '@agent-desktop/runtime-pi'
-import { CommandAbortedError, CommandExecutor, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, validateCommandTimeout, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@agent-desktop/sandbox'
+} from '@mcustudio/runtime-pi'
+import { CommandAbortedError, CommandExecutor, DEFAULT_COMMAND_TIMEOUT_MS, MAX_COMMAND_TIMEOUT_MS, validateCommandTimeout, type CommandPolicy, type CommandOutput, type CommandOutputListener, type SandboxEnforcement } from '@mcustudio/sandbox'
 import type { CommandOutputStore } from './output-store.js'
 import { pageForUntrustedRead, READ_OUTPUT_PAGE_BYTES } from './bounded-result.js'
-import { protectedWorkspaceName, workspacePath as pathInside } from '@agent-desktop/workspace-fs'
+import { protectedWorkspaceName, workspacePath as pathInside } from '@mcustudio/workspace-fs'
 import { findWorkspaceFiles, searchWorkspaceContent } from './workspace-rg.js'
 import { MAX_READ_LINES, readWorkspaceFile } from './workspace-read.js'
 import { formatImageReadOutput, MAX_IMAGE_BYTES, readWorkspaceImage } from './workspace-image.js'

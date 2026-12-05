@@ -1,4 +1,4 @@
-import { matchesCodingContext, parseHostParams, type CodingActionContext, type CodingChangePreview, type DshRevertReceipt } from '@agent-desktop/desktop-protocol'
+import { matchesCodingContext, parseHostParams, type CodingActionContext, type CodingChangePreview, type DshRevertReceipt } from '@mcustudio/desktop-protocol'
 import type { HostClient } from './host-client.js'
 
 type RevertHost = Pick<HostClient, 'instanceId' | 'call'> & {

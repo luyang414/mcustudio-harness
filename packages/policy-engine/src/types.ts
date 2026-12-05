@@ -1,4 +1,4 @@
-import type { ToolKind } from '@agent-desktop/tool-registry'
+import type { ToolKind } from '@mcustudio/tool-registry'
 
 export type PolicyAction = 'allow' | 'require_approval' | 'deny'
 

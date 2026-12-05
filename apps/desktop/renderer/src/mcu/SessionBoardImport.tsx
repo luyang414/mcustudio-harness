@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CodingActionContext, CodingBoardImportView } from '@agent-desktop/desktop-protocol'
+import type { CodingActionContext, CodingBoardImportView } from '@mcustudio/desktop-protocol'
 import type { BoardImportApi, BoardImportDraft } from '../../../src/board-import/preview-contract'
 import { bindDesktopView } from '../adapters/desktop-client/binding'
 import { dshSessionId } from '../adapters/desktop-client/session-id'

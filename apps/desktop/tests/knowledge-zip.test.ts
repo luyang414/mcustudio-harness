@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KnowledgeSkillStore, projectSkillDigest } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, projectSkillDigest } from '@mcustudio/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall } from '../src/knowledge-install.ts'
 import { extractKnowledgeZip, extractTemplateZip } from '../src/knowledge-zip.ts'
 import { prepareKnowledgeLibraryRemoval } from '../src/knowledge-library.ts'

@@ -1,4 +1,4 @@
-import { MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@agent-desktop/runtime-pi'
+import { MAX_UNTRUSTED_BYTES, neutralizeReservedMarkers } from '@mcustudio/runtime-pi'
 import type { CommandOutputStore } from './output-store.js'
 
 /** 超过该字节数才启用有界取回；小结果保持原样内联，不改变既有行为。 */

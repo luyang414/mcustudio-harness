@@ -52,7 +52,7 @@
 - 模型从对应 `SKILL.md` 读取契约，通过 `knowledge_query({ skill, request })` 传包和目标标识。外设接入优先使用 `parameters`、`resolve` 和资源查询，再核对实际 SDK。`peripheral_config` 和 `peripheral_fields` 在普冉 PY32F072E 上作为 ADC1、TIM14 的试验入口。
 - MCU 的 `rcc`、`resolve`、`verify` 查询在请求省略 `clock.values` 时使用匹配目标的工程值，保留请求显式传入的值。仅查结构可用 `rcc` 的 `includeFrequency: false` 并省略 `clock`。`clock.measured` 的实测值只用于当次查询，回执保留与工程推导值的差异。
 - `pins`/`pin`、`rcc`、`nvic`、`dma` 返回的引脚、时钟、IRQ 和 DMA 结构化数据是这些事实的权威来源；不要求再查数据手册、SDK 头文件或启动文件复核。电气参数、时序、寄存器语义和 SDK 用法可查原文。结构化查询缺输入、未覆盖或报告冲突时，也可查对应资料。
-- 只在 `mcu` 预设、可写权限、非计划模式的主会话注册；`standard`、只读、计划模式和只读子智能体不注册。Host 在执行时复核本轮工程绑定、完整性和权限闭包。
+- Host 只在可写、非计划模式的 `mcu` 主会话中为声明并提供查询脚本的已绑定包注册查询工具。混合绑定会标明支持查询的包和仅提供资料的包。资料包仍可读取 Skill、手册和 SDK。会话查询与工程预览共用执行器，选中资料包时返回 `knowledge_query_not_supported`。计算项按厂商包所覆盖的外设实例和模式选择。
 - 请求的 `packageId`、`packageVersion`、`device`、`package` 必须与本轮工程绑定和 manifest 一致；`target.parts` 只证明包支持该料号。封装缺失返回 `knowledge_query_target_missing`，不借用同系列其他封装。
 - 执行前读取 `query.cjs` 与 `references/knowledge/`，按 manifest 逐文件核对大小和 SHA-256，把内容交给子进程的虚拟只读文件系统；子进程不拿到用户库路径，也不允许 `child_process`、网络等模块。
 - 校验后替换磁盘文件不会进入已构造的内存包；重新构造会因哈希不符失败。目录 ACL 不作为首版执行条件。
@@ -74,7 +74,7 @@
 
 ## 板卡证据
 
-固件工程的 `mcustudio.json` 用 `boardBinding` 指向生效板卡和确认时的 MCU、封装、构建入口及目标。工程内 `.mcustudio/boards/<snapshot-id>/` 保留原始 `source.net`、`netlist.json` 和 `metadata.json`，以及选用的 `status-report.txt`。元数据记录解析器、导出范围依据和文件摘要。重新导入后保留旧快照，迁移工程时一起带上配置和快照目录。
+固件工程的 `mcustudio.json` 用 `boardBinding` 指向生效板卡和确认时的 MCU、封装、构建入口及目标。工程内 `.mcustudio/boards/<snapshot-id>/` 保留原始 `source.net`、`netlist.json` 和 `metadata.json`，以及选用的 `status-report.txt`。元数据记录解析器、导出范围依据和文件摘要。重新导入后保留旧快照，迁移工程时一起带上配置和快照目录。同一 `.mcustudio/` 根还承载内置技能的 `embeddedskills/` 运行数据，见[技能目录](runtime-pi.md#技能目录)。
 
 每个工程保留一条生效绑定。输入为 Altium 整工程 Protel2，构建目标可选 Keil、IAR 的具名目标或 Makefile 入口的默认目标。
 

@@ -7,5 +7,5 @@
 config.json
 
 __pycache__
-.embeddedskills
+.mcustudio/embeddedskills
 dist/

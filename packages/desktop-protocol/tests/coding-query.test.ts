@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { codingQueryAt, codingQueryResultAt, MAX_PROMPT_CHARS } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, MAX_PROMPT_CHARS } from '@mcustudio/desktop-protocol'
 
 const context = { hostInstanceId: 'host', workspaceId: 'workspace', sessionId: 'session' }
 it('allows only bounded record-content reads identified by a session event, never a file path', () => {

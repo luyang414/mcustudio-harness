@@ -304,10 +304,17 @@ class KeilBuildTests(unittest.TestCase):
         self.assertEqual(result["state"]["updated_keys"], ["last_build"])
         result = self.cli("flash", log="Verify OK.\n")
         self.assertEqual(result["status"], "ok", result)
+        self.assertIs(result["details"]["verified"], True)
         self.assertEqual(result["details"]["artifact_sha256"]["flash_file"],
                          "sha256:" + sha256(self.hex.read_bytes()).hexdigest())
         self.assertEqual(self.flags[-1], "-f")
         self.assertEqual(Path(result["artifacts"]["flash_file"]), self.hex)
+
+    def test_flash_without_positive_log_evidence_is_not_verified(self):
+        self.assertEqual(self.good_build()["status"], "ok")
+        result = self.cli("flash", log="Load completed.\n")
+        self.assertEqual(result["status"], "ok", result)
+        self.assertIs(result["details"]["verified"], False)
 
     def test_explicit_log_about_other_target_cannot_publish_firmware(self):
         result = self.good_build(log=ARM_REBUILD.replace("'Debug'", "'Release'"))
@@ -316,7 +323,7 @@ class KeilBuildTests(unittest.TestCase):
 
     def test_corrupt_record_cannot_validate_missing_firmware(self):
         self.good_build()
-        state_path = self.workspace / ".embeddedskills" / "state" / "keil.json"
+        state_path = self.workspace / ".mcustudio" / "embeddedskills" / "state" / "keil.json"
         state = json.loads(state_path.read_text(encoding="utf-8"))
         record = next(iter(state["build_attempts"].values()))["Debug"]
         record["fingerprints"]["axf_file"] = None
@@ -407,7 +414,7 @@ class KeilBuildTests(unittest.TestCase):
             self.cli("build", interrupted=KeyboardInterrupt())
         self.assert_flash_blocked()
         self.good_build()
-        state = self.workspace / ".embeddedskills" / "state" / "keil.json"
+        state = self.workspace / ".mcustudio" / "embeddedskills" / "state" / "keil.json"
         state.write_text("[invalid JSON", encoding="utf-8")
         self.assert_flash_blocked()
 

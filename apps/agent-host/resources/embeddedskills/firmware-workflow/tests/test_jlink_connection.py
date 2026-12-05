@@ -23,7 +23,7 @@ class JLinkConnectionTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.workspace = Path(temp.name).resolve()
-        self.settings = self.workspace / ".embeddedskills" / "config.json"
+        self.settings = self.workspace / ".mcustudio" / "embeddedskills" / "config.json"
         self.settings.parent.mkdir(parents=True)
         self.local = self.workspace / "local.json"
         self.elf = self.workspace / "demo.elf"

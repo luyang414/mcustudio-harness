@@ -15,7 +15,7 @@ from time import sleep
 from typing import Any
 
 
-STATE_DIR_NAME = ".embeddedskills"
+STATE_DIR_NAME = Path(".mcustudio") / "embeddedskills"
 STATE_FILE_NAME = Path("state") / "probe-rs.json"
 PROJECT_CONFIG_FILE_NAME = "config.json"
 SKILL_NAME = "probe-rs"

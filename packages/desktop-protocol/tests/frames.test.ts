@@ -7,7 +7,7 @@ import {
   parseHostParams,
   parseHostResult,
   parseMainFrame,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import { eventFrame, expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 const CALL_ID = 'call-1'

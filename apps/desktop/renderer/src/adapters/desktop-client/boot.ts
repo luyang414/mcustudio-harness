@@ -37,12 +37,12 @@ const contextPressure = createLiveContextPressure()
 page.__DSH_CONTEXT_PRESSURE__ = contextPressure
 const subagentStatus = createLiveSubagentStatusSource()
 page.__DSH_SUBAGENT_STATUS__ = subagentStatus
-let latestContext: import('@agent-desktop/desktop-protocol').CodingActionContext | undefined
+let latestContext: import('@mcustudio/desktop-protocol').CodingActionContext | undefined
 let permissionNoticeKey: string | undefined
 let dismissedPermissionNoticeKey: string | undefined
 let permissionNoticeElement: HTMLElement | undefined
 
-function updatePermissionNotice(view: import('@agent-desktop/desktop-protocol').DesktopView): void {
+function updatePermissionNotice(view: import('@mcustudio/desktop-protocol').DesktopView): void {
   const coding = view.snapshot?.coding
   const text = view.connection === 'connected' ? coding?.permissionNotice : undefined
   const hostInstanceId = view.hostInstanceId

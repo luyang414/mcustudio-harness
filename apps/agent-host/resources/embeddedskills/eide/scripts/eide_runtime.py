@@ -16,7 +16,7 @@ from shutil import which
 from typing import Any
 
 
-STATE_DIR_NAME = ".embeddedskills"
+STATE_DIR_NAME = Path(".mcustudio") / "embeddedskills"
 STATE_FILE_NAME = Path("state") / "eide.json"
 PROJECT_CONFIG_FILE_NAME = "config.json"
 

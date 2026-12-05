@@ -470,7 +470,7 @@ def main():
     if is_missing(params["device"]):
         result = {
             "status": "error", "action": args.action,
-            "error": {"code": "missing_device", "message": "必须提供 --device 芯片型号，或通过 .embeddedskills/config.json 配置"},
+            "error": {"code": "missing_device", "message": "必须提供 --device 芯片型号，或通过 .mcustudio/embeddedskills/config.json 配置"},
         }
         if args.as_json:
             output_json(result)

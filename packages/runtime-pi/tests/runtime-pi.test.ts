@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@agent-desktop/event-store'
+import { SEMANTIC_EVENT_TYPES, type SemanticEventType } from '@mcustudio/event-store'
 import {
   ApprovalLedger,
   ApprovalRequiredError,

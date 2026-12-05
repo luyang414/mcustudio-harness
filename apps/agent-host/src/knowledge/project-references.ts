@@ -1,6 +1,6 @@
 import { lstatSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import { workspaceRealPath } from '@agent-desktop/workspace-fs'
+import { workspaceRealPath } from '@mcustudio/workspace-fs'
 import { readProjectKnowledgeLock, type KnowledgeProjectLock } from './project-lock.js'
 import type { KnowledgeReference, KnowledgeReferencePin, KnowledgeSkillStore } from './skill-store.js'
 

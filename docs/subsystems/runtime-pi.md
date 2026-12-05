@@ -18,7 +18,7 @@
 
 技能目录优先去除重复结构和不需要发送给模型的绝对路径，保留完整触发条件；不以固定首句字符数截断描述。正文仍由 `read_skill` 或 Pi 显式展开按需加载，来源记录区分目录、正文和引用。目录裁剪和正文续接的开关只影响注入，准入检查仍执行。Skill frontmatter 的 `description` 是唯一进入模型可见目录的摘要，使用与 system prompt 一致的技术语言；多语言触发词写在 `keywords:`，只供 `skill_search` 检索，不渲染进目录。
 
-MCU 预设随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。工作区模式可运行位于 Host 受信只读 Skill 根中的内置脚本，Host 提供的 `embeddedskills/tools.json` 也可只读访问。命令或必需路径被沙箱拒绝时，可带理由申请单次完全权限。Windows 下已确认使用 Ninja 的 CMake 配置与构建应按 GCC Skill 为每条受影响命令申请。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.embeddedskills`。 [安全与审批](../security.md#文件与执行) · [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
+MCU 预设随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill 正文和目录，再定位脚本，以当前工程为工作目录经 `exec_command` 执行。工作区模式可运行位于 Host 受信只读 Skill 根中的内置脚本，Host 提供的 `embeddedskills/tools.json` 也可只读访问。命令或必需路径被沙箱拒绝时，可带理由申请单次完全权限。Windows 下已确认使用 Ninja 的 CMake 配置与构建应按 GCC Skill 为每条受影响命令申请。退出码和日志保存在命令回执。Skill 脚本可将末次运行参数写入工程内的 `.mcustudio/embeddedskills`。 [安全与审批](../security.md#文件与执行) · [目录与依赖](../../apps/agent-host/resources/embeddedskills/README.md) · [来源和版本](../../vendor-provenance.md)
 
 ## 提示词变体与缓存边界
 

@@ -1,4 +1,4 @@
-# Agent Desktop：总架构
+# McuStudio Harness：总架构
 
 ## 架构
 
@@ -38,6 +38,8 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和 CI |
 
 工作区状态根为 `<home>/workspaces/<workspaceId>/`，其中 `<home>` 默认为 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。旧 `<workspace>/.mcu-desktop` 不自动导入 stateRoot，目录保留但新应用不读写；MCP 配置默认在 stateRoot 的 `mcp.json`，信任仍保存在 `<home>/mcp-trust.json`。状态根必须是 `<workspacesDir>/<workspaceId>` 本身，Main 绑定阶段拒绝 junction/symlink，查询、导出和子智能体复用同一检查。Pi 的 `~/.pi/agent` 只作为资源与凭据来源，不写会话状态。
+
+工程内产品元数据统一放在 `.mcustudio/`：板卡快照在 `boards/<snapshot-id>/`，内置技能的配置、状态和日志在 `embeddedskills/`；工程根 `mcustudio.json` 保持人类可读的清单。[板卡证据](subsystems/knowledge-skills.md#板卡证据) · [技能目录](subsystems/runtime-pi.md#技能目录)
 
 Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影。Agent Loop、Compaction、ResourceLoader 复用 Pi，不另写一套。语义事件是审计/回放依据，不能用 Pi 会话日志替代；事件追加 `fsync`、索引原子替换、单写锁与 hash 链保护完整性，不提供保密性。Coding Host 可显式启用受控只读子智能体：子会话也是 Pi `AgentSession`，但使用独立上下文和只读工具白名单，细节见[Pi 运行时边界](subsystems/runtime-pi.md#只读子智能体)。
 

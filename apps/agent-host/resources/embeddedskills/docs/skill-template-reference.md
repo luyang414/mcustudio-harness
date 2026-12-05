@@ -12,16 +12,16 @@
 
 1. CLI 显式参数
 2. `skill/config.json`
-3. `<workspace>/.embeddedskills/config.json`
-4. `<workspace>/.embeddedskills/state/<skill>.json`
+3. `<workspace>/.mcustudio/embeddedskills/config.json`
+4. `<workspace>/.mcustudio/embeddedskills/state/<skill>.json`
 5. 系统 `PATH`
 6. 默认值
 
 其中：
 
 - 工具路径优先走 `CLI > skill/config.json > PATH > 默认命令名`
-- 工程参数优先走 `CLI > .embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
-- 产物路径优先走 `CLI > .embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
+- 工程参数优先走 `CLI > .mcustudio/embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
+- 产物路径优先走 `CLI > .mcustudio/embeddedskills/config.json > 本 Skill 的状态文件 > 默认值/报错`
 
 ### 1.2 统一 runtime 层
 
@@ -79,11 +79,11 @@
 
 共同约束：
 
-- `.embeddedskills/config.json` 存“长期可复用的工程默认值”
-- `.embeddedskills/state/<skill>.json` 存“最近一次成功执行的运行记录”
+- `.mcustudio/embeddedskills/config.json` 存“长期可复用的工程默认值”
+- `.mcustudio/embeddedskills/state/<skill>.json` 存“最近一次成功执行的运行记录”
 - 成功后通常会：
-  - 把确认过的工程参数写回 `.embeddedskills/config.json`
-  - 把最近一次执行信息写回 `.embeddedskills/state/<skill>.json`
+  - 把确认过的工程参数写回 `.mcustudio/embeddedskills/config.json`
+  - 把最近一次执行信息写回 `.mcustudio/embeddedskills/state/<skill>.json`
 
 ### 1.5 入口脚本职责清晰
 
@@ -156,7 +156,7 @@ from pathlib import Path
 from typing import Any
 
 
-STATE_DIR_NAME = ".embeddedskills"
+STATE_DIR_NAME = ".mcustudio/embeddedskills"
 STATE_FILE_NAME = Path("state") / "your-skill.json"
 PROJECT_CONFIG_FILE_NAME = "config.json"
 SKILL_NAME = "your-skill"
@@ -565,7 +565,7 @@ if __name__ == "__main__":
     "device": "",
     "interface": "",
     "speed": "",
-    "log_dir": ".embeddedskills/logs/your-skill"
+    "log_dir": ".mcustudio/embeddedskills/logs/your-skill"
   }
 }
 ```

@@ -1,4 +1,4 @@
-import { readApplicableBoard, type ProjectBoard } from '@agent-desktop/board'
+import { readApplicableBoard, type ProjectBoard } from '@mcustudio/board'
 import { readProjectConfig } from '../project-config.js'
 
 export function readProjectBoard(root: string): ProjectBoard {

@@ -1,5 +1,5 @@
 {
-  "name": "@agent-desktop/dsh-frontend-source",
+  "name": "@mcustudio/dsh-frontend-source",
   "private": true,
   "type": "module",
   "devDependencies": {

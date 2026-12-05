@@ -8,7 +8,7 @@ import {
   type SkillDiagnostic,
   type SkillIndexOptions,
   type SkillSummary,
-} from '@agent-desktop/runtime-pi'
+} from '@mcustudio/runtime-pi'
 
 interface SkillContent {
   contentHash: string

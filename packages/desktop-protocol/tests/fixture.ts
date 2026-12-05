@@ -1,4 +1,4 @@
-import type { Result, ValidationIssue } from '@agent-desktop/desktop-protocol'
+import type { Result, ValidationIssue } from '@mcustudio/desktop-protocol'
 
 export function expectOk<T>(result: Result<T>): T {
   if (!result.ok) throw new Error(`expected ok, got ${result.error.path}: ${result.error.message}`)

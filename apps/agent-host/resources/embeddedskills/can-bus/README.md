@@ -37,9 +37,9 @@ Claude Code skill，用于嵌入式 CAN / CAN-FD 总线调试：接口扫描、�
 | `slcan_serial_port` | 否 | slcan 场景的串口号 |
 | `slcan_serial_baudrate` | 否 | slcan 场景的串口速率，默认 115200 |
 
-### 工程级配置 (`.embeddedskills/config.json`)
+### 工程级配置 (`.mcustudio/embeddedskills/config.json`)
 
-工作区下的 `.embeddedskills/config.json` 存放工程级 CAN 配置：
+工作区下的 `.mcustudio/embeddedskills/config.json` 存放工程级 CAN 配置：
 
 ```json
 {
@@ -48,7 +48,7 @@ Claude Code skill，用于嵌入式 CAN / CAN-FD 总线调试：接口扫描、�
     "channel": "",
     "bitrate": 500000,
     "data_bitrate": 2000000,
-    "log_dir": ".embeddedskills/logs/can"
+    "log_dir": ".mcustudio/embeddedskills/logs/can"
   }
 }
 ```
@@ -59,13 +59,13 @@ Claude Code skill，用于嵌入式 CAN / CAN-FD 总线调试：接口扫描、�
 | `channel` | 否 | 通道名，如 `PCAN_USBBUS1` |
 | `bitrate` | 否 | 仲裁域比特率，默认 500000 |
 | `data_bitrate` | 否 | CAN-FD 数据域比特率，默认 2000000 |
-| `log_dir` | 否 | 日志输出目录，默认 `.embeddedskills/logs/can` |
+| `log_dir` | 否 | 日志输出目录，默认 `.mcustudio/embeddedskills/logs/can` |
 
 ### 参数解析优先级
 
 1. **CLI 参数** (`--interface`, `--channel`, `--bitrate` 等) - 最高优先级
-2. **工程级配置** (`.embeddedskills/config.json` 中的 `can-bus` 部分)
-3. **状态文件** (`.embeddedskills/state/can.json` 中的历史记录)
+2. **工程级配置** (`.mcustudio/embeddedskills/config.json` 中的 `can-bus` 部分)
+3. **状态文件** (`.mcustudio/embeddedskills/state/can.json` 中的历史记录)
 4. **默认值** - 最低优先级
 
 ### 自动扫描行为

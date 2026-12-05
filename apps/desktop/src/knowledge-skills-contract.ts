@@ -1,5 +1,5 @@
 /** 项目知识库：用户级内容库与工程锁。 */
-import type { ProjectCreationContents } from '@agent-desktop/desktop-protocol'
+import type { ProjectCreationContents } from '@mcustudio/desktop-protocol'
 
 export interface KnowledgeTarget {
   readonly domain: string

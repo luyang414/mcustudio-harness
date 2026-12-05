@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { thinkingLevelsOf } from '@mcustudio/runtime-pi'
 import { createCodingService } from '../src/coding-service.ts'
 import { createFakeModel, type FakeModelHandle } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
@@ -14,12 +14,18 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-it('accepts a flash claim backed by a successful command', async () => {
+it('accepts a flash claim backed by an observed write in the command receipt', async () => {
   const root = mkdtempSync(join(tmpdir(), 'mcu-claim-guard-ok-'))
-  roots.push(root)
-  writeFileSync(join(root, 'flash.mjs'), 'process.exit(0)\n', 'utf8')
+  const tools = mkdtempSync(join(tmpdir(), 'mcu-claim-guard-tools-'))
+  roots.push(root, tools)
+  const python = join(tools, process.platform === 'win32' ? 'python.exe' : 'python')
+  copyFileSync(process.execPath, python)
+  writeFileSync(join(root, 'pyocd_tool.py'), `console.log(JSON.stringify({ status: 'ok', action: 'flash', details: { returncode: 0, programmed: 8100 } }))\n`, 'utf8')
   const fake = await createFakeModel([
-    { toolCalls: [{ id: 'flash-ok', name: 'exec_command', arguments: { command: 'node', args: ['flash.mjs'] } }] },
+    { toolCalls: [{ id: 'flash-ok', name: 'exec_command', arguments: {
+      command: python, args: ['pyocd_tool.py', 'flash', '--json'],
+      sandboxMode: 'danger-full-access', justification: 'Run an isolated fixture process',
+    } }] },
     { text: 'Firmware flashed successfully.' },
   ])
   models.push(fake)
@@ -51,6 +57,7 @@ it('accepts a flash claim backed by a successful command', async () => {
     }
     expect(await prompt).toBe(true)
     expect(fake.requests).toHaveLength(2)
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'flash-ok')).toMatchObject({ status: 'completed', exitCode: 0 })
   } finally {
     await service.dispose()
   }

@@ -1,4 +1,4 @@
-import { collectBoardPinConnections, type Protel2Component, type Protel2Endpoint, type Protel2Netlist } from '@agent-desktop/board'
+import { collectBoardPinConnections, type Protel2Component, type Protel2Endpoint, type Protel2Netlist } from '@mcustudio/board'
 import {
   KnowledgeSkillStoreError,
   KnowledgeViewError,
@@ -7,7 +7,7 @@ import {
   type KnowledgeSkillStore,
   type PinViewData,
   type PinViewItem,
-} from '@agent-desktop/desktop-host/knowledge'
+} from '@mcustudio/desktop-host/knowledge'
 
 interface BoardNetConnection {
   readonly netName: string

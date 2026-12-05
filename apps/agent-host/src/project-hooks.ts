@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { lstatSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { isPathInside } from '@agent-desktop/workspace-fs'
+import { isPathInside } from '@mcustudio/workspace-fs'
 
 export const projectHookFiles = {
   settings: '.claude/settings.json',

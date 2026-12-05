@@ -6,14 +6,14 @@
 
 目标：
 
-- 统一 `CLI / skill/config.json / .embeddedskills/config.json / .embeddedskills/state/<skill>.json / 系统 PATH` 的职责和优先级
+- 统一 `CLI / skill/config.json / .mcustudio/embeddedskills/config.json / .mcustudio/embeddedskills/state/<skill>.json / 系统 PATH` 的职责和优先级
 - 明确哪些参数允许从哪些层读取
 - 要求脚本主动探测系统 `PATH`，而不是仅依赖命令执行失败后的被动报错
 - 统一参数来源回显、自动写回和缺失参数处理
 
 ## 适用范围
 
-每个 Skill 包独立运行，通过本包脚本路径定位资源，并声明其 Python 库、外部程序和支持平台。工具之间可传递显式的固件、ELF 或日志文件路径。工程配置按 Skill 名称分区，运行历史分别存放于工作区的 .embeddedskills/state/<skill>.json。
+每个 Skill 包独立运行，通过本包脚本路径定位资源，并声明其 Python 库、外部程序和支持平台。工具之间可传递显式的固件、ELF 或日志文件路径。工程配置按 Skill 名称分区，运行历史分别存放于工作区的 .mcustudio/embeddedskills/state/<skill>.json。
 
 ## 文件职责
 
@@ -37,7 +37,7 @@
 - 芯片型号、Target、board/interface/target
 - 构建 preset、日志目录、产物路径
 
-### 3. `<workspace>/.embeddedskills/config.json`
+### 3. `<workspace>/.mcustudio/embeddedskills/config.json`
 
 工程级共享配置。用于保存项目成员可共享的默认参数。
 
@@ -52,7 +52,7 @@
 - 机器相关的绝对工具路径
 - 依赖当前 Windows 用户目录的路径
 
-### 4. `<workspace>/.embeddedskills/state/<skill>.json`
+### 4. `<workspace>/.mcustudio/embeddedskills/state/<skill>.json`
 
 运行状态，不是配置真值源，只作为最近一次成功执行的回退来源。
 
@@ -106,7 +106,7 @@
 
 规则：
 
-- 不从 `.embeddedskills/config.json` 读取工具绝对路径
+- 不从 `.mcustudio/embeddedskills/config.json` 读取工具绝对路径
 - 不从 `本 Skill 的状态文件` 回退工具路径
 - 若 `PATH` 命中多个候选，优先使用 `shutil.which()` 返回的首个结果
 
@@ -130,8 +130,8 @@
 统一优先级：
 
 1. CLI 显式参数
-2. `.embeddedskills/config.json`
-3. `.embeddedskills/state/<skill>.json`
+2. `.mcustudio/embeddedskills/config.json`
+3. `.mcustudio/embeddedskills/state/<skill>.json`
 4. 自动发现
 5. 内建默认值
 6. 询问用户或报错
@@ -154,8 +154,8 @@
 统一优先级：
 
 1. CLI 显式参数
-2. `.embeddedskills/config.json`
-3. `.embeddedskills/state/<skill>.json`
+2. `.mcustudio/embeddedskills/config.json`
+3. `.mcustudio/embeddedskills/state/<skill>.json`
 4. 工作区搜索
 5. 报错
 
@@ -177,9 +177,9 @@
 统一优先级：
 
 1. CLI 显式参数
-2. `.embeddedskills/config.json`
+2. `.mcustudio/embeddedskills/config.json`
 3. `skill/config.json`
-4. `.embeddedskills/state/<skill>.json`
+4. `.mcustudio/embeddedskills/state/<skill>.json`
 5. 内建默认值
 
 规则：
@@ -221,14 +221,14 @@
 
 ## 自动写回规范
 
-### 写回 `.embeddedskills/config.json`
+### 写回 `.mcustudio/embeddedskills/config.json`
 
 仅允许写回“工程级已确认参数”：
 
 - 单一候选自动发现成功后的工程参数
 - 用户执行成功后确认有效的 `device/chip/interface/target/preset/project`
 
-### 写回 `.embeddedskills/state/<skill>.json`
+### 写回 `.mcustudio/embeddedskills/state/<skill>.json`
 
 写回最近一次成功运行记录：
 
@@ -296,4 +296,4 @@
 
 面向用户时，推荐统一表述为：
 
-> 参数优先级按参数类型解析。工程参数优先读取 CLI 和 `.embeddedskills/config.json`，工具路径优先读取 CLI、`skill/config.json` 和系统 `PATH`，运行历史只作为 `本 Skill 的状态文件` 回退来源。
+> 参数优先级按参数类型解析。工程参数优先读取 CLI 和 `.mcustudio/embeddedskills/config.json`，工具路径优先读取 CLI、`skill/config.json` 和系统 `PATH`，运行历史只作为 `本 Skill 的状态文件` 回退来源。

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { realpathSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import type { ToolKind, ToolRegistry } from '@agent-desktop/tool-registry'
+import type { ToolKind, ToolRegistry } from '@mcustudio/tool-registry'
 import {
   DEFAULT_APPROVAL_KINDS,
   DEFAULT_DENIED_SEGMENTS,

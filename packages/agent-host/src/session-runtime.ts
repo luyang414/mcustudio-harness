@@ -1,15 +1,15 @@
 /** 会话运行装配：把 Controller（组合根 + 审批台）与真实 Pi 会话接起来。 */
 
-import type { SemanticEventStore } from '@agent-desktop/event-store'
+import type { SemanticEventStore } from '@mcustudio/event-store'
 import {
   openHostSession,
   type CompactionSettings,
   type HostMode,
   type HostSessionHandle,
   type ModelBinding,
-} from '@agent-desktop/runtime-pi'
-import type { HostContextProvider } from '@agent-desktop/runtime-contracts'
-import type { RunState } from '@agent-desktop/verifier'
+} from '@mcustudio/runtime-pi'
+import type { HostContextProvider } from '@mcustudio/runtime-contracts'
+import type { RunState } from '@mcustudio/verifier'
 import type { DesktopController } from './approval-console.js'
 
 /** 仍在推进的 Run 状态：退出前查询与孤儿扫描用同一口径（awaiting_user 是显式暂停，不算活跃）。 */

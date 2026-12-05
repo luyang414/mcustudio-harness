@@ -6,7 +6,7 @@ import type { StudioAssetSupport } from './project-creation-ui.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { createProjectGenerator, grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '@agent-desktop/desktop-host/knowledge'
+import { createProjectGenerator, grantGeneratedProjectInstructions, plannedProjectInstructionsSha256 } from '@mcustudio/desktop-host/knowledge'
 import type {
   ProjectCreationFailure,
   ProjectCreationKnowledgeInfo,
@@ -19,7 +19,7 @@ import type {
   ProjectCreationSdkInfo,
   ProjectCreationStage,
   ProjectCreationTemplatePin,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import { initializeProjectGit } from './project-git.js'
 import type { ProjectGeneratorConfirmation, ProjectGeneratorRequest } from './project-generator-contract.js'
 

@@ -1,6 +1,6 @@
 /** 启动时选择最近的非空历史会话，不改变 Host 的会话列表与持久化格式。 */
 import { randomUUID } from 'node:crypto'
-import { codingSessionIndexExists, readCodingSessionEntries, SessionIndexError } from '@agent-desktop/desktop-host/session-catalog'
+import { codingSessionIndexExists, readCodingSessionEntries, SessionIndexError } from '@mcustudio/desktop-host/session-catalog'
 
 function readableSessions(stateRoot: string): ReturnType<typeof readCodingSessionEntries> {
   try {

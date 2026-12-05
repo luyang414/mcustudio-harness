@@ -1,8 +1,8 @@
 /** 工作区 MCP 设置文件（stdio）。Main 是唯一写入者；Host 启动时按 MCU_MCP_CONFIG 读取同一文件。 */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { parseMcpConfig } from '@agent-desktop/mcp-client'
-import type { McpServerConfig } from '@agent-desktop/mcp-client'
+import { parseMcpConfig } from '@mcustudio/mcp-client'
+import type { McpServerConfig } from '@mcustudio/mcp-client'
 
 export interface McpSettingsStatus {
   path: string

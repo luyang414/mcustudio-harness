@@ -1,5 +1,5 @@
-import { matchesCodingContext, parseHostParams, type CodingActionContext } from '@agent-desktop/desktop-protocol'
-import { canonicalWorkspaceRoot, workspaceFiles, workspaceRealPath } from '@agent-desktop/workspace-fs'
+import { matchesCodingContext, parseHostParams, type CodingActionContext } from '@mcustudio/desktop-protocol'
+import { canonicalWorkspaceRoot, workspaceFiles, workspaceRealPath } from '@mcustudio/workspace-fs'
 import type { HostClient } from '../host-client.js'
 import type { LocalWorkspaces } from '../local-workspaces.js'
 import type { ProjectWindowRegistry } from '../project-window-registry.js'

@@ -32,15 +32,15 @@ export function cleanDesktopBuild(root) {
 }
 
 export function obsoleteKnowledgeFiles(stage) {
-  const host = 'node_modules/@agent-desktop/desktop-host'
+  const host = 'node_modules/@mcustudio/desktop-host'
   const retiredModules = [
     ...['knowledge-browser-contract', 'knowledge-browser', 'knowledge-resources'].map(name => `lib/${name}`),
     ...['assets', 'binding', 'contexts', 'executor', 'history', 'protocol', 'runtime', 'settings', 'usart-pin-edit']
       .map(name => `${host}/lib/knowledge/${name}`),
-    'node_modules/@agent-desktop/desktop-protocol/lib/project-knowledge',
+    'node_modules/@mcustudio/desktop-protocol/lib/project-knowledge',
   ]
   return [
-    'node_modules/@agent-desktop/knowledge-assets',
+    'node_modules/@mcustudio/knowledge-assets',
     'resources/knowledge-engine',
     `${host}/resources/knowledge-engine`,
     ...retiredModules.flatMap(module => ['.js', '.js.map', '.d.ts', '.d.ts.map'].map(extension => module + extension)),
@@ -48,7 +48,7 @@ export function obsoleteKnowledgeFiles(stage) {
 }
 
 export function missingKnowledgeFiles(stage) {
-  const host = 'node_modules/@agent-desktop/desktop-host'
+  const host = 'node_modules/@mcustudio/desktop-host'
   return [`${host}/lib/knowledge/query-executor.js`, `${host}/resources/knowledge-reviews.json`]
     .filter(path => !existsSync(join(stage, path)))
 }

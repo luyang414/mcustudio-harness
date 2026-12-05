@@ -30,7 +30,7 @@ export function scanWorkspaceDeps(repoRoot: string): string[] {
       const files = sourceDirs.flatMap(dir => ts.sys.readDirectory(join(packageDir, dir), typescriptSourceExtensions))
       for (const file of files) {
         const importedPackages = new Set(readTypeScriptImports(file)
-          .filter(({ specifier }) => specifier.startsWith('@agent-desktop/'))
+          .filter(({ specifier }) => specifier.startsWith('@mcustudio/'))
           .map(({ specifier }) => specifier.split('/').slice(0, 2).join('/')))
         for (const dep of importedPackages) {
           if (!declared.has(dep)) {

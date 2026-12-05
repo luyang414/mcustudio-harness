@@ -24,7 +24,7 @@ MAX_MESSAGE = 8 * MAX_BUFFER
 
 
 def state_file(workspace: Path) -> Path:
-    return workspace / ".embeddedskills" / "state" / "terminal.json"
+    return workspace / ".mcustudio" / "embeddedskills" / "state" / "terminal.json"
 
 
 def write_json(path: Path, data: dict):

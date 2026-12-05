@@ -85,7 +85,7 @@ if (shouldBuild) {
   const result = spawnSync('python', [
     join(import.meta.dirname, '..', 'apps', 'agent-host', 'resources', 'embeddedskills', 'keil', 'scripts', 'keil_build.py'),
     'rebuild', '--uv4', uv4, '--project', join(projectRoot, 'MDK-ARM', 'Project.uvprojx'),
-    '--target', 'Project', '--workspace', projectRoot, '--log-dir', join(projectRoot, '.embeddedskills', 'build'), '--json',
+    '--target', 'Project', '--workspace', projectRoot, '--log-dir', join(projectRoot, '.mcustudio', 'embeddedskills', 'build'), '--json',
   ], { cwd: projectRoot, encoding: 'utf8', timeout: 30 * 60 * 1000 })
   process.stdout.write(result.stdout ?? '')
   process.stderr.write(result.stderr ?? '')

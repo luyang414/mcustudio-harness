@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
-import { CommandExecutor } from '@agent-desktop/sandbox'
+import { CommandExecutor } from '@mcustudio/sandbox'
 import { expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.js'
 import { resolveEmbeddedPython } from '../src/embedded-python.js'

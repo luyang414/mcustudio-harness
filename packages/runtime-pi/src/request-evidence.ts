@@ -1,7 +1,7 @@
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { canonicalJson } from '@agent-desktop/event-store'
+import { canonicalJson } from '@mcustudio/event-store'
 import type { ContextWithSystemEvent } from '@earendil-works/pi-coding-agent'
 
 function record(value: unknown): Record<string, unknown> | undefined {

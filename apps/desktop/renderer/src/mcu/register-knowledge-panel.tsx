@@ -1,5 +1,5 @@
 import { createElement, type ComponentType } from 'react'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import type { ProjectCreationReceipt } from '../../../src/project-creation-ui'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from './KnowledgePackagesPage'

@@ -17,7 +17,7 @@ from typing import Any
 
 SKILL_DIR = Path(__file__).resolve().parent.parent
 SKILL_NAME = "serial"
-STATE_DIR_NAME = ".embeddedskills"
+STATE_DIR_NAME = Path(".mcustudio") / "embeddedskills"
 STATE_FILE_NAME = Path("state") / "serial.json"
 PROJECT_CONFIG_FILE = "config.json"
 
@@ -102,7 +102,7 @@ def workspace_root(workspace: str | None = None) -> Path:
 
 
 def load_project_config(workspace: str | None = None) -> dict:
-    """从 workspace/.embeddedskills/config.json 读取本 skill 的工程级配置"""
+    """从 workspace/.mcustudio/embeddedskills/config.json 读取本 skill 的工程级配置"""
     proj_config = load_json_file(
         workspace_root(workspace) / STATE_DIR_NAME / PROJECT_CONFIG_FILE
     )
@@ -123,7 +123,7 @@ def save_project_config(
 
 
 def load_workspace_state(workspace: str | None = None) -> dict:
-    """从 workspace/.embeddedskills/state/serial.json 读取状态"""
+    """从 workspace/.mcustudio/embeddedskills/state/serial.json 读取状态"""
     return load_json_file(workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME)
 
 
@@ -443,7 +443,7 @@ def get_serial_config(
         None,
         project_config=proj_cfg,
         project_keys=["log_dir"],
-        default=".embeddedskills/logs/serial",
+        default=".mcustudio/embeddedskills/logs/serial",
     )
     sources["log_dir"] = src or "default"
 

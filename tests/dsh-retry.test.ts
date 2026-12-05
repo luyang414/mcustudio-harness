@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url'
 import { runInNewContext } from 'node:vm'
 import { build } from 'esbuild'
 import { expect, it } from 'vitest'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@mcustudio/desktop-protocol'
 import { SessionJournal } from '../apps/desktop/renderer/src/adapters/desktop-client/projection.js'
 
 const root = resolve('vendor/dsh-frontend')

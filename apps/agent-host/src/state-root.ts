@@ -1,6 +1,6 @@
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { assertOwnedStateRoot, assertStateRootPath, optionalAbsolutePath, workspaceIdForRoot } from '@agent-desktop/workspace-fs'
+import { assertOwnedStateRoot, assertStateRootPath, optionalAbsolutePath, workspaceIdForRoot } from '@mcustudio/workspace-fs'
 
 export { assertStateRootPath }
 

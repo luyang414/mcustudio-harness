@@ -7,4 +7,4 @@ export {
   UNTRUSTED_TAG,
   wrapUntrusted,
   type ContextAuthority,
-} from '@agent-desktop/runtime-pi'
+} from '@mcustudio/runtime-pi'

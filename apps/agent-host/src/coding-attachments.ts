@@ -4,8 +4,8 @@ import {
   ATTACHMENT_LIMITS, codingPromptAttachmentsAt, type CodingAttachmentError, type CodingAttachmentRef,
   type CodingAttachmentStage, type CodingAttachmentUpload, type CodingImageAttachment, type CodingImageBytes,
   type CodingImageMediaType, type CodingPromptAttachments,
-} from '@agent-desktop/desktop-protocol'
-import { normalizeCodingImage, type HostMessageEntry } from '@agent-desktop/runtime-pi'
+} from '@mcustudio/desktop-protocol'
+import { normalizeCodingImage, type HostMessageEntry } from '@mcustudio/runtime-pi'
 
 const STAGED_TTL_MS = 15 * 60_000
 const MAX_DRAFTS = 16

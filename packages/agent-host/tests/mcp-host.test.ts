@@ -1,11 +1,11 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SemanticEventStore } from '@agent-desktop/event-store'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { ProposalStore } from '@agent-desktop/proposal-store'
-import { toolsForMode } from '@agent-desktop/tool-registry'
-import type { SuccessContract } from '@agent-desktop/verifier'
+import { SemanticEventStore } from '@mcustudio/event-store'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import { ProposalStore } from '@mcustudio/proposal-store'
+import { toolsForMode } from '@mcustudio/tool-registry'
+import type { SuccessContract } from '@mcustudio/verifier'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   createHostComposition,

@@ -5,7 +5,7 @@
  * first-party surfaces belong to the DSH shell and `renderer/src/ui` primitives.
  */
 import { useCallback, useState } from 'react'
-import type { ApprovalView, BuildView, SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import type { ApprovalView, BuildView, SnapshotV1 } from '@mcustudio/desktop-protocol'
 import type { BuildLogResult } from './api'
 import { ApprovalPanel } from './components/approval'
 import { CodingApp } from './components/coding/CodingApp'

@@ -14,52 +14,52 @@
     "declarationMap": true,
     "sourceMap": true,
     "paths": {
-      "@agent-desktop/board": [
+      "@mcustudio/board": [
         "./packages/board/src/index.ts"
       ],
-      "@agent-desktop/workspace-fs": [
+      "@mcustudio/workspace-fs": [
         "./packages/workspace-fs/src/index.ts"
       ],
-      "@agent-desktop/runtime-pi": [
+      "@mcustudio/runtime-pi": [
         "./packages/runtime-pi/src/index.ts"
       ],
-      "@agent-desktop/runtime-contracts": [
+      "@mcustudio/runtime-contracts": [
         "./packages/runtime-contracts/src/index.ts"
       ],
-      "@agent-desktop/desktop-protocol": [
+      "@mcustudio/desktop-protocol": [
         "./packages/desktop-protocol/src/index.ts"
       ],
-      "@agent-desktop/desktop-protocol/mcu-build": [
+      "@mcustudio/desktop-protocol/mcu-build": [
         "./packages/desktop-protocol/src/mcu-build.ts"
       ],
-      "@agent-desktop/verifier": [
+      "@mcustudio/verifier": [
         "./packages/verifier/src/index.ts"
       ],
-      "@agent-desktop/event-store": [
+      "@mcustudio/event-store": [
         "./packages/event-store/src/index.ts"
       ],
-      "@agent-desktop/proposal-store": [
+      "@mcustudio/proposal-store": [
         "./packages/proposal-store/src/index.ts"
       ],
-      "@agent-desktop/tool-registry": [
+      "@mcustudio/tool-registry": [
         "./packages/tool-registry/src/index.ts"
       ],
-      "@agent-desktop/policy-engine": [
+      "@mcustudio/policy-engine": [
         "./packages/policy-engine/src/index.ts"
       ],
-      "@agent-desktop/approval-service": [
+      "@mcustudio/approval-service": [
         "./packages/approval-service/src/index.ts"
       ],
-      "@agent-desktop/sandbox": [
+      "@mcustudio/sandbox": [
         "./packages/sandbox/src/index.ts"
       ],
-      "@agent-desktop/context-engine": [
+      "@mcustudio/context-engine": [
         "./packages/context-engine/src/index.ts"
       ],
-      "@agent-desktop/agent-host": [
+      "@mcustudio/agent-host": [
         "./packages/agent-host/src/index.ts"
       ],
-      "@agent-desktop/mcp-client": [
+      "@mcustudio/mcp-client": [
         "./packages/mcp-client/src/index.ts"
       ]
     }

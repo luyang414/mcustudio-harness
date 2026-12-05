@@ -2,7 +2,7 @@
 
 import type {
   CodingKnowledgeRequest, CodingKnowledgeResult, DesktopView, FileEntryView, ModelEntryView,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import type { KnowledgeHardwareTarget, McuPartDetection, ProjectBuildEntry, ProjectDetailsPatch, ProjectDetailsSaveResult, ProjectDetailsSnapshot, ProjectKnowledgeAssociationInput } from '../../src/project-details.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledge-skills-contract.js'
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'

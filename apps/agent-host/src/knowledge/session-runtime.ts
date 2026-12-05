@@ -1,4 +1,4 @@
-import type { CodingKnowledgeBindingView } from '@agent-desktop/desktop-protocol'
+import type { CodingKnowledgeBindingView } from '@mcustudio/desktop-protocol'
 import { removeStoredKnowledgeBinding } from './session-binding.js'
 import type { KnowledgeSnapshot } from './project-lock.js'
 import type { KnowledgeSkillStore } from './skill-store.js'

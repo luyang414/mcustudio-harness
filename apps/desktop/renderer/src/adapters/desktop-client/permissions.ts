@@ -1,4 +1,4 @@
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@mcustudio/desktop-protocol'
 
 export function permissionOptions(coding: CodingView) {
   return (coding.permissionOptions ?? [coding.permissionMode]).map(value => ({ value,

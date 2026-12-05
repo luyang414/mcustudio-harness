@@ -45,9 +45,9 @@ Windows 或 Linux，Python 3.10+、OpenOCD、目标和适配器配置。源码�
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 - 旧配置 `operation_mode >= 3` 仍拒绝 `raw`（`confirmation_required`），作为兼容保护；新配置不再提供该字段。
 
-### 工程级配置（.embeddedskills/config.json）
+### 工程级配置（.mcustudio/embeddedskills/config.json）
 
-board/interface/target 等工程参数统一在工作区的 `.embeddedskills/config.json` 中管理：
+board/interface/target 等工程参数统一在工作区的 `.mcustudio/embeddedskills/config.json` 中管理：
 
 ```json
 {
@@ -121,7 +121,7 @@ board/interface/target 等工程参数统一在工作区的 `.embeddedskills/con
 ## 执行流程
 
 1. 复用当前会话已确认的 OpenOCD 可执行文件绝对路径，传给 `--exe`。只有路径未知时才用 `firmware-workflow` 的 `workflow.py diagnose` 查找 `details.environment.native_tools.openocd`。已确认额外的配置脚本目录时传 `--search`。让脚本解析可选的本机配置和 PATH，无需先用 `read_skill` 读取 `config.json`。
-2. 采用已确认的 `board`，或 `interface` 和 `target` 组合。工程参数由脚本按 CLI、`.embeddedskills/config.json` 和 `.embeddedskills/state/openocd.json` 的顺序解析。组合仍无法确认时，请用户补充。
+2. 采用已确认的 `board`，或 `interface` 和 `target` 组合。工程参数由脚本按 CLI、`.mcustudio/embeddedskills/config.json` 和 `.mcustudio/embeddedskills/state/openocd.json` 的顺序解析。组合仍无法确认时，请用户补充。
 3. 使用 `read_skill` 返回的 `Directory` 拼接下文给出的脚本相对路径，例如 `scripts/openocd_run.py`，执行时以工程根为工作目录。需要查阅 Skill 文档时按相对路径调用 `read_skill`。将 `list_files` 用于工程内目录。
 4. 探测确认目标可连接后，再按用户要求调用烧录。破坏性动作遵循宿主权限模式，脚本不自行确认。
 5. 核对结构化回执和原生输出。烧录时核对写入与校验结果，脚本在成功后记录 `last_flash`。
@@ -339,7 +339,7 @@ GDB 调用栈示例：
 - Semihosting 通过 Telnet 启用后持续读取 OpenOCD stderr 输出
 - 结果回显中始终包含 cfg 组合、端口和执行动作
 - 可通过 CLI 或本 Skill 的工程配置指定固件和 ELF 路径
-- `last_flash`/`last_debug`/`last_observe` 等运行状态继续写入 `.embeddedskills/state/openocd.json`
+- `last_flash`/`last_debug`/`last_observe` 等运行状态继续写入 `.mcustudio/embeddedskills/state/openocd.json`
 
 ## 参考
 

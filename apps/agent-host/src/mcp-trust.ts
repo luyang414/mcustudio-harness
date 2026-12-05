@@ -4,7 +4,7 @@
  */
 import { existsSync, statSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { assertAbsolutePath, isPathInside, workspaceLegacyId } from '@agent-desktop/workspace-fs'
+import { assertAbsolutePath, isPathInside, workspaceLegacyId } from '@mcustudio/workspace-fs'
 
 export interface McpTrustGrant {
   readonly workspaceId: string

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { MAX_PATH_CHARS, MAX_TEXT_CHARS, codingChangesViewAt, parseHostResult } from '@agent-desktop/desktop-protocol'
+import { MAX_PATH_CHARS, MAX_TEXT_CHARS, codingChangesViewAt, parseHostResult } from '@mcustudio/desktop-protocol'
 
 const longPath = `${'directory/'.repeat(24)}file.txt`
 const gitEmpty = { status: '', diff: '', stagedDiff: '', untracked: [], truncated: false }

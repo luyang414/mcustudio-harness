@@ -15,7 +15,7 @@
 
 环境级 `config.json` 可参考 config.example.json。
 
-工程级 `.embeddedskills/config.json`：
+工程级 `.mcustudio/embeddedskills/config.json`：
 
 ```json
 {

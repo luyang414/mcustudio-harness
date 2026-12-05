@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
-import type { KnowledgeSkillEntry } from '@agent-desktop/desktop-host/knowledge'
+import type { KnowledgeSkillEntry } from '@mcustudio/desktop-host/knowledge'
 import { installedHardwareTargets, knowledgeTargetProblem } from '../src/knowledge-targets.ts'
 
 const roots: string[] = []

@@ -7,7 +7,7 @@ import ts from 'typescript'
 import { readTypeScriptImports, typescriptSourceExtensions } from './lib/typescript-imports.js'
 
 const hostPath = 'apps/agent-host'
-const hostProcessSpecifier = '@agent-desktop/desktop-host/process'
+const hostProcessSpecifier = '@mcustudio/desktop-host/process'
 const hostProcessSource = `${hostPath}/src/process.ts`
 const desktopMain = 'apps/desktop/src/main.ts'
 const baselineName = '.dependency-cruiser-known-violations.json'

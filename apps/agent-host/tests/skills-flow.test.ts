@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { loadSkillIndex } from '@agent-desktop/runtime-pi'
+import { loadSkillIndex } from '@mcustudio/runtime-pi'
 import { describe, expect, it, vi } from 'vitest'
 import { codingFixture } from './coding-fixture.ts'
 

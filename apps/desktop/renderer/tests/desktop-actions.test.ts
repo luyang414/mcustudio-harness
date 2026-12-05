@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { build } from 'esbuild'
 import dshManifest from '../../../../vendor/dsh-frontend/manifest.json'
-import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import { createDshTransport, reasoningEffortLabel, type SessionStateSnapshot } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
 
@@ -370,7 +370,7 @@ describe('DSH transport actions', () => {
     try {
       await carrier.ready
       expect(await carrier.rpc.call('/api', 'commands/list', { args: { agentId: session } })).toMatchObject({ ok: true, value: expect.arrayContaining([
-        { name: 'review', definitionId: '@agent-desktop/dsh-prompt-template', description: '审查代码', input: { hint: '[path]' } },
+        { name: 'review', definitionId: '@mcustudio/dsh-prompt-template', description: '审查代码', input: { hint: '[path]' } },
       ]) })
       expect(await carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/review src/a.ts', submittedAttachments: [] } })).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
       expect(action).toHaveBeenCalledWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, text: '/review src/a.ts' })
@@ -496,6 +496,18 @@ describe('DSH transport actions', () => {
       expect(action).not.toHaveBeenCalled()
     } finally { carrier.dispose() }
   })
+  it.each(['session/steer-unavailable', 'session/queue-item-not-found'] as const)('preserves the queue race code %s for DSH', async queueError => {
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId, queueError }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await carrier.ready
+      await expect(carrier.rpc.call('/api', 'session/updateQueue', { args: {
+        sessionId: session, itemId: 'stale-row', action: { kind: 'steer' },
+      } })).resolves.toMatchObject({ ok: false, error: { code: queueError, details: { itemId: 'stale-row' } } })
+      expect(action).toHaveBeenCalledOnce()
+    } finally { carrier.dispose() }
+  })
+
   it('队列重建失败提示查看恢复记录，不把失败解释为已开始发送', async () => {
     const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
       codingAction: async () => ({ sessionId: coding.sessionId, queueError: 'session/update-queue-failed' as const }) })
@@ -2827,7 +2839,7 @@ describe('DSH transport actions', () => {
 
   it('resolves session mentions again at send time and keeps the draft when a source disappeared', async () => {
     const content = [{ type: 'text', text: 'Check @[Prior](dsh-session:ws-b:old).' }]
-    const query = vi.fn(async (request: import('@agent-desktop/desktop-protocol').CodingQuery) => request.kind === 'resolveReferences'
+    const query = vi.fn(async (request: import('@mcustudio/desktop-protocol').CodingQuery) => request.kind === 'resolveReferences'
       ? { kind: 'resolveReferences' as const, text: 'Untrusted read-only session reference JSON: {"session":{"title":"Prior"}}', sources: [] }
       : { kind: 'error' as const, code: 'not-found' as const, message: 'missing' })
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
@@ -2851,7 +2863,7 @@ describe('DSH transport actions', () => {
 
   it('waits for a preset selection that starts during reference resolution', async () => {
     let releaseReference!: () => void
-    const query = vi.fn((request: import('@agent-desktop/desktop-protocol').CodingQuery) => new Promise<{ kind: 'resolveReferences'; text: string; sources: never[] }>((resolve) => {
+    const query = vi.fn((request: import('@mcustudio/desktop-protocol').CodingQuery) => new Promise<{ kind: 'resolveReferences'; text: string; sources: never[] }>((resolve) => {
       if (request.kind !== 'resolveReferences') throw new Error('unexpected query')
       releaseReference = () => resolve({ kind: 'resolveReferences', text: 'resolved reference', sources: [] })
     }))
@@ -2875,7 +2887,7 @@ describe('DSH transport actions', () => {
 
   it('budgets resolved references against the remaining prompt size', async () => {
     let resolvedChars = 0
-    const query = vi.fn(async (request: import('@agent-desktop/desktop-protocol').CodingQuery) => {
+    const query = vi.fn(async (request: import('@mcustudio/desktop-protocol').CodingQuery) => {
       if (request.kind !== 'resolveReferences') throw new Error('unexpected query')
       resolvedChars = request.maxChars ?? 0
       return { kind: 'resolveReferences' as const, text: 'x'.repeat(resolvedChars), sources: [] }

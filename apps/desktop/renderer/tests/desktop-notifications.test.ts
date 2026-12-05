@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import type { DesktopView } from '@agent-desktop/desktop-protocol'
+import type { DesktopView } from '@mcustudio/desktop-protocol'
 import { createNotificationObserver } from '../src/adapters/desktop-client/notifications.js'
 
 type ViewInput = {

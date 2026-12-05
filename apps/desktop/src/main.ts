@@ -14,7 +14,7 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type CodingAction, type DshCodingActionResult, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type CodingAction, type DshCodingActionResult, type SessionMode } from '@mcustudio/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, waitForPendingHostExits, type HostClient } from './host-client.js'
 import { projectHostView, startReplacementHost, WorkspaceBootError } from './workspace-host.js'
@@ -27,7 +27,7 @@ import { startDevReload } from './dev-reload.js'
 import { UserTerminals } from './user-terminals.js'
 import { parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
 import { grantMcpTrust, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
-import type { McpServerConfig } from '@agent-desktop/mcp-client'
+import type { McpServerConfig } from '@mcustudio/mcp-client'
 import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
@@ -37,15 +37,15 @@ import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOW
 import type { MenuItemConstructorOptions } from 'electron'
 import { readSessionExport } from './session-export.js'
 import { hasArchiveActivity, mutateSessionState, readSessionState, type SessionStateAction } from './session-state.js'
-import { inspectProjectHook, setProjectHookEnabled } from '@agent-desktop/desktop-host/project-hooks'
-import { readCodingSessionCatalog, readCodingSessionEntries, renameSavedCodingSession } from '@agent-desktop/desktop-host/session-catalog'
+import { inspectProjectHook, setProjectHookEnabled } from '@mcustudio/desktop-host/project-hooks'
+import { readCodingSessionCatalog, readCodingSessionEntries, renameSavedCodingSession } from '@mcustudio/desktop-host/session-catalog'
 import { bestHistoricalSessionId, codingStartupTarget, lastSessionIdFor } from './session-start.js'
 import { needsQuitConfirmation, quitPrompt } from './quit-guard.js'
 import { createLifecycleDiagnostics, diagnosticError } from './lifecycle-diagnostics.js'
 import { SettingsDocument } from './settings-document.js'
 import { revertCodingChanges } from './change-revert.js'
-import { queryCodingSessions, type CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
-import { canonicalWorkspaceRoot, optionalAbsolutePath, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@agent-desktop/workspace-fs'
+import { queryCodingSessions, type CodingQueryWorkspace } from '@mcustudio/desktop-host/coding-session-queries'
+import { canonicalWorkspaceRoot, optionalAbsolutePath, sameWorkspace, workspaceLegacyId, workspaceRealPath } from '@mcustudio/workspace-fs'
 import { ProjectWindowRegistry } from './project-window-registry.js'
 import { prepareProjectKnowledgeAssociation, readProjectClockSnapshot, readProjectDetailsSnapshot, readProjectKnowledgePins, saveProjectConfig, saveProjectDetails, saveProjectKnowledgePins } from './project-config.js'
 import { inspectProjectFiles } from './project-mcu.js'
@@ -61,11 +61,11 @@ import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-ta
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
-import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@mcustudio/desktop-host/knowledge'
 import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill } from './knowledge-install.js'
 import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
-import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@agent-desktop/desktop-host/knowledge'
+import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@mcustudio/desktop-host/knowledge'
 import { extractStudioArchive, type StudioArchiveFormat } from './knowledge-archive.js'
 import type { KnowledgeSkillInstallPreview, KnowledgeSkillPinInput, KnowledgeSkillRemoveInput, KnowledgeSkillView, KnowledgeSkillsView } from './knowledge-skills-contract.js'
 import type { HardwareViews } from './hardware-views-contract.js'
@@ -230,7 +230,7 @@ const sessionMode: SessionMode = localDsh ? 'coding' : process.env.MCU_SESSION_M
 const demo = !localDsh && process.env.MCU_DESKTOP_DEMO === '1'
 const hostEntry = e2e && process.env.MCU_HOST_ENTRY !== undefined
   ? process.env.MCU_HOST_ENTRY
-  : require.resolve('@agent-desktop/desktop-host/process')
+  : require.resolve('@mcustudio/desktop-host/process')
 
 let viewRevision = 0
 let window: InstanceType<typeof BrowserWindow> | undefined
@@ -1456,7 +1456,7 @@ if (!gotLock) {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
       assertDataWritable()
       if (typeof request !== 'object' || request === null) throw new Error('invalid provider request')
-      return workspace.client.call('providers', request as import('@agent-desktop/desktop-protocol').ProviderRequest)
+      return workspace.client.call('providers', request as import('@mcustudio/desktop-protocol').ProviderRequest)
     })
     ipcMain.handle('desktop:dsh-prompt-templates', async (event, request: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')

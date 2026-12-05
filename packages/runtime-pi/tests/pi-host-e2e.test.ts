@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { SemanticEventStore, replaySession } from '@agent-desktop/event-store'
+import { SemanticEventStore, replaySession } from '@mcustudio/event-store'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
   ApprovalLedger,

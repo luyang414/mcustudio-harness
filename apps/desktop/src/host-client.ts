@@ -18,7 +18,7 @@ import {
   type MethodResults,
   type SessionMode,
   type SnapshotV1,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 
 /** 与 Electron `UtilityProcess` + `MessagePortMain` 合成后的最小接口。 */
 export interface HostProcessLike {

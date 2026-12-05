@@ -22,11 +22,11 @@ Claude Code skill，用于嵌入式串口调试：端口扫描、实时监控、
 
 ### 环境级配置 (`config.json`)
 
-serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属于工程级配置，统一在工作区的 `.embeddedskills/config.json` 中管理。
+serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属于工程级配置，统一在工作区的 `.mcustudio/embeddedskills/config.json` 中管理。
 
-### 工程级配置 (`.embeddedskills/config.json`)
+### 工程级配置 (`.mcustudio/embeddedskills/config.json`)
 
-工作区下的 `.embeddedskills/config.json` 存放工程级串口配置：
+工作区下的 `.mcustudio/embeddedskills/config.json` 存放工程级串口配置：
 
 ```json
 {
@@ -38,7 +38,7 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
     "stopbits": 1,
     "encoding": "utf-8",
     "timeout_sec": 1.0,
-    "log_dir": ".embeddedskills/logs/serial"
+    "log_dir": ".mcustudio/embeddedskills/logs/serial"
   }
 }
 ```
@@ -52,13 +52,13 @@ serial skill 的环境级配置目前为空对象 `{}`，因为串口参数属�
 | `stopbits` | 否 | 停止位：`1` / `1.5` / `2` |
 | `encoding` | 否 | 文本编码，默认 `utf-8` |
 | `timeout_sec` | 否 | 读写超时秒数，默认 1.0 |
-| `log_dir` | 否 | 日志输出目录，默认 `.embeddedskills/logs/serial` |
+| `log_dir` | 否 | 日志输出目录，默认 `.mcustudio/embeddedskills/logs/serial` |
 
 ### 参数解析优先级
 
 1. **CLI 参数** (`--port`, `--baudrate` 等) - 最高优先级
-2. **工程级配置** (`.embeddedskills/config.json` 中的 `serial` 部分)
-3. **状态文件** (`.embeddedskills/state/serial.json` 中的历史记录)
+2. **工程级配置** (`.mcustudio/embeddedskills/config.json` 中的 `serial` 部分)
+3. **状态文件** (`.mcustudio/embeddedskills/state/serial.json` 中的历史记录)
 4. **默认值** - 最低优先级
 
 ### 自动扫描行为

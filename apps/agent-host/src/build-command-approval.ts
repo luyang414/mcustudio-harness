@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { lstatSync, readdirSync, realpathSync } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { isPathInside, protectedWorkspaceName, workspacePath } from '@agent-desktop/workspace-fs'
-import { resolveExecutable } from '@agent-desktop/sandbox'
-import type { ApprovalRequest } from '@agent-desktop/runtime-pi'
+import { isPathInside, protectedWorkspaceName, workspacePath } from '@mcustudio/workspace-fs'
+import { resolveExecutable } from '@mcustudio/sandbox'
+import type { ApprovalRequest } from '@mcustudio/runtime-pi'
 import { cmakePresetNamed, readBuildInput, readCmakePresets } from './cmake-presets.js'
 import { classifyCommand, commandFileName, reusableBuildName, type BuildInvocation } from './command-operation.js'
 

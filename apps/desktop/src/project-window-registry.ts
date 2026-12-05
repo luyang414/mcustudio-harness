@@ -1,5 +1,5 @@
 import { resolve } from 'node:path'
-import { canonicalWorkspaceRoot } from '@agent-desktop/workspace-fs'
+import { canonicalWorkspaceRoot } from '@mcustudio/workspace-fs'
 
 export type ShellWindowKind = 'project' | 'home'
 

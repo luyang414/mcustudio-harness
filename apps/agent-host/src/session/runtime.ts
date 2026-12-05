@@ -1,5 +1,5 @@
-import type { BackgroundJobManager } from '@agent-desktop/agent-host'
-import type { HostSessionHandle } from '@agent-desktop/runtime-pi'
+import type { BackgroundJobManager } from '@mcustudio/agent-host'
+import type { HostSessionHandle } from '@mcustudio/runtime-pi'
 import { sessionFileFor } from '../coding-session-catalog.js'
 
 /** The current Pi handle and its event subscription belong to the selected session. */

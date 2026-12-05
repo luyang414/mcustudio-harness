@@ -1,6 +1,6 @@
-import type { SemanticEventStore } from '@agent-desktop/event-store'
-import type { PolicyDecision, PolicyRequest } from '@agent-desktop/policy-engine'
-import type { Precondition, Proposal, ProposalStore } from '@agent-desktop/proposal-store'
+import type { SemanticEventStore } from '@mcustudio/event-store'
+import type { PolicyDecision, PolicyRequest } from '@mcustudio/policy-engine'
+import type { Precondition, Proposal, ProposalStore } from '@mcustudio/proposal-store'
 import type { ApplyJournal } from './journal.js'
 
 export interface ApprovalPrompt {

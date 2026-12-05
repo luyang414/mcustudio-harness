@@ -1,5 +1,5 @@
-import type { CodingQueryWorkspace } from '@agent-desktop/desktop-host/coding-session-queries'
-import type { CodingQueryFailure, CodingQueryResult } from '@agent-desktop/desktop-protocol'
+import type { CodingQueryWorkspace } from '@mcustudio/desktop-host/coding-session-queries'
+import type { CodingQueryFailure, CodingQueryResult } from '@mcustudio/desktop-protocol'
 import { HostRpcError } from './host-client.js'
 
 export async function queryWhileCurrent(

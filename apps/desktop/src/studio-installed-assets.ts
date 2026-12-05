@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { KnowledgeSkillStore, TemplateStore, readKnowledgeContents } from '@agent-desktop/desktop-host/knowledge'
+import { KnowledgeSkillStore, TemplateStore, readKnowledgeContents } from '@mcustudio/desktop-host/knowledge'
 import type { AppPaths } from './app-paths.js'
 import type { StudioAssetLocalState } from './project-creation-ui.js'
 

@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { resolveExecutable } from '@agent-desktop/sandbox'
-import { protectedWorkspaceName, workspacePath } from '@agent-desktop/workspace-fs'
+import { resolveExecutable } from '@mcustudio/sandbox'
+import { protectedWorkspaceName, workspacePath } from '@mcustudio/workspace-fs'
 
 export type SearchStatus = 'complete' | 'incomplete' | 'unavailable' | 'failed' | 'cancelled'
 

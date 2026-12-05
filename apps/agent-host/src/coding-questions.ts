@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { codingQuestionViewAt, type CodingQuestionView, type CodingQuestionSubmission } from '@agent-desktop/desktop-protocol'
+import { codingQuestionViewAt, type CodingQuestionView, type CodingQuestionSubmission } from '@mcustudio/desktop-protocol'
 
 export const QUESTION_METADATA = 'desktop.questions'
 /** One open question batch; it waits for the user with no deadline of its own. */

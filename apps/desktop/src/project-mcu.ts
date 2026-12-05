@@ -6,7 +6,7 @@
  */
 import { existsSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { collectProjectFiles, normalizePart, readSmallFile } from '@agent-desktop/board'
+import { collectProjectFiles, normalizePart, readSmallFile } from '@mcustudio/board'
 import type { DetectedMcuPart, McuPartDetection, ProjectBuildEntry, ProjectMetadata } from './project-details.js'
 
 export type { DetectedMcuPart, McuPartDetection, McuPartSource } from './project-details.js'

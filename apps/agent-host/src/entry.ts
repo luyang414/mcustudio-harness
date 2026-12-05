@@ -13,12 +13,12 @@ import {
   type CodingAction,
   type ProviderRequest,
   type WireErrorCode,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import { createDemoService, createHostService, type HostService, type HostSnapshot } from './service.js'
 import { createCodingService } from './coding-service.js'
 import type { CodingService } from './coding-service.js'
 import { resolveStateRoot } from './state-root.js'
-import { workspaceFiles } from '@agent-desktop/workspace-fs'
+import { workspaceFiles } from '@mcustudio/workspace-fs'
 
 /** 与 Electron `MessagePortMain` 同形的最小接口，便于用假端口测帧循环。 */
 export interface HostPort {

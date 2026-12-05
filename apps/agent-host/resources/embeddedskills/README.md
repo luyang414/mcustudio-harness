@@ -122,7 +122,7 @@ MCU Studio 扩展了 **iar**、**makefile**、**platformio**、**esp-idf**、**r
 
 ## 上游独立安装
 
-MCU Studio 随 Host 提供此包，从会话直接加载。下方命令用于在其他客户端中独立安装。会话生成的 .embeddedskills 目录包含配置、状态和构建日志，团队共享配置时按需提交 config.json，其余生成内容可加入 .gitignore。
+MCU Studio 随 Host 提供此包，从会话直接加载。下方命令用于在其他客户端中独立安装。会话生成的 .mcustudio/embeddedskills 目录包含配置、状态和构建日志，团队共享配置时按需提交 config.json，其余生成内容可加入 .gitignore。
 
 ### 方法一：npx（推荐）
 
@@ -183,7 +183,7 @@ git clone https://github.com/zhinkgit/embeddedskills .claude/skills/embeddedskil
   "action": "build",
   "summary": "编译成功，0 errors，2 warnings",
   "details": { "warnings": ["unused variable 'x' at main.c:42"] },
-  "artifacts": { "hex": ".embeddedskills/build/output.hex" },
+  "artifacts": { "hex": ".mcustudio/embeddedskills/build/output.hex" },
   "next_actions": ["flash to device"]
 }
 ```
@@ -196,14 +196,14 @@ git clone https://github.com/zhinkgit/embeddedskills .claude/skills/embeddedskil
 
 ```
 工具路径    CLI → skill/config.json → PATH
-工程参数    CLI → .embeddedskills/config.json → .embeddedskills/state/<skill>.json → 发现或默认值
+工程参数    CLI → .mcustudio/embeddedskills/config.json → .mcustudio/embeddedskills/state/<skill>.json → 发现或默认值
 ```
 
 **统一日志目录：**
 
 ```
 workspace/
-└── .embeddedskills/
+└── .mcustudio/embeddedskills/
     ├── build/          ← 编译日志与 hex/bin 产物
     └── logs/
         ├── serial/     ← 串口监控日志

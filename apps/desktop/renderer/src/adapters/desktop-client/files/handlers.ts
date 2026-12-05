@@ -1,5 +1,5 @@
 import { MAX_WORKSPACE_LINES, scopedWorkspaceFileRequestAt, type DesktopView, type ScopedWorkspaceFileRequest,
-  type WorkspaceFileResult, type WorkspaceFileScope } from '@agent-desktop/desktop-protocol'
+  type WorkspaceFileResult, type WorkspaceFileScope } from '@mcustudio/desktop-protocol'
 import { liveView } from '../binding'
 import { failure, pollDelay, record, streamDenied, success, type RecordValue } from '../rpc'
 

@@ -1,4 +1,4 @@
-import type { SemanticEventType } from '@agent-desktop/event-store'
+import type { SemanticEventType } from '@mcustudio/event-store'
 
 export type HostMode = 'chat' | 'task' | 'coding'
 

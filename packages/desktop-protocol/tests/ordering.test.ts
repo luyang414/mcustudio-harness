@@ -6,8 +6,8 @@ import {
   decideView,
   parseDesktopView,
   parseSnapshot,
-} from '@agent-desktop/desktop-protocol'
-import type { EventFrame } from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
+import type { EventFrame } from '@mcustudio/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 function event(seq: number, hostInstanceId: string): EventFrame {

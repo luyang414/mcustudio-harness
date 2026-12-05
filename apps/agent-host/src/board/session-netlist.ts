@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { basename, win32 } from 'node:path'
-import { BOARD_IMPORT_CHUNK_BYTES, isBoardImportPath, type CodingBoardImportChunk, type CodingBoardImportView } from '@agent-desktop/desktop-protocol'
-import { collectBoardPinConnections, loadBoardNetlist, type BoardNetlistSource } from '@agent-desktop/board'
+import { BOARD_IMPORT_CHUNK_BYTES, isBoardImportPath, type CodingBoardImportChunk, type CodingBoardImportView } from '@mcustudio/desktop-protocol'
+import { collectBoardPinConnections, loadBoardNetlist, type BoardNetlistSource } from '@mcustudio/board'
 
 export interface SessionNetlist {
   readonly view: CodingBoardImportView

@@ -1,4 +1,4 @@
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@mcustudio/desktop-protocol'
 import { retainedToolResult } from './projection'
 
 /** Observation reads only committed retained data. It never invokes a tool or expands clipped output. */

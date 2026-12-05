@@ -1,18 +1,18 @@
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { ApplyJournal } from '@agent-desktop/approval-service'
-import { SemanticEventStore, replaySession } from '@agent-desktop/event-store'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import { ProposalStore } from '@agent-desktop/proposal-store'
-import { READ_ONLY_TOOL_NAMES, toolsForMode } from '@agent-desktop/tool-registry'
-import { verifyContract, type SuccessContract } from '@agent-desktop/verifier'
+import { ApplyJournal } from '@mcustudio/approval-service'
+import { SemanticEventStore, replaySession } from '@mcustudio/event-store'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import { ProposalStore } from '@mcustudio/proposal-store'
+import { READ_ONLY_TOOL_NAMES, toolsForMode } from '@mcustudio/tool-registry'
+import { verifyContract, type SuccessContract } from '@mcustudio/verifier'
 import {
   createApprovalBroker,
   createHostComposition,
   WorkspaceObservation,
   type ChatCompletionPolicy,
-} from '@agent-desktop/agent-host'
+} from '@mcustudio/agent-host'
 import { afterEach, describe, expect, it } from 'vitest'
 import { openHostSession, type HostSessionHandle } from '../src/index.ts'
 import { createFakeModel, type FakeModelHandle } from './fake-provider.ts'

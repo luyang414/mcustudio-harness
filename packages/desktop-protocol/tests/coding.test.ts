@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { journalToolPresentation, journalToolResultPresentation, MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@agent-desktop/desktop-protocol'
+import { journalToolPresentation, journalToolResultPresentation, MAX_TEXT_CHARS, parseSnapshot, parseHostParams } from '@mcustudio/desktop-protocol'
 import { expectErr, expectOk, snapshotRecord } from './fixture.js'
 
 const text = { type: 'text', id: 'block-1', text: '检查文件' }

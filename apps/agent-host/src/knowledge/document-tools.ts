@@ -1,5 +1,5 @@
 import { matchesGlob, posix } from 'node:path'
-import type { ToolDefinition } from '@agent-desktop/runtime-pi'
+import type { ToolDefinition } from '@mcustudio/runtime-pi'
 import type { KnowledgeReferencePin, KnowledgeSkillStore } from './skill-store.js'
 import { listKnowledgeSourcePaths, readKnowledgeDocument, searchKnowledgeSources } from './source-tools.js'
 

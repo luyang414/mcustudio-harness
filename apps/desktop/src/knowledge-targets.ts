@@ -2,7 +2,7 @@ import {
   readDevicePackage,
   type KnowledgeSkillEntry,
   type KnowledgeSkillManifest,
-} from '@agent-desktop/desktop-host/knowledge'
+} from '@mcustudio/desktop-host/knowledge'
 import type { KnowledgeHardwareTarget } from './project-details.js'
 
 type Store = {

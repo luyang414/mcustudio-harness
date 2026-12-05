@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { workspaceLegacyId } from '@agent-desktop/workspace-fs'
+import { workspaceLegacyId } from '@mcustudio/workspace-fs'
 import { readMcpTrustGrants } from '../src/mcp-trust.ts'
 
 const roots: string[] = []

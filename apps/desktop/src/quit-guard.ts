@@ -1,6 +1,6 @@
 /** 退出前任务查询的纯逻辑：与 Electron 解耦，便于用例覆盖。 */
 
-import type { ActiveTaskView } from '@agent-desktop/desktop-protocol'
+import type { ActiveTaskView } from '@mcustudio/desktop-protocol'
 
 export interface QuitPrompt {
   message: string

@@ -1,4 +1,4 @@
-import { BOARD_DIRECTORY, collectBoardPinConnections, readBoardBuildTarget, sameBuildTarget, type ProjectBoard } from '@agent-desktop/board'
+import { BOARD_DIRECTORY, collectBoardPinConnections, readBoardBuildTarget, sameBuildTarget, type ProjectBoard } from '@mcustudio/board'
 import type { KnowledgeSkillPin, KnowledgeSnapshot } from '../knowledge/project-lock.js'
 
 function boardSummary(board: Extract<ProjectBoard, { status: 'ready' }>) {

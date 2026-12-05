@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { mcpServerConfigHash, type McpServerConfig } from '@agent-desktop/mcp-client'
+import { mcpServerConfigHash, type McpServerConfig } from '@mcustudio/mcp-client'
 import { codingFixture } from './coding-fixture.ts'
 
 const fixture = codingFixture()

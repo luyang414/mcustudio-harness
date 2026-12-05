@@ -3,7 +3,7 @@ import {
   renameSync, rmdirSync, unlinkSync, writeFileSync, type BigIntStats,
 } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
-import { workspacePath } from '@agent-desktop/workspace-fs'
+import { workspacePath } from '@mcustudio/workspace-fs'
 
 const MAX_PREVIEW_LENGTH = 8192
 const MAX_FILE_BYTES = 1024 * 1024

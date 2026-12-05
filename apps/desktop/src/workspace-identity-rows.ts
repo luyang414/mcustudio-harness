@@ -1,4 +1,4 @@
-import { workspaceCanonicalId } from '@agent-desktop/workspace-fs'
+import { workspaceCanonicalId } from '@mcustudio/workspace-fs'
 
 export interface WorkspaceIdentityRow {
   readonly path: string

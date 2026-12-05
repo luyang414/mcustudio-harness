@@ -11,7 +11,7 @@ import {
 import type { InboxState } from '@deepseek-ai/dsh-agent/types'
 import type { QueueAction } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
-import type { CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
+import type { CodingQueueRecovery } from '@mcustudio/desktop-protocol'
 import type { UserTextFacts } from '../index.ts'
 import { acknowledgeQueueRecovery, queueRecoveryLocksQueue, type QueueRecoveryBridge } from './queue-recovery.ts'
 import { QueueRecoveryPanel } from './QueueRecoveryPanel.tsx'

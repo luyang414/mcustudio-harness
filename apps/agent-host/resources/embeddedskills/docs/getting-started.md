@@ -93,8 +93,8 @@ Skill 采用三层配置，优先级从高到低：
 ```
 CLI 参数
   └─► skill/config.json              ← 工具路径、本机硬件参数（UV4.exe、JLink.exe 等）
-        └─► .embeddedskills/config.json  ← 工程默认配置（目标芯片、接口、日志目录）
-              └─► .embeddedskills/state/<skill>.json  ← 运行状态（上次构建/烧录/调试记录）
+        └─► .mcustudio/embeddedskills/config.json  ← 工程默认配置（目标芯片、接口、日志目录）
+              └─► .mcustudio/embeddedskills/state/<skill>.json  ← 运行状态（上次构建/烧录/调试记录）
                     └─► 默认值
 ```
 
@@ -149,7 +149,7 @@ Skill 的 `description` 字段定义了触发关键词，AI 会自动识别意�
 
 <br>
 
-每次调用结果自动记录到项目目录下的 `.embeddedskills/` 文件夹，方便后续排查问题：
+每次调用结果自动记录到项目目录下的 `.mcustudio/embeddedskills/` 文件夹，方便后续排查问题：
 
 ![日志文件示例](Zassets/局部截取_20260415_225229.png)
 ![日志内容](Zassets/局部截取_20260415_225317.png)

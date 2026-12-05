@@ -3,7 +3,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/board-import/ipc.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -21,7 +21,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/board-import/mcu-connections.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -38,7 +38,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/board-import/preview.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -56,7 +56,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/data-storage.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -73,7 +73,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/hardware-knowledge-target.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -91,7 +91,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/knowledge-install.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -108,7 +108,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/knowledge-library.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -125,7 +125,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/knowledge-targets.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -142,7 +142,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/knowledge-view-worker-input.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -160,7 +160,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/knowledge-view-worker.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -177,7 +177,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/main.ts",
     "to": "apps/agent-host/src/coding-session-catalog.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/session-catalog",
+    "unresolvedTo": "@mcustudio/desktop-host/session-catalog",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -194,7 +194,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/main.ts",
     "to": "apps/agent-host/src/coding-session-queries.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/coding-session-queries",
+    "unresolvedTo": "@mcustudio/desktop-host/coding-session-queries",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -211,7 +211,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/main.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -228,7 +228,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/main.ts",
     "to": "apps/agent-host/src/project-hooks.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/project-hooks",
+    "unresolvedTo": "@mcustudio/desktop-host/project-hooks",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -245,7 +245,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/project-config.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -262,7 +262,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/project-creation.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -279,7 +279,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/project-generator.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -296,7 +296,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/query-workspaces.ts",
     "to": "apps/agent-host/src/coding-session-queries.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/coding-session-queries",
+    "unresolvedTo": "@mcustudio/desktop-host/coding-session-queries",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -314,7 +314,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/session-export.ts",
     "to": "apps/agent-host/src/coding-session-catalog.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/session-catalog",
+    "unresolvedTo": "@mcustudio/desktop-host/session-catalog",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -331,7 +331,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/session-start.ts",
     "to": "apps/agent-host/src/coding-session-catalog.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/session-catalog",
+    "unresolvedTo": "@mcustudio/desktop-host/session-catalog",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -348,7 +348,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/studio-installed-assets.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -365,7 +365,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/studio-project-resources.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -382,7 +382,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/studio-project-runtime.ts",
     "to": "apps/agent-host/src/knowledge/index.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/knowledge",
+    "unresolvedTo": "@mcustudio/desktop-host/knowledge",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",
@@ -399,7 +399,7 @@
     "type": "dependency",
     "from": "apps/desktop/src/studio-project-runtime.ts",
     "to": "apps/agent-host/src/project-hooks.ts",
-    "unresolvedTo": "@agent-desktop/desktop-host/project-hooks",
+    "unresolvedTo": "@mcustudio/desktop-host/project-hooks",
     "dependencyTypes": [
       "aliased",
       "aliased-tsconfig",

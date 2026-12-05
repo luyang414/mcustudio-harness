@@ -1,7 +1,7 @@
 /** 把 ContextAssembler / SkillCatalog 收敛成 runtime-pi 可消费的 HostContextProvider。 */
 
 import { createHash } from 'node:crypto'
-import type { HostContextProvider } from '@agent-desktop/runtime-contracts'
+import type { HostContextProvider } from '@mcustudio/runtime-contracts'
 import type { ContextAssembler, DynamicSegment } from './assembler.js'
 import type { SkillCatalog } from './skills.js'
 import type { StatusBarState } from './status-bar.js'

@@ -44,7 +44,7 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
 - `dap_port`：预留给交互式 DAP 会话
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
-### 工程级配置（.embeddedskills/config.json）
+### 工程级配置（.mcustudio/embeddedskills/config.json）
 
 ```json
 {
@@ -66,7 +66,7 @@ Windows 或 Linux，Python 3.10+ 和 probe-rs CLI。源码调试需要对应的 
 
 工程参数依次读取 CLI、工程配置和本 Skill 的状态。工具路径依次读取 CLI、本机配置和 PATH。
 
-各层职责：skill `config.json` 提供工具路径与端口等环境级常量；`.embeddedskills/config.json` 提供芯片、协议等工程级参数；CLI 参数在单次调用中覆盖一切。
+各层职责：skill `config.json` 提供工具路径与端口等环境级常量；`.mcustudio/embeddedskills/config.json` 提供芯片、协议等工程级参数；CLI 参数在单次调用中覆盖一切。
 
 ## 子命令
 

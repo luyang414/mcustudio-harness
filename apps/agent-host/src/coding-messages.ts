@@ -1,7 +1,7 @@
-import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@agent-desktop/desktop-protocol'
+import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@mcustudio/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
-import type { HostMessageEntry } from '@agent-desktop/runtime-pi'
-import type { SemanticEvent } from '@agent-desktop/event-store'
+import type { HostMessageEntry } from '@mcustudio/runtime-pi'
+import type { SemanticEvent } from '@mcustudio/event-store'
 
 type Message = HostMessageEntry['message']
 type Assistant = Extract<Message, { role: 'assistant' }>

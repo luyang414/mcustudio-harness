@@ -220,8 +220,8 @@ class ProbeCliPersistenceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.workspace = Path(self.temp.name)
-        self.config_path = self.workspace / ".embeddedskills" / "config.json"
-        self.state_path = self.workspace / ".embeddedskills" / "state" / "probe-rs.json"
+        self.config_path = self.workspace / ".mcustudio" / "embeddedskills" / "config.json"
+        self.state_path = self.workspace / ".mcustudio" / "embeddedskills" / "state" / "probe-rs.json"
         self.real_run_command = probe_rs_exec.run_command
 
     def tearDown(self):

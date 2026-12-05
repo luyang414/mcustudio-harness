@@ -1,4 +1,4 @@
-import { canonicalJson, sha256 } from '@agent-desktop/event-store'
+import { canonicalJson, sha256 } from '@mcustudio/event-store'
 import type { ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { HostToolHandlers, HostToolResult, ToolCallContext } from './contracts.js'
 

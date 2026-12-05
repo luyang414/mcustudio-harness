@@ -1,4 +1,4 @@
-import { thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { thinkingLevelsOf } from '@mcustudio/runtime-pi'
 /**
  * 批次 1 Host 层快速回归（计划 §9）：用 mcu-blink 夹具 + 离线 provider 的固定工具调用，
  * 走真实的「审批 → tool.dispatched → spawn → tool.completed → 构建投影 → Verifier」链。
@@ -13,7 +13,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SemanticEventStore } from '@agent-desktop/event-store'
+import { SemanticEventStore } from '@mcustudio/event-store'
 import { afterEach, describe, expect, it } from 'vitest'
 import { createHostService, type HostService } from '../src/service.ts'
 import { createFakeModel, type FakeModelHandle, type FakeTurn } from '../../../packages/runtime-pi/tests/fake-provider.ts'

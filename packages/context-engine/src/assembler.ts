@@ -1,7 +1,7 @@
 /** 上下文装配：静态前缀稳定、动态只追加末尾、状态栏永远在最后。 */
 
 import { createHash } from 'node:crypto'
-import { buildStaticSystemPrompt } from '@agent-desktop/runtime-pi'
+import { buildStaticSystemPrompt } from '@mcustudio/runtime-pi'
 import { mayAuthorize, neutralizeReservedMarkers, wrapUntrusted, type ContextAuthority } from './injection.js'
 import { renderStatusBar, type StatusBarState } from './status-bar.js'
 

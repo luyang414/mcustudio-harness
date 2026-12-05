@@ -2892,7 +2892,7 @@
       "path": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueDock.tsx",
       "sha256": "cad2bf1e58d07408f425f276e4eec69a48b4e92bfd4b33cc9711d37079fa6506",
-      "localSha256": "a59bce832c71d21ae1d5c57b9a310fee8a9d1e726fc2b2d990553ac83b04cb83",
+      "localSha256": "ff8b344380e0d35608f17037989f7af45ad04ee0ad662e249a114bf74497bbd6",
       "change": "Persist queue expansion and show durable queue recovery records with revision-bound acknowledgement."
     },
     {
@@ -5831,14 +5831,14 @@
       "path": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.tsx",
       "sourcePath": "packages/client/ui-conversation/src/client/queue/QueueRecoveryPanel.tsx",
       "sha256": "84028fd7fb4a7c776140f25039e81935e90635e79763113130a2db647172f5db",
-      "localSha256": "84028fd7fb4a7c776140f25039e81935e90635e79763113130a2db647172f5db",
+      "localSha256": "f87d59574daaacda4d7768785036dc9c0a1d9918c6f3899a31b266309816da21",
       "change": "Add first-party original-text inspection, copy and explicit acknowledgement for failed queue recovery."
     },
     {
       "path": "packages/client/ui-conversation/src/client/queue/queue-recovery.ts",
       "sourcePath": "packages/client/ui-conversation/src/client/queue/queue-recovery.ts",
       "sha256": "c343feeb3b629f14c7b0ac478fedc98b20ef1e19da16d4e554db7054e430535e",
-      "localSha256": "c343feeb3b629f14c7b0ac478fedc98b20ef1e19da16d4e554db7054e430535e",
+      "localSha256": "33ca0ae6491da28d8ada6f0a04d35cbc2ecb5c04c4a8510dc3a06e53d7cee061",
       "change": "Add first-party recovery status presentation and scoped Host acknowledgement."
     },
     {

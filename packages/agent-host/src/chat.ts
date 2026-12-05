@@ -1,5 +1,5 @@
-import { recordRunState, type SemanticEventStore } from '@agent-desktop/event-store'
-import { READ_ONLY_TOOL_NAMES, type SessionMode } from '@agent-desktop/tool-registry'
+import { recordRunState, type SemanticEventStore } from '@mcustudio/event-store'
+import { READ_ONLY_TOOL_NAMES, type SessionMode } from '@mcustudio/tool-registry'
 
 /**
  * chat 模式轻量完成判据（基线 §4.2a）：仅为 Session 配置字段，不新增模块/服务。

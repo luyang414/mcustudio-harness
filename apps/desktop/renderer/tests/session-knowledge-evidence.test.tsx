@@ -1,4 +1,4 @@
-import { journalToolResultPresentation } from '@agent-desktop/desktop-protocol'
+import { journalToolResultPresentation } from '@mcustudio/desktop-protocol'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { expect, it, vi } from 'vitest'
 import { SessionKnowledgeEvidence, readSessionKnowledgeEvidence } from '../src/mcu/SessionKnowledgeEvidence'

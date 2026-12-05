@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { verifyPreconditionOnDisk, type Proposal } from '@agent-desktop/proposal-store'
+import { verifyPreconditionOnDisk, type Proposal } from '@mcustudio/proposal-store'
 import { applyUnifiedDiff, DiffError, diffTargetPath } from './diff.js'
 
 export class ExecutorError extends Error {

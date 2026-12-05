@@ -1,5 +1,5 @@
 /** 把 Host 视图的轮次/审批状态变化转成系统通知候选；纯逻辑，便于单测。 */
-import type { CodingView, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingView, DesktopView } from '@mcustudio/desktop-protocol'
 
 export type NotificationEventKind = 'turn-complete' | 'approval'
 

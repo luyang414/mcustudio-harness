@@ -1,6 +1,6 @@
 /** 状态栏：由代码维护、永远插在上下文末尾；动态内容不能伪造。 */
 
-import { STATUS_MARKER } from '@agent-desktop/runtime-pi'
+import { STATUS_MARKER } from '@mcustudio/runtime-pi'
 
 export { STATUS_MARKER }
 

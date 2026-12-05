@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { parseHostResult, PROTOCOL_VERSION, type SnapshotV1 } from '@agent-desktop/desktop-protocol'
+import { parseHostResult, PROTOCOL_VERSION, type SnapshotV1 } from '@mcustudio/desktop-protocol'
 import { createDemoService, runHostProcess, type HostPort, type HostService, type HostSnapshot } from '../src/index.js'
 import { codingFixture } from './coding-fixture.ts'
 

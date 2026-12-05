@@ -1,7 +1,7 @@
 /**
  * Host 对 MCP 的最小接口（结构化类型）。
  *
- * 由 `@agent-desktop/mcp-client` 的 `McpManager` 结构化满足，因此 agent-host 不依赖该包，
+ * 由 `@mcustudio/mcp-client` 的 `McpManager` 结构化满足，因此 agent-host 不依赖该包，
  * 也不会把 MCP 客户端塞进 Pi 适配层之外的分层里。
  */
 

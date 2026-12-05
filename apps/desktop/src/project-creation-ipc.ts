@@ -5,7 +5,7 @@ import type {
   ProjectCreationReceipt,
   ProjectCreationRequest,
   ProjectCreationResult,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 import type { ProjectCreationContext } from './project-creation.js'
 
 export interface ProjectCreationHost {

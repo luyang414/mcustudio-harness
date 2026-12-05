@@ -49,9 +49,9 @@ Python 3.10+ 和对应系统的 SEGGER J-Link 工具。GDB 调试、RTT、SWO �
 - `swo_command`：可选，完整 SWO viewer 命令数组，供 `jlink_swo.py` 包装
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
-### 工程级配置（.embeddedskills/config.json）
+### 工程级配置（.mcustudio/embeddedskills/config.json）
 
-在工作区的 `.embeddedskills/config.json` 中管理设备参数及探针绑定。
+在工作区的 `.mcustudio/embeddedskills/config.json` 中管理设备参数及探针绑定。
 
 ```json
 {
@@ -113,15 +113,15 @@ Commander 的 `details.parameter_sources` 记录探针来源。GDB 的 `context.
 只查询 J-Link Commander 安装路径时，按第 1 步运行只读诊断并返回结果。
 
 1. J-Link Commander 已有可用路径时向 `jlink_exec.py` 传 `--exe`。只有路径未知时用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 执行只读诊断，从 `details.environment.native_tools.jlink` 取得完整路径。RTT 和 GDB 按子命令传入各自的工具路径。
-2. 读取 `.embeddedskills/config.json` 获取工程级配置（device/interface/speed）
-3. 读取 `.embeddedskills/state/jlink.json` 获取历史状态
+2. 读取 `.mcustudio/embeddedskills/config.json` 获取工程级配置（device/interface/speed）
+3. 读取 `.mcustudio/embeddedskills/state/jlink.json` 获取历史状态
 4. 工程参数依次读取 CLI、工程配置和本 Skill 的状态。
 5. 若当前动作需要 `device` 且仍为空，直接要求用户补充，绝不猜测
 6. 多探针场景未指定 `serial_no` 时，列出探针让用户选择，不自动选择
 7. 破坏性动作遵循宿主权限模式；脚本不自行确认
 8. 使用模板生成临时 `.jlink` 命令文件，调用 JLink.exe 时带 `-NoGui 1 -ExitOnError 1 -AutoConnect 1`
 9. 解析输出和返回码，返回结构化结果
-10. 成功执行后，将确认过的 device/interface/speed 写回 `.embeddedskills/config.json`
+10. 成功执行后，将确认过的 device/interface/speed 写回 `.mcustudio/embeddedskills/config.json`
 
 ## 脚本调用
 
@@ -271,7 +271,7 @@ run-to 示例（断点命中）：
 - `run-to` 的断点在单次 JLink 会话内完成设置和清除，不存在跨会话 handle 问题
 - 结果回显中始终包含目标芯片、接口类型和执行动作
 - 可通过 CLI 或本 Skill 的工程配置指定固件和 ELF 路径
-- `last_flash`/`last_debug` 等运行状态继续写入 `.embeddedskills/state/jlink.json`
+- `last_flash`/`last_debug` 等运行状态继续写入 `.mcustudio/embeddedskills/state/jlink.json`
 
 ## 调试典型工作流
 

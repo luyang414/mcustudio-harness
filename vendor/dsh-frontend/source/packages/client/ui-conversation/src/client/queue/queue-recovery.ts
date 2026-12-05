@@ -1,4 +1,4 @@
-import type { CodingAction, CodingActionResult, CodingQueueRecovery, DesktopView } from '@agent-desktop/desktop-protocol'
+import type { CodingAction, CodingActionResult, CodingQueueRecovery, DesktopView } from '@mcustudio/desktop-protocol'
 
 type RecoveryItem = CodingQueueRecovery['items'][number]
 

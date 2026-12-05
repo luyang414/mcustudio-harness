@@ -46,6 +46,7 @@ export async function executeBoundKnowledgeQuery({ store, workspaceRoot, binding
   signal?.throwIfAborted()
   if (!allowed()) throw new Error('knowledge_query_permission: a writable MCU session is required')
   const entry = installedKnowledgePin(store, pin)
+  if (entry.querySha256 === undefined) throw new Error(`knowledge_query_not_supported: ${pin.skillId}@${pin.version}`)
   if (binding.part === undefined || binding.packageName === undefined) {
     throw new Error('knowledge_query_target_missing: project part and package are required')
   }

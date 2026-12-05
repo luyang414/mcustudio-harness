@@ -1,6 +1,6 @@
 /** 知识库列表与新建工程表单的数据模型，共用 desktop-protocol 的创建契约。 */
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
-import type { ProjectCreationContents, ProjectCreationLibrary, ProjectCreationTemplatePin, ProjectCreationToolchain } from '@agent-desktop/desktop-protocol'
+import type { ProjectCreationContents, ProjectCreationLibrary, ProjectCreationTemplatePin, ProjectCreationToolchain } from '@mcustudio/desktop-protocol'
 
 export type ProjectCreationKind = 'knowledge' | 'project-template'
 
@@ -78,7 +78,7 @@ export type {
   ProjectCreationResult,
   ProjectCreationSdkInfo,
   ProjectCreationTemplatePin,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 
 export interface StudioAssetCatalogApi {
   catalog(): Promise<readonly StudioAssetRow[] | null>

@@ -113,7 +113,7 @@ function browserInputs({ shell = false } = {}) {
   return {
     name: 'local-dsh-browser-inputs',
     resolveId(id, importer) {
-      if (id === '@agent-desktop/desktop-protocol') return resolve(root, '../../packages/desktop-protocol/src/index.ts')
+      if (id === '@mcustudio/desktop-protocol') return resolve(root, '../../packages/desktop-protocol/src/index.ts')
       if (id.startsWith('@deepseek-ai/')) {
         if (!Object.hasOwn(aliases, id)) throw new Error(`No local browser source for ${id} (${importer})`)
         return aliases[id]
@@ -673,7 +673,7 @@ if (process.argv.includes('--verify')) {
   await bundleBrowser({
     entryPoints: [resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/boot.ts')],
     outfile: join(output, 'host-transport.js'), bundle: true, format: 'iife', platform: 'browser', target: 'chrome120',
-    alias: { '@agent-desktop/desktop-protocol': resolve(root, '../../packages/desktop-protocol/src/index.ts') },
+    alias: { '@mcustudio/desktop-protocol': resolve(root, '../../packages/desktop-protocol/src/index.ts') },
   })
   await buildShell()
   const entries = []

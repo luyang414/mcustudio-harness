@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { projectJournalMessages, type CodingMessageView, type CodingView } from '@agent-desktop/desktop-protocol'
+import { projectJournalMessages, type CodingMessageView, type CodingView } from '@mcustudio/desktop-protocol'
 import { sessionProjection } from '../src/adapters/desktop-client/projection'
 
 const user: CodingMessageView = { id: 'u1', sourceId: 'u1', turnId: 'u1', role: 'user', state: 'complete', timestamp: 1,

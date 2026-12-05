@@ -5,7 +5,7 @@ import {
   BOARD_DIRECTORY, BOARD_FACTS_LIMIT, BOARD_SNAPSHOT_FORMAT, boardDigest, boardSnapshotDirectory,
   inspectProjectBuildTargets, readBoardBinding, sameBuildTarget,
   type BoardBinding, type BoardNetlistSource, type BoardReportSource, type BoardSnapshotMetadata,
-} from '@agent-desktop/board'
+} from '@mcustudio/board'
 import { saveProjectBoardBinding } from '../project-config.js'
 import type { BoardImportContext, BoardImportFields, BoardImportReview } from './preview-contract.js'
 

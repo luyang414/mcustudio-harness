@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { revertCodingChanges } from '../src/change-revert.js'
-import type { CodingActionContext, CodingActionResult, CodingChangesView } from '@agent-desktop/desktop-protocol'
+import type { CodingActionContext, CodingActionResult, CodingChangesView } from '@mcustudio/desktop-protocol'
 import type { HostClient } from '../src/host-client.js'
 
 const context: CodingActionContext = { hostInstanceId: 'host-a', workspaceId: 'workspace-a', sessionId: 'session-a' }

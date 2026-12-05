@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
-import type { CodingSessionSummary } from '@agent-desktop/desktop-protocol'
-import { listHostSessionSummaries } from '@agent-desktop/runtime-pi'
+import type { CodingSessionSummary } from '@mcustudio/desktop-protocol'
+import { listHostSessionSummaries } from '@mcustudio/runtime-pi'
 
 export function sessionFileFor(agentDir: string, sessionId: string): string {
   const digest = createHash('sha256').update(sessionId, 'utf8').digest('hex').slice(0, 16)

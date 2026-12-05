@@ -4,11 +4,11 @@ import {
   type ApplyOutcome,
   type ApprovalChannel,
   type ProposeInput,
-} from '@agent-desktop/approval-service'
-import { recordRunState, SemanticEventStore } from '@agent-desktop/event-store'
-import { PolicyEngine } from '@agent-desktop/policy-engine'
-import type { Proposal, ProposalStore } from '@agent-desktop/proposal-store'
-import { ToolRegistry } from '@agent-desktop/tool-registry'
+} from '@mcustudio/approval-service'
+import { recordRunState, SemanticEventStore } from '@mcustudio/event-store'
+import { PolicyEngine } from '@mcustudio/policy-engine'
+import type { Proposal, ProposalStore } from '@mcustudio/proposal-store'
+import { ToolRegistry } from '@mcustudio/tool-registry'
 import {
   isTerminal,
   transition,
@@ -17,7 +17,7 @@ import {
   type SuccessContract,
   type VerificationContext,
   type VerificationResult,
-} from '@agent-desktop/verifier'
+} from '@mcustudio/verifier'
 
 export interface AgentHostOptions {
   workspaceRoot: string

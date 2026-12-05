@@ -19,7 +19,7 @@ import type {
   CodingTurnChangesFile,
   CodingTurnChangesHunk,
   CodingTurnChangesSummary,
-} from '@agent-desktop/desktop-protocol'
+} from '@mcustudio/desktop-protocol'
 
 /** One side of a changed file as captured for the turn. */
 export type TurnChangeCapture =

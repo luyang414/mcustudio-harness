@@ -5,10 +5,10 @@ import fs from 'node:fs'
 import fsPromises from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { afterEach, expect, it, vi } from 'vitest'
-import { codingQueryResultAt, journalRecordIdentity } from '@agent-desktop/desktop-protocol'
+import { codingQueryResultAt, journalRecordIdentity } from '@mcustudio/desktop-protocol'
 import { queryCodingSessions, type CodingQueryWorkspace } from '../src/coding-session-queries.ts'
 import { sessionFileFor, persistCodingSessions } from '../src/coding-session-catalog.ts'
-import { SemanticEventStore } from '@agent-desktop/event-store'
+import { SemanticEventStore } from '@mcustudio/event-store'
 
 const roots: string[] = []
 afterEach(() => { vi.restoreAllMocks(); syncBuiltinESMExports(); for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })

@@ -1,7 +1,7 @@
 import { closeSync, mkdirSync, openSync, unlinkSync, writeSync } from 'node:fs'
 import { join } from 'node:path'
-import { ProposalError } from '@agent-desktop/proposal-store'
-import type { Proposal } from '@agent-desktop/proposal-store'
+import { ProposalError } from '@mcustudio/proposal-store'
+import type { Proposal } from '@mcustudio/proposal-store'
 import type { ApprovalServiceOptions, ApplyControls, ApplyOptions, ApplyOutcome, ProposeInput } from './types.js'
 
 async function withTimeout(

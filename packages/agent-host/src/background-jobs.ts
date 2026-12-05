@@ -1,6 +1,6 @@
 /** In-memory background command jobs: bounded output, status, wait and kill. */
 import { randomUUID } from 'node:crypto'
-import type { CommandOutput } from '@agent-desktop/sandbox'
+import type { CommandOutput } from '@mcustudio/sandbox'
 import { pageForUntrustedRead } from './bounded-result.js'
 
 export type BackgroundJobStatus = 'running' | 'stopping' | 'completed' | 'killed' | 'failed'

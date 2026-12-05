@@ -1,6 +1,6 @@
 import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, RECORD_CONTENT_PAGE_CHARS, boardImportPathFromText, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
   type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
-  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshCodingActionResult, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshCodingActionResult, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import { bindDesktopView, liveView, type LiveView } from './binding'
 import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
 import { dshSessionId, splitDshSessionId } from './session-id'
@@ -119,9 +119,9 @@ export interface LocalDshBridge {
   settingsDocument?(request: { op: 'open' | 'apply' | 'refresh' }): Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
   codingQuery?(query: CodingQuery): Promise<CodingQueryResult>
   codingChanges?(): Promise<CodingChangesView>
-  codingTurnChangesList?(): Promise<readonly import('@agent-desktop/desktop-protocol').CodingTurnChangesEntry[]>
-  codingTurnChangesSummary?(seq: number): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesSummary | undefined>
-  codingTurnChangesDiff?(request: { seq: number; index: number }): Promise<import('@agent-desktop/desktop-protocol').CodingTurnChangesDiff | undefined>
+  codingTurnChangesList?(): Promise<readonly import('@mcustudio/desktop-protocol').CodingTurnChangesEntry[]>
+  codingTurnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummary | undefined>
+  codingTurnChangesDiff?(request: { seq: number; index: number }): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiff | undefined>
   revertChanges?(request: DshRevertRequest): Promise<DshRevertReceipt>
   providers?(request: unknown): Promise<unknown>
   mcp?(request: unknown): Promise<unknown>
@@ -1473,7 +1473,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               { name: 'permission', definitionId: '@deepseek-ai/dsh-permission-presets', description: '切换当前会话的工具权限。' },
               { name: 'export', definitionId: '@deepseek-ai/dsh-session-log-export', description: '下载当前会话日志。' },
               ...templates.filter(template => !builtins.has(template.name)).map(template => ({
-                name: template.name, definitionId: '@agent-desktop/dsh-prompt-template',
+                name: template.name, definitionId: '@mcustudio/dsh-prompt-template',
                 description: template.description || `运行模板 ${template.name}`,
                 input: { hint: template.argumentHint || '模板参数' },
               })),
@@ -1950,8 +1950,15 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           else if (kind === 'steer') queueAction = { type: 'steer' }
           else return unavailable()
           const result = await action({ kind: 'updateQueue', context: live.context, itemId, action: queueAction }, signal)
-          if (result.queueError !== undefined) return failure(result.queueError === 'session/steer-unavailable' ? '仅运行中可插话发送。'
-            : result.queueError === 'session/update-queue-failed' ? '队列更新未完成，请查看输入框上方的队列恢复记录并核对原文。' : '这条消息可能已经开始发送。')
+          if (result.queueError === 'session/steer-unavailable') {
+            return codedFailure(result.queueError, '仅运行中可插话发送。', { itemId })
+          }
+          if (result.queueError === 'session/queue-item-not-found') {
+            return codedFailure(result.queueError, '这条消息可能已经开始发送。', { itemId })
+          }
+          if (result.queueError === 'session/update-queue-failed') {
+            return failure('队列更新未完成，请查看输入框上方的队列恢复记录并核对原文。')
+          }
           return success({ accepted: true })
         }
         default: return unavailable()

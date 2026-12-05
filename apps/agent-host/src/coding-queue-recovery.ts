@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import type { CodingQueueEntry, CodingQueueRecovery } from '@agent-desktop/desktop-protocol'
-import type { CodingQueueAction } from '@agent-desktop/desktop-protocol'
+import type { CodingQueueEntry, CodingQueueRecovery } from '@mcustudio/desktop-protocol'
+import type { CodingQueueAction } from '@mcustudio/desktop-protocol'
 export const QUEUE_RECOVERY_METADATA = 'desktop.queue-recovery'
 
 /** Pi has no atomic replacement or delivery receipts. Never roll back by replaying uncertain writes. */

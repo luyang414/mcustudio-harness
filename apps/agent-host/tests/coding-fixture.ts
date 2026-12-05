@@ -1,4 +1,4 @@
-import { createModelBinding, defaultEffortOf, thinkingLevelsOf } from '@agent-desktop/runtime-pi'
+import { createModelBinding, defaultEffortOf, thinkingLevelsOf } from '@mcustudio/runtime-pi'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'

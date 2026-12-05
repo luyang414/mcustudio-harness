@@ -3,8 +3,8 @@ import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
-import { ApprovalLedger, thinkingLevelsOf, formatAgentStatus } from '@agent-desktop/runtime-pi'
-import { createCodingTools } from '@agent-desktop/agent-host'
+import { ApprovalLedger, thinkingLevelsOf, formatAgentStatus } from '@mcustudio/runtime-pi'
+import { createCodingTools } from '@mcustudio/agent-host'
 import { createCodingService } from '../src/coding-service.ts'
 import { buildCodingSystemPrompt, buildCodingSystemPromptForPreset, buildStandardCodingSystemPrompt, codingRuntimeContext } from '../src/coding-system-prompt.ts'
 import { promptBundleVersion } from '../src/prompt-version.ts'
@@ -82,6 +82,16 @@ it('routes next-step and crash diagnosis to Skills and blocks unverified success
   const readOnly = buildCodingSystemPrompt('read-only', false)
   expect(readOnly).toContain('load embedded-product-planning')
   expect(readOnly).toContain('load firmware-workflow')
+})
+
+it('selects the firmware build route separately from explaining an existing error', () => {
+  const prompt = buildCodingSystemPrompt('workspace-write', false)
+  const skillPolicy = prompt.split('<skill_policy>')[1]?.split('</skill_policy>')[0]
+  expect(skillPolicy).toContain('To explain an existing single-stage error')
+  expect(skillPolicy).toMatch(/To compile or recompile.*references\/session-build\.md.*toolchain Skill/u)
+  expect(prompt.match(/references\/session-build\.md/gu)).toHaveLength(1)
+  expect(prompt).toContain('Probe enumeration shows probe presence')
+  expect(prompt).toContain('Compare on-target observations against the requested functional checks')
 })
 
 it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有效权限，切换后不残留旧说明', async () => {
@@ -208,7 +218,7 @@ it('静态前缀逐变体稳定：同一输入字节一致，content hash 固定
   }
 })
 
-it('知识关闭时无知识块；知识开启只有一句路由，不含完整流程（SP-06 边界）', () => {
+it('知识关闭时无知识块；知识开启提供路由，不含厂商具体流程（SP-06 边界）', () => {
   const off = buildCodingSystemPrompt('workspace-write', false, false, false)
   expect(off).not.toContain('mcu_knowledge')
   expect(off).not.toContain('kb-*')
@@ -223,6 +233,17 @@ it('知识关闭时无知识块；知识开启只有一句路由，不含完整�
   // Detailed flows live in Skills/References, not the static prefix.
   expect(on).not.toContain('BRR')
   expect(on).not.toContain('transfer-length')
+})
+
+it('routes peripheral explanations through the matching Skill and uses only declared calculations', () => {
+  const prompt = buildCodingSystemPrompt('workspace-write', false, false, true)
+  const policy = prompt.split('<knowledge_policy>')[1]?.split('</knowledge_policy>')[0]
+  expect(policy).toContain('explaining, reverse-calculating, or configuring')
+  expect(policy).toContain('PWM frequency, duty cycle, dead time, or ADC sampling time')
+  expect(policy).toContain('use read_skill to load the matching project knowledge Skill before answering')
+  expect(policy).toContain('explicitly covers the calculation, peripheral instance, and mode')
+  expect(policy).toContain('use the project source, vendor manual, or SDK')
+  expect(policy).toContain('For source-navigation questions about where a function is defined or called, inspect the project source directly.')
 })
 
 it('同一模式重复构建静态前缀字节一致，动态上下文不进入静态前缀（SP-03）', () => {
@@ -260,11 +281,11 @@ it('固定 few-shot 稳定且知识示例只在知识开启时出现（SP-10）'
   const on = buildCodingSystemPrompt('workspace-write', false, false, true)
   expect(on).toContain('<examples>')
   expect(on).toContain('ask one specific question instead of guessing')
-  expect(on).toContain('load the matching kb-* skill')
+  expect(on).toContain('How is TIM duty cycle calculated in this project?')
   expect(on).toBe(buildCodingSystemPrompt('workspace-write', false, false, true))
   const off = buildCodingSystemPrompt('workspace-write', false, false, false)
   expect(off).toContain('<examples>')
-  expect(off).not.toContain('load the matching kb-* skill')
+  expect(off).not.toContain('How is TIM duty cycle calculated in this project?')
 })
 
 it.each(['mcu', 'standard'] as const)('%s distinguishes proposals, consequential questions and direct implementation', (preset) => {

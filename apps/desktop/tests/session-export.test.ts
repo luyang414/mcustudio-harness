@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { strFromU8, unzipSync } from 'fflate'
-import type { CodingView } from '@agent-desktop/desktop-protocol'
+import type { CodingView } from '@mcustudio/desktop-protocol'
 import { sessionFileFor } from '../../agent-host/src/coding-session-catalog.js'
 import { readSessionExport } from '../src/session-export.js'
 
