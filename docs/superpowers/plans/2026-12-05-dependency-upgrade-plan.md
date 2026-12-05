@@ -105,30 +105,30 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 
 ### 0. 基线与安全分诊
 
-- [ ] 记录当前 HEAD、工作树状态、`pnpm outdated` 和**完整** `pnpm audit --json`。
-- [ ] 按 Host 生产、Electron 运行时、DSH 浏览器交付物、构建工具链四组列 advisory、路径、severity、patched 版本、关闭批次。
-- [ ] 建立版本台账：声明版本、锁定版本、实际安装版本、目标版本、所属批次。
-- [ ] 创建独立 worktree；确认 Node、pnpm、Electron 和打包基线可复现。
+- [x] 记录当前 HEAD、工作树状态、`pnpm outdated` 和**完整** `pnpm audit --json`。
+- [x] 按 Host 生产、Electron 运行时、DSH 浏览器交付物、构建工具链四组列 advisory、路径、severity、patched 版本、关闭批次。
+- [x] 建立版本台账：声明版本、锁定版本、实际安装版本、目标版本、所属批次。
+- [x] 创建独立 worktree；确认 Node、pnpm、Electron 和打包基线可复现。
 - **验收**：目标版本表与 `package.json`/锁文件一致；所有 critical/high 都有明确关闭批次或可达性证据。
 
 ### 1. Node 24.23.0、pnpm 12、锁文件和打包流程
 
-- [ ] `.nvmrc` 改为 `24.23.0`，`engines.node` 改为 `>=24.23.0`，CI 的 `node-version` 改为 `24.23.0`；开发和 CI 使用独立 Node 24.23.0，桌面运行时使用 Electron 45.6.1 内置的同一 Node 24.23.0。
-- [ ] `packageManager` 改为 `pnpm@12.26.0`，CI 的 pnpm 版本同步为 `12.26.0`。
-- [ ] `@types/node` 保持 24 系列（当前 24.19.2 或最新 24.x），不升 26；桌面 Main、Host 和构建脚本使用同一 Node 24 类型基线。
-- [ ] 在[工作区 overrides](../../../pnpm-workspace.yaml) 增加 `cross-spawn >=7.1.2`，先关闭打包工具链 critical；dompurify、zod、ws、minimatch、fast-xml-parser 留给第 2 批安全热修。
-- [ ] 记录当前 Electron 44.7.0 的 Main/Host `process.versions.node`，并把断言脚本先建立起来；第 5 批升级到 Electron 45.6.1 后再断言为 24.23.0。Host 通过 [utilityProcess.fork](../../../apps/desktop/src/electron-host.ts) 启动。
-- [ ] 本轮不升级 Node 26；在“例外与判定”记录“工具链明确要求 Node 26 时再单独升级开发环境”。
-- [ ] 重新生成锁文件，验证 `pnpm install --frozen-lockfile`、`pnpm build`、`pnpm test` 和 `pnpm desktop:pack:win` 的 `pnpm deploy --prod` 行为；打包流程保持现有白名单和标记检查。
-- [ ] 建立原生模块加载探针的基础形态，先对当前 Electron 44.7.0 跑通；第 5 批在 Electron 45.6.1 下复跑。
+- [x] `.nvmrc` 改为 `24.23.0`，`engines.node` 改为 `>=24.23.0`，CI 的 `node-version` 改为 `24.23.0`；开发和 CI 使用独立 Node 24.23.0，桌面运行时使用 Electron 45.6.1 内置的同一 Node 24.23.0。
+- [x] `packageManager` 改为 `pnpm@12.26.0`，CI 的 pnpm 版本同步为 `12.26.0`。
+- [x] `@types/node` 保持 24 系列（当前 24.19.2 或最新 24.x），不升 26；桌面 Main、Host 和构建脚本使用同一 Node 24 类型基线。
+- [x] 在[工作区 overrides](../../../pnpm-workspace.yaml) 增加 `cross-spawn >=7.1.2`，先关闭打包工具链 critical；dompurify、zod、ws、minimatch、fast-xml-parser 留给第 2 批安全热修。
+- [x] 记录当前 Electron 44.7.0 的 Main/Host `process.versions.node`，并把断言脚本先建立起来；第 5 批升级到 Electron 45.6.1 后再断言为 24.23.0。Host 通过 [utilityProcess.fork](../../../apps/desktop/src/electron-host.ts) 启动。
+- [x] 本轮不升级 Node 26；在“例外与判定”记录“工具链明确要求 Node 26 时再单独升级开发环境”。
+- [x] 重新生成锁文件，验证 `pnpm install --frozen-lockfile`、`pnpm build`、`pnpm test` 和 `pnpm desktop:pack:win` 的 `pnpm deploy --prod` 行为；打包流程保持现有白名单和标记检查。
+- [x] 建立原生模块加载探针的基础形态，先对当前 Electron 44.7.0 跑通；第 5 批在 Electron 45.6.1 下复跑。
 - **验收**：开发和 CI 的 Node 24.23.0 一致；当前 Electron 44.7.0 的运行时版本有记录，第 5 批在 45.6.1 下断言 24.23.0；`pnpm install --frozen-lockfile`、deploy 和打包流程可复现；cross-spawn critical 为 0，其他安全项有第 2 批关闭计划。若 pnpm 12 有未修复的 deploy 阻塞，记录证据后再决定是否临时使用 `11.29.0`。
 
 ### 2. 安全热修（剩余 high/moderate）
 
-- [ ] 先尝试 `pnpm update` 让 provider SDK 的 semver 范围解析到修复版本；只有 Pi 精确 pin 不允许时才 override。
-- [ ] 在[工作区 overrides](../../../pnpm-workspace.yaml) 顶层按父路径 scoped 修复：`dompurify 3.5.1`、`zod 4.6.7`、`ws 8.23.1`、Pi 路径的 `minimatch 11.0.10`；`fast-xml-parser` 直接升 5.12.1。electron-builder 的 minimatch/tar/glob 留给第 5 批随工具链升级，不用全局 override 改旧 major。
-- [ ] 检查 `pnpm why dompurify zod ws minimatch fast-xml-parser` 和锁文件路径，确认修复覆盖 Host、DSH 和构建工具链。
-- [ ] 运行 board、runtime-pi、DSH 构建和 `pnpm test`；`pnpm audit --json` 中 critical 归零，可独立修复的 high 归零；Electron/Vite/DSH 尚待后续批次的高危项保留记录。
+- [x] 先尝试 `pnpm update` 让 provider SDK 的 semver 范围解析到修复版本；只有 Pi 精确 pin 不允许时才 override。
+- [x] 在[工作区 overrides](../../../pnpm-workspace.yaml) 顶层按父路径 scoped 修复：`dompurify 3.5.1`、`zod 4.6.7`、`ws 8.23.1`、Pi 路径的 `minimatch 11.0.10`；`fast-xml-parser` 直接升 5.12.1。electron-builder 的 minimatch/tar/glob 留给第 5 批随工具链升级，不用全局 override 改旧 major。
+- [x] 检查 `pnpm why dompurify zod ws minimatch fast-xml-parser` 和锁文件路径，确认修复覆盖 Host、DSH 和构建工具链。
+- [x] 运行 board、runtime-pi、DSH 构建和 `pnpm test`；`pnpm audit --json` 中 critical 归零，可独立修复的 high 归零；Electron/Vite/DSH 尚待后续批次的高危项保留记录。
 - **验收**：critical 为 0；可独立修复的 high 为 0；其余 high 有批次和负责人。此批不把 Electron 44 的 high 当作已解决。
 
 ### 3. TypeScript 7、tsdown 0.23.8、Vite 8 与 Vitest 5
