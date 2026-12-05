@@ -1,12 +1,14 @@
 /**
  * Run the real Electron binary as Node and verify the runtime Node version plus
- * native module loading. Batch 1 uses the repo Electron 44.7.0 and apps/desktop
- * as the module root; later batches pass the packaged Electron and resources.
+ * native module loading. Batch 1 records Electron 44.7.0; Batch 5 asserts
+ * Electron 45.6.1 with Node 24.23.0. The probe actually requires the native
+ * modules and loads kernel32 through koffi; it does not launch a ConPTY session.
  *
  * Usage:
  *   node scripts/verify-electron-runtime.mjs
  *   node scripts/verify-electron-runtime.mjs --expect-node 24.23.0 --expect-electron 45.6.1
  *   node scripts/verify-electron-runtime.mjs --electron <path> --cwd <module-root>
+ *   node scripts/verify-electron-runtime.mjs --electron <packaged exe> --resources <win-unpacked/resources>
  */
 
 import { spawnSync } from 'node:child_process'
@@ -32,21 +34,35 @@ const electron = configuredElectron === undefined
   ? join(root, 'node_modules', 'electron', 'dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
   : resolve(root, configuredElectron)
 const cwd = resolve(root, option('--cwd') ?? join('apps', 'desktop'))
+const configuredResources = option('--resources')
+const resources = configuredResources === undefined ? undefined : resolve(root, configuredResources)
 const expectedNode = option('--expect-node')
 const expectedElectron = option('--expect-electron')
 
 if (!existsSync(electron)) fail(`Electron binary is missing: ${electron}`)
 if (!existsSync(cwd)) fail(`module root is missing: ${cwd}`)
+if (resources !== undefined) {
+  for (const entry of ['app.asar', 'app.asar.unpacked']) {
+    if (!existsSync(join(resources, entry))) fail(`packaged resources are missing ${entry}: ${resources}`)
+  }
+}
 
+const ptyModule = resources === undefined
+  ? 'node-pty'
+  : join(resources, 'app.asar.unpacked', 'node_modules', 'node-pty')
+const koffiModule = resources === undefined
+  ? 'koffi'
+  : join(resources, 'app.asar', 'node_modules', 'koffi')
 const probe = `
-const pty = require('node-pty')
-const koffi = require('koffi')
+const pty = require(${JSON.stringify(ptyModule)})
+const koffi = require(${JSON.stringify(koffiModule)})
+const kernel = koffi.load('kernel32.dll')
 console.log('RUNTIME ' + JSON.stringify({
   node: process.versions.node,
   electron: process.versions.electron,
   modules: {
     nodePty: typeof pty.spawn === 'function' ? 'loaded' : 'missing-spawn',
-    koffi: typeof koffi.load === 'function' ? 'loaded' : 'missing-load',
+    koffi: kernel !== undefined && typeof kernel.func === 'function' ? 'loaded' : 'missing-load',
   },
 }))
 `

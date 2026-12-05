@@ -151,14 +151,14 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 
 ### 5. Electron 45 与打包
 
-- [ ] Electron 45.6.1、electron-builder 26.18.0、`@electron/asar` 4.3.4。
-- [ ] 断言 Main/Host `process.versions.node` 为 24.23.0；与第 1 批记录的 Electron 44.7.0 运行时版本对比，确认升级后的运行时一致。
-- [ ] 检查 `node-pty`/`koffi` 的原生模块 ABI、ConPTY、`app.asar.unpacked` 和 `npmRebuild: false` 设置；`node-pty` 优先 1.1.0 stable，必要时固定 1.2.0-beta.19 并记录。
-- [ ] 检查 [桌面打包配置](../../../apps/desktop/electron-builder.config.mjs)、[打包脚本](../../../scripts/desktop-pack.mjs) 的 `listPackage` 用法、图标、`signAndEditExecutable`、NSIS 图标和版本信息。
-- [ ] **增加实际原生模块加载探针**：在目标 Electron 运行时用 `ELECTRON_RUN_AS_NODE=1` 或 `utilityProcess` 实际 `require`/初始化 `node-pty` 和 `koffi`，不能只做 `import.meta.resolve` 路径探针。
-- [ ] 运行 `pnpm desktop:pack:win`，核对 `app.asar` 内的 Electron/Pi/依赖版本、无自家 `src/tests`、`embeddedskills` 在 asar 外、安装包体积。
-- [ ] 构建工具链审计：electron-builder/asar 升级后复核 cross-spawn、tar、glob、minimatch；若仍有 high/critical，用顶层 `overrides` 修复并重新打包。
-- **验收**：安装包成功生成，exe/安装器图标和版本信息正确，`node-pty`/`koffi` 在目标 Electron 下实际加载；构建工具链 critical/high 有结论。
+- [x] Electron 45.6.1、electron-builder 26.18.0、`@electron/asar` 4.3.4 已落地。`@electron/asar` 4.3.4 的 `listPackage` 与打包脚本兼容。
+- [x] `pnpm verify:electron-runtime` 现在断言 Node 24.23.0 / Electron 45.6.1；开发运行时与打包后的 `resources`（`app.asar` + `app.asar.unpacked`）探针均通过。第 1 批记录的 Electron 44.7.0 / Node 24.21.0 已由 45.6.1 / 24.23.0 取代。
+- [x] `node-pty` 保持 1.2.0-beta.19：stable 1.1.0 早于当前 beta.15，且 beta 线带 ConPTY 1.25.260303002 与 Windows 修复；beta.19 的 ConPTY/OpenConsole 已复制到 `build/Release/conpty`。`node-pty` 与 `@koromix/koffi-win32-x64` 都在 `app.asar.unpacked`，`npmRebuild: false` 保持不变。
+- [x] 打包配置/脚本的 `listPackage`、图标、`signAndEditExecutable`、NSIS 与版本信息复核通过；exe/安装器 `VersionInfo` 有 McuStudio Harness、0.0.0、McuStudio。
+- [x] 原生模块探针改为实际 `require` `node-pty`/`koffi` 并 `koffi.load('kernel32.dll')`，支持 `--resources` 直接探测打包产物；不再只检查模块路径。
+- [x] `pnpm desktop:pack:win` 通过：`app.asar` 8586 个条目，Pi 全家桶 1.8.0，无自家 `src/tests`，`embeddedskills` 在 asar 外；安装包 141,376,742 字节（第 4 批 140,033,875）。
+- [x] 构建工具链：用 `app-builder-lib>tar: 8.0.2` 和 `node-gyp>tar: 8.0.2` 清掉 tar 的 20 个 high，重新打包通过；剩余 4 moderate（uuid、minimatch ×2、glob）和 1 low（katex），无 critical/high。
+- **验收**：安装包成功生成，exe/安装器图标和版本信息正确，`node-pty`/`koffi` 在目标 Electron 下实际加载；构建工具链 0 critical、0 high，Host 生产 `pnpm audit --prod` 为 0。
 
 ### 6. DSH 最新稳定版与 React 19
 

@@ -12,6 +12,9 @@ overrides:
   '@earendil-works/pi-coding-agent>minimatch': 11.0.10
   mdast-util-gfm-autolink-literal: 2.0.1
   micromark-extension-gfm-autolink-literal: 2.1.0
+  # electron-builder 26.18 still resolves tar 7, which has open high advisories.
+  app-builder-lib>tar: 8.0.2
+  node-gyp>tar: 8.0.2
 
 packageExtensions:
   dependency-cruiser@18.9.0:

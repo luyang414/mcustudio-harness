@@ -13,7 +13,7 @@ const result = await build({
   bundle: true,
   platform: 'node',
   format: 'cjs',
-  target: 'chrome148',
+  target: 'chrome156',
   external: ['electron'],
   metafile: true,
 })

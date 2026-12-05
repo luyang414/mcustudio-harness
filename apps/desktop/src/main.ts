@@ -1761,9 +1761,9 @@ if (!gotLock) {
           throw new Error('unknown data storage request')
       }
     })
-    ipcMain.handle('desktop:dsh-copy-text', (event, text: unknown) => {
+    ipcMain.handle('desktop:dsh-copy-text', async (event, text: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event)) || typeof text !== 'string' || text.length > 256 * 1024) return false
-      electron.clipboard.writeText(text)
+      await electron.clipboard.writeText(text)
       return true
     })
     let savingSessionLog = false
