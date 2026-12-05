@@ -3,10 +3,10 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { boardImportPathFromText, isBoardImportPath } from '@agent-desktop/desktop-protocol'
 import type {
-  CodingAction, CodingActionResult, CodingAttachmentRequest, CodingAttachmentResult,
+  CodingAction, CodingAttachmentRequest, CodingAttachmentResult,
   CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
   CodingTurnChangesEntry, CodingTurnChangesSummary,
-  DesktopView, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  DesktopView, DshCodingActionResult, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
@@ -463,8 +463,8 @@ if (process.argv.includes('--local-dsh-host')) {
       },
       codingAttachment: (input: CodingAttachmentRequest): Promise<CodingAttachmentResult> =>
         ipcRenderer.invoke('desktop:coding-attachment', input),
-      codingAction: (input: CodingAction): Promise<CodingActionResult> =>
-        ipcRenderer.invoke('desktop:coding-action', input) as Promise<{ sessionId: string }>,
+      codingAction: (input: CodingAction): Promise<DshCodingActionResult> =>
+        ipcRenderer.invoke('desktop:coding-action', input),
     }))
   }
 } else {

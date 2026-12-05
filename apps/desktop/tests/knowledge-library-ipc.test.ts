@@ -12,14 +12,16 @@ const channels = [
   'desktop:studio-assets-download',
   'desktop:studio-assets-snapshot',
   'desktop:studio-assets-installed',
+  'desktop:knowledge-skills-list',
+  'desktop:project-generator-import',
 ] as const
 
-function knowledgeLibraryIpc(trusted: boolean, dataMaintenance = false) {
+function knowledgeLibraryIpc(trusted: boolean, dataMaintenance = false, switching = true) {
   const source = ts.createSourceFile('main.ts', readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8'), ts.ScriptTarget.Latest)
   const statements: string[] = []
   function visit(node: ts.Node): void {
     if (ts.isVariableStatement(node) && node.declarationList.declarations.some(
-      declaration => declaration.name.getText(source) === 'requireKnowledgeLibraryFrame',
+      declaration => ['requireKnowledgeLibraryFrame', 'requireKnowledgeSkillFrame', 'knowledgeSkillsView'].includes(declaration.name.getText(source)),
     )) statements.push(node.getText(source))
     if (ts.isExpressionStatement(node) && ts.isCallExpression(node.expression)
       && node.expression.expression.getText(source) === 'ipcMain.handle') {
@@ -34,25 +36,35 @@ function knowledgeLibraryIpc(trusted: boolean, dataMaintenance = false) {
   const handlers = new Map<string, (event: object) => unknown>()
   const catalog = vi.fn(async () => [])
   const catalogSnapshot = vi.fn(() => [])
-  const knowledgeSkillsView = vi.fn(() => ({ installed: [] }))
+  const knowledgeSkillStore = vi.fn(() => ({ list: () => [] }))
+  const projectRoot = 'C:/window-project'
+  const lock = { skills: [{ skillId: 'knowledge', version: '1', contentFingerprint: 'test' }], targets: [] }
+  const readProjectKnowledgeLock = vi.fn(() => lock)
+  const syncProjectKnowledgeReference = vi.fn(() => lock)
   const worker = new EventEmitter()
   const createWorker = vi.fn(function () { return worker })
   runInNewContext(ts.transpileModule(statements.join('\n'), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText, {
     ipcMain: { handle: (name: string, handler: (event: object) => unknown) => handlers.set(name, handler) },
     isStudioFrame: () => trusted,
     acceptingOperations: true,
-    switchingWorkspace: () => true,
+    switchingWorkspace: () => switching,
     dataMaintenance,
     dataRestartPending: false,
     studioProjectRuntime: { catalog, catalogSnapshot },
-    knowledgeSkillsView,
+    buildProjectForSender: () => trusted ? projectRoot : undefined,
+    knowledgeSkillStore,
+    readProjectKnowledgeLock,
+    syncProjectKnowledgeReference,
+    workspaceRealPath: (root: string) => root,
+    offlineProjectKnowledgeReferences: () => [],
     catalogUrl: () => undefined,
     Worker: createWorker,
     join,
     here: 'desktop-lib',
     appPaths: { home: 'studio-data', knowledgeDir: 'studio-knowledge' },
   })
-  return { invoke: async (channel: string) => handlers.get(channel)!({}), catalog, catalogSnapshot, knowledgeSkillsView, createWorker, worker }
+  return { invoke: async (channel: string) => handlers.get(channel)!({}), catalog, catalogSnapshot,
+    knowledgeSkillStore, readProjectKnowledgeLock, syncProjectKnowledgeReference, createWorker, worker }
 }
 
 it('工作区切换期间可读取全局知识库和在线目录，并继续拒绝下载预览', async () => {
@@ -61,9 +73,23 @@ it('工作区切换期间可读取全局知识库和在线目录，并继续拒�
   expect(ipc.catalog).not.toHaveBeenCalled()
   expect(ipc.catalogSnapshot).toHaveBeenCalledOnce()
   await expect(ipc.invoke(channels[0])).resolves.toEqual([])
-  await expect(ipc.invoke(channels[1])).resolves.toEqual({ installed: [] })
+  await expect(ipc.invoke(channels[1])).resolves.toEqual({ installed: [], project: [], targets: [] })
   await expect(ipc.invoke(channels[2])).resolves.toEqual({ releases: [] })
   await expect(ipc.invoke(channels[3])).rejects.toThrow('当前无法修改知识库')
+})
+
+it('切换期间按窗口工程读取知识锁，且不执行引用写入或项目修改', async () => {
+  const ipc = knowledgeLibraryIpc(true)
+  await expect(ipc.invoke('desktop:knowledge-skills-list')).resolves.toMatchObject({
+    project: [{ skillId: 'knowledge', version: '1', contentFingerprint: 'test' }],
+  })
+  expect(ipc.readProjectKnowledgeLock).toHaveBeenCalledExactlyOnceWith('C:/window-project')
+  expect(ipc.syncProjectKnowledgeReference).not.toHaveBeenCalled()
+  await expect(ipc.invoke('desktop:project-generator-import')).rejects.toThrow('当前无法修改项目知识库')
+
+  const idle = knowledgeLibraryIpc(true, false, false)
+  await expect(idle.invoke('desktop:knowledge-skills-list')).resolves.toMatchObject({ project: [{ skillId: 'knowledge' }] })
+  expect(idle.syncProjectKnowledgeReference).toHaveBeenCalledWith(expect.anything(), 'C:/window-project')
 })
 
 it('本机校验在 Worker 中独立完成，在线目录先返回', async () => {
@@ -88,7 +114,10 @@ it('拒绝未经验证的窗口和数据维护期间的目录请求', async () =
   await expect(maintenance.invoke(channels[1])).rejects.toThrow('当前无法读取知识库')
   await expect(maintenance.invoke(channels[4])).rejects.toThrow('当前无法读取知识库')
   await expect(maintenance.invoke(channels[5])).rejects.toThrow('当前无法读取知识库')
-  expect(maintenance.knowledgeSkillsView).not.toHaveBeenCalled()
+  await expect(maintenance.invoke('desktop:knowledge-skills-list')).rejects.toThrow('当前无法读取项目知识库')
+  await expect(untrusted.invoke('desktop:knowledge-skills-list')).rejects.toThrow('工程窗口不可用')
+  expect(maintenance.knowledgeSkillStore).not.toHaveBeenCalled()
+  expect(untrusted.knowledgeSkillStore).not.toHaveBeenCalled()
   expect(maintenance.catalogSnapshot).not.toHaveBeenCalled()
   expect(maintenance.createWorker).not.toHaveBeenCalled()
 })

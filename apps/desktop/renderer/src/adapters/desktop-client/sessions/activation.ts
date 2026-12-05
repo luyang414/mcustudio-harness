@@ -63,8 +63,9 @@ export function createSessionActivation(deps: SessionActivationDeps) {
       let result: CodingActionResult
       try {
         result = await deps.switchSession({ kind: 'switchSession', context: live.context, targetSessionId: member.id }, signal)
-      } catch {
+      } catch (error) {
         signal.throwIfAborted()
+        if (error instanceof SessionActivationError) throw error
         const now = deps.current()
         if (now === undefined || now.context.hostInstanceId === changedHost) throw streamDenied()
         live = now
@@ -92,9 +93,22 @@ export function createSessionActivation(deps: SessionActivationDeps) {
       if ((await deps.sessionState()).archivedSessionIds.includes(target)) {
         throw new SessionActivationError('workspace/session-archived', '会话已归档，请先取消归档。')
       }
-      signal.throwIfAborted()
-      deps.acceptView(await deps.getView())
-      return followTarget(target, await deps.opening(signal), signal, saved)
+      let retrySignal = signal
+      for (;;) {
+        retrySignal.throwIfAborted()
+        deps.acceptView(await deps.getView())
+        try {
+          return await followTarget(target, await deps.opening(retrySignal), retrySignal, saved)
+        } catch (error) {
+          signal.throwIfAborted()
+          if (!(error instanceof SessionActivationError) || retrySignal.aborted) throw error
+          const { code } = error.dshRemoteStreamFailure
+          if (code !== 'workspace/busy' && code !== 'session/inactive') throw error
+          // Main rejected before dispatch. Re-resolve the target against the next view.
+          if (retrySignal === signal) retrySignal = AbortSignal.any([signal, AbortSignal.timeout(20_000)])
+          await pollDelay(retrySignal, 100)
+        }
+      }
     }).finally(() => {
       if (pendingActivations.get(workspaceId) === next) {
         pendingActivations.delete(workspaceId)

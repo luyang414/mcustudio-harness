@@ -14,11 +14,11 @@ import { createRequire } from 'node:module'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Worker } from 'node:worker_threads'
-import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type CodingAction, type SessionMode } from '@agent-desktop/desktop-protocol'
+import { codingQueryAt, codingQueryResultAt, matchesCodingContext, parseHostParams, type CodingAction, type DshCodingActionResult, type SessionMode } from '@agent-desktop/desktop-protocol'
 import { createElectronHostTransport } from './electron-host.js'
 import { createHostClient, waitForPendingHostExits, type HostClient } from './host-client.js'
 import { projectHostView, startReplacementHost, WorkspaceBootError } from './workspace-host.js'
-import { registerWorkspaceIpc, workspaceCodingContext } from './workspace/ipc.js'
+import { registerWorkspaceIpc, workspaceBusyReply, workspaceCodingContext } from './workspace/ipc.js'
 import { WorkspaceRuntime, type HostBinding } from './workspace/runtime.js'
 import { restartHostWithLock } from './restart-host.js'
 import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
@@ -2066,7 +2066,7 @@ if (!gotLock) {
         ...(problem === undefined ? {} : { problem }),
       }
     }
-    const knowledgeSkillsView = (projectRoot?: string): KnowledgeSkillsView => {
+    const knowledgeSkillsView = (projectRoot?: string, reconcileReferences = true): KnowledgeSkillsView => {
       const store = knowledgeSkillStore()
       if (projectRoot === undefined) return {
         installed: store.list().map(entry => skillView(store, entry, [])),
@@ -2075,7 +2075,9 @@ if (!gotLock) {
       }
       let recoveryProblem: string | undefined
       let lock: ReturnType<typeof readProjectKnowledgeLock>
-      try { lock = syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot)) }
+      try {
+        lock = reconcileReferences ? syncProjectKnowledgeReference(store, workspaceRealPath(projectRoot)) : readProjectKnowledgeLock(projectRoot)
+      }
       catch (error) {
         recoveryProblem = error instanceof Error ? error.message : String(error)
         lock = readProjectKnowledgeLock(projectRoot)
@@ -2293,10 +2295,12 @@ if (!gotLock) {
         throw new Error(access === 'read' ? '当前无法读取知识库' : '当前无法修改知识库')
       }
     }
-    const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent): string => {
+    const requireKnowledgeSkillFrame = (event: Electron.IpcMainInvokeEvent, access: 'read' | 'write' = 'write'): string => {
       const projectRoot = buildProjectForSender(event)
       if (projectRoot === undefined || !isStudioFrame(event)) throw new Error('工程窗口不可用')
-      if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending) throw new Error('当前无法修改项目知识库')
+      if (!acceptingOperations || dataMaintenance || dataRestartPending || (access === 'write' && switchingWorkspace())) {
+        throw new Error(access === 'read' ? '当前无法读取项目知识库' : '当前无法修改项目知识库')
+      }
       return projectRoot
     }
     const createdProjectRoots = new WeakMap<Electron.WebFrameMain, string>()
@@ -2535,7 +2539,8 @@ if (!gotLock) {
         takeKnowledgeInstall(event, raw, scope).cleanup()
       })
     }
-    ipcMain.handle('desktop:knowledge-skills-list', event => knowledgeSkillsView(requireKnowledgeSkillFrame(event)))
+    ipcMain.handle('desktop:knowledge-skills-list', event =>
+      knowledgeSkillsView(requireKnowledgeSkillFrame(event, 'read'), !switchingWorkspace()))
     ipcMain.handle('desktop:knowledge-library-list', event => {
       requireKnowledgeLibraryFrame(event, 'read')
       return knowledgeSkillsView()
@@ -2738,14 +2743,17 @@ if (!gotLock) {
       if (!active()) throw new Error('Inactive knowledge context')
       return result
     })
-    ipcMain.handle('desktop:coding-action', async (event, payload: unknown) => {
-      if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event)) || workspace.busy) throw new Error('Untrusted or busy DSH frame')
+    ipcMain.handle('desktop:coding-action', async (event, payload: unknown): Promise<DshCodingActionResult> => {
+      if (!acceptingOperations || !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
       const input = parseHostParams('codingAction', payload)
       if (!input.ok) throw new Error(input.error.message)
       if (input.value.kind === 'revertChanges') throw new Error('Use the Git changes confirmation to revert')
-      if (!matchesCodingContext(workspace.client.instanceId, workspace.client.snapshot()?.coding, input.value.context)) throw new Error('Inactive Coding context')
+      if (workspace.busy) return workspaceBusyReply
       // 原版权限选择器已持有完全权限风险确认；这里只校验可信 DSH 帧与会话上下文。
       const owner = workspace.client
+      if (!matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value.context)) {
+        return { error: { code: 'session/inactive', message: '会话已切换，请重试。' } }
+      }
       const action = input.value
       const { workspaceId, sessionId } = action.context
       const archived = readSessionState(dataRoot).archivedSessionIds

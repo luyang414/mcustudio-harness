@@ -32,6 +32,7 @@ export {
   type CallFrame,
   type CodingActionResult,
   type CodingAttachmentRequest,
+  type DshCodingActionResult,
   type EventFrame,
   type HelloFrame,
   type HostFrame,

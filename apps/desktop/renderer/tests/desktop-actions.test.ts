@@ -1410,6 +1410,69 @@ describe('DSH transport actions', () => {
     } finally { release(); stop.abort(); carrier.dispose() }
   })
 
+  it.each(['workspace/busy', 'session/inactive'] as const)('refreshes the Host context after %s before switching the selected session', async code => {
+    const sessions = [{ id: coding.sessionId, name: 'Open' }, { id: 'saved', name: 'Saved' }]
+    let current = view({ ...coding, sessions })
+    let push: ((next: DesktopView) => void) | undefined
+    const action = vi.fn(async (input: CodingAction) => {
+      if (input.kind !== 'switchSession') throw new Error('Unexpected action')
+      if (input.context.hostInstanceId === 'host') {
+        // Main finishes replacing the Host before desktop:view arrives.
+        current = view({ ...coding, sessions }, 2, 'replacement')
+        return { error: { code, message: '工作区切换中。' } }
+      }
+      current = view({ ...coding, sessions, sessionId: input.targetSessionId }, 3, 'replacement')
+      push?.(current)
+      return { sessionId: input.targetSessionId }
+    })
+    const carrier = createDshTransport({ getView: async () => current,
+      onView: listener => { push = listener; return () => {} }, codingAction: action,
+    })
+    const stop = new AbortController()
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-a:saved' }, activate: true },
+      }, AbortSignal.any([stop.signal, AbortSignal.timeout(1_000)]))
+      expect((await follow.next()).value).toMatchObject({ type: 'snapshot', header: { id: 'ws-a:saved' } })
+      expect(action).toHaveBeenCalledTimes(2)
+      expect(action).toHaveBeenLastCalledWith({
+        kind: 'switchSession', targetSessionId: 'saved',
+        context: { hostInstanceId: 'replacement', workspaceId: 'ws-a', sessionId: coding.sessionId },
+      })
+    } finally { stop.abort(); carrier.dispose() }
+  })
+
+  it('does not retry a cancelled selection after Main reports a workspace switch in progress', async () => {
+    const current = view({ ...coding, sessions: [{ id: 'old-selection', name: 'Old selection' }] })
+    const stop = new AbortController()
+    const action = vi.fn(async () => {
+      stop.abort()
+      return { error: { code: 'workspace/busy' as const, message: '工作区切换中。' } }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: () => () => {}, codingAction: action })
+    try {
+      const follow = carrier.rpc.open('/api', 'session/follow', {
+        args: { address: { kind: 'session', sessionId: 'ws-a:old-selection' }, activate: true },
+      }, stop.signal)
+      await expect(follow.next()).rejects.toMatchObject({ name: 'AbortError' })
+      expect(action).toHaveBeenCalledOnce()
+    } finally { carrier.dispose() }
+  })
+
+  it('does not retry sending a prompt after Main rejects it during a workspace switch', async () => {
+    const action = vi.fn(async () => ({ error: { code: 'workspace/busy' as const, message: '工作区切换中。' } }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action })
+    try {
+      await vi.waitFor(async () => {
+        expect(await carrier.rpc.call('/api', 'session/projections', { args: { sessionId: session } })).toMatchObject({ ok: true })
+      })
+      expect(await carrier.rpc.call('/api', 'session/prompt', { args: {
+        sessionId: session, requestId: 'busy-prompt', mode: 'queue', content: [{ type: 'text', text: 'keep this draft' }],
+      } })).toMatchObject({ ok: false, error: { code: 'workspace/busy' } })
+      expect(action).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'prompt', requestId: 'busy-prompt' }))
+    } finally { carrier.dispose() }
+  })
+
   it('retains the preview and releases activation after a single preset rejection', async () => {
     const sessions = [{ id: coding.sessionId, name: 'Open' }, { id: 'broken', name: 'Broken' }, { id: 'healthy', name: 'Healthy' }]
     let current = view({ ...coding, sessions })

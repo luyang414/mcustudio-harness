@@ -130,6 +130,19 @@ it('routes to an existing target window without granting the sender target file 
   expect(f.focus).toHaveBeenCalledExactlyOnceWith('target-window')
 })
 
+it('reports an overlapping session selection as busy while the candidate Host is starting', async () => {
+  const f = fixture()
+  const opening = f.open()
+  try {
+    await f.starting
+    await expect(f.open()).resolves.toMatchObject({ error: { code: 'workspace/busy' } })
+    expect(f.runtime.client).toBe(f.owner)
+  } finally {
+    f.boot.resolve()
+    await opening
+  }
+})
+
 it('delivers an in-flight target file when that transition commits to the same window', async () => {
   const disk = deferred()
   const reading = vi.fn(async (...args: Parameters<typeof workspaceFiles>) => { await disk.promise; return workspaceFiles(...args) })

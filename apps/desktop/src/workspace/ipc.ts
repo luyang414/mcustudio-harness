@@ -9,6 +9,8 @@ import type { WorkspaceRuntime } from './runtime.js'
 
 type InvokeEvent = Electron.IpcMainInvokeEvent
 
+export const workspaceBusyReply = { error: { code: 'workspace/busy', message: '工作区正在切换，请稍后重试。' } } as const
+
 interface WorkspaceIpcDependencies {
   readonly runtime: WorkspaceRuntime
   readonly windows: Pick<ProjectWindowRegistry, 'window' | 'windowForProject'>
@@ -50,9 +52,15 @@ export function registerWorkspaceIpc(ipc: Pick<Electron.IpcMain, 'handle'>, deps
     const frame = event.senderFrame
     if (frame === null) throw new Error('Workspace is unavailable')
     const isFrameCurrent = () => event.senderFrame === frame && !frame.isDestroyed() && deps.isFrame(event)
-    if (!deps.acceptsOperations() || !isFrameCurrent() || runtime.busy || deps.configuringModel()
+    if (!deps.acceptsOperations() || !isFrameCurrent() || deps.configuringModel()
       || typeof payload !== 'object' || payload === null) throw new Error('Workspace is unavailable')
     const input = payload as Record<string, unknown>
+    if (runtime.busy) {
+      if (typeof input['workspaceId'] === 'string' && typeof input['targetSessionId'] === 'string' && input['path'] === undefined) {
+        return workspaceBusyReply
+      }
+      throw new Error('Workspace is unavailable')
+    }
     const { client: owner, root } = runtime.current()
     workspaceCodingContext(owner, input['context'])
     const senderWindow = deps.windowId(event)

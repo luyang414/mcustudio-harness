@@ -103,6 +103,10 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
 )
 export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' }; readonly agentPresetError?: CodingAgentPresetError }
 
+/** Desktop bridge reply. The Host keeps returning CodingActionResult. */
+export type DshCodingActionResult = (CodingActionResult & { readonly viewRevision?: number })
+  | { readonly error: { readonly code: 'workspace/busy' | 'session/inactive'; readonly message: string } }
+
 export interface MethodParams {
   readonly snapshot: undefined
   readonly prompt: { readonly text: string; readonly attachments?: readonly string[] }

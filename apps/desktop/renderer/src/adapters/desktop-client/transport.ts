@@ -1,6 +1,6 @@
 import { ATTACHMENT_LIMITS, MAX_PROMPT_CHARS, RECORD_CONTENT_PAGE_CHARS, boardImportPathFromText, codingQueryAt, codingQueryResultAt, journalRecordIdentity, projectJournalMessages, commandGoModel, matchesCodingContext, parseHostParams, scopedWorkspaceFileRequestAt, type CodingAction, type CodingActionContext,
-  type CodingActionResult, type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
-  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
+  type CodingAttachmentError, type CodingAttachmentRequest, type CodingAttachmentResult,
+  type CodingRecordContentRef, type CodingQuery, type CodingQueryResult, type CodingChangesView, type CodingQuestionView, type CodingView, type CodingWorkspaceSummary, type DesktopView, type DshCodingActionResult, type DshRevertReceipt, type DshRevertRequest, type ScopedWorkspaceFileRequest, type WorkspaceFileResult } from '@agent-desktop/desktop-protocol'
 import { bindDesktopView, liveView, type LiveView } from './binding'
 import { SessionJournal, dshQuestionItems, sessionProjection, forkSourceAt, historyPage, journalRequestId, journalToolResult } from './projection'
 import { dshSessionId, splitDshSessionId } from './session-id'
@@ -131,7 +131,7 @@ export interface LocalDshBridge {
   userTerminal?(request: Record<string, unknown>): Promise<unknown>
   getView(): Promise<DesktopView>
   onView(listener: (view: DesktopView) => void): () => void
-  codingAction(action: CodingAction): Promise<CodingActionResult & { viewRevision?: number }>
+  codingAction(action: CodingAction): Promise<DshCodingActionResult>
   codingAttachment?(input: CodingAttachmentRequest): Promise<CodingAttachmentResult>
   workspaceFile?(input: ScopedWorkspaceFileRequest): Promise<WorkspaceFileResult | undefined>
   onWorkspaceFileTransition?(listener: (workspaceId: string | undefined) => void): () => void
@@ -145,7 +145,7 @@ export interface LocalDshBridge {
   deleteWorkspace?(workspaceId: string): Promise<boolean>
   pickWorkspace?(context: CodingActionContext): Promise<string | null>
   openWorkspace?(input: { context: CodingActionContext; path?: string; workspaceId?: string; targetSessionId?: string }):
-    Promise<{ workspaceId: string; openedInOtherWindow?: true } | { error: { code: 'agent-preset/unavailable' | 'workspace/session-archived'; message: string } }>
+    Promise<{ workspaceId: string; openedInOtherWindow?: true } | { error: { code: 'agent-preset/unavailable' | 'workspace/session-archived' | 'workspace/busy'; message: string } }>
 }
 
 /** DSH 通用设置写入后通知产品层刷新外观/字体预览。 */
@@ -697,6 +697,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   async function action(input: CodingAction, signal: AbortSignal) {
     signal.throwIfAborted()
     const result = await api.codingAction(input)
+    if ('error' in result) {
+      signal.throwIfAborted()
+      throw new SessionActivationError(result.error.code, result.error.message)
+    }
     if (result.agentPresetError !== undefined) return result
     if (result.attachmentError !== undefined || result.skillError !== undefined || result.submissionError !== undefined) {
       signal.throwIfAborted()
@@ -1952,7 +1956,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         default: return unavailable()
       }
-    } catch {
+    } catch (error) {
+      if (error instanceof SessionActivationError) return codedFailure(error.dshRemoteStreamFailure.code, error.message, {})
       return failure('本地 Host 未受理此操作。')
     }
   }
