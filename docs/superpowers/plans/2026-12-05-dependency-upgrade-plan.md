@@ -162,13 +162,14 @@ TypeScript 7 是 native compiler；`import ts from 'typescript'` 只暴露版本
 
 ### 6. DSH 最新稳定版与 React 19
 
-- [ ] 确认 DSH 上游最新稳定提交/tag 和可用来源说明；若上游不可达，记录阻断并保留当前固定提交。
-- [ ] 更新 `vendor/dsh-frontend` 源码、`manifest.json`、模块哈希和相关快照。
-- [ ] 更新 `vendor-provenance.json`、`vendor-provenance.md`、`THIRD_PARTY_NOTICES.md`；不能丢失 MIT 许可和本地修改说明。
-- [ ] 升级 `tsdown` 到与 TS 7 兼容的版本（若第 3 批尚未完成），移除任何临时 TS 6 隔离。
-- [ ] React 19.3.1、`@types/react` 19.3.3、`@types/react-dom` 19.3.0 与 DSH 源码同批；检查最终 DSH 产物和桌面包各只解析一个 React 19。
-- [ ] 运行 `pnpm desktop:dsh:build`、`node vendor/dsh-frontend/build.mjs --verify`、`pnpm verify:vendor`；复核 DSH 交付物中的 DOMPurify/KaTeX/uuid/fast-xml-parser/zod。
-- **验收**：DSH 来源台账完整，构建和路由资产校验通过，React 19 仅一份，DSH 浏览器交付物 critical/high 为 0。
+- [x] 上游没有 stable tag：最新 RC 是 `dsh-v0.2.2-rc.5`（`9c2670d3bce5275e0d1610272958121af87787bb`，2026-11-18），最新 tag 是 `dsh-v0.2.3-alpha.3`。按评审选择 RC5，不使用 alpha.3，也不保留旧固定提交。
+- [x] 同步 `vendor/dsh-frontend` 源码到 RC5：本批验证 2558 个本地输入；`manifest.json` 更新 commit 与 SHA-256；56 个本地 overlay 中 42 个干净合并、2 个手工合并、12 个本地新增保留，并补齐 FenceBlocks、diff-fence、terminal、office-kit、deepseek-account 等新输入。
+- [x] 更新 `vendor-provenance.json`、`vendor-provenance.md`、`THIRD_PARTY_NOTICES.md`；DSH-024 与当前前端基线指向 RC5，MIT/OFL 许可和本地修改说明保留。
+- [x] `tsdown` 0.23.8 与 TS 7 兼容已在第 3 批完成，无临时 TS 6 产品依赖。
+- [x] React 仍为 18.3.1：RC5 源码仍声明 React 18，按评审不升 React 19，避免在 DSH 与服务端 UI 中混入两套 React。React 19 作为后续 DSH 0.2.3+ 迁移项保留。
+- [x] `pnpm desktop:dsh:build`、`node vendor/dsh-frontend/build.mjs --verify`、`pnpm verify:vendor` 通过；`pnpm test` 285 个文件 / 2493 用例通过；`pnpm desktop:pack:win` 通过，安装包 141,434,601 字节。
+- [x] DSH 浏览器交付物 `pnpm audit --json`：0 critical / 0 high；剩余 uuid moderate、katex low（构建工具链另有 minimatch/glob moderate）。
+- **验收**：DSH 来源台账完整，构建与路由资产校验通过；React 19 按评审明确推迟，因此“仅一份 React 19”本轮不适用；DSH 交付物 critical/high 为 0。
 
 ### 7. 最终验收
 

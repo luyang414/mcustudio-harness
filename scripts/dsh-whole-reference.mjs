@@ -4,7 +4,7 @@ import { existsSync, globSync, mkdirSync, readFileSync, readdirSync, writeFileSy
 import { join, posix, relative, resolve, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-const commit = 'fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159'
+const commit = '9c2670d3bce5275e0d1610272958121af87787bb'
 const repo = fileURLToPath(new URL('../', import.meta.url))
 const upstream = resolve(process.env.DSH_SOURCE_ROOT ?? 'D:/WorkSpace/deepseek-harness')
 const output = join(repo, '.dsh-reference', commit)

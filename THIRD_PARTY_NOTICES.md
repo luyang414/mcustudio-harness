@@ -6,7 +6,7 @@
 ## DSH（deepseek-harness）— MIT License
 
 - 上游仓库：`https://github.com/deepseek-ai/deepseek-harness`
-- 移植基线：commit `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）
+- 当前 DSH 源码基线：commit `9c2670d3bce5275e0d1610272958121af87787bb`（0.2.2-rc.5）；早期组件移植始于 `fcc0ad462172522aaf5c93a7b2e01f6b9f0b0159`（0.2.2-rc.1）。
 - 适用文件：`apps/desktop/renderer/src/components/approval/`、`apps/desktop/renderer/src/components/diff/`
   下带来源 header 的移植文件，`apps/desktop/renderer/src/styles/vendor/` 下 DSH-001 / DSH-002 登记的 CSS，以及
   `apps/desktop/src/preload-menu.ts`、`preload-windows.ts`、`windows-layout.ts` 的 Windows 标题栏适配（DSH-026）；

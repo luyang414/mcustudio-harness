@@ -27,6 +27,8 @@ beforeAll(async () => {
       setup(build) {
         build.onResolve({ filter: /^\.\/QuoteNode\.tsx$/ }, () => ({ path: 'quote-node', namespace: 'paste-test' }))
         build.onLoad({ filter: /^quote-node$/, namespace: 'paste-test' }, () => ({ contents: 'export const $isQuoteNode = () => false' }))
+        build.onResolve({ filter: /^@deepseek-ai\/dsh-client-ui-primitives$/ }, () => ({ path: 'ui-primitives', namespace: 'paste-test' }))
+        build.onLoad({ filter: /^ui-primitives$/, namespace: 'paste-test' }, () => ({ contents: 'export const modalSelector = "[data-modal]"' }))
       },
     }],
   })

@@ -245,7 +245,9 @@ import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(nor
         text = replaceOnce(text, 'return darwinDesktop || !canStartSession', 'return studio || darwinDesktop || !canStartSession')
         text = replaceOnce(text, '{canStartSession && (', '{(studio || canStartSession) && (')
         text = replaceOnce(text, 'FishLogo, IconAppsAddOutlineRegular,', 'FishLogo, IconAppsAddOutlineRegular, IconPlusOutlineRegular,')
-        text = replaceOnce(text, '{wide\n                ? <IconNewChatOutlineMedium', '{studio ? <IconPlusOutlineRegular size={16} /> : wide\n                ? <IconNewChatOutlineMedium')
+        const newSessionIcon = /\{wide(\s*\n\s*\? <IconNewChatOutlineMedium)/gu
+        if ([...text.matchAll(newSessionIcon)].length !== 1) throw new Error('DSH preview overlay no longer matches: new session icon')
+        text = text.replace(newSessionIcon, '{studio ? <IconPlusOutlineRegular size={16} /> : wide$1')
         // Desktop suppresses the entry-customization "create/install" rows, leaving the
         // panel-list "more" chip empty unless there are unpinned panels to list. Hide it then.
         text = replaceOnce(text, '{hasEntryActions && (',
