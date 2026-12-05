@@ -31,6 +31,7 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
   "rtt_exe": "C:\\Program Files\\SEGGER\\JLink\\JLinkRTTClient.exe",
   "gdb_exe": "C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\bin\\arm-none-eabi-gdb.exe",
   "serial_no": "",
+  "gdb_port": 0,
   "rtt_telnet_port": 0,
   "swo_command": [],
   "operation_mode": 1
@@ -44,6 +45,7 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
 | `rtt_exe` | 否 | JLinkRTTClient.exe 路径，RTT 需要 |
 | `gdb_exe` | 否 | arm-none-eabi-gdb 路径，GDB 源码级调试需要 |
 | `serial_no` | 否 | 探针序列号，多探针场景使用 |
+| `gdb_port` | 否 | GDB Server 端口，`0` 由脚本选取空闲端口 |
 | `rtt_telnet_port` | 否 | RTT 端口，`0` 使用工具默认值 |
 | `swo_command` | 否 | 外部 SWO viewer 的完整命令数组，供 `jlink_swo.py` 包装 |
 | `operation_mode` | 否 | `1` 直接执行 / `2` 输出风险摘要 / `3` 执行前确认 |
@@ -62,6 +64,4 @@ Claude Code skill，通过 J-Link 探针进行嵌入式设备的固件烧录、�
 }
 ```
 
-工程参数依次读取 CLI、工程配置和本 Skill 的状态。
-
-成功执行后，确认过的 device/interface/speed 会自动写回工程配置。
+探针绑定、端口优先级及回执字段见 [Skill 配置](SKILL.md#配置)。

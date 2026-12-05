@@ -31,12 +31,17 @@ class GdbSessionsTest(unittest.TestCase):
                 args = shlex.split(line)[2:]
                 args = [sys.executable if arg in {"<openocd-exe>", "<jlink-gdb-server>", "<gdb-exe>"}
                         else arg for arg in args]
+                if provider == "jlink":
+                    args[args.index("<probe-serial>")] = "123456789"
                 args[args.index("--commands"):args.index("--commands")] = ["--workspace", str(WORKFLOW)]
                 output = io.StringIO()
                 with contextlib.ExitStack() as stack:
                     stack.enter_context(patch.object(sys, "argv", args))
                     stack.enter_context(contextlib.redirect_stdout(output))
-                    for method in ("load_json_file", "load_project_config", "load_workspace_state",
+                    project_loader = "load_project_connection" if provider == "jlink" else "load_project_config"
+                    stack.enter_context(patch.object(module, project_loader,
+                                                     return_value=({}, {}) if provider == "jlink" else {}))
+                    for method in ("load_json_file", "load_workspace_state",
                                    "update_state_entry", "save_project_config"):
                         stack.enter_context(patch.object(module, method, return_value={}))
                     stack.enter_context(patch.object(module, "cleanup"))

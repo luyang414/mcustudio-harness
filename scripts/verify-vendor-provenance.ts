@@ -67,6 +67,11 @@ const workflowDiscovery = inventory.files['firmware-workflow/scripts/tool_discov
 if (!keilDiscovery || keilDiscovery !== workflowDiscovery) {
   errors.push('Keil and firmware-workflow must ship identical tool_discovery.py copies')
 }
+const jlinkConnection = inventory.files['jlink/scripts/jlink_connection.py']?.sha256
+const workflowConnection = inventory.files['firmware-workflow/scripts/jlink_connection.py']?.sha256
+if (!jlinkConnection || jlinkConnection !== workflowConnection) {
+  errors.push('J-Link and firmware-workflow must ship identical jlink_connection.py copies')
+}
 for (const [path, file] of Object.entries(inventory.files)) {
   try {
     const bytes = readFileSync(skillRoot + path)

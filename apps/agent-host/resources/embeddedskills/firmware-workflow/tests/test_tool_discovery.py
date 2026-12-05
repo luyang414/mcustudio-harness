@@ -1,5 +1,8 @@
+import contextlib
+import io
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -9,10 +12,98 @@ from unittest.mock import patch
 
 WORKFLOW = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(WORKFLOW / "scripts"))
+sys.path.insert(0, str(WORKFLOW.parent / "keil" / "scripts"))
 import workflow  # noqa: E402
+import keil_build  # noqa: E402
 
 
 class ToolDiscoveryTest(unittest.TestCase):
+    def test_diagnose_and_keil_use_the_same_uv4_resolution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            tools = root / "tools.json"
+            project_tools = root / "mcustudio.json"
+            project = root / "demo.uvprojx"
+            project.write_text(
+                "<Project><Targets><Target><TargetName>Debug</TargetName>"
+                "</Target></Targets></Project>", encoding="utf-8",
+            )
+
+            def executable(relative):
+                path = root / relative
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+                path.chmod(0o755)
+                return str(path)
+
+            cli = executable("cli/UV4.exe")
+            user = executable("user/UV4.exe")
+            registered = executable("project/UV4.exe")
+            on_path = executable("bin/UV4.exe")
+            installed = executable("Keil_v5/UV4/UV4.exe")
+
+            def run_uv4(argv, **kwargs):
+                Path(argv[argv.index("-o") + 1]).write_text("Clean completed", encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            scenarios = [
+                (cli, user, registered, on_path, installed, cli, "cli"),
+                (None, user, registered, on_path, installed, user, "user:tools.uv4"),
+                (None, None, registered, on_path, installed, registered, "project:tools.uv4"),
+                (None, None, None, on_path, installed, on_path, "path:UV4.exe"),
+                (None, None, None, None, installed, installed, "auto:install"),
+                (None, None, None, None, None, None, None),
+                ("missing-uv4.exe", user, registered, on_path, installed, None, "cli"),
+                (None, False, registered, on_path, installed, None, "user:tools.uv4"),
+                (None, None, "missing-uv4.exe", on_path, installed, None, "project:tools.uv4"),
+            ]
+            for override, user_value, project_value, path_value, known, expected, source in scenarios:
+                with self.subTest(override=override, user=user_value, project=project_value,
+                                  path=path_value, known=known):
+                    user_paths = {"gcc": False}
+                    if user_value is not None:
+                        user_paths["uv4"] = user_value
+                    tools.write_text(json.dumps({"tools": user_paths}), encoding="utf-8")
+                    project_tools.write_text(json.dumps({
+                        "tools": {"uv4": project_value} if project_value is not None else {},
+                    }), encoding="utf-8")
+                    shared = ["--workspace", str(root), "--tool-config", str(tools)]
+                    if override is not None:
+                        shared += ["--uv4", override]
+                    env = {"MCU_UV4": "", "KEIL_ROOT": "", "KEIL_PATH": "",
+                           "PATH": str(Path(path_value).parent) if path_value else str(root)}
+                    diagnostic, build = io.StringIO(), io.StringIO()
+                    with patch.dict(os.environ, env), \
+                            patch.object(keil_build, "load_local_config", return_value={}), \
+                            patch.object(workflow.tool_discovery, "uv4_install_candidates",
+                                         return_value=[Path(known)] if known else []), \
+                            patch.object(keil_build.subprocess, "run", side_effect=run_uv4) as native:
+                        with contextlib.redirect_stdout(diagnostic):
+                            self.assertEqual(workflow.main(["diagnose", *shared]), 0, diagnostic.getvalue())
+                        with patch.object(sys, "argv", ["keil_build.py", "clean", "--project",
+                                                        str(project), "--json", *shared]), contextlib.redirect_stdout(build):
+                            try:
+                                keil_build.main()
+                            except SystemExit as exc:
+                                self.assertEqual(exc.code, 1)
+                    environment = json.loads(diagnostic.getvalue())["details"]["environment"]
+                    receipt = json.loads(build.getvalue())
+                    self.assertEqual(environment["native_tools"]["uv4"], expected)
+                    self.assertEqual(environment["parameter_sources"].get("uv4"), source)
+                    self.assertEqual(receipt["context"].get("parameter_sources", {}).get("uv4"), source)
+                    self.assertIn("gcc", environment["tool_errors"])
+                    if expected:
+                        self.assertEqual(receipt["status"], "ok", receipt)
+                        native.assert_called_once()
+                        self.assertEqual(native.call_args.args[0][0], expected)
+                        self.assertEqual(receipt["details"]["uv4"], expected)
+                    else:
+                        native.assert_not_called()
+                        self.assertEqual(receipt["status"], "error")
+                        if source:
+                            self.assertEqual(environment["tool_errors"]["uv4"]["source"], source)
+                            self.assertIn("uv4", receipt["error"]["message"].lower())
+
     def test_keil_arm_root_maps_to_sibling_uv4(self):
         root = Path("C:/Users/demo/AppData/Local/Keil_v5/ARM")
         self.assertIn(

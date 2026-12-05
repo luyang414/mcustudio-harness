@@ -14,6 +14,8 @@ from pathlib import Path
 from time import sleep
 from typing import Any
 
+from jlink_connection import project_sections
+
 
 STATE_DIR_NAME = ".embeddedskills"
 STATE_FILE_NAME = Path("state") / "jlink.json"
@@ -67,6 +69,11 @@ def load_project_config(workspace: str | None = None) -> dict:
     project_config_path = ws_root / STATE_DIR_NAME / PROJECT_CONFIG_FILE_NAME
     full_config = load_json_file(project_config_path)
     return full_config.get(SKILL_NAME, {})
+
+
+def load_project_connection(workspace: str | None = None) -> tuple[dict, dict]:
+    path = workspace_root(workspace) / STATE_DIR_NAME / PROJECT_CONFIG_FILE_NAME
+    return project_sections(load_json_file(path))
 
 
 def save_project_config(workspace: str | None = None, values: dict | None = None) -> None:

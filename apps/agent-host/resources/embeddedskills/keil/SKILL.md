@@ -23,7 +23,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 
 ### 环境级配置（skill/config.json）
 
-桌面使用已核对的 --uv4 参数或 PATH。长期安装路径可写入用户级工具配置的 tools.uv4，再由 workflow diagnose 查出实际路径。单独安装 Skill 时也可使用 Skill 目录的 config.json：
+将 Host 提供的工具配置路径通过 `--tool-config` 传给 Workflow 诊断和 Keil 执行。单独使用 Keil 时，可使用 Skill 目录的 `config.json`，或用 `--config` 指定该平面配置文件。
 
 ```json
 {
@@ -31,7 +31,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 }
 ```
 
-- `uv4_exe`：UV4.exe 完整路径。脚本依次读取 `--uv4`、Skill 配置、工程 `mcustudio.json` 的 `tools.uv4`、`MCU_UV4`/`KEIL_ROOT`/`KEIL_PATH`、PATH、Windows 注册表 `HKLM\SOFTWARE\WOW6432Node\Keil\Products\MDK` 的 `Path` 和常见安装目录；Windows 默认安装常在 `%LOCALAPPDATA%\Keil_v5\UV4\UV4.exe`。仍找不到时，用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 执行诊断，从 `details.environment.native_tools.uv4` 读取完整路径。诊断缺失时请用户提供完整路径，再按该指南以 `uv4` 登记。
+- `uv4_exe` 保存 Skill 本机的 UV4.exe 完整路径。执行按 `--uv4`、`--tool-config` 的 `tools.uv4`、Skill 本机的 `uv4_exe`、工程 `mcustudio.json.tools.uv4`、自动发现的顺序取值。显式值不可用时先修正对应字段。执行回执的 `details.uv4` 和 `context.parameter_sources.uv4` 分别给出实际路径和来源。
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（workspace/.embeddedskills/config.json）
@@ -60,7 +60,7 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 3. `.embeddedskills/state/keil.json`（上次构建记录）
 4. 搜索/询问
 
-工具路径依次读取 CLI、本机配置、工程 `mcustudio.json` 的 `tools`、环境变量、PATH、Windows 注册表和常见安装目录。
+需要确认自动发现或登记安装路径时，用 `read_skill(name="firmware-workflow", path="references/session-build.md")` 找到诊断入口。
 
 ## 子命令
 
@@ -80,9 +80,9 @@ Windows、Python 3.10+ 和 Keil MDK 的 UV4.exe。
 3. 未提供工程路径时先执行 `scan` 搜索工程
 4. 同时发现多个工程或多个 Target 时，列出选项让用户选择，绝不自动猜测
 5. `build/rebuild/clean` 遵循宿主权限模式；脚本不自行确认
-6. `build/rebuild` 成功后，尽量从工程配置中解析 `flash_file` / `debug_file` 等产物路径
-7. `flash` 仅在最近一次构建成功时允许执行
-8. 所有构建命令输出到日志文件后解析，返回结构化结果
+6. 从本次结构化回执的 `artifacts` 取得经过校验的 `flash_file` / `debug_file`。每次 UV4 调用记录独立日志，产物哈希在 `details.artifact_sha256`
+7. `flash` 按子工程和 Target 检查最近一次构建及当前输入和产物指纹。使用 `.uvmpw` 的工程先选具体 `.uvprojx` 或 `.uvproj` 和 Target，再用同一选择构建和烧录
+8. 若 `details.artifact_unverified` 为 true，报告构建状态及产物证据缺口。需要继续时，对具体子工程和 Target 执行 `rebuild` 后核对新回执
 
 ## 脚本调用
 
@@ -124,7 +124,7 @@ python -B "<skill-dir>/scripts/keil_build.py" <build|rebuild|clean|flash> \
   "details": {
     "project": "project.uvprojx",
     "target": "Debug",
-    "log_file": ".build/project-Debug-build.log",
+    "log_file": ".build/project-build-c9d8c2a6b12e4c33a76662072d51c80e.log",
     "flash_file": "Objects/project.hex",
     "debug_file": "Objects/project.axf"
   },
@@ -137,7 +137,7 @@ python -B "<skill-dir>/scripts/keil_build.py" <build|rebuild|clean|flash> \
 {
   "status": "error",
   "action": "flash",
-  "error": { "code": "build_not_clean", "message": "最近一次构建存在错误，禁止继续烧录" }
+  "error": { "code": "build_not_clean", "message": "无法验证此工程和 Target 的最近构建产物。请先执行 build 或 rebuild" }
 }
 ```
 
@@ -147,8 +147,8 @@ python -B "<skill-dir>/scripts/keil_build.py" <build|rebuild|clean|flash> \
 - `.uvproj`（旧版 MDK4 工程）与 `.uvprojx` 共用同一套 XML 结构（Target/TargetOption/TargetCommonOption），产物解析、Target 枚举、扫描均已支持两种后缀
 - 不自动猜测工程路径或 Target，有歧义时必须询问用户
 - 参数解析优先级详见上方"参数解析优先级"章节
-- 构建成功后优先使用返回的 `flash_file` / `debug_file` 与 `jlink/openocd` 串联
-- `flash` 前必须确认最近一次构建成功（errors == 0）
+- 将本次回执已验证的 `flash_file` / `debug_file` 交给 `jlink/openocd`
+- 构建失败或中断、完成清理或产物指纹变化后，先对所选目标建立新的构建记录
 - `clean` 不在自动流程中隐式执行
 - 构建失败时优先展示首个错误和日志文件路径
 - 结果回显中始终包含工程名、Target 名、日志路径；若识别到产物路径也要回显

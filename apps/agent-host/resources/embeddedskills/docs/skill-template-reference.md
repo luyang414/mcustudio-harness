@@ -624,9 +624,9 @@ python -B <skill-dir>/scripts/your_skill.py <action> --json
 
 ## References
 
-- [命令与参数](references/commands.md)：需要完整 flag 或示例时读。
-- [输出格式](references/output.md)：需要解析 JSON 时读。
-- [故障排查](references/troubleshooting.md)：出现已知错误签名时读。
+- 需要完整 flag 或示例时读 `references/commands.md`。
+- 需要解析 JSON 时读 `references/output.md`。
+- 出现已知错误签名时读 `references/troubleshooting.md`。
 ```
 
 规则：

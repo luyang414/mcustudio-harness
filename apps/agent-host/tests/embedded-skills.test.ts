@@ -109,6 +109,7 @@ it('reads the Host-provided tool configuration under workspace-write', async ({ 
   const result = service.snapshot().coding?.messages.flatMap(message => message.blocks ?? [])
     .find(block => block.type === 'tool-call' && block.toolCallId === 'workspace-diagnosis')
   expect(result).toMatchObject({ result: expect.stringContaining('python_modules') })
+  expect(result).toMatchObject({ result: expect.stringContaining('user:tools.uv4') })
 }, 15_000)
 
 it('discovers every bundled embeddedskills entry without the knowledge or managed build tools', async () => {

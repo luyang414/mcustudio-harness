@@ -13,6 +13,7 @@ from pathlib import Path
 import xml.etree.ElementTree as ET
 
 import tool_discovery
+from jlink_connection import project_sections, resolve_connection
 
 
 BUILD_BACKENDS = ("gcc", "keil", "eide")
@@ -66,28 +67,8 @@ def section(mapping: dict, key: str) -> dict:
     return value
 
 
-def project_config_path(workspace: Path) -> Path:
-    root = workspace.resolve()
-    target = root / "mcustudio.json"
-    if target.exists():
-        if (
-            target.is_symlink()
-            or target.resolve().parent != root
-            or target.stat().st_nlink != 1
-        ):
-            raise ValueError("mcustudio.json 不是工程根目录中的普通文件")
-    return target
-
-
-def project_tool_paths(workspace: Path) -> dict[str, str]:
-    tools = read_object(project_config_path(workspace)).get("tools")
-    if not isinstance(tools, dict):
-        return {}
-    return {
-        key: value.strip()
-        for key, value in tools.items()
-        if isinstance(key, str) and isinstance(value, str) and value.strip()
-    }
+def project_tool_paths(workspace: Path) -> dict:
+    return tool_discovery.load_tool_paths(tool_discovery.project_config_path(workspace))
 
 
 def write_json_atomic(path: Path, data: dict) -> None:
@@ -113,7 +94,7 @@ def remember_tool(workspace: Path, name: str, value: str) -> dict:
     path = tool_discovery.expand_path(value)
     if path is None or not path.is_absolute() or not path.is_file():
         raise ValueError(f"工具路径不存在或不是绝对路径：{value}")
-    target = project_config_path(workspace)
+    target = tool_discovery.project_config_path(workspace)
     data = read_object(target)
     tools = data.get("tools")
     if tools is not None and not isinstance(tools, dict):
@@ -521,12 +502,14 @@ def env_tool_candidates(key: str) -> list[Path]:
 
 def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
     override = tools.get(key)
-    if override is not None and (not isinstance(override, str) or not override.strip()):
-        raise ValueError(f"tools.{key} 应为非空路径或命令名")
+    if isinstance(override, tool_discovery.Uv4Resolution):
+        return override.path
+    if key in tools and (not isinstance(override, str) or not override.strip() or "\0" in override):
+        return None
     if key == "uv4":
         return tool_discovery.resolve_uv4(override)
     if override:
-        found = shutil.which(override, path=os.environ.get("PATH", os.defpath))
+        found = shutil.which(override.strip(), path=os.environ.get("PATH", os.defpath))
         if not found:
             return None
         resolved = Path(found).resolve()
@@ -555,13 +538,25 @@ def tool_path(tools: dict, key: str, defaults: tuple[str, ...]) -> str | None:
     return None
 
 
-def diagnose_environment(tools: dict) -> dict:
+def diagnose_environment(tools: dict, configured_sources: dict) -> dict:
     native = {key: tool_path(tools, key, names) for key, names in NATIVE_TOOLS.items()}
     missing = [key for key, value in native.items() if not value]
+    sources = dict(configured_sources)
+    uv4 = tools["uv4"]
+    if uv4.source:
+        sources["uv4"] = uv4.source
+    errors = {
+        key: {"source": sources[key], "message": f"{sources[key]} 未指向可用的可执行程序"}
+        for key in missing if key in sources
+    }
+    if uv4.error:
+        errors["uv4"]["message"] = uv4.error
     return {
         "python": {"executable": sys.executable, "version": sys.version.split()[0]},
         "native_tools": native,
         "missing_tools": missing,
+        "parameter_sources": sources,
+        "tool_errors": errors,
         "hint": (
             "只请用户提供当前任务实际需要的工具完整路径，并用 workflow tool --name <key> "
             "--path <path> 登记到 mcustudio.json；不要递归搜索磁盘。"
@@ -1024,9 +1019,11 @@ class Step:
     def tool(self, tools: dict, key: str, *defaults: str) -> str | None:
         found = tool_path(tools, key, defaults)
         if found is None:
-            self.need(
-                f"需要可执行程序：{tools.get(key) or ' / '.join(defaults)}（workflow.tools.{key}）"
-            )
+            setting = tools.get(key)
+            if isinstance(setting, tool_discovery.Uv4Resolution):
+                self.need(setting.error or f"需要可执行程序：{' / '.join(defaults)}（tools.{key}）")
+            else:
+                self.need(f"需要可执行程序：{setting or ' / '.join(defaults)}（tools.{key}）")
         return found
 
     def file(self, path: Path, label: str) -> bool:
@@ -1048,10 +1045,11 @@ class Step:
             )
 
     def payload(self) -> dict:
-        if self.data["commands"] and not self.data["requires"]:
+        if (self.data["commands"] or self.data.get("handoff")) and not self.data["requires"]:
             self.data["status"] = "ready"
         elif self.data["requires"]:
             self.data["commands"] = []
+            self.data.pop("handoff", None)
         return self.data
 
 
@@ -1234,7 +1232,7 @@ def probe_options(step, params) -> list:
 
 def jlink_options(step, params) -> list:
     if not params.get("device"):
-        step.need("指定 workflow.jlink.device")
+        step.need("指定工程 jlink.device 或 workflow.jlink.device")
     return [
         "-device",
         params.get("device"),
@@ -1275,8 +1273,10 @@ def flash(step, args, config, params, tools, artifacts):
                 "提供 workflow.jlink.command_file（含目标连接及烧录指令的 J-Link 命令文件）"
             )
         elif step.file(under(step.cwd, script), "J-Link 命令文件"):
+            serial_no = step.data["connection"].get("serial_no")
             step.command(
                 step.tool(tools, "jlink", "JLink.exe", "JLinkExe"),
+                *(["-SelectEmuBySN", serial_no] if serial_no else []),
                 "-CommandFile",
                 under(step.cwd, script),
             )
@@ -1324,11 +1324,47 @@ def flash(step, args, config, params, tools, artifacts):
     )
 
 
-def debug(step, path, params, tools):
+def jlink_handoff(step, args, params, tools, *, path=None):
+    debug_stage = path is not None
+    options = ["--workspace", str(step.cwd), "--json"]
+    if debug_stage:
+        options.extend(["--elf", str(path)])
+    for name, flag in (("jlink_gdb", "--gdbserver-exe"), ("gdb", "--gdb-exe")):
+        if name == "gdb" and not debug_stage:
+            continue
+        executable = tool_path(tools, name, NATIVE_TOOLS[name])
+        if executable:
+            options.extend([flag, executable])
+        elif name in tools:
+            step.need(f"tools.{name} 未指向可用的可执行程序")
+    for key in ("device", "interface", "speed"):
+        if params.get(key):
+            options.extend([f"--{key}", str(params[key])])
+    if args.serial_no:
+        options.extend(["--serial-no", step.data["connection"]["serial_no"]])
+    if debug_stage and args.gdb_port is not None:
+        options.extend(["--gdb-port", str(args.gdb_port)])
+    if not debug_stage and args.rtt_port is not None:
+        options.extend(["--rtt-port", str(args.rtt_port)])
+    step.data["handoff"] = {
+        "skill": "jlink",
+        "script": "scripts/jlink_gdb.py" if debug_stage else "scripts/jlink_rtt.py",
+        "args": options,
+    }
+
+
+def debug(step, args, path, params, tools):
     selected = step.data["backend"]
-    port = int(params.get("gdb_port", 3333 if selected == "openocd" else 2331))
-    if not 1 <= port <= 65535:
-        raise ValueError("gdb_port 应在 1–65535 范围内")
+    if selected == "jlink":
+        connection = step.data["connection"]
+        port = connection.get("gdb_port")
+        if not port:
+            jlink_handoff(step, args, params, tools, path=path)
+            return
+    else:
+        port = int(params.get("gdb_port", 3333 if selected == "openocd" else 2331))
+        if not 1 <= port <= 65535:
+            raise ValueError("gdb_port 应在 1–65535 范围内")
     if selected == "pyocd":
         options = pyocd_target_options(step, params)
         step.command(
@@ -1344,6 +1380,7 @@ def debug(step, path, params, tools):
             background=True,
         )
     elif selected == "jlink":
+        serial_no = connection.get("serial_no")
         step.command(
             step.tool(
                 tools, "jlink_gdb", "JLinkGDBServerCL.exe", "JLinkGDBServerCLExe"
@@ -1351,8 +1388,11 @@ def debug(step, path, params, tools):
             *jlink_options(step, params),
             "-port",
             port,
+            "-noir",
             "-LocalhostOnly",
+            "-nologtofile",
             "-singlerun",
+            *(["-select", f"USB={serial_no}"] if serial_no else []),
             background=True,
         )
     elif selected == "openocd":
@@ -1396,7 +1436,9 @@ def observe(step, args, config, params, tools, artifacts):
         )
     elif selected == "jlink":
         command = params.get("observe_argv")
-        if (
+        if command is None:
+            jlink_handoff(step, args, params, tools)
+        elif (
             not isinstance(command, list)
             or not command
             or not all(isinstance(word, str) and word for word in command)
@@ -1415,7 +1457,7 @@ def observe(step, args, config, params, tools, artifacts):
         )
 
 
-def plan_probe(stage, args, config, tools, artifacts) -> dict:
+def plan_probe(stage, args, config, tools, artifacts, workspace_config) -> dict:
     available = [name for name in PROBE_BACKENDS if section(config, name)]
     selected = choose(
         getattr(args, f"{stage}_backend"), config.get(f"{stage}_backend"), available
@@ -1427,6 +1469,22 @@ def plan_probe(stage, args, config, tools, artifacts) -> dict:
     if selected not in PROBE_BACKENDS:
         raise ValueError(f"未知硬件后端：{selected}")
     params = section(config, selected)
+    if selected == "jlink":
+        project, legacy = project_sections(workspace_config)
+        params = {**legacy, **project}
+        if stage != "observe" or params.get("observe_argv") is None:
+            connection = {}
+            sources = {}
+            fields = [("serial_no", args.serial_no)]
+            if stage == "debug":
+                fields.append(("gdb_port", args.gdb_port))
+            elif stage == "observe":
+                fields.append(("rtt_telnet_port", args.rtt_port))
+            for field, override in fields:
+                value, source = resolve_connection(field, override, project, legacy)
+                if source:
+                    connection[field], sources[field] = value, source
+            step.data["connection"] = {**connection, "parameter_sources": sources}
     if stage == "flash":
         flash(step, args, config, params, tools, artifacts)
     elif stage == "observe":
@@ -1436,7 +1494,7 @@ def plan_probe(stage, args, config, tools, artifacts) -> dict:
             step, args.elf, config.get("elf"), artifacts, {".elf", ".axf"}
         )
         if path:
-            debug(step, path, params, tools)
+            debug(step, args, path, params, tools)
     return step.payload()
 
 
@@ -1451,6 +1509,10 @@ def main(argv=None) -> int:
     parser.add_argument("--workspace", type=Path, default=Path.cwd())
     parser.add_argument("--project", type=Path)
     parser.add_argument("--tool-config", type=Path, help="用户级工具路径 JSON 文件")
+    parser.add_argument("--uv4", help="本次规划或诊断使用的 UV4.exe 路径")
+    parser.add_argument("--serial-no", help="本次 J-Link 规划使用的探针序列号")
+    parser.add_argument("--gdb-port", type=int, help="本次 J-Link 规划使用的 GDB 端口，0=自动")
+    parser.add_argument("--rtt-port", type=int, help="本次 J-Link 规划使用的 RTT 端口，0=工具默认值")
     parser.add_argument(
         "--name", choices=tuple(NATIVE_TOOLS), help="tool 动作要登记的工具名"
     )
@@ -1484,23 +1546,26 @@ def main(argv=None) -> int:
                 sys.stdout.reconfigure(encoding="utf-8")
             print(json.dumps(payload, ensure_ascii=False, indent=2))
             return 0
-        config = section(
-            read_object(args.workspace / ".embeddedskills" / "config.json"),
-            "workflow",
-        )
+        workspace_config = read_object(args.workspace / ".embeddedskills" / "config.json")
+        config = section(workspace_config, "workflow")
         config_path = (
             args.tool_config or Path(__file__).resolve().parents[1] / "config.json"
         )
-        if args.tool_config and not args.tool_config.is_file():
-            raise ValueError(f"找不到工具配置：{args.tool_config}")
-        tools = {
-            **project_tool_paths(args.workspace),
-            **section(read_object(config_path), "tools"),
+        user_source = "user" if args.tool_config else "config"
+        user_tools = tool_discovery.load_tool_paths(config_path, required=args.tool_config is not None)
+        project_tools = project_tool_paths(args.workspace)
+        tools = {**project_tools, **user_tools}
+        configured_sources = {
+            key: f"{user_source if key in user_tools else 'project'}:tools.{key}"
+            for key in NATIVE_TOOLS if key in tools
         }
+        tools["uv4"] = tool_discovery.resolve_uv4_settings(
+            args.uv4, user_tools, {}, project_tools, user_source=user_source,
+        )
         projects, artifacts = discover(args.workspace)
         steps = [plan_build(args, config, tools, projects)]
         steps.extend(
-            plan_probe(stage, args, config, tools, artifacts) for stage in STAGES[1:]
+            plan_probe(stage, args, config, tools, artifacts, workspace_config) for stage in STAGES[1:]
         )
         details = {
             "workspace": str(args.workspace),
@@ -1515,7 +1580,7 @@ def main(argv=None) -> int:
         if action == "plan":
             details["steps"] = steps
         elif action == "diagnose":
-            details["environment"] = diagnose_environment(tools)
+            details["environment"] = diagnose_environment(tools, configured_sources)
             details["issues"] = [
                 {
                     "stage": step["stage"],
@@ -1531,7 +1596,7 @@ def main(argv=None) -> int:
             recommendation = recommend_combination(
                 projects, config, tools, hardware, args.workspace
             )
-            details["environment"] = diagnose_environment(tools)
+            details["environment"] = diagnose_environment(tools, configured_sources)
             details["hardware"] = hardware
             details["recommendation"] = recommendation
         if action in ("doctor", "recommend"):

@@ -6,10 +6,12 @@ The vendor gate requires the two shipped copies to match.
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import shutil
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 
@@ -134,21 +136,74 @@ def uv4_install_candidates() -> list[Path]:
     ]
 
 
+@dataclass(frozen=True)
+class Uv4Resolution:
+    path: str | None = None
+    source: str = ""
+    error: str = ""
+
+
+def load_tool_paths(path: Path, *, required: bool = False) -> dict:
+    if not required and not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        raise ValueError(f"无法读取工具配置 {path}: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("tools", {}), dict):
+        raise ValueError(f"{path} 的 tools 应为配置对象")
+    return data.get("tools", {})
+
+
+def project_config_path(workspace: Path) -> Path:
+    root = workspace.resolve()
+    target = root / "mcustudio.json"
+    if target.is_symlink() or (target.exists() and (
+        target.resolve().parent != root or target.stat().st_nlink != 1
+    )):
+        raise ValueError("mcustudio.json 不是工程根目录中的普通文件")
+    return target
+
+
+def resolve_uv4_settings(
+    override: str | None, user_tools: dict, local_config: dict, project_tools: dict,
+    *, user_source: str = "user",
+) -> Uv4Resolution:
+    if override is not None:
+        return _resolve_uv4(override, "cli")
+    for settings, key, source in (
+        (user_tools, "uv4", f"{user_source}:tools.uv4"),
+        (local_config, "uv4_exe", "config:uv4_exe"),
+        (project_tools, "uv4", "project:tools.uv4"),
+    ):
+        if key in settings:
+            return _resolve_uv4(settings[key], source)
+    return _resolve_uv4()
+
+
 def resolve_uv4(configured: str | None = None) -> str | None:
-    """Resolve configured UV4 strictly, or probe env, PATH and known installs."""
+    return _resolve_uv4(configured, "cli" if configured is not None else "").path
+
+
+def _resolve_uv4(configured=None, source: str = "") -> Uv4Resolution:
     path = os.environ.get("PATH", os.defpath)
-    if configured is not None:
-        found = shutil.which(configured, path=path)
-        return str(Path(found).resolve()) if found else None
+    if source:
+        field = "--uv4" if source == "cli" else source
+        if not isinstance(configured, str) or not configured.strip() or "\0" in configured:
+            return Uv4Resolution(source=source, error=f"{field} 应为非空路径或命令名")
+        found = shutil.which(configured.strip(), path=path)
+        if found:
+            return Uv4Resolution(str(Path(found).resolve()), source)
+        return Uv4Resolution(source=source, error=f"{field} 找不到可执行文件：{configured}")
     for variable in ("MCU_UV4", "KEIL_ROOT", "KEIL_PATH"):
         for candidate in uv4_path_candidates(os.environ.get(variable, "")):
             if candidate.is_file():
-                return str(candidate.resolve())
+                return Uv4Resolution(str(candidate.resolve()), f"env:{variable}")
     for name in ("UV4.exe", "UV4"):
         found = shutil.which(name, path=path)
         if found:
-            return str(Path(found).resolve())
+            return Uv4Resolution(str(Path(found).resolve()), f"path:{name}")
     for candidate in uv4_install_candidates():
         if candidate.is_file():
-            return str(candidate.resolve())
-    return None
+            return Uv4Resolution(str(candidate.resolve()), "auto:install")
+    return Uv4Resolution()

@@ -33,6 +33,7 @@ Python 3.10+ 和对应系统的 SEGGER J-Link 工具。GDB 调试、RTT、SWO �
   "rtt_exe": "C:\\Program Files\\SEGGER\\JLink\\JLinkRTTClient.exe",
   "gdb_exe": "C:\\Program Files\\Arm\\GNU Toolchain mingw-w64-x86_64-arm-none-eabi\\bin\\arm-none-eabi-gdb.exe",
   "serial_no": "",
+  "gdb_port": 0,
   "rtt_telnet_port": 0,
   "swo_command": []
 }
@@ -43,20 +44,24 @@ Python 3.10+ 和对应系统的 SEGGER J-Link 工具。GDB 调试、RTT、SWO �
 - `rtt_exe`：JLinkRTTClient.exe 路径
 - `gdb_exe`：arm-none-eabi-gdb 路径，GDB 源码级调试需要
 - `serial_no`：默认探针序列号，多探针场景下使用
+- `gdb_port`：GDB Server 端口，0 由调试脚本选择空闲端口
 - `rtt_telnet_port`：RTT 端口，0 表示使用工具默认值
 - `swo_command`：可选，完整 SWO viewer 命令数组，供 `jlink_swo.py` 包装
 - 高风险动作按宿主权限模式处理：工作区逐次确认，只读不提供写入，完全权限不逐次审批；脚本不自行确认。
 
 ### 工程级配置（.embeddedskills/config.json）
 
-设备参数（device/interface/speed）统一在工作区的 `.embeddedskills/config.json` 中管理：
+在工作区的 `.embeddedskills/config.json` 中管理设备参数及探针绑定。
 
 ```json
 {
   "jlink": {
     "device": "STM32F407VG",
     "interface": "SWD",
-    "speed": "4000"
+    "speed": "4000",
+    "serial_no": "123456789",
+    "gdb_port": 0,
+    "rtt_telnet_port": 19021
   }
 }
 ```
@@ -65,9 +70,11 @@ Python 3.10+ 和对应系统的 SEGGER J-Link 工具。GDB 调试、RTT、SWO �
 - `interface`：调试接口，SWD 或 JTAG，默认 SWD
 - `speed`：调试速率 kHz，默认 4000
 
-工程参数依次读取 CLI、工程配置和本 Skill 的状态。
+`device`、`interface`、`speed` 依次读取 CLI、工程配置和本 Skill 的状态，成功执行后会自动写回工程配置。
 
-成功执行后，确认过的 device/interface/speed 会自动写回工程配置。
+Commander、GDB 和 RTT 按 `--serial-no`、工程绑定、本机配置、运行状态的顺序选择探针。GDB 和 RTT 端口按 CLI、工程配置、本机配置、默认值解析。已有 `workflow.jlink` 的对应字段用于工程回退。端口允许 `0–65535`。GDB 的 0 表示执行时选空闲端口，RTT 的 0 表示由 SEGGER 工具使用自身默认端口。长期绑定时显式修改工程配置。本轮 CLI 参数在回执中显示为 `cli` 来源。
+
+Commander 的 `details.parameter_sources` 记录探针来源。GDB 的 `context.parameter_sources` 记录探针和端口来源，`details.gdb_port` 给出服务使用的端口。RTT 在启动客户端后输出 `session_started` JSON 事件，包含探针、端口参数和来源。目标日志随后独立输出。
 
 ## 子命令
 
@@ -165,7 +172,7 @@ python -B "<skill-dir>/scripts/jlink_exec.py" run-to --device GD32F470ZG --addre
 python -B "<skill-dir>/scripts/jlink_rtt.py" --device GD32F470ZG --json
 ```
 
-可选参数：`--serial-no`、`--channel`、`--encoding`、`--rtt-port`、`--gdbserver-exe <路径>`、`--rtt-exe <路径>`
+可选参数包括 `--serial-no`、`--channel`、`--duration`、`--rtt-port`、`--gdbserver-exe` 和 `--rtt-exe`。
 
 RTT 工作原理：脚本先通过 JLinkGDBServerCL.exe 建立调试连接，再启动 JLinkRTTClient.exe 读取 RTT 数据。`--json` 模式输出 JSON Lines。
 
@@ -258,6 +265,7 @@ run-to 示例（断点命中）：
 - 不自动猜测 `device` 芯片型号，缺失时必须询问用户
 - 多探针场景不自动选择探针，必须让用户指定序列号
 - `.bin` 文件必须显式提供烧录地址，缺失时报错
+- 烧录成功要求本次 Commander 下载段返回成功标记、进程退出码为 0 且没有失败记录。以回执的 `status` 和 `details.verified` 为准
 - 连接失败时给出排查建议（检查连线、供电、接口类型、速度），不自动尝试更激进参数
 - 烧录、写内存、复位在参数完整且用户意图明确时直接执行
 - `run-to` 的断点在单次 JLink 会话内完成设置和清除，不存在跨会话 handle 问题

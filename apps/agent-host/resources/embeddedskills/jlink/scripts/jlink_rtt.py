@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 
+from jlink_connection import resolve_connection
 from jlink_runtime import (  # noqa: E402
     default_config_path,
     emit_stream_record,
@@ -19,8 +20,7 @@ from jlink_runtime import (  # noqa: E402
     hidden_subprocess_kwargs,
     is_missing,
     load_json_file,
-    load_local_config,
-    load_project_config,
+    load_project_connection,
     load_workspace_state,
     make_result,
     make_timing,
@@ -217,7 +217,7 @@ def main() -> None:
     parser.add_argument("--speed", default=None, help="调试速率 kHz")
     parser.add_argument("--serial-no", default=None, help="探针序列号")
     parser.add_argument("--channel", type=int, default=0, help="RTT 通道")
-    parser.add_argument("--rtt-port", type=int, default=None, help="RTT Telnet 端口")
+    parser.add_argument("--rtt-port", type=int, help="RTT Telnet 端口，0=工具默认值")
     parser.add_argument("--duration", type=float, default=0, help="读取时长(秒)，0=持续运行")
     parser.add_argument("--config", default=None, help="skill config.json 路径")
     parser.add_argument("--workspace", default=None, help="workspace 根目录，默认当前目录")
@@ -231,7 +231,7 @@ def main() -> None:
     config = load_json_file(config_path)
     state = load_workspace_state(str(workspace))
     state_lookup = _state_lookup(state)
-    project_config = load_project_config(str(workspace))
+    project_config, legacy_config = load_project_connection(str(workspace))
 
     # 解析 device/interface/speed 参数
     dev_params = resolve_device_params(args, project_config, state_lookup)
@@ -266,19 +266,11 @@ def main() -> None:
         parameter_sources["interface"] = dev_params["interface_source"]
         speed = dev_params["speed"]
         parameter_sources["speed"] = dev_params["speed_source"]
-        serial_no, parameter_sources["serial_no"] = resolve_param(
-            "serial_no",
-            args.serial_no,
-            config=config,
-            config_keys=["serial_no"],
-            state_record=state_lookup,
-            state_keys=["serial_no"],
+        serial_no, parameter_sources["serial_no"] = resolve_connection(
+            "serial_no", args.serial_no, project_config, legacy_config, local=config, state=state_lookup,
         )
-        rtt_port, parameter_sources["rtt_port"] = resolve_param(
-            "rtt_port",
-            args.rtt_port,
-            config=config,
-            config_keys=["rtt_telnet_port"],
+        rtt_port, parameter_sources["rtt_port"] = resolve_connection(
+            "rtt_telnet_port", args.rtt_port, project_config, legacy_config, local=config, default=19021,
         )
     except ValueError as exc:
         result = make_result(
@@ -330,7 +322,6 @@ def main() -> None:
             print(f"错误: {message}", file=sys.stderr)
         sys.exit(1)
 
-    rtt_port_value = int(rtt_port or 19021)
     procs: list[subprocess.Popen] = []
     try:
         if not args.as_json:
@@ -342,7 +333,7 @@ def main() -> None:
             interface=interface or "SWD",
             speed=speed or "4000",
             serial_no=serial_no or "",
-            rtt_port=rtt_port_value,
+            rtt_port=rtt_port,
         )
         procs.append(gdb_proc)
 
@@ -388,8 +379,15 @@ def main() -> None:
         if not args.as_json:
             print("GDB Server 就绪，启动 RTT Client ...", file=sys.stderr, flush=True)
 
-        rtt_proc = start_rtt_client(rtt_exe, rtt_port_value)
+        rtt_proc = start_rtt_client(rtt_exe, rtt_port)
         procs.append(rtt_proc)
+        if args.as_json:
+            emit_stream_record(
+                source="jlink", channel_type="rtt", text="", as_json=True,
+                stream_type="session_started", channel=args.channel,
+                extra={"device": device, "serial_no": serial_no, "rtt_port": rtt_port,
+                       "parameter_sources": parameter_sources},
+            )
         line_queue = start_stream_reader(rtt_proc.stdout)
 
         if not args.as_json:

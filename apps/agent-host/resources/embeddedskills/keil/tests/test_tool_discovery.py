@@ -10,7 +10,6 @@ from unittest.mock import patch
 
 KEIL = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KEIL / "scripts"))
-import keil_runtime  # noqa: E402
 import tool_discovery  # noqa: E402
 
 
@@ -47,7 +46,7 @@ class Uv4DiscoveryTest(unittest.TestCase):
             env = {"MCU_UV4": "", "KEIL_ROOT": "", "KEIL_PATH": "", "LOCALAPPDATA": directory}
             with patch.dict(sys.modules, {"winreg": registry}), patch.object(sys, "platform", "win32"), patch.dict(os.environ, env), patch.object(tool_discovery, "_UNINSTALL_CACHE", None):
                 with patch("shutil.which", return_value=None):
-                    self.assertEqual(keil_runtime.resolve_uv4(), str(executable.resolve()))
+                    self.assertEqual(tool_discovery.resolve_uv4(), str(executable.resolve()))
 
     def test_registry_mdk_path_maps_to_uv4(self):
         with tempfile.TemporaryDirectory(prefix="keil-discovery-") as directory:
@@ -69,7 +68,7 @@ class Uv4DiscoveryTest(unittest.TestCase):
                         clear=False,
                     ):
                         self.assertEqual(
-                            keil_runtime.resolve_uv4(), str(executable.resolve())
+                            tool_discovery.resolve_uv4(), str(executable.resolve())
                         )
 
     def test_project_tools_are_read_before_auto_detect(self):
@@ -78,17 +77,16 @@ class Uv4DiscoveryTest(unittest.TestCase):
             executable = workspace / "custom" / "UV4.exe"
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"")
+            executable.chmod(0o755)
             (workspace / "mcustudio.json").write_text(
                 '{"schemaVersion":1,"tools":{"uv4":"%s"}}'
                 % str(executable).replace("\\", "\\\\"),
                 encoding="utf-8",
             )
-            with patch.object(keil_runtime, "resolve_uv4", return_value=None):
-                value, source = keil_runtime.resolve_param(
-                    "uv4", None, workspace=str(workspace)
-                )
-            self.assertEqual(value, str(executable))
-            self.assertEqual(source, "project:tools.uv4")
+            paths = tool_discovery.load_tool_paths(tool_discovery.project_config_path(workspace))
+            selection = tool_discovery.resolve_uv4_settings(None, {}, {}, paths)
+            self.assertEqual(selection.path, str(executable.resolve()))
+            self.assertEqual(selection.source, "project:tools.uv4")
 
     def test_environment_executable_wins_over_registry(self):
         with tempfile.TemporaryDirectory(prefix="keil-discovery-") as directory:
@@ -99,7 +97,7 @@ class Uv4DiscoveryTest(unittest.TestCase):
                 with patch("shutil.which", return_value=None):
                     with patch.dict(os.environ, {"MCU_UV4": str(executable)}):
                         self.assertEqual(
-                            keil_runtime.resolve_uv4(), str(executable.resolve())
+                            tool_discovery.resolve_uv4(), str(executable.resolve())
                         )
 
 

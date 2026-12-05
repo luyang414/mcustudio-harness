@@ -13,9 +13,10 @@ SCRIPT_DIR = Path(__file__).resolve().parent
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from jlink_connection import resolve_connection
 from jlink_runtime import (
     load_local_config,
-    load_project_config,
+    load_project_connection,
     save_project_config,
     load_workspace_state,
     get_state_entry,
@@ -32,8 +33,8 @@ from jlink_runtime import (
 # J-Link Commander 命令模板
 TEMPLATES = {
     "info": "si {interface}\nspeed {speed}\nconnect\nsleep 200\nexit\n",
-    "flash_hex": "si {interface}\nspeed {speed}\nconnect\nloadfile {file}\nr\ng\nexit\n",
-    "flash_bin": "si {interface}\nspeed {speed}\nconnect\nloadbin {file},{address}\nr\ng\nexit\n",
+    "flash_hex": 'si {interface}\nspeed {speed}\nconnect\nloadfile "{file}"\nr\ng\nexit\n',
+    "flash_bin": 'si {interface}\nspeed {speed}\nconnect\nloadbin "{file}",{address}\nr\ng\nexit\n',
     "read_mem": "si {interface}\nspeed {speed}\nconnect\nhalt\nmem{width} {address},{length}\nexit\n",
     "write_mem": "si {interface}\nspeed {speed}\nconnect\nhalt\nw{width} {address},{value}\nexit\n",
     "regs": "si {interface}\nspeed {speed}\nconnect\nhalt\nregs\nexit\n",
@@ -54,6 +55,18 @@ ERROR_PATTERNS = [
     (r"Unknown device", "unknown_device", "未知芯片型号，请确认 --device 参数"),
     (r"VTarget too low", "vtarget_low", "目标电压过低，请检查目标板供电"),
 ]
+
+FLASH_DOWNLOAD_START = re.compile(r"^[ \t]*Downloading (?:file\s|\d+\s+bytes?\b)", re.I | re.M)
+FLASH_DOWNLOAD_OK = re.compile(
+    r"(?:^|\.\.\.)[ \t]*(?:O\.K\.|Verify successful\.?|Download verified successfully\.?)[ \t]*$",
+    re.I | re.M,
+)
+FLASH_DOWNLOAD_FAILED = re.compile(
+    r"^[ \t]*(?:J-Link:[ \t]*)?(?:\*+[ \t]*)?(?:Error\b|"
+    r"(?:Cannot|Could not|Failed to) (?:open|download|program|verify)\b|"
+    r"(?:Flash download|Download|Programming|Verification|Verify)[ \t]*:?[ \t]*(?:failed|error)\b)",
+    re.I | re.M,
+)
 
 
 def build_jlink_cmd(exe: str, device: str, script_path: str, serial_no: str = "") -> list:
@@ -111,8 +124,10 @@ def parse_output(stdout: str, action: str) -> dict:
         speed = re.search(r"Downloading\s+\d+\s+bytes?\s.*?(\d+\.\d+)\s*KB/s", stdout)
         if speed:
             result["speed_kbps"] = float(speed.group(1))
-        if "O.K." in stdout or "Verify successful" in stdout or "Download verified successfully" in stdout:
-            result["verified"] = True
+        download = FLASH_DOWNLOAD_START.search(stdout)
+        if download:
+            output = re.split(r"^[ \t]*J-Link>", stdout[download.start():], maxsplit=1, flags=re.M)[0]
+            result["verified"] = bool(FLASH_DOWNLOAD_OK.search(output))
 
     # read-mem: 提取内存数据
     elif action == "read-mem":
@@ -177,6 +192,12 @@ def run_jlink(exe: str, device: str, action: str, interface: str = "SWD",
 
     # 选择模板
     if action == "flash":
+        if any(char in file for char in ('"', "\r", "\n")):
+            return {
+                "status": "error",
+                "action": action,
+                "error": {"code": "invalid_file_path", "message": "固件路径不能包含双引号或换行"},
+            }
         if file.lower().endswith(".bin"):
             if not address:
                 return {
@@ -257,14 +278,6 @@ def run_jlink(exe: str, device: str, action: str, interface: str = "SWD",
         elapsed_ms = int((time.time() - start_time) * 1000)
         parsed = parse_output(proc.stdout, action)
 
-        if "error_code" in parsed:
-            return {
-                "status": "error",
-                "action": action,
-                "error": {"code": parsed["error_code"], "message": parsed["error_message"]},
-                "details": {"device": device, "elapsed_ms": elapsed_ms, "errorlevel": proc.returncode},
-            }
-
         # 构建摘要
         summary_map = {
             "info": "探测成功",
@@ -297,20 +310,36 @@ def run_jlink(exe: str, device: str, action: str, interface: str = "SWD",
         if serial_no:
             details["serial_no"] = serial_no
 
-        # 合并解析结果
-        for k, v in parsed.items():
-            if k != "raw":
-                details[k] = v
+        if "error_code" in parsed:
+            if action == "flash":
+                details["verified"] = False
+            return {
+                "status": "error",
+                "action": action,
+                "error": {"code": parsed["error_code"], "message": parsed["error_message"]},
+                "details": details,
+            }
 
-        # 判断状态: returncode!=0 可能只是警告，需结合输出判断
-        if proc.returncode != 0 and "error_code" not in parsed:
-            if action == "flash" and parsed.get("verified"):
-                status = "ok"
-            else:
-                status = "error"
-                summary = f"执行返回非零退出码: {proc.returncode}"
-        else:
-            status = "ok"
+        details.update({key: value for key, value in parsed.items() if key != "raw"})
+        if action == "flash":
+            failure = FLASH_DOWNLOAD_FAILED.search(f"{proc.stdout}\n{proc.stderr}")
+            if failure or proc.returncode != 0 or not parsed.get("verified"):
+                details["verified"] = False
+                message = "J-Link 输出中未找到本次下载的成功记录"
+                if failure:
+                    message = failure.string[failure.start():].splitlines()[0].strip()
+                elif proc.returncode != 0:
+                    message = f"J-Link 烧录返回非零退出码: {proc.returncode}"
+                return {
+                    "status": "error",
+                    "action": action,
+                    "error": {"code": "flash_failed", "message": message},
+                    "details": details,
+                }
+
+        status = "ok" if proc.returncode == 0 else "error"
+        if status == "error":
+            summary = f"执行返回非零退出码: {proc.returncode}"
 
         return {
             "status": status,
@@ -335,12 +364,13 @@ def resolve_device_params(args):
     """解析 exe/device/interface/speed/serial_no 参数。
 
     优先级:
-    - exe / serial_no: CLI > 环境级配置
+    - exe: CLI > 环境级配置
+    - serial_no: CLI > 工程配置 > 环境级配置 > state
     - device / interface / speed: CLI > 工程配置 > state.json > 默认值
     """
     workspace = workspace_root(args.workspace)
     local_config = load_local_config(__file__)
-    project_config = load_project_config(str(workspace))
+    project_config, legacy_config = load_project_connection(str(workspace))
     state = load_workspace_state(str(workspace))
 
     # 从 state 获取历史值
@@ -392,15 +422,11 @@ def resolve_device_params(args):
     if not is_missing(exe):
         exe = normalize_path(str(exe))
 
-    # serial_no: CLI > 环境级配置 > state
-    serial_no = args.serial_no
-    serial_no_source = "cli"
-    if is_missing(serial_no):
-        serial_no = local_config.get("serial_no", "")
-        serial_no_source = "config" if not is_missing(serial_no) else ""
-    if is_missing(serial_no):
-        serial_no = last_flash.get("serial_no") or last_debug.get("serial_no") or ""
-        serial_no_source = "state" if not is_missing(serial_no) else ""
+    serial_no, serial_no_source = resolve_connection(
+        "serial_no", args.serial_no, project_config, legacy_config,
+        local=local_config,
+        state={"serial_no": last_flash.get("serial_no") or last_debug.get("serial_no")},
+    )
 
     return {
         "exe": exe,

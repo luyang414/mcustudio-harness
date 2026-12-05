@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 
+from jlink_connection import resolve_connection
 from jlink_gdb_common import build_gdb_commands, parse_gdb_output, run_gdb_commands  # noqa: E402
 from jlink_runtime import (  # noqa: E402
     build_artifacts,
@@ -20,8 +21,7 @@ from jlink_runtime import (  # noqa: E402
     hidden_subprocess_kwargs,
     is_missing,
     load_json_file,
-    load_local_config,
-    load_project_config,
+    load_project_connection,
     load_workspace_state,
     make_result,
     make_timing,
@@ -144,7 +144,7 @@ def add_common_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--interface", default=None, help="调试接口")
     parser.add_argument("--speed", default=None, help="调试速率 kHz")
     parser.add_argument("--serial-no", default=None, help="探针序列号")
-    parser.add_argument("--gdb-port", type=int, default=0, help="GDB 端口，0=自动")
+    parser.add_argument("--gdb-port", type=int, help="GDB 端口，0=自动")
     parser.add_argument("--config", default=None, help="skill config.json 路径")
     parser.add_argument("--workspace", default=None, help="workspace 根目录，默认当前目录")
     parser.add_argument("--json", action="store_true", dest="as_json")
@@ -268,7 +268,7 @@ def main() -> None:
     config = load_json_file(config_path)
     state = load_workspace_state(str(workspace))
     state_lookup = _state_lookup(state)
-    project_config = load_project_config(str(workspace))
+    project_config, legacy_config = load_project_connection(str(workspace))
 
     # 解析 device/interface/speed 参数
     dev_params = resolve_device_params(args, project_config, state_lookup)
@@ -313,13 +313,11 @@ def main() -> None:
         parameter_sources["interface"] = dev_params["interface_source"]
         speed = dev_params["speed"]
         parameter_sources["speed"] = dev_params["speed_source"]
-        serial_no, parameter_sources["serial_no"] = resolve_param(
-            "serial_no",
-            args.serial_no,
-            config=config,
-            config_keys=["serial_no"],
-            state_record=state_lookup,
-            state_keys=["serial_no"],
+        serial_no, parameter_sources["serial_no"] = resolve_connection(
+            "serial_no", args.serial_no, project_config, legacy_config, local=config, state=state_lookup,
+        )
+        requested_port, parameter_sources["gdb_port"] = resolve_connection(
+            "gdb_port", args.gdb_port, project_config, legacy_config, local=config, default=0,
         )
     except ValueError as exc:
         result = make_result(
@@ -384,7 +382,7 @@ def main() -> None:
             interface=interface or "SWD",
             speed=speed or "4000",
             serial_no=serial_no or "",
-            gdb_port=args.gdb_port,
+            gdb_port=requested_port,
         )
         procs.append(gdb_proc)
 
@@ -394,7 +392,8 @@ def main() -> None:
                 status="error",
                 action=args.command,
                 summary="GDB Server 启动失败",
-                details={"device": device, "server_output": server_output},
+                details={"device": device, "server_output": server_output, "serial_no": serial_no,
+                         "gdb_port": gdb_port, "requested_gdb_port": requested_port},
                 context=parameter_context(
                     provider="jlink",
                     workspace=str(workspace),
@@ -467,7 +466,9 @@ def main() -> None:
                 summary=_summary(args.command, parsed),
                 details={
                     "device": device,
+                    "serial_no": serial_no,
                     "gdb_port": gdb_port,
+                    "requested_gdb_port": requested_port,
                     "commands": gdb_commands,
                     "output": parsed.get("output", ""),
                     "server_output": server_output,
@@ -491,7 +492,8 @@ def main() -> None:
                 status="error",
                 action=args.command,
                 summary="GDB 执行失败",
-                details={"device": device, "gdb_port": gdb_port},
+                details={"device": device, "serial_no": serial_no, "gdb_port": gdb_port,
+                         "requested_gdb_port": requested_port},
                 context=parameter_context(
                     provider="jlink",
                     workspace=str(workspace),
@@ -531,7 +533,9 @@ def main() -> None:
                 summary=_summary(args.command, parsed),
                 details={
                     "device": device,
+                    "serial_no": serial_no,
                     "gdb_port": gdb_port,
+                    "requested_gdb_port": requested_port,
                     "commands": gdb_commands,
                     "output": parsed.get("output", ""),
                     "server_output": server_output,

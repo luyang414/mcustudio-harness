@@ -62,4 +62,4 @@ Claude Code skill，驱动 Keil MDK 进行工程扫描、Target 枚举、编译�
 3. .embeddedskills/state/keil.json（上次构建记录）
 4. 搜索/询问
 
-工具路径依次读取 CLI、本机配置和 PATH。
+用户工具配置、本机配置和 UV4 发现顺序见 [Skill 配置](SKILL.md#配置)。

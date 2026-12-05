@@ -14,7 +14,6 @@ from pathlib import Path
 from time import sleep
 from typing import Any
 
-from tool_discovery import resolve_uv4
 
 
 STATE_DIR_NAME = ".embeddedskills"
@@ -78,26 +77,6 @@ def load_project_config(workspace: str | None = None) -> dict:
     config_file = ws / STATE_DIR_NAME / PROJECT_CONFIG_FILE_NAME
     data = load_json_file(config_file)
     return data.get(SKILL_NAME, {})
-
-
-def load_project_tools(workspace: str | None = None) -> dict:
-    """读取工程根 mcustudio.json 的 tools 段（用户确认过的本机工具路径）。"""
-    ws = workspace_root(workspace).resolve()
-    target = ws / "mcustudio.json"
-    if target.exists() and (
-        target.is_symlink()
-        or target.resolve().parent != ws
-        or target.stat().st_nlink != 1
-    ):
-        raise ValueError("mcustudio.json 不是工程根目录中的普通文件")
-    tools = load_json_file(target).get("tools", {})
-    if not isinstance(tools, dict):
-        return {}
-    return {
-        key: value.strip()
-        for key, value in tools.items()
-        if isinstance(key, str) and isinstance(value, str) and value.strip()
-    }
 
 
 def save_project_config(
@@ -253,13 +232,17 @@ def workspace_root(workspace: str | None = None) -> Path:
     return Path.cwd().resolve()
 
 
+def workspace_state_path(workspace: str | None = None) -> Path:
+    return workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME
+
+
 def load_workspace_state(workspace: str | None = None) -> dict:
-    return load_json_file(workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME)
+    return load_json_file(workspace_state_path(workspace))
 
 
 def save_workspace_state(state: dict, workspace: str | None = None) -> Path:
     ws = workspace_root(workspace)
-    file_path = ws / STATE_DIR_NAME / STATE_FILE_NAME
+    file_path = workspace_state_path(workspace)
     save_json_file(file_path, _serialize_state_value(state, ws))
     return file_path
 
@@ -275,7 +258,7 @@ def update_state_entry(
     category: str, record: dict, workspace: str | None = None
 ) -> dict:
     ws = workspace_root(workspace)
-    with json_write_lock(workspace_root(workspace) / STATE_DIR_NAME / STATE_FILE_NAME):
+    with json_write_lock(workspace_state_path(workspace)):
         state = load_workspace_state(workspace)
         state[category] = _serialize_state_value(
             {**record, "timestamp": record.get("timestamp") or now_iso()}, ws
@@ -323,14 +306,6 @@ def resolve_param(
             value, state_key = _first_resolved(state_record, state_keys)
             if not is_missing(value):
                 source = f"state:{state_key}"
-        if is_missing(value) and name == "uv4":
-            value = load_project_tools(workspace).get("uv4")
-            if not is_missing(value):
-                source = "project:tools.uv4"
-        if is_missing(value) and name == "uv4":
-            value = resolve_uv4()
-            if not is_missing(value):
-                source = "auto:uv4"
     if normalize_as_path and not is_missing(value):
         value = normalize_path_with_base(str(value), workspace_root(workspace))
     if required and is_missing(value):

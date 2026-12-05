@@ -1,6 +1,6 @@
 {
   "schemaVersion": "1.0",
-  "updatedAt": "2026-11-23",
+  "updatedAt": "2026-12-05",
   "entries": [
     {
       "id": "EMBEDDEDSKILLS-002",
@@ -19,6 +19,50 @@
       "maintainer": "project-maintainer",
       "verification": "scripts/embeddedskills-files.json 锁定来源及 SHA-256；verify:vendor 核对源文件，打包核对运行资源，test:skills 运行离线 CLI 用例；skills:audit 核对 frontmatter、catalog 和 52 条中英文路由 fixtures。本地扩展见 EMBED-AI-TOOL-002。",
       "date": "2026-12-03",
+      "status": "ported"
+    },
+    {
+      "id": "EMBEDDEDSKILLS-003",
+      "sourceRepo": "https://github.com/zhinkgit/embeddedskills",
+      "sourceCommit": "2544b2d27990f832a68c95a7c731f5890e679dc8",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "jlink/scripts/jlink_exec.py",
+        "keil/scripts/keil_build.py",
+        "keil/tests/test_keil_build.py"
+      ],
+      "targetPath": [
+        "apps/agent-host/resources/embeddedskills/jlink/scripts/jlink_exec.py",
+        "apps/agent-host/resources/embeddedskills/keil/scripts/keil_build.py",
+        "apps/agent-host/resources/embeddedskills/keil/tests/test_keil_build.py"
+      ],
+      "kind": "port",
+      "changeSummary": "从 v0.3.0 移植 J-Link 路径引用与本次下载结果校验，以及 Keil 独立日志、项目和 Target 的最近构建记录、产物指纹与烧录重校验。Keil 适配现有 UV4 发现、源码摘要、SHA-256 回执和 .embeddedskills 状态目录，复用上游模拟 UV4 回归夹具并增加本地并发与源码变更用例。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "J-Link 与 Keil 定向离线单测、pnpm test:skills、pnpm verify:vendor。",
+      "date": "2026-12-05",
+      "status": "ported"
+    },
+    {
+      "id": "EMBEDDEDSKILLS-004",
+      "sourceRepo": "https://github.com/zhinkgit/embeddedskills",
+      "sourceCommit": "2544b2d27990f832a68c95a7c731f5890e679dc8",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "docs/runtime-resolution-spec.md"
+      ],
+      "targetPath": [
+        "apps/agent-host/resources/embeddedskills/firmware-workflow",
+        "apps/agent-host/resources/embeddedskills/keil",
+        "apps/agent-host/resources/embeddedskills/jlink"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考配置分层、显式值校验和参数来源回显，试点 Workflow 与 Keil 的 UV4 发现，以及 J-Link 探针绑定和 GDB、RTT 端口。保留 Harness 用户工具目录、工程 .embeddedskills 配置与有界自动发现，独立分发的 Skill 由逐文件清单校验共享脚本。",
+      "license": "MIT",
+      "maintainer": "project-maintainer",
+      "verification": "Workflow、Keil、J-Link 离线测试及 Host embedded-skills 用例，pnpm verify:vendor。",
+      "date": "2026-12-05",
       "status": "ported"
     },
     {
