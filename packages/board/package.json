@@ -14,6 +14,6 @@
   "files": ["lib"],
   "dependencies": {
     "@mcustudio/desktop-protocol": "workspace:*",
-    "fast-xml-parser": "5.11.1"
+    "fast-xml-parser": "5.12.1"
   }
 }
