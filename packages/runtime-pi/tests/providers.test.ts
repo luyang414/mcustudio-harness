@@ -111,7 +111,14 @@ describe('提供方设置：会话模型目录与推理能力', () => {
       const paths = defaultProviderPaths(dir)
       const runtime = await createProviderRuntime(paths)
       await setProviderApiKey(runtime, 'anthropic', 'sk-ant-test')
-      const binding = await createModelBinding({ providerId: 'anthropic', modelId: 'claude-sonnet-4-5', api: 'anthropic-messages' }, { agentDir: dir })
+      const catalog = await listModelCatalog(runtime)
+      const reasoning = catalog.find((row) => row.modelId.startsWith('claude-') && row.reasoningEfforts.length > 0)
+      expect(reasoning).toBeDefined()
+      const binding = await createModelBinding({
+        providerId: 'anthropic',
+        modelId: reasoning!.modelId,
+        ...(reasoning!.api === undefined ? {} : { api: reasoning!.api }),
+      }, { agentDir: dir })
       expect(binding.model.provider).toBe('anthropic')
       // 真实目录下的 claude 模型应报告推理能力（至少不为空）。
       expect(binding.thinkingLevels.length).toBeGreaterThan(0)

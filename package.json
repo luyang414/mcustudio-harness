@@ -60,7 +60,7 @@
     "verify:clock-resolve": "node scripts/sync-clock-resolve.mjs --check"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.0",
+    "@earendil-works/pi-coding-agent": "1.8.0",
     "@electron/asar": "3.4.1",
     "@playwright/test": "^1.65.0",
     "@secretlint/secretlint-rule-preset-recommend": "^13.1.0",
