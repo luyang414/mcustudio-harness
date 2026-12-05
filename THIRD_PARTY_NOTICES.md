@@ -45,6 +45,16 @@ SOFTWARE.
 - 资产：`vendor/dsh-frontend/source/packages/client/ui-theme/src/styles/montserrat-*.woff2`；完整来源见该包 manifest。
 - 完整许可文本：`apps/desktop/renderer/src/styles/vendor/Montserrat-OFL.txt`（随产物交付，不得单独移除）。
 
+## 项目开发 Skills
+
+下列 Skill 随源码保存在 `.agents/skills/`，各目录保留独立许可。
+
+- Addy Osmani 的 `api-and-interface-design`、`ci-cd-and-automation`、`code-simplification`、`observability-and-instrumentation`、`performance-optimization`、`spec-driven-development` 使用 MIT。 [许可文本](.agents/skills/api-and-interface-design/LICENSE)
+- Matt Pocock 的 `codebase-design` 使用 MIT。 [许可文本](.agents/skills/codebase-design/LICENSE)
+- Context Engineering Agent Skills Contributors 的 `evaluation` 使用 MIT。 [许可文本](.agents/skills/evaluation/LICENSE)
+- Trail of Bits 的 `property-based-testing` 使用 CC BY-SA 4.0。本地将 `effort` 移入 `metadata`。 [来源与署名](.agents/skills/property-based-testing/NOTICE) · [许可文本](.agents/skills/property-based-testing/LICENSE)
+- Vercel Engineering 的 `vercel-react-best-practices` 使用 MIT。本地调整了相对链接与示例资源路径。 [来源与许可文本](.agents/skills/vercel-react-best-practices/LICENSE)
+
 ## npm 运行时依赖
 
 - `7z-wasm` 提供 7-Zip 的 WebAssembly 解码器。`License.txt` 和 `unRarLicense.txt` 随依赖进入安装包。源码和构建脚本见 [7z-wasm](https://github.com/use-strict/7z-wasm)。
