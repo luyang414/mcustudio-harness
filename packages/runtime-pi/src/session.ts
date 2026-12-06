@@ -6,6 +6,7 @@ import {
   DefaultResourceLoader,
   estimateTokens,
   loadSkills,
+  parseFrontmatter,
   SessionManager,
   SettingsManager,
   type AgentSession,
@@ -157,6 +158,8 @@ export async function forkHostSession(sourceFile: string, targetFile: string, le
   }
 }
 
+interface PromptTemplateReference { readonly name: string; readonly filePath: string; readonly revision: string }
+
 export interface HostSessionHandle {
   session: AgentSession
   ledger: ApprovalLedger
@@ -176,8 +179,9 @@ export interface HostSessionHandle {
   compact(instructions?: string): Promise<unknown>
   activeToolNames(): readonly string[]
   skillCatalog(): import('./skills.js').SkillCatalog
+  promptTemplateCatalog(): readonly PromptTemplateReference[]
   refreshResources(): Promise<void>
-  normalizeSkillCommand(text: string): string
+  normalizeSkillCommand(text: string, expectedTemplate?: PromptTemplateReference): string
   promptSubmission(text: string, options: Parameters<AgentSession['prompt']>[1], identity: SubmissionIdentity): Promise<void>
   steerSubmission(text: string, identity: SubmissionIdentity): void
   dispose(): void
@@ -405,10 +409,7 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       additionalSkillPaths: [...spec.skillPaths],
     }),
     ...(spec.promptTemplatePaths === undefined && project === undefined ? {} : {
-      additionalPromptTemplatePaths: [
-        ...(spec.promptTemplatePaths ?? []).filter(path => project === undefined || !pathWithin(spec.cwd, path)),
-        ...(project?.paths().filter(path => /[/\\]\.pi[/\\]prompts[/\\].+\.md$/iu.test(path)) ?? []),
-      ],
+      additionalPromptTemplatePaths: (spec.promptTemplatePaths ?? []).filter(path => project === undefined || !pathWithin(spec.cwd, path)),
     }),
     noThemes: true,
     noContextFiles: mode !== 'coding',
@@ -445,6 +446,11 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
           return { ...base, prompts: base.prompts.filter(prompt => {
             const resource = workspaceResource(prompt.filePath) ? project.read(prompt.filePath) : resourceIdentity(prompt.filePath)
             if (resource === undefined) return false
+            // Pi initially parses from disk. Bind the parsed body to the same
+            // verified bytes whose digest is admitted here.
+            try {
+              if (parseFrontmatter(resource.text).body !== prompt.content) return false
+            } catch { return false }
             templateVersions.set(prompt.filePath, resource.version)
             return true
           }) }
@@ -462,7 +468,15 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       createHostExtension(bridge),
     ],
   })
+  const extendApprovedPrompts = () => {
+    const promptPaths = project?.paths().filter(path => /[/\\]\.pi[/\\]prompts[/\\].+\.md$/iu.test(path))
+    if (promptPaths === undefined || promptPaths.length === 0) return
+    loader.extendResources({ promptPaths: promptPaths.map(path => ({
+      path, metadata: { source: 'local', scope: 'project', origin: 'top-level' },
+    })) })
+  }
   await loader.reload()
+  extendApprovedPrompts()
 
   // Active recovery must not let Pi's parent walk run on an unvalidated graph:
   // a self-referencing parentId would otherwise loop forever in getBranch().
@@ -526,8 +540,24 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
     skillCatalog: () => {
       return catalogFromResourceLoader({ getSkills: getAdmittedSkills })
     },
-    refreshResources: () => session.reload(),
-    normalizeSkillCommand: text => {
+    promptTemplateCatalog: () => session.promptTemplates.flatMap(({ name, filePath }) => {
+      const revision = templateVersions.get(filePath)
+      return revision === undefined ? [] : [{ name, filePath, revision }]
+    }),
+    async refreshResources() {
+      await session.reload()
+      extendApprovedPrompts()
+    },
+    normalizeSkillCommand: (text, expectedTemplate) => {
+      if (expectedTemplate !== undefined) {
+        const command = /^\/([^\s:]+)(?:\s|$)/u.exec(text)?.[1]
+        const template = session.promptTemplates.find(prompt => prompt.name === command)
+        if (template === undefined || template.name !== expectedTemplate.name || template.filePath !== expectedTemplate.filePath
+          || templateVersions.get(template.filePath) !== expectedTemplate.revision) throw new Error('Prompt template changed; refresh resources')
+        const resource = workspaceResource(template.filePath) ? project?.read(template.filePath) : resourceIdentity(template.filePath)
+        if (resource?.version !== expectedTemplate.revision) throw new Error('Prompt template changed; refresh resources')
+        return text
+      }
       if (!text.startsWith('/')) return text
       const token = /^\/([^\s:]+)(?:\s|$)/u.exec(text)
       const explicit = /^\/skill:([^\s]+)(?:\s|$)/u.exec(text)

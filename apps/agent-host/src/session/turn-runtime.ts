@@ -4,6 +4,7 @@ import type { HostMessageEntry } from '@mcustudio/runtime-pi'
 import { restoreModelRetries } from '../coding-messages.js'
 import type { ToolRunEvidence } from '../claim-guard.js'
 import { TurnChangesRecorder } from '../turn-changes.js'
+import type { TurnChangesStore } from '../turn-changes-store.js'
 
 type GitSnapshotState = 'available' | 'not-repository' | 'unavailable' | 'failed'
 export interface GitWorktreeSnapshot {
@@ -70,7 +71,8 @@ export class CodingTurnRuntime {
   private readonly recorders = new Map<string, TurnChangesRecorder>()
   private firstTurnQueue: Promise<void> = Promise.resolve()
 
-  constructor(private readonly readBlob: ConstructorParameters<typeof TurnChangesRecorder>[0]['readBlob']) {}
+  constructor(private readonly readBlob: ConstructorParameters<typeof TurnChangesRecorder>[0]['readBlob'],
+    private readonly changesStore?: TurnChangesStore) {}
 
   running(): boolean { return this.run?.state === 'running' }
   finalizing(): boolean { return this.turn === undefined && this.turnEnding !== undefined }
@@ -129,7 +131,8 @@ export class CodingTurnRuntime {
   changesFor(sessionId: string): TurnChangesRecorder {
     let recorder = this.recorders.get(sessionId)
     if (recorder === undefined) {
-      recorder = new TurnChangesRecorder({ readBlob: this.readBlob, warn: message => { console.warn(message) } })
+      recorder = new TurnChangesRecorder({ readBlob: this.readBlob, warn: message => { console.warn(message) } },
+        this.changesStore === undefined ? undefined : { store: this.changesStore, sessionId })
       this.recorders.set(sessionId, recorder)
     }
     return recorder

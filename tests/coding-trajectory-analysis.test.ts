@@ -3,6 +3,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { zstdCompressSync } from 'node:zlib'
 import { afterEach, expect, it } from 'vitest'
+import { createEventBridge, ModelEventTracker, type BridgeContext } from '../packages/runtime-pi/src/events.ts'
+import { ApprovalLedger } from '../packages/runtime-pi/src/tools.ts'
+import { descriptor, fakeEvent, gate } from '../packages/runtime-pi/tests/helpers.ts'
 import { analyzeTrajectory, compareSummaries, conditionsFrom, parseArgs } from '../scripts/analyze-coding-trajectory.ts'
 
 const roots: string[] = []
@@ -14,6 +17,168 @@ function tempFile(name: string, lines: readonly unknown[]): string {
   writeFileSync(path, lines.map(value => JSON.stringify(value)).join('\n') + '\n', 'utf8')
   return path
 }
+
+it('locates model latency, build latency, retries and unknown outcomes in two comparable sessions', () => {
+  const conditions = { model: 'fixed-model', question: 'build-demo' }
+  const report = (host: string, modelMs: number, toolMs: number) => {
+    const input = tempFile(`${host}-session.jsonl`, [{ type: 'session', id: `pi-${host}` }])
+    const turn = { runId: 'run', turnId: 'turn-1' }
+    const attempt = { ...turn, logicalStepId: 'step-1' }
+    const call = { ...turn, attemptId: 'a2', toolName: 'mcu_build' }
+    const rows: [string, Record<string, unknown>][] = [
+      ['error', { runId: 'run', code: 'auto-retry-start', delayMs: 999 }],
+      ['turn.started', turn],
+      ['model.attempt.started', { ...attempt, attemptId: 'a1' }],
+      ['model.attempt.ended', { ...attempt, attemptId: 'a1', status: 'failed', durationMs: 40, error: 'private raw provider error' }],
+      ['error', { runId: 'run', code: 'auto-retry-start', delayMs: 200 }],
+      ['context.compacted', { runId: 'run', trigger: 'overflow', summaryRef: 'C:/private/session.jsonl#c1' }],
+      ['model.attempt.started', { ...attempt, attemptId: 'a2', request: { version: 2, historyLeaf: 'entry-1', compactionEntry: 'c1', raw: 'private prompt' } }],
+      ['model.attempt.ended', { ...attempt, attemptId: 'a2', status: 'completed', durationMs: modelMs, responseMs: 20,
+        usage: { inputTokens: 30, outputTokens: 10, cacheReadTokens: 60, cacheWriteTokens: 0, totalTokens: 100 } }],
+      ['tool.call', { ...call, toolCallId: 'c1', args: 'private tool args' }],
+      ['tool.result', { ...call, toolCallId: 'c1', status: 'completed', exitCode: 2, durationMs: toolMs }],
+      ['tool.call', { ...call, toolCallId: 'c2' }],
+      ['tool.result', { ...call, toolCallId: 'c2', status: 'completed', exitCode: 0, durationMs: 30 }],
+      ['tool.call', { ...call, toolCallId: 'c3' }],
+      ['model.attempt.started', { ...turn, attemptId: 'a3' }],
+      ['error', { runId: 'run', code: 'auto-retry-start' }],
+      ['turn.completed', { ...turn, status: 'completed' }],
+      ['turn.started', { ...turn, turnId: 'turn-2' }],
+      ['tool.call', { ...call, turnId: 'turn-2', toolCallId: 'c1' }],
+      ['turn.completed', { ...turn, turnId: 'turn-2', status: 'cancelled' }],
+    ]
+    const events = tempFile(`${host}-events.jsonl`, rows.map(([type, payload], seq) => ({ sessionId: host, seq, type, payload })))
+    expect(analyzeTrajectory({ format: 'pi', input, events }).insights).toBeUndefined()
+    return analyzeTrajectory({ format: 'pi', input, events, insights: true }, conditions)
+  }
+  const modelSlow = report('model-slow', 900, 50)
+  const buildSlow = report('build-slow', 60, 1200)
+  expect(modelSlow.conditions).toEqual(buildSlow.conditions)
+  expect(modelSlow.insights).toMatchObject({ source: 'pi-semantic-events', unscopedEvents: 1, turns: [{
+    hostSessionId: 'model-slow', runId: 'run', turnId: 'turn-1', status: 'completed', startSeq: 1, endSeq: 15,
+    attempts: [{ attemptId: 'a1', status: 'failed', durationMs: 40, startSeq: 2, endSeq: 3 }, {
+      attemptId: 'a2', logicalStepId: 'step-1', status: 'completed', durationMs: 900, responseMs: 20, startSeq: 6, endSeq: 7,
+      request: { version: 2, historyLeaf: 'entry-1', compactionEntry: 'c1' },
+      usage: { uncachedInputTokens: 30, outputTokens: 10, cacheReadTokens: 60, cacheWriteTokens: 0, totalTokens: 100 },
+    }, { attemptId: 'a3', status: 'unknown' }],
+    tools: [{ toolCallId: 'c1', status: 'failed', toolName: 'mcu_build', durationMs: 50, startSeq: 8, endSeq: 9 },
+      { toolCallId: 'c2', status: 'completed' }, { toolCallId: 'c3', status: 'unknown' }],
+    retries: [{ seq: 4, scheduledDelayMs: 200 }, { seq: 14 }],
+    compactions: [{ seq: 5, trigger: 'overflow', status: 'completed' }],
+  }, { turnId: 'turn-2', status: 'cancelled', tools: [{ toolCallId: 'c1', status: 'unknown' }] }] })
+  expect(modelSlow.insights?.turns[0]?.attempts[1]?.ttftMs).toBeUndefined()
+  expect(modelSlow.insights?.turns[0]?.attempts[2]?.usage).toBeUndefined()
+  expect(modelSlow.insights?.turns[0]?.retries[1]?.scheduledDelayMs).toBeUndefined()
+  expect(buildSlow.insights?.turns[0]?.attempts[1]?.durationMs).toBe(60)
+  expect(buildSlow.insights?.turns[0]?.tools[0]?.durationMs).toBe(1200)
+  expect(JSON.stringify(modelSlow)).not.toMatch(/private|summaryRef|raw provider/u)
+})
+
+it('reports missing semantic evidence and refuses to attach ambiguous legacy retry events', () => {
+  const input = tempFile('legacy.jsonl', [{ type: 'session', id: 'legacy' }, { type: 'message', message: { role: 'assistant' } }])
+  expect(analyzeTrajectory({ format: 'pi', input, insights: true }).insights).toEqual({ source: 'unavailable', turns: [], unscopedEvents: 0 })
+  const legacyEvents = tempFile('legacy-events.jsonl', [
+    { type: 'run.started', sessionId: 'host', payload: { runId: 'r', mode: 'task' } },
+    { type: 'turn.started', sessionId: 'host', payload: { runId: 'r', turnIndex: 0 } },
+    { type: 'model.attempt.ended', sessionId: 'host', payload: { runId: 'r', attemptId: 'old', durationMs: 5 } },
+  ])
+  expect(analyzeTrajectory({ format: 'pi', input, events: legacyEvents, insights: true }).insights)
+    .toEqual({ source: 'unavailable', turns: [], unscopedEvents: 2 })
+  const events = tempFile('partial.jsonl', [
+    { type: 'model.attempt.ended', sessionId: 'host', payload: { runId: 'r', attemptId: 'old', durationMs: 5 } },
+    ...['one', 'two'].map(turnId => ({ type: 'turn.started', sessionId: 'host', payload: { runId: 'r', turnId } })),
+    { type: 'error', sessionId: 'host', payload: { runId: 'r', code: 'auto-retry-start', delayMs: 10 } },
+  ])
+  expect(analyzeTrajectory({ format: 'pi', input, events, insights: true }).insights).toMatchObject({
+    unscopedEvents: 2, turns: [{ turnId: 'one', retries: [] }, { turnId: 'two', retries: [] }],
+  })
+  expect(parseArgs(['--format', 'pi', '--input', 'session.jsonl', '--insights', 'true']).insights).toBe(true)
+  expect(() => parseArgs(['--format', 'dsh', '--input', 'dsh.jsonl', '--insights', 'true'])).toThrow(/requires --format pi/u)
+})
+
+it('keeps the first start locations and does not reopen a completed turn on replay', () => {
+  const input = tempFile('replay.jsonl', [{ type: 'session', id: 'pi-session' }])
+  const turn = { runId: 'r', turnId: 't' }
+  const attempt = { ...turn, attemptId: 'a' }
+  const tool = { ...attempt, toolCallId: 'c' }
+  const rows = [
+    ['turn.started', turn],
+    ['model.attempt.started', attempt],
+    ['tool.call', tool],
+    ['model.attempt.started', attempt],
+    ['tool.call', tool],
+    ['turn.started', turn],
+    ['turn.completed', { ...turn, status: 'completed' }],
+    ['turn.started', turn],
+    ['error', { runId: 'r', code: 'auto-retry-start' }],
+  ] as const
+  const events = tempFile('replayed-events.jsonl', rows.map(([type, payload], seq) => ({ sessionId: 'host', seq, type, payload })))
+  expect(analyzeTrajectory({ format: 'pi', input, events, insights: true }).insights).toMatchObject({
+    unscopedEvents: 1,
+    turns: [{ startSeq: 0, endSeq: 6, status: 'completed', attempts: [{ startSeq: 1 }], tools: [{ startSeq: 2 }], retries: [] }],
+  })
+})
+
+it('reads turn IDs and runtime-scoped retry and compaction from the Pi event emitter', () => {
+  const events: { sessionId: string; seq: number; type: string; payload: Record<string, unknown> }[] = []
+  const context = {
+    sessionId: 'host-runtime', runId: 'runtime-run', mode: 'coding',
+    sink: { append: (sessionId, type, payload) => { events.push({ sessionId, seq: events.length, type, payload }) } },
+    ledger: new ApprovalLedger(), approval: gate(), descriptor: descriptor(),
+  } satisfies BridgeContext
+  const turnId = 'host-turn'
+  const tracker = new ModelEventTracker({ ...context, codingTurnId: () => turnId })
+  const bridge = createEventBridge({ ...context, timing: tracker })
+  bridge(fakeEvent('agent_start'))
+  tracker.providerRequest()
+  bridge(fakeEvent('auto_retry_start', { attempt: 1, maxAttempts: 2, delayMs: 50 }))
+  bridge(fakeEvent('compaction_end', { reason: 'overflow', result: { firstKeptEntryId: 'entry-1', summary: 'compacted' } }))
+  tracker.providerRequest()
+  bridge(fakeEvent('message_end', { message: { role: 'assistant', stopReason: 'toolUse' } }))
+  const tool = { toolCallId: 'call-1', toolName: 'read_file' }
+  tracker.toolStart(tool)
+  tracker.toolEnd({ ...tool, result: { details: { exitCode: 0 } } })
+  bridge(fakeEvent('message_end', { message: { ...tool, role: 'toolResult' } }))
+  bridge(fakeEvent('agent_settled', { aborted: false }))
+
+  const retry = events.find(event => event.payload['code'] === 'auto-retry-start')
+  const compaction = events.find(event => event.type === 'context.compacted')
+  expect(retry?.payload).toMatchObject({ runId: 'runtime-run', delayMs: 50 })
+  expect(compaction?.payload).toMatchObject({ runId: 'runtime-run', trigger: 'overflow' })
+  expect(retry?.payload).not.toHaveProperty('turnId')
+  expect(compaction?.payload).not.toHaveProperty('turnId')
+  const input = tempFile('runtime-session.jsonl', [{ type: 'session', id: 'pi-session' }])
+  const eventFile = tempFile('runtime-events.jsonl', events)
+  expect(analyzeTrajectory({ format: 'pi', input, events: eventFile, insights: true }).insights).toMatchObject({
+    source: 'pi-semantic-events', unscopedEvents: 0,
+    turns: [{ hostSessionId: 'host-runtime', runId: 'runtime-run', turnId, status: 'completed',
+      startSeq: 0, endSeq: events.length - 1,
+      attempts: [{ status: 'failed', startSeq: expect.any(Number), endSeq: expect.any(Number) },
+        { status: 'completed', startSeq: expect.any(Number), endSeq: expect.any(Number) }],
+      tools: [{ ...tool, status: 'completed', exitCode: 0, startSeq: expect.any(Number), endSeq: expect.any(Number) }],
+      retries: [{ seq: retry?.seq, scheduledDelayMs: 50 }],
+      compactions: [{ seq: compaction?.seq, trigger: 'overflow', status: 'completed' }],
+    }],
+  })
+})
+
+it('scopes events to the Host session and preserves failed and cancelled compaction outcomes', () => {
+  const input = tempFile('reopened.jsonl', [{ type: 'session', id: 'pi-session' }])
+  const run = { runId: 'r' }
+  const turn = { ...run, turnId: 't' }
+  const events = tempFile('host-sessions.jsonl', [
+    { type: 'turn.started', sessionId: 'host-a', seq: 1, payload: turn },
+    { type: 'turn.started', sessionId: 'host-b', seq: 1, payload: turn },
+    { type: 'error', sessionId: 'host-a', seq: 2, payload: { ...run, code: 'compaction-failed', reason: 'threshold' } },
+    { type: 'error', sessionId: 'host-b', seq: 2, payload: { ...run, code: 'compaction-aborted', reason: 'overflow' } },
+    { type: 'turn.completed', sessionId: 'host-a', seq: 3, payload: { ...turn, status: 'failed' } },
+    { type: 'error', sessionId: 'host-a', seq: 4, payload: { ...run, code: 'auto-retry-start', delayMs: 20 } },
+  ])
+  expect(analyzeTrajectory({ format: 'pi', input, events, insights: true }).insights?.turns).toMatchObject([
+    { hostSessionId: 'host-a', turnId: 't', status: 'failed', retries: [], compactions: [{ seq: 2, trigger: 'threshold', status: 'failed' }] },
+    { hostSessionId: 'host-b', turnId: 't', status: 'unknown', retries: [], compactions: [{ seq: 2, trigger: 'overflow', status: 'cancelled' }] },
+  ])
+})
 
 it('exports child usage separately from parent statistics and includes cancelled consumption', () => {
   const pi = tempFile('delegation.jsonl', [

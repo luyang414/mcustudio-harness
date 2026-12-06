@@ -55,6 +55,32 @@ it('recovers every character of an oversized saved message in stable bounded pag
     .toMatchObject({ kind: 'error', code: 'not-found' })
 })
 
+it('recovers only the original user text for a Prompt template across clipped journal pages', async () => {
+  const workspace = fixture('one', 1), owner = { ...context, sessionId: 'same' }
+  const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')
+  const head = '首部\n' + '中间😀\n'.repeat(8000)
+  const lines = readFileSync(file, 'utf8').trimEnd().split('\n')
+  lines[1] = JSON.stringify({ ...message(0), message: { role: 'user', timestamp: 0, content: [
+    { type: 'text', text: head }, { type: 'image', data: 'YWJj', mimeType: 'image/png' }, { type: 'text', text: '末尾 $1' },
+  ] } })
+  writeFileSync(file, lines.join('\n') + '\n')
+  const history = await queryCodingSessions([workspace], { kind: 'history', context: owner })
+  if (history.kind !== 'history') throw new Error('expected history')
+  const record = history.records.find(row => row.event.type === 'user/message')!
+  const ref = { seq: record.event.seq, recordId: journalRecordIdentity(record) }
+  let recovered = '', offset = 0, revision: string | undefined
+  while (offset < head.length + '末尾 $1'.length) {
+    const page = await queryCodingSessions([workspace], { kind: 'recordContent', context: owner, ...ref, offset, userTextOnly: true,
+      ...(revision === undefined ? {} : { revision }) })
+    if (page.kind !== 'recordContent') throw new Error(JSON.stringify(page))
+    recovered += page.text
+    revision = page.revision
+    offset = page.nextOffset ?? page.totalChars
+    if (!page.hasMore) break
+  }
+  expect(recovered).toBe(head + '末尾 $1')
+})
+
 it('recovers tool results beyond the ordinary 16K projection limit without executing tools', async () => {
   const workspace = fixture('one', 1), owner = { ...context, sessionId: 'same' }
   const file = sessionFileFor(join(workspace.workspaceRoot, '.mcu-desktop', 'agent'), 'same')

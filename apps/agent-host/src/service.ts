@@ -18,8 +18,8 @@ import {
   type VerificationView,
 } from '@mcustudio/agent-host'
 import { RevisionStore } from '@mcustudio/context-engine'
-import { MAX_LOG_BYTES, type ApprovalView as ProtocolApprovalView, type BuildView, type CodingAttachmentError, type CodingAttachmentStage,
-  type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingView, type FileEntryView } from '@mcustudio/desktop-protocol'
+import { MAX_LOG_BYTES, type ApprovalView as ProtocolApprovalView, type BuildView, type CodingAction, type CodingAttachmentError, type CodingAttachmentStage,
+  type CodingAttachmentUpload, type CodingGoalView, type CodingImageBytes, type CodingSubmissionError, type CodingView, type FileEntryView } from '@mcustudio/desktop-protocol'
 import { SemanticEventStore } from '@mcustudio/event-store'
 import { loadMcpConfig, McpManager } from '@mcustudio/mcp-client'
 import { PolicyEngine } from '@mcustudio/policy-engine'
@@ -96,7 +96,8 @@ export interface HostService {
   /** 提交一轮任务：每个任务是一个新 Run，沿用同一 Session 的 transcript。 */
   prompt(text: string, attachments?: readonly string[]): Promise<boolean>
   /** 只受理不等待：RPC 用它在模型运行期间仍能响应停止与审批。 */
-  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer'): Promise<{ accepted: boolean; runId?: string; skillError?: 'skill-unavailable'; submissionError?: import('@mcustudio/desktop-protocol').CodingSubmissionError }>
+  submit(text: string, attachments?: readonly string[], delivery?: 'queue' | 'steer',
+    promptTemplate?: Extract<CodingAction, { kind: 'prompt' }>['promptTemplate']): Promise<{ accepted: boolean; runId?: string; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   stageAttachment?(upload: CodingAttachmentUpload): Promise<CodingAttachmentStage>
   readImageAttachment?(attachmentId: string): CodingImageBytes | undefined
   submitAttachments?(text: string, receipts: readonly string[]): Promise<{ accepted: boolean; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable' }>
@@ -136,9 +137,9 @@ export interface HostService {
   readFile?(path: string): Promise<{ path: string; text: string; truncated: boolean } | undefined>
   previewRevert?(): Promise<import('../../../packages/desktop-protocol/src/coding-changes.js').CodingChangePreview>
   revertChanges?(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
-  turnChangesList?(): Promise<readonly { readonly seq: number; readonly summary: import('@mcustudio/desktop-protocol').CodingTurnChangesSummary }[]>
-  turnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummary | undefined>
-  turnChangesDiff?(seq: number, index: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiff | undefined>
+  turnChangesList?(): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesList>
+  turnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummaryResult | undefined>
+  turnChangesDiff?(seq: number, index: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiffResult | undefined>
   compactContext?(instructions?: string): Promise<boolean>
   terminalOpen?(): Promise<{ id: string }>
   terminalInput?(data: string): Promise<boolean>

@@ -7,7 +7,7 @@ export interface CodingSessionReference { readonly workspaceId: string; readonly
 export interface CodingRecordContentRef { readonly seq: number; readonly recordId: string }
 export const RECORD_CONTENT_PAGE_CHARS = 16_384
 export type CodingQuery = { readonly context: CodingActionContext } & (
-  | ({ readonly kind: 'recordContent'; readonly offset?: number; readonly limit?: number; readonly revision?: string } & CodingRecordContentRef)
+  | ({ readonly kind: 'recordContent'; readonly offset?: number; readonly limit?: number; readonly revision?: string; readonly userTextOnly?: boolean } & CodingRecordContentRef)
   | { readonly kind: 'history'; readonly workspaceId?: string; readonly sessionId?: string; readonly cursor?: string; readonly generation?: string; readonly beforeSeq?: number; readonly throughSeq?: number; readonly limit?: number }
   | { readonly kind: 'search'; readonly query: string; readonly limit?: number }
   | { readonly kind: 'skills'; readonly refresh?: boolean }
@@ -21,9 +21,24 @@ export interface CodingSkillView {
   readonly name: string; readonly description: string; readonly filePath: string; readonly disableModelInvocation: boolean
   readonly command: string; readonly source: 'project' | 'global' | 'path'
 }
+export interface CodingPromptTemplateReference {
+  readonly name: string
+  readonly filePath: string
+  readonly revision: string
+}
+
+export function codingPromptTemplateReferenceAt(value: unknown, path: string): CodingPromptTemplateReference {
+  const row = recordAt(value, path)
+  const name = stringAt(row['name'], child(path, 'name'), { min: 1, max: 4096 })
+  const revision = stringAt(row['revision'], child(path, 'revision'), { min: 64, max: 64 })
+  if (!/^[a-f0-9]{64}$/u.test(revision)) fail(child(path, 'revision'), 'invalid template revision')
+  return { name, filePath: pathAt(row['filePath'], child(path, 'filePath')), revision }
+}
+
 export interface CodingSkillCatalog {
   readonly version: string; readonly skills: readonly CodingSkillView[]
   readonly diagnostics: readonly { readonly type: 'warning' | 'error' | 'collision'; readonly message: string; readonly path?: string }[]
+  readonly promptTemplates?: readonly CodingPromptTemplateReference[]
 }
 export type CodingQueryResult =
   | CodingQueryFailure
@@ -45,7 +60,7 @@ export function codingQueryAt(value: unknown, path = 'query'): CodingQuery {
   const row = recordAt(value, path)
   const kind = enumAt(row['kind'], child(path, 'kind'), ['recordContent', 'history', 'search', 'skills', 'referenceCandidates', 'resolveReferences'])
   const context = codingContextAt(row['context'], child(path, 'context'))
-  const fields = { recordContent: ['seq', 'recordId', 'offset', 'limit', 'revision'], history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
+  const fields = { recordContent: ['seq', 'recordId', 'offset', 'limit', 'revision', 'userTextOnly'], history: ['workspaceId', 'sessionId', 'cursor', 'generation', 'beforeSeq', 'throughSeq', 'limit'], search: ['query', 'limit'], skills: ['refresh'], referenceCandidates: ['query', 'limit'], resolveReferences: ['references', 'maxChars'] }[kind]
   for (const key of Object.keys(row)) if (!['kind', 'context', ...fields].includes(key)) fail(child(path, key), 'unsupported query field')
   if (kind === 'recordContent') {
     const seq = intAt(row['seq'], child(path, 'seq'), { min: 0 })
@@ -53,7 +68,8 @@ export function codingQueryAt(value: unknown, path = 'query'): CodingQuery {
     const offset = optionalNumber(row, 'offset', path), limit = optionalNumber(row, 'limit', path, 1, RECORD_CONTENT_PAGE_CHARS)
     const revision = optionalId(row, 'revision', path)
     if ((offset ?? 0) > 0 && revision === undefined) fail(child(path, 'revision'), 'revision required for continuation')
-    return { kind, context, seq, recordId, ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }), ...(revision === undefined ? {} : { revision }) }
+    return { kind, context, seq, recordId, ...(offset === undefined ? {} : { offset }), ...(limit === undefined ? {} : { limit }), ...(revision === undefined ? {} : { revision }),
+      ...(row['userTextOnly'] === undefined ? {} : { userTextOnly: boolAt(row['userTextOnly'], child(path, 'userTextOnly')) }) }
   }
   if (kind === 'skills') return { kind, context, ...(row['refresh'] === undefined ? {} : { refresh: boolAt(row['refresh'], child(path, 'refresh')) }) }
   if (kind === 'resolveReferences') {
@@ -109,7 +125,9 @@ export function codingQueryResultAt(value: unknown, path = 'result'): CodingQuer
   if (kind === 'skills') return { kind, version: idAt(row['version'], child(path, 'version')), skills: arrayAt(row['skills'], child(path, 'skills'), (value, at) => {
     const skill = recordAt(value, at)
     return { name: idAt(skill['name'], child(at, 'name')), description: stringAt(skill['description'], child(at, 'description'), { min: 0, max: 8192 }), filePath: pathAt(skill['filePath'], child(at, 'filePath')), disableModelInvocation: boolAt(skill['disableModelInvocation'], child(at, 'disableModelInvocation')), command: stringAt(skill['command'], child(at, 'command'), { max: 256 }), source: enumAt(skill['source'], child(at, 'source'), ['project', 'global', 'path']) }
-  }), diagnostics: arrayAt(row['diagnostics'], child(path, 'diagnostics'), (value, at) => { const diagnostic = recordAt(value, at); const file = optionalAt(diagnostic['path'], child(at, 'path'), pathAt); return { type: enumAt(diagnostic['type'], child(at, 'type'), ['warning', 'error', 'collision']), message: stringAt(diagnostic['message'], child(at, 'message'), { max: 8192 }), ...(file === undefined ? {} : { path: file }) } }) }
+  }), diagnostics: arrayAt(row['diagnostics'], child(path, 'diagnostics'), (value, at) => { const diagnostic = recordAt(value, at); const file = optionalAt(diagnostic['path'], child(at, 'path'), pathAt); return { type: enumAt(diagnostic['type'], child(at, 'type'), ['warning', 'error', 'collision']), message: stringAt(diagnostic['message'], child(at, 'message'), { max: 8192 }), ...(file === undefined ? {} : { path: file }) } }),
+    ...(row['promptTemplates'] === undefined ? {} : { promptTemplates: arrayAt(row['promptTemplates'], child(path, 'promptTemplates'), codingPromptTemplateReferenceAt) }),
+  }
   if (kind === 'search') {
     const items = arrayAt(row['items'], child(path, 'items'), (value, at) => ({ ...sourceAt(value, at), snippet: stringAt(recordAt(value, at)['snippet'], child(at, 'snippet'), { min: 0, max: 500 }) }))
     if (items.length > 100) fail(path, 'search result too large')

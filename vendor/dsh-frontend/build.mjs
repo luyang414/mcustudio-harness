@@ -15,6 +15,12 @@ import { localRetrySource, localRetryDefinitionSource } from './retry.mjs'
 import { localRecordContentChatSource, localRecordContentTrajectorySource } from './record-content.mjs'
 import { alignStandardPresetGuide } from './agent-preset-guide.mjs'
 import { knowledgePanelOverlay } from './knowledge-panel.mjs'
+import { terminalDiagnosticOverlay } from './terminal-diagnostics.mjs'
+import { turnChangesHistoryOverlay } from './turn-changes-history.mjs'
+import { deliverableCardsOverlay } from './deliverable-cards.mjs'
+import { promptTemplateSaveOverlay } from './prompt-template-save.mjs'
+
+const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay]
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -84,7 +90,8 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeInstallDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgeEvidenceView.tsx'),
   sessionKnowledgeEvidence,
-  knowledgePackages, knowledgePanelOverlay.input,
+  knowledgePackages, knowledgePanelOverlay.input, terminalDiagnosticOverlay.input, turnChangesHistoryOverlay.input,
+  deliverableCardsOverlay.input, ...promptTemplateSaveOverlay.inputs,
   projectCreationDialog,
   projectCreationDialogCss,
   changesReviewPage,
@@ -127,6 +134,11 @@ function browserInputs({ shell = false } = {}) {
         return 'export default new Proxy({}, { get() { throw new Error("Browser has no Node loader") } })'
       }
       const file = normalize(relative(source, id))
+      const overlays = browserOverlays.filter(overlay => overlay.targets.includes(file))
+      if (overlays.length > 0) {
+        const text = readFileSync(id, 'utf8').replaceAll('\r\n', '\n')
+        return overlays.reduce((input, overlay) => overlay.apply(file, input), text)
+      }
       if (file === 'vendor/loader/src/config/utils.ts') {
         // The product graph contains data only; keep executable config out of the shell.
         const text = readFileSync(id, 'utf8').replaceAll('\r\n', '\n')
@@ -647,6 +659,10 @@ async function buildModule({ id, package: dir, external = [] }) {
     const entry = files.find(row => row.type === 'chunk' && row.isEntry)
     if (!entry) throw new Error(`No entry emitted for ${id}`)
     if (id === knowledgePanelOverlay.moduleId) knowledgePanelOverlay.assertEmitted(files)
+    if (terminalDiagnosticOverlay.modules.includes(id)) terminalDiagnosticOverlay.assertEmitted(id, files)
+    if (id === turnChangesHistoryOverlay.moduleId) turnChangesHistoryOverlay.assertEmitted(files)
+    if (id === deliverableCardsOverlay.moduleId) deliverableCardsOverlay.assertEmitted(files)
+    if (promptTemplateSaveOverlay.modules.includes(id)) promptTemplateSaveOverlay.assertEmitted(id, files)
     if (id.endsWith('-client-modules') && entry.imports.length) throw new Error('Bootstrap must not require other modules')
     const chunks = new Set(files.filter(row => row.type === 'chunk' && !row.isEntry).map(row => row.fileName))
     const shared = [...new Set(files.flatMap(row => row.type === 'chunk' ? row.imports : [])

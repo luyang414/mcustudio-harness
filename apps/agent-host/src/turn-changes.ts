@@ -3,23 +3,29 @@
  *
  * The shape follows DSH's `workspace-changes` chain: a top-level turn records
  * its changed files and counts, the Session log gets one `workspace/changes`
- * event, and the summary plus per-file comparisons are served while the
- * Session lives. This implementation uses the Host's existing Git status
- * snapshots and whole-file captures instead of a private snapshot object store,
- * so it never asks Git to add files, apply filters, or write repository state.
+ * event, and the summary plus comparisons use the Host's existing Git status
+ * snapshots. The capture never asks Git to write repository state.
  */
 import { createHash } from 'node:crypto'
 import { lstat, mkdir, mkdtemp, open, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
-import { structuredPatch } from 'diff'
-import type {
-  CodingJournalRecord,
-  CodingTurnChangesDiff,
-  CodingTurnChangesFile,
-  CodingTurnChangesHunk,
-  CodingTurnChangesSummary,
+import { diffLines, structuredPatch } from 'diff'
+import {
+  MAX_PATH_CHARS,
+  type CodingTurnChangesDiffResult,
+  type CodingTurnChangesSummaryResult,
+  type CodingTurnChangesUnavailable,
+  type CodingJournalRecord,
+  type CodingTurnChangesDiff,
+  type CodingTurnChangesFile,
+  type CodingTurnChangesHunk,
+  type CodingTurnChangesEntry,
+  type CodingTurnChangesList,
 } from '@mcustudio/desktop-protocol'
+import { protectedWorkspaceName } from '@mcustudio/workspace-fs'
+import { MAX_TURN_CHANGES_DIFF_BYTES, MAX_TURN_CHANGES_SUMMARY_BYTES, readTurnChangesDiff,
+  type TurnChangesRecord, type TurnChangesSaveState, type TurnChangesStore } from './turn-changes-store.js'
 
 /** One side of a changed file as captured for the turn. */
 export type TurnChangeCapture =
@@ -56,13 +62,15 @@ interface TurnState {
   readonly captures: Map<string, TurnChangeCapture>
 }
 
-interface TurnRecord {
-  readonly summary: CodingTurnChangesSummary
-  readonly sources: readonly { readonly before: TurnChangeCapture; readonly after: TurnChangeCapture }[]
+interface TurnChangesPublication {
+  isCurrent(): boolean
+  announce(result: TurnChangesSaveState): void
 }
 
 const BINARY_PROBE_BYTES = 8_000
 const MAX_FILES = 500
+const MAX_LIST_BYTES = 6 * 1024 * 1024
+const MIN_DIFF_BYTES = Buffer.byteLength(JSON.stringify({ kind: 'binary', path: '', display: '' }))
 /** A turn touching more candidates records nothing rather than scanning the tree indefinitely. */
 const MAX_CANDIDATE_FILES = 2_000
 const MAX_FILE_BYTES = 2 * 1024 * 1024
@@ -75,9 +83,9 @@ function isMissing(error: unknown): boolean {
 }
 
 function safeRelative(path: string): string | undefined {
-  if (path === '' || isAbsolute(path)) return undefined
+  if (path === '' || path.length > MAX_PATH_CHARS || path.includes('\0') || isAbsolute(path)) return undefined
   const segments = path.replaceAll('\\', '/').split('/')
-  if (segments.some(segment => segment === '..')) return undefined
+  if (segments.some(segment => segment === '..' || protectedWorkspaceName(segment))) return undefined
   return path
 }
 
@@ -100,7 +108,8 @@ export async function capturePath(absolute: string, directory: string, maxBytes 
     if (root !== undefined) {
       const canonicalRoot = await realpath(root).catch(() => root)
       const canonical = await realpath(absolute).catch(() => undefined)
-      if (canonical !== undefined && !inside(canonicalRoot, canonical)) return undefined
+      if (canonical !== undefined && (!inside(canonicalRoot, canonical)
+        || safeRelative(relative(canonicalRoot, canonical)) === undefined)) return undefined
     }
     handle = await open(absolute, 'r')
   } catch (error) {
@@ -184,6 +193,35 @@ export function compareTurnChanges(before: string | null, after: string | null, 
   return { hunks, coarse, added, deleted }
 }
 
+function countTurnChanges(before: string | null, after: string | null): { added: number; deleted: number } {
+  const oldText = terminated(before ?? '')
+  const newText = terminated(after ?? '')
+  const changes = diffLines(oldText, newText, { timeout: DIFF_TIMEOUT_MS })
+  if (changes === undefined) return { added: lines(newText).length, deleted: lines(oldText).length }
+  let added = 0, deleted = 0
+  for (const change of changes) {
+    if (change.added) added += change.count
+    else if (change.removed) deleted += change.count
+  }
+  return { added, deleted }
+}
+
+function encodeDiff(diff: CodingTurnChangesDiff, bytesAvailable: number): Buffer | undefined {
+  if (diff.kind === 'text') {
+    // JSON needs at least one byte per UTF-16 code unit plus the quotes.
+    // Reject certainly oversized hunks before building the serialized record.
+    let minimumBytes = 0
+    for (const hunk of diff.hunks) {
+      for (const line of hunk.lines) {
+        minimumBytes += line.length + 2
+        if (minimumBytes > bytesAvailable) return undefined
+      }
+    }
+  }
+  const data = Buffer.from(JSON.stringify(diff))
+  return data.length <= bytesAvailable ? data : undefined
+}
+
 async function readCaptureText(capture: Extract<TurnChangeCapture, { kind: 'file' }>): Promise<string> {
   return readFile(capture.path, 'utf8')
 }
@@ -194,21 +232,37 @@ async function readCaptureText(capture: Extract<TurnChangeCapture, { kind: 'file
  * baseline and end Git status snapshots and serves the resulting summary.
  */
 export class TurnChangesRecorder {
-  private readonly records = new Map<string, TurnRecord>()
+  private readonly liveRecords = new Map<string, TurnChangesRecord>()
+  private markers = new Map<string, TurnChangesSaveState>()
+  private changedTurnIds = new Set<string>()
+  private markerFailure: string | undefined
   private readonly sequences = new Map<number, string>()
   private turnState: TurnState | undefined
   private scratch: Promise<string> | undefined
   private revisionValue = 0
 
-  constructor(private readonly host: TurnChangesHost) {}
+  constructor(private readonly host: TurnChangesHost, private readonly persistence?: {
+    readonly store: TurnChangesStore; readonly sessionId: string
+  }) {}
 
   get revision(): number {
     return this.revisionValue
   }
 
-  /** Turn identities whose summaries are ready, for the journal projection. */
+  /** Announced turn identities, including those whose snapshots aged out. */
   get changedTurns(): ReadonlySet<string> {
-    return new Set(this.records.keys())
+    return this.changedTurnIds
+  }
+
+  get markerFailedTurnId(): string | undefined {
+    return this.markerFailure
+  }
+
+  restoreMarkers(markers: Map<string, TurnChangesSaveState>): void {
+    this.markers = markers
+    this.changedTurnIds = new Set(markers.keys())
+    this.sequences.clear()
+    this.revisionValue += 1
   }
 
   /** Capture the files already dirty at the turn's start. */
@@ -244,9 +298,35 @@ export class TurnChangesRecorder {
    * Compare the open turn's baseline and end snapshots.
    * @returns after the summary is ready; a turn with no usable snapshots records nothing.
    */
-  async finish(turnId: string, end: TurnChangesSnapshot | undefined): Promise<void> {
+  async finish(turnId: string, end: TurnChangesSnapshot | undefined, publication?: TurnChangesPublication): Promise<void> {
     const state = this.turnState
     this.turnState = undefined
+    const record = await this.finishCapture(end, state).finally(() => this.disposeScratch())
+    if (record === undefined || this.markers.has(turnId) || publication?.isCurrent() === false) return
+    let result: TurnChangesSaveState | 'marker-failed' | undefined = 'saved'
+    if (this.persistence === undefined) {
+      publication?.announce('saved')
+      this.liveRecords.set(turnId, record)
+    } else {
+      result = await this.persistence.store.save(this.persistence.sessionId, turnId, record, {
+        isCurrent: () => !this.markers.has(turnId) && publication?.isCurrent() !== false,
+        announce: state => publication?.announce(state),
+        warn: message => this.host.warn(message),
+      })
+    }
+    if (result === undefined || publication?.isCurrent() === false) return
+    if (result === 'marker-failed') {
+      // A transient notice must not shift the journal coordinates generated from the Pi log.
+      this.markerFailure = turnId
+      return
+    }
+    this.markerFailure = undefined
+    this.markers.set(turnId, result)
+    this.changedTurnIds.add(turnId)
+    this.revisionValue += 1
+  }
+
+  private async finishCapture(end: TurnChangesSnapshot | undefined, state: TurnState | undefined): Promise<TurnChangesRecord | undefined> {
     if (state === undefined || end === undefined) return
     const { baseline } = state
     if (baseline.state !== 'available' || end.state !== 'available') return
@@ -258,47 +338,46 @@ export class TurnChangesRecorder {
     const directory = join(await this.scratchDir(), 'captures')
     const keys = [...new Set([...baseline.entries.keys(), ...end.entries.keys()])]
     if (keys.length > MAX_CANDIDATE_FILES) return
-    const listed: Array<{ file: CodingTurnChangesFile; before: TurnChangeCapture; after: TurnChangeCapture }> = []
-    for (const key of keys) {
-      const baselinePath = baseline.entries.has(key) ? this.originalPath(baseline, key) : undefined
-      const endPath = end.entries.has(key) ? this.originalPath(end, key) : undefined
-      const path = endPath ?? baselinePath
-      if (path === undefined) continue
-      const safe = safeRelative(path)
-      if (safe === undefined) continue
+    const candidates = keys.flatMap(key => {
+      const path = safeRelative(this.originalPath(end.entries.has(key) ? end : baseline, key))
+      if (path === undefined) return []
+      const absolute = resolve(root, path)
+      return inside(root, absolute) ? [{ key, path, absolute, display: toPosix(relative(root, absolute)) }] : []
+    }).sort((left, right) => left.display < right.display ? -1 : left.display > right.display ? 1 : 0)
+    const files: CodingTurnChangesFile[] = []
+    const diffs: (Buffer | undefined)[] = []
+    let total = 0, added = 0, deleted = 0, summaryBytes = 0, diffBytes = 0
+    for (const { key, path, absolute, display } of candidates) {
       const before = baseline.entries.has(key)
         ? state.captures.get(key) ?? { kind: 'oversized' as const }
-        : await this.beforeBlob(baseline, safe, directory)
-      const after = await capturePath(resolve(root, safe), directory, MAX_FILE_BYTES, state.rootReal)
+        : await this.beforeBlob(baseline, path, directory)
+      const after = await capturePath(absolute, directory, MAX_FILE_BYTES, state.rootReal)
         .catch(() => ({ kind: 'oversized' as const }))
       if (after === undefined || sameCapture(before, after)) continue
-      const file = await this.changedFile(root, path, before, after)
-      if (file === undefined) continue
-      listed.push({ file, before, after })
+      const listFile = files.length < MAX_FILES && summaryBytes < MAX_TURN_CHANGES_SUMMARY_BYTES
+      const remainingDiffBytes = MAX_TURN_CHANGES_DIFF_BYTES - diffBytes
+      const includeDiff = listFile && remainingDiffBytes >= MIN_DIFF_BYTES + Buffer.byteLength(path) + Buffer.byteLength(display)
+      const change = await this.changedFile(path, display, before, after, includeDiff)
+      if (change === undefined) continue
+      const { file, diff } = change
+      total += 1
+      added += file.added
+      deleted += file.deleted
+      if (!listFile) continue
+      const bytes = Buffer.byteLength(JSON.stringify(file)) + 1
+      if (summaryBytes + bytes > MAX_TURN_CHANGES_SUMMARY_BYTES) continue
+      files.push(file)
+      summaryBytes += bytes
+      const stored = diff === undefined ? undefined : encodeDiff(diff, remainingDiffBytes)
+      diffs.push(stored)
+      diffBytes += stored?.length ?? 0
     }
-    listed.sort((left, right) => left.file.display < right.file.display ? -1 : left.file.display > right.file.display ? 1 : 0)
-    if (listed.length === 0 && !this.records.has(turnId)) return
-    const totals = listed.reduce((sum, entry) => ({ added: sum.added + entry.file.added, deleted: sum.deleted + entry.file.deleted }),
-      { added: 0, deleted: 0 })
-    const kept = listed.slice(0, MAX_FILES)
-    this.records.set(turnId, {
-      summary: {
-        // `state.turn` is the zero-based completed-turn offset; the card and
-        // review title use the one-based turn number.
-        turn: state.turn + 1,
-        cwd: root,
-        files: kept.map(entry => entry.file),
-        total: listed.length,
-        added: totals.added,
-        deleted: totals.deleted,
-      },
-      sources: kept.map(entry => ({ before: entry.before, after: entry.after })),
-    })
-    this.revisionValue += 1
+    return total === 0 ? undefined : { summary: { turn: state.turn + 1, cwd: root, files, total, added, deleted }, diffs }
   }
 
   /** Remember the event sequence the journal assigned to each announced turn. */
-  noteSequences(records: readonly CodingJournalRecord[]): void {
+  noteSequences(records: readonly CodingJournalRecord[], replace = false): void {
+    if (replace) this.sequences.clear()
     for (const record of records) {
       if (record.event.type !== 'workspace/changes') continue
       const turnId = record.event.data['localTurnId']
@@ -307,45 +386,76 @@ export class TurnChangesRecorder {
   }
 
   /** Announced turns in newest-first order, for the session-level review page. */
-  list(): readonly { readonly seq: number; readonly summary: CodingTurnChangesSummary }[] {
-    return [...this.sequences].flatMap(([seq, turnId]) => {
-      const record = this.records.get(turnId)
-      return record === undefined ? [] : [{ seq, summary: record.summary }]
-    }).sort((left, right) => right.summary.turn - left.summary.turn || right.seq - left.seq)
+  async list(): Promise<CodingTurnChangesList> {
+    const entries: CodingTurnChangesEntry[] = []
+    const retained = this.persistence?.store.retainedTurns(this.persistence.sessionId, this.sequences.values())
+    let hasUnavailable = false
+    let truncated = false
+    let bytes = 0
+    for (const [seq, turnId] of [...this.sequences].sort(([left], [right]) => right - left)) {
+      if (retained !== undefined && !retained.has(turnId)) {
+        hasUnavailable = true
+        continue
+      }
+      if (truncated) continue
+      const summary = await this.summaryForTurn(turnId)
+      if (summary === undefined || 'kind' in summary) {
+        hasUnavailable = true
+        continue
+      }
+      const entry = { seq, summary }
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + 1
+      truncated = bytes > MAX_LIST_BYTES
+      if (!truncated) entries.push(entry)
+    }
+    return { entries, hasUnavailable, truncated }
   }
 
-  summary(seq: number): CodingTurnChangesSummary | undefined {
-    const turnId = this.sequences.get(seq)
-    return turnId === undefined ? undefined : this.records.get(turnId)?.summary
+  async summary(seq: number): Promise<CodingTurnChangesSummaryResult | undefined> {
+    return this.summaryForTurn(this.sequences.get(seq))
   }
 
-  async diff(seq: number, index: number): Promise<CodingTurnChangesDiff | undefined> {
-    const turnId = this.sequences.get(seq)
-    const record = turnId === undefined ? undefined : this.records.get(turnId)
+  private async summaryForTurn(turnId: string | undefined): Promise<CodingTurnChangesSummaryResult | undefined> {
+    const turn = this.readableTurn(turnId)
+    if (turn === undefined || typeof turn !== 'string') return turn
+    return this.persistence === undefined
+      ? this.liveRecords.get(turn)?.summary
+      : this.persistence.store.readSummary(this.persistence.sessionId, turn)
+  }
+
+  async diff(seq: number, index: number): Promise<CodingTurnChangesDiffResult | undefined> {
+    const turn = this.readableTurn(this.sequences.get(seq))
+    if (turn === undefined || typeof turn !== 'string') return turn
+    if (this.persistence !== undefined) return this.persistence.store.readDiff(this.persistence.sessionId, turn, index)
+    const record = this.liveRecords.get(turn)
     const file = record?.summary.files[index]
-    const sources = record?.sources[index]
-    if (file === undefined || sources === undefined) return undefined
-    if (sources.before.kind === 'oversized' || sources.after.kind === 'oversized') {
-      return { kind: 'oversized', path: file.path, display: file.display }
-    }
-    if ((sources.before.kind === 'file' && sources.before.binary) || (sources.after.kind === 'file' && sources.after.binary)) {
-      return { kind: 'binary', path: file.path, display: file.display }
-    }
-    const before = sources.before.kind === 'file' ? await readCaptureText(sources.before) : null
-    const after = sources.after.kind === 'file' ? await readCaptureText(sources.after) : null
-    const comparison = compareTurnChanges(before, after)
-    return { kind: 'text', path: file.path, display: file.display, before: before !== null, after: after !== null,
-      hunks: comparison.hunks, coarse: comparison.coarse }
+    if (file === undefined) return undefined
+    const bytes = record?.diffs[index]
+    return bytes === undefined
+      ? { kind: 'unavailable', reason: 'storage-limit' }
+      : readTurnChangesDiff(JSON.parse(bytes.toString('utf8')), file)
+  }
+
+  private readableTurn(turnId: string | undefined): string | CodingTurnChangesUnavailable | undefined {
+    const state = turnId === undefined ? undefined : this.markers.get(turnId)
+    if (state === undefined) return undefined
+    return state === 'write-failed' ? { kind: 'unavailable', reason: state } : turnId
   }
 
   async dispose(): Promise<void> {
     this.turnState = undefined
-    this.records.clear()
+    this.liveRecords.clear()
+    this.markers.clear()
+    this.changedTurnIds.clear()
+    this.markerFailure = undefined
     this.sequences.clear()
-    if (this.scratch !== undefined) {
-      await rm(await this.scratch, { recursive: true, force: true }).catch(() => undefined)
-      this.scratch = undefined
-    }
+    await this.disposeScratch()
+  }
+
+  private async disposeScratch(): Promise<void> {
+    const scratch = this.scratch
+    this.scratch = undefined
+    if (scratch !== undefined) await scratch.then(path => rm(path, { recursive: true, force: true })).catch(() => undefined)
   }
 
   private originalPath(snapshot: TurnChangesSnapshot, key: string): string {
@@ -362,19 +472,23 @@ export class TurnChangesRecorder {
     }
   }
 
-  private async changedFile(root: string, path: string, before: TurnChangeCapture, after: TurnChangeCapture): Promise<CodingTurnChangesFile | undefined> {
-    const display = toPosix(inside(root, resolve(root, path)) ? relative(root, resolve(root, path)) : path)
-    if (before.kind === 'oversized' || after.kind === 'oversized') {
-      return { path, display, added: 0, deleted: 0, oversized: true }
-    }
-    if ((before.kind === 'file' && before.binary) || (after.kind === 'file' && after.binary)) {
-      return { path, display, added: 0, deleted: 0, binary: true }
+  private async changedFile(path: string, display: string, before: TurnChangeCapture, after: TurnChangeCapture,
+    includeDiff: boolean): Promise<{ file: CodingTurnChangesFile; diff?: CodingTurnChangesDiff } | undefined> {
+    const kind = before.kind === 'oversized' || after.kind === 'oversized' ? 'oversized'
+      : (before.kind === 'file' && before.binary) || (after.kind === 'file' && after.binary) ? 'binary' : undefined
+    if (kind !== undefined) {
+      return { file: { path, display, added: 0, deleted: 0, [kind]: true },
+        ...(includeDiff ? { diff: { kind, path, display } } : {}) }
     }
     const beforeText = before.kind === 'file' ? await readCaptureText(before) : null
     const afterText = after.kind === 'file' ? await readCaptureText(after) : null
-    const comparison = compareTurnChanges(beforeText, afterText)
-    if (comparison.hunks.length === 0) return undefined
-    return { path, display, added: comparison.added, deleted: comparison.deleted }
+    const comparison = includeDiff ? compareTurnChanges(beforeText, afterText) : countTurnChanges(beforeText, afterText)
+    if (comparison.added === 0 && comparison.deleted === 0 && beforeText !== null && afterText !== null) return undefined
+    return {
+      file: { path, display, added: comparison.added, deleted: comparison.deleted },
+      ...('hunks' in comparison ? { diff: { kind: 'text', path, display, before: beforeText !== null,
+        after: afterText !== null, hunks: comparison.hunks, coarse: comparison.coarse } } : {}),
+    }
   }
 
   private scratchDir(): Promise<string> {

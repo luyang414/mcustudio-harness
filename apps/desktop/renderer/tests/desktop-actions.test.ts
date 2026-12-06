@@ -141,6 +141,18 @@ describe('DSH transport actions', () => {
     } finally { stop.abort(); carrier.dispose() }
   })
 
+  it('does not query the active journal for a Prompt template body from a different session', async () => {
+    const codingQuery = vi.fn(async () => { throw new Error('Unexpected query') })
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingQuery,
+      codingAction: async () => { throw new Error('Unexpected action') } })
+    const expected = { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: 'preview-session' }
+    try {
+      await expect(carrier.resolveRecordContentRef(5, expected)).rejects.toThrow(/会话已切换/u)
+      await expect(carrier.readRecordContent({ seq: 5, recordId: 'record' }, 0, undefined, true, expected)).rejects.toThrow(/会话已切换/u)
+      expect(codingQuery).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
+  })
+
   it('forwards applied preferences to the shared DSH settings mirror', async () => {
     const events = new EventTarget()
     vi.stubGlobal('window', events)
@@ -363,6 +375,8 @@ describe('DSH transport actions', () => {
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
     const carrier = createDshTransport({
       getView: async () => view(coding), onView: () => () => {}, codingAction: action,
+      codingQuery: async () => ({ kind: 'skills', version: 'refreshed', diagnostics: [], skills: [],
+        promptTemplates: [{ name: 'review', filePath: '/ws/.pi/prompts/review.md', revision: 'a'.repeat(64) }] }),
       promptTemplates: async () => ({ templates: [
         { name: 'review', description: '审查代码', argumentHint: '[path]', body: '审查 $1', scope: 'project', path: '/ws/.pi/prompts/review.md' },
       ] }),
@@ -373,8 +387,109 @@ describe('DSH transport actions', () => {
         { name: 'review', definitionId: '@mcustudio/dsh-prompt-template', description: '审查代码', input: { hint: '[path]' } },
       ]) })
       expect(await carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/review src/a.ts', submittedAttachments: [] } })).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
-      expect(action).toHaveBeenCalledWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' }, text: '/review src/a.ts' })
+      expect(action).toHaveBeenCalledWith({ kind: 'prompt', context: { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: 'same-session' },
+        text: '/review src/a.ts', promptTemplate: { name: 'review', filePath: '/ws/.pi/prompts/review.md', revision: 'a'.repeat(64) } })
     } finally { carrier.dispose() }
+  })
+
+  it('保存模板后使已预热的 DSH 命令目录失效，并在执行前刷新 Pi 资源', async () => {
+    const events = new EventTarget()
+    vi.stubGlobal('window', events)
+    const calls: string[] = []
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: () => () => {},
+      codingAction: async input => {
+        if (input.kind === 'prompt') calls.push(input.text)
+        return { sessionId: coding.sessionId }
+      },
+      codingQuery: async query => {
+        if (query.kind === 'skills' && query.refresh) {
+          calls.push('refresh')
+          return { kind: 'skills', skills: [], version: 'refreshed', diagnostics: [],
+            promptTemplates: [{ name: 'saved', filePath: 'c:\\a\\.pi\\prompts\\saved.md', revision: 'a'.repeat(64) }] }
+        }
+        throw new Error('unexpected query')
+      },
+      promptTemplates: async () => ({ templates: [{ name: 'saved', scope: 'project', path: 'C:/a/.pi/prompts/saved.md',
+        description: 'Review saved message', body: 'Review $1.', argumentHint: '[path]' }] }),
+    })
+    const stop = new AbortController()
+    try {
+      const stream = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+      const pending = stream.next()
+      events.dispatchEvent(new Event('mcu:prompt-templates-changed'))
+      expect(await Promise.race([pending, new Promise(resolve => setTimeout(() => resolve('missing command invalidation'), 200))]))
+        .toMatchObject({ value: { type: 'emit', event: 'commands/change', args: [] } })
+      expect(await carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/saved src/a.c', submittedAttachments: [] } }))
+        .toMatchObject({ ok: true })
+      expect(calls).toEqual(['refresh', '/saved src/a.c'])
+    } finally { stop.abort(); carrier.dispose(); vi.unstubAllGlobals() }
+  })
+
+  it('模板失效、Pi 装载了不同路径或刷新时切换项目都不会发送原始斜杠命令', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let resolving: ((result: Awaited<ReturnType<NonNullable<Parameters<typeof createDshTransport>[0]['codingQuery']>>>) => void) | undefined
+    const refreshes: (() => void)[] = []
+    const action = vi.fn(async () => ({ sessionId: coding.sessionId }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action,
+      codingQuery: async () => new Promise(resolve => { resolving = resolve; refreshes.shift()?.() }),
+      promptTemplates: async () => ({ templates: [{ name: 'saved', scope: 'project', path: 'C:/a/.pi/prompts/saved.md' }] }),
+    })
+    const result = (promptTemplates: readonly { name: string; filePath: string }[]) =>
+      ({ kind: 'skills', version: 'refreshed', diagnostics: [], skills: [],
+        promptTemplates: promptTemplates.map(prompt => ({ ...prompt, revision: 'a'.repeat(64) })) }) as const
+    const execute = async () => {
+      const started = new Promise<void>(resolve => { refreshes.push(resolve) })
+      const sent = carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/saved src/a.c', submittedAttachments: [] } })
+      await started
+      return { sent }
+    }
+    try {
+      await carrier.ready
+      const missing = await execute()
+      resolving?.(result([]))
+      expect(await missing.sent).toMatchObject({ ok: false })
+      const shadowed = await execute()
+      resolving?.(result([{ name: 'saved', filePath: 'C:/agent/prompts/saved.md' }]))
+      expect(await shadowed.sent).toMatchObject({ ok: false })
+      const switched = await execute()
+      push?.(view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }, 2))
+      resolving?.(result([{ name: 'saved', filePath: 'C:/a/.pi/prompts/saved.md' }]))
+      expect(await switched.sent).toMatchObject({ ok: false })
+      expect(action).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
+  })
+
+  it('切换工程后重新获取命令目录，只显示当前项目和全局模板', async () => {
+    let changeView: ((next: DesktopView) => void) | undefined
+    const list = vi.fn(async ({ workspaceId }: { workspaceId: string }) => ({ templates: [
+      { name: 'personal', description: 'global' }, { name: workspaceId === 'ws-a' ? 'project-a' : 'project-b', description: 'project' },
+    ] }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding), onView: listener => { changeView = listener; return () => {} },
+      codingAction: async () => ({ sessionId: coding.sessionId }),
+      promptTemplates: request => list(request as { workspaceId: string }),
+    })
+    const stop = new AbortController()
+    const names = async (agentId: string) => {
+      const result = await carrier.rpc.call('/api', 'commands/list', { args: { agentId } })
+      return result.ok ? (result.value as { name: string }[]).map(command => command.name) : []
+    }
+    try {
+      const stream = carrier.rpc.open('/api', '$events', {}, stop.signal)
+      expect((await stream.next()).value).toMatchObject({ type: 'ready' })
+      expect(await names(session)).toEqual(expect.arrayContaining(['personal', 'project-a']))
+      const pending = stream.next()
+      changeView?.(view({ ...coding, workspaceId: 'ws-b', workspaceRoot: 'C:/b' }, 2))
+      expect((await pending).value).toMatchObject({ type: 'emit', event: 'commands/change', args: [] })
+      expect(await names(session)).toEqual([])
+      const next = await names('ws-b:same-session')
+      expect(next).toEqual(expect.arrayContaining(['personal', 'project-b']))
+      expect(next).not.toContain('project-a')
+      expect(list).toHaveBeenLastCalledWith({ op: 'list-commands', workspaceId: 'ws-b' })
+    } finally { stop.abort(); carrier.dispose() }
   })
 
   it('原版目标栏读取与编辑校验当前会话和 revision，不能覆盖旧目标', async () => {

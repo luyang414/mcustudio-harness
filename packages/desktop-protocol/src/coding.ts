@@ -3,7 +3,9 @@ import { MAX_PROMPT_CHARS } from './constants.js'
 import { boardImportPathAt } from './coding-board-import.js'
 import { codingFeedbackAt, type CodingFeedbackRequest } from './coding-feedback.js'
 import { codingContextAt, type CodingActionContext } from './coding-context.js'
+import { codingPromptTemplateReferenceAt, type CodingPromptTemplateReference } from './coding-query.js'
 import { knowledgeQueryEvidenceAt, type KnowledgeQueryEvidence } from './coding-knowledge.js'
+import { presentedFilesAt, type PresentedFile } from './coding-deliverables.js'
 import { ATTACHMENT_LIMITS, codingFileAttachmentAt, codingImageAttachmentAt, type CodingFileAttachment, type CodingImageAttachment } from './coding-attachments.js'
 import { arrayAt, boolAt, child, enumAt, fail, idAt, intAt, numberAt, optionalAt, pathAt, presentAt, recordAt, stringAt, textAt } from './validation.js'
 
@@ -20,14 +22,14 @@ export interface CodingAgentPresetError {
   readonly code: CodingAgentPresetErrorCode
   readonly message: string
 }
-export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable', 'knowledge-unavailable'] as const
+export const CODING_SUBMISSION_ERRORS = ['request-conflict', 'recovery-required', 'queue-full', 'attachment-steer-unavailable', 'submission-unavailable', 'knowledge-unavailable', 'prompt-template-unavailable'] as const
 export type CodingSubmissionError = typeof CODING_SUBMISSION_ERRORS[number]
 
 export type CodingAction = { readonly context: CodingActionContext } & (
   | ({ readonly kind: 'answerQuestion' } & CodingQuestionSubmission)
   | ({ readonly kind: 'cancelQuestion' } & CodingQuestionRef)
   | { readonly kind: 'revertChanges'; readonly revision: string }
-  | { readonly kind: 'prompt'; readonly text: string; readonly requestId?: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[]; readonly boardImportPath?: string }
+  | { readonly kind: 'prompt'; readonly text: string; readonly requestId?: string; readonly delivery?: 'queue' | 'steer'; readonly receipts?: readonly string[]; readonly boardImportPath?: string; readonly promptTemplate?: CodingPromptTemplateReference }
   | { readonly kind: 'abort'; readonly turnId: string }
   | { readonly kind: 'decide'; readonly turnId: string; readonly runId: string; readonly approvalId: string; readonly decision: CodingApprovalDecision }
   | { readonly kind: 'createSession'; readonly agentPreset?: string; readonly reuseInitial?: boolean }
@@ -65,7 +67,7 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
   const record = recordAt(value, path)
   const kind = enumAt(record['kind'], child(path, 'kind'), ['answerQuestion', 'cancelQuestion', 'revertChanges', 'prompt', 'abort', 'decide', 'createSession', 'selectAgentPreset', 'switchSession', 'compact', 'setPermissionMode', 'renameSession', 'selectModel', 'forkSession', 'goal', 'setPlanMode', 'feedback', 'updateQueue', 'acknowledgeQueueRecovery'])
   const context = codingContextAt(record['context'], child(path, 'context'))
-  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId', 'boardImportPath'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name', 'targetSessionId'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
+  const fields: readonly string[] = { answerQuestion: ['questionId', 'turnId', 'callId', 'revision', 'answers'], cancelQuestion: ['questionId', 'turnId', 'callId', 'revision'], revertChanges: ['revision'], prompt: ['text', 'delivery', 'receipts', 'requestId', 'boardImportPath', 'promptTemplate'], abort: ['turnId'], decide: ['turnId', 'runId', 'approvalId', 'decision'], createSession: ['agentPreset', 'reuseInitial'], selectAgentPreset: ['agentPreset'], switchSession: ['targetSessionId', 'agentPreset'], compact: [], setPermissionMode: ['mode'], renameSession: ['name', 'targetSessionId'], selectModel: ['providerId', 'modelId', 'reasoningEffort'], forkSession: ['sourceMessageId'], goal: ['operation', 'objective', 'maxGoalRounds', 'id', 'revision'], setPlanMode: ['active'], feedback: ['request'], updateQueue: ['itemId', 'action'], acknowledgeQueueRecovery: ['recoveryId', 'revision'] }[kind]
   for (const key of Object.keys(record)) {
     if (key !== 'kind' && key !== 'context' && !fields.includes(key)) fail(child(path, key), 'unsupported action field')
   }
@@ -112,8 +114,12 @@ export function codingActionAt(value: unknown, path: string): CodingAction {
       if (text.trim() === '' && receipts === undefined) fail(child(path, 'text'), 'expected non-blank text or attachments')
       const requestId = optionalAt(record['requestId'], child(path, 'requestId'), idAt)
       const boardImportPath = optionalAt(record['boardImportPath'], child(path, 'boardImportPath'), boardImportPathAt)
+      const promptTemplate = optionalAt(record['promptTemplate'], child(path, 'promptTemplate'), codingPromptTemplateReferenceAt)
+      if (promptTemplate !== undefined && (requestId !== undefined || receipts !== undefined || record['delivery'] !== undefined || boardImportPath !== undefined)) {
+        fail(child(path, 'promptTemplate'), 'a template command requires immediate submission of plain text')
+      }
       return { kind, context, text, ...(requestId === undefined ? {} : { requestId }), ...(record['delivery'] === undefined ? {} : { delivery: enumAt(record['delivery'], child(path, 'delivery'), ['queue', 'steer']) }), ...(receipts === undefined ? {} : { receipts }),
-        ...(boardImportPath === undefined ? {} : { boardImportPath }) }
+        ...(boardImportPath === undefined ? {} : { boardImportPath }), ...(promptTemplate === undefined ? {} : { promptTemplate }) }
     }
     case 'abort': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')) }
     case 'decide': return { kind, context, turnId: idAt(record['turnId'], child(path, 'turnId')), runId: idAt(record['runId'], child(path, 'runId')),
@@ -192,6 +198,7 @@ interface ToolFields {
   readonly commandOutput?: { readonly stdout: string; readonly stderr: string; readonly cwd: string; readonly timedOut: boolean; readonly executionBoundary?: string }
   readonly subagent?: CodingSubagentView
   readonly knowledgeEvidence?: KnowledgeQueryEvidence
+  readonly presentedFiles?: readonly PresentedFile[]
   /** Tool-result images are durable references only; bytes are read back through session/attachment. */
   readonly images?: readonly CodingImageAttachment[]
   /** Absolute path recorded by read_image; used by the original DSH read-image card. */
@@ -359,6 +366,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
   })
   const subagent = optionalAt(record['subagent'], child(path, 'subagent'), codingSubagentAt)
   const knowledgeEvidence = optionalAt(record['knowledgeEvidence'], child(path, 'knowledgeEvidence'), knowledgeQueryEvidenceAt)
+  const presentedFiles = optionalAt(record['presentedFiles'], child(path, 'presentedFiles'), presentedFilesAt)
   const images = optionalAt(record['images'], child(path, 'images'), (value, valuePath) => {
     const rows = arrayAt(value, valuePath, (entry, entryPath) => codingImageAttachmentAt(entry, entryPath))
     if (rows.length === 0 || rows.length > ATTACHMENT_LIMITS.maxImagesPerMessage) fail(valuePath, 'invalid image count')
@@ -376,6 +384,7 @@ function toolFieldsAt(record: Record<string, unknown>, path: string): ToolFields
     ...(fileDiffs === undefined ? {} : { fileDiffs }),
     ...(commandOutput === undefined ? {} : { commandOutput }),
     ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
+    ...(presentedFiles === undefined ? {} : { presentedFiles }),
     ...(subagent === undefined ? {} : { subagent }),
     ...(images === undefined ? {} : { images }),
     ...(imagePath === undefined ? {} : { imagePath }),

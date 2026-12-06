@@ -23,7 +23,7 @@ import {
   writeSync,
 } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
-import { acquireDirectoryLock, processAlive, sleepSync } from '../directory-lock.js'
+import { acquireDirectoryLock, processAlive, sleepSync } from '@mcustudio/workspace-fs'
 import {
   inspectProjectSkill,
   isProjectSkillRelativePath,

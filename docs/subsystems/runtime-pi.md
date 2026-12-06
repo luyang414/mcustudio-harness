@@ -49,3 +49,15 @@ Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影
 ## 请求证据
 
 每次用户轮有 Host `turnId`；实际 Agent 循环、逻辑模型步骤和模型尝试另用 `cycleId`、`logicalStepId`、`attemptId` 关联请求、响应、用量和工具。Pi `agent_settled` 后发布最终结算，重试中途错误不覆盖结果。模型请求的版本化证据（`packages/runtime-pi/src/request-evidence.ts`，`version:2`）记录最终上下文角色及内容块计数、系统分段名与内容摘要、有效工具 schema 的摘要、可用的历史叶和压缩条目；`systemVersion`（`context_with_system` 投影视角）与 `wireSystemVersion`（`before_provider_request` 发射视角）分别记录，二者格式本就不同，不得凭其不等判定重写，重写只由 `noteRewrite()` 显式登记原因。摘要密钥来自工作区外的私有持久随机文件。桌面 Main 通过 `MCU_EVIDENCE_KEY_DIR` 注入 `<home>/secrets`，独立 Host 缺省回退到 `MCU_PREFERENCE_DIR`。缺少可用私有目录时使用进程内随机密钥并标 `keyEpoch:'process-local'`。持久密钥使同一会话跨重启可比，轮换后旧版本的可比性标为未知。`MCU_CODING_REQUEST_EVIDENCE_V2=0` 可回退到 `version:1`。区分配置路由与 assistant 报告的路由；请求证据不存 HTTP 正文、凭据、图片或工具参数（Pi 会话文件本身是消息真源，存有图片字节与工具参数）。压缩分别记录手动、阈值、溢出、未知原因与结果；仅有证据时记录实际压缩前值及估算后值，失败或取消不计作成功。
+
+### 本地会话洞察
+
+在仓库根运行下例。`--input` 指向 Pi 会话 JSONL，`--events` 指向同一会话的 `<stateRoot>/events/<Host 会话 ID>/events.jsonl`。命令将 JSON 写到标准输出，可用 `--output` 保存到指定路径。
+
+```powershell
+pnpm exec tsx scripts/analyze-coding-trajectory.ts --format pi --input pi-session.jsonl --events events.jsonl --insights true
+```
+
+`insights.turns` 按 Host 会话、运行和轮次归组。用 `startSeq`、`endSeq` 或 `seq` 回查语义事件。重复起点保留首次可用的 `startSeq`。洞察中的 `turnId` 由 Host 生成，用于关联同一轮的语义事件。改动历史与消息投影以 Pi 用户消息条目的 `entry.id` 标识轮次。
+
+模型明细使用尝试结束事件报告的耗时、响应时间、首个内容时间和 token 桶，工具明细使用工具结果事件报告的耗时、状态和退出码。`scheduledDelayMs` 是 Pi 报告的计划重试等待。缺少采样时省略相应数值，缺少结算时状态为 `unknown`。没有 `turnId` 的重试和压缩事件只在同一 Host 会话与运行中有唯一未结束轮次时归入该轮，其余计入 `unscopedEvents`。缺少语义事件文件，或旧日志、兼容 task 日志无法生成任何轮次时，`source` 为 `unavailable`，仍可查看原有汇总。轮次明细只输出结构化证据与定位 ID，省略正文和工具参数。 [分析脚本](../../scripts/analyze-coding-trajectory.ts)

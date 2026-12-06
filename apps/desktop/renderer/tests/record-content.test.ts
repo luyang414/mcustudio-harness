@@ -1,6 +1,20 @@
 import { expect, it } from 'vitest'
-import { createRecordContentController, recordContentOmitted, recordContentRef, subagentTaskContent } from '../src/adapters/desktop-client/record-content'
+import { createRecordContentController, readPromptTemplateBody, recordContentOmitted, recordContentRef, subagentTaskContent } from '../src/adapters/desktop-client/record-content'
 import type { CodingQueryResult } from '@mcustudio/desktop-protocol'
+
+it('reassembles a clipped Prompt body with the same revision and rejects an oversized UTF-8 body', async () => {
+  const ref = { seq: 1, recordId: 'user-message' }
+  const fetchPage = async (_ref: typeof ref, offset: number, revision?: string) => {
+    if (offset === 0) return { kind: 'recordContent', ...ref, revision: 'r', text: '首部\n', offset, totalChars: 6, hasMore: true, nextOffset: 3 } as const
+    expect([offset, revision]).toEqual([3, 'r'])
+    return { kind: 'recordContent', ...ref, revision: 'r', text: '$1。', offset, totalChars: 6, hasMore: false } as const
+  }
+  await expect(readPromptTemplateBody(ref, fetchPage)).resolves.toBe('首部\n$1。')
+  const text = '中'.repeat(44_000)
+  await expect(readPromptTemplateBody(ref, async () => ({
+    kind: 'recordContent', ...ref, revision: 'r', text, offset: 0, totalChars: text.length, hasMore: false,
+  }))).rejects.toThrow(/128 KiB/u)
+})
 
 it('replaces each page and pins subsequent reads to the first revision', async () => {
   const reads: unknown[] = []

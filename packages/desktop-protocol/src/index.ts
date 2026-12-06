@@ -115,9 +115,9 @@ export { codingContextSourceAt, codingSubagentAt, codingTodosAt, CODING_TODO_STA
 export { codingQuestionRefAt, codingQuestionAnswerAt, codingQuestionViewAt, type CodingQuestion, type CodingQuestionAnswer, type CodingQuestionRef, type CodingQuestionSubmission, type CodingQuestionView } from './coding-questions.js'
 export type { CodingApprovalDecision } from './coding.js'
 export { codingQueryAt, codingQueryResultAt, RECORD_CONTENT_PAGE_CHARS, type CodingRecordContentRef, type CodingQuery, type CodingQueryErrorCode, type CodingQueryFailure, type CodingQueryResult, type CodingQuerySource, type CodingSessionReference, type CodingSkillCatalog, type CodingSkillView } from './coding-query.js'
-export { journalRecordIdentity, journalRecordText } from './record-content.js'
+export { journalRecordIdentity, journalRecordText, journalUserText } from './record-content.js'
 export { codingChangePreviewAt, codingChangesViewAt, type CodingChangeFile, type CodingChangeOrigin, type CodingChangePreview, type CodingChangeScan, type CodingChangeScanState, type CodingChangesView, type CodingGitStatus } from './coding-changes.js'
-export { codingTurnChangesDiffAt, codingTurnChangesEntryAt, codingTurnChangesSummaryAt, type CodingTurnChangesDiff, type CodingTurnChangesEntry, type CodingTurnChangesFile, type CodingTurnChangesHunk, type CodingTurnChangesSummary } from './coding-turn-changes.js'
+export { codingTurnChangesDiffAt, codingTurnChangesDiffResultAt, codingTurnChangesSummaryResultAt, type CodingTurnChangesDiffResult, type CodingTurnChangesSummaryResult, type CodingTurnChangesUnavailable, codingTurnChangesEntryAt, codingTurnChangesListAt, codingTurnChangesSummaryAt, type CodingTurnChangesDiff, type CodingTurnChangesEntry, type CodingTurnChangesList, type CodingTurnChangesFile, type CodingTurnChangesHunk, type CodingTurnChangesSummary } from './coding-turn-changes.js'
 export type { DshRevertReceipt, DshRevertRequest } from './dsh-revert.js'
 export { codingQueueRecoveryAt, type CodingQueueRecovery, type CodingQueueEntry } from './coding-queue.js'
 export { boundJournalRecords, journalToolPresentation, journalToolResultPresentation, projectJournalMessages, summarizeJournalUsage,
@@ -125,6 +125,8 @@ export { boundJournalRecords, journalToolPresentation, journalToolResultPresenta
 export { codingFeedbackAt, codingFeedbackItemAt, type CodingFeedbackRequest, type CodingFeedbackResult, type CodingFeedbackItem } from './coding-feedback.js'
 export { MAX_REFERENCE_ITEMS, MAX_WORKSPACE_BYTES, MAX_WORKSPACE_ENTRIES, MAX_WORKSPACE_LINES, MAX_WORKSPACE_TEXT_BYTES, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 export { scopedWorkspaceFileRequestAt, type ScopedWorkspaceFileRequest, type WorkspaceFileOperation, type WorkspaceFileScope } from './workspace-files.js'
+export { inspectPresentedFile, MAX_PRESENTED_DESCRIPTION_CHARS, MAX_PRESENTED_FILES, presentedFilesAt, presentedPathAt,
+  type PresentedFile, type PresentedFileStatus } from './coding-deliverables.js'
 export { collectKnowledgeEvidence, knowledgeEvidenceAt, knowledgeQueryEvidenceAt, type CodingKnowledgeAction, type CodingKnowledgePin, type CodingKnowledgeRequest, type CodingKnowledgeResult, type KnowledgeEvidence, type KnowledgeEvidenceRef, type KnowledgeQueryEvidence } from './coding-knowledge.js'
 
 export type {

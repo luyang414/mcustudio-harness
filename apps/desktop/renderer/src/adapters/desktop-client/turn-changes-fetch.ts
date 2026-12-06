@@ -1,17 +1,37 @@
-import type { CodingTurnChangesDiff, CodingTurnChangesSummary, DesktopView } from '@mcustudio/desktop-protocol'
-import { dshSessionId } from './session-id'
+import type { CodingActionContext, CodingTurnChangesDiffResult, CodingTurnChangesSummaryResult, DesktopView } from '@mcustudio/desktop-protocol'
+import { dshSessionId } from './session-id.js'
 
 /** The local bridge methods the DSH changed-files routes need. */
 export interface TurnChangesBridge {
   getView(): Promise<DesktopView>
-  codingTurnChangesSummary?(seq: number): Promise<CodingTurnChangesSummary | undefined>
-  codingTurnChangesDiff?(request: { seq: number; index: number }): Promise<CodingTurnChangesDiff | undefined>
+  codingTurnChangesSummary?(request: CodingActionContext & { seq: number }): Promise<CodingTurnChangesSummaryResult | undefined>
+  codingTurnChangesDiff?(request: CodingActionContext & { seq: number; index: number }): Promise<CodingTurnChangesDiffResult | undefined>
 }
 
-const json = (value: unknown): Response => new Response(JSON.stringify(value), {
-  status: 200, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
-})
 const missing = (): Response => new Response(null, { status: 404 })
+const unavailableStatus = { 'snapshot-missing': 410, 'snapshot-corrupt': 422, 'write-failed': 503, 'storage-limit': 413 } as const
+const unavailableMessage = {
+  [unavailableStatus['snapshot-missing']]: 'history.snapshotMissing',
+  [unavailableStatus['snapshot-corrupt']]: 'history.snapshotCorrupt',
+  [unavailableStatus['write-failed']]: 'history.writeFailed',
+  [unavailableStatus['storage-limit']]: 'history.storageLimit',
+} as const
+
+export type TurnChangesUnavailableMessage = typeof unavailableMessage[keyof typeof unavailableMessage]
+
+export function turnChangesUnavailableMessage(status: number): TurnChangesUnavailableMessage | undefined {
+  return unavailableMessage[status as keyof typeof unavailableMessage]
+}
+
+export function isTurnChangesUnavailableMessage(value: unknown): value is TurnChangesUnavailableMessage {
+  return Object.values(unavailableMessage).some(message => value === message)
+}
+
+function responseFor(result: CodingTurnChangesSummaryResult | CodingTurnChangesDiffResult | undefined): Response {
+  if (result === undefined) return missing()
+  const status = 'kind' in result && result.kind === 'unavailable' ? unavailableStatus[result.reason] : 200
+  return new Response(JSON.stringify(result), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } })
+}
 
 function requestUrl(input: RequestInfo | URL): URL | undefined {
   try {
@@ -27,13 +47,11 @@ function integer(value: string | null): number | undefined {
   return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : undefined
 }
 
-/** Whether the request names the active DSH session. */
-async function activeSession(bridge: TurnChangesBridge, requested: string | null): Promise<boolean> {
-  if (requested === null) return false
-  const view = await bridge.getView()
-  const coding = view.snapshot?.coding
-  return view.connection === 'connected' && coding !== undefined
-    && dshSessionId(coding.workspaceId, coding.sessionId) === requested
+export function turnChangesContext(view: DesktopView | undefined, requested: string | null): CodingActionContext | undefined {
+  const coding = view?.snapshot?.coding
+  if (view?.connection !== 'connected' || view.hostInstanceId === undefined || coding === undefined
+    || dshSessionId(coding.workspaceId, coding.sessionId) !== requested) return undefined
+  return { hostInstanceId: view.hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }
 }
 
 /**
@@ -49,19 +67,16 @@ export function createTurnChangesFetch(bridge: TurnChangesBridge) {
     const url = requestUrl(input)
     if (url === undefined || url.protocol !== 'dsh-local:' || url.host !== 'app') return undefined
     if (url.pathname !== '/api/changes.summary' && url.pathname !== '/api/changes.diff') return undefined
-    if (!await activeSession(bridge, url.searchParams.get('sessionId'))) return missing()
+    const requested = url.searchParams.get('sessionId')
     const seq = integer(url.searchParams.get('seq'))
-    if (seq === undefined) return missing()
-    if (url.pathname === '/api/changes.summary') {
-      if (bridge.codingTurnChangesSummary === undefined) return missing()
-      const summary = await bridge.codingTurnChangesSummary(seq)
-      if (!await activeSession(bridge, url.searchParams.get('sessionId'))) return missing()
-      return summary === undefined ? missing() : json(summary)
-    }
+    if (requested === null || seq === undefined) return missing()
+    const context = turnChangesContext(await bridge.getView(), requested)
+    if (context === undefined) return missing()
     const index = integer(url.searchParams.get('index'))
-    if (index === undefined || bridge.codingTurnChangesDiff === undefined) return missing()
-    const diff = await bridge.codingTurnChangesDiff({ seq, index })
-    if (!await activeSession(bridge, url.searchParams.get('sessionId'))) return missing()
-    return diff === undefined ? missing() : json(diff)
+    const result = url.pathname === '/api/changes.summary'
+      ? await bridge.codingTurnChangesSummary?.({ ...context, seq })
+      : index === undefined ? undefined : await bridge.codingTurnChangesDiff?.({ ...context, seq, index })
+    if (turnChangesContext(await bridge.getView(), requested)?.hostInstanceId !== context.hostInstanceId) return missing()
+    return responseFor(result)
   }
 }

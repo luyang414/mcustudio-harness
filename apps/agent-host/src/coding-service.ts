@@ -1,9 +1,10 @@
 import { acknowledgeCodingQueueRecovery, rebuildCodingQueue, QUEUE_RECOVERY_METADATA } from './coding-queue-recovery.js'
 import { SUBMISSION_LIMIT, submissionDigest, type CodingSubmission, type CodingSubmissions } from './coding-submissions.js'
 import type { CodingChangePreview, CodingQuestionRef, CodingQuestionSubmission,
-  CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
-  CodingTurnChangesSummary, ApprovalView as ProtocolApprovalView, CommandApprovalPolicy } from '@mcustudio/desktop-protocol'
+  CodingQuery, CodingQueryResult, CodingTurnChangesDiffResult,
+  CodingTurnChangesList, CodingTurnChangesSummaryResult, ApprovalView as ProtocolApprovalView, CommandApprovalPolicy } from '@mcustudio/desktop-protocol'
 import { CodingQuestions, QUESTION_METADATA } from './coding-questions.js'
+import { sessionPresentTool } from './coding-deliverables.js'
 import { queryCodingSessions, type CodingQueryWorkspace } from './coding-session-queries.js'
 import { MAX_PATH_CHARS, type ModelMetadataOverride } from '@mcustudio/desktop-protocol'
 /** Coding 会话的桌面服务：默认产品路径，不加载 task 契约，不装配 Proposal/Verifier。 */
@@ -28,6 +29,7 @@ import { loadMcpConfig, mcpServerConfigHash, McpManager } from '@mcustudio/mcp-c
 import { mcpServerTrusted, readMcpTrustGrants } from './mcp-trust.js'
 import { isPathInside, optionalAbsolutePath, protectedWorkspaceName, workspaceIdForRoot, workspacePath } from '@mcustudio/workspace-fs'
 import { resolveStateRoot } from './state-root.js'
+import { readTurnChangesMarkers, TURN_CHANGES_METADATA, turnChangesOwner, TurnChangesStore } from './turn-changes-store.js'
 import type { CodingApprovalDecision, CodingAttachmentError, CodingAttachmentStage, CodingAttachmentUpload, CodingImageBytes, CodingSubmissionError,
   CodingGoalView, CodingKnowledgeBindingView, CodingPermissionMode, CodingPromptAttachments, CodingQueueAction, CodingTerminalView, FileEntryView } from '@mcustudio/desktop-protocol'
 import {
@@ -444,9 +446,9 @@ async function gitAttributeSourceArgs(workspaceRoot: string): Promise<string[] |
     const emptyTree = GIT_EMPTY_TREE[stdout.trim()]
     return emptyTree === undefined ? undefined : ['--attr-source', emptyTree]
   } catch (error) {
-    // 非仓库仍要走到 git status 的“not a repository”判定；默认对象格式是 sha1。
-    const text = gitSnapshotErrorText(error)
-    return /not a git repository/iu.test(text) ? ['--attr-source', GIT_EMPTY_TREE.sha1!] : undefined
+    // Outside a Git repository, diff can report no-index usage errors before status reports the missing repository.
+    if (/not a git repository/iu.test(gitSnapshotErrorText(error))) throw error
+    return undefined
   }
 }
 /** `info/attributes` 无法通过配置或 `--attr-source` 关闭；含 filter 时拒绝自动扫描。 */
@@ -546,7 +548,9 @@ async function readGitWorktreeSnapshot(workspaceRoot: string): Promise<GitWorktr
     return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false,
       message: '仓库 .git/info/attributes 含 filter 驱动，已跳过自动 Git 扫描。' }
   }
-  const attrArgs = await gitAttributeSourceArgs(workspaceRoot)
+  let attrArgs: string[] | undefined
+  try { attrArgs = await gitAttributeSourceArgs(workspaceRoot) }
+  catch (error) { return gitSnapshotFailure(error, 'repository') }
   if (attrArgs === undefined) {
     return { state: 'failed', entries: new Map(), index: new Map(), truncated: false, indexTruncated: false,
       message: '当前 Git 版本不支持安全属性隔离，已跳过自动 Git 扫描。' }
@@ -1009,7 +1013,8 @@ export function createCodingService(
   ) : undefined)
   let mcp: McpManager | undefined
   let commandOutputs = createCommandOutputStore({ root: join(stateRoot, 'outputs'), sessionId: runtime.id })
-  const execution = new CodingTurnRuntime((rev, path, prefix) => readGitBlob(workspaceRoot, prefix, rev, path))
+  const turnChangesStore = new TurnChangesStore(stateRoot, turnChangesOwner(workspaceId, workspaceRoot))
+  const execution = new CodingTurnRuntime((rev, path, prefix) => readGitBlob(workspaceRoot, prefix, rev, path), turnChangesStore)
   /** Windows 文件系统大小写不敏感：同一文件的不同输入大小写必须共用一份备份/冲突状态。 */
   const fileKey = (path: string): string => process.platform === 'win32' ? path.toLowerCase() : path
   /** 移动链 a→b→c 必须作为一个连通组检查和恢复；共享路径不能覆盖前一条关系。 */
@@ -1163,14 +1168,15 @@ export function createCodingService(
           ? 'failed'
           : 'idle'
     const turnChanges = execution.changes(runtime.id)
-    const { messages, journal } = projectSnapshot([
+    const turnChangesMarkerFailed = turnChanges?.markerFailedTurnId
+    const { messages, journal, changeRecords } = projectSnapshot([
       execution.history, execution.streamingMessage, runState === 'running', execution.liveToolCalls.values(), attachmentsState.messages, execution.modelRetries, supportsImages(),
     ], {
       ...(runState === 'running' && execution.run?.turnId !== undefined ? { activeTurnId: execution.run.turnId } : {}),
       ...(runState === 'running' && execution.activeTurnKey !== undefined ? { activeMessageTurnId: execution.activeTurnKey } : {}),
       ...(turnChanges === undefined ? {} : { changesByTurnId: turnChanges.changedTurns, changesRevision: turnChanges.revision }),
     })
-    turnChanges?.noteSequences(journal.records)
+    turnChanges?.noteSequences(changeRecords, true)
     const todos = runtime.handle === undefined ? undefined : latestStoredTodos(runtime.handle.readMetadata('desktop.todos'))
     const agentStatus = formatAgentStatus({
       permission: permissionMode,
@@ -1242,6 +1248,7 @@ export function createCodingService(
         permissionOptions: readOnlyLimit ? ['read-only'] : ['read-only', 'workspace-write', 'danger-full-access'],
         permissionSource,
         ...(permissionNotice === undefined ? {} : { permissionNotice }),
+        ...(turnChangesMarkerFailed === undefined ? {} : { turnChangesMarkerFailed }),
         questions: questions.views(),
         submissionReceipts: true,
         toolCalls: execution.toolCalls.map((call) => ({ ...call })),
@@ -1995,6 +2002,10 @@ export function createCodingService(
           onTodos: (todos) => runtime.handle?.appendMetadata('desktop.todos', { todos }),
           readTodos: () => runtime.handle === undefined ? undefined : latestStoredTodos(runtime.handle.readMetadata('desktop.todos')),
         })
+        tools.push(sessionPresentTool(workspaceRoot, () => {
+          if (runtime.handle === handle && !disposed && !queue.cancelling) return execution.run?.turnId
+          return undefined
+        }))
         if (preset.id === 'mcu') tools.push(sessionBoardTool(
           () => boardTurn !== undefined && boardTurn.id === execution.run?.turnId && runtime.handle === handle && !disposed ? boardTurn.board : undefined,
           knowledgeSnapshot,
@@ -2161,6 +2172,7 @@ export function createCodingService(
     sessionKnowledge.legacySnapshot = existsSync(runtime.file) ? readKnowledgeSnapshotFromSessionFile(runtime.file).snapshot : undefined
     updateSessionSummary()
     execution.modelRetries = restoreModelRetries(eventStore.read(runtime.id))
+    execution.changesFor(runtime.id).restoreMarkers(readTurnChangesMarkers(handle.readMetadata(TURN_CHANGES_METADATA), turnChangesStore.owner, runtime.id))
     attachmentsState.restoreMetadata(handle.readMetadata(ATTACHMENT_METADATA))
     queue.restoreSubmissions(runtime.id, execution.history, (row, entry) => saveSubmissionAttachment(row, entry, handle))
     attachmentsState.restoreLegacyImages(execution.history)
@@ -2341,6 +2353,8 @@ export function createCodingService(
     persistCodingSessions(stateRoot, [...sessions.values()].filter(row => row.id !== sessionId))
     sessions.delete(sessionId)
     execution.disposeChanges(sessionId)
+    try { turnChangesStore.removeSession(sessionId) }
+    catch { console.warn('workspace changes: failed to remove session snapshots') }
     if (sessionCapabilities.delete(sessionId)) writeCapabilities()
     try {
       // Verify the workspace-to-agentDir path before deleting session files.
@@ -2594,13 +2608,13 @@ export function createCodingService(
   }
 
   const submitInner = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
-    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], gateHeld = false, onAttempt?: () => void,
-    boardImportPath?: string): ReturnType<HostService['submit']> => {
+    promptTemplate?: Parameters<HostService['submit']>[3], identity?: Parameters<HostSessionHandle['promptSubmission']>[2],
+    gateHeld = false, onAttempt?: () => void, boardImportPath?: string): ReturnType<HostService['submit']> => {
     if (disposed) return { accepted: false }
     if (execution.turn === undefined && execution.turnEnding !== undefined) await execution.turnEnding.catch(() => undefined)
     if (status.status !== 'ready' || runtime.handle === undefined || refreshingResources) return { accepted: false }
     const active = compacting || execution.turn !== undefined || execution.run?.state === 'running' || execution.turnStarting
-    if (compacting || (active && delivery === undefined)) return { accepted: false }
+    if (compacting || (active && (delivery === undefined || promptTemplate !== undefined))) return { accepted: false }
     if (execution.turnStarting) return { accepted: false }
     if (active) {
       return queue.serialize(async () => {
@@ -2650,8 +2664,11 @@ export function createCodingService(
     if (start.aborted || execution.pendingTurnStart !== start || disposed || status.status !== 'ready' || runtime.handle === undefined
       || runtime.id !== originSessionId || refreshingResources || compacting || execution.turn !== undefined || execution.running()) return { accepted: false }
     const sourceText = text
-    try { text = (knowledge?.handle ?? runtime.handle).normalizeSkillCommand(sourceText) }
-    catch { return { accepted: false, skillError: 'skill-unavailable' } }
+    try { text = (knowledge?.handle ?? runtime.handle).normalizeSkillCommand(sourceText, promptTemplate) }
+    catch {
+      return promptTemplate === undefined ? { accepted: false, skillError: 'skill-unavailable' }
+        : { accepted: false, submissionError: 'prompt-template-unavailable' }
+    }
     const composed = prepared === undefined ? collectAttachments(text, attachments)
       : { ...prepared, text: text + prepared.text.slice(sourceText.length) }
     const options = composed.images.length === 0 ? undefined : { images: composed.images as never }
@@ -2673,7 +2690,6 @@ export function createCodingService(
       else knowledge.commit(onAttempt)
     } catch { return { accepted: false } }
     execution.pendingTurnStart = undefined
-    execution.turnStarting = false
     if (draft !== undefined) sessionNetlist = { sessionId: originSessionId, draft }
     if (runtime.id === startupBlankId) startupBlankClaimed = true
     execution.transcript = [...execution.transcript, { role: 'user', text }]
@@ -2689,6 +2705,7 @@ export function createCodingService(
     execution.historyTurnCount = turnNumber + 1
     execution.run = { runId, turnId, state: 'running', startedAt: Date.now(),
       ...(prepared === undefined || identity !== undefined ? {} : { attachmentDisplay: prepared.display }) }
+    execution.turnStarting = false
     execution.changedFiles.clear()
     execution.clearFileSnapshots()
     execution.turnBaseline = baseline
@@ -2739,9 +2756,14 @@ export function createCodingService(
       const projected = projectCodingMessages(execution.history, undefined, false, [])
       const completedTurnId = projected.find(message => message.id === execution.run?.messageTurnId)?.turnId
         ?? projected.filter(message => message.role === 'user').at(-1)?.turnId
-      if (completedTurnId !== undefined && !disposed) {
+      const originHandle = runtime.handle
+      if (completedTurnId !== undefined && originHandle !== undefined && !disposed) {
         try {
-          await execution.changesFor(originSessionId).finish(completedTurnId, execution.turnEndSnapshot)
+          await execution.changesFor(originSessionId).finish(completedTurnId, execution.turnEndSnapshot, {
+            isCurrent: () => !disposed && execution.turnEnding === turnCompletion
+              && runtime.id === originSessionId && runtime.handle === originHandle,
+            announce: saved => originHandle.appendMetadata(TURN_CHANGES_METADATA, turnChangesStore.marker(originSessionId, completedTurnId, saved)),
+          })
         } catch (error) {
           console.warn('workspace changes: failed to record the turn', error)
         }
@@ -2810,11 +2832,11 @@ export function createCodingService(
 
   /** A caller that already owns the first-turn gate passes its release back once the turn is committed. */
   const submit = async (text: string, attachments?: readonly string[], prepared?: PreparedAttachments, delivery?: 'queue' | 'steer',
-    identity?: Parameters<HostSessionHandle['promptSubmission']>[2], heldGate?: () => void, onAttempt?: () => void,
-    boardImportPath?: string): ReturnType<HostService['submit']> => {
-    if (heldGate === undefined) return submitInner(text, attachments, prepared, delivery, identity, false, onAttempt, boardImportPath)
+    promptTemplate?: Parameters<HostService['submit']>[3], identity?: Parameters<HostSessionHandle['promptSubmission']>[2],
+    heldGate?: () => void, onAttempt?: () => void, boardImportPath?: string): ReturnType<HostService['submit']> => {
+    if (heldGate === undefined) return submitInner(text, attachments, prepared, delivery, promptTemplate, identity, false, onAttempt, boardImportPath)
     try {
-      return await submitInner(text, attachments, prepared, delivery, identity, true, onAttempt, boardImportPath)
+      return await submitInner(text, attachments, prepared, delivery, promptTemplate, identity, true, onAttempt, boardImportPath)
     } finally {
       heldGate()
     }
@@ -2854,7 +2876,7 @@ export function createCodingService(
         onHandoff?.()
       }
       gateHanded = heldGate !== undefined
-      result = await submit(text, undefined, attachment, undefined, submissionIdentity(row), heldGate, markAttempted, boardImportPath)
+      result = await submit(text, undefined, attachment, undefined, undefined, submissionIdentity(row), heldGate, markAttempted, boardImportPath)
       if (result.accepted) return result
     } catch { /* An invalid asset or failed handoff needs explicit recovery. */ }
     if (heldGate !== undefined && !gateHanded) heldGate()
@@ -2956,7 +2978,7 @@ export function createCodingService(
       await ending?.catch(() => undefined)
       return !disposed && execution.run?.state !== 'failed' && execution.turnFailure === undefined
     },
-    submit: (text, attachments, delivery) => submit(text, attachments, undefined, delivery),
+    submit: (text, attachments, delivery, promptTemplate) => submit(text, attachments, undefined, delivery, promptTemplate),
     submitRequest(input) {
       const origin = runtime.id
       return queue.serialize(async () => {
@@ -3071,7 +3093,7 @@ export function createCodingService(
       refreshModelMetadata()
       const prepared = attachmentsState.drafts.consume(text, receipts, supportsImages(), false)
       if (typeof prepared === 'string') return { accepted: false, attachmentError: prepared }
-      return submit(text, undefined, prepared, undefined, undefined, undefined, () => attachmentsState.drafts.release(receipts))
+      return submit(text, undefined, prepared, undefined, undefined, undefined, undefined, () => attachmentsState.drafts.release(receipts))
     },
     async abort() {
       questions.closeAll('cancelled')
@@ -3447,12 +3469,11 @@ export function createCodingService(
           finally { refreshingResources = false }
           if (disposed || runtime.handle !== handle) return { kind: 'error', code: 'unavailable', message: '会话已切换，未更新技能目录。' }
         }
-        return { kind: 'skills', ...handle.skillCatalog() }
+        return { kind: 'skills', ...handle.skillCatalog(), ...(query.refresh ? {
+          promptTemplates: handle.promptTemplateCatalog(),
+        } : {}) }
       }
-      const result = await queryCodingSessions(trustedWorkspaces, query, {
-        ...(signal === undefined ? {} : { signal }),
-        changesBySessionId: sessionId => execution.changes(sessionId)?.changedTurns,
-      })
+      const result = await queryCodingSessions(trustedWorkspaces, query, signal === undefined ? undefined : { signal })
       // Paged history can carry `workspace/changes` events older than the live
       // snapshot tail; teach the recorder their sequences before the card asks
       // for the matching summaries.
@@ -3648,13 +3669,13 @@ export function createCodingService(
       if (entry === undefined) return undefined
       return { command: entry.command, exitCode: entry.exitCode, stdout: entry.stdout, stderr: entry.stderr }
     },
-    async turnChangesList(): Promise<readonly { readonly seq: number; readonly summary: CodingTurnChangesSummary }[]> {
-      return execution.changes(runtime.id)?.list() ?? []
+    async turnChangesList(): Promise<CodingTurnChangesList> {
+      return execution.changes(runtime.id)?.list() ?? { entries: [], hasUnavailable: false, truncated: false }
     },
-    async turnChangesSummary(seq: number): Promise<CodingTurnChangesSummary | undefined> {
+    async turnChangesSummary(seq: number): Promise<CodingTurnChangesSummaryResult | undefined> {
       return execution.changes(runtime.id)?.summary(seq)
     },
-    async turnChangesDiff(seq: number, index: number): Promise<CodingTurnChangesDiff | undefined> {
+    async turnChangesDiff(seq: number, index: number): Promise<CodingTurnChangesDiffResult | undefined> {
       return execution.changes(runtime.id)?.diff(seq, index)
     },
     async gitStatus() {

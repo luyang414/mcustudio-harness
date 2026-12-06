@@ -256,6 +256,7 @@ export interface CodingView {
   readonly permissionSource?: 'env-ceiling' | 'session' | 'legacy' | 'default' | 'fallback'
   /** 一次性提示（例如旧工作区的完全权限未被继承）；只在当前 Host 进程内展示。 */
   readonly permissionNotice?: string
+  readonly turnChangesMarkerFailed?: string
   readonly toolCalls: readonly CodingToolCallView[]
   readonly messages: readonly CodingMessageView[]
   readonly sessions?: readonly CodingSessionSummary[]
@@ -703,6 +704,9 @@ function codingAt(value: unknown, path: string): CodingView {
     ...(record['permissionSource'] === undefined ? {} : { permissionSource: enumAt(record['permissionSource'], child(path, 'permissionSource'),
       ['env-ceiling', 'session', 'legacy', 'default', 'fallback']) }),
     ...(record['permissionNotice'] === undefined ? {} : { permissionNotice: textAt(record['permissionNotice'], child(path, 'permissionNotice')) }),
+    ...(record['turnChangesMarkerFailed'] === undefined ? {} : {
+      turnChangesMarkerFailed: idAt(record['turnChangesMarkerFailed'], child(path, 'turnChangesMarkerFailed')),
+    }),
     toolCalls: arrayAt(presentAt(record, 'toolCalls', path), child(path, 'toolCalls'), codingToolCallAt),
     messages: codingMessagesAt(record['messages'], child(path, 'messages')),
     ...(sessions === undefined ? {} : { sessions }),

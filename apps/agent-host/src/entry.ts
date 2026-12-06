@@ -290,8 +290,9 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
                 if (result?.accepted === true) return { sessionId: coding.sessionId }
                 break
               }
-              const result = await current.submit(input.text, undefined, input.delivery)
+              const result = await current.submit(input.text, undefined, input.delivery, input.promptTemplate)
               if (result.skillError !== undefined) return { sessionId: coding.sessionId, skillError: result.skillError }
+              if (result.submissionError !== undefined) return { sessionId: coding.sessionId, submissionError: result.submissionError }
               if (result.accepted) return { sessionId: coding.sessionId }
               break
             }

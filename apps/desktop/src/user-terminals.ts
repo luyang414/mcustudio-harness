@@ -6,6 +6,8 @@ import { randomUUID } from 'node:crypto'
 import type { IPty } from 'node-pty'
 import type { Terminal } from '@xterm/headless'
 import type { SerializeAddon } from '@xterm/addon-serialize'
+import { MAX_PATH_CHARS } from '@mcustudio/desktop-protocol'
+import { workspaceFiles } from '@mcustudio/workspace-fs'
 import { bindWindowsTerminal } from './terminal-job.js'
 import type { DesktopPreferences, TerminalShellPreference } from './preferences.js'
 
@@ -19,6 +21,23 @@ const isWindows = process.platform === 'win32'
 const integer = (value: unknown, max: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 && value <= max
 const identity = (value: unknown): value is string => typeof value === 'string' && /^[a-z0-9_-]{1,160}$/iu.test(value)
 const object = (value: unknown): Record<string, unknown> => typeof value === 'object' && value !== null ? value as Record<string, unknown> : {}
+
+/** PTY data is untrusted, even when the path has a compiler diagnostic prefix. */
+export async function resolveTerminalDiagnosticPath(root: string, path: unknown, registeredPath = root): Promise<string | undefined> {
+  if (typeof path !== 'string' || path.length > MAX_PATH_CHARS || /\p{Cc}/u.test(path)) return undefined
+  const qualified = isWindows ? /^(?:[A-Za-z]:[/\\]|[/\\]{2}[^/\\?.])/u : /^\//u
+  // DSH file addresses normalize backslashes to slashes, so POSIX names that
+  // contain a literal backslash cannot be represented faithfully.
+  if (!qualified.test(path) || (!isWindows && path.includes('\\'))
+    || path.split(isWindows ? /[/\\]/u : '/').includes('..')) return undefined
+  try {
+    const stat = await workspaceFiles(root, { kind: 'stat', path }, registeredPath)
+    if (stat.kind === 'stat' && 'bytes' in stat) return stat.absolutePath
+  } catch {
+    // Missing, protected and out-of-project paths do not open a preview.
+  }
+  return undefined
+}
 
 function shellProfiles(preferred: TerminalShellPreference = 'auto') {
   if (!isWindows) {
@@ -80,8 +99,8 @@ export class UserTerminals {
 
   constructor(private readonly getPreferences: () => DesktopPreferences = () => ({ developerToolsEnabled: true })) {}
 
-  async invoke(cwd: string, activeSession: string, raw: unknown) {
-    const { kind, sessionId, id, request, title, lease, cursor, input } = object(raw)
+  async invoke(cwd: string, activeSession: string, raw: unknown, registeredPath?: string) {
+    const { kind, sessionId, id, request, title, lease, cursor, input, path } = object(raw)
     if (!identity(sessionId)) throw new Error('Invalid terminal session')
     const prefix = JSON.stringify([cwd, sessionId]).slice(0, -1) + ','
     const preferences = this.getPreferences()
@@ -101,6 +120,7 @@ export class UserTerminals {
       if (sessionId !== activeSession) throw new Error('Inactive terminal session')
       return entry?.ready ?? entry?.info ?? this.open(key, prefix, cwd, id, request, preferences)
     }
+    if (kind === 'resolveLocation' && sessionId !== activeSession) throw new Error('Inactive terminal session')
     if (entry === undefined) throw new Error('Terminal is no longer available')
     await entry.ready
     if (entry.closed) throw new Error('Terminal is closed')
@@ -108,6 +128,10 @@ export class UserTerminals {
     if (kind === 'detach') { if (entry.lease === lease) entry.lease = undefined; return }
     if (sessionId !== activeSession) throw new Error('Inactive terminal session')
     switch (kind) {
+      case 'resolveLocation': {
+        const resolved = await resolveTerminalDiagnosticPath(cwd, path, registeredPath)
+        return this.entries.get(key) === entry && !entry.closed ? resolved : undefined
+      }
       case 'rename':
         if (typeof title !== 'string' || title.trim() === '' || title.length > 120) throw new Error('Invalid terminal title')
         entry.info = { ...entry.info, title: title.trim() }

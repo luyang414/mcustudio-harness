@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs'
 import { zstdDecompressSync } from 'node:zlib'
 import { summarizeDelegation } from './lib/subagent-evaluation.ts'
+import { buildTrajectoryInsights, readTrajectoryUsage, type TrajectoryInsights, type TrajectoryUsage } from './lib/trajectory-insights.ts'
 
 const MAX_INPUT_BYTES = 64 * 1024 * 1024
 
@@ -103,14 +104,8 @@ export interface TrajectorySummary {
     attempt?: LatencyStats
     tool?: LatencyStats
   }
-  usage?: {
-    uncachedInputTokens?: number
-    outputTokens?: number
-    cacheReadTokens?: number
-    cacheWriteTokens?: number
-    totalTokens?: number
-    measured: boolean
-  }
+  usage?: Partial<TrajectoryUsage> & { measured: boolean }
+  insights?: TrajectoryInsights
   endReason?: string
   incompleteTail: boolean
 }
@@ -148,29 +143,9 @@ function number(value: unknown): number | undefined {
 }
 
 function addUsage(target: NonNullable<TrajectorySummary['usage']>, usage: unknown): void {
-  if (typeof usage !== 'object' || usage === null) return
-  const record = usage as Record<string, unknown>
-  const input = number(record['inputTokens'] ?? record['input'])
-  const output = number(record['outputTokens'] ?? record['output'])
-  const total = number(record['totalTokens'])
-  if (input === undefined || output === undefined) return
-  const rawCacheRead = record['cacheReadTokens'] ?? record['cacheRead']
-  const rawCacheWrite = record['cacheWriteTokens'] ?? record['cacheWrite']
-  const parsedRead = number(rawCacheRead)
-  const parsedWrite = number(rawCacheWrite)
-  // The DSH Pi adapter omits zero cache buckets. Fill an omitted bucket only
-  // if the reported total accounts for all tokens without it.
-  const hasCompleteTotal = total === input + output + (parsedRead ?? 0) + (parsedWrite ?? 0)
-  const cacheRead = parsedRead ?? (rawCacheRead === undefined && hasCompleteTotal ? 0 : undefined)
-  const cacheWrite = parsedWrite ?? (rawCacheWrite === undefined && hasCompleteTotal ? 0 : undefined)
-  if (cacheRead === undefined || cacheWrite === undefined) return
-  const sum = input + output + cacheRead + cacheWrite
-  if (sum === 0 || (total !== undefined && total !== sum)) return
-  target.uncachedInputTokens = (target.uncachedInputTokens ?? 0) + input
-  target.outputTokens = (target.outputTokens ?? 0) + output
-  target.cacheReadTokens = (target.cacheReadTokens ?? 0) + cacheRead
-  target.cacheWriteTokens = (target.cacheWriteTokens ?? 0) + cacheWrite
-  target.totalTokens = (target.totalTokens ?? 0) + (total ?? sum)
+  const measured = readTrajectoryUsage(usage)
+  if (measured === undefined) return
+  for (const key of Object.keys(measured) as (keyof TrajectoryUsage)[]) target[key] = (target[key] ?? 0) + measured[key]
   target.measured = true
 }
 
@@ -509,7 +484,9 @@ export function analyzeTrajectory(input: {
   format: 'pi' | 'dsh'
   input: string
   events?: string
+  insights?: boolean
 }, conditions?: ComparisonConditions): TrajectorySummary {
+  if (input.insights === true && input.format !== 'pi') throw new Error('--insights requires --format pi')
   const attach = (result: TrajectorySummary): TrajectorySummary =>
     conditions === undefined ? result : { ...result, conditions }
   const inputData = readBounded(input.input)
@@ -520,7 +497,9 @@ export function analyzeTrajectory(input: {
     return attach(result)
   }
   const eventData = input.events === undefined ? undefined : readBounded(input.events)
-  const result = classifyPi(records, eventData === undefined ? [] : parseLines(eventData.text))
+  const events = eventData === undefined ? [] : parseLines(eventData.text)
+  const result = classifyPi(records, events)
+  if (input.insights === true) result.insights = buildTrajectoryInsights(events.map(row => row.value))
   const messages = records.filter(row => row.value['type'] === 'message').map(row => row.value['message'])
   if (messages.some(value => typeof value === 'object' && value !== null && (value as { toolName?: unknown }).toolName === 'Agent')) {
     result.delegation = summarizeDelegation(messages)
@@ -612,7 +591,7 @@ function readConfig(path: string): unknown {
   return JSON.parse(raw)
 }
 
-export interface AnalyzeArgs { format: 'pi' | 'dsh'; input: string; events?: string; output?: string; config?: string; compare?: readonly string[] }
+export interface AnalyzeArgs { format: 'pi' | 'dsh'; input: string; events?: string; insights?: boolean; output?: string; config?: string; compare?: readonly string[] }
 
 export function parseArgs(argv: readonly string[]): AnalyzeArgs {
   const values = new Map<string, string>()
@@ -626,10 +605,15 @@ export function parseArgs(argv: readonly string[]): AnalyzeArgs {
   if (format !== 'pi' && format !== 'dsh') throw new Error('--format must be pi or dsh')
   const input = values.get('input')
   const compare = values.get('compare')
+  const insights = values.get('insights')
+  if (insights !== undefined && insights !== 'true' && insights !== 'false') throw new Error('--insights must be true or false')
+  if (insights === 'true' && format !== 'pi') throw new Error('--insights requires --format pi')
+  if (insights === 'true' && compare !== undefined) throw new Error('--insights requires a single session input')
   const common = {
     ...(values.has('events') ? { events: values.get('events')! } : {}),
     ...(values.has('output') ? { output: values.get('output')! } : {}),
     ...(values.has('config') ? { config: values.get('config')! } : {}),
+    ...(insights === 'true' ? { insights: true } : {}),
   }
   if (compare !== undefined) {
     const paths = compare.split(',').map(path => path.trim()).filter(path => path !== '')

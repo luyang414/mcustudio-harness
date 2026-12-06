@@ -3,9 +3,9 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import { boardImportPathFromText, isBoardImportPath } from '@mcustudio/desktop-protocol'
 import type {
-  CodingAction, CodingAttachmentRequest, CodingAttachmentResult,
-  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiff,
-  CodingTurnChangesEntry, CodingTurnChangesSummary,
+  CodingAction, CodingActionContext, CodingAttachmentRequest, CodingAttachmentResult,
+  CodingChangesView, CodingKnowledgeRequest, CodingKnowledgeResult, CodingQuery, CodingQueryResult, CodingTurnChangesDiffResult,
+  CodingTurnChangesList, CodingTurnChangesSummaryResult,
   DesktopView, DshCodingActionResult, DshRevertReceipt, DshRevertRequest, FileEntryView, ModelEntryView, ProjectCreationApi, ScopedWorkspaceFileRequest, WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
@@ -409,12 +409,12 @@ if (process.argv.includes('--local-dsh-host')) {
         ipcRenderer.invoke('desktop:dsh-coding-query', query) as Promise<CodingQueryResult>,
       codingChanges: (): Promise<CodingChangesView> =>
         ipcRenderer.invoke('desktop:dsh-coding-changes') as Promise<CodingChangesView>,
-      codingTurnChangesList: (): Promise<readonly CodingTurnChangesEntry[]> =>
-        ipcRenderer.invoke('desktop:dsh-turn-changes-list') as Promise<readonly CodingTurnChangesEntry[]>,
-      codingTurnChangesSummary: (seq: number): Promise<CodingTurnChangesSummary | undefined> =>
-        ipcRenderer.invoke('desktop:dsh-turn-changes-summary', seq) as Promise<CodingTurnChangesSummary | undefined>,
-      codingTurnChangesDiff: (request: { seq: number; index: number }): Promise<CodingTurnChangesDiff | undefined> =>
-        ipcRenderer.invoke('desktop:dsh-turn-changes-diff', request) as Promise<CodingTurnChangesDiff | undefined>,
+      codingTurnChangesList: (context: CodingActionContext): Promise<CodingTurnChangesList | undefined> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-list', context) as Promise<CodingTurnChangesList | undefined>,
+      codingTurnChangesSummary: (request: CodingActionContext & { seq: number }): Promise<CodingTurnChangesSummaryResult | undefined> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-summary', request) as Promise<CodingTurnChangesSummaryResult | undefined>,
+      codingTurnChangesDiff: (request: CodingActionContext & { seq: number; index: number }): Promise<CodingTurnChangesDiffResult | undefined> =>
+        ipcRenderer.invoke('desktop:dsh-turn-changes-diff', request) as Promise<CodingTurnChangesDiffResult | undefined>,
       revertChanges: (request: DshRevertRequest): Promise<DshRevertReceipt> =>
         ipcRenderer.invoke('desktop:dsh-revert-changes', request) as Promise<DshRevertReceipt>,
       setPreferences: (patch: PreferencesPatch): Promise<boolean> =>

@@ -10,6 +10,19 @@ export function journalRecordIdentity(row: CodingJournalRecord): string {
     message?.['toolCallId'] ?? data['callId'] ?? ''])
 }
 
+/** Restore a user bubble's text without serializing attached files or image metadata. */
+export function journalUserText(row: CodingJournalRecord): string | undefined {
+  if (row.event.type !== 'user/message') return undefined
+  const data = row.event.data
+  const message = object(data['message']) ? data['message'] : undefined
+  const rawSource = message?.['source'] ?? data['source']
+  if (!object(rawSource) || rawSource['kind'] !== 'user') return undefined
+  const content = message?.['content'] ?? data['content']
+  if (!Array.isArray(content)) return undefined
+  return content.flatMap(block => object(block) && block['type'] === 'text' && block['localAttachmentPlaceholder'] !== true
+    && typeof block['text'] === 'string' ? [block['text']] : []).join('')
+}
+
 /** Read the actual saved text, independent of the preview representation. */
 export function journalRecordText(row: CodingJournalRecord): string {
   const data = row.event.data

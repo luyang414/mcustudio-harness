@@ -1,4 +1,4 @@
-import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@mcustudio/desktop-protocol'
+import { ATTACHMENT_LIMITS, codingContextSourceAt, codingSubagentAt, codingTodosAt, knowledgeQueryEvidenceAt, presentedFilesAt, MAX_TEXT_CHARS, type CodingImageAttachment, type CodingMessageBlock, type CodingMessageView, type CodingPromptAttachments, type CodingTodoItem, type CodingToolCallView } from '@mcustudio/desktop-protocol'
 import { imageDimensionsFromData } from 'image-dimensions'
 import type { HostMessageEntry } from '@mcustudio/runtime-pi'
 import type { SemanticEvent } from '@mcustudio/event-store'
@@ -121,7 +121,7 @@ function toolImageAttachments(content: unknown, anchor: string | undefined): Cod
   return images.length === 0 ? undefined : images
 }
 
-export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent' | 'knowledgeEvidence'> {
+export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>, isError: boolean, fullText = false, anchor?: string, toolName?: string): Pick<CodingToolCallView, 'status' | 'result' | 'diff' | 'exitCode' | 'truncated' | 'fileDiffs' | 'commandOutput' | 'images' | 'imagePath' | 'subagent' | 'knowledgeEvidence' | 'presentedFiles'> {
   const details = result.details as Record<string, unknown> | undefined
   let subagent: CodingToolCallView['subagent']
   if (details !== undefined && typeof details['childSessionId'] === 'string' && typeof details['roleName'] === 'string') {
@@ -131,6 +131,11 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
   if (!isError && details?.['knowledgeEvidence'] !== undefined) {
     try { knowledgeEvidence = knowledgeQueryEvidenceAt(details['knowledgeEvidence'], 'knowledgeEvidence') }
     catch { /* Keep text when an older or malformed receipt cannot supply locators. */ }
+  }
+  let presentedFiles: CodingToolCallView['presentedFiles']
+  if (!isError && toolName === 'present') {
+    try { presentedFiles = presentedFilesAt(details?.['presentedFiles'], 'presentedFiles') }
+    catch { /* No card can be derived from missing or unvalidated history. */ }
   }
   const exitCode = details?.['exitCode']
   const text = result.content.flatMap((block) => block.type === 'text' ? [block.text] : []).join('\n')
@@ -155,6 +160,7 @@ export function toolResultFields(result: Pick<ToolResult, 'content' | 'details'>
     ...(commandOutput === undefined ? {} : { commandOutput }),
     ...(subagent === undefined ? {} : { subagent }),
     ...(knowledgeEvidence === undefined ? {} : { knowledgeEvidence }),
+    ...(presentedFiles === undefined ? {} : { presentedFiles }),
     ...(images === undefined ? {} : { images }),
     ...(images !== undefined && typeof details?.['path'] === 'string' ? { imagePath: details['path'] } : {}),
   }
@@ -327,7 +333,7 @@ export function projectCodingMessages(
     } else if (message.role === 'toolResult') {
       const call = unresolved.get(message.toolCallId)
       if (call !== undefined) {
-        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id), { completedAt: message.timestamp })
+        Object.assign(call.block, toolResultFields(message, message.isError, fullText, entry.id, message.toolName), { completedAt: message.timestamp })
         unresolved.delete(message.toolCallId)
         unresolved.delete(call.block.id)
       }

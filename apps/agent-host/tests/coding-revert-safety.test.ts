@@ -81,17 +81,16 @@ describe('撤回安全：外部修改与冲突', () => {
     writeFileSync(join(root, 'committed.txt'), 'original')
     initRepository(root)
     const service = await fixture.open(root, [
-      { toolCalls: [
-        { id: 'write-before-commit', name: 'write_file', arguments: { path: 'committed.txt', content: 'tool' } },
-        { id: 'commit-change', name: 'exec_command', arguments: { command: 'git', args: ['add', 'committed.txt'] } },
-        { id: 'commit-change-2', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'agent commit'] } },
-      ] },
+      { toolCalls: [{ id: 'write-before-commit', name: 'write_file', arguments: { path: 'committed.txt', content: 'tool' } }] },
+      { toolCalls: [{ id: 'commit-change', name: 'exec_command', arguments: { command: 'git', args: ['add', 'committed.txt'] } }] },
+      { toolCalls: [{ id: 'commit-change-2', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'agent commit'] } }] },
       { text: 'done' },
     ])
     await service.start()
     expect(await service.setPermissionMode('danger-full-access')).toBe(true)
     try {
       expect(await service.prompt('修改后提交')).toBe(true)
+      expect(git(root, 'log', '-1', '--format=%s').trim()).toBe('agent commit')
       const preview = await service.previewRevert()
       expect(preview.allowed).toBe(false)
       expect(preview.files.find(row => row.path === 'committed.txt')).toMatchObject({ origin: 'file-tool', revertible: false })
@@ -107,17 +106,16 @@ describe('撤回安全：外部修改与冲突', () => {
     git(root, 'config', 'user.name', 'test')
     git(root, 'config', 'user.email', 'test@example.invalid')
     const service = await fixture.open(root, [
-      { toolCalls: [
-        { id: 'first-write', name: 'write_file', arguments: { path: 'first.txt', content: 'first' } },
-        { id: 'first-add', name: 'exec_command', arguments: { command: 'git', args: ['add', 'first.txt'] } },
-        { id: 'first-commit', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'first'] } },
-      ] },
+      { toolCalls: [{ id: 'first-write', name: 'write_file', arguments: { path: 'first.txt', content: 'first' } }] },
+      { toolCalls: [{ id: 'first-add', name: 'exec_command', arguments: { command: 'git', args: ['add', 'first.txt'] } }] },
+      { toolCalls: [{ id: 'first-commit', name: 'exec_command', arguments: { command: 'git', args: ['commit', '-qm', 'first'] } }] },
       { text: 'done' },
     ])
     await service.start()
     expect(await service.setPermissionMode('danger-full-access')).toBe(true)
     try {
       expect(await service.prompt('首次提交')).toBe(true)
+      expect(git(root, 'log', '-1', '--format=%s').trim()).toBe('first')
       const preview = await service.previewRevert()
       expect(preview.allowed).toBe(false)
       expect(preview.files.find(row => row.path === 'first.txt')).toMatchObject({ origin: 'file-tool', revertible: false })

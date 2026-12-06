@@ -3,6 +3,7 @@ import { type CodingQueryResult, type CodingRecordContentRef } from '@mcustudio/
 type Page = Extract<CodingQueryResult, { kind: 'recordContent' }>
 export const recordContentRangeLabel = (page: Page) => `字符 ${page.totalChars === 0 ? 0 : page.offset + 1}–${page.offset + page.text.length} / 共 ${page.totalChars} 字符`
 type Read = (ref: CodingRecordContentRef, offset: number, revision?: string) => Promise<Page>
+const MAX_TEMPLATE_BYTES = 128 * 1024
 interface State { open: boolean; loading: boolean; page?: Page; error?: string | undefined }
 
 const OMISSION_NOTICE = '已省略中间部分；以下为首尾预览'
@@ -33,6 +34,20 @@ export function recordContentRef(value: unknown, depth = 0): CodingRecordContent
     if (found) return found
   }
   return undefined
+}
+
+/** Reassemble the original text across one revision, bounded by the template store limit. */
+export async function readPromptTemplateBody(ref: CodingRecordContentRef, read: Read): Promise<string> {
+  let page = await read(ref, 0)
+  if (page.totalChars > MAX_TEMPLATE_BYTES) throw new Error('模板正文超过 128 KiB。')
+  const encoder = new TextEncoder()
+  let body = page.text
+  while (page.hasMore && page.nextOffset !== undefined) {
+    page = await read(ref, page.nextOffset, page.revision)
+    body += page.text
+  }
+  if (encoder.encode(body).byteLength > MAX_TEMPLATE_BYTES) throw new Error('模板正文超过 128 KiB。')
+  return body
 }
 
 /** The clipped task has its own locator; a settled card also has a report locator. */

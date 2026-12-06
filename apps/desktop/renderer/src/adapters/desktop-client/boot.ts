@@ -4,9 +4,14 @@ import { createLiveContextPressure, type LiveContextPressure } from './live-cont
 import { createLiveSubagentStatusSource, type LiveSubagentStatusSource } from './live-subagent-status'
 import { nativeOpenTransport } from './native-open'
 import { createNotificationObserver } from './notifications'
-import { createRecordContentController, mountRecordContentReader, recordContentOmitted, recordContentRef,
+import { createRecordContentController, mountRecordContentReader, readPromptTemplateBody, recordContentOmitted, recordContentRef,
   subagentTaskContent } from './record-content'
 import { createTurnChangesFetch } from './turn-changes-fetch'
+import { createTerminalLocationResolver } from './terminal-diagnostics'
+import { createPresentedFileAccess } from './presented-files'
+import { dshSessionId } from './session-id'
+import { createSessionNotices } from './session-notices'
+import type { PromptTemplateMessageSource } from '../../mcu/PromptTemplateEditor'
 
 const page = window as unknown as {
   localDshHost?: LocalDshBridge
@@ -21,10 +26,17 @@ const page = window as unknown as {
     draftScope: ReturnType<typeof createDshTransport>['attachmentDraftScope']
   }
   __DSH_NATIVE_OPEN__?: ReturnType<typeof nativeOpenTransport>
+  __DSH_TERMINAL_LOCATION__?: ReturnType<typeof createTerminalLocationResolver>['run']
+  __DSH_PRESENTED_FILE__?: ReturnType<typeof createPresentedFileAccess>
   __DSH_SESSION_EXPORT__?: { fetch: ReturnType<typeof createDshTransport>['exportFetch']; save: ReturnType<typeof createDshTransport>['saveExport'] }
-  __DSH_RECORD_CONTENT__?: { visible(value: unknown): boolean; open(value: unknown, seq?: number): Promise<void>; subagentTask: typeof subagentTaskContent }
+  __DSH_RECORD_CONTENT__?: PromptTemplateMessageSource & { open(value: unknown, seq?: number): Promise<void>;
+    subagentTask: typeof subagentTaskContent }
 }
 if (page.localDshHost === undefined) throw new Error('本地桌面 Host 桥未加载。')
+const userTerminal = page.localDshHost.userTerminal
+const terminalLocations = createTerminalLocationResolver(userTerminal === undefined ? undefined : request => userTerminal({ ...request }))
+page.__DSH_TERMINAL_LOCATION__ = terminalLocations.run
+page.__DSH_PRESENTED_FILE__ = createPresentedFileAccess(page.localDshHost)
 // The changed-files card and review tab fetch `api/changes.*`; serve those
 // reads from the authenticated local bridge before the page CSP sees a network
 // request. Every other URL keeps the original fetch.
@@ -38,45 +50,9 @@ page.__DSH_CONTEXT_PRESSURE__ = contextPressure
 const subagentStatus = createLiveSubagentStatusSource()
 page.__DSH_SUBAGENT_STATUS__ = subagentStatus
 let latestContext: import('@mcustudio/desktop-protocol').CodingActionContext | undefined
-let permissionNoticeKey: string | undefined
-let dismissedPermissionNoticeKey: string | undefined
-let permissionNoticeElement: HTMLElement | undefined
-
-function updatePermissionNotice(view: import('@mcustudio/desktop-protocol').DesktopView): void {
-  const coding = view.snapshot?.coding
-  const text = view.connection === 'connected' ? coding?.permissionNotice : undefined
-  const hostInstanceId = view.hostInstanceId
-  if (text === undefined || coding === undefined || hostInstanceId === undefined) {
-    permissionNoticeElement?.remove()
-    permissionNoticeElement = undefined
-    permissionNoticeKey = undefined
-    return
-  }
-  const key = `${hostInstanceId}:${coding.workspaceId}:${coding.sessionId}:${text}`
-  if (key === permissionNoticeKey || key === dismissedPermissionNoticeKey) return
-  permissionNoticeElement?.remove()
-  const notice = document.createElement('section')
-  notice.dataset.permissionMigrationNotice = ''
-  notice.setAttribute('role', 'status')
-  notice.setAttribute('aria-live', 'polite')
-  notice.style.cssText = 'position:fixed;z-index:10000;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:16px;max-width:calc(100vw - 24px);padding:12px 14px;background:var(--mcu-warning-soft, transparent);color:var(--mcu-ink, CanvasText);border:1px solid var(--mcu-warning, currentColor);border-left:4px solid var(--mcu-warning, currentColor);border-radius:var(--mcu-radius-sm, 8px);box-shadow:var(--mcu-shadow, 0 4px 16px rgba(0,0,0,.13));font-size:var(--mcu-font-secondary, 13px);line-height:1.45;font-family:var(--dsh-font-family-text-default, system-ui, sans-serif)'
-  const message = document.createElement('span')
-  message.textContent = text
-  const close = document.createElement('button')
-  close.type = 'button'
-  close.setAttribute('aria-label', '关闭权限迁移提示')
-  close.textContent = '关闭'
-  close.style.cssText = 'flex:none;border:0;background:transparent;color:inherit;padding:4px 6px;cursor:pointer;font:inherit'
-  close.addEventListener('click', () => {
-    dismissedPermissionNoticeKey = key
-    notice.remove()
-    permissionNoticeElement = undefined
-  })
-  notice.append(message, close)
-  document.body.append(notice)
-  permissionNoticeElement = notice
-  permissionNoticeKey = key
-}
+let contextRevision = 0
+const contextListeners = new Set<() => void>()
+const updateSessionNotices = createSessionNotices(document)
 
 page.__DSH_NATIVE_OPEN__ = nativeOpenTransport(page.localDshHost, () => latestContext)
 
@@ -109,14 +85,20 @@ const unmountRecordContent = mountRecordContentReader(recordContent, async text 
 })
 
 const transport = createDshTransport(page.localDshHost, (view) => {
+  const before = JSON.stringify(latestContext)
   const coding = view.snapshot?.coding
   latestContext = view.connection === 'connected' && view.hostInstanceId !== undefined && coding !== undefined
     ? { hostInstanceId: view.hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId } : undefined
+  if (before !== JSON.stringify(latestContext)) {
+    contextRevision += 1
+    for (const notify of contextListeners) notify()
+  }
+  terminalLocations.setContext(latestContext)
   recordContent.setContext(latestContext === undefined ? undefined : JSON.stringify(latestContext))
   commandOutput.accept(view)
   contextPressure.accept(view)
   subagentStatus.accept(view)
-  updatePermissionNotice(view)
+  updateSessionNotices(view)
   for (const event of notificationObserver.observe(view)) {
     void page.localDshHost?.notifications?.({ op: 'event', event })?.catch(() => undefined)
   }
@@ -127,8 +109,31 @@ page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.sa
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }
 page.__DSH_RECORD_CONTENT__ = {
   subagentTask: subagentTaskContent,
+  subscribeContext(listener) {
+    contextListeners.add(listener)
+    return () => { contextListeners.delete(listener) }
+  },
+  activeContext(sessionId) {
+    if (latestContext !== undefined && dshSessionId(latestContext.workspaceId, latestContext.sessionId) === sessionId) return contextRevision
+    return undefined
+  },
   visible(value) {
     return recordContentOmitted(value)
+  },
+  async userText(value, seq, sessionId, context) {
+    const requireActive = () => {
+      if (latestContext === undefined || page.__DSH_RECORD_CONTENT__?.activeContext(sessionId) !== context) throw new Error('会话已切换。')
+      return latestContext
+    }
+    const expected = requireActive()
+    const ref = recordContentRef(value) ?? await transport.resolveRecordContentRef(seq, expected)
+    if (ref === undefined || ref.seq !== seq) throw new Error('此消息没有可读取的完整正文。')
+    const body = await readPromptTemplateBody(ref, (item, offset, revision) => {
+      requireActive()
+      return transport.readRecordContent(item, offset, revision, true, expected)
+    })
+    requireActive()
+    return body
   },
   async open(value, seq) {
     const request = ++recordContentRequest

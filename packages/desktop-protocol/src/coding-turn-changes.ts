@@ -26,6 +26,12 @@ export interface CodingTurnChangesEntry {
   readonly summary: CodingTurnChangesSummary
 }
 
+export interface CodingTurnChangesList {
+  readonly entries: readonly CodingTurnChangesEntry[]
+  readonly hasUnavailable: boolean
+  readonly truncated: boolean
+}
+
 /** One unified-diff hunk with the old and new line coordinates. */
 export interface CodingTurnChangesHunk {
   readonly oldStart: number
@@ -47,6 +53,14 @@ export type CodingTurnChangesDiff =
     readonly coarse: boolean
   }
   | { readonly kind: 'binary' | 'oversized'; readonly path: string; readonly display: string }
+
+export interface CodingTurnChangesUnavailable {
+  readonly kind: 'unavailable'
+  readonly reason: 'snapshot-missing' | 'snapshot-corrupt' | 'write-failed' | 'storage-limit'
+}
+
+export type CodingTurnChangesSummaryResult = CodingTurnChangesSummary | CodingTurnChangesUnavailable
+export type CodingTurnChangesDiffResult = CodingTurnChangesDiff | CodingTurnChangesUnavailable
 
 function countAt(value: unknown, path: string): number {
   return intAt(value, path, { min: 0 })
@@ -96,6 +110,15 @@ export function codingTurnChangesEntryAt(value: unknown, path: string): CodingTu
   return { seq: countAt(row['seq'], child(path, 'seq')), summary: codingTurnChangesSummaryAt(row['summary'], child(path, 'summary')) }
 }
 
+export function codingTurnChangesListAt(value: unknown, path = 'result'): CodingTurnChangesList {
+  const row = recordAt(value, path)
+  return {
+    entries: arrayAt(row['entries'], child(path, 'entries'), codingTurnChangesEntryAt),
+    hasUnavailable: boolAt(row['hasUnavailable'], child(path, 'hasUnavailable')),
+    truncated: boolAt(row['truncated'], child(path, 'truncated')),
+  }
+}
+
 export function codingTurnChangesDiffAt(value: unknown, path = 'result'): CodingTurnChangesDiff {
   const row = recordAt(value, path)
   const kind = enumAt(row['kind'], child(path, 'kind'), ['text', 'binary', 'oversized'] as const)
@@ -109,4 +132,19 @@ export function codingTurnChangesDiffAt(value: unknown, path = 'result'): Coding
     hunks: arrayAt(row['hunks'], child(path, 'hunks'), (entry, at) => hunkAt(entry, at)),
     coarse: boolAt(row['coarse'], child(path, 'coarse')),
   }
+}
+
+function unavailableAt(row: Record<string, unknown>, path: string): CodingTurnChangesUnavailable {
+  return { kind: 'unavailable', reason: enumAt(row['reason'], child(path, 'reason'),
+    ['snapshot-missing', 'snapshot-corrupt', 'write-failed', 'storage-limit'] as const) }
+}
+
+export function codingTurnChangesSummaryResultAt(value: unknown, path = 'result'): CodingTurnChangesSummaryResult {
+  const row = recordAt(value, path)
+  return row['kind'] === 'unavailable' ? unavailableAt(row, path) : codingTurnChangesSummaryAt(value, path)
+}
+
+export function codingTurnChangesDiffResultAt(value: unknown, path = 'result'): CodingTurnChangesDiffResult {
+  const row = recordAt(value, path)
+  return row['kind'] === 'unavailable' ? unavailableAt(row, path) : codingTurnChangesDiffAt(value, path)
 }

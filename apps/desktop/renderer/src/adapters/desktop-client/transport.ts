@@ -119,9 +119,9 @@ export interface LocalDshBridge {
   settingsDocument?(request: { op: 'open' | 'apply' | 'refresh' }): Promise<{ opened?: true; backupFileName?: string; applied?: true; restartHostRequired?: boolean; warning?: string }>
   codingQuery?(query: CodingQuery): Promise<CodingQueryResult>
   codingChanges?(): Promise<CodingChangesView>
-  codingTurnChangesList?(): Promise<readonly import('@mcustudio/desktop-protocol').CodingTurnChangesEntry[]>
-  codingTurnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummary | undefined>
-  codingTurnChangesDiff?(request: { seq: number; index: number }): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiff | undefined>
+  codingTurnChangesList?(context: CodingActionContext): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesList | undefined>
+  codingTurnChangesSummary?(request: CodingActionContext & { seq: number }): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummaryResult | undefined>
+  codingTurnChangesDiff?(request: CodingActionContext & { seq: number; index: number }): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiffResult | undefined>
   revertChanges?(request: DshRevertRequest): Promise<DshRevertReceipt>
   providers?(request: unknown): Promise<unknown>
   mcp?(request: unknown): Promise<unknown>
@@ -318,11 +318,16 @@ async function liveCatalog(api: LocalDshBridge, coding: CodingView) {
   } catch { return modelCatalog(coding) }
 }
 
-async function promptTemplatesOf(api: LocalDshBridge): Promise<readonly PromptTemplateView[]> {
+async function promptTemplatesOf(api: LocalDshBridge, workspaceId: string): Promise<readonly PromptTemplateView[]> {
   try {
-    const response = await api.promptTemplates?.({ op: 'list' }) as { templates?: readonly PromptTemplateView[] } | undefined
+    const response = await api.promptTemplates?.({ op: 'list-commands', workspaceId }) as { templates?: readonly PromptTemplateView[] } | undefined
     return response?.templates ?? []
   } catch { return [] }
+}
+
+function normalizeComparablePath(path: string): string {
+  const normalized = path.replaceAll('\\', '/')
+  return /^(?:[a-z]:\/|\/\/)/iu.test(normalized) ? normalized.toLowerCase() : normalized
 }
 
 const modelSettingsNamespace = 'local-coding-model'
@@ -554,6 +559,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
   const preferenceEvents = typeof window === 'undefined' ? undefined : window
   const preferencesChanged = () => { preferencesRevision += 1; notify() }
   preferenceEvents?.addEventListener('mcu:preferences-changed', preferencesChanged)
+  let promptTemplatesRevision = 0
+  const promptTemplatesChanged = () => { promptTemplatesRevision += 1; notify() }
+  preferenceEvents?.addEventListener('mcu:prompt-templates-changed', promptTemplatesChanged)
   const questionKey = (context: CodingActionContext, callId: string) => `${context.hostInstanceId}\u0000${context.workspaceId}\u0000${context.sessionId}\u0000${callId}`
   const continuedQuestionsFor = (coding: CodingView) => new Set((coding.questions ?? []).filter(row =>
     continuedQuestionKeys.has(questionKey({ hostInstanceId: current?.hostInstanceId ?? '', workspaceId: coding.workspaceId, sessionId: coding.sessionId }, row.callId)))
@@ -778,6 +786,8 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     let modelReady = start.coding.model?.configured === true
     let goalActivation = ''
     let observedPreferences = preferencesRevision
+    let observedPromptTemplates = promptTemplatesRevision
+    let commandSession = start.sessionId
     const cleanup = () => {
       for (const [id, entry] of approvalEvents) if (entry.clientId === clientId) approvalEvents.delete(id)
       for (const [id, entry] of questionEvents) if (entry.clientId === clientId) questionEvents.delete(id)
@@ -791,6 +801,12 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         if (observedPreferences !== preferencesRevision) {
           observedPreferences = preferencesRevision
           yield { type: 'emit', event: 'settings/document-updated', args: [] }
+        }
+        const commandSessionChanged = live !== undefined && live.sessionId !== commandSession
+        if (live !== undefined) commandSession = live.sessionId
+        if (observedPromptTemplates !== promptTemplatesRevision || (commandSessionChanged && api.promptTemplates !== undefined)) {
+          observedPromptTemplates = promptTemplatesRevision
+          yield { type: 'emit', event: 'commands/change', args: [] }
         }
         if (live === undefined) continue
         const goal = live.coding.goal
@@ -1463,7 +1479,9 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
         }
         case 'commands/list': {
           const live = await opening(signal)
-          const templates = await promptTemplatesOf(api)
+          const templates = await promptTemplatesOf(api, live.context.workspaceId)
+          signal.throwIfAborted()
+          if (!active(live.context)) return success([])
           const builtins = new Set(['goal', 'plan', 'compact', 'permission', 'export'])
           return success(request['agentId'] === live.sessionId && actionsOf(live).length !== 0
             ? [
@@ -1534,10 +1552,22 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
             return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
           }
           // Pi 提示词模板：命令文本原样交给 Host，由 Pi 在进入模型前展开模板参数。
-          const template = (await promptTemplatesOf(api)).find(candidate =>
+          const template = (await promptTemplatesOf(api, live.context.workspaceId)).find(candidate =>
             line === `/${candidate.name}` || line.startsWith(`/${candidate.name} `))
+          signal.throwIfAborted()
+          if (!active(live.context)) return failure('会话已切换。')
           if (template !== undefined) {
-            await action({ kind: 'prompt', context: live.context, text: line }, signal)
+            if (api.codingQuery === undefined) return failure('当前无法刷新 Prompt 模板。')
+            const result = await api.codingQuery({ kind: 'skills', refresh: true, context: live.context })
+            signal.throwIfAborted()
+            if (!active(live.context)) return failure('会话已切换。')
+            const promptTemplate = result.kind === 'skills' ? result.promptTemplates?.find(prompt =>
+              prompt.name === template.name && normalizeComparablePath(prompt.filePath) === normalizeComparablePath(template.path)) : undefined
+            if (promptTemplate === undefined) {
+              return failure('当前会话未加载此 Prompt 模板，请检查文件或在会话空闲后重试。')
+            }
+            const sent = await action({ kind: 'prompt', context: live.context, text: line, promptTemplate }, signal)
+            if (sent.skillError !== undefined || sent.submissionError !== undefined) return failure('Prompt 模板已变化或会话暂时不可用。')
             return success({ commandId: crypto.randomUUID(), result: { kind: 'success' } })
           }
           // DSH 前端 slash claim 提交时 line 带尾随空格（`/compact `）；line 已在上面 trim，这里直接比较。
@@ -1910,6 +1940,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
                 'attachment-steer-unavailable': '运行中不能插话发送附件。请选择排队发送。',
                 'submission-unavailable': '当前无法安全受理消息，草稿仍保留。',
                 'knowledge-unavailable': '工程锁定的知识包不可用（版本缺失或内容已变化），请在项目页重新绑定知识包或安装对应版本。草稿仍保留。',
+                'prompt-template-unavailable': '所选 Prompt 模板已变化，请重新选择。',
               }[result.submissionError])
               return result.attachmentError === undefined
                 ? failure('所选技能不存在或已失效。请重新加载技能目录后重试；草稿仍保留。')
@@ -2265,9 +2296,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     }
   }
 
-  async function resolveRecordContentRef(seq: number): Promise<CodingRecordContentRef | undefined> {
+  async function resolveRecordContentRef(seq: number, expected?: CodingActionContext): Promise<CodingRecordContentRef | undefined> {
     await binding.ready
     const live = liveView(current), epoch = contentEpoch
+    if (expected !== undefined && !active(expected)) throw new Error('会话已切换，未读取完整内容。')
     if (live === undefined || lifetime.signal.aborted || !Number.isSafeInteger(seq) || seq < 0) return undefined
     const records = live.coding.journal?.records ?? projectJournalMessages(live.coding.messages)
     let record = records.find(row => row.event.seq === seq)
@@ -2280,12 +2312,14 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return { seq, recordId: journalRecordIdentity(record) }
   }
 
-  async function readRecordContent(ref: CodingRecordContentRef, offset = 0, revision?: string): Promise<Extract<CodingQueryResult, { kind: 'recordContent' }>> {
+  async function readRecordContent(ref: CodingRecordContentRef, offset = 0, revision?: string, userTextOnly = false,
+    expected?: CodingActionContext): Promise<Extract<CodingQueryResult, { kind: 'recordContent' }>> {
     await binding.ready
     const live = liveView(current), epoch = contentEpoch
+    if (expected !== undefined && !active(expected)) throw new Error('会话已切换，未读取完整内容。')
     if (live === undefined || api.codingQuery === undefined || lifetime.signal.aborted) throw new Error('完整内容读取暂不可用。')
     const query = codingQueryAt({ kind: 'recordContent', context: live.context, ...ref, offset, limit: RECORD_CONTENT_PAGE_CHARS,
-      ...(revision === undefined ? {} : { revision }) })
+      ...(revision === undefined ? {} : { revision }), ...(userTextOnly ? { userTextOnly } : {}) })
     const raw = await api.codingQuery(query)
     if (!active(live.context) || epoch !== contentEpoch || lifetime.signal.aborted) throw new Error('会话已切换，未读取完整内容。')
     const page = codingQueryResultAt(raw)
@@ -2297,6 +2331,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
 
   return { rpc: { call, open }, uploadFetch, attachmentDraftScope, exportFetch, saveExport, readRecordContent, resolveRecordContentRef, ready: binding.ready, dispose() {
     preferenceEvents?.removeEventListener('mcu:preferences-changed', preferencesChanged)
+    preferenceEvents?.removeEventListener('mcu:prompt-templates-changed', promptTemplatesChanged)
     offWorkspaceCatalog?.()
     offWorkspaceFileTransition?.()
     offSessionState?.()

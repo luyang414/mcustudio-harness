@@ -28,7 +28,7 @@ import { UserTerminals } from './user-terminals.js'
 import { parseMcpServer, readMcpSettings, removeMcpServer, saveMcpServer } from './mcp-settings.js'
 import { grantMcpTrust, mcpServerTrusted, revokeMcpTrust } from './mcp-trust.js'
 import type { McpServerConfig } from '@mcustudio/mcp-client'
-import { deletePromptTemplate, installStarterPromptTemplates, listPromptTemplates, savePromptTemplate, type PromptTemplateScope } from './prompt-templates.js'
+import { handlePromptTemplateRequest } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
 import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
@@ -428,8 +428,9 @@ function mcpConfigPathFor(stateRoot: string, mode: SessionMode): string | undefi
 function configuredPiAgentDir(): string | undefined {
   const configured = readPreferences(appPaths.home).uiEnvironment?.agentDir
   const fromEnv = process.env.MCU_PI_AGENT_DIR
+  const legacy = process.env.PI_CODING_AGENT_DIR ? undefined : process.env.PI_AGENT_DIR
   const value = configured !== undefined && configured.trim() !== '' ? configured
-    : fromEnv !== undefined && fromEnv.trim() !== '' ? fromEnv : undefined
+    : fromEnv !== undefined && fromEnv.trim() !== '' ? fromEnv : legacy
   if (value !== undefined && !isAbsolute(value)) throw new Error('MCU_PI_AGENT_DIR must be an absolute path')
   return value
 }
@@ -1162,11 +1163,35 @@ if (!gotLock) {
     ipcMain.handle('desktop:account-update-password', async (event, input: unknown) =>
       requireAccountFrame(event).updatePassword(requireAccountObject<AccountChangePasswordInput>(input)))
     ipcMain.handle('desktop:account-logout', async event => requireAccountFrame(event).logout())
-    ipcMain.handle('desktop:dsh-terminal', (event, payload: unknown) => {
+    ipcMain.handle('desktop:dsh-terminal', async (event, payload: unknown) => {
       if (workspace.busy || !isLocalDshFrame(event, registeredFrame(event))) throw new Error('Inactive terminal frame')
-      const coding = workspace.client.snapshot()?.coding
+      const owner = workspace.client
+      const coding = owner.snapshot()?.coding
       if (coding === undefined || typeof payload !== 'object' || payload === null
         || (payload as Record<string, unknown>)['workspaceId'] !== coding.workspaceId) throw new Error('Inactive terminal workspace')
+      const request = payload as Record<string, unknown>
+      if (request['kind'] === 'resolveLocation') {
+        const frame = event.senderFrame
+        const windowId = windowIdForSender(event.sender)
+        const windowRecord = windowId === undefined ? undefined : projectWindows.window(windowId)
+        const hostInstanceId = owner.instanceId
+        if (frame === null || windowId === undefined || windowRecord?.projectKey === undefined || hostInstanceId === undefined
+          || request['sessionId'] !== coding.sessionId || request['hostInstanceId'] !== hostInstanceId) return undefined
+        const context = { hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId }
+        const authorized = () => acceptingOperations && !dataMaintenance && !dataRestartPending && !workspace.busy
+          && workspace.client === owner && matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, context)
+          && !frame.isDestroyed() && event.senderFrame === frame && isLocalDshFrame(event, registeredFrame(event))
+          && projectWindows.window(windowId) === windowRecord
+        if (!authorized()) return undefined
+        const { path: registeredPath } = registry().resolveAny(coding.workspaceId)
+        const root = workspaceRealPath(registeredPath)
+        assertWorkspaceRootAllowed(root)
+        if (canonicalWorkspaceRoot(root) !== windowRecord.projectKey || !sameWorkspace(root, coding.workspaceRoot)) return undefined
+        const path = await userTerminals.invoke(coding.workspaceRoot, coding.sessionId, request, registeredPath)
+        if (typeof path === 'string' && authorized() && registry().resolveAny(coding.workspaceId).path === registeredPath
+          && workspaceRealPath(registeredPath) === root) return path
+        return undefined
+      }
       return userTerminals.invoke(coding.workspaceRoot, coding.sessionId, payload)
     })
     let workspaces: LocalWorkspaces | undefined
@@ -1370,43 +1395,24 @@ if (!gotLock) {
         || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Coding changes context changed')
       return result
     })
-    ipcMain.handle('desktop:dsh-turn-changes-list', async event => {
+    const readTurnChanges = async <M extends 'codingTurnChangesList' | 'codingTurnChangesSummary' | 'codingTurnChangesDiff'>(
+      event: Electron.IpcMainInvokeEvent, method: M, request: unknown,
+    ) => {
       const owner = workspace.client
-      const context = owner.snapshot()?.coding
-      const hostInstanceId = owner.instanceId
-      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined) throw new Error('Turn changes unavailable')
-      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
-      const result = await owner.call('codingTurnChangesList', actionContext)
-      if (workspace.client !== owner || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
-      return result
-    })
-    ipcMain.handle('desktop:dsh-turn-changes-summary', async (event, seq: unknown) => {
-      const owner = workspace.client
-      const context = owner.snapshot()?.coding
-      const hostInstanceId = owner.instanceId
-      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined
-        || typeof seq !== 'number' || !Number.isSafeInteger(seq) || seq < 0) throw new Error('Turn changes unavailable')
-      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
-      const result = await owner.call('codingTurnChangesSummary', { ...actionContext, seq })
-      if (workspace.client !== owner || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
-      return result
-    })
-    ipcMain.handle('desktop:dsh-turn-changes-diff', async (event, request: unknown) => {
-      const owner = workspace.client
-      const context = owner.snapshot()?.coding
-      const hostInstanceId = owner.instanceId
-      const input = typeof request === 'object' && request !== null ? request as { seq?: unknown; index?: unknown } : undefined
-      if (!isLocalDshFrame(event, registeredFrame(event)) || context === undefined || hostInstanceId === undefined
-        || typeof input?.seq !== 'number' || !Number.isSafeInteger(input.seq) || input.seq < 0
-        || typeof input.index !== 'number' || !Number.isSafeInteger(input.index) || input.index < 0) throw new Error('Turn changes unavailable')
-      const actionContext = { hostInstanceId, workspaceId: context.workspaceId, sessionId: context.sessionId }
-      const result = await owner.call('codingTurnChangesDiff', { ...actionContext, seq: input.seq, index: input.index })
-      if (workspace.client !== owner || !isLocalDshFrame(event, registeredFrame(event))
-        || !matchesCodingContext(hostInstanceId, owner.snapshot()?.coding, actionContext)) throw new Error('Turn changes context changed')
-      return result
-    })
+      const input = parseHostParams(method, request)
+      if (!input.ok) return undefined
+      const active = () => !workspace.busy && workspace.client === owner && isLocalDshFrame(event, registeredFrame(event))
+        && matchesCodingContext(owner.instanceId, owner.snapshot()?.coding, input.value)
+      if (!active()) return undefined
+      const result = await owner.call(method, input.value)
+      return active() ? result : undefined
+    }
+    ipcMain.handle('desktop:dsh-turn-changes-list', (event, request: unknown) =>
+      readTurnChanges(event, 'codingTurnChangesList', request))
+    ipcMain.handle('desktop:dsh-turn-changes-summary', (event, request: unknown) =>
+      readTurnChanges(event, 'codingTurnChangesSummary', request))
+    ipcMain.handle('desktop:dsh-turn-changes-diff', (event, request: unknown) =>
+      readTurnChanges(event, 'codingTurnChangesDiff', request))
     ipcMain.handle('desktop:dsh-revert-changes', (event, request: unknown) =>
       revertCodingChanges(request, () => workspace.client, () => isLocalDshFrame(event, registeredFrame(event)), async preview => {
         if (window === undefined) return false
@@ -1461,28 +1467,25 @@ if (!gotLock) {
     ipcMain.handle('desktop:dsh-prompt-templates', async (event, request: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
       assertDataWritable()
-      if (typeof request !== 'object' || request === null || Array.isArray(request)) throw new Error('invalid prompt template request')
-      const input = request as Record<string, unknown>
-      const activeRoot = currentHostBinding().root
-      const agentDir = configuredPiAgentDir()
-      const scope = input['scope'] === 'project' ? 'project' : input['scope'] === 'global' ? 'global' : undefined
-      switch (input['op']) {
-        case 'list':
-          return listPromptTemplates(activeRoot, agentDir)
-        case 'save':
-          if (scope === undefined) throw new Error('模板作用域无效。')
-          return savePromptTemplate(scope as PromptTemplateScope, activeRoot, {
-            name: input['name'], description: input['description'], argumentHint: input['argumentHint'], body: input['body'],
-          }, agentDir)
-        case 'delete':
-          if (scope === undefined) throw new Error('模板作用域无效。')
-          return deletePromptTemplate(scope as PromptTemplateScope, activeRoot, input['name'], agentDir)
-        case 'install-starters':
-          if (scope === undefined) throw new Error('模板作用域无效。')
-          return installStarterPromptTemplates(scope as PromptTemplateScope, activeRoot, agentDir)
-        default:
-          throw new Error('unknown prompt template request')
+      const binding = currentHostBinding()
+      const input = request as { op?: unknown; scope?: unknown } | null
+      const mutating = input?.op === 'save' || input?.op === 'delete' || input?.op === 'install-starters'
+      if (mutating && input?.scope === 'project') {
+        if (workspace.busy) throw new Error('工程正在切换，请稍后重试。')
+        const registered = registry().resolve(binding.workspaceId)
+        if (canonicalWorkspaceRoot(registered.path) !== binding.projectKey) throw new Error('原消息所属工程已变化。')
       }
+      const owner = workspace.client
+      const response = handlePromptTemplateRequest(request, binding, { agentDir: configuredPiAgentDir(), preferenceRoot: appPaths.home })
+      const coding = owner.snapshot()?.coding
+      const hostInstanceId = owner.instanceId
+      if (mutating && hostInstanceId !== undefined && coding?.workspaceId === binding.workspaceId && !workspace.busy) {
+        // The saved file is already durable. Busy or replaced sessions refresh on the next template invocation.
+        await owner.call('codingQuery', { kind: 'skills', refresh: true, context: {
+          hostInstanceId, workspaceId: coding.workspaceId, sessionId: coding.sessionId,
+        } }).catch(() => undefined)
+      }
+      return response
     })
     ipcMain.handle('desktop:dsh-notifications', (event, request: unknown) => {
       if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')

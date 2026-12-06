@@ -41,18 +41,16 @@ export function createCodingSnapshotProjection() {
     const earlierCallIds = new Set(prefix.flatMap(entry => callIds(entry.message)))
     const crossesBoundary = suffix.some(entry => callIds(entry.message).some(id => earlierCallIds.has(id)))
     const prefixMessages = projectCodingMessages(prefix, undefined, false, [], metadata, retries, supportsImages, undefined, false)
-    // Preserve the full projector's treatment of old failed/aborted steps while
-    // a new turn is active. The prefix never contains the active user message.
     const prefixRecords = projectJournalMessages(prefixMessages, undefined,
-      { ...(options.activeTurnId === undefined ? {} : { activeTurnId: options.activeTurnId }),
-        ...(options.changesByTurnId === undefined ? {} : { changesByTurnId: options.changesByTurnId }) })
-    return { history, active, metadata, retries, supportsImages, hasActiveTurn: options.activeTurnId !== undefined,
+      options.changesByTurnId === undefined ? {} : { changesByTurnId: options.changesByTurnId })
+    return { history, active, metadata, retries, supportsImages,
       changesRevision: options.changesRevision,
       split, suffix, earlierCallIds, crossesBoundary, seqOffset: prefixRecords.length,
       turnOffset: new Set(prefixMessages.map(message => message.turnId)).size,
       createdAt: prefixMessages[0]?.timestamp, prefixUsage: summarizeJournalUsage(prefixMessages),
       prefixMeasured: prefixMessages.some(message => message.usage !== undefined),
       boundedPrefixMessages: prefixMessages.slice(-TAIL_SIZE),
+      prefixChangeRecords: prefixRecords.filter(row => row.event.type === 'workspace/changes'),
       boundedPrefix: boundJournalRecords(prefixRecords.slice(-TAIL_SIZE)),
     }
   }
@@ -60,7 +58,7 @@ export function createCodingSnapshotProjection() {
 
   return ([history, live, active, liveCalls, metadata, retries, supportsImages = true]: ProjectionInput, options: Options) => {
     if (cache === undefined || cache.history !== history || cache.active !== active || cache.metadata !== metadata
-      || cache.retries !== retries || cache.supportsImages !== supportsImages || cache.hasActiveTurn !== (options.activeTurnId !== undefined)
+      || cache.retries !== retries || cache.supportsImages !== supportsImages
       || cache.changesRevision !== options.changesRevision) {
       cache = build(history, active, metadata, retries, supportsImages, options)
     }
@@ -77,7 +75,9 @@ export function createCodingSnapshotProjection() {
     const total = (split ? prefix.seqOffset : 0) + tailRecords.length
     const usage = split ? mergeUsage(prefix.prefixMeasured, prefix.prefixUsage, tail) : summarizeJournalUsage(tail)
     const messages = (split && tail.length < TAIL_SIZE ? prefix.boundedPrefixMessages.slice(-(TAIL_SIZE - tail.length)) : []).concat(tail.slice(-TAIL_SIZE))
-    return { messages, journal: { cursor: total - 1, records: head.concat(boundJournalRecords(tailRecords.slice(-TAIL_SIZE))),
+    const tailChangeRecords = tailRecords.filter(row => row.event.type === 'workspace/changes')
+    const changeRecords = split ? prefix.prefixChangeRecords.concat(tailChangeRecords) : tailChangeRecords
+    return { messages, changeRecords, journal: { cursor: total - 1, records: head.concat(boundJournalRecords(tailRecords.slice(-TAIL_SIZE))),
       hasMore: total > TAIL_SIZE, createdAt: (split ? prefix.createdAt : undefined) ?? tail[0]?.timestamp ?? 0,
       ...(usage === undefined ? {} : { usage }),
     } }

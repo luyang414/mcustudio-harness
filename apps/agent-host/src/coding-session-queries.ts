@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { boundJournalRecords, journalRecordIdentity, journalRecordText, projectJournalMessages, RECORD_CONTENT_PAGE_CHARS, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQueryErrorCode, type CodingQueryResult, type CodingQuerySource, type CodingSessionSummary } from '@mcustudio/desktop-protocol'
+import { boundJournalRecords, journalRecordIdentity, journalRecordText, journalUserText, projectJournalMessages, RECORD_CONTENT_PAGE_CHARS, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQueryErrorCode, type CodingQueryResult, type CodingQuerySource, type CodingSessionSummary } from '@mcustudio/desktop-protocol'
 import { HistoryReadError, readHostSessionHistory, type HostSessionHistory } from '@mcustudio/runtime-pi'
 import { SemanticEventStore } from '@mcustudio/event-store'
 import { projectCodingMessages, restoreModelRetries } from './coding-messages.js'
@@ -11,6 +11,7 @@ import { neutralizeReservedMarkers } from '@mcustudio/runtime-pi'
 import { MAX_PROMPT_CHARS } from '@mcustudio/desktop-protocol'
 import { ValidatedHistoryCache } from './history-cache.js'
 import { assertStateRootPath } from './state-root.js'
+import { readTurnChangesMarkers, TURN_CHANGES_METADATA, turnChangesOwner } from './turn-changes-store.js'
 
 export interface CodingQueryWorkspace { readonly workspaceId: string; readonly workspaceName: string; readonly workspaceRoot: string; readonly stateRoot: string }
 const stateRootOf = (workspace: CodingQueryWorkspace): string => assertStateRootPath(workspace.stateRoot)
@@ -19,8 +20,6 @@ export interface CodingQueryOptions {
   readonly maxScanBytes?: number
   readonly maxScanMs?: number
   readonly now?: () => number
-  /** Turn identities whose changed-file events belong in the history projection. */
-  readonly changesBySessionId?: (sessionId: string) => ReadonlySet<string> | undefined
 }
 const MAX_SCAN_BYTES = 32 * 1024 * 1024
 const MAX_SCAN_MS = 5000
@@ -160,14 +159,15 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
       const retryEvents = existsSync(eventDir) ? SemanticEventStore.open(eventRoot).read(summary.id) : []
       const retries = restoreModelRetries(retryEvents)
       const retryHash = createHash('sha256').update(JSON.stringify([...retries])).digest('hex')
-      const changes = options.changesBySessionId?.(summary.id)
-      const changesHash = changes === undefined ? '' : createHash('sha256').update(JSON.stringify([...changes].sort())).digest('hex')
-      const signature = history.contentHash + ':' + retryHash + ':' + changesHash
+      const owner = turnChangesOwner(workspace.workspaceId, workspace.workspaceRoot)
+      const signature = history.contentHash + ':' + retryHash + ':' + owner
       const cacheKey = stateRootOf(workspace) + '\0' + summary.id
       let index = historyIndexes.find(cacheKey, signature)
       if (index === undefined) {
+        const markers = history.branch.flatMap(entry => entry.type === 'custom' && entry.customType === TURN_CHANGES_METADATA ? [entry.data] : [])
+        const changes = readTurnChangesMarkers(markers, owner, summary.id)
         const records = projectJournalMessages(messagesFromHistory(history, retries, true),
-          undefined, changes === undefined ? {} : { changesByTurnId: changes })
+          undefined, { changesByTurnId: new Set(changes.keys()) })
         const prefixHashes: string[] = []
         const hash = createHash('sha256')
         let weight = 0
@@ -185,7 +185,8 @@ export async function queryCodingSessions(workspaces: readonly CodingQueryWorksp
         const record = records[query.seq]
         if (record === undefined) return failure('not-found')
         if (journalRecordIdentity(record) !== query.recordId) return failure('cursor-invalid')
-        const text = journalRecordText(record)
+        const text = query.userTextOnly === true ? journalUserText(record) : journalRecordText(record)
+        if (text === undefined) return failure('invalid-query')
         const revision = createHash('sha256').update(query.recordId).update('\0').update(text).digest('hex')
         const offset = query.offset ?? 0, limit = query.limit ?? RECORD_CONTENT_PAGE_CHARS
         if (query.revision !== undefined && query.revision !== revision) return failure('cursor-invalid')

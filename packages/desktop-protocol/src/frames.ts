@@ -5,8 +5,8 @@ import { AGENT_PRESET_ERROR_CODES, CODING_SUBMISSION_ERRORS, codingActionAt, cod
 import { codingFeedbackResultAt, type CodingFeedbackResult } from './coding-feedback.js'
 import { codingQueryAt, codingQueryResultAt, type CodingQuery, type CodingQueryResult } from './coding-query.js'
 import { codingChangesViewAt, type CodingChangesView } from './coding-changes.js'
-import { codingTurnChangesDiffAt, codingTurnChangesEntryAt, codingTurnChangesSummaryAt, type CodingTurnChangesDiff,
-  type CodingTurnChangesEntry, type CodingTurnChangesSummary } from './coding-turn-changes.js'
+import { codingTurnChangesDiffResultAt, codingTurnChangesListAt, codingTurnChangesSummaryResultAt, type CodingTurnChangesDiffResult,
+  type CodingTurnChangesList, type CodingTurnChangesSummaryResult } from './coding-turn-changes.js'
 import { codingAttachmentErrorAt, codingAttachmentResultAt, codingAttachmentUploadAt, type CodingAttachmentError, type CodingAttachmentResult, type CodingAttachmentUpload } from './coding-attachments.js'
 import { workspaceFileRequestAt, workspaceFileResultAt, type WorkspaceFileRequest, type WorkspaceFileResult } from './workspace-files.js'
 import { codingKnowledgeRequestAt, codingKnowledgeResultAt, type CodingKnowledgeRequest, type CodingKnowledgeResult } from './coding-knowledge.js'
@@ -165,9 +165,9 @@ export interface MethodResults {
   readonly codingAction: CodingActionResult
   readonly codingQuery: CodingQueryResult
   readonly codingChanges: CodingChangesView
-  readonly codingTurnChangesList: readonly CodingTurnChangesEntry[]
-  readonly codingTurnChangesSummary: CodingTurnChangesSummary | undefined
-  readonly codingTurnChangesDiff: CodingTurnChangesDiff | undefined
+  readonly codingTurnChangesList: CodingTurnChangesList
+  readonly codingTurnChangesSummary: CodingTurnChangesSummaryResult | undefined
+  readonly codingTurnChangesDiff: CodingTurnChangesDiffResult | undefined
   readonly codingAttachment: CodingAttachmentResult
   readonly codingBoardImportChunk: CodingBoardImportChunk
   readonly workspaceFiles: WorkspaceFileResult
@@ -529,9 +529,9 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')
     case 'codingChanges': return codingChangesViewAt(value, 'result')
-    case 'codingTurnChangesList': return arrayAt(value, 'result', (entry, path) => codingTurnChangesEntryAt(entry, path))
-    case 'codingTurnChangesSummary': return value === undefined ? undefined : codingTurnChangesSummaryAt(value, 'result')
-    case 'codingTurnChangesDiff': return value === undefined ? undefined : codingTurnChangesDiffAt(value, 'result')
+    case 'codingTurnChangesList': return codingTurnChangesListAt(value)
+    case 'codingTurnChangesSummary': return value === undefined ? undefined : codingTurnChangesSummaryResultAt(value, 'result')
+    case 'codingTurnChangesDiff': return value === undefined ? undefined : codingTurnChangesDiffResultAt(value, 'result')
     case 'decide':
     case 'human':
     case 'abort':

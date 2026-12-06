@@ -239,8 +239,8 @@ function blockContent(block: CodingMessageBlock): Record<string, unknown> {
     case 'text': return { type: 'text', text: block.text }
     case 'thinking': return { type: 'reasoning', text: block.text }
     case 'tool-call': return { type: 'tool-call', id: toolCallKey(block), ...journalToolPresentation(block) }
-    case 'attachment': return { type: 'text', text: '[此附件暂不支持本地预览]' }
-    case 'legacy-attachment': return { type: 'text', text: '[旧附件不可用：' + block.name + '（' + block.reason + '）]' }
+    case 'attachment': return { type: 'text', text: '[此附件暂不支持本地预览]', localAttachmentPlaceholder: true }
+    case 'legacy-attachment': return { type: 'text', text: '[旧附件不可用：' + block.name + '（' + block.reason + '）]', localAttachmentPlaceholder: true }
     case 'file-attachment': return { type: 'file', attachment: block.attachment }
     case 'image-attachment': return { type: 'image', attachment: block.attachment }
   }
@@ -264,6 +264,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
   for (const [turnId, rows] of turns) {
     turn++
     const latest = rows.at(-1)!
+    const runningTurn = turnId === options.activeMessageTurnId && options.activeTurnId !== undefined
     append('turn/start', rows[0]!.timestamp, { turn })
     let step = 0
     for (let index = 0; index < rows.length; index++) {
@@ -297,7 +298,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
       let pending = false
       for (const block of tools) {
         if (block.status === 'queued' || block.status === 'running'
-          || options.activeTurnId !== undefined && message.completedAt !== undefined && block.completedAt === undefined) {
+          || runningTurn && message.completedAt !== undefined && block.completedAt === undefined) {
           pending = true
           break
         }
@@ -306,6 +307,9 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
         append('tool/result', block.completedAt ?? time, { ...position, timingRecorded: block.completedAt !== undefined, meta,
           ...(block.name === 'Agent' ? { status: journalSubagentStatus(block), ...journalSubagent(block) } : {}),
           message: { id: block.id + ':result', role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, ...result } }, true)
+        if (block.name === 'present' && block.status === 'completed' && block.presentedFiles !== undefined) {
+          append('deliverables/presented', block.completedAt ?? time, { turn, localTurnId: turnId, callId, files: block.presentedFiles })
+        }
       }
       if (message.retry !== undefined) {
         const retry = message.retry
@@ -316,7 +320,7 @@ export function projectJournalMessages(messages: readonly CodingMessageView[], r
         append('llm/retry', retry.timestamp, data)
         if (rows[index + 1]?.role === 'assistant') append('llm/retry-started', rows[index + 1]!.timestamp, data)
       }
-      const awaitingRetry = message.state === 'error' && rows[index + 1] === undefined && options.activeTurnId !== undefined
+      const awaitingRetry = message.state === 'error' && rows[index + 1] === undefined && runningTurn
       if (!pending && !awaitingRetry) append('step/end', Math.max(completedTime(message), message.retry?.timestamp ?? 0), position)
       step++
     }

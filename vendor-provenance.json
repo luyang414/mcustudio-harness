@@ -597,6 +597,9 @@
         "packages/client/ui-conversation/src/client/apply.ts",
         "packages/client/ui-conversation/src/client/input/hub.ts",
         "packages/client/ui-conversation/src/client/service.ts",
+        "packages/client/ui-sidebar-terminal/src/client/index.ts",
+        "packages/client/ui-sidebar-terminal/src/client/terminal.tsx",
+        "packages/client/ui-sidebar-documentpreview/src/client/TextPreview.tsx",
         "packages/client/ui-workspace/src/client/index.ts",
         "packages/client/ui-workspace/src/client/locales.ts",
         "packages/client/ui-workspace/src/client/navigation.ts",
@@ -607,11 +610,22 @@
         "patches/",
         "packages/experimental/client-ui-stats/",
         "packages/host/open-in-app/src/shared.ts",
-        "packages/util/native-command/src/types.ts"
+        "packages/util/native-command/src/types.ts",
+        "packages/client/ui-deliverables/src/client/changes-summary.ts",
+        "packages/client/ui-deliverables/src/client/changes-diff.ts",
+        "packages/client/ui-deliverables/src/client/ReviewTab.tsx",
+        "packages/client/ui-deliverables/src/client/Deliverables.tsx",
+        "packages/client/ui-deliverables/src/client/FileDiff.tsx",
+        "packages/client/ui-deliverables/src/client/locales.ts",
+        "packages/client/ui-deliverables/src/client/PresentedFileCard.tsx",
+        "packages/client/ui-chat/src/client/chat/MessageItem.tsx",
+        "packages/client/ui-settings-general/src/client/McuLocalSettings.tsx",
+        "packages/client/ui-deliverables/src/client/index.ts"
       ],
       "targetPath": [
         "vendor/dsh-frontend/",
         "vendor/dsh-frontend/knowledge-panel.mjs",
+        "vendor/dsh-frontend/terminal-diagnostics.mjs",
         "apps/desktop/renderer/src/mcu/register-knowledge-panel.tsx",
         "scripts/dsh-reference-preview.mjs",
         "scripts/dsh-reference-preview-fixture.mjs",
@@ -627,10 +641,13 @@
         "apps/desktop/e2e/dsh-alignment-controls.spec.ts",
         "apps/desktop/src/session-export.ts",
         "apps/desktop/e2e/dsh-composer-capabilities.spec.ts",
-        "tests/dsh-stats.test.ts"
+        "tests/dsh-stats.test.ts",
+        "vendor/dsh-frontend/turn-changes-history.mjs",
+        "vendor/dsh-frontend/deliverable-cards.mjs",
+        "vendor/dsh-frontend/prompt-template-save.mjs"
       ],
       "kind": "port",
-      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow、子智能体卡片和上下文仪表注入精确登记的数据订阅，原组件源码不变；子任务状态不重置会话历史，已保存的任务和报告可分别读取；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；从 Pi 真实重试事件恢复原版重试卡和统计，历史未知退避时长保持未知，统计通过本地失败元数据计入非零命令退出而保留终端正文；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。 本地增加 DSH 文件页 Git 状态、差异与逐文件撤回面板；队列恢复面板显示持久化原文、真实恢复状态、复制与版本绑定确认，不自动补发状态未知消息。原 Remote 已接结构化提问、只读会话搜索/引用、Pi 技能、结果观察与非敏感设置文档；本地新增源码及覆盖哈希登记在 manifest。 搜索区分扫描上限与读取失败；计划历史翻页绑定持久化代次；本轮撤回由主进程确认，迟到回执仅保留计数或结果状态。原版 ModelRow 及其输入与推理控件复用于现有 Pi 模型的高级配置，固定模型 ID，目录能力和应用覆盖分开读取。本地 Host 恢复 Agent 预设的新会话 chip、会话头标签和内置预设设置页，读取 Host 名册与用户默认；Creator 与插件作者入口在本地构建裁掉；内置预设帮助按本地实际能力覆盖，标准模式不再介绍未接入的工作流、插件管理和 PTC。",
+      "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow、子智能体卡片和上下文仪表注入精确登记的数据订阅，原组件源码不变；子任务状态不重置会话历史，已保存的任务和报告可分别读取；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；从 Pi 真实重试事件恢复原版重试卡和统计，历史未知退避时长保持未知，统计通过本地失败元数据计入非零命令退出而保留终端正文；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。 本地增加 DSH 文件页 Git 状态、差异与逐文件撤回面板；队列恢复面板显示持久化原文、真实恢复状态、复制与版本绑定确认，不自动补发状态未知消息。原 Remote 已接结构化提问、只读会话搜索/引用、Pi 技能、结果观察与非敏感设置文档；本地新增源码及覆盖哈希登记在 manifest。 搜索区分扫描上限与读取失败；计划历史翻页绑定持久化代次；本轮撤回由主进程确认，迟到回执仅保留计数或结果状态。原版 ModelRow 及其输入与推理控件复用于现有 Pi 模型的高级配置，固定模型 ID，目录能力和应用覆盖分开读取。本地 Host 恢复 Agent 预设的新会话 chip、会话头标签和内置预设设置页，读取 Host 名册与用户默认；Creator 与插件作者入口在本地构建裁掉；内置预设帮助按本地实际能力覆盖，标准模式不再介绍未接入的工作流、插件管理和 PTC。 原改动卡与审查页经第一方构建覆盖区分历史快照的缺失、损坏、保存失败和比较超限，并展示观察到的轮次差异。 DSH 终端和预览组件接入经过本地路径校验的编译诊断源码跳转。 原回答末尾文件卡接有作用域的只读预览和可用性检查。用户消息新增保存为 Prompt 模板入口，并与设置共用编辑器。",
       "license": "MIT + OFL；Cordis 与独立资产许可、上游第三方通知见 vendor/dsh-frontend/source/。",
       "maintainer": "project-maintainer",
       "verification": "pnpm desktop:dsh:build；pnpm verify:vendor；相关 Host、协议与 renderer 单元测试。桌面 E2E/CDP、真实模型与 Windows 产物验收仅在显式请求时运行。",
@@ -820,6 +837,117 @@
       "verification": "pnpm exec vitest run packages/runtime-pi/tests/subagents-delegation.test.ts packages/runtime-pi/tests/subagents-roles.test.ts apps/agent-host/tests/coding-subagents.test.ts apps/desktop/renderer/tests/desktop-projection.test.ts packages/desktop-protocol/tests/coding.test.ts；pnpm typecheck；pnpm lint",
       "date": "2026-11-15",
       "status": "verified"
+    },
+    {
+      "id": "THINKRAIL-009",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "fcce03664c6cdae4127ff2ed13f3c683c5c5ecca",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/panels/terminalLinkParse.ts"
+      ],
+      "targetPath": [
+        "apps/desktop/renderer/src/adapters/desktop-client/terminal-diagnostics.ts",
+        "apps/desktop/src/user-terminals.ts",
+        "vendor/dsh-frontend/terminal-diagnostics.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考终端诊断跳转的交互，在本仓库独立实现 GCC/CMake 诊断识别和工程文件校验。通过构建覆盖把 xterm 链接接到 DSH 的会话文档预览，源码保持原样。覆盖按行定位及可确定的 GCC 诊断列。相对路径保留为终端文本，等待命令级工作目录来源。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/user-terminals.test.ts apps/desktop/renderer/tests/terminal-diagnostics.test.ts apps/desktop/renderer/tests/terminal-stream.test.ts；pnpm desktop:dsh:build；pnpm verify:vendor。",
+      "date": "2026-12-05",
+      "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-010",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "fcce03664c6cdae4127ff2ed13f3c683c5c5ecca",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "packages/server/src/turns/turns.ts",
+        "packages/server/src/persistence/persistence.ts"
+      ],
+      "targetPath": [
+        "apps/agent-host/src/turn-changes.ts",
+        "apps/agent-host/src/turn-changes-store.ts",
+        "apps/desktop/renderer/src/adapters/desktop-client/session-notices.ts",
+        "apps/desktop/renderer/src/mcu/ChangesReviewPage.tsx",
+        "vendor/dsh-frontend/turn-changes-history.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考轮次前后比较与保留历史的设计，复用 McuStudio 边界快照和 Pi 会话标记独立实现有界持久化及原 DSH 改动审查。读取绑定工作区、会话与轮次，恢复后的历史仅供审查。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/agent-host/tests/turn-changes.test.ts apps/agent-host/tests/coding-snapshot-projection.test.ts tests/dsh-turn-changes-history.test.ts；pnpm desktop:dsh:build；pnpm verify:vendor。",
+      "date": "2026-12-05",
+      "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-011",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "fcce03664c6cdae4127ff2ed13f3c683c5c5ecca",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "thinkrail-extensions/outputs/server/presentFiles.ts"
+      ],
+      "targetPath": [
+        "apps/agent-host/src/coding-deliverables.ts",
+        "packages/desktop-protocol/src/coding-deliverables.ts",
+        "vendor/dsh-frontend/deliverable-cards.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考模型显式交付成品的交互，独立实现工作区文件校验与 Pi 工具回执，接回 DSH 回答末尾的文件卡和只读预览。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/agent-host/tests/coding-deliverables.test.ts apps/desktop/renderer/tests/presented-files.test.ts tests/dsh-deliverable-cards.test.ts；pnpm desktop:dsh:build；pnpm verify:vendor。",
+      "date": "2026-12-05",
+      "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-012",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "fcce03664c6cdae4127ff2ed13f3c683c5c5ecca",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "apps/web/src/chat/HistoryOverlay.tsx",
+        "apps/web/src/chat/ChatView.tsx",
+        "apps/web/src/chat/TemplateEditorDialog.tsx"
+      ],
+      "targetPath": [
+        "apps/desktop/src/prompt-templates.ts",
+        "apps/desktop/renderer/src/mcu/PromptTemplateEditor.tsx",
+        "apps/desktop/renderer/src/mcu/PromptTemplateEditor.module.css",
+        "packages/workspace-fs/src/project-resource-grants.ts",
+        "vendor/dsh-frontend/prompt-template-save.mjs"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考从历史消息复用提示词并预填模板正文的交互，在 DSH 用户消息操作中独立接入共用编辑器，并继续使用 Pi 的模板存储和参数展开。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run apps/desktop/tests/prompt-templates.test.ts packages/runtime-pi/tests/prompt-templates.test.ts apps/agent-host/tests/coding-prompt-template.test.ts apps/desktop/renderer/tests/desktop-actions.test.ts tests/dsh-prompt-template-save.test.ts；pnpm desktop:dsh:build；pnpm verify:vendor。",
+      "date": "2026-12-05",
+      "status": "ported"
+    },
+    {
+      "id": "THINKRAIL-013",
+      "sourceRepo": "THINKRAIL",
+      "sourceCommit": "fcce03664c6cdae4127ff2ed13f3c683c5c5ecca",
+      "worktreeDiff": "none",
+      "sourcePath": [
+        "pi-extensions/session-insights/src/analysis.ts"
+      ],
+      "targetPath": [
+        "scripts/analyze-coding-trajectory.ts",
+        "scripts/lib/trajectory-insights.ts"
+      ],
+      "kind": "design-reference",
+      "changeSummary": "参考会话指标按轮次回查的设计，使用既有 Pi 与 Host 语义事件独立实现本地单会话明细，分别定位模型尝试、工具调用、重试和压缩。",
+      "license": "Apache-2.0",
+      "maintainer": "project-maintainer",
+      "verification": "pnpm exec vitest run tests/coding-trajectory-analysis.test.ts packages/runtime-pi/tests/model-attempt-events.test.ts；pnpm verify:vendor。",
+      "date": "2026-12-06",
+      "status": "ported"
     }
   ]
 }

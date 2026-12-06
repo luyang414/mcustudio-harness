@@ -15,6 +15,7 @@ export function processAlive(pid: number): boolean {
   }
 }
 
+/** An exclusive lock shared across processes, with recovery for exited owners. */
 export function acquireDirectoryLock(directory: string, deadline: number, busy: (message: string) => never): () => void {
   const owner = `${process.pid}-${randomUUID()}`
   const staging = mkdtempSync(`${directory}-`)

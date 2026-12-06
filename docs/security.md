@@ -22,7 +22,7 @@ Coding 系统提示词由 [coding-system-prompt.ts](../apps/agent-host/src/codin
 
 受控只读子智能体不改变上述权限边界：子会话以 Pi `noTools: 'builtin'` 启动，只注册 `read_file`、`list_files`、`find_files`、`search_files` 四个只读工具，不能写文件、执行命令、调用 MCP、提问、递归或提权；路径校验复用父 Coding 工具的工作区边界和保护路径。子会话不继承父对话、目标、计划、队列或项目上下文，使用内存设置且 `projectTrusted: false`，不解析或安装工程声明的包，也不加载项目附加提示；`Agent` 工具的参数不接受权限模式、cwd 或模型；每父轮次按 Host `turnId` 最多 2 个调用，父轮次取消、排队取消和运行中停止都同步取消子会话。子会话目录名由 Host 会话 ID 的 SHA-256 前缀派生，创建和删除共用同一安全目录名；两条路径都从已确认的工作区根逐级检查现有父目录、拒绝符号链接/junction，并在创建前和递归删除前用 realpath 核对实际边界。`MCU_CODING_SUBAGENTS=0` 为默认；关闭时模型不可见 `Agent` 工具。
 
-Pi 管理 `.pi` / `.agents` 的 Skill 和提示模板，兼容 `.claude/skills`、`.codex/skills`（用户目录尊重 `CODEX_HOME`），保留 Pi 同名优先级。已有工程的规则、项目附加提示、项目 Skill 需要工作区外的 `MCU_PREFERENCE_DIR/project-resource-grants.json` 授权。审阅指定文件后可登记 `{"workspaces":[{"root":"<规范工程根>","files":[{"path":"AGENTS.md","sha256":"<小写 SHA-256>"}]}]}`。摘要授权随文件内容改变失效，新增后空闲刷新或重开会话。全局目录里指回工作区的资源仍按项目资源检查。
+Pi 管理 `.pi` / `.agents` 的 Skill 和提示模板，兼容 `.claude/skills`、`.codex/skills`（用户目录尊重 `CODEX_HOME`），保留 Pi 同名优先级。已有工程的规则、项目附加提示、项目 Skill 和 Prompt 模板需要工作区外的 `MCU_PREFERENCE_DIR/project-resource-grants.json` 授权。审阅指定文件后可登记 `{"workspaces":[{"root":"<规范工程根>","files":[{"path":"AGENTS.md","sha256":"<小写 SHA-256>"}]}]}`。桌面保存项目 Prompt 模板仅登记用户确认的工程、相对路径和文件字节摘要。摘要授权随文件内容改变失效，新增后空闲刷新或重开会话。全局目录里指回工作区的资源仍按项目资源检查。
 
 桌面及会话内的模板创建流程在确认、生成、静态验证和配置发布成功后，核对已确认预览中根 `AGENTS.md` 的 SHA-256 与实际字节。匹配才登记 `{ "path": "AGENTS.md" }`，授权绑定规范工程根和这一项相对路径。写入在用户目录中串行合并并原子替换。后续编辑随请求生效。文件只接受规范根内的普通文件，路径重定向、缺失或删除授权会停止后续注入。`CLAUDE.md` 的兼容导入、规则引用、Hook 和项目 Skill 保持各自的准入范围。项目规则提供模型上下文，工具执行继续按 Host 权限和审批判定。撤权不追溯改写历史。
 

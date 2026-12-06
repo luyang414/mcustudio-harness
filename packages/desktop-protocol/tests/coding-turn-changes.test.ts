@@ -32,10 +32,14 @@ it('accepts summaries and comparisons and rejects malformed fields', () => {
     .toEqual({ ok: true, value: { kind: 'binary', path: 'bin.dat', display: 'bin.dat' } })
   expect(parseHostResult('codingTurnChangesSummary', undefined)).toEqual({ ok: true, value: undefined })
   expect(parseHostResult('codingTurnChangesDiff', undefined)).toEqual({ ok: true, value: undefined })
-  expect(parseHostResult('codingTurnChangesList', [{ seq: 7, summary }]))
-    .toEqual({ ok: true, value: [{ seq: 7, summary }] })
-  expect(parseHostResult('codingTurnChangesList', [{ seq: 7, summary: { ...summary, files: 'x' } }]))
-    .toMatchObject({ ok: false, error: { path: 'result[0].summary.files' } })
+  const list = { entries: [{ seq: 7, summary }], hasUnavailable: true, truncated: false }
+  expect(parseHostResult('codingTurnChangesList', list)).toEqual({ ok: true, value: list })
+  expect(parseHostResult('codingTurnChangesList', { ...list, truncated: 'yes' }))
+    .toMatchObject({ ok: false, error: { path: 'result.truncated' } })
+  expect(parseHostResult('codingTurnChangesList', { ...list, hasUnavailable: 'yes' }))
+    .toMatchObject({ ok: false, error: { path: 'result.hasUnavailable' } })
+  expect(parseHostResult('codingTurnChangesList', { ...list, entries: [{ seq: 7, summary: { ...summary, files: 'x' } }] }))
+    .toMatchObject({ ok: false, error: { path: 'result.entries[0].summary.files' } })
   expect(parseHostResult('codingTurnChangesSummary', { ...summary, turn: 0 }))
     .toMatchObject({ ok: false, error: { path: 'result.turn' } })
   expect(parseHostResult('codingTurnChangesSummary', { ...summary, files: [{ ...summary.files[0], added: -1 }] }))
@@ -66,6 +70,15 @@ it('announces changes inside the turn and before turn/end', () => {
   expect(projectJournalMessages(messages).some(row => row.event.type === 'workspace/changes')).toBe(false)
 })
 
+it('validates explicitly unavailable historical summaries and comparisons', () => {
+  const summary = { kind: 'unavailable', reason: 'snapshot-corrupt' }
+  const diff = { kind: 'unavailable', reason: 'storage-limit' }
+  expect(parseHostResult('codingTurnChangesSummary', summary)).toEqual({ ok: true, value: summary })
+  expect(parseHostResult('codingTurnChangesDiff', diff)).toEqual({ ok: true, value: diff })
+  expect(parseHostResult('codingTurnChangesDiff', { kind: 'unavailable', reason: 'other' }))
+    .toMatchObject({ ok: false, error: { path: 'result.reason' } })
+})
+
 it('keeps the active message turn open while its change scan is pending', () => {
   const messages: CodingMessageView[] = [
     { id: 'u1', turnId: 'turn-1', role: 'user', state: 'complete', timestamp: 1, blocks: [{ id: 'b1', type: 'text', text: 'go' }] },
@@ -77,4 +90,25 @@ it('keeps the active message turn open while its change scan is pending', () => 
   const types = records.map(row => row.event.type)
   expect(types).not.toContain('turn/end')
   expect(types).not.toContain('workspace/changes')
+})
+
+it('preserves completed change coordinates while a later turn is running', () => {
+  const user = (turnId: string, timestamp: number): CodingMessageView =>
+    ({ id: turnId, turnId, role: 'user', state: 'complete', timestamp, blocks: [] })
+  const completed: CodingMessageView[] = [
+    user('failed', 1),
+    { id: 'error', turnId: 'failed', role: 'assistant', state: 'error', timestamp: 2, completedAt: 3,
+      blocks: [{ id: 'tool', type: 'tool-call', name: 'read_file', toolCallId: 'tool', status: 'completed', args: '{}', result: 'old' }] },
+    user('changed', 4),
+    { id: 'done', turnId: 'changed', role: 'assistant', state: 'complete', timestamp: 5, blocks: [] },
+  ]
+  const options = { changesByTurnId: new Set(['changed']) }
+  const idle = projectJournalMessages(completed, undefined, options)
+  expect(idle.some(row => row.event.type === 'workspace/changes')).toBe(true)
+  const running = projectJournalMessages([
+    ...completed, user('active', 6),
+    { id: 'retry', turnId: 'active', role: 'assistant', state: 'error', timestamp: 7, blocks: [] },
+  ], undefined, { ...options, activeTurnId: 'run', activeMessageTurnId: 'active' })
+  expect(running.slice(0, idle.length)).toEqual(idle)
+  expect(running.slice(idle.length).map(row => row.event.type)).not.toContain('step/end')
 })
