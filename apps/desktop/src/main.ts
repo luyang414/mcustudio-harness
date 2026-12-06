@@ -21,7 +21,7 @@ import { projectHostView, startReplacementHost, WorkspaceBootError } from './wor
 import { registerWorkspaceIpc, workspaceBusyReply, workspaceCodingContext } from './workspace/ipc.js'
 import { WorkspaceRuntime, type HostBinding } from './workspace/runtime.js'
 import { restartHostWithLock } from './restart-host.js'
-import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme } from './local-dsh.js'
+import { configureLocalDshSession, isLocalDshFrame, localDshEntry, localDshPartition, localDshScheme, localDshTheme } from './local-dsh.js'
 import { listInstalledFontFamilies } from './font-catalog.js'
 import { startDevReload } from './dev-reload.js'
 import { UserTerminals } from './user-terminals.js'
@@ -31,7 +31,7 @@ import type { McpServerConfig } from '@mcustudio/mcp-client'
 import { handlePromptTemplateRequest } from './prompt-templates.js'
 import { NativeOpen } from './native-open.js'
 import { LocalWorkspaces } from './local-workspaces.js'
-import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, validatePreferencesPatch, writePreferences } from './preferences.js'
+import { DEFAULT_NOTIFICATION_PREFERENCES, readPreferences, themePreferencesOf, validatePreferencesPatch, writePreferences } from './preferences.js'
 import { notificationStatus, parseNotificationEvent, shouldShowNotification, TEST_NOTIFICATION } from './notifications.js'
 import { captionLabels, WINDOWS_APPEARANCE_CHANNEL, WINDOWS_MENU_CHANNEL, WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.js'
 import type { MenuItemConstructorOptions } from 'electron'
@@ -180,13 +180,8 @@ function accountService(): AccountClient {
   return accountClient
 }
 
-/** Windows caption fallback before the DSH renderer reports its measured palette. */
-function windowsCaptionFill(): string {
-  return nativeTheme.shouldUseDarkColors ? '#1b1b1c' : '#f9fafb'
-}
-
-function windowsCaptionSymbol(): string {
-  return nativeTheme.shouldUseDarkColors ? '#f9fafb' : '#0f1115'
+function readLocalDshTheme() {
+  return localDshTheme(themePreferencesOf(readPreferences(appPaths.home)), nativeTheme.shouldUseDarkColors)
 }
 const lifecycleDirectory = process.env.MCU_TEST_LIFECYCLE_DIR?.trim()
 const diagnosticDirectory = e2e && lifecycleDirectory !== undefined && lifecycleDirectory !== ''
@@ -886,20 +881,21 @@ function createWindow(): InstanceType<typeof BrowserWindow> {
     }
   }
   const windowId = randomUUID()
+  const theme = localDsh ? readLocalDshTheme() : undefined
   const created = new BrowserWindow({
     width: 1100,
     height: 760,
     minWidth: 860,
     minHeight: 560,
     show: false,
-    backgroundColor: localDsh && process.platform === 'win32' ? windowsCaptionFill() : '#f6f7f9',
+    backgroundColor: theme?.backgroundColor ?? '#f6f7f9',
     title: 'McuStudio Harness',
     ...(localDsh && process.platform === 'win32' ? {
       titleBarStyle: 'hidden' as const,
       titleBarOverlay: {
         height: WINDOWS_TITLEBAR_HEIGHT,
-        color: windowsCaptionFill(),
-        symbolColor: windowsCaptionSymbol(),
+        color: theme?.dark ? '#1b1b1c' : '#f9fafb',
+        symbolColor: theme?.dark ? '#f9fafb' : '#0f1115',
       },
     } : {}),
     webPreferences: {
@@ -2012,24 +2008,33 @@ if (!gotLock) {
       canSave: () => process.env.MCU_SANDBOX_MODE !== 'read-only',
       projectRoot: event => acceptingOperations && !switchingWorkspace() && !dataMaintenance && !dataRestartPending
         ? buildProjectForSender(event) : undefined,
-      sessionSource: async (event, context, id, projectRoot) => {
+      sessionSource: async (event, context, id, projectRoot, proposalId) => {
         const request = parseHostParams('codingBoardImportChunk', { context, id, index: 0 })
         if (!request.ok) throw new Error('会话网表请求无效。')
         const owner = workspace.client
-        const isCurrent = () => {
+        const currentCoding = () => {
           const snapshot = owner.snapshot()
           const coding = snapshot?.coding
-          return acceptingOperations && !switchingWorkspace() && owner === workspace.client && buildProjectForSender(event) === projectRoot
-            && snapshot?.session.status === 'ready'
-            && matchesCodingContext(owner.instanceId, coding, request.value.context)
-            && coding?.boardImport?.id === request.value.id && coding.boardImport.status === 'ready'
+          if (!acceptingOperations || switchingWorkspace() || dataMaintenance || dataRestartPending || owner !== workspace.client
+            || buildProjectForSender(event) !== projectRoot || snapshot?.session.status !== 'ready'
+            || !matchesCodingContext(owner.instanceId, coding, request.value.context)
+            || coding?.boardImport?.id !== request.value.id || coding.boardImport.status !== 'ready'
+            || proposalId !== undefined && coding.boardImport.bindingProposal?.id !== proposalId) return undefined
+          return { coding, preview: coding.boardImport }
         }
-        if (!isCurrent()) throw new Error('会话或网表预览已切换。')
+        const current = currentCoding()
+        if (current === undefined) throw new Error('会话或网表预览已切换。')
+        const proposal = proposalId === undefined ? undefined : current.preview.bindingProposal
+        const isCurrent = () => currentCoding() !== undefined
+        const canSave = () => {
+          const next = currentCoding()?.coding
+          return next !== undefined && next.permissionMode !== 'read-only' && !next.planMode
+        }
         const source = await readSessionBoardSource(async index => {
           if (!isCurrent()) throw new Error('会话或网表预览已切换。')
           return owner.call('codingBoardImportChunk', { ...request.value, index })
         })
-        return { source, isCurrent }
+        return { source, isCurrent, canSave, ...(proposal === undefined ? {} : { proposal }) }
       },
       pick: async (event, options) => {
         const owner = window
@@ -3092,7 +3097,7 @@ if (!gotLock) {
     }
     if (localDsh) await configureLocalDshSession(electron.session.fromPartition(localDshPartition), app.isPackaged
       ? join(process.resourcesPath, 'dsh-desktop') : join(here, '../../..', 'dist', 'dsh', 'desktop'),
-    { watchRoutes: !app.isPackaged && process.env.MCU_DSH_DEV === '1' })
+    { watchRoutes: !app.isPackaged && process.env.MCU_DSH_DEV === '1', getTheme: readLocalDshTheme })
     // 兼容桌面（--compat-desktop）仍可按工作区读取加密凭据；DSH 模式凭据由 Pi auth.json 管理。
     const stored = localDsh ? undefined : loadCredential(workspace.root)
     if (stored !== undefined) {

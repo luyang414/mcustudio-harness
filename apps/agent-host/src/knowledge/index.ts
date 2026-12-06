@@ -94,6 +94,7 @@ export {
   KnowledgeViewError,
   readDevicePackage,
   readInstalledKnowledgePins,
+  readInstalledProjectDevice,
   readInstalledKnowledgeViews,
   readKnowledgeViewsFromSource,
   type ClockInputs,

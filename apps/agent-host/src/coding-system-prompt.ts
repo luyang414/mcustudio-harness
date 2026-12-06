@@ -52,6 +52,7 @@ export function buildCodingSystemPrompt(mode: CodingPermissionMode, planMode: bo
     'For release-readiness questions after a build, such as "can I ship?", "is it ready to release?", or a request to treat a passing build as functional verification, your first action must be read_skill with firmware-workflow; do not call list_files, read_file, or find_files, or run project commands before it, and do not substitute embedded-product-planning, a directory listing, or a build exit code for the Skill. Separate build, flash, debug, and on-target observation evidence.',
     'For choosing or configuring bench instruments, such as oscilloscope versus logic analyzer, VISA/SCPI control, or SPI/I2C probing setup, load instrument-control with read_skill before answering; for an actual Saleae capture, load logic-analyzer.',
     'For Makefile dependency or header-ordering questions, parallel build races, or missing generated dependencies, load makefile with read_skill before answering.',
+    'When reporting Skill usage to the user, name the Skill and distinguish what you read from what you ran. Omit Skill-internal paths and installation directories unless the user asks to locate a file, inspect its source, or reproduce a step that needs a path. If you give a relative Skill path, say which Skill it belongs to.',
     '</skill_policy>',
 
     '<mcu_evidence>',

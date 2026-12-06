@@ -156,7 +156,7 @@ export class NativeOpen {
     const kind = request['kind']
     if (kind !== 'catalog' && kind !== 'applications' && kind !== 'open') throw new Error('Unsupported native operation')
     // Metadata reads use a registered workspace root and do not depend on the active Host.
-    if (kind === 'open' && workspaceBusy) throw new Error('Workspace is busy')
+    if (kind === 'open' && workspaceBusy) return false
     const root = rootForContext(request['context'])
     if (kind === 'catalog') return this.catalog(root)
     if (kind === 'applications') return this.applications(root, request['path'])

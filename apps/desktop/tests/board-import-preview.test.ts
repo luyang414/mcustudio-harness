@@ -1,10 +1,12 @@
-import { readFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { readFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { loadBoardNetlist, loadBoardReport } from '@mcustudio/board'
+import { dirname, join } from 'node:path'
+import { boardDigest, loadBoardNetlist, loadBoardReport } from '@mcustudio/board'
 import { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { readProjectBoard } from '../../agent-host/src/board/project-board.js'
+import { projectSkillDigest } from '../../agent-host/src/knowledge/project-skills.js'
+import { buildPuyaKnowledgeSource } from '../../agent-host/tests/fixtures/studio-resources.js'
 import { registerBoardImportIpc } from '../src/board-import/ipc.js'
 import { reviewBoardImport } from '../src/board-import/preview.js'
 import { readSessionBoardSource } from '../src/board-import/session-source.js'
@@ -52,6 +54,19 @@ async function fixture() {
   return { root, config, net, reportPath, source, store, input, mcu, loadReport }
 }
 
+function bindSeriesProfile(setup: Awaited<ReturnType<typeof fixture>>, profile?: string) {
+  const pack = buildPuyaKnowledgeSource(false, true, profile)
+  roots.push(pack)
+  const entry = setup.store.install(pack)
+  writeFileSync(setup.config, JSON.stringify({ schemaVersion: 1, hardware: setup.mcu,
+    knowledgeSkills: [{ skillId: entry.skillId, version: entry.version, contentFingerprint: entry.contentFingerprint }],
+  }))
+  return {
+    entry,
+    input: { ...setup.input, detailsRevision: readProjectDetailsSnapshot(setup.root).detailsRevision! },
+  }
+}
+
 function ipcFixture(projectRoot: string, store: KnowledgeSkillStore, sessionSource?: Parameters<typeof registerBoardImportIpc>[1]['sessionSource']) {
   const handlers = new Map<string, Parameters<Electron.IpcMain['handle']>[1]>()
   const pick = vi.fn<() => Promise<string | null>>()
@@ -95,6 +110,50 @@ describe('board import preview', () => {
     await expect(readSessionBoardSource(async () => ({ ...chunk, sha256: '0'.repeat(64) }))).rejects.toThrow(/摘要不一致/u)
   })
 
+  it('binds session confirmation to its exact proposal and keeps saving behind an explicit, current review', async () => {
+    const { root, store, source, input, mcu, config } = await fixture()
+    const first = { ...input, target: { ...input.target, part: mcu.part }, id: 'first-proposal' }
+    let proposal = first
+    let writable = true
+    const ipc = ipcFixture(root, store, async (_event, _context, _id, _root, proposalId) => ({
+      source, proposal, isCurrent: () => proposal.id === proposalId, canSave: () => writable,
+    }))
+    const open = (proposalId: string) => ipc.invoke('session', { ...input, id: 'chat-preview', context: {}, proposalId }) as Promise<BoardImportDraft>
+    const old = await open(first.id)
+    const oldFields = { ...first, id: old.id, scopeConfirmed: true }
+    const oldReview = await ipc.invoke('review', { ...oldFields, confirm: false })
+    expect(oldReview).toMatchObject({ ready: true, previewToken: expect.any(String) })
+    proposal = { ...first, id: 'next-proposal', boardRevision: 'V3' }
+    await expect(ipc.invoke('review', { ...oldFields, confirm: true, previewToken: oldReview.previewToken })).rejects.toThrow(/已失效/u)
+    await expect(open(first.id)).rejects.toThrow(/已切换/u)
+    const current = await open(proposal.id)
+    await ipc.invoke('discard', { projectRoot: root, id: old.id })
+    const fields = { ...proposal, id: current.id }
+    await expect(ipc.invoke('review', { ...fields, boardName: 'modified', confirm: false })).rejects.toThrow(/提案不一致/u)
+    await expect(ipc.invoke('review', { ...fields, target: input.target, confirm: false })).rejects.toThrow(/提案不一致/u)
+    expect(await ipc.invoke('review', { ...fields, confirm: false })).toMatchObject({ ready: false })
+    const review = await ipc.invoke('review', { ...fields, scopeConfirmed: true, confirm: false })
+    const save = { ...fields, scopeConfirmed: true, confirm: true, previewToken: review.previewToken }
+    expect(review).toMatchObject({ ready: true, previewToken: expect.any(String) })
+    await expect(ipc.invoke('review', { ...save, previewToken: undefined })).rejects.toThrow(/预览已变更/u)
+    writable = false
+    await expect(ipc.invoke('review', save)).rejects.toThrow(/只读或处于计划模式/u)
+    writable = true
+    await ipc.invoke('discard', fields)
+    await expect(ipc.invoke('review', save)).rejects.toThrow(/已失效/u)
+    expect(readProjectBoard(root)).toEqual({ status: 'unbound' })
+    const fresh = { ...fields, id: (await open(proposal.id)).id, scopeConfirmed: true }
+    const freshReview = await ipc.invoke('review', { ...fresh, confirm: false })
+    const before = readFileSync(config)
+    writeFileSync(config, Buffer.concat([before, Buffer.from('\n')]))
+    await expect(ipc.invoke('review', { ...fresh, confirm: true, previewToken: freshReview.previewToken })).rejects.toThrow(/工程配置已变更/u)
+    writeFileSync(config, before)
+    const saved = await ipc.invoke('review', { ...fresh, confirm: true, previewToken: freshReview.previewToken })
+    expect(saved).toMatchObject({ saved: { name: 'START', revision: 'V3', componentRef: 'U18', target: first.target } })
+    expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: saved.saved })
+    expect(ipc.pick).not.toHaveBeenCalled()
+  })
+
   it('requires scope evidence and pre-fills only confirmed engineering hardware', async () => {
     const { source, store, input, mcu } = await fixture()
     const preview = reviewBoardImport(source, undefined, input, store)
@@ -108,6 +167,40 @@ describe('board import preview', () => {
     ]))
     expect(reviewBoardImport(source, undefined, { ...input, scopeConfirmed: true }, store))
       .toMatchObject({ scope: 'project', scopeBasis: 'user-confirmed', ready: true })
+  })
+
+  it('blocks an outstanding session confirmation when the manual import finds single-sheet evidence for the same netlist', async () => {
+    const { root, store, source, input, mcu, net, reportPath } = await fixture()
+    const proposal = { ...input, id: 'proposal', target: { ...input.target, part: mcu.part } }
+    const ipc = ipcFixture(root, store, async () => ({ source, proposal, isCurrent: () => true }))
+    const draft = await ipc.invoke('session', { ...input, id: 'preview', context: {}, proposalId: proposal.id }) as BoardImportDraft
+    const fields = { ...proposal, id: draft.id, scopeConfirmed: true }
+    const preview = await ipc.invoke('review', { ...fields, confirm: false })
+    expect(preview.ready).toBe(true)
+    ipc.pick.mockResolvedValueOnce(net).mockResolvedValueOnce(reportPath)
+    const manual = await ipc.invoke('pick', input) as BoardImportDraft
+    writeFileSync(reportPath, report('Document [Main.SchDoc]'))
+    await ipc.invoke('report', { ...input, id: manual.id, remove: false })
+    expect(await ipc.invoke('review', { ...fields, confirm: false })).toMatchObject({ scope: 'document', ready: false })
+    await expect(ipc.invoke('review', { ...fields, confirm: true, previewToken: preview.previewToken })).rejects.toThrow(/确认条件已变更/u)
+    expect(readProjectBoard(root)).toEqual({ status: 'unbound' })
+  })
+
+  it('keeps a reopened confirmation usable when the discarded view’s source arrives later', async () => {
+    const { root, store, source, input, mcu } = await fixture()
+    const proposal = { ...input, id: 'proposal', target: { ...input.target, part: mcu.part } }
+    const sessionSource = { source, proposal, isCurrent: () => true }
+    let release!: (value: typeof sessionSource) => void
+    const stalled = new Promise<typeof sessionSource>(resolve => { release = resolve })
+    const read = vi.fn().mockReturnValueOnce(stalled).mockResolvedValueOnce(sessionSource)
+    const ipc = ipcFixture(root, store, read)
+    const open = { ...input, id: 'preview', context: {}, proposalId: proposal.id }
+    const beforeReopen = ipc.invoke('session', open)
+    const reopened = await ipc.invoke('session', open) as BoardImportDraft
+    release(sessionSource)
+    await expect(beforeReopen).rejects.toThrow(/预览已切换/u)
+    const fields = { ...proposal, id: reopened.id, scopeConfirmed: true }
+    expect(await ipc.invoke('review', { ...fields, confirm: false })).toMatchObject({ ready: true })
   })
 
   it.each([
@@ -127,6 +220,95 @@ describe('board import preview', () => {
     expect(reviewBoardImport(source, exportReport, { ...input, scopeConfirmed: true }, store))
       .toMatchObject({ scope: 'project', scopeBasis: 'project-report', ready: true })
   })
+
+  it('saves and reopens a board when the locked series profile maps the Keil device to the confirmed part and package', async () => {
+    const setup = await fixture()
+    const { input } = bindSeriesProfile(setup)
+    const entryPath = join(setup.root, input.target.path)
+    writeFileSync(entryPath, readFileSync(entryPath, 'utf8').replace(setup.mcu.part, 'PY32F072ExB'))
+    const ipc = ipcFixture(setup.root, setup.store)
+    ipc.pick.mockResolvedValueOnce(setup.net)
+    const draft = await ipc.invoke('pick', input) as BoardImportDraft
+    const fields = { ...input, id: draft.id, scopeConfirmed: true }
+    const review = await ipc.invoke('review', { ...fields, confirm: false }) as { ready: boolean, previewToken?: string }
+    expect(review).toMatchObject({ ready: true, previewToken: expect.any(String) })
+    await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })
+    expect(readProjectBoard(setup.root)).toMatchObject({
+      status: 'ready', binding: { ...setup.mcu, target: { ...input.target, part: 'PY32F072ExB' } },
+    })
+  })
+
+  it('uses another vendor’s locked profile with the same contract and accepts a generic footprint symbol', async () => {
+    const setup = await fixture()
+    const vendor = 'fixturevendor'
+    const series = 'FV32F103'
+    const part = 'FV32F103RBT6'
+    const device = 'FV32F103xB'
+    const mcu = { part, packageName: 'LQFP64' }
+    const skillId = 'kb-mcu-fixturevendor-fv32f103'
+    const pack = mkdtempSync(join(tmpdir(), 'mcu-vendor-board-pack-'))
+    roots.push(pack)
+    const files = Object.entries({
+      'SKILL.md': `---\nname: ${skillId}\ndescription: Synthetic board-import profile.\n---\n# Fixture\n`,
+      [`references/knowledge/project/profiles/${series}.json`]: JSON.stringify({
+        profileFormat: 'mcu-project-profile/1', series, parts: { [part]: { package: mcu.packageName, device } },
+      }),
+    }).map(([path, content]) => {
+      const file = join(pack, path)
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, content)
+      return { path, bytes: Buffer.byteLength(content), sha256: boardDigest(content) }
+    })
+    const manifest = {
+      format: 'mcustudio-knowledge-skill/0.1', skill_id: skillId, package_id: 'fixturevendor.fv32f103', version: '1.0.0',
+      title: 'Synthetic vendor profile', domain: 'mcu', vendor, subject: 'fv32f103',
+      target: { kind: 'mcu-series', vendor, series, parts: [part] }, entry: 'SKILL.md', capabilities: ['usart'], files,
+      license: 'MIT', distribution: 'distributable',
+    }
+    writeFileSync(join(pack, 'manifest.json'), JSON.stringify({ ...manifest, content_fingerprint: projectSkillDigest(manifest) }))
+    const pin = setup.store.install(pack)
+    const build = join(setup.root, setup.input.target.path)
+    writeFileSync(build, readFileSync(build, 'utf8').replace(setup.mcu.part, device))
+    writeFileSync(setup.net, netlist.replace('PY32F072x', 'LQFP64'))
+    const source = await loadBoardNetlist(setup.net)
+    const fields = () => ({ ...setup.input, detailsRevision: readProjectDetailsSnapshot(setup.root).detailsRevision!, scopeConfirmed: true })
+    writeFileSync(setup.config, JSON.stringify({ schemaVersion: 1, hardware: mcu }))
+    expect(reviewBoardImport(source, undefined, fields(), setup.store)).toMatchObject({ ready: false, targetProblem: expect.stringContaining(device) })
+    writeFileSync(setup.config, JSON.stringify({ schemaVersion: 1, hardware: mcu,
+      knowledgeSkills: [{ skillId: pin.skillId, version: pin.version, contentFingerprint: pin.contentFingerprint }],
+    }))
+    const ipc = ipcFixture(setup.root, setup.store)
+    ipc.pick.mockResolvedValueOnce(setup.net)
+    const draft = await ipc.invoke('pick', fields()) as BoardImportDraft
+    const review = await ipc.invoke('review', { ...fields(), id: draft.id, confirm: false })
+    expect(review).toMatchObject({ ready: true, selectedTarget: { part: device } })
+    await ipc.invoke('review', { ...fields(), id: draft.id, confirm: true, previewToken: review.previewToken })
+    expect(readProjectBoard(setup.root)).toMatchObject({ status: 'ready', binding: { ...mcu, target: { part: device } } })
+  })
+
+  it.each(['no pack lock', 'wrong profile package', 'wrong device', 'changed profile bytes'] as const)(
+    'rejects a build device alias with %s', async scenario => {
+      const setup = await fixture()
+      let input = setup.input
+      if (scenario !== 'no pack lock') {
+        const profile = scenario === 'wrong profile package' ? JSON.stringify({
+          profileFormat: 'mcu-project-profile/1', series: 'PY32F072E',
+          parts: { [setup.mcu.part]: { package: 'QFN48', device: 'PY32F072ExB' } },
+        }) : undefined
+        const bound = bindSeriesProfile(setup, profile)
+        input = bound.input
+        if (scenario === 'changed profile bytes') {
+          const file = join(bound.entry.directory, 'references/knowledge/project/profiles/PY32F072E.json')
+          writeFileSync(file, `${readFileSync(file, 'utf8')} `)
+        }
+      }
+      const device = scenario === 'wrong device' ? 'PY32F403C1T6' : 'PY32F072ExB'
+      const entry = join(setup.root, input.target.path)
+      writeFileSync(entry, readFileSync(entry, 'utf8').replace(setup.mcu.part, device))
+      expect(reviewBoardImport(setup.source, undefined, { ...input, scopeConfirmed: true }, setup.store))
+        .toMatchObject({ ready: false, targetProblem: expect.stringContaining(device) })
+    },
+  )
 
   it('keeps the selected component visible but blocks conflicting packages and removed targets', async () => {
     const { source, store, input, root } = await fixture()
@@ -152,6 +334,22 @@ describe('board import preview', () => {
     expect(reviewBoardImport(source, undefined, confirmed, store)).toMatchObject({
       ready: false, targetProblem: expect.stringContaining('构建目标'),
     })
+  })
+
+  it('rejects an explicitly different MCU at a same-package designator, including on the locked alias path', async () => {
+    const setup = await fixture()
+    const { input } = bindSeriesProfile(setup)
+    writeFileSync(join(setup.root, input.target.path), readFileSync(join(setup.root, input.target.path), 'utf8')
+      .replace(setup.mcu.part, 'PY32F072ExB'))
+    writeFileSync(setup.net, netlist.replace('PY32F403x', 'STM32F103RBT6').replace('LQFP-48_X', 'LQFP-64_X'))
+    const ipc = ipcFixture(setup.root, setup.store)
+    ipc.pick.mockResolvedValueOnce(setup.net)
+    const { id } = await ipc.invoke('pick', input) as BoardImportDraft
+    const fields = { ...input, id, componentRef: 'U15', scopeConfirmed: true }
+    expect(await ipc.invoke('review', { ...fields, confirm: false })).toMatchObject({
+      ready: false, componentProblem: expect.stringContaining('STM32F103RBT6'),
+    })
+    await expect(ipc.invoke('review', { ...fields, confirm: true })).rejects.toThrow('板卡确认条件已变更')
   })
 
   it('keeps a draft after picker cancellation, isolates its window, and discards it when closed', async () => {
@@ -267,11 +465,25 @@ describe('board import preview', () => {
 })
 
 const realBoard = process.env['MCUSTUDIO_TEST_PUYA_ALTIUM_DIR']
+const realKnowledge = process.env['MCUSTUDIO_TEST_PUYA_KNOWLEDGE_ROOT']
 it.skipIf(realBoard === undefined)('checks the original Puya project report against its Protel2 export', async () => {
   const directory = join(realBoard!, 'Project Outputs for PY32F072R1xT_START')
   const source = await loadBoardNetlist(join(directory, 'PY32F072R1xT_START.NET'))
   const exportReport = await loadBoardReport(join(directory, 'Status Report.Txt'), source.fileName)
-  const { input, store, root } = await fixture()
+  const setup = await fixture()
+  const { root } = setup
+  const store = realKnowledge === undefined ? setup.store : new KnowledgeSkillStore({ root: realKnowledge })
+  const input = { ...setup.input }
+  if (realKnowledge !== undefined) {
+    const pin = store.get('kb-mcu-puya-py32f072e', '0.1.39')
+    expect(pin).toBeDefined()
+    writeFileSync(setup.config, JSON.stringify({ schemaVersion: 1, hardware: setup.mcu,
+      knowledgeSkills: [{ skillId: pin!.skillId, version: pin!.version, contentFingerprint: pin!.contentFingerprint }],
+    }))
+    const build = join(root, input.target.path)
+    writeFileSync(build, readFileSync(build, 'utf8').replace(setup.mcu.part, 'PY32F072ExB'))
+    input.detailsRevision = readProjectDetailsSnapshot(root).detailsRevision!
+  }
   expect(exportReport.scope).toBe('project')
   const preview = reviewBoardImport(source, exportReport, { ...input, scopeConfirmed: true }, store)
   expect(preview).toMatchObject({ scopeBasis: 'project-report', ready: true })
@@ -288,5 +500,5 @@ it.skipIf(realBoard === undefined)('checks the original Puya project report agai
   await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })
   const board = readProjectBoard(root)
   expect(board).toMatchObject({ status: 'ready', metadata: { scopeBasis: 'project-report', report: { sha256: exportReport.sha256 } },
-    binding: { componentRef: 'U18' } })
+    binding: { componentRef: 'U18', target: { part: realKnowledge === undefined ? setup.mcu.part : 'PY32F072ExB' } } })
 })

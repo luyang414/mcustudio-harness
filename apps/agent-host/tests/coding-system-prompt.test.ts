@@ -169,8 +169,13 @@ it('真实模型请求使用 DSH 分段提示词、Pi 工程规则及本轮有�
 
     expect(await service.setPermissionMode('read-only')).toBe(true)
     await service.prompt('read only')
-    expect(systemText(fake.requests.at(-1))).toContain('Effective permission mode: read-only')
-    expect(systemText(fake.requests.at(-1))).not.toContain('exec_command')
+    const readOnly = systemText(fake.requests.at(-1))
+    expect(readOnly).toContain('Effective permission mode: read-only')
+    expect(readOnly).not.toContain('exec_command')
+    for (const prompt of [workspace, readOnly]) {
+      expect(prompt).toMatch(/Skill usage.*distinguish what you read from what you ran/u)
+      expect(prompt).toMatch(/Omit Skill-internal paths and installation directories unless the user/u)
+    }
 
     expect(await service.setPermissionMode('workspace-write')).toBe(true)
     expect(await service.setPlanMode(true)).toBe(true)

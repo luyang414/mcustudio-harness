@@ -54,8 +54,6 @@ let contextRevision = 0
 const contextListeners = new Set<() => void>()
 const updateSessionNotices = createSessionNotices(document)
 
-page.__DSH_NATIVE_OPEN__ = nativeOpenTransport(page.localDshHost, () => latestContext)
-
 /** 输入框增长高度与 DSH 的 --dsh-composer-text-max-height 对齐。 */
 const COMPOSER_HEIGHT: Record<'compact' | 'roomy' | 'half-chat', string> = {
   compact: '120px',
@@ -104,6 +102,7 @@ const transport = createDshTransport(page.localDshHost, (view) => {
   }
 })
 page.__DSH_TRANSPORT__ = { ownsHost: true, rpc: transport.rpc }
+page.__DSH_NATIVE_OPEN__ = nativeOpenTransport(page.localDshHost, () => latestContext, transport.rpc)
 page.__DSH_FILE_UPLOAD__ = { fetch: transport.uploadFetch, draftScope: transport.attachmentDraftScope }
 page.__DSH_SESSION_EXPORT__ = { fetch: transport.exportFetch, save: transport.saveExport }
 page.__DSH_MODELS_ONBOARDING__ = { credentialOnboarding: false }

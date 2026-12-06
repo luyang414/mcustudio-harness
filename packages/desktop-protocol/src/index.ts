@@ -3,8 +3,8 @@
 export { commandGoModel } from './command-go.js'
 export { opencodeGoModel, opencodeGoPreferences } from './opencode-go.js'
 export { MODEL_REASONING_LEVELS, parseModelOverride, readModelOverrides, type ModelMetadataOverride, type ModelOverride } from './model-overrides.js'
-export { BOARD_IMPORT_CHUNK_BYTES, BOARD_SOURCE_LIMIT, boardImportPathFromText, isBoardImportPath,
-  type CodingBoardImportChunk, type CodingBoardImportView } from './coding-board-import.js'
+export { BOARD_IMPORT_CHUNK_BYTES, BOARD_IMPORT_DRAFT_PREFIX, BOARD_SOURCE_LIMIT, boardImportPathFromText, codingBoardBindingProposalAt, isBoardImportPath,
+  type CodingBoardBindingProposal, type CodingBoardImportChunk, type CodingBoardImportView } from './coding-board-import.js'
 
 export {
   MAX_FRAME_BYTES,

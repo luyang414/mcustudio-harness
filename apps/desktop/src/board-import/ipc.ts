@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 import { boardDigest, loadBoardNetlist, loadBoardReport, type BoardNetlistSource, type BoardReportSource } from '@mcustudio/board'
+import type { CodingBoardBindingProposal } from '@mcustudio/desktop-protocol'
 import type { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import type { ProjectBuildTarget } from '../project-details.js'
 import { emptyBoardImportFields, reviewBoardImport, suggestBoardComponent } from './preview.js'
-import type { BoardImportContext, BoardImportDraft } from './preview-contract.js'
+import type { BoardImportContext, BoardImportDraft, BoardImportFields } from './preview-contract.js'
 import { saveBoardImport } from './save.js'
 
 type InvokeEvent = Electron.IpcMainInvokeEvent
@@ -15,9 +16,11 @@ interface BoardImportDependencies {
   readonly canSave: (event: InvokeEvent) => boolean
   readonly pick: (event: InvokeEvent, options: Electron.OpenDialogOptions) => Promise<string | null>
   readonly store: () => KnowledgeSkillStore
-  readonly sessionSource?: (event: InvokeEvent, context: unknown, id: unknown, projectRoot: string) => Promise<{
+  readonly sessionSource?: (event: InvokeEvent, context: unknown, id: unknown, projectRoot: string, proposalId?: string) => Promise<{
     source: BoardNetlistSource
     isCurrent: () => boolean
+    canSave?: () => boolean
+    proposal?: CodingBoardBindingProposal
   }>
 }
 
@@ -28,8 +31,12 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     source: BoardNetlistSource
     report?: BoardReportSource
     isCurrent?: () => boolean
+    canSave?: () => boolean
+    proposal?: CodingBoardBindingProposal
   }
   const boardDrafts = new WeakMap<Electron.WebContents, BoardDraft>()
+  const proposalDrafts = new WeakMap<Electron.WebContents, BoardDraft>()
+  const pendingProposals = new WeakMap<Electron.WebContents, symbol>()
   const boardPickers = new WeakSet<Electron.WebContents>()
   const boardContext = (event: Electron.IpcMainInvokeEvent, input: Record<string, unknown>): BoardImportContext => {
     const projectRoot = deps.projectRoot(event)
@@ -40,8 +47,19 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     }
     return { projectRoot, detailsRevision: revision }
   }
+  const reviewDraft = (draft: BoardDraft, fields: BoardImportContext & BoardImportFields) => {
+    const review = reviewBoardImport(draft.source, draft.report, fields, deps.store())
+    if (draft.proposal !== undefined && review.selectedTarget !== undefined && review.selectedTarget.part !== draft.proposal.target.part) {
+      throw new Error('构建目标器件已变更，请在会话中重新发起关联。')
+    }
+    return review
+  }
   const boardDraftView = (draft: BoardDraft, ctx: BoardImportContext): BoardImportDraft => {
-    const review = reviewBoardImport(draft.source, draft.report, { ...ctx, ...emptyBoardImportFields }, deps.store())
+    const fields = draft.proposal === undefined ? emptyBoardImportFields : {
+      componentRef: draft.proposal.componentRef, target: draft.proposal.target,
+      boardName: draft.proposal.boardName, boardRevision: draft.proposal.boardRevision, scopeConfirmed: false,
+    }
+    const review = reviewDraft(draft, { ...ctx, ...fields })
     const components = draft.source.netlist.components
     const suggestedComponentRef = suggestBoardComponent(components, review.hardware)
     return {
@@ -57,7 +75,8 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     return raw as Record<string, unknown>
   }
   const requireBoardDraft = (event: Electron.IpcMainInvokeEvent, id: unknown, projectRoot: string): BoardDraft => {
-    const draft = boardDrafts.get(event.sender)
+    const proposed = proposalDrafts.get(event.sender)
+    const draft = proposed?.id === id ? proposed : boardDrafts.get(event.sender)
     if (draft === undefined || draft.id !== id || draft.projectRoot !== projectRoot || draft.isCurrent?.() === false) {
       throw new Error('板卡预览已失效，请重新打开当前网表。')
     }
@@ -98,27 +117,44 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
   ipc.handle('desktop:board-import-session', async (event, raw: unknown) => {
     const input = boardInput(raw)
     const ctx = boardContext(event, input)
-    if (deps.sessionSource === undefined || boardPickers.has(event.sender)) throw new Error('会话网表预览不可用。')
-    boardPickers.add(event.sender)
+    const proposalId = input['proposalId']
+    if (proposalId !== undefined && typeof proposalId !== 'string') throw new Error('板卡提案无效。')
+    if (deps.sessionSource === undefined || proposalId === undefined && boardPickers.has(event.sender)) {
+      throw new Error('会话网表预览不可用。')
+    }
+    const pending = proposalId === undefined ? undefined : Symbol()
+    if (pending === undefined) boardPickers.add(event.sender)
+    else pendingProposals.set(event.sender, pending)
     try {
-      const { source, isCurrent } = await deps.sessionSource(event, input['context'], input['id'], ctx.projectRoot)
+      const { source, isCurrent, canSave, proposal } = await deps.sessionSource(event, input['context'], input['id'], ctx.projectRoot, proposalId)
       boardContext(event, { ...ctx })
-      if (!isCurrent()) throw new Error('会话或网表预览已切换。')
+      if (!isCurrent() || pending !== undefined && pendingProposals.get(event.sender) !== pending) {
+        throw new Error('会话或网表预览已切换。')
+      }
+      if (proposalId !== proposal?.id || proposal !== undefined && ctx.detailsRevision !== proposal.detailsRevision) {
+        throw new Error('板卡提案或工程资料已变更，请在会话中重新发起关联。')
+      }
       const previous = boardDrafts.get(event.sender)
       const report = previous?.projectRoot === ctx.projectRoot && previous.source.sha256 === source.sha256
         && previous.report?.scope === 'document' ? previous.report : undefined
-      const draft = { id: randomUUID(), projectRoot: ctx.projectRoot, source, isCurrent, ...(report === undefined ? {} : { report }) }
+      const draft: BoardDraft = { id: randomUUID(), projectRoot: ctx.projectRoot, source, isCurrent,
+        ...(canSave === undefined ? {} : { canSave }), ...(proposal === undefined ? {} : { proposal }),
+        ...(report === undefined ? {} : { report }),
+      }
       const view = boardDraftView(draft, ctx)
-      boardDrafts.set(event.sender, draft)
+      const drafts = proposal === undefined ? boardDrafts : proposalDrafts
+      drafts.set(event.sender, draft)
       return view
     } finally {
-      boardPickers.delete(event.sender)
+      if (pending === undefined) boardPickers.delete(event.sender)
+      else if (pendingProposals.get(event.sender) === pending) pendingProposals.delete(event.sender)
     }
   })
   ipc.handle('desktop:board-import-report', async (event, raw: unknown) => {
     const input = boardInput(raw)
     const ctx = boardContext(event, input)
     const draft = requireBoardDraft(event, input['id'], ctx.projectRoot)
+    if (draft.proposal !== undefined) throw new Error('会话确认卡的导出依据已固定。')
     if (draft.report?.scope === 'document') throw new Error('这份网表有单页导出记录，请重新选择整工程网表。')
     if (typeof input['remove'] !== 'boolean') throw new Error('板卡报告请求无效。')
     const { report: _previousReport, ...next } = draft
@@ -136,6 +172,10 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     const updated = { ...next, report }
     const view = boardDraftView(updated, ctx)
     boardDrafts.set(event.sender, updated)
+    const proposed = proposalDrafts.get(event.sender)
+    if (report.scope === 'document' && proposed?.projectRoot === ctx.projectRoot && proposed.source.sha256 === updated.source.sha256) {
+      proposalDrafts.set(event.sender, { ...proposed, report })
+    }
     return view
   })
   ipc.handle('desktop:board-import-review', (event, raw: unknown) => {
@@ -155,7 +195,14 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
     const fields = {
       ...ctx, componentRef, target: target as ProjectBuildTarget | null, boardName, boardRevision, scopeConfirmed,
     }
-    const review = reviewBoardImport(draft.source, draft.report, fields, deps.store())
+    const proposal = draft.proposal
+    if (proposal !== undefined && (fields.detailsRevision !== proposal.detailsRevision || componentRef !== proposal.componentRef
+      || boardName !== proposal.boardName || boardRevision !== proposal.boardRevision || fields.target?.path !== proposal.target.path
+      || fields.target.toolchain !== proposal.target.toolchain || fields.target.selector !== proposal.target.selector
+      || fields.target.part !== proposal.target.part)) {
+      throw new Error('板卡确认内容与会话提案不一致，请重新核对。')
+    }
+    const review = reviewDraft(draft, fields)
     if (confirm && !review.ready) throw new Error('板卡确认条件已变更，请重新核对。')
     if (!review.ready) return review
     const previewToken = boardDigest(JSON.stringify({
@@ -163,16 +210,19 @@ export function registerBoardImportIpc(ipc: BoardImportIpc, deps: BoardImportDep
       target: review.selectedTarget, difference: review.difference, unavailable: review.previousSnapshotUnavailable,
     }))
     if (!confirm) return { ...review, previewToken }
-    if (!deps.canSave(event)) throw new Error('当前工作区为只读，无法保存板卡。')
+    if (!deps.canSave(event) || draft.canSave?.() === false) throw new Error('当前会话为只读或处于计划模式，无法保存板卡。')
     if (input['previewToken'] !== previewToken) throw new Error('板卡预览已变更，请重新核对后保存。')
     const saved = saveBoardImport(draft.source, draft.report, fields, review)
-    boardDrafts.delete(event.sender)
+    const drafts = proposal === undefined ? boardDrafts : proposalDrafts
+    drafts.delete(event.sender)
     return { ...review, saved }
   })
   ipc.handle('desktop:board-import-discard', (event, raw: unknown) => {
     const { projectRoot, id } = boardInput(raw)
     if (!deps.isFrame(event)) return
-    const draft = boardDrafts.get(event.sender)
-    if (draft?.id === id && draft?.projectRoot === projectRoot) boardDrafts.delete(event.sender)
+    for (const drafts of [boardDrafts, proposalDrafts]) {
+      const draft = drafts.get(event.sender)
+      if (draft?.id === id && draft?.projectRoot === projectRoot) drafts.delete(event.sender)
+    }
   })
 }

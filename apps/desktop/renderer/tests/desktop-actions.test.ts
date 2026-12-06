@@ -4,6 +4,7 @@ import dshManifest from '../../../../vendor/dsh-frontend/manifest.json'
 import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import { createDshTransport, reasoningEffortLabel, type SessionStateSnapshot } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
+import { nativeOpenTransport } from '../src/adapters/desktop-client/native-open'
 
 const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [],
   agentPreset: 'mcu', agentPresetLocked: false, agentPresetReusable: true,
@@ -31,6 +32,42 @@ function boundedView(c: CodingView, records: readonly CodingJournalRecord[]): Co
 }
 
 describe('DSH transport actions', () => {
+  it('opens an inactive session directory using its registered workspace on Windows', async () => {
+    const open = vi.fn(async (_input: Record<string, unknown>) => true)
+    const bridge = { getView: async () => view(coding), onView: () => () => {},
+      codingAction: async () => { throw new Error('native open must not change sessions') }, nativeOpen: open,
+      listWorkspaces: async () => [
+        { workspaceId: 'ws-parent', path: 'D:/Project', title: 'Parent' },
+        { workspaceId: 'ws-project', path: 'D:/Project/12345', title: 'Project' },
+      ] }
+    const carrier = createDshTransport(bridge)
+    const context = { hostInstanceId: 'host', workspaceId: 'ws-a', sessionId: coding.sessionId }
+    const menu = nativeOpenTransport(bridge, () => context, carrier.rpc)
+    try {
+      const path = 'd:\\project\\12345'
+      const response = await menu.fetch('open-in-app/open', { method: 'POST', body: JSON.stringify({ app: 'explorer', path }) })
+      expect(response.status).toBe(204)
+      expect(open).toHaveBeenCalledExactlyOnceWith({ kind: 'open', context: { ...context, workspaceId: 'ws-project' }, app: 'explorer', path })
+    } finally { carrier.dispose() }
+  })
+
+  it('reports a refused open and keeps unregistered absolute paths away from the native bridge', async () => {
+    const open = vi.fn(async (_input: Record<string, unknown>) => false)
+    const bridge = { getView: async () => view(coding), onView: () => () => {},
+      codingAction: async () => { throw new Error('native open must not change sessions') }, nativeOpen: open }
+    const carrier = createDshTransport(bridge)
+    try {
+      const openPath = (path: string) => carrier.rpc.call('/api', 'session/openWorkspacePath', { args: { path } })
+      await expect(openPath('D:/not-registered')).resolves.toMatchObject({ ok: false })
+      expect(open).not.toHaveBeenCalled()
+      await expect(openPath('C:/a')).resolves.toMatchObject({ ok: false, error: { code: 'workspace/busy' } })
+      const menu = nativeOpenTransport(bridge, () => undefined, carrier.rpc)
+      const response = await menu.fetch('open-in-app/open', { method: 'POST', body: JSON.stringify({ app: 'explorer', path: 'C:/a' }) })
+      expect(response.status).toBe(409)
+      expect(open).toHaveBeenCalledTimes(2)
+    } finally { carrier.dispose() }
+  })
+
   it('appends a subagent result on the same follow stream after it leaves the queue', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const state = (status: 'queued' | 'running' | 'completed') => {
@@ -2933,7 +2970,8 @@ describe('DSH transport actions', () => {
   it('passes a pasted Windows netlist path without granting paths from session references', async () => {
     const boardImportPath = String.raw`D:\Work Space\普冉 START V2.NeT`
     const action = vi.fn(async (_input: CodingAction) => ({ sessionId: coding.sessionId }))
-    const query = vi.fn(async () => ({ kind: 'resolveReferences' as const, text: boardImportPath, sources: [] }))
+    const intakeLine = `Altium 网表：${boardImportPath}`
+    const query = vi.fn(async () => ({ kind: 'resolveReferences' as const, text: intakeLine, sources: [] }))
     const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {}, codingAction: action, codingQuery: query })
     try {
       await carrier.ready
@@ -2945,6 +2983,11 @@ describe('DSH transport actions', () => {
       expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', text: raw, boardImportPath }))
       expect(await prompt('netlist-two', boardImportPath)).toMatchObject({ ok: true })
       expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', boardImportPath }))
+      const draft = `请帮我确认 MCU 位号。\n\n${intakeLine}`
+      expect(await prompt('netlist-file-intake', draft)).toMatchObject({ ok: true })
+      expect(action).toHaveBeenLastCalledWith(expect.objectContaining({ kind: 'prompt', text: draft, boardImportPath }))
+      expect(await prompt('netlist-ambiguous', `${draft}\n${intakeLine}`)).toMatchObject({ ok: true })
+      expect(action.mock.lastCall?.[0]).not.toHaveProperty('boardImportPath')
       expect(await prompt('netlist-reference', 'Check @[Prior](dsh-session:ws-b:old).')).toMatchObject({ ok: true })
       expect(action.mock.lastCall?.[0]).not.toHaveProperty('boardImportPath')
       expect(await prompt('netlist-unc', String.raw`\\server\share\board.NET`)).toMatchObject({ ok: true })

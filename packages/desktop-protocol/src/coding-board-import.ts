@@ -2,9 +2,19 @@ import { child, enumAt, fail, idAt, intAt, recordAt, stringAt } from './validati
 
 export const BOARD_IMPORT_CHUNK_BYTES = 4 * 1024 * 1024
 export const BOARD_SOURCE_LIMIT = 8 * 1024 * 1024
+export const BOARD_IMPORT_DRAFT_PREFIX = 'Altium 网表：'
+
+export interface CodingBoardBindingProposal {
+  readonly id: string
+  readonly detailsRevision: string
+  readonly componentRef: string
+  readonly target: { readonly path: string; readonly toolchain: string; readonly selector: string | null; readonly part?: string }
+  readonly boardName: string
+  readonly boardRevision: string
+}
 
 export type CodingBoardImportView = { readonly id: string; readonly fileName: string } & (
-  | { readonly status: 'ready'; readonly componentCount: number; readonly netCount: number }
+  | { readonly status: 'ready'; readonly componentCount: number; readonly netCount: number; readonly bindingProposal?: CodingBoardBindingProposal }
   | { readonly status: 'error'; readonly message: string }
 )
 
@@ -26,6 +36,11 @@ export function isBoardImportPath(path: unknown): path is string {
 
 /** Extract a single path from the compose box, before any session references are expanded. */
 export function boardImportPathFromText(text: string): string | undefined {
+  const lines = text.split(/\r?\n/u).filter(line => line.startsWith(BOARD_IMPORT_DRAFT_PREFIX))
+  if (lines.length > 0) {
+    const path = lines.length === 1 ? lines[0]?.slice(BOARD_IMPORT_DRAFT_PREFIX.length).trim() : undefined
+    return isBoardImportPath(path) ? path : undefined
+  }
   const value = text.trim().replace(/^(?:(?:请|帮我|请帮我)\s*)?(?:解析(?:一下)?(?:\s*(?:Altium\s*)?网表)?|导入(?:\s*(?:Altium\s*)?网表)?|网表(?:路径)?|(?:parse|import)\s+(?:the\s+)?(?:Altium\s+)?netlist)(?:[\s:：]+|(?=["'`“]))/iu, '')
   const quoted = /^(?:"([^"]+)"|'([^']+)'|`([^`]+)`|“([^”]+)”)[。.!！]?$/u.exec(value)
   const path = quoted === null ? value : quoted.slice(1).find(item => item !== undefined)
@@ -45,7 +60,40 @@ export function codingBoardImportViewAt(value: unknown, path: string): CodingBoa
   return status === 'error'
     ? { status, id, fileName, message: stringAt(row['message'], child(path, 'message'), { min: 1, max: 512 }) }
     : { status, id, fileName, componentCount: intAt(row['componentCount'], child(path, 'componentCount'), { min: 0 }),
-      netCount: intAt(row['netCount'], child(path, 'netCount'), { min: 0 }) }
+      netCount: intAt(row['netCount'], child(path, 'netCount'), { min: 0 }),
+      ...(row['bindingProposal'] === undefined ? {} : {
+        bindingProposal: codingBoardBindingProposalAt(row['bindingProposal'], child(path, 'bindingProposal')),
+      }) }
+}
+
+export function codingBoardBindingProposalAt(value: unknown, path: string): CodingBoardBindingProposal {
+  const row = recordAt(value, path)
+  const targetPath = child(path, 'target')
+  const target = recordAt(row['target'], targetPath)
+  const id = idAt(row['id'], child(path, 'id'))
+  if (!/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(id)) {
+    fail(child(path, 'id'), 'invalid board proposal ID')
+  }
+  const detailsRevision = stringAt(row['detailsRevision'], child(path, 'detailsRevision'), { min: 71, max: 71 })
+  if (!/^sha256:[a-f0-9]{64}$/u.test(detailsRevision)) fail(child(path, 'detailsRevision'), 'invalid project revision')
+  const label = (input: unknown, field: string, max = 256): string => {
+    const result = stringAt(input, field, { max })
+    // oxlint-disable-next-line no-control-regex -- proposal fields are single-line values.
+    if (result.trim() === '' || /[\u0000-\u001f\u007f]/u.test(result)) fail(field, 'expected a single-line value')
+    return result
+  }
+  return {
+    id, detailsRevision,
+    componentRef: label(row['componentRef'], child(path, 'componentRef')),
+    boardName: label(row['boardName'], child(path, 'boardName')),
+    boardRevision: label(row['boardRevision'], child(path, 'boardRevision')),
+    target: {
+      path: label(target['path'], child(targetPath, 'path'), 1024),
+      toolchain: label(target['toolchain'], child(targetPath, 'toolchain')),
+      selector: target['selector'] === null ? null : label(target['selector'], child(targetPath, 'selector')),
+      ...(target['part'] === undefined ? {} : { part: label(target['part'], child(targetPath, 'part')) }),
+    },
+  }
 }
 
 export function codingBoardImportChunkAt(value: unknown, path: string): CodingBoardImportChunk {

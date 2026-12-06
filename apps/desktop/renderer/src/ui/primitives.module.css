@@ -279,6 +279,22 @@
   font-size: var(--mcu-font-secondary);
 }
 
+.checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mcu-space-2);
+  min-height: var(--mcu-control);
+  color: var(--mcu-ink);
+  font-size: var(--mcu-font-secondary);
+  line-height: var(--mcu-leading-caption);
+}
+
+.checkbox > input {
+  flex: none;
+  margin: 0;
+  accent-color: var(--mcu-accent);
+}
+
 /* ---------- Focus / motion ---------- */
 .button:focus-visible,
 .iconButton:focus-visible,
@@ -286,7 +302,8 @@
 .input:focus-visible,
 .textarea:focus-visible,
 .select:focus-visible,
-.disclosureSummary:focus-visible {
+.disclosureSummary:focus-visible,
+.checkbox > input:focus-visible {
   outline: 1.5px solid var(--dsw-focus-ring-color, var(--mcu-accent));
   outline-offset: 2px;
 }

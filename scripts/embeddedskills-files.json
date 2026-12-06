@@ -13,7 +13,7 @@
     "MCU-STUDIO.md": {"origin":"local","sha256":"3971137bea5337b1f74af8a168f719111ee8dbb76eece6296d14e0f866d546d7"},
     "README.en.md": {"origin":"adapted","sha256":"d31e649c064a077a21005cbdfeb56dedd915981b5641adb037eb11db50ee718a"},
     "README.md": {"origin":"adapted","sha256":"b2989cfc117e52d4ec65a22330ed04b76d4fac51f2e2c4641b4391fd7f4d7bce"},
-    "altium-board-import/SKILL.md": {"origin":"local","sha256":"f04d1677e9e0263cf9d91d7b45a67d9f63e999cf3d90d935bd6ceef170859b86"},
+    "altium-board-import/SKILL.md": {"origin":"local","sha256":"c8f0859687d1eaa6ef25f3d4435a137c6eb8f30e2e38a9bebd4e0c01a901d27e"},
     "can-bus/README.md": {"origin":"adapted","sha256":"4e6f23bf788def30a0c0aa29409422523a513d145b097a96f91c79ff8f889617"},
     "can-bus/SKILL.md": {"origin":"adapted","sha256":"9b738659849a62fc0f89a0a9839f3bf9d36a74eef021db1f05a7cc3c9b8678e3"},
     "can-bus/config.example.json": {"origin":"upstream","sha256":"bdb8be14f86d559098d30d91f2257ba5c9d4d7af5a4e59182139a10266c4493d"},

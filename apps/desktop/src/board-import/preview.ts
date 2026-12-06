@@ -5,7 +5,7 @@ import {
 import type { KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
 import { readProjectDetailsSnapshot } from '../project-config.js'
 import { compareBoardSnapshots } from './difference.js'
-import { readBoardMcuConnections } from './mcu-connections.js'
+import { matchesLockedBuildDevice, readBoardMcuConnections } from './mcu-connections.js'
 import type { BoardImportContext, BoardImportFields, BoardImportReview } from './preview-contract.js'
 
 export const emptyBoardImportFields: BoardImportFields = {
@@ -60,12 +60,24 @@ export function reviewBoardImport(
   const component = connections?.status === 'ready' ? connections.component : undefined
   const footprint = component === undefined ? undefined : packageCode(component.footprint) ?? packageCode(component.description)
   const packageName = confirmedHardware === null ? undefined : packageCode(confirmedHardware.packageName)
-  const componentProblem = footprint !== undefined && packageName !== undefined && footprint !== packageName
+  const exportedPart = component?.partType.trim() ?? ''
+  // Free-form symbol labels are not part numbers. A device-like identifier must agree with the project.
+  const explicitPart = /^(?=[a-z0-9.-]*\d)[a-z][a-z0-9.-]+$/iu.test(exportedPart)
+    && packageCode(exportedPart) === undefined
+    && !/^(?:mcu|uc|cpu|ic|soc|dut)(?:[-.]?\d+|[-.]?\d+pin)$/iu.test(exportedPart)
+  let componentProblem = footprint !== undefined && packageName !== undefined && footprint !== packageName
     ? `${component!.ref} 的网表封装为 ${footprint}，工程 MCU 封装为 ${packageName}。` : undefined
+  if (componentProblem === undefined && explicitPart && confirmedHardware !== null
+    && !matchesBuildPart(exportedPart, confirmedHardware.part)
+    && !matchesLockedBuildDevice(projectRoot, store, confirmedHardware, exportedPart)) {
+    componentProblem = `${input.componentRef} 的网表器件为 ${exportedPart}，工程已确认的 MCU 为 ${confirmedHardware.part}。`
+  }
   let targetProblem: string | undefined
   if (input.target !== null && (target === undefined || input.target.part !== undefined && input.target.part !== target.part)) {
     targetProblem = '构建目标已变更或不可用，请重新选择。'
-  } else if (target?.part && confirmedHardware !== null && !matchesBuildPart(target.part, confirmedHardware.part)) {
+  } else if (target?.part && confirmedHardware !== null
+    && !matchesBuildPart(target.part, confirmedHardware.part)
+    && !matchesLockedBuildDevice(projectRoot, store, confirmedHardware, target.part)) {
     targetProblem = `构建目标器件为 ${target.part}，工程已确认的 MCU 为 ${confirmedHardware.part}。`
   }
   const scopeBasis = report?.scope === 'document' ? 'document-report' : !input.scopeConfirmed ? 'unknown'

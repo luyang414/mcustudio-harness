@@ -28,6 +28,13 @@ export function TextInput({ className, ...rest }: InputHTMLAttributes<HTMLInputE
   return <input {...rest} className={cx(css.input, className)} />
 }
 
+export function Checkbox({ label, className, ...rest }: Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> & { label: ReactNode }) {
+  return <label className={cx(css.checkbox, className)}>
+    <input {...rest} type="checkbox" />
+    <span>{label}</span>
+  </label>
+}
+
 /** Token-styled multiline input. */
 export function TextArea({ className, ...rest }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
   return <textarea {...rest} className={cx(css.textarea, className)} />

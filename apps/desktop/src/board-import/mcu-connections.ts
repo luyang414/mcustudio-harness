@@ -3,7 +3,9 @@ import {
   KnowledgeSkillStoreError,
   KnowledgeViewError,
   readInstalledKnowledgePins,
+  readInstalledProjectDevice,
   readProjectKnowledgeLock,
+  type KnowledgeSkillPin,
   type KnowledgeSkillStore,
   type PinViewData,
   type PinViewItem,
@@ -42,7 +44,13 @@ export type BoardMcuConnections =
     readonly pins: readonly BoardMcuPin[]
   }
 
-function readProjectPins(workspaceRoot: string, store: KnowledgeSkillStore): PinViewData | UnavailableKnowledge {
+interface BoardProjectMcu {
+  readonly pin: KnowledgeSkillPin
+  readonly part: string
+  readonly packageName: string
+}
+
+function readProjectMcu(workspaceRoot: string): BoardProjectMcu | UnavailableKnowledge {
   const lock = readProjectKnowledgeLock(workspaceRoot)
   if (lock.status === 'invalid') {
     return { status: 'unavailable', code: 'project_knowledge_invalid', ...(lock.problem ? { detail: lock.problem } : {}) }
@@ -53,14 +61,35 @@ function readProjectPins(workspaceRoot: string, store: KnowledgeSkillStore): Pin
   if (pin === undefined || lock.part === undefined || lock.packageName === undefined) {
     return { status: 'unavailable', code: 'project_knowledge_unbound' }
   }
+  return { pin, part: lock.part, packageName: lock.packageName }
+}
+
+function readProjectPins(workspaceRoot: string, store: KnowledgeSkillStore): PinViewData | UnavailableKnowledge {
+  const mcu = readProjectMcu(workspaceRoot)
+  if ('status' in mcu) return mcu
   try {
-    return readInstalledKnowledgePins(store, pin, { part: lock.part, packageName: lock.packageName })
+    return readInstalledKnowledgePins(store, mcu.pin, mcu)
   } catch (error) {
     return {
       status: 'unavailable',
       code: error instanceof KnowledgeSkillStoreError || error instanceof KnowledgeViewError ? error.code : 'project_pin_read_failed',
       detail: error instanceof Error ? error.message : String(error),
     }
+  }
+}
+
+export function matchesLockedBuildDevice(
+  workspaceRoot: string,
+  store: KnowledgeSkillStore,
+  hardware: Pick<BoardProjectMcu, 'part' | 'packageName'>,
+  device: string,
+): boolean {
+  const mcu = readProjectMcu(workspaceRoot)
+  if ('status' in mcu || mcu.part !== hardware.part || mcu.packageName !== hardware.packageName) return false
+  try {
+    return readInstalledProjectDevice(store, mcu.pin, mcu)?.toLowerCase() === device.toLowerCase()
+  } catch {
+    return false
   }
 }
 

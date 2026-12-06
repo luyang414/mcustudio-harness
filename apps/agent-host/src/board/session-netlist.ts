@@ -1,7 +1,15 @@
 import { randomUUID } from 'node:crypto'
 import { basename, win32 } from 'node:path'
-import { BOARD_IMPORT_CHUNK_BYTES, isBoardImportPath, type CodingBoardImportChunk, type CodingBoardImportView } from '@mcustudio/desktop-protocol'
-import { collectBoardPinConnections, loadBoardNetlist, type BoardNetlistSource } from '@mcustudio/board'
+import {
+  BOARD_IMPORT_CHUNK_BYTES, codingBoardBindingProposalAt, isBoardImportPath,
+  type CodingBoardBindingProposal, type CodingBoardImportChunk, type CodingBoardImportView,
+} from '@mcustudio/desktop-protocol'
+import {
+  collectBoardPinConnections, inspectProjectBuildTargets, loadBoardNetlist, readBoardBuildTarget, sameBuildTarget,
+  type BoardNetlistSource,
+} from '@mcustudio/board'
+import { readInstalledProjectDevice, readProjectKnowledgeLock, type KnowledgeSkillStore } from '../knowledge/index.js'
+import { readProjectConfig } from '../project-config.js'
 
 export interface SessionNetlist {
   readonly view: CodingBoardImportView
@@ -34,13 +42,81 @@ export function sessionNetlistChunk(draft: SessionNetlist, index: number): Codin
 }
 
 export function netlistContext(draft: SessionNetlist, savedSourceDigest?: string): string {
-  const summary = 'Session Altium netlist preview (data): ' + JSON.stringify({ ...draft.view, id: undefined })
+  const view = draft.view
+  const summary = 'Session Altium netlist preview (data): ' + JSON.stringify(view.status === 'ready'
+    ? { ...view, id: undefined, bindingProposal: undefined } : { ...view, id: undefined })
   if (draft.view.status === 'error') return summary + '. Explain the parse failure and ask for a corrected local path or Altium Protel2 export.'
   const sameSourceSaved = savedSourceDigest !== undefined && savedSourceDigest === draft.source?.sha256
   return summary
     + (sameSourceSaved ? '. The project has a saved binding from the same source. Use mcu_board for applicable build targets.'
-      : '. For connection questions use mcu_netlist. To bind the preview, the user can use 关联板卡 beside the composer.')
+      : view.status === 'ready' && view.bindingProposal !== undefined
+        ? '. A board binding proposal was prepared. Follow the altium-board-import Skill if the user requests an update or retry.'
+        : '. For connection questions use mcu_netlist. For board import or binding follow the altium-board-import Skill.')
     + ' Never treat unlisted pins as NC. Resolve GPIO and alternate functions separately with the confirmed device and package.'
+}
+
+export function sessionBoardBindingTool(deps: {
+  workspaceRoot: string
+  store: KnowledgeSkillStore | undefined
+  current: () => SessionNetlist | undefined
+  canPrepare: () => boolean
+  publish: (draft: SessionNetlist, proposal: CodingBoardBindingProposal) => boolean
+}) {
+  const label = { type: 'string', minLength: 1, maxLength: 256 }
+  const run = (input: Record<string, unknown>) => {
+    const draft = deps.current()
+    if (draft?.view.status !== 'ready' || draft.source === undefined) throw new Error('当前会话没有解析成功的 Altium 网表。')
+    const { detailsRevision } = readProjectConfig(deps.workspaceRoot)
+    const lock = readProjectKnowledgeLock(deps.workspaceRoot)
+    const hardware = lock.status === 'invalid' || lock.part === undefined || lock.packageName === undefined
+      ? null : { part: lock.part, packageName: lock.packageName }
+    const targets = inspectProjectBuildTargets(deps.workspaceRoot).filter(row => readBoardBuildTarget(row) !== undefined)
+    if (Object.keys(input).length === 0) {
+      const pins = lock.skills.filter(pin => pin.skillId.startsWith('kb-mcu-'))
+      let deviceAlias: string | undefined
+      if (hardware !== null && pins.length === 1 && deps.store !== undefined) {
+        try { deviceAlias = readInstalledProjectDevice(deps.store, pins[0]!, hardware) } catch { /* No verified alias. */ }
+      }
+      return { status: 'candidates', fileName: draft.source.fileName, hardware, deviceAlias, targets, canPrepare: deps.canPrepare() }
+    }
+    if (!deps.canPrepare()) throw new Error('当前会话无法提交板卡确认卡。')
+    if (hardware === null || detailsRevision === undefined) throw new Error('请在工程资料中确认 MCU 完整料号和封装。')
+    const requested = readBoardBuildTarget(input['target'])
+    const target = requested === undefined ? undefined
+      : targets.find(row => sameBuildTarget(row, requested) && (requested.part === undefined || requested.part === row.part))
+    if (target === undefined) throw new Error('构建目标已变更或不可用，请重新核对。')
+    const proposal = codingBoardBindingProposalAt({
+      id: randomUUID(), detailsRevision, target, componentRef: input['componentRef'],
+      boardName: input['boardName'], boardRevision: input['boardRevision'],
+    }, 'mcu_prepare_board_binding')
+    if (!draft.source.netlist.components.some(row => row.ref === proposal.componentRef)) {
+      throw new Error('当前网表中没有此位号，请重新核对。')
+    }
+    if (!deps.publish(draft, proposal)) throw new Error('会话或网表预览已切换。')
+    return { status: 'awaiting-confirmation', proposalId: proposal.id }
+  }
+  return {
+    name: 'mcu_prepare_board_binding',
+    label: 'Prepare Board Binding',
+    description: 'Read confirmed project hardware and build targets with an empty object. Provide all four fields to prepare a confirmation card for the current Altium netlist. Only the user can confirm and save.',
+    parameters: {
+      type: 'object', additionalProperties: false,
+      properties: {
+        componentRef: label, boardName: label, boardRevision: label,
+        target: {
+          type: 'object', additionalProperties: false, required: ['path', 'toolchain', 'selector'],
+          properties: {
+            path: { ...label, maxLength: 1024 }, toolchain: label, selector: { type: ['string', 'null'] }, part: label,
+          },
+        },
+      },
+    } as never,
+    async execute(_toolCallId: string, input: Record<string, unknown>, signal?: AbortSignal) {
+      signal?.throwIfAborted()
+      const receipt = run(input)
+      return { content: [{ type: 'text' as const, text: JSON.stringify(receipt) }], details: receipt }
+    },
+  }
 }
 
 export function sessionNetlistTool(current: () => SessionNetlist | undefined) {

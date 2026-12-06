@@ -10,6 +10,7 @@ import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import type { ProjectSkillFile, ProjectSkillManifest } from './project-skills.js'
 import type { KnowledgeReferencePin, KnowledgeSkillEntry, KnowledgeSkillStore } from './skill-store.js'
+import { readVerifiedSkillText } from './source-tools.js'
 import { activePath, resolveClock, validateClockValues } from './clock-resolve.generated.js'
 
 export type PinKind = 'gpio' | 'power' | 'ground' | 'nc' | 'reserved'
@@ -783,4 +784,24 @@ export function readInstalledKnowledgePins(
   }
   store.requireAvailable(pin)
   return data
+}
+
+/** Read the generator's device name for an exact part and package from a locked series profile. */
+export function readInstalledProjectDevice(
+  store: KnowledgeSkillStore,
+  pin: KnowledgeReferencePin,
+  { part, packageName }: Pick<KnowledgeViewOptions, 'part' | 'packageName'>,
+): string | undefined {
+  const entry = store.requireAvailable(pin)
+  const manifest = store.manifest(entry)
+  const series = asString(manifest.target['series'])
+  if (manifest.target['kind'] !== 'mcu-series' || series === undefined || !/^[A-Za-z0-9_-]+$/u.test(series)) return undefined
+  requireTargetPart(manifest, part)
+  const path = `references/knowledge/project/profiles/${series}.json`
+  const profile = asRecord(JSON.parse(readVerifiedSkillText(store.directory(entry), manifest, path).text))
+  if (profile?.['profileFormat'] !== 'mcu-project-profile/1' || profile['series'] !== series) return undefined
+  const partProfile = asRecord(asRecord(profile['parts'])?.[part])
+  if (partProfile?.['package'] !== packageName) return undefined
+  store.requireAvailable(pin)
+  return asString(partProfile['device'])
 }

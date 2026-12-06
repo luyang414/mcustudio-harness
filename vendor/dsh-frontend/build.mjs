@@ -19,8 +19,9 @@ import { terminalDiagnosticOverlay } from './terminal-diagnostics.mjs'
 import { turnChangesHistoryOverlay } from './turn-changes-history.mjs'
 import { deliverableCardsOverlay } from './deliverable-cards.mjs'
 import { promptTemplateSaveOverlay } from './prompt-template-save.mjs'
+import { boardNetlistIntakeOverlay } from './board-netlist-intake.mjs'
 
-const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay]
+const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay]
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -51,7 +52,7 @@ const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/C
 const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
 const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
-  projectView, sessionBoardImport,
+  projectView, sessionBoardImport, boardNetlistIntakeOverlay.input,
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/binding.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/BoardImportDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),
@@ -193,8 +194,8 @@ function browserInputs({ shell = false } = {}) {
         let text = replaceOnce(readFileSync(id, 'utf8'), "if (!ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue",
           "if (!('localDshHost' in globalThis) && !ctx.configForms.developerTools.enabled.getSnapshot() && entry.options.id === TRAJECTORY_VIEW_ID) continue")
         text = replaceOnce(text, '  const viewTabs =', `  if (globalThis.localDshHost?.studioDesktop) {
-    ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
-      name: 'conversation.composer.dock', id: 'mcu-board-import', order: -1,
+    ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+      name: 'conversation.input.dock', id: 'mcu-board-import', order: 15,
       inject: sessionId => ({ sessionId }),
     }, SessionBoardImport))
     function McuProjectTabTitle({ useTabInfo }: any) {
@@ -564,7 +565,8 @@ import { ChangesReviewIcon as ChangesReviewGuideIcon } from ${JSON.stringify(nor
         return `import { useLiveSubagentStatus } from ${JSON.stringify(liveSubagentHook)}\nimport { recordedSubagentStatus } from ${JSON.stringify(liveSubagentSource)}\n${text}`
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/InputBar.tsx') {
-        return replaceOnce(readFileSync(id, 'utf8'), '<ContextMeter useProjection={useProjection} t={t} />',
+        const text = boardNetlistIntakeOverlay.apply(file, readFileSync(id, 'utf8').replaceAll('\r\n', '\n'))
+        return replaceOnce(text, '<ContextMeter useProjection={useProjection} t={t} />',
           '<ContextMeter useProjection={useProjection} t={t} localSessionId={sessionId} />')
       }
       if (file === 'packages/client/ui-conversation/src/client/skeleton/ContextMeter.tsx') {

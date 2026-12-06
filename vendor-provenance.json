@@ -587,7 +587,7 @@
       "id": "DSH-024",
       "sourceRepo": "DSH",
       "sourceCommit": "9c2670d3bce5275e0d1610272958121af87787bb",
-      "worktreeDiff": "上游源码基线同步到 0.2.2-rc.5。本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。工程模板与知识库沿用原 DSH 插槽。知识库的侧栏入口、主面板与导航监听由第一方模块注册，构建按 ui-conversation 的上游目标注入，并核对产物中的注册调用。MCU 会话通过输入框原有插槽展示网表预览和板卡关联入口。粘贴单个本机 Altium 网表时，输入框插入路径文本并走会话解析。主动跟随先显示落盘历史，再由权威快照接管；实时补洞丢弃被替换窗口的前插页。侧栏提供直接改名和被动历史预览，预览按首帧代次分页并保留已读消息。导航恢复区分归档、空白和无保存选择，已有工程窗口接收指定会话，发起窗口恢复原选择。输入框按会话地址保留未发送附件，并按归属移交或释放。聊天文件链接的路径标签缩短为文件名和行号后缀。 本地 Coding Host 允许符合条件的构建显式授权会话内复用，沿用原审批卡和确认通道。",
+      "worktreeDiff": "上游源码基线同步到 0.2.2-rc.5。本地改动和生成契约见 vendor/dsh-frontend/manifest.json 与 build.mjs。工程模板与知识库沿用原 DSH 插槽。知识库的侧栏入口、主面板与导航监听由第一方模块注册，构建按 ui-conversation 的上游目标注入，并核对产物中的注册调用。MCU 会话通过输入框原有插槽展示网表预览和板卡关联入口。选取、拖放或粘贴单个本机 Altium 网表时，输入框保留其他附件并插入路径文本，提交时走会话解析。主动跟随先显示落盘历史，再由权威快照接管；实时补洞丢弃被替换窗口的前插页。侧栏提供直接改名和被动历史预览，预览按首帧代次分页并保留已读消息。导航恢复区分归档、空白和无保存选择，已有工程窗口接收指定会话，发起窗口恢复原选择。输入框按会话地址保留未发送附件，并按归属移交或释放。聊天文件链接的路径标签缩短为文件名和行号后缀。 本地 Coding Host 允许符合条件的构建显式授权会话内复用，沿用原审批卡和确认通道。",
       "sourcePath": [
         "apps/web/index.html",
         "packages/client/",
@@ -596,6 +596,10 @@
         "packages/api/session-controller/src/client/transport.ts",
         "packages/client/ui-conversation/src/client/apply.ts",
         "packages/client/ui-conversation/src/client/input/hub.ts",
+        "packages/client/ui-conversation/src/client/skeleton/InputBar.tsx",
+        "packages/client/ui-conversation/src/client/input/editor/keymap.ts",
+        "packages/client/ui-conversation/src/client/input/editor/view-binding.ts",
+        "packages/client/ui-conversation/src/client/contract/draft-editor.ts",
         "packages/client/ui-conversation/src/client/service.ts",
         "packages/client/ui-sidebar-terminal/src/client/index.ts",
         "packages/client/ui-sidebar-terminal/src/client/terminal.tsx",
@@ -644,7 +648,9 @@
         "tests/dsh-stats.test.ts",
         "vendor/dsh-frontend/turn-changes-history.mjs",
         "vendor/dsh-frontend/deliverable-cards.mjs",
-        "vendor/dsh-frontend/prompt-template-save.mjs"
+        "vendor/dsh-frontend/prompt-template-save.mjs",
+        "vendor/dsh-frontend/board-netlist-intake.mjs",
+        "apps/desktop/renderer/src/mcu/board-netlist-intake.ts"
       ],
       "kind": "port",
       "changeSummary": "从原 HTML 和注册图构建整个保留的客户端；保留真实 Cordis 注册、插槽、CSS、懒加载包与 worker。产品名、运行状态图标、Shell 设置挂载和窗口键盘在本地适配。本地 Host 装配不注册上游 Web 预览版声明，继续复用原模型设置、目录选择、工具 Diff、终端与审批组件。文件树、预览和原版 @ 文件引用经本地读取协议接 Host；原版文件选择与附件卡经本地上传钩子、会话收据及 Pi 历史接 Host，不开放网络上传或磁盘路径；编辑结果提供实际前后快照，项目命令提供实时输出与真实退出码。本地构建向原 BashRow、子智能体卡片和上下文仪表注入精确登记的数据订阅，原组件源码不变；子任务状态不重置会话历史，已保存的任务和报告可分别读取；命令停止后保留已收到输出，原版斜杠菜单的 /compact 调用 Pi 压缩。确认经原 Remote waterfall 绑定当前实例、工作区、会话及轮次。原 Typert 浏览器描述符以生成源码输入随仓库保存；同一入口可显式使用内存预览或经隔离 Electron 桥连接支持只读/工作区写的 Coding Host，两者均不启动上游 Host。原审批卡显示本次工作区隔离或一次当前用户权限、无 OS 文件隔离、原因和实际命令；原命令卡区分默认会话权限与本次命令权限。 原终端 Remote 接 Electron 独立 PTY 与屏幕回放；选区通过文档预览插槽调用原版编辑器引用能力；原模型设置保存默认路由的加密凭据。Windows 安装版默认用预构建的静态路由启动原版工作台。DSH 会话缓存标识包含工作区，边界处还原 Pi 会话 ID；复用原版空白会话请求并保留已有历史。完整会话目录保留所有已登记工作区的归属与顺序；侧栏读取 Pi 的实际摘要时间，未知时间不显示相对年份。 原权限目录接支持模式与真实工具切换，保留只读启动上限；标题与权限通过持续元数据投影更新，原重命名菜单接 Host；新会话欢迎标题隐藏但保留占位；保留原 composer 会话统计组件和上下文仪表，不增加独立固定状态浮层，累计已校验的 token 用量桶，未测计时保持未知；从 Pi 真实重试事件恢复原版重试卡和统计，历史未知退避时长保持未知，统计通过本地失败元数据计入非零命令退出而保留终端正文；实际执行权限在原命令输出中独立显示，运行、停止和历史均保留。 恢复原消息反馈、原生应用打开与实验统计模块，接本地反馈持久化、真实计费桶、会话分支、三档权限和模型推理默认菜单；原顶部轨迹与视图导航恢复。 原版复制接限额本地剪贴板写入；更多视图无折叠项时保持导航可用；标准模式空白会话重载恢复，文件引用按钮保持单行；统计表保留原组件，使用可读列宽和横向滚动，窄窗口下不挤压数字或重叠步骤标签；内存预览返回空应用目录，不发起网络请求或系统启动。 八语言产品文案在构建层统一覆盖，保留内部 ID、模型标识、源码 hash 与许可；裁掉未接能力的 Session Log 上传设置，普通构建写入前强制核验来源。 原版 Composer 的 goal/plan 定义接有界 Pi 续跑与会话级计划工具集，GoalBar 状态实时同步，计划卡全文从当前会话历史读取；日志控制器通过固定本地导出钩子接系统保存对话框和 Markdown 复制，八语言弹窗反映实际本地保存。 本地增加 DSH 文件页 Git 状态、差异与逐文件撤回面板；队列恢复面板显示持久化原文、真实恢复状态、复制与版本绑定确认，不自动补发状态未知消息。原 Remote 已接结构化提问、只读会话搜索/引用、Pi 技能、结果观察与非敏感设置文档；本地新增源码及覆盖哈希登记在 manifest。 搜索区分扫描上限与读取失败；计划历史翻页绑定持久化代次；本轮撤回由主进程确认，迟到回执仅保留计数或结果状态。原版 ModelRow 及其输入与推理控件复用于现有 Pi 模型的高级配置，固定模型 ID，目录能力和应用覆盖分开读取。本地 Host 恢复 Agent 预设的新会话 chip、会话头标签和内置预设设置页，读取 Host 名册与用户默认；Creator 与插件作者入口在本地构建裁掉；内置预设帮助按本地实际能力覆盖，标准模式不再介绍未接入的工作流、插件管理和 PTC。 原改动卡与审查页经第一方构建覆盖区分历史快照的缺失、损坏、保存失败和比较超限，并展示观察到的轮次差异。 DSH 终端和预览组件接入经过本地路径校验的编译诊断源码跳转。 原回答末尾文件卡接有作用域的只读预览和可用性检查。用户消息新增保存为 Prompt 模板入口，并与设置共用编辑器。",

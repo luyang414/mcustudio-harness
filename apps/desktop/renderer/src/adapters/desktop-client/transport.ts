@@ -1457,18 +1457,34 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           const live = await opening(signal)
           if (api.nativeOpen === undefined || typeof request['path'] !== 'string') return unavailable()
           const requested = request['path']
-          const normalized = requested.replaceAll('\\', '/').replace(/\/+$/u, '')
-          const owner = (await workspaceCatalog(live.coding)).find(item => {
-            const root = item.path.replaceAll('\\', '/').replace(/\/+$/u, '')
-            return normalized === root || normalized.startsWith(`${root}/`)
-          })
-          const context = owner === undefined ? live.context : { ...live.context, workspaceId: owner.workspaceId }
-          const value = await api.nativeOpen({ kind: endpoint === 'session/workspacePathApplications' ? 'applications' : 'open', context,
+          const path = requested.replaceAll('\\', '/')
+          const windows = /^[a-z]:\//iu.test(path) || path.startsWith('//')
+          let context = live.context
+          if (windows || path.startsWith('/')) {
+            const normalize = (value: string) => (windows ? value.toLowerCase() : value).replaceAll('\\', '/').replace(/\/+$/u, '')
+            const normalized = normalize(path)
+            let owner: CodingWorkspaceSummary | undefined
+            let ownerLength = -1
+            for (const item of await workspaceCatalog(live.coding)) {
+              const root = normalize(item.path)
+              if (root.length > ownerLength && (normalized === root || normalized.startsWith(`${root}/`))) {
+                owner = item
+                ownerLength = root.length
+              }
+            }
+            if (owner === undefined) return failure('路径不在已登记的工作区内。')
+            context = { ...context, workspaceId: owner.workspaceId }
+          }
+          signal.throwIfAborted()
+          if (!active(live.context)) return failure('工作区已切换。')
+          const applications = endpoint === 'session/workspacePathApplications'
+          const value = await api.nativeOpen({ kind: applications ? 'applications' : 'open', context,
             path: requested, ...(request['action'] === undefined ? {} : { action: request['action'] }),
             ...(request['application'] === undefined ? {} : { app: request['application'] }) })
           signal.throwIfAborted()
           if (!active(live.context)) return failure('工作区已切换。')
-          return success(endpoint === 'session/workspacePathApplications' ? value : { opened: true })
+          if (applications) return success(value)
+          return value === true ? success({ opened: true }) : codedFailure('workspace/busy', '工作区正在切换，请稍后重试。', {})
         }
         case 'permissionPresets/catalog': {
           const { coding } = await opening(signal)

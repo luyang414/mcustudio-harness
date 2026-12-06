@@ -24,6 +24,29 @@ function preferredTarget(draft: BoardImportDraft, overview: ProjectInfo): Projec
   return preferred.length === 1 ? preferred[0]! : null
 }
 
+export function BoardImportChanges({ review, expanded = true }: { review: BoardImportReview; expanded?: boolean }) {
+  const { difference } = review
+  return <>
+    {review.previousSnapshotUnavailable ? <p className={styles.note}>现有板卡快照不可读取，无法比较接线变化。</p> : null}
+    {difference === undefined ? null : <details open={expanded} className={styles.boardDetails}>
+      <summary>重新导入 · {difference.pins.length} 个物理脚连接有变化</summary>
+      <p className={styles.note}>{[difference.before, difference.after]
+        .map(item => [item.componentRef, item.exportedPart, item.part, item.packageName, `${item.netCount} 个网络`]
+          .filter(Boolean).join(' · ')).join(' → ')}</p>
+      {difference.pins.length === 0 ? null : <table className={styles.boardPins}>
+        <thead><tr><th>物理脚</th><th>当前绑定</th><th>新网表</th></tr></thead>
+        <tbody>{difference.pins.map(row => <tr key={row.physicalPin}>
+          <th scope="row">{row.physicalPin}</th>
+          {[row.before, row.after].map((value, index) => <td key={index}>{value === null ? '连接未知' : <>
+            {value.netName}
+            {value.peers.map(peer => <span key={JSON.stringify(peer)}>{peer.ref}.{peer.pin}</span>)}
+          </>}</td>)}
+        </tr>)}</tbody>
+      </table>}
+    </details>}
+  </>
+}
+
 export function BoardImportDialog({ api, opener, overview, initialDraft = null, onKnowledge, onSaved, onDismiss }: {
   api: BoardImportApi
   opener: HTMLButtonElement
@@ -156,7 +179,6 @@ export function BoardImportDialog({ api, opener, overview, initialDraft = null, 
   const targets = review?.targets ?? draft?.review.targets ?? []
   const connections = review?.connections
   const reportScope = draft?.report?.scope
-  const difference = review?.difference
   const canConfirmScope = draft !== null && (draft.report === null || reportScope === 'project')
 
   return <dialog ref={dialog} className={styles.dialog} aria-labelledby={titleId} onCancel={event => {
@@ -214,24 +236,7 @@ export function BoardImportDialog({ api, opener, overview, initialDraft = null, 
             </p>
             {review?.targetProblem || review?.componentProblem
               ? <p className={styles.error} role="alert">{[review.targetProblem, review.componentProblem].filter(Boolean).join(' ')}</p> : null}
-            {review?.previousSnapshotUnavailable ? <p className={styles.note}>现有板卡快照不可读取，无法比较接线变化。</p> : null}
-            {difference === undefined ? null : <details open className={styles.boardDetails}>
-              <summary>重新导入 · {difference.pins.length} 个物理脚连接有变化</summary>
-              <p className={styles.note}>{[
-                difference.before, difference.after,
-              ].map(item => [item.componentRef, item.exportedPart, item.part, item.packageName, `${item.netCount} 个网络`]
-                .filter(Boolean).join(' · ')).join(' → ')}</p>
-              {difference.pins.length === 0 ? null : <table className={styles.boardPins}>
-                <thead><tr><th>物理脚</th><th>当前绑定</th><th>新网表</th></tr></thead>
-                <tbody>{difference.pins.map(row => <tr key={row.physicalPin}>
-                  <th scope="row">{row.physicalPin}</th>
-                  {[row.before, row.after].map((value, index) => <td key={index}>{value === null ? '连接未知' : <>
-                    {value.netName}
-                    {value.peers.map(peer => <span key={JSON.stringify(peer)}>{peer.ref}.{peer.pin}</span>)}
-                  </>}</td>)}
-                </tr>)}</tbody>
-              </table>}
-            </details>}
+            {review === undefined ? null : <BoardImportChanges review={review} />}
             {connections?.status !== 'ready' ? null : <details open className={styles.boardDetails}>
               <summary>{connections.component.ref} 接线预览</summary>
               {connections.knowledge.status === 'unavailable' ? <p className={styles.note}>当前没有可核对的知识包引脚映射。</p> : null}

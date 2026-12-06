@@ -56,6 +56,76 @@ it('reports a malformed netlist without creating a board draft that can be saved
   expect(service.boardImportChunk(draft!.id, 0)).toBeUndefined()
 })
 
+it('prepares the current netlist for in-session confirmation without saving it', async () => {
+  const root = fixture.temp()
+  const data = fixture.temp()
+  const net = join(bind(data), 'source.net')
+  writeFileSync(join(root, target.path), build)
+  const config = join(root, 'mcustudio.json')
+  writeFileSync(config, JSON.stringify({ schemaVersion: 1, hardware: { part, packageName: 'LQFP64' } }))
+  const fields = { componentRef: 'U18', target, boardName: 'START', boardRevision: 'V2' }
+  const requests: unknown[] = []
+  const service = await fixture.open(root, [
+    { text: 'parsed' },
+    { toolCalls: [{ id: 'candidates', name: 'mcu_prepare_board_binding', arguments: {} }] },
+    { toolCalls: [{ id: 'board-labels', name: 'ask_user', arguments: {
+      questions: [{ id: 'board', text: '板卡名称和版本是什么？' }],
+    } }] },
+    { toolCalls: [{ id: 'prepare', name: 'mcu_prepare_board_binding', arguments: fields }] },
+    { text: 'waiting for confirmation' },
+    { toolCalls: [{ id: 'replace', name: 'mcu_prepare_board_binding', arguments: { ...fields, boardRevision: 'V3' } }] },
+    { text: 'waiting for revised confirmation' },
+  ], { requests })
+  await service.start()
+  expect(await service.submitRequest({ requestId: 'net', text: net, boardImportPath: net })).toMatchObject({ accepted: true })
+  await vi.waitFor(() => expect(service.snapshot().runState).toBe('idle'))
+  const bindingTurn = service.prompt('关联刚才的板卡')
+  await vi.waitFor(() => expect(service.snapshot().coding?.questions?.[0]?.status).toBe('waiting'))
+  const question = service.snapshot().coding!.questions![0]!
+  expect(JSON.stringify(requests[2])).toContain(target.path)
+  expect(service.snapshot().coding?.boardImport).not.toHaveProperty('bindingProposal')
+  expect(await service.answerQuestion({ questionId: question.questionId, turnId: question.turnId, callId: question.callId,
+    revision: question.revision, answers: [{ id: 'board', selected: [], custom: 'START / V2' }],
+  })).toEqual({ accepted: true })
+  await bindingTurn
+  expect(JSON.stringify(requests[3])).toContain('START / V2')
+  const preview = service.snapshot().coding?.boardImport
+  expect(preview).toMatchObject({ status: 'ready', bindingProposal: {
+    ...fields, detailsRevision: `sha256:${digest(readFileSync(config, 'utf8'))}`,
+  } })
+  await service.prompt('版本改为 V3')
+  const replaced = service.snapshot().coding?.boardImport
+  expect(replaced).toMatchObject({ id: preview?.id, bindingProposal: { ...fields, boardRevision: 'V3' } })
+  expect(replaced?.status === 'ready' && replaced.bindingProposal?.id)
+    .not.toBe(preview?.status === 'ready' && preview.bindingProposal?.id)
+  expect(JSON.parse(readFileSync(config, 'utf8')).boardBinding).toBeUndefined()
+  await service.createSession()
+  expect(service.snapshot().coding?.boardImport).toBeUndefined()
+})
+
+it('cannot prepare a binding in plan mode or publish a designator missing from the parsed netlist', async () => {
+  const root = fixture.temp()
+  const net = join(bind(fixture.temp()), 'source.net')
+  writeFileSync(join(root, target.path), build)
+  writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({ schemaVersion: 1, hardware: { part, packageName: 'LQFP64' } }))
+  const prepare = (ref: string) => ({ id: 'prepare-' + ref, name: 'mcu_prepare_board_binding',
+    arguments: { componentRef: ref, target, boardName: 'START', boardRevision: 'V2' } })
+  const service = await fixture.open(root, [
+    { text: 'parsed' },
+    { toolCalls: [prepare('U99')] }, { text: 'unknown designator' },
+    { toolCalls: [prepare('U18')] }, { text: 'plan only' },
+  ])
+  await service.start()
+  expect(await service.submitRequest({ requestId: 'net', text: net, boardImportPath: net })).toMatchObject({ accepted: true })
+  await vi.waitFor(() => expect(service.snapshot().runState).toBe('idle'))
+  await service.prompt('准备关联 U99')
+  expect(service.snapshot().coding?.boardImport).not.toHaveProperty('bindingProposal')
+  expect(await service.setPlanMode(true)).toBe(true)
+  await service.prompt('计划关联 U18')
+  expect(service.snapshot().coding?.boardImport).not.toHaveProperty('bindingProposal')
+  expect(JSON.parse(readFileSync(join(root, 'mcustudio.json'), 'utf8')).boardBinding).toBeUndefined()
+})
+
 function bind(root: string, id = snapshotId, net = 'UART_TX') {
   const directory = join(root, '.mcustudio', 'boards', id)
   mkdirSync(directory, { recursive: true })

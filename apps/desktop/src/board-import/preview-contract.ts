@@ -74,7 +74,7 @@ type DraftContext = BoardImportContext & { readonly id: string }
 
 export interface BoardImportApi {
   pick(input: BoardImportContext): Promise<BoardImportDraft | null>
-  sessionDraft(input: DraftContext & { readonly context: CodingActionContext }): Promise<BoardImportDraft>
+  sessionDraft(input: DraftContext & { readonly context: CodingActionContext; readonly proposalId?: string }): Promise<BoardImportDraft>
   setReport(input: DraftContext & { readonly remove: boolean }): Promise<BoardImportDraft | null>
   review(input: DraftContext & BoardImportFields & ({ readonly confirm: false } | {
     readonly confirm: true; readonly previewToken: string

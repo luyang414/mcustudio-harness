@@ -14,6 +14,22 @@ function snapshot(messages: unknown) {
   }
 }
 
+it('round-trips a board proposal as part of its parsed netlist and validates its identity and target', () => {
+  const base = snapshot([])
+  const bindingProposal = {
+    id: '4aa725b6-f3a4-417f-a72c-c6fa5e127706', detailsRevision: `sha256:${'a'.repeat(64)}`,
+    componentRef: 'U18', target: { path: 'firmware.uvprojx', toolchain: 'MDK-ARM', selector: 'Debug', part: 'PY32F072ExB' },
+    boardName: 'START', boardRevision: 'V2',
+  }
+  const preview = { id: 'preview', status: 'ready', fileName: 'board.NET', componentCount: 2, netCount: 1 }
+  const parse = (boardImport: unknown) => parseSnapshot({ ...base, coding: { ...base.coding, boardImport } })
+  expect(expectOk(parse(preview)).coding?.boardImport).toEqual(preview)
+  expect(expectOk(parse({ ...preview, bindingProposal })).coding?.boardImport).toEqual({ ...preview, bindingProposal })
+  for (const change of [{ id: 'preview' }, { detailsRevision: null }, { boardName: ' ' }, { target: { ...bindingProposal.target, selector: 1 } }]) {
+    expect(parse({ ...preview, bindingProposal: { ...bindingProposal, ...change } }).ok).toBe(false)
+  }
+})
+
 describe('Coding message projection', () => {
   it('模型重试证据往返保留并拒绝无效、越界或非错误消息的重试', () => {
     const retry = { timestamp: 2, attempt: 1, maxAttempts: 3, delayMs: 2000 }

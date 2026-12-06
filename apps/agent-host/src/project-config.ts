@@ -1,4 +1,5 @@
 import { isUtf8 } from 'node:buffer'
+import { createHash } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, realpathSync, type BigIntStats } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -11,7 +12,9 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 
 /** 与桌面 project-config 的读取边界一致：普通文件、UTF-8、schemaVersion 1。 */
-export function readProjectConfig(workspaceRoot: string, options: ProjectConfigReadOptions = {}): { value?: Record<string, unknown>; missing?: true; problem?: string } {
+export function readProjectConfig(workspaceRoot: string, options: ProjectConfigReadOptions = {}): {
+  value?: Record<string, unknown>; detailsRevision?: string; missing?: true; problem?: string
+} {
   let root: string
   try {
     root = realpathSync.native(resolve(workspaceRoot))
@@ -43,7 +46,7 @@ export function readProjectConfig(workspaceRoot: string, options: ProjectConfigR
     if (value['schemaVersion'] !== undefined && value['schemaVersion'] !== 1) {
       return { problem: `不支持的 mcustudio.json schemaVersion：${String(value['schemaVersion'])}` }
     }
-    return { value }
+    return { value, detailsRevision: `sha256:${createHash('sha256').update(bytes).digest('hex')}` }
   } catch (error) {
     return { problem: `mcustudio.json 不可读: ${error instanceof Error ? error.message : String(error)}` }
   } finally {

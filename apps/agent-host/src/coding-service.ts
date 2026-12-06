@@ -83,7 +83,7 @@ import { collectKnowledgeEvidence, type CodingKnowledgePin, type CodingKnowledge
 import { executeBoundKnowledgeQuery, installedKnowledgePin, sameKnowledgePin } from './knowledge/bound-query.js'
 import { SESSION_PROJECT_TOOL, sessionProjectTool } from './knowledge/session-project.js'
 import { boardContext, sessionBoardTool } from './board/session-board.js'
-import { netlistContext, previewSessionNetlist, sessionNetlistChunk, sessionNetlistTool, type SessionNetlist } from './board/session-netlist.js'
+import { netlistContext, previewSessionNetlist, sessionBoardBindingTool, sessionNetlistChunk, sessionNetlistTool, type SessionNetlist } from './board/session-netlist.js'
 import { boardImportPathFromText, isBoardImportPath, type CodingBoardImportChunk } from '@mcustudio/desktop-protocol'
 import type { ProjectBoard } from '@mcustudio/board'
 import { readProjectBoard } from './board/project-board.js'
@@ -2011,7 +2011,20 @@ export function createCodingService(
           knowledgeSnapshot,
           availableKnowledgePins,
         ))
-        if (preset.id === 'mcu') tools.push(sessionNetlistTool(() => runtime.handle === handle ? activeNetlist() : undefined))
+        if (preset.id === 'mcu') {
+          const current = () => runtime.handle === handle ? activeNetlist() : undefined
+          const canPrepare = () => current() !== undefined && presetFor(runtime.id).id === 'mcu'
+            && canMutate && permissionMode !== 'read-only' && !planMode && !queue.cancelling && !presetChanging
+          tools.push(sessionNetlistTool(current), sessionBoardBindingTool({
+            workspaceRoot, store: knowledgeStore, current, canPrepare,
+            publish(draft, bindingProposal) {
+              if (!canPrepare() || current() !== draft || draft.view.status !== 'ready') return false
+              sessionNetlist = { sessionId: runtime.id, draft: { ...draft, view: { ...draft.view, bindingProposal } } }
+              notify()
+              return true
+            },
+          }))
+        }
         if (canMutate && preset.id === 'mcu') {
           project = sessionProjectTool({
             workspaceRoot, store: knowledgeStore, templateStore: openTemplateStore(), reviewFile: knowledgeReviewFile, templateReviewFile, approval: approvals,
