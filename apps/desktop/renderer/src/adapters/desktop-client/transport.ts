@@ -503,6 +503,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     return map
   }
   const sending = new Set<string>()
+  const pendingCompactions = new Set<string>()
   type PresetSelectionOutcome = { readonly ok: true; readonly preset: string } | { readonly ok: false; readonly message: string }
   interface PendingPresetSelection {
     readonly preset: string
@@ -1588,10 +1589,22 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           }
           // DSH 前端 slash claim 提交时 line 带尾随空格（`/compact `）；line 已在上面 trim，这里直接比较。
           if (line !== '/compact') return unavailable()
-          if (live.coding.activeTurnId !== undefined || live.coding.compacting === true || pendingPrompt !== undefined) return failure('会话正忙，空闲后才能压缩上下文。')
-          try { await action({ kind: 'compact', context: live.context }, signal) }
-          catch { return failure('未能确认压缩完成。历史太短、会话切换或模型请求失败时，可以稍后查看用量。') }
-          return success({ commandId: crypto.randomUUID(), result: { kind: 'success', text: '已压缩上下文，原始会话历史保留。' } })
+          // The command path awaited the template catalog above. Re-read the
+          // current view so a compaction that started meanwhile is not missed.
+          const currentLive = liveView(current)
+          if (currentLive === undefined) return failure('会话已切换。')
+          const compactKey = JSON.stringify([currentLive.context.hostInstanceId, currentLive.context.workspaceId, currentLive.context.sessionId])
+          if (currentLive.coding.compacting === true || pendingCompactions.has(compactKey)) return failure('正在压缩上下文，请稍候。')
+          if (currentLive.coding.activeTurnId !== undefined || pendingPrompt !== undefined) return failure('会话正忙，请停止当前轮次后再压缩上下文。')
+          let compact: DshCodingActionResult | undefined
+          pendingCompactions.add(compactKey)
+          try { compact = await action({ kind: 'compact', context: live.context }, signal) }
+          catch { return failure('未能确认压缩完成。会话切换或模型请求失败时，可以稍后查看用量。') }
+          finally { pendingCompactions.delete(compactKey) }
+          const text = compact?.compact === 'already-compacted' ? '上下文已经是压缩状态，无需再次压缩。'
+            : compact?.compact === 'session-too-small' ? '会话历史太短，无需压缩。'
+              : '已压缩上下文，原始会话历史保留。'
+          return success({ commandId: crypto.randomUUID(), result: { kind: 'success', text } })
         }
         case 'session/events':
         case 'session/page': {

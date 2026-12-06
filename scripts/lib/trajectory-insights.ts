@@ -47,8 +47,11 @@ interface Retry extends EventLocation {
 }
 
 interface Compaction extends EventLocation {
+  runId?: string
   trigger: 'manual' | 'threshold' | 'overflow' | 'unknown'
   status: Outcome
+  beforeTokens?: number
+  estimatedAfterTokens?: number
 }
 
 interface Turn {
@@ -67,6 +70,7 @@ interface Turn {
 export interface TrajectoryInsights {
   source: 'pi-semantic-events' | 'unavailable'
   unscopedEvents: number
+  unscopedCompactions: Compaction[]
   turns: Turn[]
 }
 
@@ -119,6 +123,20 @@ function outcome(value: unknown): Outcome {
 
 function compactionTrigger(value: unknown): Compaction['trigger'] {
   return value === 'manual' || value === 'threshold' || value === 'overflow' ? value : 'unknown'
+}
+
+function compactionRecord(type: string, body: EventRow, seq: number | undefined, runId: string | undefined): Compaction {
+  const beforeTokens = nonnegative(body['beforeTokens'])
+  const estimatedAfterTokens = nonnegative(body['estimatedAfterTokens'])
+  const status: Outcome = type === 'context.compacted' ? 'completed' : body['code'] === 'compaction-failed' ? 'failed' : 'cancelled'
+  return {
+    ...(seq === undefined ? {} : { seq }),
+    ...(runId === undefined ? {} : { runId }),
+    trigger: compactionTrigger(body['trigger'] ?? body['reason']),
+    status,
+    ...(beforeTokens === undefined ? {} : { beforeTokens }),
+    ...(estimatedAfterTokens === undefined ? {} : { estimatedAfterTokens }),
+  }
 }
 
 function requestEvidence(value: unknown): RequestEvidence | undefined {
@@ -190,11 +208,11 @@ function applyTool(state: TurnState, type: 'tool.call' | 'tool.result', body: Ev
 
 /** Append order scopes legacy run-level events only when one started turn is still open. */
 export function buildTrajectoryInsights(events: readonly EventRow[]): TrajectoryInsights {
-  const report: TrajectoryInsights = { source: 'unavailable', unscopedEvents: 0, turns: [] }
+  const report: TrajectoryInsights = { source: 'unavailable', unscopedEvents: 0, unscopedCompactions: [], turns: [] }
   const turns = new Map<string, TurnState>()
   const openTurns = new Map<string, Set<TurnState>>()
   for (const event of events) {
-    const type = event['type']
+    const type = typeof event['type'] === 'string' ? event['type'] : ''
     const body = record(event['payload'])
     const code = body['code']
     const retry = type === 'error' && code === 'auto-retry-start'
@@ -205,7 +223,11 @@ export function buildTrajectoryInsights(events: readonly EventRow[]): Trajectory
     const hostSessionId = identifier(event['sessionId'])
     const runId = identifier(body['runId'])
     const turnId = identifier(body['turnId'])
-    if (hostSessionId === undefined || runId === undefined) { report.unscopedEvents++; continue }
+    if (hostSessionId === undefined || runId === undefined) {
+      report.unscopedEvents++
+      if (compaction) report.unscopedCompactions.push(compactionRecord(type, body, seq, runId))
+      continue
+    }
     const runKey = JSON.stringify([hostSessionId, runId])
     const open = openTurns.get(runKey) ?? new Set<TurnState>()
     let state: TurnState | undefined
@@ -219,7 +241,11 @@ export function buildTrajectoryInsights(events: readonly EventRow[]): Trajectory
         report.turns.push(turn)
       }
     } else if (body['turnId'] === undefined && (retry || compaction) && open.size === 1) state = open.values().next().value
-    if (state === undefined) { report.unscopedEvents++; continue }
+    if (state === undefined) {
+      report.unscopedEvents++
+      if (compaction) report.unscopedCompactions.push(compactionRecord(type, body, seq, runId))
+      continue
+    }
     const { turn } = state
     const location = seq === undefined ? {} : { seq }
     switch (type) {
@@ -248,8 +274,7 @@ export function buildTrajectoryInsights(events: readonly EventRow[]): Trajectory
           const scheduledDelayMs = nonnegative(body['delayMs'])
           turn.retries.push({ ...location, ...(scheduledDelayMs === undefined ? {} : { scheduledDelayMs }) })
         } else {
-          const status = type === 'context.compacted' ? 'completed' : code === 'compaction-failed' ? 'failed' : 'cancelled'
-          turn.compactions.push({ ...location, trigger: compactionTrigger(body['trigger'] ?? body['reason']), status })
+          turn.compactions.push(compactionRecord(type, body, seq, runId))
         }
     }
   }

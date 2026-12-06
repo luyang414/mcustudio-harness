@@ -725,6 +725,23 @@ function messageId(value: unknown): string | null {
   return null
 }
 
+export type CompactionNoop = 'already-compacted' | 'session-too-small'
+
+/**
+ * Pi reports deterministic no-op compaction with the same `compaction_end`
+ * shape as failures. Match only its exact messages; a provider failure that
+ * merely mentions "session too small" must remain a real failure.
+ */
+export function compactionNoopOf(message: unknown): CompactionNoop | undefined {
+  if (typeof message !== 'string') return undefined
+  const text = message.startsWith('Compaction failed: ')
+    ? message.slice('Compaction failed: '.length)
+    : message
+  if (text === 'Already compacted') return 'already-compacted'
+  if (text === 'Nothing to compact (session too small)') return 'session-too-small'
+  return undefined
+}
+
 /**
  * Pi 运行事实 → Host 语义事件（基线 §4.9 映射表）。
  *
@@ -805,6 +822,8 @@ export function mapSessionEvent(
       const trigger = raw.reason === 'manual' || raw.reason === 'threshold' || raw.reason === 'overflow' ? raw.reason : 'unknown'
       // 中止或没有结果时绝不发 context.compacted（审核阻断 5）。
       if (!result || raw.aborted === true) {
+        // Pi 的确定性无操作不是压缩失败，Host 会返回 typed no-op。
+        if (raw.aborted !== true && compactionNoopOf(raw.errorMessage) !== undefined) return undefined
         return { type: 'error', payload: { runId, code: raw.aborted !== true && typeof raw.errorMessage === 'string' ? 'compaction-failed' : 'compaction-aborted', reason: trigger } }
       }
       const firstKept = identifier(result.firstKeptEntryId)

@@ -101,7 +101,7 @@ export type CodingAttachmentRequest = { readonly context: CodingActionContext } 
   | { readonly kind: 'stage'; readonly upload: CodingAttachmentUpload }
   | { readonly kind: 'readImage'; readonly attachmentId: string }
 )
-export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' }; readonly agentPresetError?: CodingAgentPresetError }
+export type CodingActionResult = { readonly sessionId: string; readonly attachmentError?: CodingAttachmentError; readonly skillError?: 'skill-unavailable'; readonly submissionError?: CodingSubmissionError; readonly duplicate?: true; readonly feedback?: CodingFeedbackResult; readonly queueError?: 'session/queue-item-not-found' | 'session/steer-unavailable' | 'session/update-queue-failed'; readonly revertChanges?: { readonly reverted: readonly string[]; readonly conflicts: readonly string[]; readonly code?: 'changes/revert-unavailable' | 'changes/revision-stale' }; readonly agentPresetError?: CodingAgentPresetError; readonly compact?: 'compacted' | 'already-compacted' | 'session-too-small' }
 
 /** Desktop bridge reply. The Host keeps returning CodingActionResult. */
 export type DshCodingActionResult = (CodingActionResult & { readonly viewRevision?: number })
@@ -514,6 +514,8 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
       })
       const queueError = optionalAt(record['queueError'], 'result.queueError', (entry, path) => enumAt(entry, path,
         ['session/queue-item-not-found', 'session/steer-unavailable', 'session/update-queue-failed'] as const))
+      const compact = optionalAt(record['compact'], 'result.compact', (entry, path) => enumAt(entry, path,
+        ['compacted', 'already-compacted', 'session-too-small'] as const))
       const revertChanges = optionalAt(record['revertChanges'], 'result.revertChanges', (entry, path) => {
         const value = recordAt(entry, path)
         const code = optionalAt(value['code'], `${path}.code`, (item, itemPath) => enumAt(item, itemPath, ['changes/revert-unavailable', 'changes/revision-stale'] as const))
@@ -525,7 +527,7 @@ function resultOf(method: HostMethod, value: unknown): MethodResults[HostMethod]
         ...(submissionError === undefined ? {} : { submissionError }), ...(duplicate === undefined ? {} : { duplicate }),
         ...(feedback === undefined ? {} : { feedback }), ...(queueError === undefined ? {} : { queueError }),
         ...(agentPresetError === undefined ? {} : { agentPresetError }),
-        ...(revertChanges === undefined ? {} : { revertChanges }) }
+        ...(revertChanges === undefined ? {} : { revertChanges }), ...(compact === undefined ? {} : { compact }) }
     }
     case 'codingQuery': return codingQueryResultAt(value, 'result')
     case 'codingChanges': return codingChangesViewAt(value, 'result')

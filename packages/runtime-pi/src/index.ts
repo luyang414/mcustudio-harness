@@ -40,6 +40,7 @@ export {
 } from './tools.js'
 export {
   composeContextPrompt,
+  compactionNoopOf,
   createEventBridge,
   createHostExtension,
   findLastCompactionEntryId,
@@ -52,6 +53,7 @@ export {
   wrapMcpToolResult,
   wrapReadOutputResult,
   type BridgeContext,
+  type CompactionNoop,
 } from './events.js'
 export {
   buildStaticSystemPrompt,

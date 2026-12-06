@@ -84,6 +84,8 @@ export interface ActiveTask {
   state: string
 }
 
+export type CompactContextOutcome = 'compacted' | 'already-compacted' | 'session-too-small' | 'unavailable'
+
 export interface HostService {
   readonly mode: HostServiceMode
   /** 幂等启动：工作区模式会装配模型、MCP、上下文；失败只体现在快照里。 */
@@ -141,6 +143,7 @@ export interface HostService {
   turnChangesSummary?(seq: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesSummaryResult | undefined>
   turnChangesDiff?(seq: number, index: number): Promise<import('@mcustudio/desktop-protocol').CodingTurnChangesDiffResult | undefined>
   compactContext?(instructions?: string): Promise<boolean>
+  compactContextOutcome?(instructions?: string): Promise<CompactContextOutcome>
   terminalOpen?(): Promise<{ id: string }>
   terminalInput?(data: string): Promise<boolean>
   terminalResize?(cols: number, rows: number): Promise<boolean>

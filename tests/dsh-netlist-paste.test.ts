@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { afterEach, beforeAll, expect, it, vi } from 'vitest'
-import { boardNetlistIntake } from '../src/mcu/board-netlist-intake.ts'
+import { boardNetlistIntake } from '../apps/desktop/renderer/src/mcu/board-netlist-intake.ts'
 
 type PasteHandlers = {
   intakeFiles(files: readonly File[], directories?: ReadonlySet<File>): boolean | void
@@ -18,7 +18,7 @@ let composer: {
 
 beforeAll(async () => {
   const resolveDir = `${process.cwd()}/vendor/dsh-frontend`
-  const { boardNetlistIntakeOverlay } = await import(new URL('../../../../vendor/dsh-frontend/board-netlist-intake.mjs', import.meta.url).href)
+  const { boardNetlistIntakeOverlay } = await import(new URL('../vendor/dsh-frontend/board-netlist-intake.mjs', import.meta.url).href)
   const keymap = 'packages/client/ui-conversation/src/client/input/editor/keymap.ts'
   const bundle = await build({
     stdin: { resolveDir, contents: `
