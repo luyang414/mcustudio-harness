@@ -7,6 +7,7 @@ import { dshSessionId, splitDshSessionId } from './session-id'
 import { createSessionActivation, SessionActivationError } from './sessions/activation'
 import { createWorkspaceFileHandlers } from './files/handlers'
 import { codedFailure, failure, pollDelay, record, requestOf, streamDenied, streamLost, success, type RecordValue } from './rpc'
+import { documentAttachmentFailureText, documentAttachmentFormat, extractDocumentAttachment } from './document-attachments'
 import { terminalCall, terminalGrants, terminalStream } from './terminal'
 import { observeToolResult } from './tool-results'
 import { commandLabel } from './tool-presentation'
@@ -918,15 +919,25 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     if (live === undefined || route.searchParams.get('sessionId') !== live.sessionId) {
       return Response.json(attachmentFailure('FILE_NOT_STAGED'))
     }
-    const limit = mediaType === undefined ? ATTACHMENT_LIMITS.textBytes : ATTACHMENT_LIMITS.maxImageBytes
-    if (init.body.size > limit) return Response.json(attachmentFailure(mediaType === undefined ? 'TEXT_ATTACHMENT_TOO_LARGE' : 'IMAGE_TOO_LARGE'))
-    if (init.body.size === 0) return Response.json(attachmentFailure(mediaType === undefined ? 'TEXT_ATTACHMENT_INVALID' : 'INVALID_IMAGE'))
-    signal.throwIfAborted()
-    const bytes = new Uint8Array(await init.body.arrayBuffer())
-    let binary = ''
-    for (let offset = 0; offset < bytes.length; offset += 32_768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768))
-    try { return Response.json(await stageAttachment(live, { data: btoa(binary), name, mediaType }, signal, scope)) }
-    catch { return Response.json(failure('本地 Host 未能接收此附件。')) }
+    try {
+      signal.throwIfAborted()
+      const format = mediaType === undefined ? documentAttachmentFormat(name) : undefined
+      let bytes: Uint8Array<ArrayBuffer>
+      if (format === undefined) {
+        const limit = mediaType === undefined ? ATTACHMENT_LIMITS.textBytes : ATTACHMENT_LIMITS.maxImageBytes
+        if (init.body.size > limit) return Response.json(attachmentFailure(mediaType === undefined ? 'TEXT_ATTACHMENT_TOO_LARGE' : 'IMAGE_TOO_LARGE'))
+        if (init.body.size === 0) return Response.json(attachmentFailure(mediaType === undefined ? 'TEXT_ATTACHMENT_INVALID' : 'INVALID_IMAGE'))
+        bytes = new Uint8Array(await init.body.arrayBuffer())
+      } else {
+        const extracted = await extractDocumentAttachment(format, init.body, signal)
+        if ('reason' in extracted) return Response.json(codedFailure('session/attachment-invalid',
+          documentAttachmentFailureText(extracted.reason)!, { reason: extracted.reason }))
+        bytes = extracted.bytes
+      }
+      let binary = ''
+      for (let offset = 0; offset < bytes.length; offset += 32_768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32_768))
+      return Response.json(await stageAttachment(live, { data: btoa(binary), name, mediaType }, signal, scope))
+    } catch { return Response.json(failure('本地 Host 未能接收此附件。')) }
   }
 
   async function workspaceCatalog(coding: CodingView) {

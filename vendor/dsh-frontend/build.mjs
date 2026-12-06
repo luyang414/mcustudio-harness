@@ -20,8 +20,9 @@ import { turnChangesHistoryOverlay } from './turn-changes-history.mjs'
 import { deliverableCardsOverlay } from './deliverable-cards.mjs'
 import { promptTemplateSaveOverlay } from './prompt-template-save.mjs'
 import { boardNetlistIntakeOverlay } from './board-netlist-intake.mjs'
+import { documentAttachmentsOverlay } from './document-attachments.mjs'
 
-const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay]
+const browserOverlays = [terminalDiagnosticOverlay, turnChangesHistoryOverlay, deliverableCardsOverlay, promptTemplateSaveOverlay, boardNetlistIntakeOverlay, documentAttachmentsOverlay]
 
 const root = import.meta.dirname
 const source = join(root, 'source')
@@ -52,7 +53,7 @@ const changesReviewAction = resolve(root, '../../apps/desktop/renderer/src/mcu/C
 const localGitChangesPanel = resolve(root, '../../apps/desktop/renderer/src/mcu/GitChangesPanel.tsx')
 const localGitChangesSource = resolve(root, '../../apps/desktop/renderer/src/mcu/git-changes.ts')
 const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagentHook, liveSubagentSource,
-  projectView, sessionBoardImport, boardNetlistIntakeOverlay.input,
+  projectView, sessionBoardImport, boardNetlistIntakeOverlay.input, documentAttachmentsOverlay.input,
   resolve(root, '../../apps/desktop/renderer/src/adapters/desktop-client/binding.ts'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/BoardImportDialog.tsx'),
   resolve(root, '../../apps/desktop/renderer/src/mcu/project-store.ts'),

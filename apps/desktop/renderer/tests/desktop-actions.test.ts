@@ -2393,6 +2393,33 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('stages extracted PDF and Excel text under the original filenames', async () => {
+    const extract = vi.fn(async (format: string): Promise<string> => format === 'pdf' ? 'Page 1\nMCU schematic' : 'Sheet: BOM\nU18\tPY32F072')
+    vi.stubGlobal('__MCU_DOCUMENT_ATTACHMENT_TEXT__', extract)
+    const stage = vi.fn(async (): Promise<CodingAttachmentResult> => ({
+      kind: 'file', receiptId: 'document', attachment: { attachmentId: 'file-id', bytes: 10, name: 'document' },
+    }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: () => () => {},
+      codingAction: async () => ({ sessionId: coding.sessionId }), codingAttachment: stage })
+    const body = new Blob([new Uint8Array(79_894)])
+    try {
+      await carrier.ready
+      for (const name of ['schematic.PDF', 'BOM.xlsx']) {
+        const response = await carrier.uploadFetch('api/session/uploadFileBinary?sessionId=' + session + '&name=' + name, { method: 'POST', body })
+        expect(await response.json()).toMatchObject({ ok: true, value: { receiptId: 'document' } })
+      }
+      expect(extract.mock.calls.map(([format]) => format)).toEqual(['pdf', 'xlsx'])
+      expect(stage.mock.calls).toEqual([
+        [expect.objectContaining({ upload: { name: 'schematic.PDF', data: Buffer.from('Page 1\nMCU schematic').toString('base64') } })],
+        [expect.objectContaining({ upload: { name: 'BOM.xlsx', data: Buffer.from('Sheet: BOM\nU18\tPY32F072').toString('base64') } })],
+      ])
+      extract.mockResolvedValueOnce('')
+      const empty = await carrier.uploadFetch('api/session/uploadFileBinary?sessionId=' + session + '&name=scan.pdf', { method: 'POST', body })
+      expect(await empty.json()).toMatchObject({ ok: false, error: { details: { reason: 'DOCUMENT_NO_TEXT' } } })
+      expect(stage).toHaveBeenCalledTimes(2)
+    } finally { carrier.dispose(); vi.unstubAllGlobals() }
+  })
+
   it('identifies when an upload scope must be renewed after returning to the same session', async () => {
     let push: ((next: DesktopView) => void) | undefined
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} },
