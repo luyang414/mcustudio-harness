@@ -1,7 +1,7 @@
 {
   "name": "@mcustudio/desktop",
   "productName": "McuStudio Harness",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "McuStudio Harness：单 Agent 通用 Coding 桌面",
   "author": "McuStudio",
   "private": true,
