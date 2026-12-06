@@ -26,6 +26,7 @@
 | 18 | [2026-12-03-skill-project-instructions-plan.md](plans/2026-12-03-skill-project-instructions-plan.md) | 模板引用、工程规则加载与 Skill 分层 |
 | 19 | [2026-12-03-doc-code-consistency-plan.md](plans/2026-12-03-doc-code-consistency-plan.md) | 工作区文件监听、审批契约、工具发现与文档清理 |
 | 20 | [2026-12-04-module-boundaries-refactor-plan.md](plans/2026-12-04-module-boundaries-refactor-plan.md) | 依赖门禁、工作区文件、会话生命周期和 DSH 集成拆分 |
+| 21 | [厂商模式首版计划](plans/2026-12-06-vendor-example-generation-plan.md) | 系列知识包制作、MCU 模式验收及后续例程验证 |
 
 ## 阅读顺序
 
