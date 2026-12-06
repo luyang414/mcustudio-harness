@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createEventBridge, createHostExtension, ModelEventTracker, type BridgeContext } from '../src/events.ts'
+import { createEventBridge, createHostExtension, mapSessionEvent, ModelEventTracker, type BridgeContext } from '../src/events.ts'
 import { ApprovalLedger } from '../src/tools.ts'
 import { descriptor, fakeEvent, gate } from './helpers.ts'
 
@@ -311,6 +311,17 @@ describe('HAR-01 Coding 模型尝试与工具计时', () => {
     const ended = h.events.find(event => event.type === 'model.attempt.ended')
     expect(ended?.payload['status']).toBe('completed')
     expect(ended?.payload).not.toHaveProperty('outcome')
+  })
+
+  it('不把 Pi 的确定性压缩无操作映射成 compaction-failed，但保留真实摘要错误', () => {
+    const noop = (errorMessage: string) => mapSessionEvent(fakeEvent('compaction_end', {
+      reason: 'manual', result: undefined, aborted: false, errorMessage,
+    }), 'run-1')
+    expect(noop('Compaction failed: Nothing to compact (session too small)')).toBeUndefined()
+    expect(noop('Compaction failed: Already compacted')).toBeUndefined()
+    expect(noop('Compaction failed: gateway error: session too small')).toMatchObject({
+      type: 'error', payload: { runId: 'run-1', code: 'compaction-failed', reason: 'manual' },
+    })
   })
 
   it('审核 B-2：上次登记但未发出请求的 rewrite 不泄漏到下一次请求', () => {

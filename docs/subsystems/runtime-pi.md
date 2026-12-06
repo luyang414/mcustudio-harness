@@ -44,7 +44,7 @@ MCU 预设随 Host 加载 embeddedskills。Agent 用 `read_skill` 获取 Skill �
 
 ## 压缩与会话
 
-Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影；语义事件是审计/回放依据，不能用 Pi 会话日志替代。压缩默认值、`/compact` 调用条件和成功事件见[总架构的压缩说明](../architecture.md#架构)。
+Pi SessionManager 是消息与模型上下文的真源，Host 快照只是投影；语义事件是审计/回放依据，不能用 Pi 会话日志替代。压缩默认值、`/compact` 调用条件和成功事件见[总架构的压缩说明](../architecture.md#架构)。桌面 `/compact` 在压缩进行中返回等待提示，并在首条回执前合并同一会话的重复命令；分支末尾已是压缩条目或历史过短时返回空操作说明，不把 Pi 的 `Already compacted` / `Nothing to compact` 当作请求失败，也不写入 `compaction-failed` 语义事件。真实摘要请求失败仍保留为失败。
 
 ## 请求证据
 
@@ -60,4 +60,4 @@ pnpm exec tsx scripts/analyze-coding-trajectory.ts --format pi --input pi-sessio
 
 `insights.turns` 按 Host 会话、运行和轮次归组。用 `startSeq`、`endSeq` 或 `seq` 回查语义事件。重复起点保留首次可用的 `startSeq`。洞察中的 `turnId` 由 Host 生成，用于关联同一轮的语义事件。改动历史与消息投影以 Pi 用户消息条目的 `entry.id` 标识轮次。
 
-模型明细使用尝试结束事件报告的耗时、响应时间、首个内容时间和 token 桶，工具明细使用工具结果事件报告的耗时、状态和退出码。`scheduledDelayMs` 是 Pi 报告的计划重试等待。缺少采样时省略相应数值，缺少结算时状态为 `unknown`。没有 `turnId` 的重试和压缩事件只在同一 Host 会话与运行中有唯一未结束轮次时归入该轮，其余计入 `unscopedEvents`。缺少语义事件文件，或旧日志、兼容 task 日志无法生成任何轮次时，`source` 为 `unavailable`，仍可查看原有汇总。轮次明细只输出结构化证据与定位 ID，省略正文和工具参数。 [分析脚本](../../scripts/analyze-coding-trajectory.ts)
+模型明细使用尝试结束事件报告的耗时、响应时间、首个内容时间和 token 桶，工具明细使用工具结果事件报告的耗时、状态和退出码。`scheduledDelayMs` 是 Pi 报告的计划重试等待。缺少采样时省略相应数值，缺少结算时状态为 `unknown`。没有 `turnId` 的重试和压缩事件只在同一 Host 会话与运行中有唯一未结束轮次时归入该轮，其余计入 `unscopedEvents`；压缩同时保留在 `insights.unscopedCompactions`，带 `seq`、`runId`、原因、结果和可用的压缩前后 token 估算，因此空闲时的手动压缩仍可回查。缺少语义事件文件，或旧日志、兼容 task 日志无法生成任何轮次时，`source` 为 `unavailable`，仍可查看原有汇总或 `unscopedCompactions`。轮次明细只输出结构化证据与定位 ID，省略正文和工具参数。 [分析脚本](../../scripts/analyze-coding-trajectory.ts)

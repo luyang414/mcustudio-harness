@@ -40,6 +40,7 @@ import {
   readModelConfig,
   reconfigureModelMetadata,
   formatAgentStatus,
+  compactionNoopOf,
   ApprovalLedger,
   removeSubagentDirectory,
   clearProviderCredential,
@@ -124,6 +125,7 @@ import { CodingTurnRuntime, type GitWorktreeSnapshot } from './session/turn-runt
 import { ATTACHMENT_METADATA, CodingSessionAttachments, committedImage, committedToolImage, type PreparedAttachments } from './coding-attachments.js'
 import {
   sessionFileFor,
+  type CompactContextOutcome,
   type HostService,
   type HostSnapshot,
   type SessionStatusView,
@@ -233,6 +235,7 @@ export interface CodingService extends HostService {
   previewRevert(): Promise<CodingChangePreview>
   revertChanges(revision?: string): Promise<{ reverted: readonly string[]; conflicts: readonly string[]; code?: string }>
   compactContext(instructions?: string): Promise<boolean>
+  compactContextOutcome(instructions?: string): Promise<CompactContextOutcome>
   terminalOpen(): Promise<{ id: string }>
   terminalInput(data: string): Promise<boolean>
   terminalResize(cols: number, rows: number): Promise<boolean>
@@ -2908,6 +2911,31 @@ export function createCodingService(
     catch { status = { ...status, error: '排队提交无法交付，请重新打开会话核对。' }; notify() }
   }
 
+  const compactContextOutcome = async (instructions?: string): Promise<CompactContextOutcome> => {
+    if (execution.finalizing()) await execution.settleFinalizing()
+    const handle = runtime.handle
+    if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting
+      || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return 'unavailable'
+    // Pi rejects a second manual compaction when the branch tail is already a
+    // compaction entry. Treat that as a no-op before Pi emits another failure.
+    if (handle.session.sessionManager.getBranch().at(-1)?.type === 'compaction') return 'already-compacted'
+    compacting = true
+    notify()
+    try {
+      await handle.compact(instructions)
+      return !disposed && runtime.handle === handle ? 'compacted' : 'unavailable'
+    } catch (error) {
+      if (!disposed && runtime.handle === handle && error instanceof Error) {
+        const noop = compactionNoopOf(error.message)
+        if (noop !== undefined) return noop
+      }
+      throw error
+    } finally {
+      compacting = false
+      notify()
+    }
+  }
+
   return {
     mode: 'workspace',
     start,
@@ -3573,19 +3601,9 @@ export function createCodingService(
         return true
       })
     },
+    compactContextOutcome,
     async compactContext(instructions?: string): Promise<boolean> {
-      if (execution.finalizing()) await execution.settleFinalizing()
-      const handle = runtime.handle
-      if (disposed || status.status !== 'ready' || handle === undefined || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running') return false
-      compacting = true
-      notify()
-      try {
-        await handle.compact(instructions)
-        return !disposed && runtime.handle === handle
-      } finally {
-        compacting = false
-        notify()
-      }
+      return (await compactContextOutcome(instructions)) === 'compacted'
     },
     async terminalOpen(): Promise<{ id: string }> {
       const view = terminal?.open()

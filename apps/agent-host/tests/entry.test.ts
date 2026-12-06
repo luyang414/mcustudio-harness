@@ -138,6 +138,28 @@ describe('runHostProcess', () => {
     } finally { await host.dispose() }
   })
 
+  it('returns a stable no-op outcome when the context is already compacted', async () => {
+    const { service: stub } = stubService()
+    const base = stub.snapshot()
+    const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
+    const service: HostService = {
+      ...stub,
+      snapshot: () => ({ ...base, session: { mode: 'coding', status: 'ready' }, coding: {
+        workspaceRoot: HELLO.workspaceRoot, workspaceId: context.workspaceId, sessionId: context.sessionId,
+        permissionMode: 'read-only', messages: [], toolCalls: [],
+      } }),
+      async compactContextOutcome() { return 'already-compacted' },
+    }
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, mode: 'coding' })
+      await host.ready
+      port.send(call('compact', 'codingAction', { kind: 'compact', context }))
+      expect(await waitForResult(port, 'compact')).toMatchObject({ ok: true, value: { sessionId: 'session-1', compact: 'already-compacted' } })
+    } finally { await host.dispose() }
+  })
+
   it('撤回兼容入口从当前可信预览取 revision 并恢复真实文件', async () => {
     const root = fixture.temp()
     const file = join(root, 'file.txt')

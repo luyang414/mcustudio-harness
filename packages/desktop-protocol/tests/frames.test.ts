@@ -220,6 +220,12 @@ describe('parseHostResult', () => {
       sessionId: 'session-1',
       queueError: 'session/unknown',
     })).path).toBe('result.queueError')
+    expect(expectOk(parseHostResult('codingAction', {
+      sessionId: 'session-1', compact: 'already-compacted',
+    }))).toEqual({ sessionId: 'session-1', compact: 'already-compacted' })
+    expect(expectErr(parseHostResult('codingAction', {
+      sessionId: 'session-1', compact: 'unknown',
+    })).path).toBe('result.compact')
   })
 
   it('preserves per-file revert outcomes and host refusal codes in coding actions', () => {

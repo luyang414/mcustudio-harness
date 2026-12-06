@@ -2,6 +2,7 @@ import { mkdirSync, renameSync, symlinkSync, unlinkSync, writeFileSync } from 'n
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, it } from 'vitest'
+import { SemanticEventStore } from '@mcustudio/event-store'
 import { parseSnapshot } from '@mcustudio/desktop-protocol'
 import { codingFixture } from './coding-fixture.ts'
 
@@ -210,6 +211,8 @@ it('compacts the real Pi session, preserves visible history and resumes with fre
     expect(await service.compactContext()).toBe(false)
     expect(await service.createSession()).toBeUndefined()
     expect(await compact).toBe(true)
+    expect(await service.compactContextOutcome()).toBe('already-compacted')
+    expect(await service.compactContext()).toBe(false)
   } finally { await compact.catch(() => undefined) }
   const after = service.snapshot()
   expect(after.coding?.messages).toEqual(before.messages)
@@ -218,4 +221,34 @@ it('compacts the real Pi session, preserves visible history and resumes with fre
   expect(await service.prompt('continue after compaction')).toBe(true)
   expect(service.snapshot().coding?.messages.at(-1)?.blocks[0]).toMatchObject({ text: 'continued' })
   expect(service.snapshot().coding?.contextUsage?.tokens).toBeGreaterThan(0)
+})
+
+it('reports a too-small manual compaction without recording a failed compaction', async () => {
+  const root = fixture.temp()
+  const service = await fixture.open(root, [{ text: 'ok' }])
+  await service.start()
+  expect(await service.compactContextOutcome()).toBe('session-too-small')
+  expect(await service.compactContext()).toBe(false)
+  const events = SemanticEventStore.open(join(root, '.mcu-desktop', 'events')).read('test-session')
+  expect(events.some(event => event.type === 'model.attempt.started')).toBe(false)
+  const failures = events
+    .filter(event => event.type === 'error' && (event.payload as Record<string, unknown>)['code'] === 'compaction-failed')
+  expect(failures).toHaveLength(0)
+})
+
+it('keeps a real summary model failure instead of treating it as a no-op', async () => {
+  const root = fixture.temp()
+  const agentDir = join(root, '.mcu-desktop', 'agent')
+  mkdirSync(agentDir, { recursive: true })
+  writeFileSync(join(agentDir, 'settings.json'), JSON.stringify({ compaction: { enabled: false, keepRecentTokens: 100 } }))
+  const service = await fixture.open(root, [
+    { text: 'first reply' }, { text: 'second reply' }, { errorMessage: 'gateway error: session too small' },
+  ])
+  await service.start()
+  await service.prompt('old context '.repeat(350))
+  await service.prompt('recent context '.repeat(60))
+  await expect(service.compactContextOutcome()).rejects.toThrow(/session too small/u)
+  const failures = SemanticEventStore.open(join(root, '.mcu-desktop', 'events')).read('test-session')
+    .filter(event => event.type === 'error' && (event.payload as Record<string, unknown>)['code'] === 'compaction-failed')
+  expect(failures).toHaveLength(1)
 })

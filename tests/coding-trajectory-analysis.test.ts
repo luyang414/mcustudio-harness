@@ -76,14 +76,14 @@ it('locates model latency, build latency, retries and unknown outcomes in two co
 
 it('reports missing semantic evidence and refuses to attach ambiguous legacy retry events', () => {
   const input = tempFile('legacy.jsonl', [{ type: 'session', id: 'legacy' }, { type: 'message', message: { role: 'assistant' } }])
-  expect(analyzeTrajectory({ format: 'pi', input, insights: true }).insights).toEqual({ source: 'unavailable', turns: [], unscopedEvents: 0 })
+  expect(analyzeTrajectory({ format: 'pi', input, insights: true }).insights).toEqual({ source: 'unavailable', turns: [], unscopedEvents: 0, unscopedCompactions: [] })
   const legacyEvents = tempFile('legacy-events.jsonl', [
     { type: 'run.started', sessionId: 'host', payload: { runId: 'r', mode: 'task' } },
     { type: 'turn.started', sessionId: 'host', payload: { runId: 'r', turnIndex: 0 } },
     { type: 'model.attempt.ended', sessionId: 'host', payload: { runId: 'r', attemptId: 'old', durationMs: 5 } },
   ])
   expect(analyzeTrajectory({ format: 'pi', input, events: legacyEvents, insights: true }).insights)
-    .toEqual({ source: 'unavailable', turns: [], unscopedEvents: 2 })
+    .toEqual({ source: 'unavailable', turns: [], unscopedEvents: 2, unscopedCompactions: [] })
   const events = tempFile('partial.jsonl', [
     { type: 'model.attempt.ended', sessionId: 'host', payload: { runId: 'r', attemptId: 'old', durationMs: 5 } },
     ...['one', 'two'].map(turnId => ({ type: 'turn.started', sessionId: 'host', payload: { runId: 'r', turnId } })),
@@ -94,6 +94,27 @@ it('reports missing semantic evidence and refuses to attach ambiguous legacy ret
   })
   expect(parseArgs(['--format', 'pi', '--input', 'session.jsonl', '--insights', 'true']).insights).toBe(true)
   expect(() => parseArgs(['--format', 'dsh', '--input', 'dsh.jsonl', '--insights', 'true'])).toThrow(/requires --format pi/u)
+})
+
+it('keeps manual compactions outside turns with token evidence', () => {
+  const input = tempFile('manual-compaction.jsonl', [{ type: 'session', id: 'legacy' }])
+  const events = tempFile('manual-compaction-events.jsonl', [
+    { type: 'context.compacted', sessionId: 'host', seq: 1, payload: {
+      runId: 'run-manual', trigger: 'manual', beforeTokens: 335021, estimatedAfterTokens: 30455,
+      summaryRef: 'C:/private/session.jsonl#7fb39c34',
+    } },
+    { type: 'error', sessionId: 'host', seq: 2, payload: { runId: 'run-manual', code: 'compaction-failed', reason: 'manual' } },
+  ])
+  expect(analyzeTrajectory({ format: 'pi', input, events, insights: true }).insights).toEqual({
+    source: 'unavailable',
+    unscopedEvents: 2,
+    unscopedCompactions: [
+      { seq: 1, runId: 'run-manual', trigger: 'manual', status: 'completed', beforeTokens: 335021, estimatedAfterTokens: 30455 },
+      { seq: 2, runId: 'run-manual', trigger: 'manual', status: 'failed' },
+    ],
+    turns: [],
+  })
+  expect(JSON.stringify(analyzeTrajectory({ format: 'pi', input, events, insights: true }).insights)).not.toContain('summaryRef')
 })
 
 it('keeps the first start locations and does not reopen a completed turn on replay', () => {

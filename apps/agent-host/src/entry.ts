@@ -296,9 +296,15 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
               if (result.accepted) return { sessionId: coding.sessionId }
               break
             }
-            case 'compact':
-              if (await current.compactContext?.()) return { sessionId: coding.sessionId }
+            case 'compact': {
+              const outcome = current.compactContextOutcome === undefined
+                ? (await current.compactContext?.()) === true ? 'compacted' : 'unavailable'
+                : await current.compactContextOutcome()
+              if (outcome === 'compacted' || outcome === 'already-compacted' || outcome === 'session-too-small') {
+                return { sessionId: coding.sessionId, compact: outcome }
+              }
               break
+            }
             case 'setPermissionMode':
               if (await current.setPermissionMode?.(input.mode)) return { sessionId: coding.sessionId }
               break

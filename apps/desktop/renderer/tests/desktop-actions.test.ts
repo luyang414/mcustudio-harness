@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { build } from 'esbuild'
 import dshManifest from '../../../../vendor/dsh-frontend/manifest.json'
-import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
+import { MAX_PROMPT_CHARS, projectJournalMessages, type CodingAction, type CodingAttachmentResult, type CodingJournalRecord, type CodingMessageView, type CodingQuery, type CodingQuestionView, type CodingView, type DesktopView, type DshCodingActionResult, type WorkspaceFileResult } from '@mcustudio/desktop-protocol'
 import { createDshTransport, reasoningEffortLabel, type SessionStateSnapshot } from '../src/adapters/desktop-client/transport'
 import { historyPage } from '../src/adapters/desktop-client/projection'
 
@@ -1951,7 +1951,8 @@ describe('DSH transport actions', () => {
 
   it('offers the original slash command and only compacts the active idle session', async () => {
     let push: ((next: DesktopView) => void) | undefined
-    const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
+    let nextAction: DshCodingActionResult = { sessionId: coding.sessionId, compact: 'compacted' }
+    const action = vi.fn(async (_action: CodingAction) => nextAction)
     const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
     try {
       await carrier.ready
@@ -1959,12 +1960,64 @@ describe('DSH transport actions', () => {
       const execute = (sessionId: string, attachments: readonly unknown[] = []) => carrier.rpc.call('/api', 'commands/execute', { args: { agentId: sessionId, line: '/compact', submittedAttachments: attachments } })
       expect(await execute('inactive')).toMatchObject({ ok: false })
       expect(await execute(session, [{}])).toMatchObject({ ok: false })
-      push?.(view({ ...coding, activeTurnId: 'active' }, 2))
-      expect(await execute(session)).toMatchObject({ ok: false })
+      push?.(view({ ...coding, compacting: true }, 2))
+      expect(await execute(session)).toMatchObject({ ok: false, error: { message: '正在压缩上下文，请稍候。' } })
+      push?.(view({ ...coding, activeTurnId: 'active' }, 3))
+      expect(await execute(session)).toMatchObject({ ok: false, error: { message: expect.stringContaining('停止当前轮次') } })
       expect(action).not.toHaveBeenCalled()
-      push?.(view(coding, 3))
-      expect(await execute(session)).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
-      expect(action).toHaveBeenCalledExactlyOnceWith({ kind: 'compact', context: { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId } })
+      push?.(view(coding, 4))
+      expect(await execute(session)).toMatchObject({ ok: true, value: { result: { kind: 'success', text: '已压缩上下文，原始会话历史保留。' } } })
+      nextAction = { sessionId: coding.sessionId, compact: 'already-compacted' }
+      expect(await execute(session)).toMatchObject({ ok: true, value: { result: { kind: 'success', text: '上下文已经是压缩状态，无需再次压缩。' } } })
+      nextAction = { sessionId: coding.sessionId, compact: 'session-too-small' }
+      expect(await execute(session)).toMatchObject({ ok: true, value: { result: { kind: 'success', text: '会话历史太短，无需压缩。' } } })
+      expect(action).toHaveBeenNthCalledWith(1, { kind: 'compact', context: { hostInstanceId: 'host', workspaceId: coding.workspaceId, sessionId: coding.sessionId } })
+      expect(action).toHaveBeenCalledTimes(3)
+    } finally { carrier.dispose() }
+  })
+
+  it('rechecks the current busy state after the template lookup wait', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let lookupStarted!: () => void
+    const started = new Promise<void>(resolve => { lookupStarted = resolve })
+    let release!: (value: unknown) => void
+    const action = vi.fn(async (_action: CodingAction): Promise<DshCodingActionResult> => ({ sessionId: coding.sessionId, compact: 'compacted' }))
+    const carrier = createDshTransport({
+      getView: async () => view(coding),
+      onView: listener => { push = listener; return () => {} },
+      codingAction: action,
+      promptTemplates: () => { lookupStarted(); return new Promise(resolve => { release = resolve }) },
+    })
+    try {
+      await carrier.ready
+      const pending = carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/compact', submittedAttachments: [] } })
+      await started
+      push?.(view({ ...coding, compacting: true }, 2))
+      release({ templates: [] })
+      expect(await pending).toMatchObject({ ok: false, error: { message: '正在压缩上下文，请稍候。' } })
+      expect(action).not.toHaveBeenCalled()
+    } finally { carrier.dispose() }
+  })
+
+  it('coalesces duplicate compact commands until the first action settles', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    let finish!: (result: DshCodingActionResult) => void
+    const action = vi.fn(() => new Promise<DshCodingActionResult>(resolve => { finish = resolve }))
+    const carrier = createDshTransport({ getView: async () => view(coding), onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      await carrier.ready
+      const execute = () => carrier.rpc.call('/api', 'commands/execute', { args: { agentId: session, line: '/compact', submittedAttachments: [] } })
+      const first = execute()
+      await vi.waitFor(() => expect(action).toHaveBeenCalledTimes(1))
+      expect(await execute()).toMatchObject({ ok: false, error: { message: '正在压缩上下文，请稍候。' } })
+      expect(action).toHaveBeenCalledTimes(1)
+      finish({ sessionId: coding.sessionId, compact: 'compacted' })
+      expect(await first).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
+      push?.(view(coding, 2))
+      const third = execute()
+      await vi.waitFor(() => expect(action).toHaveBeenCalledTimes(2))
+      finish({ sessionId: coding.sessionId, compact: 'compacted' })
+      expect(await third).toMatchObject({ ok: true, value: { result: { kind: 'success' } } })
     } finally { carrier.dispose() }
   })
 
