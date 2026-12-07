@@ -2,6 +2,7 @@
   "name": "mcustudio-harness",
   "version": "0.0.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "engines": {

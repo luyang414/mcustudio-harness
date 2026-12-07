@@ -56,6 +56,8 @@ SOFTWARE.
 - Context Engineering Agent Skills Contributors 的 `evaluation` 使用 MIT。 [许可文本](.agents/skills/evaluation/LICENSE)
 - Trail of Bits 的 `property-based-testing` 使用 CC BY-SA 4.0。本地将 `effort` 移入 `metadata`。 [来源与署名](.agents/skills/property-based-testing/NOTICE) · [许可文本](.agents/skills/property-based-testing/LICENSE)
 - Vercel Engineering 的 `vercel-react-best-practices` 使用 MIT。本地调整了相对链接与示例资源路径。 [来源与许可文本](.agents/skills/vercel-react-best-practices/LICENSE)
+- Anthropic 的 `frontend-design` 使用 Apache-2.0。 [来源](https://github.com/anthropics/skills/tree/main/skills/frontend-design) · [许可文本](.agents/skills/frontend-design/LICENSE.txt)
+- Next Level Builder 的 `ui-ux-pro-max` 使用 MIT。 [来源](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill) · [安装与移除记录](.agents/skills/ui-ux-pro-max/NOTICE.txt) · [许可文本](.agents/skills/ui-ux-pro-max/LICENSE)
 
 ## npm 运行时依赖
 
