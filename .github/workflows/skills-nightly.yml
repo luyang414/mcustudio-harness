@@ -73,7 +73,7 @@ jobs:
         run: pnpm skills:eval:live --authorize-live --trials 3 --corpus scripts/skills-eval/corpus/l3b/smoke.jsonl --output .cache/skills-eval/nightly-l3b
       - name: Upload eval artifacts
         if: always() && steps.auth.outputs.enabled == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: skills-eval-nightly
           path: .cache/skills-eval
