@@ -81,7 +81,7 @@ jobs:
           retention-days: 14
       - name: Open regression issue
         if: failure() && steps.auth.outputs.enabled == 'true'
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         with:
           script: |
             const owner = context.repo.owner
