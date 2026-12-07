@@ -64,7 +64,7 @@
     "@earendil-works/pi-coding-agent": "1.8.0",
     "@electron/asar": "4.3.4",
     "@playwright/test": "^1.65.2",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.11",
     "@vitest/coverage-v8": "5.1.2",
     "dependency-cruiser": "^18.9.0",
     "electron": "45.6.1",
