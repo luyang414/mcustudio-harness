@@ -29,14 +29,15 @@
 | 21 | [厂商模式首版计划](plans/2026-12-06-vendor-example-generation-plan.md) | 系列知识包制作、MCU 模式验收及后续例程验证 |
 | 22 | [厂商模式知识包制作技术设计](specs/2026-12-06-vendor-knowledge-production-design.md) | 厂商解析脚本、制作流程、交接契约与 F040E 试点 |
 | 23 | [厂商仓计划](plans/2026-12-07-vendor-workspace-bootstrap-plan.md) | 模板与 F040E 验收 |
+| 24 | [系列基础知识制作计划](plans/2026-12-07-vendor-series-foundation-plan.md) | 系列整表、首轮分步续跑、Viewer 复核及外设专项衔接 |
 
 ## 阅读顺序
 
 1. 系统提示词依次阅读[设计](specs/2026-11-25-system-prompt-design.md)、[需求与验收](specs/2026-11-25-system-prompt-requirements.md)和[实施计划](plans/2026-11-25-system-prompt-optimization-plan.md)。
 2. 审计与资产质量按目录第 5、6 项阅读。
-3. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界与阈值。
-4. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对。
-5. Agent 预设与模式组合阅读 [2026-11-28-agent-preset-framework-plan.md](plans/2026-11-28-agent-preset-framework-plan.md)，先确认阶段 1 范围。
+3. 验证方案见第 7 项，先审 L0–L4 边界与阈值。
+4. 状态化环境实验见第 8 项，先验证 thin/stateful 配对。
+5. Agent 预设与模式组合见第 10 项，先确认阶段 1 范围。
 6. 知识库版本选择以[工程锁与轮次版本](../subsystems/knowledge-skills.md#工程锁与轮次版本)为准。第 11、12 项保留当时的计划和验证记录。
 7. 首版只读硬件视图阅读 [2026-11-29-first-version-plan.md](plans/2026-11-29-first-version-plan.md)，先确认 DSH React、外设、时钟与知识包验证。
 8. 时钟树整图阅读 [2026-11-30-clock-tree-view-plan.md](plans/2026-11-30-clock-tree-view-plan.md)，先确认 `mcustudio.json.clock` 契约与数据来源。
