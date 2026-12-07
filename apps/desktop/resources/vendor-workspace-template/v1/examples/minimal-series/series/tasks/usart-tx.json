@@ -1,0 +1,7 @@
+{
+  "id": "usart-tx",
+  "instance": "USART1",
+  "signals": [
+    "USART1_TX"
+  ]
+}

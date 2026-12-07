@@ -96,6 +96,8 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   deliverableCardsOverlay.input, ...promptTemplateSaveOverlay.inputs,
   projectCreationDialog,
   projectCreationDialogCss,
+  resolve(root, '../../apps/desktop/renderer/src/mcu/VendorWorkspaceDialog.tsx'),
+  resolve(root, '../../apps/desktop/src/vendor-workspace-contract.ts'),
   changesReviewPage,
   changesReviewAction,
   resolve(root, '../../apps/desktop/renderer/src/mcu/ChangesReviewPage.module.css'),

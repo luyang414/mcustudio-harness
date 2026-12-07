@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { KnowledgeSkillStore, projectSkillDigest } from '@mcustudio/desktop-host/knowledge'
+import { KnowledgeSkillStore, inspectTemplate, projectSkillDigest } from '@mcustudio/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall } from '../src/knowledge-install.ts'
 import { extractKnowledgeZip, extractTemplateZip } from '../src/knowledge-zip.ts'
 import { prepareKnowledgeLibraryRemoval } from '../src/knowledge-library.ts'
@@ -152,6 +152,31 @@ describe('知识库 ZIP 导入', () => {
     const destination = join(roots.at(-1)!, 'template-out')
     const extracted = extractTemplateZip(file, destination)
     expect(extracted).toEqual({ directory: join(destination, 'puya'), sha256: sha256(readFileSync(file)) })
+  })
+
+  it('检查合成工程模板归档的支持组合、Skill、生成入口和文件摘要', () => {
+    const generator = { name: 'project-generate.mjs', data: 'export {}\n' }
+    const files = [
+      { name: 'SKILL.md', data: '---\nname: example-firmware\ndescription: Synthetic firmware template.\n---\n' },
+      generator,
+    ]
+    const support = { series: 'EXAMPLE-M0', part: 'EXAMPLE-M0', packageName: 'QFN8', library: 'HAL', toolchain: 'MDK-ARM', sdkVersion: '1.0.0' }
+    const manifest = {
+      format: 'template-manifest/1', templateId: 'example', version: '0.1.0', vendor: 'example', templateKind: 'starter',
+      supports: [support],
+      skill: { entry: 'SKILL.md', references: [] },
+      generator: { runtime: 'node', entry: generator.name, protocol: 'project-generate/1', engineVersion: '0.1.0',
+        entrySha256: `sha256:${sha256(generator.data)}`, profiles: [support.series], dataSource: 'knowledge', data: 'references/knowledge' },
+      files: files.map(({ name, data }) => ({ path: name, sha256: sha256(data), bytes: Buffer.byteLength(data) })),
+    }
+    const file = zip([...files, { name: 'template.json', data: JSON.stringify({ ...manifest, contentFingerprint: projectSkillDigest(manifest) }) }])
+    const { directory } = extractTemplateZip(file, join(roots.at(-1)!, 'template-out'))
+    expect(inspectTemplate(directory)).toMatchObject({
+      skillName: 'example-firmware', manifest: { supports: [support], generator: manifest.generator },
+      entry: { path: join(directory, generator.name), sha256: manifest.generator.entrySha256 },
+    })
+    writeFileSync(join(directory, generator.name), 'export [];\n')
+    expect(() => inspectTemplate(directory)).toThrow(generator.name)
   })
 
   it('拒绝路径穿越和非 UTF-8 条目名', () => {

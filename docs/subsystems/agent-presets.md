@@ -62,6 +62,7 @@ DSH 注册新会话的 `conversation.hero.agentPreset` chip、会话头的 `conv
 - `standard` 不追加应用随附的 embeddedskills、工具配置目录、知识 Skill 或 MCU 只读根；用户级和已授权项目级 Skill 仍按 Pi 与现有授权加载。
 - `mcu` 保留当前 embeddedskills、项目知识库查询/取证和 MCU 证据；知识资源缺失时沿用现有不可用提示，受控外设写入已停止交付。
 - `knowledge` 只追加应用随附的 `resources/vendor-skills` 根，用于加载 `produce-mcu-knowledge`；同名项目级或用户级 Skill 不覆盖随包版本，其他授权 Skill 仍按现有项目授权加载。随包覆盖只改变同名随包 Skill 的名称解析；未命中随包名称时，项目授权 Skill 继续优先于用户目录同名 Skill。不追加 embeddedskills、知识查询或 MCU 工程工具。厂商仓的解析脚本、资料登记和工具仍按普通工作区文件与现有项目授权读取。
+- 系列知识包制作和厂商工程模板制作都经 `produce-mcu-knowledge` 路由。首次制作从厂商工作区读取 `docs/vendor-production.md`，工程模板通过仓内生成器和普通 Coding 工具验证。
 - 烧录前构建门禁是 Host 共享执行策略，各预设使用同一判据；预设不能关闭它。
 - 自定义预设、YAML/插件执行和 DSH Creator 等价能力不在当前范围。
 

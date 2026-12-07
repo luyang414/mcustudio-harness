@@ -1,0 +1,6 @@
+{
+  "id": "usart-polling",
+  "instance": "USART2",
+  "purpose": "异步轮询收发",
+  "signals": ["USART2_TX", "USART2_RX"]
+}

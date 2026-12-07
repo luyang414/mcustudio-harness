@@ -1,0 +1,7 @@
+{
+  "format": "mcu-vendor-workspace/1",
+  "vendor": "vendor",
+  "name": "厂商原名",
+  "template": { "id": "vendor-knowledge", "version": 1 },
+  "tools": { "interfaceVersion": 1 }
+}

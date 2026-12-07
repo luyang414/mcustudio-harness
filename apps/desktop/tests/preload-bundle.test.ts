@@ -135,7 +135,7 @@ describe('sandbox preload bundle', () => {
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
         'associateProjectKnowledge', 'boardImport', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
-        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets',
+        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets', 'vendorWorkspace',
       ])
       await mcu.listFonts()
       expect(requests.at(-1)).toEqual(['desktop:list-fonts'])
@@ -193,6 +193,10 @@ describe('sandbox preload bundle', () => {
       expect(Object.keys(mcu.projectCreation!)).toEqual(['preview', 'create', 'cancelPreview', 'readReceipt'])
       await mcu.projectCreation!.readReceipt(projectRoot)
       expect(requests.at(-1)).toEqual(['desktop:project-creation-receipt', { projectRoot }])
+      const vendor = { vendorId: 'example', name: '示例厂商', parentDirectory: projectRoot }
+      await mcu.vendorWorkspace!.pickParent()
+      await mcu.vendorWorkspace!.create(vendor)
+      expect(requests.slice(-2)).toEqual([['desktop:vendor-workspace-pick-parent'], ['desktop:vendor-workspace-create', vendor]])
     }
   })
 })

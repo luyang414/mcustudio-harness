@@ -55,6 +55,8 @@ import { readSessionBoardSource } from './board-import/session-source.js'
 import { createProjectGenerator } from './project-generator.js'
 import type { ProjectGeneratorPin } from './project-generator-contract.js'
 import { registerProjectCreationIpc, type ProjectCreationHost } from './project-creation-ipc.js'
+import { registerVendorWorkspaceIpc } from './vendor-workspace-ipc.js'
+import { vendorWorkspaceResource } from './vendor-workspace-snapshot.js'
 import { createStudioProjectRuntime } from './studio-project-runtime.js'
 import type { StudioAssetLocalState } from './project-creation-ui.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
@@ -2326,6 +2328,21 @@ if (!gotLock) {
           createdProjectRoots.set(frame, receipt.projectRoot)
         }
       },
+    })
+    registerVendorWorkspaceIpc(ipcMain, {
+      snapshotRoot: join(app.isPackaged ? process.resourcesPath : join(here, '..', 'resources'), vendorWorkspaceResource),
+      requireFrame(event) {
+        requireKnowledgeLibraryFrame(event)
+        if (process.env.MCU_SANDBOX_MODE === 'read-only') throw new Error('当前为只读模式，不能创建厂商仓。')
+      },
+      async pickDirectory(event) {
+        const owner = BrowserWindow.fromWebContents(event.sender)
+        if (owner === null) throw new Error('应用窗口不可用')
+        const selection = await dialog.showOpenDialog(owner, { title: '选择厂商仓父目录', properties: ['openDirectory'] })
+        return selection.canceled ? null : selection.filePaths[0] ?? null
+      },
+      assertRootAllowed: assertWorkspaceRootAllowed,
+      onCreated: (frame, path) => createdProjectRoots.set(frame, path),
     })
     const generatorPin = (value: unknown): ProjectGeneratorPin => {
       if (value === null || typeof value !== 'object' || Array.isArray(value)) throw new Error('生成器绑定格式无效')

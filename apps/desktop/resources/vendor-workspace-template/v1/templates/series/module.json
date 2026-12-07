@@ -1,0 +1,23 @@
+{
+  "series": "SERIES",
+  "domain": "mcu",
+  "vendor": "vendor",
+  "subject": "series",
+  "parts": [{ "id": "FULL-PART-NUMBER", "package": "PACKAGE" }],
+  "skill": {
+    "skill_id": "kb-mcu-vendor-series",
+    "version": "0.0.1-candidate",
+    "title": "SERIES 知识包",
+    "capabilities": ["usart"],
+    "query_binding": {
+      "format": "vendor-query-binding/1",
+      "request": ["packageId", "packageVersion", "device", "package"],
+      "response": ["packageId", "packageVersion", "device", "package"]
+    },
+    "license": "按所用资料核实并填写",
+    "distribution": "local_only"
+  },
+  "build": { "entry": "scripts/build-candidate.mjs" },
+  "production": { "parseEntry": "scripts/parse-usart-polling.mjs", "tasks": ["usart-polling"] },
+  "inputs": { "sourceIds": ["ds", "rm", "sdk"] }
+}

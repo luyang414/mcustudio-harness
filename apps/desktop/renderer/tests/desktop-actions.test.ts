@@ -819,6 +819,27 @@ describe('DSH transport actions', () => {
     } finally { carrier.dispose() }
   })
 
+  it('opens a vendor session after the Host commits its preset with no model configured', async () => {
+    let push: ((next: DesktopView) => void) | undefined
+    const offline = (state: CodingView, revision: number): DesktopView => {
+      const ready = view(state, revision)
+      return { ...ready, snapshot: { ...ready.snapshot!, session: { mode: 'coding', status: 'idle', reason: 'model-not-configured' } } }
+    }
+    let current = offline({ ...coding, agentPresetReusable: false }, 1)
+    const action = vi.fn(async (_input: CodingAction) => {
+      current = offline({ ...coding, agentPreset: 'knowledge', agentPresetReusable: false }, 2)
+      push?.(current)
+      return { sessionId: coding.sessionId, viewRevision: 2 }
+    })
+    const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
+    try {
+      const create = () => carrier.rpc.call('/api', 'session/create', { args: { workspaceId: coding.workspaceId, agentPreset: 'knowledge' } })
+      expect(await create()).toMatchObject({ ok: true, value: { sessionId: session } })
+      expect(await create()).toMatchObject({ ok: true, value: { sessionId: session } })
+      expect(action).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'createSession', agentPreset: 'knowledge', reuseInitial: true }))
+    } finally { carrier.dispose() }
+  })
+
   it('opens a healthy member when the active preset is unavailable', async () => {
     let push: ((next: DesktopView) => void) | undefined
     let revision = 1

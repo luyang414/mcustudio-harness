@@ -1,0 +1,19 @@
+{
+  "templateId": "example",
+  "version": "0.1.0",
+  "vendor": "example",
+  "templateKind": "starter",
+  "title": "Synthetic MCU firmware template example",
+  "distribution": "local_only",
+  "supports": [
+    {
+      "series": "ExampleM0",
+      "part": "EXAMPLE-M0",
+      "packageName": "QFN8",
+      "library": "HAL",
+      "toolchain": "MDK-ARM",
+      "sdkVersion": "1.0.0",
+      "devicePack": "Example.Demo.1.0.0"
+    }
+  ]
+}

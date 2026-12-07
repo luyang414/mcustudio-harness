@@ -247,9 +247,13 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         if (!matchesCodingContext(hello?.hostInstanceId, coding, input.context)) {
           throw new RpcError('not-found', 'Coding action belongs to an inactive Host, workspace, or session')
         }
-        if (coding === undefined || (snapshot.session.status !== 'ready'
-          && !(snapshot.session.status === 'failed' && snapshot.session.reason === 'agent-preset-unavailable'
-            && (input.kind === 'switchSession' || input.kind === 'createSession')))) {
+        const session = snapshot.session
+        const presetRecovery = session.status === 'failed' && session.reason === 'agent-preset-unavailable'
+          && (input.kind === 'switchSession' || input.kind === 'createSession')
+        const modelPendingCreation = session.status === 'idle'
+          && (session.reason === 'model-not-configured' || session.reason === 'model-credential-missing')
+          && input.kind === 'createSession' && input.reuseInitial === true && input.agentPreset !== undefined
+        if (coding === undefined || (session.status !== 'ready' && !presetRecovery && !modelPendingCreation)) {
           throw new RpcError('not-ready', 'The local DSH session requires a ready Coding Host')
         }
         if (codingActionInFlight) throw new RpcError('busy', 'Another Coding action is in progress')

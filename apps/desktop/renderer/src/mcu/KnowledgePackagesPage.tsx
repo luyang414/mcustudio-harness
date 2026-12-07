@@ -3,6 +3,8 @@ import type { KnowledgeCatalogRelease, KnowledgeSkillInstallPreview, KnowledgeSk
 import { MISSING_STUDIO_ASSET_CATALOG, mergeStudioAssetRows, type ProjectCreationApi, type ProjectCreationReceipt,
   type StudioAssetLocalState, type StudioAssetRow } from '../../../src/project-creation-ui'
 import { KnowledgeInstallDialog } from './KnowledgeInstallDialog'
+import type { VendorWorkspaceReceipt } from '../../../src/vendor-workspace-contract'
+import { VendorWorkspaceDialog } from './VendorWorkspaceDialog'
 import { refreshProjectKnowledgeLibrary } from './project-store'
 import {
   ProjectCreationDialog,
@@ -117,12 +119,13 @@ function knowledgeAssetRows(view: KnowledgeSkillsView | undefined): StudioAssetR
   }))
 }
 
-export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject, onProjectWarning }: {
+export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject, openVendorWorkspace, onProjectWarning }: {
   readonly returnToSession: (sessionId: string) => void
   readonly assets?: readonly StudioAssetRow[]
   readonly projectCreation?: ProjectCreationApi
   readonly pickDirectory?: () => Promise<string | null>
   readonly openProject?: (receipt: ProjectCreationReceipt) => Promise<void>
+  readonly openVendorWorkspace?: (receipt: VendorWorkspaceReceipt) => Promise<void>
   readonly onProjectWarning?: (message: string) => void
 }) {
   const mcu = window.mcuDesktop?.mcu
@@ -147,6 +150,7 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   const [busy, setBusy] = useState(false)
   const [install, setInstall] = useState<KnowledgeSkillInstallPreview>()
   const [creationOpen, setCreationOpen] = useState(false)
+  const [vendorWorkspaceOpen, setVendorWorkspaceOpen] = useState(false)
   const creationOpenRef = useRef(false)
   creationOpenRef.current = creationOpen
   const [creationPrefillState, setCreationPrefillState] = useState<CreationPrefill>()
@@ -288,6 +292,8 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     <header className={css.header}>
       <h1 id="knowledge-packages-title">知识库</h1>
       <div className={css.actions}>
+        {mcu?.vendorWorkspace === undefined || openVendorWorkspace === undefined ? null
+          : <button className={css.button} type="button" onClick={() => setVendorWorkspaceOpen(true)}>新建厂商仓</button>}
         {sourceSessionId === undefined ? null : <button className={css.button} type="button" onClick={() => {
           try { returnToSession(sourceSessionId); origin = undefined; setSource(undefined) }
           catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
@@ -388,6 +394,9 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     })}
     {install === undefined ? null : <KnowledgeInstallDialog preview={install} busy={busy} error={undefined}
       onCancel={() => void finishInstall(false)} onConfirm={() => void finishInstall(true)} />}
+    {vendorWorkspaceOpen && mcu?.vendorWorkspace !== undefined && openVendorWorkspace !== undefined
+      ? <VendorWorkspaceDialog api={mcu.vendorWorkspace} onOpen={openVendorWorkspace}
+        onClose={() => setVendorWorkspaceOpen(false)} onWarning={onProjectWarning} /> : null}
     <ProjectCreationDialog
       open={creationOpen}
       assets={creationAssets}

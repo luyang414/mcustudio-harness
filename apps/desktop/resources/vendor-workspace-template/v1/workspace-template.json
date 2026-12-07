@@ -1,0 +1,548 @@
+{
+  "format": "mcu-vendor-workspace-template/1",
+  "version": "0.1.4-prototype",
+  "sourceRevision": "0a7f66f0860ec54e4837ed64ec1faad965814077",
+  "toolsInterfaceVersion": 1,
+  "files": [
+    {
+      "path": ".gitignore",
+      "bytes": 71,
+      "sha256": "864768c0ad2574ce04f7736c2080860047f4e2820bd35b20d37655be9135307d"
+    },
+    {
+      "path": "README.md",
+      "bytes": 1815,
+      "sha256": "293147cfa50fe12b9b1e2e5188a583459fbddaecadc0ee9aec648f6e7fe4a5f8"
+    },
+    {
+      "path": "docs/vendor-production.md",
+      "bytes": 2780,
+      "sha256": "b4855474a840d9bf9f5110bc8319c1015bb2eb56331a054abe4b559f34ae54ce"
+    },
+    {
+      "path": "examples/minimal-series/expected-pin.json",
+      "bytes": 70,
+      "sha256": "662bba9b75974301a61845267fe368930a5807141d3bf7caae4177b3481d55d2"
+    },
+    {
+      "path": "examples/minimal-series/reference/NOTICE.md",
+      "bytes": 302,
+      "sha256": "37557a52cb3780813b3c2f6609a5e01479e3fed9825c23d67d5db13ae43a4d8a"
+    },
+    {
+      "path": "examples/minimal-series/reference/tools/project/import-core.mjs",
+      "bytes": 16031,
+      "sha256": "d3d2090b16f8506632e716498423d52267fbfab8366867483f4cd8f223210b7c"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/LICENSE-BSD-3-Clause.txt",
+      "bytes": 1568,
+      "sha256": "bbe0f265541e23bc95bd2c39946574856e7dd535619b38769b7e77e7ceb51c2e"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/SKILL.md",
+      "bytes": 1211,
+      "sha256": "12b8b63e73fced4a3fc9635a56e5ef099330e5de1731cab41ee9c8c858111da4"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/build.mjs",
+      "bytes": 3472,
+      "sha256": "bb4be92166121eacfe90a07f77234e093e078f4bc22885de33c09ed543397cb0"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/ide-defaults.mjs",
+      "bytes": 3679,
+      "sha256": "3edfb5cbecb532048a36f95422dfb044e1e90e69e811c41c97af8a48ae06af4d"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/model.mjs",
+      "bytes": 27038,
+      "sha256": "74d71383a07f36af2ef8b57cff559faaab8e9a65012c55ad54d4694eb3ba13e5"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/contract/profile.schema.json",
+      "bytes": 12090,
+      "sha256": "3d9946f6d17dfdaa0047a36dfb1ba306641804d6dc496c05215d49dd48b2dff7"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/gpio.c",
+      "bytes": 2045,
+      "sha256": "c1c485be6aec414afd938c92464d882b9e1c552181fcd31a32c54b9a86e8415c"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/gpio.h",
+      "bytes": 1579,
+      "sha256": "f1c69b8dd771d1c44b59925021654259e9dc8938a47d5a85c2e79ea6f3550010"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/main.c",
+      "bytes": 3119,
+      "sha256": "1bbb94a49f4fbeb7f6a1b733f5b013b708278f2a0fc25dc21d739f85c67ff7b0"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/main.h",
+      "bytes": 2073,
+      "sha256": "089854e95bc3466614f6a541e483499fd11de75a905ca665b5af183e34453c5a"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/common/rcc.h",
+      "bytes": 1573,
+      "sha256": "3cc0d196ddd415b4eadfb5a7d99cd0f7ff3abc412df6702babce4d27f8e47e3a"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/hal-conf.h",
+      "bytes": 6482,
+      "sha256": "3061418f9df978fb104bce0799996e21793550e19bc14800186fa8da25d4c5b7"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/hal-msp.c",
+      "bytes": 2229,
+      "sha256": "d8a639f0f4baf7fc5c612e5b0077f8eebfaea4284c7b6675474a6ab15f0e2b03"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/init-hal.c",
+      "bytes": 97,
+      "sha256": "b7bb2f5de4e72fe3fc089edee0db156b37f92a2325629f090c4facfd68a22ac5"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/init-ll.c",
+      "bytes": 221,
+      "sha256": "d33f233cc86e1e0ee236646ab286f0ce15139a0370fde78faccced72bf8297b5"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it-hal.c",
+      "bytes": 3086,
+      "sha256": "d2a984e8d9c6c737e4dc5139ce5b2e9504dca74d4b7446dd53581eb0f5d2ceed"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it-ll.c",
+      "bytes": 3068,
+      "sha256": "6a10eee4d48669eb74f836841c1bc7eae9af7fe434b9bda773c5ac14efa8cbcd"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/it.h",
+      "bytes": 2042,
+      "sha256": "be23c06dac487371c677f439c2b10859f6cdc486e11d7ba8146b269b0f94a2cb"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/rcc-hal.c",
+      "bytes": 2839,
+      "sha256": "2c66165ada7f332e6eed24e93cca1dfdcbd3b0b52b520852621ab1ebbe88e897"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f072e/rcc-ll.c",
+      "bytes": 2674,
+      "sha256": "cabedfad775182a32a640cd6a91ac8e20a308f7d62527d08e726b50eb4d22162"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/init-ll.c",
+      "bytes": 316,
+      "sha256": "f352a4c079f2f7402aa34b68e6549127b242741342e02fbd1f69663fc500617f"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/it-ll.c",
+      "bytes": 4131,
+      "sha256": "66cf7302f31aae45f626e9eb80b65666b69e3e78369d7ba8697156d19c372095"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/it.h",
+      "bytes": 2161,
+      "sha256": "f055649b7427f43d10b65ad87f5adcda396a2563b018867a45785b948229d3bd"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/pwr-ll.c",
+      "bytes": 2341,
+      "sha256": "ea39b88e689a8921855c82dcabd2c2b61a4669c5864ee0fc6b904e15f644f8ea"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/pwr.h",
+      "bytes": 1573,
+      "sha256": "874a83da56ef5cc306e2711d15205eb0ca07e2e034554532edace1b0c4c3cb16"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/core/variants/f420/rcc-ll.c",
+      "bytes": 2734,
+      "sha256": "ec59824e4849508d181a747dfaecca4de305d5fb9bf993bad54482eb6ea00a89"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/cli.mjs",
+      "bytes": 3240,
+      "sha256": "5f8e8ac8262746b75903114574fa3f722b1073967c24eea509912246294c03de"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/context.mjs",
+      "bytes": 2162,
+      "sha256": "a37ce5fa915ce6e660f92f84555e6484ff4e33d9fba300dcff6f22d32cba1cb4"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/contract.mjs",
+      "bytes": 5285,
+      "sha256": "b0c2f5263af23570af7cc5e0386d372be8d64e9b12569e2fa3e0a58ffc3398b7"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/create.mjs",
+      "bytes": 5400,
+      "sha256": "f11ee3b05eabd4e2ee35c89440bf2ac4863cd643c511fdb7c3e0be350a5980b8"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/errors.mjs",
+      "bytes": 484,
+      "sha256": "9e6bed5601256874b7c6658c22670860323afd0068116bb039b99680d8e3067f"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/cmake.mjs",
+      "bytes": 2207,
+      "sha256": "9483e55148afc9b477d3bce481e724a14b960e8305a1bd42afc752f7216cf858"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/eide.mjs",
+      "bytes": 1654,
+      "sha256": "41b9ad1895ed74bc1b9941db8f6036053eb226398717f75ec1f1754299d771b1"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/iar.mjs",
+      "bytes": 2184,
+      "sha256": "12fbf12a2610bbe9e3e36331df572a727902a496e97954dd41a001817700c8d6"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/index.mjs",
+      "bytes": 782,
+      "sha256": "dbf256ebfd5a1e74057a6684b01cbb05249e5d230a4ea49e06e67b70540e7cbe"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/makefile.mjs",
+      "bytes": 2550,
+      "sha256": "9e9146a2c8692e94aad6988c76a126797fd79a20b347f6a786155d05fc91c209"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/ide/mdk.mjs",
+      "bytes": 4005,
+      "sha256": "149fba0bbd70934c23d2a4d7de2d1e13efa4187ddf23130524e97890ff201589"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/import.mjs",
+      "bytes": 1658,
+      "sha256": "82ab02854974701c614e229d496fb8db81f49481876a7f8f199b070a18db7b4c"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/plan.mjs",
+      "bytes": 7494,
+      "sha256": "9a935f7654c4404cc871a2b646d6c2d353c8b855077073392b7c31da3053bd36"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/profile.mjs",
+      "bytes": 2308,
+      "sha256": "5e98f3950598a7cdeb1c382c8f293b2dd99d138f562aa721593376e0d95023e8"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/scan.mjs",
+      "bytes": 2715,
+      "sha256": "9b4650555fc373134f988048f2be5e81722a0373f41caccabaf4e985ab16179b"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/sdk.mjs",
+      "bytes": 3684,
+      "sha256": "99fde46b9a66d94ee7769a86c197cea0e2667d31c20fba529de053f6eaedbbc4"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/hash.mjs",
+      "bytes": 1229,
+      "sha256": "75e0a3079552119124b5c1bc086feafe11de41e53714dd229f2601a9975f33c4"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/json.mjs",
+      "bytes": 559,
+      "sha256": "1bae174042a91bac94346e81e596d35f0be70c0c0efffad3c4e6f66d7671b54f"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/memory-sizes.mjs",
+      "bytes": 1311,
+      "sha256": "fbabb3b50b4d94c02fcf5a5781c5d216f487f85efc9b2cc692536b6eda04095f"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/util/paths.mjs",
+      "bytes": 2068,
+      "sha256": "5336827a5158b5bc5bb40bb3507fe86bfc6cb1a49a51e5968854b2a345b9b933"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/engine/verify.mjs",
+      "bytes": 3872,
+      "sha256": "f1e97f8a1f144cb748662456d81f40be47ed2e865a939b190e02c66f0cfc55e3"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/mdk/project.uvoptx",
+      "bytes": 1165,
+      "sha256": "423c9a6be356e28476e1a5f8557380696a38de147978cc11c3c9facdc6deb608"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/mdk/project.uvprojx",
+      "bytes": 18452,
+      "sha256": "4592d581ca7d9cfaba4187543b231959ff36727e4c962095d070d5a89d03f70b"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project.gitignore",
+      "bytes": 259,
+      "sha256": "01c5cede5320435ebee25cdd242ff935660768dbc9fe6bb91669aa5b6b7f463d"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/.claude/hooks/check-peripheral.cjs",
+      "bytes": 4899,
+      "sha256": "5981c4cda04084bd29fd32693f38762cf2912d5d249abbc69b819a7aac609a91"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/.claude/settings.json",
+      "bytes": 347,
+      "sha256": "f8dbc6b19aad3af38f34d1ba7d613a66e5d6e25bbb334f1d36fb65fba66d1dee"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/AGENTS.md",
+      "bytes": 2351,
+      "sha256": "c7bf639087927e6f14dfbc26c49413aa9a11dc29fc48a8a26fbbc456c27e1734"
+    },
+    {
+      "path": "examples/minimal-series/reference/vendors/puya/project-generate/ide/project/CLAUDE.md",
+      "bytes": 11,
+      "sha256": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+    },
+    {
+      "path": "examples/minimal-series/series/module.json",
+      "bytes": 935,
+      "sha256": "5f1f154a9f368fab9c608a72bb593f042f26164dcdad25a2cb29cffd5919fea9"
+    },
+    {
+      "path": "examples/minimal-series/series/project-profile.json",
+      "bytes": 1650,
+      "sha256": "54eceed1957ac9646d153bfadcd640ec8af57a1cb318a04057979b1b58ae921d"
+    },
+    {
+      "path": "examples/minimal-series/series/scripts/build-candidate.mjs",
+      "bytes": 5358,
+      "sha256": "7efeea42f4e82ca15bd7c16aa537bacee67bc349cdd629f3a0272f5f2a2f4e46"
+    },
+    {
+      "path": "examples/minimal-series/series/scripts/parse-table.mjs",
+      "bytes": 2034,
+      "sha256": "01e9d490397fb11ea13d5d35cdbdf1a302e389d0c758d1b7a5b50c593ba06db8"
+    },
+    {
+      "path": "examples/minimal-series/series/sources.json",
+      "bytes": 709,
+      "sha256": "71f43a674070169942f87185e801ae5e42225480c05cff88a4becc0e3774bb0b"
+    },
+    {
+      "path": "examples/minimal-series/series/tasks/usart-tx.json",
+      "bytes": 83,
+      "sha256": "e218b17cef79d90c4367482264579dab669a02bce1b131370d4f84e442a22817"
+    },
+    {
+      "path": "examples/minimal-series/sources/.gitattributes",
+      "bytes": 45,
+      "sha256": "542da02c37bef2087c807e6a011f3b17a4e53e7acc2c5958f8407459f212ae1f"
+    },
+    {
+      "path": "examples/minimal-series/sources/datasheet.tsv",
+      "bytes": 36,
+      "sha256": "aa3a518316a7899438510b71b79c2c9c1a1d21d3210244b898f0e344d61da50c"
+    },
+    {
+      "path": "examples/minimal-series/sources/sdk/ExampleSDK-1.0.0/Drivers/example_hal.c",
+      "bytes": 66,
+      "sha256": "6df6aedcf171fef53a3d7b820fb6afe8752ec511d775e8debbac255e3135a83f"
+    },
+    {
+      "path": "examples/minimal-series/sources/sdk/ExampleSDK-1.0.0/Drivers/example_hal.h",
+      "bytes": 152,
+      "sha256": "755636975dfa4f6b85b209de09364abeeb1b3080039d1e086a5c63e6d4eb4470"
+    },
+    {
+      "path": "examples/minimal-series/sources/sdk/ExampleSDK-1.0.0/Startup/startup_example.s",
+      "bytes": 120,
+      "sha256": "806a66cb3d71541897b0f44ae9cf4123d98635db0288ca7728c8fc49217335dc"
+    },
+    {
+      "path": "examples/minimal-series/sources/sdk/ExampleSDK-1.0.0/System/system_example.c",
+      "bytes": 59,
+      "sha256": "7773b9d8a0d30f8fc81ddaf81e3e591365c1e503252e1a9f4e40750bbc53860b"
+    },
+    {
+      "path": "examples/minimal-series/template.json",
+      "bytes": 433,
+      "sha256": "81353e21cb43a7faf985ae2591afbae3aba34270bdbe10410804c628b12c59a5"
+    },
+    {
+      "path": "examples/minimal-series/verify.mjs",
+      "bytes": 5805,
+      "sha256": "94a1a773bece451bdac3c230fee1d3e27e64aad94b3439a0bdfcbee151e48daf"
+    },
+    {
+      "path": "package.json",
+      "bytes": 321,
+      "sha256": "1db0758424e12850a8c6fbe90f1c289292a37e63d2dc924b62a3ecb2200e9399"
+    },
+    {
+      "path": "templates/series/module.json",
+      "bytes": 808,
+      "sha256": "f2e10157a13fd665e6d300ac23ef8f4cfbf8e58f44d32d8fb7f546ee57856932"
+    },
+    {
+      "path": "templates/series/sources.json",
+      "bytes": 560,
+      "sha256": "9c245edcf076bcf83c75e493d6989993466fe46cb06c2e05ae68d0d250cd4981"
+    },
+    {
+      "path": "templates/series/tasks/usart-polling.json",
+      "bytes": 128,
+      "sha256": "b037f4873e2b0ec361bec4d030727914da24fe9273b5be8864e59dfc2c1c4c75"
+    },
+    {
+      "path": "tools/build/build.mjs",
+      "bytes": 5926,
+      "sha256": "cf4f30dca1db41a624e803f2e706c76858ab925546ab76caf020822a76efd390"
+    },
+    {
+      "path": "tools/build/lib/production-review.mjs",
+      "bytes": 889,
+      "sha256": "eef7ab1dbe7ec3551d20a2f1566a51c73351f164e85a4204b002488f4fe7c1db"
+    },
+    {
+      "path": "tools/build/lib/source-contents.cjs",
+      "bytes": 4654,
+      "sha256": "494e43796e24bc005d158953a8ba4305a565cdcf651bd683f7e09a1cf9c09754"
+    },
+    {
+      "path": "tools/build/lib/studio-assets.mjs",
+      "bytes": 6876,
+      "sha256": "14fbf1087093d78697c6cf7f75e411a03e4d40906819c37a3e88adbdcbfd07a0"
+    },
+    {
+      "path": "tools/build/lib/zip-archive.mjs",
+      "bytes": 3827,
+      "sha256": "d9b6d4f04dc440e8125459c30569708ec207fada7f53c456522ce4d8f2917d3d"
+    },
+    {
+      "path": "tools/build/pack-release.mjs",
+      "bytes": 5243,
+      "sha256": "d1c89fc47c8cef1a6c8a8d8072ddd0a9ce0c0758440d88b4c52ed1bb8e21918c"
+    },
+    {
+      "path": "tools/build/series.mjs",
+      "bytes": 1592,
+      "sha256": "c5b43b7b5d1b44a984a57630e7bef8e7204ceaf7d8cb7f98ba85e872d3327620"
+    },
+    {
+      "path": "tools/build/verify.mjs",
+      "bytes": 22629,
+      "sha256": "85bf16dc8600c0d1d5d05c698430b60c7b98822a9b319b310dc5f4323807f393"
+    },
+    {
+      "path": "tools/clock-resolve.cjs",
+      "bytes": 16392,
+      "sha256": "ec32e5f614f04afc0539a14c19f268d9e4607bc41d12c6152eedc801a8694842"
+    },
+    {
+      "path": "tools/pack/pack-knowledge-skill.cjs",
+      "bytes": 9069,
+      "sha256": "65d693dda1986577b016ea65c1dee9ae46dbd9e4b0537f0044f28daa983a3351"
+    },
+    {
+      "path": "tools/parse/README.md",
+      "bytes": 785,
+      "sha256": "0159a2e56e8f0c249d9923a55a4a69a2980e90fc5f3ef8846595b272ad9ddbe8"
+    },
+    {
+      "path": "tools/query/bundle.cjs",
+      "bytes": 1147,
+      "sha256": "694a028fefc27d416183200decc714ff830f0b3a6969c826f0ba92c4d366830a"
+    },
+    {
+      "path": "tools/query/calculations/adc.cjs",
+      "bytes": 1925,
+      "sha256": "6fbc4f6740be88bccf2df0907260981ef5202f92487f66c7669bc624a495a27f"
+    },
+    {
+      "path": "tools/query/calculations/tim.cjs",
+      "bytes": 5043,
+      "sha256": "1d073038fd260d507ba403abbd7d199714c26d1bfd53f4cca12c2a26e630c701"
+    },
+    {
+      "path": "tools/query/query.cjs",
+      "bytes": 50016,
+      "sha256": "6776fed897441635734833e618e41ea135ecfd338ddfa640a183fc982d2c4d3f"
+    },
+    {
+      "path": "tools/vendor-knowledge/prepare.mjs",
+      "bytes": 3656,
+      "sha256": "ac6432b37fdc6adf17e23e00b9efae95df9d8a24360046e78605c5ca136b0a5b"
+    },
+    {
+      "path": "tools/vendor-knowledge/read-pdf.mjs",
+      "bytes": 1430,
+      "sha256": "6920ebcd8057fd67d432a7d8338c9ef265cc383b8b7e78c7397b3f2634b907c0"
+    },
+    {
+      "path": "tools/vendor-knowledge/registration.mjs",
+      "bytes": 808,
+      "sha256": "98dca199737cde7ce41931b29054dc6c925f413e3ed97782d89a7da879281a2c"
+    },
+    {
+      "path": "tools/vendor-knowledge/request.mjs",
+      "bytes": 2802,
+      "sha256": "dc23074ba9e6cbd1a5adae04be12ed87dc81cd23f46bf87ab0d60c2e5aa2428b"
+    },
+    {
+      "path": "tools/vendor-knowledge/review.mjs",
+      "bytes": 12697,
+      "sha256": "9eec4b53ab43ddd704e902be9a7868d5d9f5f93785c7c4c8b6db52c30c8e9e87"
+    },
+    {
+      "path": "tools/vendor-knowledge/routes.mjs",
+      "bytes": 5398,
+      "sha256": "eb3876dad12ba4dc7e7093c17577227bd6752a3489c0a46fb52df7e72ea13c17"
+    },
+    {
+      "path": "tools/vendor-knowledge/serve-review.mjs",
+      "bytes": 3511,
+      "sha256": "07f8305b6f91302e4904a22101adc41a4bcc05d1ac7703598fef4d4035954c74"
+    },
+    {
+      "path": "tools/vendor-knowledge/sources.mjs",
+      "bytes": 2163,
+      "sha256": "c1a857cc0feea9a0bd7be9138509b7fc12b40ebab42f1ea288c02e242618be7d"
+    },
+    {
+      "path": "vendor.json",
+      "bytes": 185,
+      "sha256": "c0de0704fe91b89ac5b85cbf8316a5ac5f65d6c597c3866e83bf80f7271f0500"
+    },
+    {
+      "path": "vendors/vendor/project-generate/README.md",
+      "bytes": 525,
+      "sha256": "d8abd9157287aac0fa3d1f2d50f0c08c3b37f21309a12557d62ed3f847198f12"
+    },
+    {
+      "path": "vendors/vendor/project-generate/template.json",
+      "bytes": 191,
+      "sha256": "cfb85c0e4b55584f58d7f3a2267645aa6fd12dd7ea1a8507787f9f41d7aa2308"
+    },
+    {
+      "path": "viewer/README.md",
+      "bytes": 720,
+      "sha256": "0cb084df9771bceb87a14c07c1a75e7819a2b79be3871b92a0ffbaeb4c7fe3ee"
+    },
+    {
+      "path": "viewer/app.js",
+      "bytes": 16255,
+      "sha256": "96b614d1502be5f34ca8621126ff3e3e026404a501e6d69c4c0ddfc1853ae0f5"
+    },
+    {
+      "path": "viewer/index.html",
+      "bytes": 344,
+      "sha256": "aac4d2fcedb55840796f2fc4bed220f59ffd3b15e0042b6a143989d0be566502"
+    },
+    {
+      "path": "viewer/styles.css",
+      "bytes": 4058,
+      "sha256": "16ac70e0f29dce5e0af1a1ef7ff0330b5454b606bcc26401224a1493ce49afaf"
+    }
+  ]
+}

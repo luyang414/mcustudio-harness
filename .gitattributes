@@ -5,3 +5,5 @@
 *.epub binary
 *.woff2 binary
 vendor/dsh-frontend/patches/*.patch whitespace=-blank-at-eol
+# Keep the snapshot bytes, including blank lines at end of file, from the pinned design revision.
+apps/desktop/resources/vendor-workspace-template/** -text whitespace=-blank-at-eof

@@ -1,0 +1,2 @@
+pad	pin	signal	af
+PA2	2	USART1_TX	1

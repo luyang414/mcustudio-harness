@@ -1,0 +1,76 @@
+{
+  "profileFormat": "mcu-project-profile/1",
+  "minEngineVersion": "0.2.0",
+  "series": "ExampleM0",
+  "vendor": "Example",
+  "sdk": {
+    "version": "1.0.0",
+    "drivers": "Drivers",
+    "system": "System/system_example.c",
+    "cmsisInclude": "Drivers",
+    "deviceInclude": "Drivers",
+    "driverInclude": "Drivers"
+  },
+  "parts": {
+    "EXAMPLE-M0": {
+      "package": "QFN8",
+      "pinCount": 8,
+      "device": "EXAMPLE_M0",
+      "define": "EXAMPLE_M0",
+      "memory": {
+        "flashBytes": 16384,
+        "ramBytes": 4096
+      },
+      "startup": {
+        "MDK-ARM": {
+          "source": "Startup/startup_example.s",
+          "target": "MDK-ARM/startup_example.s"
+        }
+      },
+      "linker": {
+        "MDK-ARM": {
+          "kind": "generated-scatter",
+          "target": "MDK-ARM/{{project}}.sct"
+        }
+      }
+    }
+  },
+  "libraries": {
+    "HAL": {
+      "defines": [
+        "USE_HAL_DRIVER"
+      ],
+      "includeDirs": [
+        "Core/INC",
+        "Drivers"
+      ],
+      "copyTrees": [],
+      "sources": [
+        "Drivers/example_hal.c"
+      ]
+    }
+  },
+  "codegen": {
+    "variant": "f072e",
+    "core": "cortex-m0plus",
+    "hal": {
+      "header": "example_hal.h",
+      "oscillators": {
+        "HSI": 8000000,
+        "HSE": 8000000,
+        "HSI48": 48000000,
+        "LSI": 32768,
+        "LSE": 32768
+      },
+      "modules": []
+    },
+    "mdk": {
+      "packId": "Example.Demo.1.0.0",
+      "packUrl": "https://example.invalid/",
+      "flashAlgorithm": "Flash/example.FLM",
+      "flashBytes": 16384,
+      "registerFile": "Drivers/example_hal.h",
+      "svd": "SVD/example.svd"
+    }
+  }
+}

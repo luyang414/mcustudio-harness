@@ -1,0 +1,6 @@
+{
+  "pad": "PA2",
+  "number": 2,
+  "signal": "USART1_TX",
+  "af": 1
+}

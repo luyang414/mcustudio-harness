@@ -28,6 +28,7 @@
 | 20 | [2026-12-04-module-boundaries-refactor-plan.md](plans/2026-12-04-module-boundaries-refactor-plan.md) | 依赖门禁、工作区文件、会话生命周期和 DSH 集成拆分 |
 | 21 | [厂商模式首版计划](plans/2026-12-06-vendor-example-generation-plan.md) | 系列知识包制作、MCU 模式验收及后续例程验证 |
 | 22 | [厂商模式知识包制作技术设计](specs/2026-12-06-vendor-knowledge-production-design.md) | 厂商解析脚本、制作流程、交接契约与 F040E 试点 |
+| 23 | [厂商仓计划](plans/2026-12-07-vendor-workspace-bootstrap-plan.md) | 模板与 F040E 验收 |
 
 ## 阅读顺序
 

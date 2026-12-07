@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stagedEmbeddedSkills } from '../../scripts/lib/embeddedskills-package.mjs'
+import { vendorWorkspaceResource } from './lib/vendor-workspace-snapshot.js'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '../..')
@@ -42,6 +43,7 @@ export default {
     '!node_modules/@mcustudio/*/tests/**',
     '!node_modules/@mcustudio/*/tsconfig.json',
     `!${stagedEmbeddedSkills}{,/**/*}`,
+    `!${vendorWorkspaceResource}{,/**/*}`,
     // Electron Builder already excludes .d.ts. Apply the same filter to ESM and CJS declarations.
     '!**/*.d.{mts,cts}',
     '!**/*.tsbuildinfo',
@@ -53,6 +55,7 @@ export default {
     { from: resolve(stage, 'LICENSES'), to: 'LICENSES' },
     { from: resolve(stage, 'desktop-account.env'), to: '.env' },
     { from: resolve(stage, stagedEmbeddedSkills), to: 'embeddedskills' },
+    { from: resolve(stage, vendorWorkspaceResource), to: vendorWorkspaceResource },
     ...(existsSync(resolve(stage, 'rg.exe')) ? [{ from: resolve(stage, 'rg.exe'), to: 'rg.exe' }] : []),
   ],
   electronDist: resolve(root, 'node_modules', 'electron', 'dist'),

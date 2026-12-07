@@ -67,7 +67,7 @@ function ensureManagedIgnore(projectRoot: string): string | undefined {
   return undefined
 }
 
-async function runGitInit(projectRoot: string): Promise<void> {
+export async function runGitInit(projectRoot: string): Promise<void> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^GIT_/iu.test(key)))
   const path = Object.entries(env).find(([key]) => /^PATH$/iu.test(key))?.[1] ?? ''
   const git = resolveExecutable(process.platform === 'win32' ? 'git.exe' : 'git',

@@ -1,0 +1,499 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mcustudio.local/schemas/mcu-project-profile-1.json",
+  "title": "MCU Studio project generation profile",
+  "description": "The only profile contract read by project-generate. Paths without an explicit base are relative to the knowledge data root; sdk.* paths and parts.*.startup/linker sources are relative to sdkRoot.",
+  "type": "object",
+  "required": [
+    "profileFormat",
+    "minEngineVersion",
+    "series",
+    "vendor",
+    "sdk",
+    "parts",
+    "libraries",
+    "codegen"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "profileFormat": {
+      "const": "mcu-project-profile/1"
+    },
+    "minEngineVersion": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"
+    },
+    "series": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "vendor": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "legacyProfile": {
+      "$ref": "#/$defs/safePath",
+      "description": "Optional V3-derived mcu-project-profile-sample/1 path. It is a migration reference, never read by the generator."
+    },
+    "sdk": {
+      "type": "object",
+      "required": [
+        "version",
+        "drivers",
+        "system",
+        "cmsisInclude",
+        "deviceInclude",
+        "driverInclude"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "drivers": {
+          "$ref": "#/$defs/safePath"
+        },
+        "system": {
+          "$ref": "#/$defs/safePath"
+        },
+        "cmsisInclude": {
+          "$ref": "#/$defs/safePath"
+        },
+        "deviceInclude": {
+          "$ref": "#/$defs/safePath"
+        },
+        "driverInclude": {
+          "$ref": "#/$defs/safePath"
+        }
+      }
+    },
+    "parts": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 128
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/part"
+      }
+    },
+    "libraries": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "HAL": {
+          "$ref": "#/$defs/library"
+        },
+        "LL": {
+          "$ref": "#/$defs/library"
+        }
+      },
+      "minProperties": 1
+    },
+    "defaults": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stack": {
+          "type": "object",
+          "required": [
+            "minBytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "minBytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "heap": {
+          "type": "object",
+          "required": [
+            "heapBytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "heapBytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "codegen": {
+      "type": "object",
+      "required": [
+        "variant",
+        "core",
+        "mdk"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "variant": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "core": {
+          "enum": [
+            "cortex-m0plus",
+            "cortex-m4"
+          ]
+        },
+        "hal": {
+          "type": "object",
+          "required": [
+            "header",
+            "oscillators",
+            "modules"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "header": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_]+\\.h$"
+            },
+            "oscillators": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "HSI": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "HSE": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "HSI48": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "LSI": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "LSE": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "modules": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "required": [
+                  "define",
+                  "header",
+                  "sources",
+                  "enabled"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "define": {
+                    "type": "string",
+                    "pattern": "^HAL_[A-Z0-9_]+_MODULE_ENABLED$"
+                  },
+                  "header": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_]+\\.h$"
+                  },
+                  "sources": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/$defs/safePath"
+                    }
+                  },
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "ll": {
+          "type": "object",
+          "required": [
+            "headers"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "headers": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_]+\\.h$"
+              },
+              "minItems": 1
+            }
+          }
+        },
+        "mdk": {
+          "type": "object",
+          "required": [
+            "packId",
+            "packUrl",
+            "flashAlgorithm",
+            "flashBytes",
+            "registerFile",
+            "svd"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "packId": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_.-]+$"
+            },
+            "packUrl": {
+              "type": "string",
+              "minLength": 1
+            },
+            "flashAlgorithm": {
+              "$ref": "#/$defs/safePath"
+            },
+            "flashBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "registerFile": {
+              "$ref": "#/$defs/safePath"
+            },
+            "svd": {
+              "$ref": "#/$defs/safePath"
+            },
+            "fpu": {
+              "type": "boolean"
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "safePath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\).+$"
+    },
+    "placeholderPath": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^(?!/)(?![A-Za-z]:)(?!.*(?:^|/)\\.\\.?(?:/|$))(?!.*\\\\).+$",
+      "description": "Safe relative path; may contain only {{project}}, {{serial}}, {{device}}, {{vendor}}."
+    },
+    "part": {
+      "type": "object",
+      "required": [
+        "package",
+        "pinCount",
+        "device",
+        "define",
+        "memory",
+        "startup",
+        "linker"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "package": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "pinCount": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "device": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "define": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "memory": {
+          "type": "object",
+          "required": [
+            "flashBytes",
+            "ramBytes"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "flashBytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "ramBytes": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        },
+        "startup": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "MDK-ARM": {
+              "$ref": "#/$defs/sourceTarget"
+            },
+            "IAR": {
+              "$ref": "#/$defs/sourceTarget"
+            },
+            "EIDE": {
+              "$ref": "#/$defs/sourceTarget"
+            },
+            "Makefile": {
+              "$ref": "#/$defs/sourceTarget"
+            },
+            "CMake": {
+              "$ref": "#/$defs/sourceTarget"
+            }
+          },
+          "minProperties": 1
+        },
+        "linker": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "MDK-ARM": {
+              "$ref": "#/$defs/linker"
+            },
+            "IAR": {
+              "$ref": "#/$defs/linker"
+            },
+            "EIDE": {
+              "$ref": "#/$defs/linker"
+            },
+            "Makefile": {
+              "$ref": "#/$defs/linker"
+            },
+            "CMake": {
+              "$ref": "#/$defs/linker"
+            }
+          },
+          "minProperties": 1
+        }
+      }
+    },
+    "sourceTarget": {
+      "type": "object",
+      "required": [
+        "source",
+        "target"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "source": {
+          "$ref": "#/$defs/safePath"
+        },
+        "target": {
+          "$ref": "#/$defs/placeholderPath"
+        }
+      }
+    },
+    "linker": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "source",
+            "target"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "sdk"
+            },
+            "source": {
+              "$ref": "#/$defs/safePath"
+            },
+            "target": {
+              "$ref": "#/$defs/placeholderPath"
+            }
+          }
+        },
+        {
+          "type": "object",
+          "required": [
+            "kind",
+            "target"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "generated-scatter"
+            },
+            "target": {
+              "$ref": "#/$defs/placeholderPath"
+            }
+          }
+        }
+      ]
+    },
+    "library": {
+      "type": "object",
+      "required": [
+        "defines",
+        "includeDirs",
+        "copyTrees",
+        "sources"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "defines": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128
+          }
+        },
+        "includeDirs": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/safePath"
+          }
+        },
+        "copyTrees": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "source",
+              "target"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "source": {
+                "$ref": "#/$defs/safePath"
+              },
+              "target": {
+                "$ref": "#/$defs/safePath"
+              }
+            }
+          }
+        },
+        "sources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/safePath"
+          }
+        }
+      }
+    }
+  }
+}

@@ -58,6 +58,12 @@ for (const artifact of [
   }
 }
 
+const { bundledVendorWorkspacePin, readVendorWorkspaceSnapshot, vendorWorkspaceResource } =
+  await import('../apps/desktop/lib/vendor-workspace-snapshot.js')
+const vendorWorkspaceSource = join(root, 'apps', 'desktop', 'resources', vendorWorkspaceResource)
+try { readVendorWorkspaceSnapshot(vendorWorkspaceSource, bundledVendorWorkspacePin) }
+catch (error) { fail(error.message) }
+
 const temporary = createRunTemp('pack')
 const stage = join(temporary.path, 'app')
 process.once('exit', (code) => {
@@ -89,6 +95,10 @@ const deploy = run('pnpm', [
 if (deploy.status !== 0) {
   fail(`pnpm deploy --prod failed (status ${deploy.status ?? 'unknown'}); verify pnpm store permissions`)
 }
+try {
+  cpSync(vendorWorkspaceSource, join(stage, vendorWorkspaceResource), { recursive: true })
+  readVendorWorkspaceSnapshot(join(stage, vendorWorkspaceResource), bundledVendorWorkspacePin)
+} catch (error) { fail(error.message) }
 const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
 const missing = missingKnowledgeFiles(stage)
@@ -268,6 +278,9 @@ for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
   if (!archiveEntries.has(required)) fail(`resources/app.asar is missing ${required}`)
 }
 if (archiveEntries.has(stagedEmbeddedSkills)) fail('embeddedskills must be shipped outside resources/app.asar')
+if (archiveEntries.has(vendorWorkspaceResource)) fail('vendor workspace template must be shipped outside resources/app.asar')
+try { readVendorWorkspaceSnapshot(join(resources, vendorWorkspaceResource), bundledVendorWorkspacePin) }
+catch (error) { fail(error.message) }
 const missingSkills = missingEmbeddedSkillFiles(join(resources, 'embeddedskills'))
 if (missingSkills.length > 0) fail(`packaged output is missing embeddedskills files: ${missingSkills.join(', ')}`)
 if (!archiveEntries.has('node_modules/@mcustudio/desktop-host/resources/vendor-skills/produce-mcu-knowledge/SKILL.md')) {

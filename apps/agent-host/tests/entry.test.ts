@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -136,6 +136,33 @@ describe('runHostProcess', () => {
       expect(wire.ok).toBe(true)
       expect(parseHostResult('codingChanges', wire.value)).toEqual({ ok: true, value: { git: failure, revert } })
     } finally { await host.dispose() }
+  })
+
+  it('commits the requested startup preset over RPC before a model is available', async () => {
+    const root = fixture.temp()
+    const service = await fixture.open(root, undefined, { model: null, createInitialSession: true })
+    const port = fakePort()
+    const host = runHostProcess({ port, createService: () => service })
+    try {
+      port.send({ ...HELLO, workspaceRoot: root, mode: 'coding', sessionId: 'test-session' })
+      await host.ready
+      await vi.waitFor(() => expect(service.snapshot().session).toMatchObject({
+        status: 'idle', reason: expect.stringMatching(/^model-(?:not-configured|credential-missing)$/u),
+      }))
+      expect(service.snapshot().coding?.agentPreset).toBe('mcu')
+      const context = { hostInstanceId: HELLO.hostInstanceId, workspaceId: service.snapshot().coding!.workspaceId, sessionId: 'test-session' }
+      port.send(call('implicit', 'codingAction', { kind: 'createSession', context, reuseInitial: true }))
+      expect(await waitForResult(port, 'implicit')).toMatchObject({ ok: false, error: { code: 'not-ready' } })
+      port.send(call('vendor', 'codingAction', { kind: 'createSession', context, reuseInitial: true, agentPreset: 'knowledge' }))
+      expect(await waitForResult(port, 'vendor')).toMatchObject({ ok: true, value: { sessionId: 'test-session' } })
+      port.send(call('rewrite', 'codingAction', { kind: 'createSession', context, reuseInitial: true, agentPreset: 'mcu' }))
+      expect(await waitForResult(port, 'rewrite')).toMatchObject({ ok: false, error: { code: 'busy' } })
+      expect(service.snapshot().coding).toMatchObject({ agentPreset: 'knowledge', messages: [] })
+    } finally { await host.dispose() }
+
+    const reopened = await fixture.open(root)
+    await reopened.start()
+    expect(reopened.snapshot().coding).toMatchObject({ agentPreset: 'knowledge', messages: [] })
   })
 
   it('returns a stable no-op outcome when the context is already compacted', async () => {

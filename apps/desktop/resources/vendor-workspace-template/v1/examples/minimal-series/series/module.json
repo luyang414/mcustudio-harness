@@ -1,0 +1,52 @@
+{
+  "domain": "mcu",
+  "vendor": "example",
+  "series": "ExampleM0",
+  "subject": "minimal",
+  "parts": [
+    {
+      "id": "EXAMPLE-M0",
+      "package": "QFN8"
+    }
+  ],
+  "skill": {
+    "skill_id": "kb-mcu-example-minimal",
+    "version": "0.0.1-example",
+    "title": "Synthetic MCU Example",
+    "capabilities": [
+      "usart"
+    ],
+    "license": "CC0-1.0",
+    "distribution": "local_only",
+    "query_binding": {
+      "format": "vendor-query-binding/1",
+      "request": [
+        "packageId",
+        "packageVersion",
+        "device",
+        "package"
+      ],
+      "response": [
+        "packageId",
+        "packageVersion",
+        "device",
+        "package"
+      ]
+    }
+  },
+  "build": {
+    "entry": "scripts/build-candidate.mjs"
+  },
+  "production": {
+    "parseEntry": "scripts/parse-table.mjs",
+    "tasks": [
+      "usart-tx"
+    ]
+  },
+  "inputs": {
+    "sourceIds": [
+      "ds",
+      "sdk"
+    ]
+  }
+}

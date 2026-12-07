@@ -14,11 +14,25 @@ import {
   visibleStudioAssets,
 } from '../src/mcu/ProjectCreationDialog'
 import { KnowledgePackagesPage } from '../src/mcu/KnowledgePackagesPage'
+import { VendorWorkspaceDialog } from '../src/mcu/VendorWorkspaceDialog'
 import type { ProjectCreationApi, ProjectCreationPreview, ProjectCreationReceipt, ProjectCreationRequest, StudioAssetRow } from '../../src/project-creation-ui'
 
 it('displays the catalog vendor name and falls back to the vendor identifier', () => {
   expect(studioVendorName({ vendor: 'acme', vendorDisplayName: '示例厂商' })).toBe('示例厂商')
   expect(studioVendorName({ vendor: 'puya' })).toBe('puya')
+})
+
+it('shows a vendor creation entry with a generic form and requires a target before submitting', () => {
+  const api = { pickParent: async () => null, create: async () => { throw new Error('unexpected creation') } }
+  vi.stubGlobal('window', { mcuDesktop: { mcu: { vendorWorkspace: api } } })
+  try {
+    const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}} openVendorWorkspace={async () => {}} assets={[]} />)
+    expect(html).toContain('新建厂商仓')
+    const dialog = renderToStaticMarkup(<VendorWorkspaceDialog api={api} onClose={() => {}} onOpen={async () => {}} />)
+    for (const label of ['厂商显示名', '厂商 ID', '父目录']) expect(dialog).toContain(label)
+    expect(dialog).toMatch(/type="submit"[^>]*disabled[^>]*>创建并打开会话/u)
+    expect(dialog).not.toMatch(/普冉|F040/u)
+  } finally { vi.unstubAllGlobals() }
 })
 
 const knowledge: StudioAssetRow = {

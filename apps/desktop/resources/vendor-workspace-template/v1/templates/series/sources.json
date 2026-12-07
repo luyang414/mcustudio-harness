@@ -1,0 +1,11 @@
+{
+  "format": "mcu-vendor-sources/1",
+  "vendor": "vendor",
+  "series": "SERIES",
+  "distribution": "local_only",
+  "sources": [
+    { "id": "ds", "kind": "datasheet", "version": "VERSION", "path": "datasheet/FILE.pdf", "sha256": "填写实际文件摘要" },
+    { "id": "rm", "kind": "reference", "version": "VERSION", "path": "reference/FILE.pdf", "sha256": "填写实际文件摘要" },
+    { "id": "sdk", "kind": "sdk", "version": "VERSION", "path": "sdk/SDK-VERSION", "files": ["Drivers/FILE.h"], "digest": "sha256-tree:填写实际目录摘要" }
+  ]
+}

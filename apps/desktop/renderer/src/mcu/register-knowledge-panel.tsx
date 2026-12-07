@@ -1,6 +1,7 @@
 import { createElement, type ComponentType } from 'react'
 import type { DesktopView } from '@mcustudio/desktop-protocol'
 import type { ProjectCreationReceipt } from '../../../src/project-creation-ui'
+import type { VendorWorkspaceReceipt } from '../../../src/vendor-workspace-contract'
 import { dshSessionId } from '../adapters/desktop-client/session-id'
 import { KnowledgePackagesPage, KNOWLEDGE_PACKAGES_PANEL, listenForKnowledgePackagesOpen } from './KnowledgePackagesPage'
 import type { createProjectSessionEntry } from './project-session-entry'
@@ -26,7 +27,7 @@ interface KnowledgePanelContext {
   uiWorkspace: {
     pickDirectory(): Promise<string | null>
     openSession(sessionId: string): void
-    openWorkspace(workspaceId: string, beforeOpen: (sessionId: string) => void, options: { agentPreset: 'mcu' }): Promise<void>
+    openWorkspace(workspaceId: string, beforeOpen: (sessionId: string) => void, options: { agentPreset: 'mcu' | 'knowledge' }): Promise<void>
   }
 }
 
@@ -82,6 +83,13 @@ export function registerKnowledgePanel(ctx: KnowledgePanelContext, { host, icon,
       }
     }
 
+    async function openVendorWorkspace(receipt: VendorWorkspaceReceipt): Promise<void> {
+      const workspace = await scope.workspaces.create({ path: receipt.projectRoot })
+      let opened = false
+      await ctx.uiWorkspace.openWorkspace(workspace.workspaceId, () => { opened = true }, { agentPreset: 'knowledge' })
+      if (!opened) throw new Error('厂商会话打开已取消，请重试打开。')
+    }
+
     slots.inject('main', () => slots.register({ name: 'main', key: panelId }, () => createElement(KnowledgePackagesPage, {
       returnToSession: sessionId => {
         if (ctx.sessions.list.getSnapshot().byId[sessionId] === undefined) throw new Error('原会话已不可用，请打开对应工程后继续。')
@@ -90,6 +98,7 @@ export function registerKnowledgePanel(ctx: KnowledgePanelContext, { host, icon,
       pickDirectory: () => ctx.uiWorkspace.pickDirectory(),
       onProjectWarning: message => scope.contextMenus.notify(message),
       openProject,
+      openVendorWorkspace,
     })))
     scope.effect(() => listenForKnowledgePackagesOpen(() => scope.layout.selectPanel(panelId)), 'MCU knowledge package navigation')
   })

@@ -1,0 +1,28 @@
+{
+  "format": "mcu-vendor-sources/1",
+  "vendor": "example",
+  "series": "ExampleM0",
+  "distribution": "local_only",
+  "sources": [
+    {
+      "id": "ds",
+      "version": "1.0",
+      "kind": "datasheet",
+      "path": "datasheet.tsv",
+      "sha256": "aa3a518316a7899438510b71b79c2c9c1a1d21d3210244b898f0e344d61da50c"
+    },
+    {
+      "id": "sdk",
+      "version": "1.0.0",
+      "kind": "sdk",
+      "path": "sdk/ExampleSDK-1.0.0",
+      "digest": "sha256-tree:d6319198c3cc44f1cabd9a5ea58ef194c42a95b549db17f2bf833ee57e13526f",
+      "files": [
+        "Drivers/example_hal.c",
+        "Drivers/example_hal.h",
+        "Startup/startup_example.s",
+        "System/system_example.c"
+      ]
+    }
+  ]
+}

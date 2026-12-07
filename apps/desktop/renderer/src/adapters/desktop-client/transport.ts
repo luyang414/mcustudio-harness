@@ -213,6 +213,11 @@ function committedPreset(coding: CodingView): string | undefined {
   return coding.agentPreset ?? (coding.agentPresets === undefined ? 'mcu' : undefined)
 }
 
+function waitingForModel(view: DesktopView): boolean {
+  const session = view.snapshot?.session
+  return session?.status === 'idle' && (session.reason === 'model-not-configured' || session.reason === 'model-credential-missing')
+}
+
 function sessionRows(coding: CodingView, continuedQuestionCalls: ReadonlySet<string> = new Set()) {  const active = coding.sessionId
   return (coding.sessions ?? [{ id: active, name: '当前会话' }]).map(({ id, name, blank, createdAt, updatedAt, agentPreset }) => ({
     sessionId: dshSessionId(coding.workspaceId, id), cwd: coding.workspaceRoot,
@@ -678,9 +683,10 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
     throw streamLost()
   }
 
-  /** Wait until the subscribed Host view proves a ready session with the requested committed preset. */
+  /** Wait for the subscribed Host view to confirm the requested session and preset. */
   async function waitForSession(sessionId: string, signal: AbortSignal, preset?: string,
-    scope?: { readonly hostInstanceId: string; readonly workspaceId: string; readonly sessionId?: string }): Promise<LiveView | undefined> {
+    scope?: { readonly hostInstanceId: string; readonly workspaceId: string; readonly sessionId?: string },
+    allowModelPending = false): Promise<LiveView | undefined> {
     const visible = AbortSignal.any([signal, AbortSignal.timeout(5_000)])
     try {
       for await (const view of views(visible)) {
@@ -690,7 +696,7 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
           || live.context.workspaceId !== scope.workspaceId
           || (scope.sessionId !== undefined && live.context.sessionId !== scope.sessionId))) return undefined
         if (live.sessionId !== sessionId) continue
-        if (view.snapshot?.session.status !== 'ready') continue
+        if (view.snapshot?.session.status !== 'ready' && !(allowModelPending && waitingForModel(view))) continue
         if (preset === undefined || committedPreset(live.coding) === preset) return live
       }
     } catch {
@@ -1845,6 +1851,17 @@ export function createDshTransport(api: LocalDshBridge, onView?: (view: DesktopV
               ? unavailableWorkspace(live) : failure('本地会话初始化失败，请重新打开工程。')
           }
           const target = request['sessionId']
+          if (requestedPreset !== undefined && waitingForModel(live.view) && (target === undefined || target === live.sessionId)) {
+            if ((await sessionStateOf()).archivedSessionIds.includes(live.sessionId)) return failure('会话已归档，请先取消归档。')
+            if (live.coding.agentPresetBroken === undefined && live.coding.agentPresetLocked !== true
+              && committedPreset(live.coding) === requestedPreset) return success({ sessionId: live.sessionId })
+            const created = await action({ kind: 'createSession', context: live.context, agentPreset: requestedPreset, reuseInitial: true }, signal)
+            if (created.sessionId !== live.coding.sessionId
+              || await waitForSession(live.sessionId, signal, requestedPreset, live.context, true) === undefined) {
+              return codedFailure('agent-preset/unavailable', '新会话预设未确认。', { agentPreset: requestedPreset })
+            }
+            return success({ sessionId: live.sessionId })
+          }
           if (target !== undefined) {
             if (typeof target !== 'string') return unavailable()
             if ((await sessionStateOf()).archivedSessionIds.includes(target)) return failure('会话已归档，请先取消归档。')

@@ -1,0 +1,9 @@
+{
+  "templateId": "vendor",
+  "version": "0.1.0",
+  "vendor": "vendor",
+  "templateKind": "starter",
+  "title": "厂商固件工程模板",
+  "distribution": "local_only",
+  "supports": []
+}

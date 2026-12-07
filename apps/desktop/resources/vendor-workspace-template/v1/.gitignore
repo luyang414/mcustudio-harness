@@ -1,0 +1,5 @@
+/build/
+/inputs/raw/
+/.venv/
+/node_modules/
+/viewer/candidate-reviews/

@@ -341,6 +341,7 @@ it('knowledge prompt routes production through the bundled Skill and omits MCU f
   const prompt = buildKnowledgeCodingSystemPrompt('workspace-write', false)
   expect(prompt).toContain('produce-mcu-knowledge')
   expect(prompt).toContain('load the bundled produce-mcu-knowledge Skill with read_skill')
+  expect(prompt).toMatch(/firmware project template authoring[^\n]*load the bundled produce-mcu-knowledge Skill with read_skill/u)
   expect(prompt).toContain('vendor.json')
   expect(prompt).toContain('parse request')
   expect(prompt).toContain('content fingerprint')

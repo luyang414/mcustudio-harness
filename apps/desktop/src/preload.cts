@@ -11,6 +11,7 @@ import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, Hidde
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
 import type { StudioAssetCatalogApi } from './project-creation-ui.js'
+import type { VendorWorkspaceApi } from './vendor-workspace-contract.js'
 import type { ProjectGeneratorApi } from './project-generator-contract.js'
 import type { HardwareViews, HardwareViewsApi } from './hardware-views-contract.js'
 import type { AccountApi } from './account-contract.js'
@@ -342,6 +343,10 @@ const api = Object.freeze({
     projectGenerator: Object.freeze<ProjectGeneratorApi>({
       import: input => ipcRenderer.invoke('desktop:project-generator-import', input),
       applyImport: input => ipcRenderer.invoke('desktop:project-generator-apply-import', input),
+    }),
+    vendorWorkspace: Object.freeze<VendorWorkspaceApi>({
+      pickParent: () => ipcRenderer.invoke('desktop:vendor-workspace-pick-parent'),
+      create: input => ipcRenderer.invoke('desktop:vendor-workspace-create', input),
     }),
     projectCreation: Object.freeze<ProjectCreationApi>({
       preview: input => ipcRenderer.invoke('desktop:project-creation-preview', input),

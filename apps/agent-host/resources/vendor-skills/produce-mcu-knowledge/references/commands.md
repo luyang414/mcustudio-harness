@@ -42,3 +42,5 @@ node tools/build/pack-release.mjs --series SERIES --skill-dir "RUN/candidate/SKI
 ```
 
 工具在打包前用拟归档目录重算复核，检查系列登记、确认范围、结论和包内文件。脚号、复用或证据变化后，重新生成复核文件并请维护者确认。试点的 `local_only` 归档用于本机验证。
+
+已有独立的 Studio 查询审核登记时，可显式传 `--reviews <文件>`，也可通过 `KNOWLEDGE_REVIEWS` 指定。该登记只用于本地发布目录的 `queryReviewed` 字段。维护者的候选确认仍通过 `--review-confirmation` 提供。

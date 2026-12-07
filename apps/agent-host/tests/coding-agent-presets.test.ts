@@ -574,7 +574,7 @@ describe('Coding Agent presets', () => {
       status: 'completed', result: expect.stringContaining('"name":"produce-mcu-knowledge"'),
     })
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-read')).toMatchObject({
-      status: 'completed', result: expect.stringContaining('制作 MCU 知识候选包'),
+      status: 'completed', result: expect.stringContaining('docs/vendor-production.md'),
     })
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-reference')).toMatchObject({
       status: 'completed', result: expect.stringContaining('tools/vendor-knowledge/prepare.mjs'),
@@ -603,7 +603,7 @@ describe('Coding Agent presets', () => {
     expect(await service.createSession('知识', 'knowledge')).toBeTruthy()
     expect(await service.prompt('制作知识包')).toBe(true)
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')).toMatchObject({
-      status: 'completed', result: expect.stringContaining('制作 MCU 知识候选包'),
+      status: 'completed', result: expect.stringContaining('制作 MCU 知识包与厂商工程模板'),
     })
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')?.result ?? '')
       .not.toContain('PROJECT SHADOW')

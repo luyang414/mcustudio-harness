@@ -3312,8 +3312,25 @@ export function createCodingService(
     async createSession(name?: string, agentPreset?: string, reuseInitial = false): Promise<string | undefined> {
       if (execution.finalizing()) await execution.settleFinalizing()
       const recoverableStartup = status.status === 'failed' && status.reason === 'agent-preset-unavailable'
-      if (refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined || execution.finalizing() || execution.run?.state === 'running'
-        || (status.status !== 'ready' && !recoverableStartup)) return undefined
+      if (disposed || refreshingResources || compacting || execution.turnStarting || execution.turn !== undefined
+        || execution.finalizing() || execution.run?.state === 'running') return undefined
+      if (status.status === 'idle' && (status.reason === 'model-not-configured' || status.reason === 'model-credential-missing')) {
+        // Claim the current startup blank with its requested preset before a model is available.
+        if (!reuseInitial || name !== undefined || agentPreset === undefined || runtime.id !== startupBlankId
+          || runtime.handle !== undefined || queue.pendingFor(runtime.id, runtime.id)) return undefined
+        const entry = sessions.get(runtime.id)
+        const requested = resolveRequestedAgentPreset(agentPreset)
+        if (entry?.blank !== true || savedPresetProblem(entry) !== undefined || !requested.ok) return undefined
+        if (startupBlankClaimed) return entry.agentPreset === requested.preset.id ? entry.id : undefined
+        const updated = { ...entry, agentPreset: requested.preset.id }
+        persistCodingSessions(stateRoot, [...sessions.values()].map(row => row.id === entry.id ? updated : row))
+        sessions.set(entry.id, updated)
+        startupBlankClaimed = true
+        sessionKnowledge.view = knowledgeBindingForDisplay(requested.preset)
+        notify()
+        return entry.id
+      }
+      if (status.status !== 'ready' && !recoverableStartup) return undefined
       const requested = resolveRequestedAgentPreset(agentPreset === undefined ? preferredDefaultPreset().id : agentPreset)
       if (!requested.ok) return undefined
       if (reuseInitial && name?.trim() === undefined && startupBlankId !== undefined && !startupBlankClaimed) {

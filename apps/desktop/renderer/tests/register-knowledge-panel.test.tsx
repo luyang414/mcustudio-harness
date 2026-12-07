@@ -92,6 +92,21 @@ it('uses the same project-session preparation and cancels it after an open failu
   }
 })
 
+it('reopens a created vendor workspace with the explicit knowledge preset and no MCU startup task', async () => {
+  const { panel, disposers, create, openWorkspace, prepare, openSession } = installPanel({ viewRevision: 1, connection: 'connected' })
+  const vendorReceipt = { projectRoot: 'C:/projects/brand', source: { version: '0.1.0', sourceRevision: 'revision', manifestSha256: 'digest' },
+    git: { status: 'initialized' as const } }
+  try {
+    openWorkspace.mockImplementationOnce(async () => {})
+    await expect(panel.openVendorWorkspace!(vendorReceipt)).rejects.toThrow('厂商会话打开已取消')
+    await panel.openVendorWorkspace!(vendorReceipt)
+    expect(create.mock.calls).toEqual([[{ path: vendorReceipt.projectRoot }], [{ path: vendorReceipt.projectRoot }]])
+    expect(openWorkspace).toHaveBeenLastCalledWith('ws', expect.any(Function), { agentPreset: 'knowledge' })
+    expect(prepare).not.toHaveBeenCalled()
+    expect(openSession).not.toHaveBeenCalled()
+  } finally { disposers.forEach(dispose => dispose()) }
+})
+
 it('keeps the prepared entry after a successful project open and consumes it once in the new session', async () => {
   const view: DesktopView = {
     viewRevision: 1, connection: 'connected', snapshot: {
