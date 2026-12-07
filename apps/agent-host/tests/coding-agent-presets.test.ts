@@ -635,6 +635,38 @@ describe('Coding Agent presets', () => {
       .not.toContain('USER AGENT COMMANDS')
   })
 
+  it('keeps an authorized project Skill ahead of a user copy in a standard session', async () => {
+    const root = fixture.temp()
+    const agentDir = fixture.temp()
+    const projectSkill = join(root, '.agents', 'skills', 'shared-skill')
+    const userSkill = join(agentDir, 'skills', 'shared-skill')
+    mkdirSync(projectSkill, { recursive: true })
+    mkdirSync(userSkill, { recursive: true })
+    writeFileSync(join(projectSkill, 'SKILL.md'), [
+      '---', 'name: shared-skill', 'description: project shared-skill copy.', '---', '',
+      '# PROJECT SHARED SKILL', '',
+    ].join('\n'))
+    writeFileSync(join(userSkill, 'SKILL.md'), [
+      '---', 'name: shared-skill', 'description: user shared-skill copy.', '---', '',
+      '# USER SHARED SKILL', '',
+    ].join('\n'))
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'standard-shared-read', name: 'read_skill', arguments: { name: 'shared-skill' } }] },
+      { text: 'done' },
+    ], {
+      env: { MCU_PI_AGENT_DIR: agentDir, MCU_KNOWLEDGE: '0' },
+      projectResources: ['.agents/skills/shared-skill/SKILL.md'],
+    })
+    await service.start()
+    expect(await service.selectAgentPreset('standard')).toMatchObject({ ok: true })
+    expect(await service.prompt('read shared')).toBe(true)
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'standard-shared-read')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('PROJECT SHARED SKILL'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'standard-shared-read')?.result ?? '')
+      .not.toContain('USER SHARED SKILL')
+  })
+
   it('opens a standard session without MCU prompt or bundled tool guidance', async () => {
     const root = fixture.temp()
     const requests: unknown[] = []

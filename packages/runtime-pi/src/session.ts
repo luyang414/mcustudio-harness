@@ -450,8 +450,14 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
         const approved = loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: grantPaths, includeDefaults: false })
         const projectSkills = approved.skills.map(skill => ({ ...skill, sourceInfo: { ...skill.sourceInfo, scope: 'project' as const } }))
         const candidates = compatibilitySkills(spec.cwd, resourceAgentDir, {
-          skills: [...orderedBase.skills, ...projectSkills],
-          diagnostics: [...orderedBase.diagnostics, ...approved.diagnostics],
+          // Bundled overrides win first; otherwise keep the original project
+          // Skill precedence over user and ambient Skills.
+          skills: [
+            ...overrideResult.skills,
+            ...projectSkills,
+            ...base.skills.filter(skill => !overrideNames.has(skill.name)),
+          ],
+          diagnostics: [...base.diagnostics, ...overrideResult.diagnostics, ...approved.diagnostics],
         }, false)
         const names = new Set<string>()
         return { ...candidates, skills: candidates.skills.filter(skill => {
