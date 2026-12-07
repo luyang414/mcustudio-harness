@@ -428,23 +428,30 @@ export async function openHostSession(spec: HostSessionSpec): Promise<HostSessio
       },
       skillsOverride: base => {
         const overrideRoots = (spec.skillOverridePaths ?? []).map(root => resolve(root))
-        const preferred = (skill: { filePath: string }) => overrideRoots.some(root => pathWithin(root, skill.filePath))
+        // Pi deduplicates user and ambient Skills by name before this hook. Load
+        // the override roots directly, then merge them first so a user-agent copy
+        // cannot win the earlier Pi-level name resolution.
+        const overrideResult = overrideRoots.length === 0
+          ? { skills: [], diagnostics: [] }
+          : loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: overrideRoots, includeDefaults: false })
+        const overrideNames = new Set(overrideResult.skills.map(skill => skill.name))
         const orderedBase = {
           ...base,
-          skills: [...base.skills.filter(preferred), ...base.skills.filter(skill => !preferred(skill))],
+          skills: [...overrideResult.skills, ...base.skills.filter(skill => !overrideNames.has(skill.name))],
+          diagnostics: [...base.diagnostics, ...overrideResult.diagnostics],
         }
         if (spec.skillPathsExclusive === true) {
           // 空 roots 是显式“没有 Skill”；不能回落到 ambient compatibility roots。
           const roots = spec.skillPaths ?? []
-          return { ...base, skills: orderedBase.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
+          return { ...orderedBase, skills: orderedBase.skills.filter(skill => roots.some(root => pathWithin(resolve(root), skill.filePath))) }
         }
         if (project === undefined) return compatibilitySkills(spec.cwd, resourceAgentDir, orderedBase, true)
         const grantPaths = project.paths().filter(path => /[/\\](?:\.agents|\.pi|\.codex|\.claude)[/\\]skills[/\\]/iu.test(path))
         const approved = loadSkills({ cwd: spec.cwd, agentDir: resourceAgentDir, skillPaths: grantPaths, includeDefaults: false })
         const projectSkills = approved.skills.map(skill => ({ ...skill, sourceInfo: { ...skill.sourceInfo, scope: 'project' as const } }))
         const candidates = compatibilitySkills(spec.cwd, resourceAgentDir, {
-          skills: [...orderedBase.skills.filter(preferred), ...projectSkills, ...orderedBase.skills.filter(skill => !preferred(skill))],
-          diagnostics: [...base.diagnostics, ...approved.diagnostics],
+          skills: [...orderedBase.skills, ...projectSkills],
+          diagnostics: [...orderedBase.diagnostics, ...approved.diagnostics],
         }, false)
         const names = new Set<string>()
         return { ...candidates, skills: candidates.skills.filter(skill => {
