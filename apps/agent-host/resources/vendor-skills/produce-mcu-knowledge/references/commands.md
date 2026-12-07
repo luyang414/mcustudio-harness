@@ -20,13 +20,19 @@ node tools/vendor-knowledge/read-pdf.mjs --request "RUN/parse-request.json" --so
 
 ## 候选包复核
 
-候选构建完成后，在 `chip-knowledge-research/viewer` 中运行 `npx --no-install vite --strictPort`。从设计仓生成复核文件和批次链接。将 `VIEWER_ROOT` 换成 `chip-knowledge-research` 的仓库根目录。如果 Viewer 已在其他端口运行，用 `--viewer-port` 指定实际端口。
+候选构建完成后，在厂商设计仓根目录启动随仓的复核页。它只读取本仓 `viewer/` 和本次暂存的批次，不需要其他仓库的前端 checkout：
 
 ```text
-node tools/vendor-knowledge/review.mjs --run-dir "RUN" --viewer-root "VIEWER_ROOT"
+node tools/vendor-knowledge/serve-review.mjs --port 5173
 ```
 
-在浏览器打开命令输出的批次链接，Viewer 会自动加载本次的 `review.json`。维护者对照原件核对产品表、封装引脚与 AF 整表，再检查外设用例的时钟路径和 SDK 依据。填写维护者和采信依据或需修正项，再将复制的 JSON 发回会话。批次摘要绑定请求、来源、解析结果和实际候选数据。手动导入时使用原运行目录中的 `RUN/review.json`。
+另开终端生成复核文件和批次链接。`--viewer-dir` 默认指向本仓 `viewer/`；如果复核页服务使用其他端口，用 `--viewer-port` 指定实际端口。
+
+```text
+node tools/vendor-knowledge/review.mjs --run-dir "RUN" --viewer-port 5173
+```
+
+在浏览器打开命令输出的批次链接，复核页会自动加载本次的 `review.json`。维护者对照原件核对产品表、封装引脚与 AF 整表，再检查外设用例的时钟路径和 SDK 依据。填写维护者和采信依据或需修正项，再将复制的 JSON 发回会话。批次摘要绑定请求、来源、解析结果和实际候选数据。手动导入时使用原运行目录中的 `RUN/review.json`。
 
 把确认暂存为 `RUN/confirmation.json`，校验成功后将原 JSON 保存到系列的 `reviews/<任务>-<批次摘要>.json`。打包使用已保存的记录。构建使用 `--out` 时，下列命令与生成复核文件的命令都要通过 `--skill-dir` 指定实际候选包目录。
 
