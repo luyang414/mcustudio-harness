@@ -864,6 +864,8 @@ export function createCodingService(
   const projectPromptDir = join(workspaceRoot, '.pi', 'prompts')
   const embeddedSkillsRoot = absoluteEnvPath(env, 'MCU_EMBEDDED_SKILLS_ROOT')
     ?? resolve(import.meta.dirname, '../resources/embeddedskills')
+  const vendorSkillsRoot = absoluteEnvPath(env, 'MCU_VENDOR_SKILLS_ROOT')
+    ?? resolve(import.meta.dirname, '../resources/vendor-skills')
   const externalReadOnlyRoots = readOnlyRootsOf(env)
   let embeddedPython: Promise<string | undefined> | undefined
   let sessionIndexError: SessionIndexError | undefined
@@ -1631,6 +1633,7 @@ export function createCodingService(
     const executionModelId = binding.model.id
     const canMutate = executionMode !== 'read-only' && !executionPlanMode
     const embeddedSkills = preset.capabilities.embeddedSkills
+    const vendorSkills = preset.capabilities.vendorSkills
     if (canMutate && embeddedSkills) embeddedPython ??= resolveEmbeddedPython({
       override: env.MCU_PYTHON, path: trustedPathOf(env) ?? env.PATH ?? process.env.PATH ?? '',
       workspace: workspaceRoot,
@@ -1779,6 +1782,9 @@ export function createCodingService(
           : `Embeddedskills Python executable: ${JSON.stringify(python)}. In exec_command use command "python" with the script path in args; do not put the absolute interpreter path in the command field.`] : []),
         ...(canMutate && toolConfig !== undefined && existsSync(toolConfig)
           ? [`Embeddedskills tool configuration: ${JSON.stringify(toolConfig)}. Pass it using --tool-config to workflow diagnose and keil_build.py. For other Skills, use their documented flags to pass verified tool paths.`] : []),
+        ...(vendorSkills ? [
+          'This session composes the bundled vendor knowledge-production Skill. Read its SKILL.md with read_skill before inspecting production inputs or running repository scripts; vendor registrations and tools stay in the workspace.',
+        ] : []),
       ],
       contextSuffix: () => {
         // Bind reports to the goal this model request saw, including requests after a live resume.
@@ -1884,6 +1890,7 @@ export function createCodingService(
               planMode: false,
               readOnlyRoots: [
                 ...(embeddedSkills ? [embeddedSkillsRoot] : []),
+                ...(vendorSkills ? [vendorSkillsRoot] : []),
                 ...externalReadOnlyRoots,
                 ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
               ],
@@ -1901,17 +1908,19 @@ export function createCodingService(
       promptTemplatePaths: [globalPromptDir, projectPromptDir],
       readManagedSkill,
       readSessionSkill,
-      skillPaths: embeddedSkills ? [
-        embeddedSkillsRoot,
-        ...(projectTemplateEntry === undefined ? [] : [projectTemplateEntry.directory]),
-        ...knowledgePaths,
-      ] : [],
-      skillCatalogPriorityPaths: embeddedSkills ? [
-        ...['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
-          .map(name => join(embeddedSkillsRoot, name)),
-        ...(projectTemplateEntry === undefined ? [] : [projectTemplateEntry.directory]),
-        ...knowledgePaths,
-      ] : [],
+      skillPaths: [
+        ...(embeddedSkills ? [embeddedSkillsRoot] : []),
+        ...(vendorSkills ? [vendorSkillsRoot] : []),
+        ...(embeddedSkills && projectTemplateEntry !== undefined ? [projectTemplateEntry.directory] : []),
+        ...(embeddedSkills ? knowledgePaths : []),
+      ],
+      skillCatalogPriorityPaths: [
+        ...(embeddedSkills ? ['firmware-workflow', 'keil', 'iar', 'gcc', 'makefile', 'openocd', 'jlink', 'probe-rs', 'serial', 'terminal-session']
+          .map(name => join(embeddedSkillsRoot, name)) : []),
+        ...(vendorSkills ? [join(vendorSkillsRoot, 'produce-mcu-knowledge')] : []),
+        ...(embeddedSkills && projectTemplateEntry !== undefined ? [projectTemplateEntry.directory] : []),
+        ...(embeddedSkills ? knowledgePaths : []),
+      ],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const sharedBackgroundJobs = runtime.jobs
@@ -1925,6 +1934,7 @@ export function createCodingService(
           ...(sharedBackgroundJobs === undefined ? {} : { backgroundJobs: sharedBackgroundJobs }),
           readOnlyRoots: [
             ...(embeddedSkills ? [embeddedSkillsRoot] : []),
+            ...(vendorSkills ? [vendorSkillsRoot] : []),
             ...externalReadOnlyRoots,
             ...(toolConfig === undefined ? [] : [dirname(toolConfig)]),
           ],

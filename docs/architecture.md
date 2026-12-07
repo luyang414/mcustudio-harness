@@ -24,6 +24,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `apps/agent-host/src/coding-service.ts` | Coding 组合根：Pi 会话、模型、工程工具与改动管理；装配项目知识库 Skill、查询与取证 |
 | `apps/agent-host/src/session/` | 活动会话身份与 Pi 资源、轮次与队列状态，以及会话切换、关闭和删除的协调 |
 | `apps/agent-host/src/agent-presets/` | 内置 Agent 预设注册表、会话组合边界与默认预设 |
+| `apps/agent-host/resources/embeddedskills/`、`vendor-skills/` | 随应用交付的内置 Skill 根：前者供 `mcu` 预设，后者只供 `knowledge` 预设加载厂商知识制作 Skill |
 | `apps/agent-host/src/knowledge/` | 知识 Host 模块：用户库、工程模板库、工程锁、轮次版本、受验查询、取证、卸载引用与硬件视图 |
 | `apps/agent-host/src/entry.ts` | Host 入口及 Coding / chat / task 模式分派；task 才读取成功契约 |
 | `packages/desktop-protocol` / `runtime-contracts` | IPC schema、游标、快照与运行时契约 |

@@ -27,10 +27,11 @@
 | 19 | [2026-12-03-doc-code-consistency-plan.md](plans/2026-12-03-doc-code-consistency-plan.md) | 工作区文件监听、审批契约、工具发现与文档清理 |
 | 20 | [2026-12-04-module-boundaries-refactor-plan.md](plans/2026-12-04-module-boundaries-refactor-plan.md) | 依赖门禁、工作区文件、会话生命周期和 DSH 集成拆分 |
 | 21 | [厂商模式首版计划](plans/2026-12-06-vendor-example-generation-plan.md) | 系列知识包制作、MCU 模式验收及后续例程验证 |
+| 22 | [厂商模式知识包制作技术设计](specs/2026-12-06-vendor-knowledge-production-design.md) | 厂商解析脚本、制作流程、交接契约与 F040E 试点 |
 
 ## 阅读顺序
 
-1. 先读 [2026-11-25-system-prompt-design.md](specs/2026-11-25-system-prompt-design.md) 理解设计空间，用 [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) 作为评审清单，用 [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) 安排实施。
+1. 系统提示词依次阅读[设计](specs/2026-11-25-system-prompt-design.md)、[需求与验收](specs/2026-11-25-system-prompt-requirements.md)和[实施计划](plans/2026-11-25-system-prompt-optimization-plan.md)。
 2. 审计与资产质量按目录第 5、6 项阅读。
 3. 验证方案阅读 [2026-11-26-skills-verification-eval-plan.md](plans/2026-11-26-skills-verification-eval-plan.md)，先审 L0–L4 边界与阈值。
 4. 状态化环境实验阅读 [2026-11-27-stateful-mcu-eval-experiment-plan.md](plans/2026-11-27-stateful-mcu-eval-experiment-plan.md)，先验证 thin/stateful 配对。

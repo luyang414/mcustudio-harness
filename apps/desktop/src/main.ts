@@ -2163,7 +2163,7 @@ if (!gotLock) {
       if (coding === undefined) throw new Error('当前会话尚未就绪')
       if (!sameWorkspace(coding.workspaceRoot, projectRoot)) throw new Error('当前会话不属于该工程')
       if (requestedSession !== `${coding.workspaceId}:${coding.sessionId}`) throw new Error('硬件视图请求与当前会话不一致')
-      if (coding.agentPreset === 'standard') throw new Error('标准预设不提供硬件视图')
+      if (coding.agentPreset !== undefined && coding.agentPreset !== 'mcu') throw new Error('当前预设不提供硬件视图')
       const binding = coding.knowledgeBinding
       if (binding === undefined) throw new Error('当前 Host 未提供知识绑定状态')
       if (binding.status === 'unavailable') throw new Error(binding.problem ?? '当前宿主未启用知识库')

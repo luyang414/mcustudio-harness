@@ -135,7 +135,7 @@ export interface HostPreferences {
   /** 工作区模式的命令审批策略；缺省为自动审批。 */
   readonly defaultCommandApproval?: CommandApprovalPolicy
   /** 新会话的默认 Agent 预设；缺省或不可用时回落 `mcu`。 */
-  readonly defaultAgentPreset?: 'standard' | 'mcu'
+  readonly defaultAgentPreset?: 'standard' | 'mcu' | 'knowledge'
   /** 全局默认模型选择（最近一次 selectModel 即默认）；缺省时使用旧工作区 model.json 或自动挑选。 */
   readonly defaultModelSelection?: ModelSelectionPreference
   /** 模型配置只影响本应用；旧版上下文覆盖作为兼容来源。 */
@@ -214,7 +214,7 @@ export function readHostPreferences(workspaceRoot: string | undefined, env: Node
     return {
       ...(isPermissionMode(mode) ? { defaultPermissionMode: mode } : {}),
       ...(commandApproval === 'auto' || commandApproval === 'ask' ? { defaultCommandApproval: commandApproval } : {}),
-      ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
+      ...(preset === 'standard' || preset === 'mcu' || preset === 'knowledge' ? { defaultAgentPreset: preset } : {}),
       ...(selection === undefined ? {} : { defaultModelSelection: selection }),
       ...(contextOverrides.length === 0 && overrides.length === 0 ? {} : { uiModels: { contextOverrides, overrides } }),
     }

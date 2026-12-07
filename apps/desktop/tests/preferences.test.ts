@@ -77,11 +77,15 @@ it('新会话默认 Agent 预设可持久化、校验并由补丁写入', () => 
   try {
     writePreferences(root, { developerToolsEnabled: true, defaultAgentPreset: 'standard' })
     expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'standard' })
-    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultAgentPreset: 'knowledge' }), 'utf8')
+    writePreferences(root, { developerToolsEnabled: true, defaultAgentPreset: 'knowledge' })
+    expect(readPreferences(root)).toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'knowledge' })
+    writeFileSync(preferencesFileFor(root), JSON.stringify({ developerToolsEnabled: true, defaultAgentPreset: 'template' }), 'utf8')
     expect(readPreferences(root)).toEqual({ developerToolsEnabled: true })
     expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'standard' }))
       .toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'standard' })
-    expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'knowledge' })).toBeUndefined()
+    expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'knowledge' }))
+      .toEqual({ developerToolsEnabled: true, defaultAgentPreset: 'knowledge' })
+    expect(validatePreferencesPatch(readPreferences(root), { defaultAgentPreset: 'template' })).toBeUndefined()
   } finally { rmSync(root, { recursive: true, force: true }) }
 })
 

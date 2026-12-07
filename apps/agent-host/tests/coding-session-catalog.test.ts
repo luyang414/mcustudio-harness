@@ -82,13 +82,13 @@ it('keeps valid legacy rows and unknown presets without rewriting them', () => {
   mkdirSync(join(state, 'config'), { recursive: true })
   writeFileSync(file, JSON.stringify([
     { id: 'legacy', name: 'Legacy' },
-    { id: 'future', name: 'Future', agentPreset: 'knowledge' },
+    { id: 'future', name: 'Future', agentPreset: 'template' },
   ]))
   expect(readCodingSessionEntries(state)).toEqual([
     { id: 'legacy', name: 'Legacy' },
-    { id: 'future', name: 'Future', agentPreset: 'knowledge' },
+    { id: 'future', name: 'Future', agentPreset: 'template' },
   ])
-  expect(readFileSync(file, 'utf8')).toContain('"knowledge"')
+  expect(readFileSync(file, 'utf8')).toContain('"template"')
 })
 
 it('changes only the addressed saved title and preserves unknown preset metadata', () => {

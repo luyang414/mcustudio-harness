@@ -6,7 +6,7 @@ import { expect, it } from 'vitest'
 import { ApprovalLedger, thinkingLevelsOf, formatAgentStatus } from '@mcustudio/runtime-pi'
 import { createCodingTools } from '@mcustudio/agent-host'
 import { createCodingService } from '../src/coding-service.ts'
-import { buildCodingSystemPrompt, buildCodingSystemPromptForPreset, buildStandardCodingSystemPrompt, codingRuntimeContext } from '../src/coding-system-prompt.ts'
+import { buildCodingSystemPrompt, buildCodingSystemPromptForPreset, buildKnowledgeCodingSystemPrompt, buildStandardCodingSystemPrompt, codingRuntimeContext } from '../src/coding-system-prompt.ts'
 import { promptBundleVersion } from '../src/prompt-version.ts'
 import { createFakeModel } from '../../../packages/runtime-pi/tests/fake-provider.ts'
 
@@ -299,7 +299,7 @@ it('固定 few-shot 稳定且知识示例只在知识开启时出现（SP-10）'
   expect(off).not.toContain('How is TIM duty cycle calculated in this project?')
 })
 
-it.each(['mcu', 'standard'] as const)('%s distinguishes proposals, consequential questions and direct implementation', (preset) => {
+it.each(['mcu', 'standard', 'knowledge'] as const)('%s distinguishes proposals, consequential questions and direct implementation', (preset) => {
   const prompt = buildCodingSystemPromptForPreset({ preset, mode: 'workspace-write', planMode: false })
   expect(prompt).toContain('present a brief proposal without changing the workspace')
   expect(prompt).toContain('Begin implementation when the user asks to proceed.')
@@ -337,11 +337,34 @@ it('standard prompt keeps the common Coding contracts and omits MCU-only guidanc
   expect(buildStandardCodingSystemPrompt('workspace-write', false, true)).toContain('Use the Agent tool')
 })
 
-it('preset prompt selection routes to the MCU and standard variants', () => {
+it('knowledge prompt routes production through the bundled Skill and omits MCU firmware guidance', () => {
+  const prompt = buildKnowledgeCodingSystemPrompt('workspace-write', false)
+  expect(prompt).toContain('produce-mcu-knowledge')
+  expect(prompt).toContain('load the bundled produce-mcu-knowledge Skill with read_skill')
+  expect(prompt).toContain('vendor.json')
+  expect(prompt).toContain('parse request')
+  expect(prompt).toContain('content fingerprint')
+  expect(prompt).toContain('review batch')
+  expect(prompt).toContain('<knowledge_production>')
+  expect(prompt).not.toContain('<knowledge_policy>')
+  expect(prompt).not.toContain('embedded-product-planning')
+  expect(prompt).not.toContain('firmware-workflow')
+  expect(prompt).not.toContain('references/session-build.md')
+  expect(prompt).not.toContain('mcu_knowledge')
+  expect(prompt).not.toContain('Embeddedskills Python')
+  expect(prompt).toBe(buildKnowledgeCodingSystemPrompt('workspace-write', false))
+  expect(buildKnowledgeCodingSystemPrompt('read-only', false)).not.toContain('exec_command')
+  expect(buildKnowledgeCodingSystemPrompt('workspace-write', true)).not.toContain('todo_write')
+  expect(buildKnowledgeCodingSystemPrompt('workspace-write', false, true)).toContain('Use the Agent tool')
+})
+
+it('preset prompt selection routes to the MCU, standard and knowledge variants', () => {
   expect(buildCodingSystemPromptForPreset({ preset: 'mcu', mode: 'workspace-write', planMode: false, knowledgeEnabled: true }))
     .toBe(buildCodingSystemPrompt('workspace-write', false, false, true))
   expect(buildCodingSystemPromptForPreset({ preset: 'standard', mode: 'workspace-write', planMode: false, knowledgeEnabled: true }))
     .toBe(buildStandardCodingSystemPrompt('workspace-write', false))
+  expect(buildCodingSystemPromptForPreset({ preset: 'knowledge', mode: 'workspace-write', planMode: false, knowledgeEnabled: true }))
+    .toBe(buildKnowledgeCodingSystemPrompt('workspace-write', false))
   expect(buildCodingSystemPromptForPreset({ preset: 'standard', mode: 'workspace-write', planMode: false }))
     .not.toContain('<knowledge_policy>')
 })

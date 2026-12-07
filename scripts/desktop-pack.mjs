@@ -22,7 +22,7 @@ import { listPackage } from '@electron/asar'
 import { createRunTemp } from './lib/run-temp.mjs'
 import { missingEmbeddedSkillFiles, stagedEmbeddedSkills } from './lib/embeddedskills-package.mjs'
 import { cleanObsoleteDesktopArtifacts } from './lib/build-retention.mjs'
-import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from './lib/desktop-pack-files.mjs'
+import { cleanDesktopBuild, missingKnowledgeFiles, missingVendorSkillFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from './lib/desktop-pack-files.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const root = resolve(here, '..')
@@ -93,6 +93,8 @@ const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
 const missing = missingKnowledgeFiles(stage)
 if (missing.length > 0) fail(`missing knowledge files in stage: ${missing.join(', ')}`)
+const missingVendorSkills = missingVendorSkillFiles(stage)
+if (missingVendorSkills.length > 0) fail(`missing vendor Skill files in stage: ${missingVendorSkills.join(', ')}`)
 try { stageDesktopAccountEnv(stage, join(root, '.env')) }
 catch (error) { fail(error.message) }
 
@@ -268,6 +270,9 @@ for (const required of ['lib/main.js', desktopPreload, 'THIRD_PARTY_NOTICES.md',
 if (archiveEntries.has(stagedEmbeddedSkills)) fail('embeddedskills must be shipped outside resources/app.asar')
 const missingSkills = missingEmbeddedSkillFiles(join(resources, 'embeddedskills'))
 if (missingSkills.length > 0) fail(`packaged output is missing embeddedskills files: ${missingSkills.join(', ')}`)
+if (!archiveEntries.has('node_modules/@mcustudio/desktop-host/resources/vendor-skills/produce-mcu-knowledge/SKILL.md')) {
+  fail('resources/app.asar is missing the bundled vendor production Skill')
+}
 const packagedAccountEnv = join(resources, '.env')
 if (!existsSync(packagedAccountEnv)
   || readFileSync(packagedAccountEnv, 'utf8') !== readFileSync(join(stage, 'desktop-account.env'), 'utf8')) {

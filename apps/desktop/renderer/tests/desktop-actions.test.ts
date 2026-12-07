@@ -8,7 +8,8 @@ import { nativeOpenTransport } from '../src/adapters/desktop-client/native-open'
 
 const coding: CodingView = { workspaceId: 'ws-a', workspaceRoot: 'C:/a', sessionId: 'same-session', permissionMode: 'read-only', toolCalls: [], messages: [],
   agentPreset: 'mcu', agentPresetLocked: false, agentPresetReusable: true,
-  agentPresets: [{ id: 'standard', isDefault: false }, { id: 'mcu', name: 'MCU 开发', isDefault: true }] }
+  agentPresets: [{ id: 'standard', isDefault: false }, { id: 'mcu', name: 'MCU 开发', isDefault: true },
+    { id: 'knowledge', name: '厂商知识制作', isDefault: false }] }
 const session = 'ws-a:same-session'
 const approval = { id: 'approval-1', proposalId: 'approval-1', runId: 'run-1', toolCallId: 'exec-1', toolName: 'exec_command', diff: '', diffHash: 'hash', paths: [], command: 'node', args: ['--test'], executable: 'C:/node.exe', cwd: 'C:/a', external: null, expiresAt: '2099-01-01T00:00:00Z', requestedAt: '2026-01-01T00:00:00Z' }
 function view(c: CodingView, revision = 1, hostInstanceId = 'host'): DesktopView {
@@ -683,7 +684,7 @@ describe('DSH transport actions', () => {
     const carrier = createDshTransport({ getView: async () => current, onView: listener => { push = listener; return () => {} }, codingAction: action })
     try {
       expect(await carrier.rpc.call('/api', 'agentPresets/list', {})).toMatchObject({ ok: true,
-        value: { presets: [{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }] } })
+        value: { presets: [{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }, { id: 'knowledge', isDefault: false }] } })
       const selected = await carrier.rpc.call('/api', 'agentPresets/select', { args: { agentId: session, agentPreset: 'standard' } })
       expect(selected).toMatchObject({ ok: true, value: 'standard' })
       expect(action).toHaveBeenCalledWith(expect.objectContaining({ kind: 'selectAgentPreset', agentPreset: 'standard' }))
@@ -2639,7 +2640,7 @@ describe('DSH transport actions', () => {
 
   it('Agent 预设设置页读取名册、组合说明并保存新会话默认', async () => {
     const action = vi.fn(async (_action: CodingAction) => ({ sessionId: coding.sessionId }))
-    let preferences: { developerToolsEnabled: boolean; defaultAgentPreset?: 'standard' | 'mcu' } = { developerToolsEnabled: true }
+    let preferences: { developerToolsEnabled: boolean; defaultAgentPreset?: 'standard' | 'mcu' | 'knowledge' } = { developerToolsEnabled: true }
     const setPreferences = vi.fn(async (patch: typeof preferences) => {
       preferences = { ...preferences, ...patch }
       return true
@@ -2661,7 +2662,7 @@ describe('DSH transport actions', () => {
       expect(setPreferences).toHaveBeenCalledWith({ defaultAgentPreset: 'standard' })
       const listed = await carrier.rpc.call('/api', 'agentPresets/list', {}) as { value: { presets: { id: string; isDefault: boolean }[] } }
       expect(listed.value.presets.map(row => ({ id: row.id, isDefault: row.isDefault })))
-        .toEqual([{ id: 'standard', isDefault: true }, { id: 'mcu', isDefault: false }])
+        .toEqual([{ id: 'standard', isDefault: true }, { id: 'mcu', isDefault: false }, { id: 'knowledge', isDefault: false }])
       expect(await carrier.rpc.call('/api', 'agentPresets/read', { args: 'standard' })).toMatchObject({
         ok: true, value: { agentPreset: 'standard', content: expect.stringContaining('id: standard') },
       })
@@ -2671,9 +2672,9 @@ describe('DSH transport actions', () => {
       expect(setPreferences).toHaveBeenLastCalledWith({ defaultAgentPreset: 'mcu' })
       const afterUpdate = await carrier.rpc.call('/api', 'agentPresets/list', {}) as { value: { presets: { id: string; isDefault: boolean }[] } }
       expect(afterUpdate.value.presets.map(row => ({ id: row.id, isDefault: row.isDefault })))
-        .toEqual([{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }])
+        .toEqual([{ id: 'standard', isDefault: false }, { id: 'mcu', isDefault: true }, { id: 'knowledge', isDefault: false }])
       expect(await carrier.rpc.call('/api', 'settings/mutate', { args: { ns: 'agent-preset-registry',
-        ops: [{ op: 'set', path: ['selectedDefault'], value: 'knowledge' }] } })).toMatchObject({ ok: false })
+        ops: [{ op: 'set', path: ['selectedDefault'], value: 'template' }] } })).toMatchObject({ ok: false })
       expect(setPreferences).toHaveBeenCalledTimes(2)
     } finally { carrier.dispose() }
   })

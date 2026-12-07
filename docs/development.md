@@ -38,7 +38,7 @@ DSH 构建在 `dist/dsh/` 下沿用上游目录结构，Web 输出到 `apps/web/
 
 开发进程将刷新与 Host 重启信号写到 `.cache/dsh-dev/`，通过 `MCU_DSH_DEV=1` 让 Main 按请求重读 `routes.json`，重建改变资源文件名后仍能刷新。打包版本使用启动时的路由快照。修改 `vendor/dsh-frontend` 来源后先同步 `manifest.json` 的 hash；当前基线为 DSH `0.2.2-rc.5`（`9c2670d3bce5275e0d1610272958121af87787bb`）。
 
-Windows 安装包将桌面和 Host 代码放在 `resources/app.asar`，需要直接从磁盘加载的原生依赖随 `resources/app.asar.unpacked` 交付。内置 Skill 的指令、引用和脚本完整安装到 `resources/embeddedskills`，供 Host 和外部程序访问。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
+Windows 安装包将桌面和 Host 代码放在 `resources/app.asar`，需要直接从磁盘加载的原生依赖随 `resources/app.asar.unpacked` 交付。MCU 开发用的内置 Skill 指令、引用和脚本完整安装到 `resources/embeddedskills`，供 Host 和外部程序访问；厂商知识制作 Skill 位于 Host 资源目录 `resources/vendor-skills`，随应用代码交付。独立脚本使用本机可解析的 Python 3.10+，原生编译器、探针或通信依赖按所用 Skill 安装。IAR 托管绑定支持 `MCU_BUILD_IAR` 指定本机 IarBuild 路径，也搜索 `IAR_ROOT` 和 `EWARM_ROOT` 所指安装目录。 [技能目录与执行](subsystems/runtime-pi.md#技能目录)
 
 打包和 CDP 验收使用 `%TEMP%/mcustudio-runs-v1` 下的独立暂存目录，正常结束时回收本轮副本。下次运行会检查满 24 小时的残留，在记录的进程已退出后回收。打包失败时可用 `MCU_KEEP_PACK_STAGE=1` 暂留现场供排查。通过 `MCU_PACK_STORE_DIR` 指定的外部依赖目录由调用方管理。
 

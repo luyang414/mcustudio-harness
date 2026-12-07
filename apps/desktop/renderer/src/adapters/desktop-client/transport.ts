@@ -83,7 +83,7 @@ export interface LocalDshPreferences {
   developerToolsEnabled: boolean
   defaultPermissionMode?: 'read-only' | 'workspace-write' | 'danger-full-access'
   defaultCommandApproval?: 'auto' | 'ask'
-  defaultAgentPreset?: 'standard' | 'mcu'
+  defaultAgentPreset?: 'standard' | 'mcu' | 'knowledge'
   defaultModelSelection?: { providerId: string; modelId: string; api?: string; baseUrl?: string; reasoningEffort?: string }
   locale?: { preference?: string }
   uiTheme?: Partial<ThemePreferences>
@@ -98,7 +98,7 @@ export interface LocalDshPreferences {
 /** `setPreferences` 白名单补丁；`locale.preference = null` 表示清除回跟随系统。 */
 export interface LocalDshPreferencesPatch {
   defaultCommandApproval?: 'auto' | 'ask'
-  defaultAgentPreset?: 'standard' | 'mcu'
+  defaultAgentPreset?: 'standard' | 'mcu' | 'knowledge'
   locale?: { preference?: string | null }
   uiTheme?: Partial<ThemePreferences>
   uiConversation?: Partial<{ busyEnter: BusyEnterBehavior }>
@@ -347,7 +347,7 @@ const LOCALE_SETTINGS_NAMESPACE = 'locale'
 const CONVERSATION_SETTINGS_NAMESPACE = 'ui-conversation'
 /** DSH Agent 预设设置命名空间：只承载新会话默认预设。 */
 const AGENT_PRESET_SETTINGS_NAMESPACE = 'agent-preset-registry'
-const AGENT_PRESET_IDS = ['standard', 'mcu'] as const
+const AGENT_PRESET_IDS = ['standard', 'mcu', 'knowledge'] as const
 type AgentPresetId = typeof AGENT_PRESET_IDS[number]
 const THEME_PREFERENCES = ['light', 'dark', 'system'] as const
 const DEFAULT_THEME: ThemePreferences = {

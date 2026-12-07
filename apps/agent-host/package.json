@@ -66,10 +66,12 @@
   "files": [
     "lib",
     "resources/embeddedskills",
+    "resources/vendor-skills",
     "resources/knowledge-reviews.json",
     "!resources/embeddedskills/**/tests/**",
     "!resources/embeddedskills/.github",
     "!resources/embeddedskills/**/__pycache__/**",
-    "!resources/embeddedskills/**/config.json"
+    "!resources/embeddedskills/**/config.json",
+    "!resources/vendor-skills/**/__pycache__/**"
   ]
 }

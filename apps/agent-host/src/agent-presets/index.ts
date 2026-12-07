@@ -8,15 +8,16 @@
 import type { AgentPresetView } from '@mcustudio/desktop-protocol'
 
 /** Presets that can compose a Coding session in this release. */
-export type AgentPresetId = 'standard' | 'mcu'
+export type AgentPresetId = 'standard' | 'mcu' | 'knowledge'
 
 /** Reserved identities that stay out of the selectable roster until implemented. */
-export type ReservedAgentPresetId = 'knowledge' | 'template'
+export type ReservedAgentPresetId = 'template'
 
 /** Capabilities a preset may add to the common Coding composition. */
 export interface AgentPresetCapabilities {
   readonly embeddedSkills: boolean
   readonly knowledge: 'none' | 'query'
+  readonly vendorSkills: boolean
 }
 
 /** One built-in composition definition. */
@@ -43,6 +44,7 @@ function presetContent(preset: AgentPresetDefinition): string {
     'capabilities:',
     `  embeddedSkills: ${preset.capabilities.embeddedSkills}`,
     `  knowledge: ${preset.capabilities.knowledge}`,
+    `  vendorSkills: ${preset.capabilities.vendorSkills}`,
   ].join('\n')
 }
 
@@ -54,6 +56,7 @@ export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
     capabilities: {
       embeddedSkills: false,
       knowledge: 'none',
+      vendorSkills: false,
     },
   },
   {
@@ -64,6 +67,18 @@ export const AGENT_PRESETS: readonly AgentPresetDefinition[] = [
     capabilities: {
       embeddedSkills: true,
       knowledge: 'query',
+      vendorSkills: false,
+    },
+  },
+  {
+    id: 'knowledge',
+    name: '厂商知识制作',
+    description: '从厂商设计仓的原厂资料和 SDK 制作可安装的知识包。',
+    promptVariant: 'knowledge',
+    capabilities: {
+      embeddedSkills: false,
+      knowledge: 'none',
+      vendorSkills: true,
     },
   },
 ]

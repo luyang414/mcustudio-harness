@@ -52,3 +52,9 @@ export function missingKnowledgeFiles(stage) {
   return [`${host}/lib/knowledge/query-executor.js`, `${host}/resources/knowledge-reviews.json`]
     .filter(path => !existsSync(join(stage, path)))
 }
+
+export function missingVendorSkillFiles(stage) {
+  const host = 'node_modules/@mcustudio/desktop-host'
+  return [`${host}/resources/vendor-skills/produce-mcu-knowledge/SKILL.md`]
+    .filter(path => !existsSync(join(stage, path)))
+}

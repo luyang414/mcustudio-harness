@@ -6,14 +6,15 @@
 
 Agent 预设是**会话级固定组合**，只决定系统提示词、随附工具、随附 Skill 根和上下文能力。权限档位、模型、MCP 信任、项目资源授权和凭据仍由现有独立机制管理，预设不能授予或提升这些能力。
 
-首版只注册两个预设：
+首版注册三个预设：
 
 | 预设 | 用途 | 组合 |
 |---|---|---|
 | `standard` | 通用 Coding | 通用提示词、通用文件/搜索/命令/计划/目标/后台任务工具；不追加随附嵌入式 Skill、项目知识库查询/取证、外设编辑或 MCU 证据 |
 | `mcu` | MCU 固件开发 | 当前 MCU 提示词、embeddedskills、[项目知识库](knowledge-skills.md)、MCU 证据和烧录前构建门禁 |
+| `knowledge` | 厂商知识制作 | 厂商制作提示词和随应用交付的 `produce-mcu-knowledge` Skill 根；不追加 embeddedskills、项目知识库查询/取证、板卡或工程创建工具 |
 
-`knowledge`、`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。安装默认预设为 `mcu`；用户可在设置页将 `standard` 或 `mcu` 设为新会话默认，偏好存于用户级 `preferences.json`，Host 只读。名册中恰好一项标记为默认。
+`template` 只为后续模式保留身份，不进入可选名册，也不参与组合。安装默认预设为 `mcu`；用户可在设置页将 `standard`、`mcu` 或 `knowledge` 设为新会话默认，偏好存于用户级 `preferences.json`，Host 只读。名册中恰好一项标记为默认。
 
 ## 选择与生命周期
 
@@ -60,12 +61,13 @@ DSH 注册新会话的 `conversation.hero.agentPreset` chip、会话头的 `conv
 
 - `standard` 不追加应用随附的 embeddedskills、工具配置目录、知识 Skill 或 MCU 只读根；用户级和已授权项目级 Skill 仍按 Pi 与现有授权加载。
 - `mcu` 保留当前 embeddedskills、项目知识库查询/取证和 MCU 证据；知识资源缺失时沿用现有不可用提示，受控外设写入已停止交付。
-- 烧录前构建门禁是 Host 共享执行策略，两个预设都使用同一判据；预设不能关闭它。
+- `knowledge` 只追加应用随附的 `resources/vendor-skills` 根，用于加载 `produce-mcu-knowledge`；不追加 embeddedskills、知识查询或 MCU 工程工具。厂商仓的解析脚本、资料登记和工具仍按普通工作区文件与现有项目授权读取。
+- 烧录前构建门禁是 Host 共享执行策略，各预设使用同一判据；预设不能关闭它。
 - 自定义预设、YAML/插件执行和 DSH Creator 等价能力不在当前范围。
 
 ## 验证
 
-- Prompt、工具和 Skill 组合：`apps/agent-host/tests/agent-presets.test.ts`、`coding-system-prompt.test.ts`、`coding-agent-presets.test.ts`（同一 Host 内的 Skill 搜索、读取和原地刷新）。
+- Prompt、工具和 Skill 组合：`apps/agent-host/tests/agent-presets.test.ts`、`coding-system-prompt.test.ts`、`coding-agent-presets.test.ts`（同一 Host 内的 Skill 搜索、读取和原地刷新，以及 `knowledge` 的随附制作 Skill）。
 - 会话持久化、fork、索引损坏、缺失索引恢复和原值保留：`coding-session-catalog.test.ts`、`coding-agent-presets.test.ts`；桌面启动选择 `apps/desktop/tests/session-start.test.ts`。
 - 启动空白一次性领取、目标回执、模型绑定回滚、投递标记失败、排队项保留、取消后的附件重试和健康成员恢复：`coding-agent-presets.test.ts`、`coding-mcp.test.ts`。
 - 历史投影：`coding-session-queries.test.ts`（按目标预设分页读取）、`coding-snapshot-projection.test.ts`。

@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { expect, it, vi } from 'vitest'
-import { cleanDesktopBuild, missingKnowledgeFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from '../scripts/lib/desktop-pack-files.mjs'
+import { cleanDesktopBuild, missingKnowledgeFiles, missingVendorSkillFiles, obsoleteKnowledgeFiles, stageDesktopAccountEnv } from '../scripts/lib/desktop-pack-files.mjs'
 import { createRunTemp } from '../scripts/lib/run-temp.mjs'
 
 function writeFiles(root: string, files: readonly string[]): void {
@@ -70,6 +70,16 @@ it('cleans generated desktop and shared package outputs before a release build',
     cleanDesktopBuild(run.path)
     expect(generated.filter(path => existsSync(join(run.path, path)))).toEqual([])
     expect(existsSync(join(run.path, source))).toBe(true)
+  } finally { run.dispose() }
+})
+
+it('requires the bundled vendor production Skill in the package stage', () => {
+  const run = createRunTemp('pack')
+  try {
+    const skill = 'node_modules/@mcustudio/desktop-host/resources/vendor-skills/produce-mcu-knowledge/SKILL.md'
+    expect(missingVendorSkillFiles(run.path)).toEqual([skill])
+    writeFiles(run.path, [skill])
+    expect(missingVendorSkillFiles(run.path)).toEqual([])
   } finally { run.dispose() }
 })
 

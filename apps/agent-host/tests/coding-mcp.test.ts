@@ -29,7 +29,7 @@ describe('Coding MCP 接入', () => {
       id: 'fixture', command: 'node', args: [SERVER_PATH], trusted: true, enabled: true,
     }] }))
     writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([
-      { id: 'broken', name: 'Broken', agentPreset: 'knowledge', blank: true },
+      { id: 'broken', name: 'Broken', agentPreset: 'template', blank: true },
       { id: 'healthy', name: 'Healthy', agentPreset: 'mcu', blank: true },
     ]))
     const service = await fixture.open(root, undefined, { sessionId: 'broken', env: trustEnv(root, configPath) })

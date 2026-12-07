@@ -138,7 +138,7 @@ export interface DesktopPreferences {
   /** 工作区模式的命令审批策略；缺省为自动审批。 */
   defaultCommandApproval?: CommandApprovalPolicy
   /** 新会话默认 Agent 预设；缺省时 Host 使用 `mcu`。 */
-  defaultAgentPreset?: 'standard' | 'mcu'
+  defaultAgentPreset?: 'standard' | 'mcu' | 'knowledge'
   /** 全局默认模型选择（最近一次切换即默认）。 */
   defaultModelSelection?: DefaultModelSelection
   /** 显式语言选择；缺省跟随系统。 */
@@ -367,7 +367,7 @@ function sanitize(raw: unknown): DesktopPreferences {
       ? { defaultPermissionMode: mode }
       : {}),
     ...(commandApproval === 'auto' || commandApproval === 'ask' ? { defaultCommandApproval: commandApproval } : {}),
-    ...(preset === 'standard' || preset === 'mcu' ? { defaultAgentPreset: preset } : {}),
+    ...(preset === 'standard' || preset === 'mcu' || preset === 'knowledge' ? { defaultAgentPreset: preset } : {}),
     ...(modelSelection === undefined ? {} : { defaultModelSelection: modelSelection }),
     ...(locale === undefined ? {} : { locale }),
     ...(uiTheme === undefined ? {} : { uiTheme }),
@@ -448,7 +448,7 @@ export function validatePreferencesPatch(current: DesktopPreferences, patch: unk
         }
         if ('defaultAgentPreset' in input) {
           const preset = input['defaultAgentPreset']
-          if (preset !== 'standard' && preset !== 'mcu') return undefined
+          if (preset !== 'standard' && preset !== 'mcu' && preset !== 'knowledge') return undefined
           next.defaultAgentPreset = preset
         }
         if ('locale' in input) {

@@ -15,7 +15,7 @@ describe('Coding Agent presets', () => {
     await service.start()
     const coding = service.snapshot().coding!
     expect(coding.agentPreset).toBe('mcu')
-    expect(coding.agentPresets?.map((preset) => preset.id)).toEqual(['standard', 'mcu'])
+    expect(coding.agentPresets?.map((preset) => preset.id)).toEqual(['standard', 'mcu', 'knowledge'])
     expect(coding.agentPresets?.find((preset) => preset.isDefault)?.id).toBe('mcu')
     expect(coding.agentPresetLocked).toBe(false)
     expect(coding.agentPresetReusable).toBe(true)
@@ -97,7 +97,7 @@ describe('Coding Agent presets', () => {
     writeFileSync(file, JSON.stringify([
       { id: 'valid', name: 'Valid' },
       { id: 'nullish', name: 'Nullish', agentPreset: null },
-      { id: 'future', name: 'Future', agentPreset: 'knowledge' },
+      { id: 'future', name: 'Future', agentPreset: 'template' },
     ]))
     const service = await fixture.open(root, undefined, { sessionId: 'valid' })
     await service.start()
@@ -106,7 +106,7 @@ describe('Coding Agent presets', () => {
     expect(await service.switchSessionDetailed('future')).toMatchObject({ ok: false, code: 'agent-preset/unavailable' })
     const rows = JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>[]
     expect(rows.find(row => row['id'] === 'nullish')?.['agentPreset']).toBeNull()
-    expect(rows.find(row => row['id'] === 'future')?.['agentPreset']).toBe('knowledge')
+    expect(rows.find(row => row['id'] === 'future')?.['agentPreset']).toBe('template')
     const nullish = service.snapshot().coding?.sessions?.find(row => row.id === 'nullish')
     expect(nullish?.agentPreset).toBeUndefined()
     expect(nullish?.agentPresetBroken).toEqual(expect.any(String))
@@ -358,15 +358,15 @@ describe('Coding Agent presets', () => {
     const root = fixture.temp()
     const preferences = fixture.temp()
     writeFileSync(join(preferences, 'preferences.json'), JSON.stringify({
-      developerToolsEnabled: true, defaultAgentPreset: 'standard',
+      developerToolsEnabled: true, defaultAgentPreset: 'knowledge',
     }))
     const service = await fixture.open(root, undefined, { env: { MCU_PREFERENCE_DIR: preferences } })
     await service.start()
-    expect(service.snapshot().coding?.agentPreset).toBe('standard')
+    expect(service.snapshot().coding?.agentPreset).toBe('knowledge')
     expect(service.snapshot().coding?.agentPresetReusable).toBe(true)
     const created = await service.createSession()
     expect(created).toBeTruthy()
-    expect(service.snapshot().coding?.agentPreset).toBe('standard')
+    expect(service.snapshot().coding?.agentPreset).toBe('knowledge')
   })
 
   it('delivers the Host startup blank once and never treats an indexed blank as prepared', async () => {
@@ -426,7 +426,7 @@ describe('Coding Agent presets', () => {
     const state = join(root, '.mcu-desktop')
     mkdirSync(join(state, 'config'), { recursive: true })
     writeFileSync(join(state, 'config', 'sessions.json'), JSON.stringify([
-      { id: 'broken', name: 'Broken', agentPreset: 'knowledge', blank: true },
+      { id: 'broken', name: 'Broken', agentPreset: 'template', blank: true },
       { id: 'failing', name: 'Failing', agentPreset: 'mcu', blank: true },
       { id: 'healthy', name: 'Healthy', agentPreset: 'mcu', blank: true },
     ]))
@@ -544,6 +544,43 @@ describe('Coding Agent presets', () => {
     })
     expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'mcu-skill-read')).toMatchObject({
       status: 'completed', result: expect.stringContaining('pyocd_tool.py'),
+    })
+  })
+
+  it('exposes the bundled vendor production Skill only in the knowledge preset', async () => {
+    const root = fixture.temp()
+    const service = await fixture.open(root, [
+      { toolCalls: [
+        { id: 'knowledge-search', name: 'skill_search', arguments: { query: 'produce-mcu-knowledge' } },
+        { id: 'knowledge-read', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge' } },
+        { id: 'knowledge-reference', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge', path: 'references/commands.md' } },
+        { id: 'knowledge-mcu-read', name: 'read_skill', arguments: { name: 'pyocd' } },
+      ] },
+      { text: 'knowledge complete' },
+    ], { env: { MCU_KNOWLEDGE: '0' } })
+    await service.start()
+    expect(await service.createSession('知识', 'knowledge')).toBeTruthy()
+    const coding = service.snapshot().coding!
+    const catalog = await service.codingQuery({ kind: 'skills', context: {
+      hostInstanceId: 'fixture', workspaceId: coding.workspaceId, sessionId: coding.sessionId,
+    } }, [])
+    expect(catalog.kind).toBe('skills')
+    if (catalog.kind === 'skills') {
+      expect(catalog.skills.map(skill => skill.name)).toContain('produce-mcu-knowledge')
+      expect(catalog.skills.map(skill => skill.name)).not.toContain('pyocd')
+    }
+    expect(await service.prompt('制作知识包')).toBe(true)
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-search')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('"name":"produce-mcu-knowledge"'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-read')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('制作 MCU 知识候选包'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-reference')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('tools/vendor-knowledge/prepare.mjs'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-mcu-read')).toMatchObject({
+      status: 'failed',
     })
   })
 

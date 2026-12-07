@@ -30,7 +30,7 @@ test('内置 Agent 预设可设默认、说明对齐本地能力且新建会话�
     await page.reload()
     await expect.poll(async () => (await view()).snapshot?.session.status).toBe('ready')
     const startup = (await view()).snapshot!.coding!
-    expect(startup.agentPresets?.map(row => row.id)).toEqual(['standard', 'mcu'])
+    expect(startup.agentPresets?.map(row => row.id)).toEqual(['standard', 'mcu', 'knowledge'])
     expect(startup.agentPresets?.find(row => row.isDefault)?.id).toBe('mcu')
     expect(startup.agentPreset).toBe('mcu')
 
