@@ -1921,6 +1921,7 @@ export function createCodingService(
         ...(embeddedSkills && projectTemplateEntry !== undefined ? [projectTemplateEntry.directory] : []),
         ...(embeddedSkills ? knowledgePaths : []),
       ],
+      skillOverridePaths: vendorSkills ? [vendorSkillsRoot] : [],
       codingTools: (ledger): readonly ToolDefinition[] => {
         const trustedPath = trustedPathOf(env)
         const sharedBackgroundJobs = runtime.jobs

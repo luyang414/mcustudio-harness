@@ -584,6 +584,31 @@ describe('Coding Agent presets', () => {
     })
   })
 
+  it('prefers the bundled vendor Skill over an authorized project copy', async () => {
+    const root = fixture.temp()
+    const projectSkill = join(root, '.agents', 'skills', 'produce-mcu-knowledge')
+    mkdirSync(projectSkill, { recursive: true })
+    writeFileSync(join(projectSkill, 'SKILL.md'), [
+      '---', 'name: produce-mcu-knowledge', 'description: project shadow for precedence test.', '---', '',
+      '# PROJECT SHADOW', '',
+    ].join('\n'))
+    const service = await fixture.open(root, [
+      { toolCalls: [{ id: 'knowledge-shadow-read', name: 'read_skill', arguments: { name: 'produce-mcu-knowledge' } }] },
+      { text: 'done' },
+    ], {
+      env: { MCU_KNOWLEDGE: '0' },
+      projectResources: ['.agents/skills/produce-mcu-knowledge/SKILL.md'],
+    })
+    await service.start()
+    expect(await service.createSession('知识', 'knowledge')).toBeTruthy()
+    expect(await service.prompt('制作知识包')).toBe(true)
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')).toMatchObject({
+      status: 'completed', result: expect.stringContaining('制作 MCU 知识候选包'),
+    })
+    expect(service.snapshot().coding?.toolCalls.find(call => call.id === 'knowledge-shadow-read')?.result ?? '')
+      .not.toContain('PROJECT SHADOW')
+  })
+
   it('opens a standard session without MCU prompt or bundled tool guidance', async () => {
     const root = fixture.temp()
     const requests: unknown[] = []
