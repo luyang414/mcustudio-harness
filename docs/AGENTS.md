@@ -14,7 +14,7 @@
 | `docs/architecture.md` | 有序总图：进程关系、依赖方向、数据流、复用边界 | 类型定义、逐包细节、状态标注 |
 | `docs/subsystems/*.md` | 每个子系统的契约、语义、限制与失败行为 | 跨子系统叙事 |
 | `docs/security.md` | 跨切面安全规则：权限、审批、凭据、隔离 | 单个包的全部实现细节 |
-| `docs/development.md` | 安装、启动、日常命令、CI 与仓库操作 | 需求与验收 |
+| `docs/development.md` | 安装、启动、日常命令与仓库操作 | 需求与验收 |
 | `docs/testing.md` | 检查矩阵、证据层级、E2E 授权规则 | 功能需求 |
 | `docs/defensive-patterns/*.md` | 从真实缺陷提炼、评审必须执行的规则 | 事故叙事、类型定义 |
 | `docs/postmortem/*.md` | 真实事故的机制、时间线与护栏 | 日常修复记录、计划 |
@@ -46,7 +46,7 @@
 - 架构关系、进程与数据流 → `docs/architecture.md`。
 - 某模块的 API、类型、状态机、限制 → `docs/subsystems/<name>.md`。
 - 安全、权限、审批、凭据、隔离 → `docs/security.md` 或对应子系统页。
-- 启动、构建、命令、CI → `docs/development.md`。
+- 启动、构建、命令 → `docs/development.md`。
 - 测试策略、检查矩阵、证据层级 → `docs/testing.md`。
 - 真实缺陷的通用规则 → `docs/defensive-patterns/`。
 - 真实事故的完整机制 → `docs/postmortem/`。

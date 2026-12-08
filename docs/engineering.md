@@ -6,7 +6,7 @@
 |---|---|
 | 总架构、进程关系、包职责、DSH 与 Pi 复用边界 | [architecture.md](architecture.md) |
 | 安全、权限、审批、凭据、Windows ACL 与执行边界 | [security.md](security.md) |
-| 安装、启动、模型与会话配置、常用命令、CI | [development.md](development.md) |
+| 安装、启动、模型与会话配置、常用命令 | [development.md](development.md) |
 | 检查矩阵、证据层级、桌面 E2E 授权 | [testing.md](testing.md) |
 | MCU 资源、工程创建、工程会话与外设接入 | [工程创建链路](architecture.md#工程创建与固件会话)、[桌面入口](subsystems/desktop-renderer.md#工程资料与知识库)、[知识包加载与查询](subsystems/knowledge-skills.md) |
 | 共享协议、工具和 Pi 运行时的具体契约 | [subsystems/README.md](subsystems/README.md) |

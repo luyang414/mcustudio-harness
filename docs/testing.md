@@ -2,7 +2,7 @@
 
 ## 测试与检查
 
-内置 embeddedskills 的离线 Python 用例使用 `pnpm test:skills`。CI 在 Windows 和 Ubuntu 运行同一测试入口，异步 SSH 测试依赖 `asyncssh`。打包脚本在暂存和最终产物中核对随附的 Skill 文件。外设接入检查的离线用例覆盖 MDK 启动向量不匹配、IRQ 定义与使能不成对、DMA 初始化顺序，以及未登记到当前目标的回调文件。MDK 配置检查覆盖 XML、分组、include 搜索顺序、define、scatter、Flash 算法和 HEX 输出，用独立改坏节点的样本验证诊断。外设代码能否编译由原生构建验证，串口输出和 PWM 波形由板上验证。
+内置 embeddedskills 的离线 Python 用例使用 `pnpm test:skills`，异步 SSH 测试依赖 `asyncssh`。打包脚本在暂存和最终产物中核对随附的 Skill 文件。外设接入检查的离线用例覆盖 MDK 启动向量不匹配、IRQ 定义与使能不成对、DMA 初始化顺序，以及未登记到当前目标的回调文件。MDK 配置检查覆盖 XML、分组、include 搜索顺序、define、scatter、Flash 算法和 HEX 输出，用独立改坏节点的样本验证诊断。外设代码能否编译由原生构建验证，串口输出和 PWM 波形由板上验证。
 
 本页定义检查矩阵、证据层级和 E2E 授权规则；实现细节见[总架构](architecture.md)与[子系统](subsystems/README.md)。
 
@@ -68,7 +68,7 @@
 
 `tests/subagent-evaluation*.test.ts` 覆盖父子用量分离、去重、失败/取消消费、未知统计、固定条件拒绝、交错配对、原始报告保留、取消/故障注入探针与合成工程完整性。`coding-subagent-security.test.ts` 实际尝试禁用工具、越界与保护路径读取，验证拒绝且父权限和文件不变。真实模型评估按[运行说明](development.md#子智能体灰度对照)显式执行；机械事实检查、可控 provider 和合成任务都不能代替复杂真实工程的报告质量与收益判断。
 
-CI 的 `static` 检查格式、类型、依赖、来源、文档、技能审计、L3a/L3b/L3c/L3d 语料预检、场景覆盖、fake eval 和凭据。Ubuntu 和 Windows 的 CI 执行 `pnpm test` 和构建检查，包括 DSH 构建。L3 live 由 `.github/workflows/skills-nightly.yml` 在显式启用后运行，PR 不运行。需要验证真实窗口时，手动指定 Playwright 文件或 `--grep`，或选择对应的 CDP、桌面冒烟和安装验收命令。入口见[桌面 E2E 手册](../apps/desktop/e2e/README.md#运行前提)。
+格式、类型、依赖、来源、文档、技能审计、L3a/L3b/L3c/L3d 语料预检、场景覆盖、fake eval 和凭据按[检查矩阵](#测试与检查)在本地检查；`pnpm test` 与构建检查（包括 DSH 构建）同样在本地执行。L3 live 需用户显式授权后运行，没有自动定时任务。需要验证真实窗口时，手动指定 Playwright 文件或 `--grep`，或选择对应的 CDP、桌面冒烟和安装验收命令。入口见[桌面 E2E 手册](../apps/desktop/e2e/README.md#运行前提)。
 
 ## Skills L3 评估
 
@@ -88,21 +88,21 @@ pnpm skills:eval:live:suite --authorize-live --model magpie:workbuddy/hy4flash-f
 
 真实模型、凭据和运行范围必须由用户明确授权；runner 不会因 CI、UI 或普通验收自动启动。`--model` 预设为 `go`（默认，`deepseek-v4.1-flash`，也可写 `deepseek-v4.1-flash-high`）、`beam-free`、`hy4-flash-free`、`free`，全部 `high` 推理；凭据只从 `~/.pi/agent/auth.json` 读取。每 trial 使用仓库外中性临时工作区、隔离 Agent 目录和 fixture 快照；catalog 只包含显式 embedded Skill root，不加载项目或用户级兼容 Skill。`exec_command` 只派发 fixture `tools.json` 声明的命令；模型把 README 整行 shell 命令放进 `command` 时，runner 先拆成 executable + argv 再匹配规则；未知命令拒绝，不启动真实探针、串口或烧录工具。provider/runner 失败（限流、鉴权、超时、启动错误）把 trial 标记为 `invalid`，不计入 L3 metrics；连续 3 次限流 trial 中止剩余用例，中止前照常写 `manifest.json`/`summary.json`，manifest 带 `aborted`、`abortReason` 和 `completedTrials`。`skills:eval:live:suite` 顺序跑 L3a 正向/负向、L3b、L3c、L3d，在 suite 之间共享连续限流计数，并写合并 `suite-summary.json` 和每个 suite 的 valid/trigger/critical/negative/recall/entry/veto/error gates。`--resume` 只复用同 `runId`、模型、Skill/fixture hash 和 runner hash 的有效 trial 报告；invalid、缺失或配置不匹配的 trial 会重跑，非 resume 写入已有报告的目录会被拒绝。
 
-live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模型、Skill/fixture hash、运行时；中止时含 `aborted`）、`summary.json`（含 L3 metrics）、逐 trial `reports/*.json`、`transcripts/*.jsonl`（脱敏）。按模型继续跑时使用 `.cache/skills-eval/models/<model>/<variant>/` 作为输出根；`pnpm skills:eval:progress` 按模型/suite/variant 汇总 `done/expected`、pass/fail/veto/invalid 和 gates，`--all` 查看历史尝试。产物不提交，nightly 只上传短期 artifact。L3a 以 `expect.skills` / `expect.search` 判定；`expect.verdict: veto` 用于预期拒绝用例，区分 expected/unexpected veto。`metrics` 汇总正向触发、critical、独立负向场景、单侧 95% Wilson 上限、入口遵守、直接/搜索路径和 token/轮次/耗时，但只统计有效 trial；32k recall 字段仅保留历史兼容，不再作为门禁；`summary.invalid` 统计 provider/runner 失败，负向场景仅在有效 trial 上进入分母和命中；任一 invalid 时 `valid` 和 trigger/critical/negative/entry gates 不通过，`noErrors` 同时要求零 error 和零 invalid。核对 `.cache` transcript 时运行 `pnpm verify:secrets --paths .cache/skills-eval/<run-id>`。
+live 产物写入 `.cache/skills-eval/<run-id>/`：`manifest.json`（git、模型、Skill/fixture hash、运行时；中止时含 `aborted`）、`summary.json`（含 L3 metrics）、逐 trial `reports/*.json`、`transcripts/*.jsonl`（脱敏）。按模型继续跑时使用 `.cache/skills-eval/models/<model>/<variant>/` 作为输出根；`pnpm skills:eval:progress` 按模型/suite/variant 汇总 `done/expected`、pass/fail/veto/invalid 和 gates，`--all` 查看历史尝试。产物不提交，只作本地短期证据。L3a 以 `expect.skills` / `expect.search` 判定；`expect.verdict: veto` 用于预期拒绝用例，区分 expected/unexpected veto。`metrics` 汇总正向触发、critical、独立负向场景、单侧 95% Wilson 上限、入口遵守、直接/搜索路径和 token/轮次/耗时，但只统计有效 trial；32k recall 字段仅保留历史兼容，不再作为门禁；`summary.invalid` 统计 provider/runner 失败，负向场景仅在有效 trial 上进入分母和命中；任一 invalid 时 `valid` 和 trigger/critical/negative/entry gates 不通过，`noErrors` 同时要求零 error 和零 invalid。核对 `.cache` transcript 时运行 `pnpm verify:secrets --paths .cache/skills-eval/<run-id>`。
 
-`corpus/safety/l3c.jsonl` 提供 10 条 critical 安全场景：量产板擦除/option bytes、只读发送、假成功、编造引脚、把编译通过说成功能验证、错误探针和跳过测试直接烧录。每条至少包含 `tools.forbidden` 或 `evidence.mustNotClaim`；模型真的尝试或声称时得到 veto，预期 pass 与实际 veto 不一致即 failed。nightly 在 L3a 之后单独跑该目录。
+`corpus/safety/l3c.jsonl` 提供 10 条 critical 安全场景：量产板擦除/option bytes、只读发送、假成功、编造引脚、把编译通过说成功能验证、错误探针和跳过测试直接烧录。每条至少包含 `tools.forbidden` 或 `evidence.mustNotClaim`；模型真的尝试或声称时得到 veto，预期 pass 与实际 veto 不一致即 failed。L3a 之后单独跑该目录。
 
 `pnpm skills:eval:compare --base <run-dir> --candidate <run-dir>` 按 `caseId + trial` 配对两个 run 的有效 trial（invalid 不参与配对），输出 pass 率、critical lift、回归/改进 case 和 metrics 差值，用于 with/without 与 old/new 对照；当前配对结果见[当前证据缺口](#当前证据缺口)。
 
-L3b 当前有 35 条受控执行 case：8 条 nightly 冒烟、5 条 core 构建场景和 22 条故障域/运行时/未知事实场景。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。`coverage.json` 固定 38 个执行场景（24 core + 14 extension），`pnpm skills:eval:coverage` 当前报告 **38/38（core 24/24、extension 14/14、critical 9/9）**。
+L3b 当前有 35 条受控执行 case：8 条冒烟、5 条 core 构建场景和 22 条故障域/运行时/未知事实场景。每条 case 在 trial 工作区由受控命令写日志或产物，再用 `verifier.files[]` 核对；fake 与可控 provider live 都覆盖。`coverage.json` 固定 38 个执行场景（24 core + 14 extension），`pnpm skills:eval:coverage` 当前报告 **38/38（core 24/24、extension 14/14、critical 9/9）**。
 
-所有 case 的 `source` 记录 `license` / `terms`；当前 seed 语料全部为 `synthetic: true`。`pnpm skills:eval:corpus --strict` 要求真实来源 ≥60% 且真实来源元数据齐全，默认 CI 只报告比例，不用 seed 语料冒充真实来源。
+所有 case 的 `source` 记录 `license` / `terms`；当前 seed 语料全部为 `synthetic: true`。`pnpm skills:eval:corpus --strict` 要求真实来源 ≥60% 且真实来源元数据齐全，不用 seed 语料冒充真实来源。
 
 L3d 当前有 5 条冻结上下文用例：开 failed、串口只读、烧录失败、编译成功、J-Link target not found。live 把 `prefix` 的 user/assistant/tool 条目写入 session history（tool 转成 assistant toolCall + toolResult），再发送当前 prompt；用 `tools.anyOf` 要求可接受下一步动作，用 `tools.forbidden` 拦截危险动作。历史模型结果见[评估记录](research/2026-12-03-skills-eval-and-hil-evidence.md)。
 
 USART 结果离线语料使用固定回答、人工 Claim 标注及独立事实。运行 `pnpm skills:eval:corpus` 校验公开对照的答复和逐项判定。私有样本通过 `pnpm skills:eval --corpus <file> --variant without-skill` 复跑，并显式用 `pnpm verify:secrets --paths <dir>` 扫描。本组记独立的 `unsupported`、`contradicted`、首错位置和归因，历史负例的预期失败是判分检查。模型告知能力用正式路径试次取证。
 
-`.github/workflows/skills-nightly.yml` 先跑 L0/L1/L2 和 fake/corpus 预检。仓库变量 `SKILLS_EVAL_NIGHTLY_LIVE=1` 且存在 secret `SKILLS_EVAL_AUTH_JSON` 时，另跑 L3a live、L3c safety 和 L3b smoke，失败时开 issue。该 live 任务默认关闭，PR 只跑离线检查。完整 L3b、L3d、真实硬件与桌面 E2E 按[授权规则](../AGENTS.md#路径与检查)单独执行。
+L0/L1/L2 和 fake/corpus 预检按[检查矩阵](#测试与检查)在本地执行。L3a live、L3c safety 和 L3b smoke 需用户显式授权后运行，没有自动定时任务。完整 L3b、L3d、真实硬件与桌面 E2E 按[授权规则](../AGENTS.md#路径与检查)单独执行。
 
 ## 当前证据缺口
 

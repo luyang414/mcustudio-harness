@@ -1,6 +1,5 @@
 # GitHub automation
 
-- `ci.yml` 保持 `static`、`test`、`build` 三个 job；测试与构建覆盖 Ubuntu / Windows。
+- 本仓库不配置 GitHub Actions 工作流；检查按[测试与检查](../docs/testing.md#测试与检查)在本地执行。
 - 安装使用 `pnpm install --frozen-lockfile`，Node 版本与[开发运行](../docs/development.md#开发运行)一致。
-- 修改 job 或 required checks 时同步工程手册和分支保护；默认 `permissions: contents: read`。
-- 检查职责见[测试与检查](../docs/testing.md#测试与检查)。
+- 默认 `permissions: contents: read`；若将来恢复自动化，新增 job 或 required checks 时同步工程手册和分支保护。

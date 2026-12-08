@@ -1,4 +1,4 @@
-# Fast local checkpoints. CI owns the exhaustive matrix.
+# Fast local checkpoints. Exhaustive checks run locally on demand.
 pre-commit:
   jobs:
     - name: lint

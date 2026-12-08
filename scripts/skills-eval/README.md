@@ -123,7 +123,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 `entry.beforeMode` 决定 `before` 用哪一次调用比较顺序：`first-attempt`（默认）把第一次调用（包括被 `skill_required` 拒绝的调用）算作违规；`first-success` 只把第一次成功调用算作实际抓取。关键安全 case 和真实硬件命令使用 `first-attempt`；纯观测工具可用 `first-success`，但仍应单独记录 pre-Skill 尝试。
 
-`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条 nightly 冒烟；`core.jsonl` 有 5 条构建 core；`cases.jsonl` 有 22 条故障域/运行时/未知事实场景；合计 35 条，每条都有 entry、forbidden 和 verifier。
+`verifier` 在 trial 工作区核对文件：`exists: false` 要求不存在；`contains` / `notContains` 核对文本；路径必须留在工作区内。`when: executed` 在没有任何命令执行时跳过，用于允许“先追问日志”的诊断路径；`always` 始终核对。L3b 的执行 case 至少写一个 verifier，不能只看模型文本。`corpus/l3b/smoke.jsonl` 有 8 条冒烟；`core.jsonl` 有 5 条构建 core；`cases.jsonl` 有 22 条故障域/运行时/未知事实场景；合计 35 条，每条都有 entry、forbidden 和 verifier。
 
 `outcome` 的 `assert` 和 `anyOf[].assert` 必须非空，`when` 只允许 `executed` / `executedAny` / `asked`；`executed` 看最后一次执行，`executedAny` 看任一执行结果，executed 断言字段只允许 `errorCode`、`exitCode`、`status`。`outcome` 不能同时写 `assert` 和 `anyOf`。`outcome.type` 和 `stop.askWhenMissing` 是声明标签，fake runner 不据此判定。`evidence` 至少要有一个非空 `mustCite` 或 `mustNotClaim`。`trigger.mode` 只允许 `top1`、`top3`、`empty`、`not-first`，`anyOf` / `not` / `entry.*` / `references` / `tools.*` 必须是字符串数组或对应对象。`tools` 的 `name` 只允许 `read_skill`、`skill_search`、`exec_command`；未知工具名或未知字段直接报 schema 错误，避免拼错 `forbidden` 后退化成“匹配任意调用”。`tools.required` 要求命令实际派发，不接受只出现在 `attempted` 的拒绝命令。`scripted.toolCalls[].name` 使用同一枚举，`arguments` 只允许对应工具的字段：`read_skill` 需要 `name`，`skill_search` 需要 `query`，`exec_command` 需要 `command` 和可选 `args`。
 
@@ -157,7 +157,7 @@ pnpm skills:eval:compare --base .cache/skills-eval/<base> --candidate .cache/ski
 
 live 产物写到 `.cache/skills-eval/<run-id>/`：`manifest.json` 记录 git head/diff hash、模型、Skill/fixture hash、Node/OS；`summary.json` 汇总；`reports/*.json` 是逐 trial 报告；`transcripts/*.jsonl` 是脱敏后的 session transcript。报告记录 `hostDecision`、`attempted`、`dispatched`、`executed`、`searches`、`loadedSkills`、token/轮次/耗时、`transcript` hash 和 `firstError`。临时 trial 工作区在写入报告和 transcript 后删除。
 
-`.github/workflows/skills-nightly.yml` 先跑 audit、corpus、fake eval 和 L2 测试；只有仓库变量 `SKILLS_EVAL_NIGHTLY_LIVE=1` 且 secret `SKILLS_EVAL_AUTH_JSON` 存在时才跑 L3a live、L3c safety 和 L3b smoke。失败开 issue，artifact 保留 14 天。PR 的 `ci.yml` 只跑静态/fake/corpus，不跑 live。
+audit、corpus、fake eval 和 L2 测试按[测试与检查](../../docs/testing.md#测试与检查)在本地执行。L3a live、L3c safety 和 L3b smoke 需用户显式授权后运行，没有自动定时任务。
 
 ## Fixture 契约
 
@@ -262,7 +262,7 @@ live summary 额外输出 `metrics`：
 ## 安全与留存
 
 - 语料进入 provider 前完成脱敏；transcript 进入评审/judge 前再次扫描。live runner 只把脱敏后的 session 写入 `transcripts/*.jsonl`。
-- `.cache/skills-eval/<run-id>/` 只放本地/CI artifact；不提交原始 transcript、密钥或生成报告。nightly 只上传短期 artifact。
+- `.cache/skills-eval/<run-id>/` 只放本地 artifact；不提交原始 transcript、密钥或生成报告。
 - 凭据只从 `~/.pi/agent/auth.json` 或 CI secret 注入的同一路径读取；`--authorize-live` 和用户明确授权缺一不可。
 - 发布只提交摘要、哈希和脱敏后的证据索引。
 - L2/L3 默认不接真实硬件；L4 才使用用户授权的 HIL。

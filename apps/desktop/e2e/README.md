@@ -124,8 +124,8 @@ pnpm test:e2e
 ## 旧兼容用例（按需）
 `coding.spec.ts`、`desktop.spec.ts`、`workspace.spec.ts` 覆盖旧 chat/task/Verifier 兼容链路，仅在改到兼容完成契约时按 `mcu-verifier-change` 需要再跑，不属于日常交付品验收。
 
-## CI
-Windows 的 `build` job 会在构建 DSH 后增量跑第 3 批的 `dsh-queue-dock.spec.ts`；Ubuntu 无图形会话自动跳过。其余批次按改动面本地运行。
+## 定向检查
+`dsh-queue-dock.spec.ts` 等定向用例按改动面手动执行；桌面 E2E 全部仅在用户明确要求后运行，见[测试与检查](../../../docs/testing.md#测试与检查)。
 
 ## 受限环境自测：CDP 直连（不经 Playwright）
 某些受限环境（如 AI Agent 沙箱）会阻断 Playwright 与 Electron 子进程之间的 stdio 管道，`electron.launch()` 会挂死。但**标准 CDP over HTTP/WebSocket 仍然可用**：手动起 Electron 加 `--remote-debugging-port`，用 WebSocket 发 CDP 命令（`Runtime.evaluate`）即可驱动真实窗口、读 `window.localDshHost.getView()` 快照、模拟点击/断言。

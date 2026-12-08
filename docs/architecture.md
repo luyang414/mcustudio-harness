@@ -36,7 +36,7 @@ Electron main 管理窗口、系统目录选择、Host 生命周期和 IPC 校�
 | `packages/event-store` | 只追加语义事件、索引、完整性检查与只读回放 |
 | `packages/verifier` / `proposal-store` / `approval-service` / `policy-engine` / `tool-registry` | 仍运行的兼容 task 契约、不可变提案、审批、权限与工具注册；不作为 Coding 前置 |
 | `packages/mcp-client` | Coding / 兼容 Host 的可信 MCP 客户端 |
-| `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和 CI |
+| `scripts/` / `.agents/skills/` / `.github/` | 机械检查、可复用工作流和仓库元数据 |
 
 工作区状态根为 `<home>/workspaces/<workspaceId>/`，其中 `<home>` 默认为 `~/.mcustudio-harness`，可由 `MCUSTUDIO_HOME` 覆盖。旧 `<workspace>/.mcu-desktop` 不自动导入 stateRoot，目录保留但新应用不读写；MCP 配置默认在 stateRoot 的 `mcp.json`，信任仍保存在 `<home>/mcp-trust.json`。状态根必须是 `<workspacesDir>/<workspaceId>` 本身，Main 绑定阶段拒绝 junction/symlink，查询、导出和子智能体复用同一检查。Pi 的 `~/.pi/agent` 只作为资源与凭据来源，不写会话状态。
 

@@ -19,4 +19,4 @@
 
 编辑文档使用 `mcu-doc`；声明检查通过、提交或 PR 前使用 `mcu-pre-push-checks`；改兼容完成契约使用 `mcu-verifier-change`。根 AGENTS 保持不超过 150 行，规则修改同步门禁或评审检查点。
 
-分支与 PR 规则见 [CONTRIBUTING.md](CONTRIBUTING.md)：`feat/`、`fix/`、`docs/`、`chore/`；远端启用后不得直推 main，PR 需同仓库 Issue、required checks 和 human approval，Agent 不批准自身交付。
+分支与 PR 规则见 [CONTRIBUTING.md](CONTRIBUTING.md)：`feat/`、`fix/`、`docs/`、`chore/`；远端启用后不得直推 main，PR 需同仓库 Issue 和 human approval，Agent 不批准自身交付。
