@@ -245,9 +245,9 @@ export function runHostProcess(options: HostProcessOptions): HostProcessHandle {
         const snapshot = current.snapshot()
         if (hello === undefined || !matchesCodingContext(hello.hostInstanceId, snapshot.coding, input.context)
           || snapshot.session.status !== 'ready') return { retired: false }
-        const retired = (current as Partial<CodingService>).boardBindingSaved?.(input.proposalId, {
+        const retired = (current as Partial<CodingService>).boardBindingSaved?.(input.previewId, {
           name: input.name, revision: input.revision, componentRef: input.componentRef,
-        }) === true
+        }, input.proposalId) === true
         return { retired }
       }
       case 'codingAction': {

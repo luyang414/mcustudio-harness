@@ -170,6 +170,19 @@ describe('board import preview', () => {
     expect(readProjectBoard(root)).toMatchObject({ status: 'ready', binding: { name: 'START', revision: 'V2' } })
   })
 
+  it('notifies the session after a preview-only draft is saved', async () => {
+    const { root, store, source, input } = await fixture()
+    const saved = vi.fn()
+    const ipc = ipcFixture(root, store, async () => ({ source, isCurrent: () => true, saved }))
+    const draft = await ipc.invoke('session', { ...input, id: 'preview', context: {} }) as BoardImportDraft
+    const fields = { ...input, id: draft.id, scopeConfirmed: true }
+    const review = await ipc.invoke('review', { ...fields, confirm: false }) as { previewToken: string }
+    expect(saved).not.toHaveBeenCalled()
+    const result = await ipc.invoke('review', { ...fields, confirm: true, previewToken: review.previewToken })
+    expect(result).toMatchObject({ saved: { name: 'START', revision: 'V2', componentRef: 'U18' } })
+    expect(saved).toHaveBeenCalledExactlyOnceWith({ name: 'START', revision: 'V2', componentRef: 'U18' })
+  })
+
   it('requires scope evidence and pre-fills only confirmed engineering hardware', async () => {
     const { source, store, input, mcu } = await fixture()
     const preview = reviewBoardImport(source, undefined, input, store)

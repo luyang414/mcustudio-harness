@@ -211,9 +211,12 @@ describe('parseHostParams', () => {
 
   it('parses a saved session board receipt for the active Coding context', () => {
     const context = { hostInstanceId: 'host-1', workspaceId: 'workspace-1', sessionId: 'session-1' }
-    const saved = { context, proposalId: '4aa725b6-f3a4-417f-a72c-c6fa5e127706',
+    const saved = { context, previewId: 'preview-1', proposalId: '4aa725b6-f3a4-417f-a72c-c6fa5e127706',
       name: 'START', revision: 'V2', componentRef: 'U18' }
     expect(expectOk(parseHostParams('codingBoardBindingSaved', saved))).toEqual(saved)
+    const { proposalId: _proposalId, ...previewOnly } = saved
+    expect(expectOk(parseHostParams('codingBoardBindingSaved', previewOnly))).toEqual(previewOnly)
+    expect(expectErr(parseHostParams('codingBoardBindingSaved', { ...saved, previewId: '' })).path).toBe('params.previewId')
     expect(expectErr(parseHostParams('codingBoardBindingSaved', { ...saved, name: ' ' })).path).toBe('params.name')
     expect(expectErr(parseHostParams('codingBoardBindingSaved', { ...saved, context: { ...context, sessionId: '' } })).path)
       .toBe('params.context.sessionId')

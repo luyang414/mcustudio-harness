@@ -200,8 +200,8 @@ function permissionRank(mode: CodingPermissionMode): number {
 export interface CodingService extends HostService {
   decide(id: string, decision: CodingApprovalDecision): boolean
   boardImportChunk(id: string, index: number): CodingBoardImportChunk | undefined
-  /** 用户在会话确认卡保存了提案绑定：收起卡片，并让当前轮改用新绑定。 */
-  boardBindingSaved(proposalId: string, receipt: CodingBoardBindingReceipt): boolean
+  /** 用户在会话确认卡或网表预览弹窗保存了绑定：收起卡片，并让当前轮改用新绑定。 */
+  boardBindingSaved(previewId: string, receipt: CodingBoardBindingReceipt, proposalId?: string): boolean
   knowledge(input: CodingKnowledgeRequest): Promise<CodingKnowledgeResult>
   submitRequest(input: CodingSubmission): Promise<{ accepted: boolean; duplicate?: true; attachmentError?: CodingAttachmentError; skillError?: 'skill-unavailable'; submissionError?: CodingSubmissionError }>
   answerQuestion(input: CodingQuestionSubmission): Promise<{ accepted: boolean; code?: string }>
@@ -2980,9 +2980,10 @@ export function createCodingService(
       const draft = activeNetlist()
       return draft?.view.id === id ? sessionNetlistChunk(draft, index) : undefined
     },
-    boardBindingSaved(proposalId, receipt) {
+    boardBindingSaved(previewId, receipt, proposalId) {
       const draft = activeNetlist()
-      if (draft?.view.status !== 'ready' || draft.view.bindingProposal?.id !== proposalId) return false
+      if (draft?.view.status !== 'ready' || draft.view.id !== previewId
+        || proposalId !== undefined && draft.view.bindingProposal?.id !== proposalId) return false
       const { bindingProposal: _proposal, ...view } = draft.view
       sessionNetlist = { sessionId: runtime.id, draft: { ...draft, view: { ...view, savedBinding: receipt } } }
       // The user confirmed this binding through the session card, so the running turn

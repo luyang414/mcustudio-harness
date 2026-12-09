@@ -226,7 +226,7 @@ it('adopts a binding saved through the session card inside the running turn', as
   const proposalId = preview?.status === 'ready' ? preview.bindingProposal?.id : undefined
   expect(proposalId).toBeDefined()
   bind(root)
-  expect(service.boardBindingSaved(proposalId!, { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(true)
+  expect(service.boardBindingSaved(preview!.id, { name: 'START', revision: 'V2', componentRef: 'U18' }, proposalId)).toBe(true)
   release()
   await running
   const saved = service.snapshot().coding?.boardImport
@@ -237,7 +237,45 @@ it('adopts a binding saved through the session card inside the running turn', as
   expect(JSON.stringify(requests[3])).toContain(snapshotId)
   expect(JSON.stringify(requests[3])).toContain('UART_TX')
   expect(JSON.stringify(requests[3])).not.toContain('unbound')
-  expect(service.boardBindingSaved(proposalId!, { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(false)
+  expect(service.boardBindingSaved(preview!.id, { name: 'START', revision: 'V2', componentRef: 'U18' }, proposalId)).toBe(false)
+})
+
+it('adopts a binding saved through the session preview dialog inside the running turn', async () => {
+  const root = fixture.temp()
+  const data = fixture.temp()
+  const net = join(bind(data), 'source.net')
+  writeFileSync(join(root, target.path), build)
+  writeFileSync(join(root, 'mcustudio.json'), JSON.stringify({ schemaVersion: 1, hardware: { part, packageName: 'LQFP64' } }))
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  const requests: unknown[] = []
+  const boardCall = {
+    id: 'after-preview-save', name: 'mcu_board',
+    arguments: { path: target.path, toolchain: target.toolchain, selector: target.selector, physicalPin: '16' },
+  }
+  const service = await fixture.open(root, [
+    { text: 'parsed' },
+    { waitBeforeFinish: pending, toolCalls: [boardCall] },
+    { text: 'ok' },
+  ], { requests })
+  await service.start()
+  expect(await service.submitRequest({ requestId: 'net', text: net, boardImportPath: net })).toMatchObject({ accepted: true })
+  await vi.waitFor(() => expect(service.snapshot().runState).toBe('idle'))
+  const running = service.prompt('inspect the board')
+  await vi.waitFor(() => expect(requests.length).toBe(2))
+  const preview = service.snapshot().coding!.boardImport
+  expect(preview?.status).toBe('ready')
+  bind(root)
+  expect(service.boardBindingSaved(preview!.id, { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(true)
+  release()
+  await running
+  expect(service.snapshot().coding?.boardImport).toMatchObject({
+    id: preview?.id, savedBinding: { name: 'START', revision: 'V2', componentRef: 'U18' },
+  })
+  expect(service.boardBindingSaved('other-preview', { name: 'START', revision: 'V2', componentRef: 'U18' })).toBe(false)
+  expect(JSON.stringify(requests[2])).toContain(snapshotId)
+  expect(JSON.stringify(requests[2])).toContain('UART_TX')
+  expect(JSON.stringify(requests[2])).not.toContain('unbound')
 })
 
 it('keeps the current turn on its captured snapshot when a replacement is published mid-request', async () => {

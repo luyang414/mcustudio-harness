@@ -119,7 +119,7 @@ export interface MethodParams {
   readonly codingTurnChangesDiff: CodingActionContext & { readonly seq: number; readonly index: number }
   readonly codingAttachment: CodingAttachmentRequest
   readonly codingBoardImportChunk: { readonly context: CodingActionContext; readonly id: string; readonly index: number }
-  readonly codingBoardBindingSaved: { readonly context: CodingActionContext; readonly proposalId: string
+  readonly codingBoardBindingSaved: { readonly context: CodingActionContext; readonly previewId: string; readonly proposalId?: string
     readonly name: string; readonly revision: string; readonly componentRef: string }
   readonly workspaceFiles: WorkspaceFileRequest
   readonly codingKnowledge: CodingKnowledgeRequest
@@ -326,9 +326,11 @@ function paramsOf(method: HostMethod, params: unknown): MethodParams[HostMethod]
     }
     case 'codingBoardBindingSaved': {
       const row = recordAt(params, 'params')
+      const proposalId = optionalAt(row['proposalId'], 'params.proposalId', (entry, path) => idAt(entry, path))
       return {
         context: codingContextAt(row['context'], 'params.context'),
-        proposalId: idAt(row['proposalId'], 'params.proposalId'),
+        previewId: idAt(row['previewId'], 'params.previewId'),
+        ...(proposalId === undefined ? {} : { proposalId }),
         ...codingBoardBindingReceiptAt(row, 'params'),
       }
     }
