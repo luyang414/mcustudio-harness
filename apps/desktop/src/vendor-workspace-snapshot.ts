@@ -26,8 +26,8 @@ export interface VendorWorkspaceSnapshotPin {
 
 export const bundledVendorWorkspacePin: VendorWorkspaceSnapshotPin = {
   version: '0.1.11-prototype',
-  sourceRevision: 'uncommitted-working-tree-2026-12-09',
-  manifestSha256: 'b9f67fb14fe1982beb66b7e47801e503fc82dee0f5f8154cc32a93f9c6676087',
+  sourceRevision: '3ebc6ff63ab24db7b8ecbcb425cbca097a9c52dc',
+  manifestSha256: 'f6b159460995d7642d531b8e804167df4a33ef1239ae3564d31fe195b7c1fa21',
 }
 
 const requiredFiles = [

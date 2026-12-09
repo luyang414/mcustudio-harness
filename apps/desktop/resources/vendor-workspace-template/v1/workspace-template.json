@@ -1,7 +1,7 @@
 {
   "format": "mcu-vendor-workspace-template/1",
   "version": "0.1.11-prototype",
-  "sourceRevision": "uncommitted-working-tree-2026-12-09",
+  "sourceRevision": "3ebc6ff63ab24db7b8ecbcb425cbca097a9c52dc",
   "toolsInterfaceVersion": 1,
   "files": [
     {
