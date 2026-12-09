@@ -8,6 +8,7 @@ import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from '../../src/knowledg
 import type { ProjectGeneratorApi } from '../../src/project-generator-contract.js'
 import type { ProjectCreationApi, StudioAssetCatalogApi } from '../../src/project-creation-ui.js'
 import type { VendorWorkspaceApi } from '../../src/vendor-workspace-contract.js'
+import type { VendorSourcesApi } from '../../src/vendor-sources/contract.js'
 import type { HardwareViewsApi } from '../../src/hardware-views-contract.js'
 import type { BoardImportApi } from '../../src/board-import/preview-contract.js'
 
@@ -99,6 +100,7 @@ export interface McuDesktopApi {
     boardImport?: BoardImportApi
     knowledgeSkills: KnowledgeSkillsApi
     knowledgeLibrary: KnowledgeLibraryApi
+    vendorSources?: VendorSourcesApi
     projectGenerator: ProjectGeneratorApi
     projectCreation?: ProjectCreationApi
     vendorWorkspace?: VendorWorkspaceApi

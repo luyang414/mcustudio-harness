@@ -1,5 +1,6 @@
 /** 知识库列表与新建工程表单的数据模型，共用 desktop-protocol 的创建契约。 */
-import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
+import type { KnowledgeSkillInstallPreview, KnowledgeSkillPin } from './knowledge-skills-contract.js'
+import type { VendorCatalogView } from './vendor-sources/contract.js'
 import type { ProjectCreationContents, ProjectCreationLibrary, ProjectCreationTemplatePin, ProjectCreationToolchain } from '@mcustudio/desktop-protocol'
 
 export type ProjectCreationKind = 'knowledge' | 'project-template'
@@ -63,6 +64,7 @@ export interface StudioAssetRow {
   readonly installed?: boolean
   readonly conflict?: boolean
   readonly localOnly?: boolean
+  readonly sourceIds?: readonly string[]
 }
 
 export type {
@@ -81,15 +83,15 @@ export type {
 } from '@mcustudio/desktop-protocol'
 
 export interface StudioAssetCatalogApi {
-  catalog(): Promise<readonly StudioAssetRow[] | null>
-  snapshot(): Promise<readonly StudioAssetRow[]>
+  catalog(): Promise<VendorCatalogView | null>
+  snapshot(): Promise<VendorCatalogView>
   installed(): Promise<StudioAssetLocalState>
   removeTemplate(input: ProjectCreationTemplatePin): Promise<boolean>
-  download(input: { readonly skillId: string; readonly version: string; readonly contentFingerprint: string }):
+  download(input: KnowledgeSkillPin & { readonly sourceId?: string }):
     Promise<KnowledgeSkillInstallPreview | null>
 }
 
-export const MISSING_STUDIO_ASSET_CATALOG = '未配置桌面资源目录，请设置 MCU_ACCOUNT_API_BASE。'
+export const MISSING_STUDIO_ASSET_CATALOG = '未添加厂商源，请添加厂商仓库或本地目录。'
 
 export function mergeStudioAssetRows(
   entries: readonly StudioAssetRow[],

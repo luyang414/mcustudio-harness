@@ -1,5 +1,4 @@
 import { readKnowledgeContents, type KnowledgeSkillManifest, type InstalledKnowledgeSkill, type KnowledgeSkillStore } from '@mcustudio/desktop-host/knowledge'
-import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
 export interface PreparedKnowledgeSkillInstall {
@@ -10,7 +9,12 @@ export interface PreparedKnowledgeSkillInstall {
 
 export interface DownloadedKnowledgeSkill {
   readonly archiveSha256: string
-  readonly release: Pick<KnowledgeCatalogEntry, 'skillId' | 'version' | 'contentFingerprint' | 'sha256'>
+  readonly release: {
+    readonly skillId: string
+    readonly version: string
+    readonly contentFingerprint: string
+    readonly sha256: string
+  }
   readonly distribution?: 'local_only' | 'distributable'
 }
 

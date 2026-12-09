@@ -103,23 +103,6 @@ export interface KnowledgeSkillsApi {
   forgetOfflineProject(input: { readonly projectRoot: string; readonly opId: string }): Promise<KnowledgeSkillsView | null>
 }
 
-export interface KnowledgeCatalogRelease extends KnowledgeSkillPin {
-  readonly title: string
-  readonly vendor: string
-  readonly series: string
-  readonly parts: readonly string[]
-  readonly capabilities: readonly string[]
-  readonly license: string
-  readonly bytes: number
-}
-
-export interface KnowledgeCatalogView {
-  readonly releases: readonly KnowledgeCatalogRelease[]
-  readonly problem?: string
-}
-
 export interface KnowledgeLibraryApi extends Pick<KnowledgeSkillsApi, 'list' | 'installDirectory' | 'installZip' | 'confirmInstall' | 'cancelInstall'> {
-  catalog(): Promise<KnowledgeCatalogView>
-  download(input: KnowledgeSkillPin): Promise<KnowledgeSkillInstallPreview | null>
   remove(input: KnowledgeSkillPin): Promise<KnowledgeSkillsView | null>
 }

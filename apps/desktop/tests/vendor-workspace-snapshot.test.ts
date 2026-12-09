@@ -34,6 +34,13 @@ function snapshot() {
     'templates/series/module.json': '{}',
     'tools/vendor-knowledge/prepare.mjs': 'export {}\n',
     'tools/build/pack-release.mjs': 'export {}\n',
+    'tools/build/pack-studio-assets.mjs': 'export {}\n',
+    'tools/build/revision.mjs': 'export {}\n',
+    'tools/build/publish-release.mjs': 'export {}\n',
+    'tools/build/lib/release-platforms.mjs': 'export {}\n',
+    'tools/build/lib/vendor-version.mjs': 'export {}\n',
+    'tools/build/lib/studio-archive.mjs': 'export {}\n',
+    'tools/build/lib/gitcode-release.mjs': 'export {}\n',
     'vendors/vendor/project-generate/template.json': '{}',
     'viewer/index.html': '<html></html>',
   }

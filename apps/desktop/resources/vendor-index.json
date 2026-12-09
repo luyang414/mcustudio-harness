@@ -1,0 +1,12 @@
+{
+  "format": "mcustudio-vendor-index/1",
+  "updatedAt": "2026-12-09T00:00:00.000Z",
+  "vendors": [
+    {
+      "vendor": "puya",
+      "name": "普冉",
+      "repository": "https://github.com/luyang414/chip-knowledge-puya",
+      "catalog": "https://raw.githubusercontent.com/luyang414/chip-knowledge-puya/HEAD/vendor-catalog.json"
+    }
+  ]
+}

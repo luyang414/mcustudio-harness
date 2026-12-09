@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
-import type { KnowledgeCatalogRelease, KnowledgeSkillInstallPreview, KnowledgeSkillPin, KnowledgeSkillsView, KnowledgeSkillView } from '../../../src/knowledge-skills-contract'
+import type { KnowledgeSkillInstallPreview, KnowledgeSkillsView } from '../../../src/knowledge-skills-contract'
 import { MISSING_STUDIO_ASSET_CATALOG, mergeStudioAssetRows, type ProjectCreationApi, type ProjectCreationReceipt,
   type StudioAssetLocalState, type StudioAssetRow } from '../../../src/project-creation-ui'
+import type { VendorCatalogView } from '../../../src/vendor-sources/contract'
 import { KnowledgeInstallDialog } from './KnowledgeInstallDialog'
 import type { VendorWorkspaceReceipt } from '../../../src/vendor-workspace-contract'
 import { VendorWorkspaceDialog } from './VendorWorkspaceDialog'
+import { VendorSourcesDialog } from './VendorSourcesDialog'
 import { refreshProjectKnowledgeLibrary } from './project-store'
 import {
   ProjectCreationDialog,
@@ -21,40 +23,6 @@ import css from './KnowledgePackagesPage.module.css'
 export const KNOWLEDGE_PACKAGES_PANEL = 'mcu-knowledge-packages'
 const OPEN_KNOWLEDGE_PACKAGES = 'mcustudio:open-knowledge-packages'
 const OPEN_PROJECT_CREATION = 'mcustudio:open-project-creation'
-
-interface PackageRow extends KnowledgeSkillPin {
-  title: string
-  vendor: string
-  series: string
-  parts: readonly string[]
-  capabilities: readonly string[]
-  license?: string
-  installed?: KnowledgeSkillView
-  conflict?: boolean
-}
-
-const versionKey = (pin: KnowledgeSkillPin) => JSON.stringify([pin.skillId, pin.version])
-
-export function visibleKnowledgePackages(installed: readonly KnowledgeSkillView[], releases: readonly KnowledgeCatalogRelease[], query: string, installedOnly: boolean) {
-  const local = new Map(installed.map(skill => [versionKey(skill), skill]))
-  const rows: PackageRow[] = installed.map(skill => ({
-    ...skill, title: skill.title ?? skill.skillId, installed: skill,
-    vendor: typeof skill.target?.['vendor'] === 'string' ? skill.target['vendor'] : '其他',
-    series: typeof skill.target?.['series'] === 'string' ? skill.target['series'] : '',
-    parts: Array.isArray(skill.target?.['parts']) ? skill.target['parts'].filter((value): value is string => typeof value === 'string') : [],
-    capabilities: skill.capabilities ?? [],
-  }))
-  if (!installedOnly) for (const release of releases) {
-    const existing = local.get(versionKey(release))
-    if (existing?.contentFingerprint !== release.contentFingerprint) rows.push({ ...release, conflict: existing !== undefined })
-  }
-  const terms = query.trim().toLowerCase().split(/\s+/u)
-  return rows.filter(row => {
-    const haystack = [row.title, row.vendor, row.series, row.skillId, ...row.parts].join(' ').toLowerCase()
-    return terms.every(term => haystack.includes(term))
-  }).sort((a, b) => a.vendor.localeCompare(b.vendor) || a.series.localeCompare(b.series)
-    || a.skillId.localeCompare(b.skillId) || a.version.localeCompare(b.version, undefined, { numeric: true }))
-}
 
 type Origin = { part: string; sessionId?: string }
 let origin: Origin | undefined
@@ -91,32 +59,36 @@ export function missingKnowledgePackagePart(meta: unknown): string | undefined {
   return typeof part === 'string' && /^[A-Z0-9][A-Z0-9_+.-]{0,79}$/iu.test(part) ? part : undefined
 }
 
+function baseVersion(value: string): string {
+  const index = value.indexOf('+')
+  return index < 0 ? value : value.slice(0, index)
+}
+
+function revisionNumber(value: string): number {
+  const index = value.indexOf('+')
+  return index < 0 ? 0 : Number(value.slice(index + 1)) || 0
+}
+
+function collapseCatalogRevisions(rows: readonly StudioAssetRow[]): StudioAssetRow[] {
+  const latest = new Map<string, StudioAssetRow>()
+  for (const row of rows) {
+    if (row.installed === true) continue
+    const key = JSON.stringify([row.kind, row.assetId, baseVersion(row.version)])
+    if (row.conflict === true) {
+      latest.set(`${key}\u0000${row.contentFingerprint}`, row)
+      continue
+    }
+    const previous = latest.get(key)
+    if (previous === undefined || revisionNumber(row.version) > revisionNumber(previous.version)) latest.set(key, row)
+  }
+  const installed = rows.filter(row => row.installed === true)
+  return [...installed, ...latest.values()]
+}
+
 export function ProjectKnowledgePackageLink({ sessionId, meta }: { sessionId: string; meta: unknown }) {
   const part = missingKnowledgePackagePart(meta)
   return part === undefined ? null : <button type="button" className={css.button}
     onClick={() => openKnowledgePackages({ part, sessionId })}>查找 {part} 知识包</button>
-}
-
-function knowledgeAssetRows(view: KnowledgeSkillsView | undefined): StudioAssetRow[] {
-  return visibleKnowledgePackages(view?.installed ?? [], [], '', true).map(row => ({
-    assetId: row.skillId,
-    skillId: row.skillId,
-    kind: 'knowledge',
-    version: row.version,
-    title: row.title,
-    vendor: row.vendor,
-    contentFingerprint: row.contentFingerprint,
-    distribution: row.installed?.distribution ?? 'distributable',
-    ...(row.license === undefined ? {} : { license: row.license }),
-    tags: [],
-    target: {
-      vendor: row.vendor,
-      series: row.series,
-      parts: row.parts,
-    },
-    ...(row.installed === undefined ? {} : { installed: true }),
-    localOnly: true,
-  }))
 }
 
 export function KnowledgePackagesPage({ returnToSession, assets: assetProp, projectCreation, pickDirectory, openProject, openVendorWorkspace, onProjectWarning }: {
@@ -132,16 +104,19 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
   const api = mcu?.knowledgeLibrary
   const creation = projectCreation ?? mcu?.projectCreation
   const studioAssets = mcu?.studioAssets
+  const vendorSources = mcu?.vendorSources
   const downloadKnowledge = studioAssets?.download
   const removeTemplate = studioAssets?.removeTemplate
   const [source, setSource] = useState(origin)
   const [query, setQuery] = useState(source?.part ?? '')
   const [kind, setKind] = useState<'all' | 'knowledge' | 'project-template'>('all')
   const [installedOnly, setInstalledOnly] = useState(false)
-  const [view, setView] = useState<KnowledgeSkillsView>()
-  const [published, setPublished] = useState<readonly StudioAssetRow[] | null>()
+  const [published, setPublished] = useState<VendorCatalogView | null>()
   const [installed, setInstalled] = useState<StudioAssetLocalState>()
   const [installedRevision, setInstalledRevision] = useState(0)
+  const [catalogRevision, setCatalogRevision] = useState(0)
+  const [vendor, setVendor] = useState<string>()
+  const [sourcesOpen, setSourcesOpen] = useState(false)
   const [refreshing, setRefreshing] = useState(assetProp === undefined && studioAssets !== undefined)
   const [checkingInstalled, setCheckingInstalled] = useState(refreshing)
   const [catalogError, setCatalogError] = useState<string>()
@@ -191,9 +166,7 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
 
   useEffect(() => {
     if (assetProp !== undefined || studioAssets !== undefined || api === undefined) return
-    let current = true
-    void api.list().then(value => { if (current) setView(value) }).catch((cause: unknown) => { if (current) setError(String(cause)) })
-    return () => { current = false }
+    setError('当前桌面未提供厂商源目录接口。')
   }, [api, assetProp, studioAssets])
 
   useEffect(() => {
@@ -215,7 +188,7 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
       if (current && !refreshed) setPublished(value)
     }).catch(() => undefined)
     return () => { current = false }
-  }, [assetProp, studioAssets])
+  }, [assetProp, studioAssets, catalogRevision])
 
   useEffect(() => {
     if (assetProp !== undefined || studioAssets === undefined) return
@@ -232,15 +205,30 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     return () => { current = false }
   }, [assetProp, installedRevision, studioAssets])
 
+  const vendorOptions = useMemo(() => {
+    const vendors = new Map<string, string>()
+    for (const source of published?.sources ?? []) {
+      if (source.vendor !== '') vendors.set(source.vendor, source.vendorName || source.vendor)
+    }
+    for (const row of [...(assetProp ?? []), ...(installed?.knowledge ?? []), ...(installed?.templates ?? [])]) {
+      if (typeof row.vendor === 'string' && row.vendor !== '') vendors.set(row.vendor, vendors.get(row.vendor) ?? row.vendor)
+    }
+    return [...vendors.entries()]
+  }, [assetProp, published, installed])
+  useEffect(() => {
+    if (vendorOptions.length === 0) {
+      if (vendor !== undefined) setVendor(undefined)
+      return
+    }
+    if (vendor === undefined || !vendorOptions.some(([id]) => id === vendor)) setVendor(vendorOptions[0]![0])
+  }, [vendorOptions, vendor])
+
   async function update(action: () => Promise<KnowledgeSkillsView | null>) {
     setBusy(true)
     setError(undefined)
     try {
       const next = await action()
-      if (next !== null) {
-        if (studioAssets === undefined) setView(next)
-        else setInstalledRevision(revision => revision + 1)
-      }
+      if (next !== null && studioAssets !== undefined) setInstalledRevision(revision => revision + 1)
     } catch (cause) { setError(cause instanceof Error ? cause.message : String(cause)) }
     finally { setBusy(false) }
   }
@@ -276,22 +264,23 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     })
   }
 
-  const availableAssets = useMemo(() => assetProp ?? (studioAssets === undefined
-    ? knowledgeAssetRows(view) : mergeStudioAssetRows(published ?? [], installed)), [assetProp, installed, published, studioAssets, view])
+  const availableAssets = useMemo(() => assetProp ?? mergeStudioAssetRows(published?.entries ?? [], installed), [assetProp, installed, published])
   if (api === undefined && studioAssets === undefined && assetProp === undefined && creation === undefined) return <p role="alert">当前桌面未提供知识库管理接口。</p>
-  const rows = visibleStudioAssets(availableAssets, query, kind, installedOnly || availableAssets.every(row => row.localOnly === true))
-  const creationAssets = availableAssets.filter(row => row.localOnly !== true)
-  const loadingLocal = assetProp === undefined && (studioAssets === undefined
-    ? api !== undefined && view === undefined && error === undefined
-    : checkingInstalled && (installedOnly || availableAssets.length === 0))
+  const scopedAssets = assetProp !== undefined ? availableAssets : vendor === undefined ? [] : availableAssets.filter(row => row.vendor === vendor)
+  const displayAssets = collapseCatalogRevisions(scopedAssets)
+  const rows = visibleStudioAssets(displayAssets, query, kind, installedOnly || displayAssets.every(row => row.localOnly === true))
+  const creationAssets = displayAssets.filter(row => row.localOnly !== true)
+  const loadingLocal = assetProp === undefined && studioAssets !== undefined && checkingInstalled && (installedOnly || availableAssets.length === 0)
   const loadingOnline = assetProp === undefined && refreshing && !installedOnly
-  const missingCatalog = published === null && installed !== undefined && availableAssets.length === 0
-  const hasResults = assetProp !== undefined || published !== undefined || installed !== undefined || view !== undefined
+  const missingCatalog = published !== undefined && (published === null || published.sources.length === 0)
+    && installed !== undefined && availableAssets.length === 0
+  const hasResults = assetProp !== undefined || published !== undefined || installed !== undefined
   const sourceSessionId = source?.sessionId
   return <main className={css.page} aria-labelledby="knowledge-packages-title">
     <header className={css.header}>
       <h1 id="knowledge-packages-title">知识库</h1>
       <div className={css.actions}>
+        {vendorSources === undefined ? null : <button className={css.button} type="button" onClick={() => setSourcesOpen(true)}>厂商源管理</button>}
         {mcu?.vendorWorkspace === undefined || openVendorWorkspace === undefined ? null
           : <button className={css.button} type="button" onClick={() => setVendorWorkspaceOpen(true)}>新建厂商仓</button>}
         {sourceSessionId === undefined ? null : <button className={css.button} type="button" onClick={() => {
@@ -300,6 +289,11 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
         }}>返回会话继续</button>}
       </div>
     </header>
+    <div className={css.tabs} role="tablist" aria-label="厂商">
+      {vendorOptions.length === 0 ? <span className={css.muted}>暂无厂商源，请先添加厂商仓库或本地目录。</span>
+        : vendorOptions.map(([id, name]) => <button key={id} className={css.tab} type="button" role="tab"
+          aria-pressed={vendor === id} onClick={() => { setVendor(id); setInstalledOnly(false) }}>{name}</button>)}
+    </div>
     <div className={css.filters}>
       <div className={css.tabs} role="group" aria-label="资源类型">
         <button className={css.tab} type="button" aria-pressed={kind === 'all'} onClick={() => setKind('all')}>全部</button>
@@ -326,11 +320,15 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
         onClick={() => { setQuery(''); setInstalledOnly(false); setKind('all') }}>清除筛选</button> : null}
     </div> : null}
     {rows.map((row, index) => {
-      const pin = { skillId: row.skillId ?? row.assetId, version: row.version, contentFingerprint: row.contentFingerprint }
+      const sourceIds = row.sourceIds ?? []
+      const sourceId = sourceIds.find(id => published?.sources.some(source => source.sourceId === id && source.kind === 'directory')) ?? sourceIds[0]
+      const pin = { skillId: row.skillId ?? row.assetId, version: row.version, contentFingerprint: row.contentFingerprint,
+        ...(sourceId === undefined ? {} : { sourceId }) }
       const previous = rows[index - 1]
       const parts = [...new Set(studioAssetParts(row))]
       const contents = row.contents
-      const localOnly = row.installed !== true && (row.localOnly === true || row.distribution === 'local_only')
+      const localSource = sourceId !== undefined && sourceIds.some(id => published?.sources.some(source => source.sourceId === id && source.kind === 'directory'))
+      const localOnly = row.installed !== true && (row.localOnly === true || row.distribution === 'local_only') && !localSource
       const missingSdk = row.kind === 'knowledge' && row.localOnly !== true && row.conflict !== true && !canUseKnowledgeForCreation(row)
       const packs = contents?.devicePacks.map(pack => `${pack.id} ${pack.version}`) ?? []
       const documents = contents?.documents.map(doc =>
@@ -369,9 +367,9 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
             </details> : null}
           </div>
           <div className={css.actions}>
-            {row.kind === 'knowledge' && row.installed !== true && row.localOnly !== true && !checkingInstalled && downloadKnowledge !== undefined ? <button className={css.button}
+            {row.kind === 'knowledge' && row.installed !== true && (row.localOnly !== true || localSource) && !checkingInstalled && downloadKnowledge !== undefined ? <button className={css.button}
               type="button" disabled={busy || row.conflict === true} onClick={() => void prepareInstall(() => downloadKnowledge(pin))}>
-              {row.conflict === true ? '版本内容冲突' : '下载并安装'}
+              {row.conflict === true ? '版本内容冲突' : localSource ? '从本地安装' : '下载并安装'}
             </button> : null}
             {row.kind === 'knowledge' && row.installed === true && api !== undefined ? <button className={css.button} type="button" disabled={busy}
               onClick={() => void update(async () => {
@@ -397,6 +395,8 @@ export function KnowledgePackagesPage({ returnToSession, assets: assetProp, proj
     {vendorWorkspaceOpen && mcu?.vendorWorkspace !== undefined && openVendorWorkspace !== undefined
       ? <VendorWorkspaceDialog api={mcu.vendorWorkspace} onOpen={openVendorWorkspace}
         onClose={() => setVendorWorkspaceOpen(false)} onWarning={onProjectWarning} /> : null}
+    {sourcesOpen && vendorSources !== undefined
+      ? <VendorSourcesDialog api={vendorSources} onClose={() => { setSourcesOpen(false); setCatalogRevision(revision => revision + 1) }} /> : null}
     <ProjectCreationDialog
       open={creationOpen}
       assets={creationAssets}

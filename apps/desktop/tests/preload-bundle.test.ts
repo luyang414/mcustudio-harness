@@ -135,7 +135,7 @@ describe('sandbox preload bundle', () => {
       const mcu = bridges['mcuDesktop']!['mcu'] as McuDesktopApi['mcu']
       expect(Object.keys(mcu).sort()).toEqual([
         'associateProjectKnowledge', 'boardImport', 'hardware', 'knowledge', 'knowledgeLibrary', 'knowledgeSkills', 'listFonts', 'onProjectConfigChanged', 'projectCreation',
-        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets', 'vendorWorkspace',
+        'projectGenerator', 'projectInfo', 'saveProjectDetails', 'setProjectHookEnabled', 'studioAssets', 'vendorSources', 'vendorWorkspace',
       ])
       await mcu.listFonts()
       expect(requests.at(-1)).toEqual(['desktop:list-fonts'])

@@ -5,6 +5,13 @@
     "example:verify": "node examples/minimal-series/verify.mjs",
     "knowledge:build": "node tools/build/build.mjs",
     "knowledge:verify": "node tools/build/verify.mjs",
+    "assets:pack": "node tools/build/pack-studio-assets.mjs",
+    "assets:rev": "node tools/build/revision.mjs",
+    "assets:rev:template": "node tools/build/revision.mjs --template",
+    "assets:publish": "node tools/build/publish-release.mjs",
     "review:serve": "node tools/vendor-knowledge/serve-review.mjs"
+  },
+  "devDependencies": {
+    "7zip-bin": "5.2.0"
   }
 }

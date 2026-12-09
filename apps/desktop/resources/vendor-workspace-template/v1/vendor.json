@@ -3,5 +3,6 @@
   "vendor": "vendor",
   "name": "厂商原名",
   "template": { "id": "vendor-knowledge", "version": 1 },
-  "tools": { "interfaceVersion": 1 }
+  "tools": { "interfaceVersion": 1 },
+  "publish": { "catalog": "vendor-catalog.json" }
 }

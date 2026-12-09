@@ -17,12 +17,7 @@ import type { ProjectCreationContents, ProjectCreationKnowledgeInfo, ProjectCrea
 import type { AppPaths } from './app-paths.js'
 import { extractStudioArchive } from './knowledge-archive.js'
 import { prepareKnowledgePackage } from './studio-project-resources.js'
-import {
-  fetchStudioAssetArchive,
-  fetchStudioAssetCatalog,
-  STUDIO_ASSET_CATALOG_PATH,
-  type StudioAssetCatalogEntry,
-} from './studio-assets.js'
+import type { StudioAssetCatalogEntry } from './studio-assets.js'
 import {
   ProjectCreationService,
   readProjectCreationReceipt,
@@ -33,24 +28,26 @@ import {
   type ProjectCreationServiceOptions,
 } from './project-creation.js'
 import type { ProjectCreationHost } from './project-creation-ipc.js'
-import { MISSING_STUDIO_ASSET_CATALOG } from './project-creation-ui.js'
+import { VendorCatalogRegistry, VendorSourceStore } from './vendor-sources/index.js'
+import type { VendorCatalogRow, VendorCatalogView } from './vendor-sources/index.js'
 
 export interface StudioProjectRuntimeOptions {
   readonly reviewFile?: string
   readonly knowledgeStore?: KnowledgeSkillStore
   readonly templateStore?: TemplateStore
   readonly generator?: ProjectCreationServiceOptions['generator']
+  readonly vendorCatalog?: VendorCatalogRegistry
 }
 
 export interface StudioProjectRuntime {
   readonly host: ProjectCreationHost
-  readonly catalog: () => Promise<readonly StudioAssetCatalogEntry[] | null>
-  readonly catalogSnapshot: () => readonly StudioAssetCatalogEntry[]
+  readonly catalog: () => Promise<VendorCatalogView>
+  readonly catalogSnapshot: () => VendorCatalogView
   readonly prepareTemplateRemoval: (pin: ProjectCreationTemplatePin) => {
     readonly title: string
     remove(): void
   }
-  readonly knowledgeArchive: (pin: ProjectCreationKnowledgePin) => Promise<{
+  readonly knowledgeArchive: (pin: ProjectCreationKnowledgePin & { readonly sourceId?: string }) => Promise<{
     readonly temporary: string
     readonly file: string
     readonly entry: StudioAssetCatalogEntry
@@ -91,40 +88,10 @@ export function createStudioProjectRuntime(
 ): StudioProjectRuntime {
   const templateStore = options.templateStore ?? new TemplateStore({ root: join(paths.home, 'project-templates') })
   const knowledgeStore = options.knowledgeStore ?? new KnowledgeSkillStore({ root: paths.knowledgeDir })
+  const vendorCatalog = options.vendorCatalog ?? new VendorCatalogRegistry(new VendorSourceStore(paths.home))
 
-  function catalogBase(): URL | undefined {
-    const backend = process.env.MCU_ACCOUNT_API_BASE?.trim()
-    if (!backend) return undefined
-    const url = new URL(backend)
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') throw new Error('后台服务地址必须使用 HTTP 或 HTTPS')
-    url.pathname = `${url.pathname.replace(/\/+$/u, '')}${STUDIO_ASSET_CATALOG_PATH}`
-    return url
-  }
-
-  let cachedEntries: readonly StudioAssetCatalogEntry[] | undefined
-  let pendingEntries: Promise<readonly StudioAssetCatalogEntry[]> | undefined
-
-  async function refreshEntries(url: URL | undefined): Promise<readonly StudioAssetCatalogEntry[]> {
-    if (url === undefined) return cachedEntries = []
-    if (pendingEntries !== undefined) return pendingEntries
-    const pending = fetchStudioAssetCatalog(url)
-    pendingEntries = pending
-    try {
-      cachedEntries = await pending
-      return cachedEntries
-    } finally {
-      pendingEntries = undefined
-    }
-  }
-
-  function requireCatalogBase(): URL {
-    const url = catalogBase()
-    if (url === undefined) throw new Error(MISSING_STUDIO_ASSET_CATALOG)
-    return url
-  }
-
-  async function loadEntries(): Promise<readonly StudioAssetCatalogEntry[]> {
-    return cachedEntries ?? refreshEntries(catalogBase())
+  async function findVendorEntry(input: Parameters<VendorCatalogRegistry['find']>[0]): Promise<VendorCatalogRow | undefined> {
+    return vendorCatalog.find(input)
   }
 
   async function ensureTemplate(pin: ProjectCreationTemplatePin): Promise<void> {
@@ -132,14 +99,13 @@ export function createStudioProjectRuntime(
       templateStore.resolve(pin.templateId, pin.version, pin.contentFingerprint)
       return
     } catch { /* Download the fixed release if it is not installed. */ }
-    const catalog = await loadEntries()
-    const release = catalog.find(entry => entry.kind === 'project-template' && entry.assetId === pin.templateId
-      && entry.version === pin.version && entry.contentFingerprint === pin.contentFingerprint)
+    const release = await findVendorEntry({ kind: 'project-template', assetId: pin.templateId,
+      version: pin.version, contentFingerprint: pin.contentFingerprint })
     if (release === undefined) throw new Error('模板未安装，且资源目录中没有固定版本。')
     const temporary = mkdtempSync(join(tmpdir(), 'studio-template-'))
     try {
       const file = join(temporary, `template.${release.archive.archiveFormat}`)
-      await fetchStudioAssetArchive(requireCatalogBase(), release, file)
+      await vendorCatalog.downloadArchive(release, file)
       const extracted = await extractStudioArchive(file, join(temporary, 'content'), release.kind, release.archive.archiveFormat)
       templateStore.install(extracted.directory)
     } finally {
@@ -157,14 +123,13 @@ export function createStudioProjectRuntime(
         directory: prepared.directory, preview: knowledgeInfo(prepared.preview, pin), sdk: prepared.sdk,
         install: () => { prepared.install() } }
     }
-    const catalog = await loadEntries()
-    const release = catalog.find(entry => entry.kind === 'knowledge' && (entry.skillId ?? entry.assetId) === pin.skillId
-      && entry.version === pin.version && entry.contentFingerprint === pin.contentFingerprint)
+    const release = await findVendorEntry({ kind: 'knowledge', skillId: pin.skillId,
+      version: pin.version, contentFingerprint: pin.contentFingerprint })
     if (release === undefined) throw new Error('知识包未安装，且资源目录中没有固定版本。')
     const temporary = mkdtempSync(join(tmpdir(), 'studio-knowledge-'))
     try {
       const file = join(temporary, `knowledge.${release.archive.archiveFormat}`)
-      await fetchStudioAssetArchive(requireCatalogBase(), release, file)
+      await vendorCatalog.downloadArchive(release, file)
       const extracted = await extractStudioArchive(file, join(temporary, 'content'), release.kind, release.archive.archiveFormat)
       const prepared = prepareKnowledgePackage(knowledgeStore, extracted.directory, {
         release: { skillId: release.skillId ?? release.assetId, version: release.version,
@@ -214,7 +179,7 @@ export function createStudioProjectRuntime(
         generatorManifest: template.generatorManifest,
         supports: template.manifest.supports,
         prepareProjectHook(files) {
-          const published = cachedEntries?.some(entry => entry.kind === 'project-template' && entry.distribution === 'distributable'
+          const published = vendorCatalog.snapshot().entries.some(entry => entry.kind === 'project-template' && entry.distribution === 'distributable'
             && entry.assetId === template.templateId && entry.version === template.version
             && entry.contentFingerprint === template.contentFingerprint)
           if (published !== true) return undefined
@@ -259,10 +224,9 @@ export function createStudioProjectRuntime(
 
   return {
     host,
-    catalogSnapshot: () => cachedEntries ?? [],
-    async catalog() {
-      const url = catalogBase()
-      return url === undefined ? null : refreshEntries(url)
+    catalogSnapshot: () => vendorCatalog.snapshot(),
+    async catalog(): Promise<VendorCatalogView> {
+      return vendorCatalog.refresh()
     },
     prepareTemplateRemoval(pin) {
       const { templateId, version, contentFingerprint } = pin
@@ -275,14 +239,13 @@ export function createStudioProjectRuntime(
       }
     },
     async knowledgeArchive(pin) {
-      const catalog = await loadEntries()
-      const release = catalog.find(entry => entry.kind === 'knowledge' && (entry.skillId ?? entry.assetId) === pin.skillId
-        && entry.version === pin.version && entry.contentFingerprint === pin.contentFingerprint)
+      const release = await findVendorEntry({ kind: 'knowledge', skillId: pin.skillId,
+        version: pin.version, contentFingerprint: pin.contentFingerprint, ...(pin.sourceId === undefined ? {} : { sourceId: pin.sourceId }) })
       if (release === undefined) throw new Error('资源目录中没有该知识包版本。')
       const temporary = mkdtempSync(join(tmpdir(), 'studio-knowledge-download-'))
       try {
         const file = join(temporary, `knowledge.${release.archive.archiveFormat}`)
-        await fetchStudioAssetArchive(requireCatalogBase(), release, file)
+        await vendorCatalog.downloadArchive(release, file, pin.sourceId)
         return { temporary, file, entry: release }
       } catch (error) {
         rmSync(temporary, { recursive: true, force: true })

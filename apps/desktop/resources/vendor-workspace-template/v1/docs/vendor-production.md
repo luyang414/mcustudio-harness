@@ -15,3 +15,15 @@
 ## 固件工程模板
 
 从 `vendors/<vendor>/project-generate/` 开始。系列知识包提供 SDK 和 `references/knowledge/project/profiles/<SERIES>.json`，工程模板提供生成器、Core 和 IDE 布局。用匹配的知识包验证工程生成和实际工具链。模板以 `template-manifest/1` 单独交付，声明 `supports[]`、模板 Skill、生成器入口、文件摘要与内容指纹。可运行的生成器参考与来源见 `examples/minimal-series/reference/`。
+
+## 打包与发布
+
+先运行 `pnpm knowledge:build --series <domain/vendor/series>`，再用：
+
+```powershell
+pnpm knowledge:build -- --series <domain/vendor/series>
+pnpm assets:pack -- --series <domain/vendor/series>
+pnpm assets:publish --dry-run --release-base-url <HTTPS 发布根地址> --artifacts build/release/<vendor>-studio-assets
+```
+
+首次发布使用基础版本，不运行 `assets:rev`；之后同一基础版本内容更新运行 `pnpm assets:rev -- --series <domain/vendor/series>`，模板版本更新运行 `pnpm assets:rev:template`。`pnpm assets:publish --platform github|gitcode|gitee --repository <owner/repo>` 会把归档上传到平台 Release，并合并仓库根 `vendor-catalog.json`。

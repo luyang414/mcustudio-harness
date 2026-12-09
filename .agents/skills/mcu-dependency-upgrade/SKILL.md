@@ -64,7 +64,7 @@ pnpm why <pkg> --depth 3
 | 打包 | `pnpm desktop:pack:win` | 改到 Electron、Pi、桌面依赖 |
 | 静态门禁 | `pnpm lint`、`pnpm verify:docs`、`pnpm verify:boundaries`、`pnpm verify:workspace-deps`、`pnpm verify:secrets`、`pnpm verify:vendor`、`pnpm skills:audit` | 按改动面选择 |
 
-- 打包需要仓库根 `.env` 的 `MCU_ACCOUNT_API_BASE`；新 worktree 若缺 `node_modules/electron/dist`，先运行 Electron 的安装脚本再打包。
+- 打包不再强制仓库根 `.env` 的 `MCU_ACCOUNT_API_BASE`；账号地址可选，未配置时产物不写 `resources/.env`。新 worktree 若缺 `node_modules/electron/dist`，先运行 Electron 的安装脚本再打包。
 - registry 下载超时不是代码失败。可用持久 `MCU_PACK_STORE_DIR` 重试；仍失败时报告“打包被网络阻断”，不要声称通过。
 - 桌面 E2E、CDP 自测和真实窗口冒烟只在用户明确要求时运行。
 

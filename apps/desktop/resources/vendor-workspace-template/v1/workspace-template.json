@@ -1,7 +1,7 @@
 {
   "format": "mcu-vendor-workspace-template/1",
-  "version": "0.1.9-prototype",
-  "sourceRevision": "dc5c9515ad9e7ebd3b6703ab87f66d5b68bb7b5f",
+  "version": "0.1.11-prototype",
+  "sourceRevision": "uncommitted-working-tree-2026-12-09",
   "toolsInterfaceVersion": 1,
   "files": [
     {
@@ -66,8 +66,8 @@
     },
     {
       "path": "docs/vendor-production.md",
-      "bytes": 2065,
-      "sha256": "0e4fa5d44d8b51c2e88948e41f6331054a81dca3e558805d736b32e4beceb804"
+      "bytes": 2785,
+      "sha256": "135d4b3fb939c1445f318a85b5462c14ffcb7f89260aca7983a3ec006a866d02"
     },
     {
       "path": "examples/minimal-series/expected-pin.json",
@@ -181,8 +181,8 @@
     },
     {
       "path": "package.json",
-      "bytes": 321,
-      "sha256": "1db0758424e12850a8c6fbe90f1c289292a37e63d2dc924b62a3ecb2200e9399"
+      "bytes": 619,
+      "sha256": "2a04b5bab85c95acaabaa8bc2a48f0cbf06b41eac1cd0c14d3be908a676d66d3"
     },
     {
       "path": "references/peripherals/ADC/1.0/README.md",
@@ -1360,6 +1360,11 @@
       "sha256": "5db8e709eca279709c9da039f81e2224f41b2190f3ee85c93ede29b3c8c5d80c"
     },
     {
+      "path": "tools/build/lib/gitcode-release.mjs",
+      "bytes": 5009,
+      "sha256": "eb6d0fad8081cf8e89222962940546b11789b63e15556eec458a51de21cff6cb"
+    },
+    {
       "path": "tools/build/lib/peripheral-format.mjs",
       "bytes": 5695,
       "sha256": "c302169a71c2a79fdd1f8c4165e18839f79b9e3d4cfedfd5d1a7016cf923b20e"
@@ -1370,14 +1375,29 @@
       "sha256": "1b93aff9251ff37f6a0c602a25361858dd136835e7a3310ff81226937f390cf6"
     },
     {
+      "path": "tools/build/lib/release-platforms.mjs",
+      "bytes": 7007,
+      "sha256": "a6ce14ceb0663ea9a59c52f766e7a8132c37a6b343dffe972071707fcb6d97bf"
+    },
+    {
       "path": "tools/build/lib/source-contents.cjs",
       "bytes": 4654,
       "sha256": "494e43796e24bc005d158953a8ba4305a565cdcf651bd683f7e09a1cf9c09754"
     },
     {
+      "path": "tools/build/lib/studio-archive.mjs",
+      "bytes": 6071,
+      "sha256": "190570a326fc4e64bda3252a5f025fc2ee2547253984913c59149c51c1203b5a"
+    },
+    {
       "path": "tools/build/lib/studio-assets.mjs",
       "bytes": 6876,
       "sha256": "14fbf1087093d78697c6cf7f75e411a03e4d40906819c37a3e88adbdcbfd07a0"
+    },
+    {
+      "path": "tools/build/lib/vendor-version.mjs",
+      "bytes": 1040,
+      "sha256": "833ec458db458c06e03162fa29ac03697175046d10d2e8aa092bc89685451a43"
     },
     {
       "path": "tools/build/lib/zip-archive.mjs",
@@ -1386,8 +1406,23 @@
     },
     {
       "path": "tools/build/pack-release.mjs",
-      "bytes": 5740,
-      "sha256": "11173d22d8009c7a4399295e3874c23285fbeae70be55aa89f69c5e21f6c4452"
+      "bytes": 3085,
+      "sha256": "a58bb6289da6ba6152ecfff18d82e5a1b0f88f9d2ec5bcbb3b84215255bfdb79"
+    },
+    {
+      "path": "tools/build/pack-studio-assets.mjs",
+      "bytes": 22148,
+      "sha256": "2805a14e7e0899ea91ef2c0b42affe1528551f7f07b4ca135c0da696990fb51c"
+    },
+    {
+      "path": "tools/build/publish-release.mjs",
+      "bytes": 7960,
+      "sha256": "f8a9d3cf0f6678bf671b21e9b25a3d1b8305b7c3d3276b5a850eb6a079a8c70d"
+    },
+    {
+      "path": "tools/build/revision.mjs",
+      "bytes": 4778,
+      "sha256": "ff61fd633978b922f5dfbfa7cf6e41ab4a6b47e3f1f8994accf4ae7d0699667f"
     },
     {
       "path": "tools/build/series.mjs",
@@ -1501,8 +1536,8 @@
     },
     {
       "path": "vendor.json",
-      "bytes": 185,
-      "sha256": "c0de0704fe91b89ac5b85cbf8316a5ac5f65d6c597c3866e83bf80f7271f0500"
+      "bytes": 236,
+      "sha256": "ef78202fef795a7e2278f1a3e4112bcccc2249170892f3141036258ac5fa227a"
     },
     {
       "path": "vendors/vendor/project-generate/README.md",

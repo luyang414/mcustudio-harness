@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, expect, it, vi } from 'vitest'
 import { KnowledgeSkillStore, TemplateStore, defaultKnowledgeReviewFile, projectSkillDigest } from '@mcustudio/desktop-host/knowledge'
 import { buildPuyaKnowledgeSource, buildPuyaTemplateSource } from '../../agent-host/tests/fixtures/studio-resources.ts'
 import { codingFixture } from '../../agent-host/tests/coding-fixture.ts'
@@ -10,10 +10,27 @@ import { inspectProjectHook, projectHookFiles, setProjectHookEnabled } from '../
 import { extractStudioArchive } from '../src/knowledge-archive.ts'
 import { createStudioProjectRuntime } from '../src/studio-project-runtime.ts'
 import { readStudioInstalledAssets } from '../src/studio-installed-assets.ts'
+import { VendorCatalogRegistry, VendorSourceStore, type VendorCatalogView } from '../src/vendor-sources/index.ts'
 
-const testApi = process.env.MCU_STUDIO_ASSETS_TEST_API
 const localRelease = process.env.MCU_STUDIO_ASSETS_LOCAL_RELEASE
 const fixture = codingFixture()
+
+function emptyRegistry(home: string): VendorCatalogRegistry {
+  return new VendorCatalogRegistry(new VendorSourceStore(home))
+}
+
+function staticRegistry(home: string, entries: VendorCatalogView['entries']): VendorCatalogRegistry {
+  const registry = new VendorCatalogRegistry(new VendorSourceStore(home))
+  const view: VendorCatalogView = { sources: [], entries }
+  vi.spyOn(registry, 'refresh').mockResolvedValue(view)
+  vi.spyOn(registry, 'snapshot').mockReturnValue(view)
+  vi.spyOn(registry, 'find').mockImplementation(async input => view.entries.find(entry => entry.kind === input.kind
+    && entry.version === input.version && entry.contentFingerprint === input.contentFingerprint
+    && (input.assetId === undefined || entry.assetId === input.assetId)
+    && (input.skillId === undefined || (entry.skillId ?? entry.assetId) === input.skillId)
+    && (input.sourceId === undefined || entry.sourceIds.includes(input.sourceId))))
+  return registry
+}
 
 function projectContext(request: unknown): string {
   const [, context] = request as [unknown, { messages: { role: string; sections?: Record<string, string> }[] }]
@@ -25,112 +42,11 @@ afterAll(() => {
   for (const value of roots.splice(0)) rmSync(value, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
-it('每次读取都查询账号后台的在线目录，并保留网关前缀', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-api-'))
+it('空厂商源返回空目录，不读取后台环境变量', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-empty-'))
   roots.push(home)
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://studio.example.test/stage-api/')
-  vi.stubEnv('MCU_STUDIO_ASSET_CATALOG_FILE', join(home, 'obsolete.json'))
-  vi.stubEnv('MCU_STUDIO_ASSET_CATALOG_URL', 'https://obsolete.example.test/')
-  const fetchMock = vi.fn(async () => Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [] } }))
-  vi.stubGlobal('fetch', fetchMock)
-  try {
-    const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
-    expect(await runtime.catalog()).toEqual([])
-    expect(await runtime.catalog()).toEqual([])
-    expect(fetchMock).toHaveBeenCalledTimes(2)
-    for (const call of [1, 2]) {
-      expect(fetchMock).toHaveBeenNthCalledWith(call, new URL('https://studio.example.test/stage-api/app-api/studio-assets/v1/catalog?archiveFormats=7z%2Czip'), expect.anything())
-    }
-  } finally {
-    vi.unstubAllGlobals()
-  }
-})
-
-it('单独报告未配置在线目录，让页面按本机结果决定是否提示', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-unconfigured-'))
-  roots.push(home)
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
-  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
-  await expect(runtime.catalog()).resolves.toBeNull()
-})
-
-it('在线目录和缓存读取均不等待本机校验，并复用并发刷新和上次成功的目录', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-snapshot-'))
-  const source = buildPuyaTemplateSource()
-  roots.push(home, source)
-  const endpoint = 'https://studio.example.test/stage-api'
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', endpoint)
-  const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
-  const template = templateStore.install(source)
-  const listInstalledTemplates = vi.spyOn(templateStore, 'list')
-  let releaseFetch!: (response: Response) => void
-  const inFlightFetch = new Promise<Response>(resolve => { releaseFetch = resolve })
-  const fetchMock = vi.fn<typeof fetch>().mockReturnValueOnce(inFlightFetch)
-    .mockImplementation(async () => new Response(null, { status: 403 }))
-  vi.stubGlobal('fetch', fetchMock)
-  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { templateStore })
-  const release = {
-    assetId: template.templateId, kind: 'project-template', version: template.version, title: '在线模板', vendor: 'puya',
-    templateKind: 'starter', distribution: 'distributable', supports: template.manifest.supports,
-    contentFingerprint: template.contentFingerprint,
-    archive: { url: `${endpoint}/app-api/studio-assets/v1/releases/9/archive`, sha256: 'sha256:' + 'd'.repeat(64), bytes: 10, archiveFormat: '7z' },
-  }
-  const refresh = runtime.catalog()
-  const concurrentRefresh = runtime.catalog()
-  try {
-    expect(runtime.catalogSnapshot()).toEqual([])
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    releaseFetch(Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [release] } }))
-    const rows = await refresh
-    expect(await concurrentRefresh).toEqual(rows)
-    expect(rows).toMatchObject([{ title: '在线模板' }])
-    expect(rows?.[0]).not.toHaveProperty('installed')
-    expect(runtime.catalogSnapshot()).toEqual(rows)
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    await expect(runtime.catalog()).rejects.toThrow('403')
-    expect(runtime.catalogSnapshot()).toEqual(rows)
-    expect(listInstalledTemplates).not.toHaveBeenCalled()
-  } finally {
-    releaseFetch(Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [] } }))
-    await Promise.allSettled([refresh, concurrentRefresh])
-    vi.unstubAllGlobals()
-  }
-})
-
-it('目录请求超时后自动重试，后续成功即返回', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-retry-'))
-  roots.push(home)
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://studio.example.test/stage-api/')
-  let calls = 0
-  const fetchMock = vi.fn(async () => {
-    calls += 1
-    if (calls < 3) throw new DOMException('资源下载长时间无进度', 'TimeoutError')
-    return Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries: [] } })
-  })
-  vi.stubGlobal('fetch', fetchMock)
-  try {
-    const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
-    expect(await runtime.catalog()).toEqual([])
-    expect(fetchMock).toHaveBeenCalledTimes(3)
-  } finally {
-    vi.unstubAllGlobals()
-  }
-})
-
-it('目录请求持续超时重试 3 次后仍失败', async () => {
-  const home = mkdtempSync(join(tmpdir(), 'studio-catalog-fail-'))
-  roots.push(home)
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://studio.example.test/stage-api/')
-  const fetchMock = vi.fn(async () => { throw new DOMException('资源下载长时间无进度', 'TimeoutError') })
-  vi.stubGlobal('fetch', fetchMock)
-  try {
-    const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') })
-    await expect(runtime.catalog()).rejects.toThrow(/读取知识库目录超时/u)
-    // 初次 + 3 次重试 = 4 次请求
-    expect(fetchMock).toHaveBeenCalledTimes(4)
-  } finally {
-    vi.unstubAllGlobals()
-  }
+  const runtime = createStudioProjectRuntime({ home, knowledgeDir: join(home, 'knowledge') }, { vendorCatalog: emptyRegistry(home) })
+  expect(await runtime.catalog()).toEqual({ sources: [], entries: [] })
 })
 
 it('卸载只移除已确认的本机模板版本', async () => {
@@ -138,7 +54,6 @@ it('卸载只移除已确认的本机模板版本', async () => {
   const oldSource = buildPuyaTemplateSource()
   const newSource = buildPuyaTemplateSource(true)
   roots.push(home, oldSource, newSource)
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
   const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
   const old = templateStore.install(oldSource)
   const current = templateStore.install(newSource)
@@ -176,7 +91,6 @@ it.skipIf(localRelease === undefined)('本地 7z 模板和知识包经两条创�
   const template = templateStore.install((await extractStudioArchive(archive('template'), join(staging, 'template'), 'project-template', '7z')).directory)
   const { skillId, version, contentFingerprint } = knowledgeStore.install((await extractStudioArchive(archive('knowledge'), join(staging, 'knowledge'), 'knowledge', '7z')).directory)
   const reviewFile = defaultKnowledgeReviewFile()
-  vi.stubEnv('MCU_ACCOUNT_API_BASE', '')
   const runtime = createStudioProjectRuntime({ home, knowledgeDir }, { reviewFile, knowledgeStore, templateStore })
   const request = { part: 'PY32F072C1BT7-E', package: 'LQFP48', series: 'PY32F072E', library: 'HAL', toolchain: 'MDK-ARM' } as const
   const templatePin = { templateId: template.templateId, version: template.version, contentFingerprint: template.contentFingerprint }
@@ -297,16 +211,16 @@ it.each(['catalog', 'local', 'different-fingerprint', 'changed-output', 'failed-
     const template = templateStore.install(templateSource)
     const knowledge = new KnowledgeSkillStore({ root: knowledgeDir }).install(knowledgeSource)
     const templatePin = { templateId: template.templateId, version: template.version, contentFingerprint: template.contentFingerprint }
-    const endpoint = 'https://studio.example.test/stage-api'
-    vi.stubEnv('MCU_ACCOUNT_API_BASE', endpoint)
     vi.stubEnv('MCU_REQUIRE_GENERATOR_REVIEW', undefined)
     const entries = scenario === 'local' ? [] : [{
-      ...templatePin, assetId: template.templateId, kind: 'project-template', title: 'Puya', vendor: 'puya',
-      templateKind: 'starter', distribution: 'distributable', supports: template.manifest.supports,
+      ...templatePin, assetId: template.templateId, kind: 'project-template' as const, title: 'Puya', vendor: 'puya',
+      templateKind: 'starter' as const, distribution: 'distributable' as const, supports: template.manifest.supports,
+      tags: [],
       contentFingerprint: scenario === 'different-fingerprint' ? 'sha256:' + 'c'.repeat(64) : template.contentFingerprint,
-      archive: { url: `${endpoint}/app-api/studio-assets/v1/releases/9/archive`, sha256: 'sha256:' + 'd'.repeat(64), bytes: 10, archiveFormat: '7z' },
+      archive: { url: 'https://studio.example.test/template.7z', sha256: 'sha256:' + 'd'.repeat(64), bytes: 10, archiveFormat: '7z' as const },
+      sourceIds: ['test'],
     }]
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: 200, data: { format: 'studio-asset-catalog/1', entries } })))
+    const registry = staticRegistry(home, entries)
     const result = { status: 'ok', projectRoot, planHash: 'sha256:' + 'a'.repeat(64), files,
       projectDescriptor: { schemaVersion: 1, hardware: { part: 'PY32F072R1BT7-E', packageName: 'LQFP64' } } }
     const generator = {
@@ -323,9 +237,9 @@ it.each(['catalog', 'local', 'different-fingerprint', 'changed-output', 'failed-
       import: vi.fn(),
     }
     try {
-      const runtime = createStudioProjectRuntime({ home, knowledgeDir }, { templateStore, generator })
+      const runtime = createStudioProjectRuntime({ home, knowledgeDir }, { templateStore, generator, vendorCatalog: registry })
       const catalog = await runtime.catalog()
-      expect(catalog?.some(row => row.kind === 'project-template')).toBe(scenario !== 'local')
+      expect(catalog?.entries.some(row => row.kind === 'project-template')).toBe(scenario !== 'local')
       const context = { windowId: 1, frameId: 1 }
       const preview = await runtime.host.preview({
         parentDirectory: home, projectName: 'new-project', template: templatePin,
@@ -351,59 +265,3 @@ it.each(['catalog', 'local', 'different-fingerprint', 'changed-output', 'failed-
     }
   },
 )
-
-describe.skipIf(testApi === undefined)('真实普冉后台到 Main 创建服务', () => {
-  it('从空库读取后台目录，经 HTTP 获取固定资源并创建带回执的工程', async () => {
-    if (testApi === undefined) return
-    vi.stubEnv('MCU_ACCOUNT_API_BASE', testApi)
-    const home = mkdtempSync(join(tmpdir(), 'studio-runtime-'))
-    const parent = mkdtempSync(join(tmpdir(), 'studio-parent-'))
-    roots.push(home, parent)
-    const knowledgeStore = new KnowledgeSkillStore({ root: join(home, 'knowledge') })
-    const templateStore = new TemplateStore({ root: join(home, 'project-templates') })
-    const reviewFile = resolve('apps/agent-host/resources/knowledge-reviews.json')
-
-    const runtime = createStudioProjectRuntime(
-      { home, knowledgeDir: join(home, 'knowledge') },
-      { reviewFile, templateStore, knowledgeStore },
-    )
-    const catalog = [...(await runtime.catalog() ?? [])].reverse()
-    const template = catalog.find(row => row.kind === 'project-template' && row.assetId === 'puya'
-      && row.supports?.some(support => support.part === 'PY32F072R1BT7-E'
-        && support.packageName === 'LQFP64' && support.library === 'HAL'
-        && support.toolchain === 'MDK-ARM' && support.sdkVersion === '1.1.2'))
-    const knowledge = catalog.find(row => row.kind === 'knowledge' && row.assetId === 'puya.py32f072e'
-      && row.contents?.sdk?.version === '1.1.2')
-    if (template?.archive === undefined || knowledge?.archive === undefined || knowledge.skillId === undefined) {
-      throw new Error('后台缺少支持 PY32F072R1BT7-E / HAL / MDK-ARM / SDK 1.1.2 的可下载资源')
-    }
-    const knowledgeId = knowledge.skillId
-    const preview = await runtime.host.preview({
-      parentDirectory: parent, projectName: 'runtime-fixture',
-      template: { templateId: template.assetId, version: template.version, contentFingerprint: template.contentFingerprint },
-      knowledge: { skillId: knowledgeId, version: knowledge.version, contentFingerprint: knowledge.contentFingerprint },
-      part: 'PY32F072R1BT7-E', package: 'LQFP64', series: 'PY32F072E', library: 'HAL', toolchain: 'MDK-ARM',
-    }, { windowId: 1, frameId: 1 })
-    if (preview.status !== 'ok') throw new Error(preview.message)
-    expect(preview.preview.files.length).toBeGreaterThan(0)
-    const created = await runtime.host.create(preview.preview.previewId, { windowId: 1, frameId: 1 })
-    if (created.status !== 'ok') throw new Error(created.message)
-    expect(created.receipt.projectRoot).toBe(join(parent, 'runtime-fixture'))
-    expect(created.receipt.knowledge.skillId).toBe(knowledgeId)
-    expect(created.receipt.template.templateId).toBe(template.assetId)
-    expect(created.receipt).toMatchObject({ part: 'PY32F072R1BT7-E', package: 'LQFP64' })
-    if (Object.values(projectHookFiles).every(path => created.receipt.files.includes(path))) {
-      expect(inspectProjectHook(created.receipt.projectRoot, home)?.state).toBe('enabled')
-    }
-    const installed = readStudioInstalledAssets({ home, knowledgeDir: join(home, 'knowledge') })
-    expect(installed.templates).toContainEqual(expect.objectContaining({ templateId: template.assetId, version: template.version }))
-    expect(installed.knowledge).toContainEqual(expect.objectContaining({ skillId: knowledgeId, version: knowledge.version }))
-    const receipt = await runtime.host.readReceipt(created.receipt.projectRoot)
-    expect(receipt).toMatchObject({ projectRoot: created.receipt.projectRoot, planHash: created.receipt.planHash })
-    expect(JSON.parse(readFileSync(join(created.receipt.projectRoot, 'mcustudio.json'), 'utf8'))).toMatchObject({
-      schemaVersion: 1,
-      projectTemplate: { id: template.assetId, version: template.version },
-      knowledgeSkills: [{ skillId: knowledgeId, version: knowledge.version }],
-    })
-  }, 180_000)
-})

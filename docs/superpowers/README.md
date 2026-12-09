@@ -1,13 +1,13 @@
 # 工程设计与实施计划
 
-本目录记录 McuStudio Harness 的工作流设计、功能计划和工程重构计划。
+本目录记录 McuStudio Harness 的设计、计划与重构文档。
 
 ## 文档目录
 
 | # | 文档 | 用途 |
 |---|---|---|
 | 1 | [2026-11-25-system-prompt-design.md](specs/2026-11-25-system-prompt-design.md) | 语言选择、Claude Code / Codex 做法、书中技巧、当前差距 |
-| 2 | [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) | 需求拆分（`SP-01` … `SP-14`）与验收条件 |
+| 2 | [2026-11-25-system-prompt-requirements.md](specs/2026-11-25-system-prompt-requirements.md) | 需求拆分与验收条件 |
 | 3 | [2026-11-25-system-prompt-optimization-plan.md](plans/2026-11-25-system-prompt-optimization-plan.md) | P0/P1/P2 计划、文件映射、测试与指标 |
 | 4 | [2026-11-25-mcu-knowledge-initialization-design.md](specs/2026-11-25-mcu-knowledge-initialization-design.md) | MCU 知识初始化设计 |
 | 5 | [2026-11-26-embeddedskills-audit-refactor-plan.md](plans/2026-11-26-embeddedskills-audit-refactor-plan.md) | embeddedskills 审计与单 hub 重构 |
@@ -30,7 +30,9 @@
 | 22 | [厂商模式知识包制作技术设计](specs/2026-12-06-vendor-knowledge-production-design.md) | 厂商解析脚本、制作流程、交接契约与 F040E 试点 |
 | 23 | [厂商仓计划](plans/2026-12-07-vendor-workspace-bootstrap-plan.md) | 模板与 F040E 验收 |
 | 24 | [系列基础知识制作计划](plans/2026-12-07-vendor-series-foundation-plan.md) | 系列整表、首轮分步续跑、Viewer 复核及外设专项衔接 |
-| 25 | [PY32F040E 厂商仓试点计划（历史）](plans/2026-12-08-py32f040e-vendor-pilot-plan.md) | 历史试点；现行拆分计划见 `chip-knowledge-design-cleanup` 的 `2026-12-08-puya-vendor-repository-split.md` |
+| 25 | [PY32F040E 厂商仓试点计划（历史）](plans/2026-12-08-py32f040e-vendor-pilot-plan.md) | 历史试点，后续拆分见另一仓计划 |
+| 26 | [厂商源与独立厂商仓目录计划](plans/2026-12-09-vendor-source-plan.md) | 厂商源、三平台发布与顶部厂商切换 |
+| 27 | [厂商源目录契约设计](specs/2026-12-09-vendor-source-contract-design.md) | 目录、修订、累积发布与多源优先级 |
 
 ## 阅读顺序
 
@@ -45,7 +47,7 @@
 
 ## 范围
 
-- 范围内：系统提示词、Skill 路由、MCU 知识初始化（4）、embeddedskills（5–7）、状态化实验（8）、路径迁移（9）、Agent 预设（10）、知识库切换（11）、硬件视图（12）、工程骨架（13）、时钟树（14）、项目侧栏（16）、厂商模板（17）、工程模块边界（20）。
+- 范围内：提示词、Skill、MCU 知识、embeddedskills、状态化实验、路径、预设、知识库、硬件、工程骨架、时钟、侧栏、厂商模板、模块边界。
 - 范围外：模型路由、权限引擎实现、工具执行实现、具体视觉稿与像素级 UI 措辞。
 
 ## 依据

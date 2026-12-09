@@ -10,6 +10,7 @@ import type {
 import type { ChatPreferences, DesktopPreferences, EnvironmentPreferences, HiddenModelRef, ModelContextOverride, NotificationPreferences, TerminalPreferences, ThemePreferences } from './preferences.js'
 import type { SettingsDocumentRequest, SettingsDocumentResult } from './settings-document.js'
 import type { KnowledgeLibraryApi, KnowledgeSkillsApi } from './knowledge-skills-contract.js'
+import type { VendorSourcesApi } from './vendor-sources/contract.js'
 import type { StudioAssetCatalogApi } from './project-creation-ui.js'
 import type { VendorWorkspaceApi } from './vendor-workspace-contract.js'
 import type { ProjectGeneratorApi } from './project-generator-contract.js'
@@ -334,11 +335,18 @@ const api = Object.freeze({
       list: () => ipcRenderer.invoke('desktop:knowledge-library-list'),
       installDirectory: () => ipcRenderer.invoke('desktop:knowledge-library-install-directory'),
       installZip: () => ipcRenderer.invoke('desktop:knowledge-library-install-zip'),
-      catalog: () => ipcRenderer.invoke('desktop:knowledge-library-catalog'),
-      download: input => ipcRenderer.invoke('desktop:knowledge-library-download', input),
       confirmInstall: token => ipcRenderer.invoke('desktop:knowledge-library-confirm-install', token),
       cancelInstall: token => ipcRenderer.invoke('desktop:knowledge-library-cancel-install', token),
       remove: input => ipcRenderer.invoke('desktop:knowledge-library-remove', input),
+    }),
+    vendorSources: Object.freeze<VendorSourcesApi>({
+      list: () => ipcRenderer.invoke('desktop:vendor-sources-list'),
+      suggestions: () => ipcRenderer.invoke('desktop:vendor-sources-suggestions'),
+      pickDirectory: () => ipcRenderer.invoke('desktop:vendor-sources-pick-directory'),
+      add: input => ipcRenderer.invoke('desktop:vendor-sources-add', input),
+      update: input => ipcRenderer.invoke('desktop:vendor-sources-update', input),
+      remove: id => ipcRenderer.invoke('desktop:vendor-sources-remove', id),
+      refresh: () => ipcRenderer.invoke('desktop:vendor-sources-refresh'),
     }),
     projectGenerator: Object.freeze<ProjectGeneratorApi>({
       import: input => ipcRenderer.invoke('desktop:project-generator-import', input),

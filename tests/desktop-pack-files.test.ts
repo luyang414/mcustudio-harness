@@ -23,14 +23,15 @@ it('stages only the public account endpoint from the repository env file', () =>
   } finally { run.dispose() }
 })
 
-it('ignores the build process endpoint even when the repository env file is missing', () => {
+it('leaves account configuration absent when the repository env file is missing', () => {
   const run = createRunTemp('pack')
   vi.stubEnv('MCU_ACCOUNT_API_BASE', 'https://release.example.test/prod-api')
   try {
     const source = join(run.path, '.env')
-    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    expect(stageDesktopAccountEnv(run.path, source)).toBeUndefined()
+    expect(existsSync(join(run.path, 'desktop-account.env'))).toBe(false)
     writeFileSync(source, 'MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
-    stageDesktopAccountEnv(run.path, source)
+    expect(stageDesktopAccountEnv(run.path, source)).toBe('http://studio.example.test/stage-api')
     expect(readFileSync(join(run.path, 'desktop-account.env'), 'utf8')).toBe('MCU_ACCOUNT_API_BASE=http://studio.example.test/stage-api\n')
   } finally {
     vi.unstubAllEnvs()
@@ -38,13 +39,13 @@ it('ignores the build process endpoint even when the repository env file is miss
   }
 })
 
-it('rejects missing or unsafe account endpoints before writing package configuration', () => {
+it('rejects unsafe account endpoints before writing package configuration', () => {
   const run = createRunTemp('pack')
   try {
     const source = join(run.path, '.env')
     const file = join(run.path, 'desktop-account.env')
     writeFileSync(source, 'MCU_ACCOUNT_API_BASE="  "\n')
-    expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
+    expect(stageDesktopAccountEnv(run.path, source)).toBeUndefined()
     writeFileSync(source, 'MCU_ACCOUNT_API_BASE=https://user:password@studio.example.test\n')
     expect(() => stageDesktopAccountEnv(run.path, source)).toThrow(/MCU_ACCOUNT_API_BASE/u)
     writeFileSync(source, 'MCU_ACCOUNT_API_BASE=https://studio.example.test?token=fixture\n')

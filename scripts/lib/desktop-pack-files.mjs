@@ -6,13 +6,14 @@ export function stageDesktopAccountEnv(stage, envFile) {
   const base = existsSync(envFile)
     ? parseEnv(readFileSync(envFile, 'utf8')).MCU_ACCOUNT_API_BASE?.trim()
     : undefined
-  if (!base) throw new Error('打包需要在仓库根 .env 中设置 MCU_ACCOUNT_API_BASE')
+  if (!base) return undefined
   const url = URL.parse(base)
   if (url === null || !['http:', 'https:'].includes(url.protocol)
-    || url.username || url.password || url.href.includes('?') || url.href.includes('#')) {
+    || url.href.includes('@') || url.href.includes('?') || url.href.includes('#')) {
     throw new Error('MCU_ACCOUNT_API_BASE 必须是无账号、查询参数和片段的 HTTP 或 HTTPS 地址')
   }
   writeFileSync(join(stage, 'desktop-account.env'), `MCU_ACCOUNT_API_BASE=${url.href}\n`, { flag: 'wx' })
+  return url.href
 }
 
 export function cleanDesktopBuild(root) {

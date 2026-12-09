@@ -28,9 +28,9 @@ pnpm desktop:dsh:host
 | `pnpm knowledge:view:verify -- --pack <知识包目录> --part <料号> --package <封装> [--instance USART1] [--clock <clock.values.json>]` | 纯读取知识包并输出三视图体检；不执行 `query.cjs` |
 | `pnpm evaluate:system-prompt` | 输出逐变体 content hash、token 估算与 7 类评估任务覆盖到 `.cache/prompt-eval/latest.json`；`-- --baseline <report.json>` 对比改动 |
 
-在 `.env` 中通过 `MCU_ACCOUNT_API_BASE` 设置账号和桌面资源共用的后台地址。桌面将 `/app-api/studio-assets/v1/catalog` 附加到该地址，并保留 `/stage-api` 等网关前缀。该地址支持 HTTP 和 HTTPS。使用 HTTP 时，可从配置的后台同源下载附件。本机联调时把后台绑定到 `127.0.0.1` 并启用 `studio-assets.local-catalog.enabled=true`，桌面可以从同源 HTTP 接口下载后台存储的本机测试 7z 或 ZIP。独立模板默认跳过审阅记录校验。配置 `MCU_REQUIRE_GENERATOR_REVIEW=1` 可启用，记录读取应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指定文件。
+`MCU_ACCOUNT_API_BASE` 只用于可选账号服务；未配置时账号入口显示未配置。知识库目录来自厂商源，不在 `.env` 中配置。独立模板默认跳过审阅记录校验。配置 `MCU_REQUIRE_GENERATOR_REVIEW=1` 可启用，记录读取应用随附的 `knowledge-reviews.json`，开发时可用 `MCU_KNOWLEDGE_REVIEWS` 指定文件。
 
-`pnpm desktop:pack:win` 仅从仓库根 `.env` 读取 `MCU_ACCOUNT_API_BASE`。打包脚本只将该公开地址写入产物的 `resources/.env` 并核对文件内容。未配置地址时打包失败。已安装桌面可在 `~/.mcustudio-harness/.env`（或 `MCUSTUDIO_HOME` 下的 `.env`）中覆盖该地址，修改后重启应用。
+`pnpm desktop:pack:win` 从仓库根 `.env` 读取可选的 `MCU_ACCOUNT_API_BASE`；未配置时不写产物的 `resources/.env`。已安装桌面可在 `~/.mcustudio-harness/.env`（或 `MCUSTUDIO_HOME` 下的 `.env`）中覆盖该地址，修改后重启应用。厂商源由 `<MCU_PREFERENCE_DIR>/vendor-sources.json` 管理，可在知识库页面添加 HTTPS 地址或本地打包目录。
 
 DSH 构建在 `dist/dsh/` 下沿用上游目录结构，Web 输出到 `apps/web/dist/`，客户端模块输出到各自包的 `lib/`。本地桌面路由和资源放在 `dist/dsh/desktop/`，打包时复制到安装资源目录 `resources/dsh-desktop/`。上游对照快照与预览用户数据保存在 `.cache/dsh-reference/`。
 

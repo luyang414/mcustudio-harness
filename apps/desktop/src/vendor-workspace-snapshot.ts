@@ -25,9 +25,9 @@ export interface VendorWorkspaceSnapshotPin {
 }
 
 export const bundledVendorWorkspacePin: VendorWorkspaceSnapshotPin = {
-  version: '0.1.9-prototype',
-  sourceRevision: 'dc5c9515ad9e7ebd3b6703ab87f66d5b68bb7b5f',
-  manifestSha256: '9db13be1ed9a894504bec9c13aee971e7757a25039068e60d2e98719fd9ec409',
+  version: '0.1.11-prototype',
+  sourceRevision: 'uncommitted-working-tree-2026-12-09',
+  manifestSha256: 'b9f67fb14fe1982beb66b7e47801e503fc82dee0f5f8154cc32a93f9c6676087',
 }
 
 const requiredFiles = [
@@ -35,6 +35,9 @@ const requiredFiles = [
   '.gitignore', 'README.md', 'package.json', 'vendor.json', 'docs/vendor-production.md',
   'examples/minimal-series/verify.mjs', 'templates/series/module.json',
   'tools/vendor-knowledge/prepare.mjs', 'tools/build/pack-release.mjs',
+  'tools/build/pack-studio-assets.mjs', 'tools/build/revision.mjs', 'tools/build/publish-release.mjs',
+  'tools/build/lib/release-platforms.mjs', 'tools/build/lib/vendor-version.mjs',
+  'tools/build/lib/studio-archive.mjs', 'tools/build/lib/gitcode-release.mjs',
   'vendors/vendor/project-generate/template.json', 'viewer/index.html',
 ]
 

@@ -15,6 +15,8 @@ import {
 } from '../src/mcu/ProjectCreationDialog'
 import { KnowledgePackagesPage } from '../src/mcu/KnowledgePackagesPage'
 import { VendorWorkspaceDialog } from '../src/mcu/VendorWorkspaceDialog'
+import { VendorSourcesDialog } from '../src/mcu/VendorSourcesDialog'
+import type { VendorSourcesApi } from '../../src/vendor-sources/contract'
 import type { ProjectCreationApi, ProjectCreationPreview, ProjectCreationReceipt, ProjectCreationRequest, StudioAssetRow } from '../../src/project-creation-ui'
 
 it('displays the catalog vendor name and falls back to the vendor identifier', () => {
@@ -69,6 +71,34 @@ describe('新建工程 UI', () => {
     expect(canCreateFromKnowledge([knowledge, template], { ...knowledge, localOnly: true })).toBe(false)
     expect(canCreateFromKnowledge([knowledge, template], { ...knowledge, conflict: true })).toBe(false)
   })
+
+  it('知识库按基础版本折叠目录修订，只保留最新修订', () => {
+  vi.stubGlobal('window', {})
+  try {
+    const older = { ...knowledge, installed: false, version: '0.1.23+1' }
+    const latest = { ...knowledge, installed: false, version: '0.1.23+2' }
+    const html = renderToStaticMarkup(<KnowledgePackagesPage returnToSession={() => {}} assets={[older, latest]} />)
+    expect(html).toContain('0.1.23+2')
+    expect(html).not.toContain('0.1.23+1')
+  } finally {
+    vi.unstubAllGlobals()
+  }
+})
+
+it('厂商源管理器显示空态和添加入口', () => {
+  const api = {
+    list: async () => ({ sources: [], entries: [] }),
+    suggestions: async () => [],
+    pickDirectory: async () => null,
+    add: async () => ({ sources: [], entries: [] }),
+    update: async () => ({ sources: [], entries: [] }),
+    remove: async () => ({ sources: [], entries: [] }),
+    refresh: async () => ({ sources: [], entries: [] }),
+  } satisfies VendorSourcesApi
+  const html = renderToStaticMarkup(<VendorSourcesDialog api={api} onClose={() => {}} />)
+  expect(html).toContain('厂商源管理')
+  expect(html).toContain('添加厂商源')
+})
 
   it('知识库只在可创建的芯片卡片显示创建工程入口', () => {
     vi.stubGlobal('window', {})

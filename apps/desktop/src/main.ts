@@ -58,13 +58,13 @@ import { registerProjectCreationIpc, type ProjectCreationHost } from './project-
 import { registerVendorWorkspaceIpc } from './vendor-workspace-ipc.js'
 import { vendorWorkspaceResource } from './vendor-workspace-snapshot.js'
 import { createStudioProjectRuntime } from './studio-project-runtime.js'
+import { VendorCatalogRegistry, VendorSourceStore, readVendorIndex } from './vendor-sources/index.js'
 import type { StudioAssetLocalState } from './project-creation-ui.js'
 import { installedHardwareTargets, knowledgeTargetProblem } from './knowledge-targets.js'
 import { planProjectCancellation, samePendingTurn } from './project-cancel.js'
 import { ShellLifecycle, type DiagnosticInput, type PendingAgentTurn, type PendingOperation, type PendingSnapshot, type ProjectCloseDecision, type ReleaseEvidence } from './shell-lifecycle.js'
 import { renderHomeHtml, type HomeOperationView } from './home-view.js'
 import { KnowledgeSkillStore, defaultKnowledgeReviewFile, readProjectKnowledgeLock, type ClockInputs, type KnowledgeSkillEntry, type KnowledgeSkillManifest } from '@mcustudio/desktop-host/knowledge'
-import { fetchKnowledgeArchive, fetchKnowledgeCatalog } from './knowledge-catalog.js'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill } from './knowledge-install.js'
 import { prepareKnowledgeLibraryRemoval } from './knowledge-library.js'
 import { forgetOfflineProjectKnowledgeReference, offlineProjectKnowledgeReferences, registeredProjectKnowledgeReferences, syncProjectKnowledgeReference } from '@mcustudio/desktop-host/knowledge'
@@ -126,8 +126,11 @@ const initialRoot = initialWorkspaceRoot()
 /** 初始 Host 使用稳定的真实路径；之后即使 junction 改指，旧 Host 也不会写到新目标。 */
 const initialHostRoot = workspaceRealPath(initialRoot)
 const appPaths = resolveAppPaths({ appData: app.getPath('appData'), argv: process.argv })
+const vendorSourceStore = new VendorSourceStore(appPaths.home)
+const vendorCatalog = new VendorCatalogRegistry(vendorSourceStore)
+const vendorIndexEntries = readVendorIndex(app.isPackaged ? join(process.resourcesPath, 'vendor-index.json') : join(here, '..', 'resources', 'vendor-index.json'))
 const studioProjectRuntime = createStudioProjectRuntime({ home: appPaths.home, knowledgeDir: appPaths.knowledgeDir },
-  app.isPackaged ? { reviewFile: defaultKnowledgeReviewFile() } : undefined)
+  { ...(app.isPackaged ? { reviewFile: defaultKnowledgeReviewFile() } : {}), vendorCatalog })
 setProjectCreationHost(studioProjectRuntime.host)
 
 function assertWorkspaceRootAllowed(root: string): void {
@@ -166,11 +169,10 @@ const accountTokenStore: AccountTokenStore = {
   },
 }
 
-/** 账号服务是可选配置；开发/测试缺省指向旧测试环境，打包版必须显式注入。 */
+/** 账号服务是可选配置；未配置时不阻塞本地功能。 */
 function accountServiceBaseUrl(): string | undefined {
   const configured = process.env.MCU_ACCOUNT_API_BASE?.trim()
-  if (configured !== undefined && configured !== '') return configured
-  return app.isPackaged ? undefined : 'http://mcu-studio-test.mudlife.cn/stage-api'
+  return configured === undefined || configured === '' ? undefined : configured
 }
 
 let accountClient: AccountClient | undefined
@@ -1147,7 +1149,11 @@ if (!gotLock) {
       if (typeof input !== 'object' || input === null) throw new Error('账号请求格式无效')
       return input as T
     }
-    ipcMain.handle('desktop:account-state', async event => requireAccountFrame(event).state())
+    ipcMain.handle('desktop:account-state', async event => {
+      if (!isLocalDshFrame(event, registeredFrame(event))) throw new Error('Untrusted DSH frame')
+      if (accountServiceBaseUrl() === undefined) return { authenticated: false, problem: '账号服务未配置' }
+      return accountService().state()
+    })
     ipcMain.handle('desktop:account-login', async (event, input: unknown) =>
       requireAccountFrame(event).login(requireAccountObject<AccountLoginInput>(input)))
     ipcMain.handle('desktop:account-register', async (event, input: unknown) =>
@@ -2518,10 +2524,13 @@ if (!gotLock) {
       const skillId = input['skillId']
       const version = input['version']
       const contentFingerprint = input['contentFingerprint']
-      if (typeof skillId !== 'string' || typeof version !== 'string' || typeof contentFingerprint !== 'string') {
+      const sourceId = input['sourceId']
+      if (typeof skillId !== 'string' || typeof version !== 'string' || typeof contentFingerprint !== 'string'
+        || (sourceId !== undefined && typeof sourceId !== 'string')) {
         throw new Error('无效的桌面资源下载请求')
       }
-      const archive = await studioProjectRuntime.knowledgeArchive({ skillId, version, contentFingerprint })
+      const archive = await studioProjectRuntime.knowledgeArchive({ skillId, version, contentFingerprint,
+        ...(typeof sourceId === 'string' ? { sourceId } : {}) })
       try {
         return await beginKnowledgeArchiveInstall(event, 'library', archive.temporary, archive.file, archive.entry.archive.archiveFormat, {
           release: { skillId, version, contentFingerprint, sha256: archive.entry.archive.sha256 },
@@ -2577,45 +2586,54 @@ if (!gotLock) {
       requireKnowledgeLibraryFrame(event, 'read')
       return knowledgeSkillsView()
     })
-    const catalogUrl = () => {
-      const url = process.env.MCU_KNOWLEDGE_CATALOG_URL?.trim()
-      return url ? new URL(url) : undefined
-    }
-    ipcMain.handle('desktop:knowledge-library-catalog', async event => {
+    ipcMain.handle('desktop:vendor-sources-list', async event => {
       requireKnowledgeLibraryFrame(event, 'read')
-      try {
-        const url = catalogUrl()
-        if (url === undefined) return { releases: [] }
-        const entries = await fetchKnowledgeCatalog(url)
-        return { releases: entries.map(({ archive: _archive, sha256: _sha256, ...entry }) => entry) }
-      } catch { return { releases: [], problem: '在线目录暂时不可用。' } }
+      return vendorCatalog.refresh()
     })
-    ipcMain.handle('desktop:knowledge-library-download', async (event, raw: unknown) => {
+    ipcMain.handle('desktop:vendor-sources-suggestions', event => {
+      requireKnowledgeLibraryFrame(event, 'read')
+      return vendorIndexEntries
+    })
+    ipcMain.handle('desktop:vendor-sources-pick-directory', async event => {
       requireKnowledgeLibraryFrame(event)
-      const pin = generatorPin(raw)
-      const url = catalogUrl()
-      if (url === undefined) throw new Error('未配置在线知识包目录')
-      const release = (await fetchKnowledgeCatalog(url)).find(entry => entry.skillId === pin.skillId
-        && entry.version === pin.version && entry.contentFingerprint === pin.contentFingerprint)
-      if (release === undefined) throw new Error('目录中的版本已变化，请刷新列表')
-      const existing = knowledgeSkillStore().get(pin.skillId, pin.version)
-      if (existing !== undefined && existing.contentFingerprint !== pin.contentFingerprint) throw new Error('已安装相同版本的不同内容')
-      const owner = window
-      if (owner === undefined) return null
+      const owner = BrowserWindow.fromWebContents(event.sender)
+      if (owner === null) throw new Error('应用窗口不可用')
+      const selection = await dialog.showOpenDialog(owner, { title: '选择本地厂商源目录', properties: ['openDirectory'] })
+      return selection.canceled ? null : selection.filePaths[0] ?? null
+    })
+    ipcMain.handle('desktop:vendor-sources-add', async (event, raw: unknown) => {
       requireKnowledgeLibraryFrame(event)
-      const temporary = mkdtempSync(join(tmpdir(), 'kb-download-'))
-      let handedOff = false
-      try {
-        const file = join(temporary, 'release.zip')
-        await fetchKnowledgeArchive(url, release, file)
-        if (owner !== window || !isStudioFrame(event)) return null
-        requireKnowledgeLibraryFrame(event)
-        const preview = await beginKnowledgeArchiveInstall(event, 'library', temporary, file, 'zip', { release })
-        handedOff = true
-        return preview
-      } finally {
-        if (!handedOff) rmSync(temporary, { recursive: true, force: true })
-      }
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('厂商源添加请求无效')
+      const input = raw as Record<string, unknown>
+      const kind = input['kind']
+      const location = input['location']
+      const label = input['label']
+      if ((kind !== 'https' && kind !== 'directory') || typeof location !== 'string'
+        || (label !== undefined && (typeof label !== 'string' || label.length > 80))) throw new Error('厂商源添加请求无效')
+      vendorSourceStore.add({ kind, location, ...(typeof label === 'string' ? { label } : {}) })
+      return vendorCatalog.refresh(true)
+    })
+    ipcMain.handle('desktop:vendor-sources-update', async (event, raw: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('厂商源更新请求无效')
+      const input = raw as Record<string, unknown>
+      const id = input['id']
+      const label = input['label']
+      const enabled = input['enabled']
+      if (typeof id !== 'string' || (label !== undefined && (typeof label !== 'string' || label.length > 80))
+        || (enabled !== undefined && typeof enabled !== 'boolean')) throw new Error('厂商源更新请求无效')
+      vendorSourceStore.update(id, { ...(typeof label === 'string' ? { label } : {}), ...(typeof enabled === 'boolean' ? { enabled } : {}) })
+      return vendorCatalog.refresh(true)
+    })
+    ipcMain.handle('desktop:vendor-sources-remove', async (event, id: unknown) => {
+      requireKnowledgeLibraryFrame(event)
+      if (typeof id !== 'string' || id === '') throw new Error('厂商源移除请求无效')
+      vendorSourceStore.remove(id)
+      return vendorCatalog.refresh(true)
+    })
+    ipcMain.handle('desktop:vendor-sources-refresh', async event => {
+      requireKnowledgeLibraryFrame(event, 'read')
+      return vendorCatalog.refresh(true)
     })
     ipcMain.handle('desktop:project-knowledge-associate', (event, raw: unknown) => {
       const projectRoot = requireKnowledgeSkillFrame(event)

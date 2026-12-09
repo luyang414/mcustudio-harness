@@ -97,15 +97,26 @@ if (deploy.status !== 0) {
 }
 try {
   cpSync(vendorWorkspaceSource, join(stage, vendorWorkspaceResource), { recursive: true })
+  cpSync(join(root, 'apps', 'desktop', 'resources', 'vendor-index.json'), join(stage, 'vendor-index.json'))
   readVendorWorkspaceSnapshot(join(stage, vendorWorkspaceResource), bundledVendorWorkspacePin)
 } catch (error) { fail(error.message) }
+try {
+  const index = JSON.parse(readFileSync(join(stage, 'vendor-index.json'), 'utf8'))
+  if (index?.format !== 'mcustudio-vendor-index/1' || !Array.isArray(index.vendors)
+    || index.vendors.some(entry => typeof entry?.vendor !== 'string' || typeof entry?.name !== 'string'
+      || typeof entry?.repository !== 'string' || !/^https:\/\//iu.test(entry.repository)
+      || (entry.catalog !== undefined && (typeof entry.catalog !== 'string' || !/^https:\/\//iu.test(entry.catalog))))) {
+    fail('vendor-index.json is invalid')
+  }
+} catch (error) { fail(`vendor-index.json is invalid: ${error.message}`) }
 const obsolete = obsoleteKnowledgeFiles(stage)
 if (obsolete.length > 0) fail(`obsolete knowledge files in stage: ${obsolete.join(', ')}`)
 const missing = missingKnowledgeFiles(stage)
 if (missing.length > 0) fail(`missing knowledge files in stage: ${missing.join(', ')}`)
 const missingVendorSkills = missingVendorSkillFiles(stage)
 if (missingVendorSkills.length > 0) fail(`missing vendor Skill files in stage: ${missingVendorSkills.join(', ')}`)
-try { stageDesktopAccountEnv(stage, join(root, '.env')) }
+let accountEnv
+try { accountEnv = stageDesktopAccountEnv(stage, join(root, '.env')) }
 catch (error) { fail(error.message) }
 
 // Only route-addressable production assets are staged; no preview or source maps.
@@ -287,7 +298,9 @@ if (!archiveEntries.has('node_modules/@mcustudio/desktop-host/resources/vendor-s
   fail('resources/app.asar is missing the bundled vendor production Skill')
 }
 const packagedAccountEnv = join(resources, '.env')
-if (!existsSync(packagedAccountEnv)
+if (accountEnv === undefined) {
+  if (existsSync(packagedAccountEnv)) fail('packaged resources/.env exists without a configured account endpoint')
+} else if (!existsSync(packagedAccountEnv)
   || readFileSync(packagedAccountEnv, 'utf8') !== readFileSync(join(stage, 'desktop-account.env'), 'utf8')) {
   fail('packaged resources/.env is missing or differs from the staged account configuration')
 }

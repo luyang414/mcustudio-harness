@@ -12,7 +12,6 @@ import {
 } from '@mcustudio/desktop-host/knowledge'
 import { prepareKnowledgeSkillInstall, type DownloadedKnowledgeSkill, type PreparedKnowledgeSkillInstall } from './knowledge-install.js'
 import { extractTemplateZip } from './knowledge-zip.js'
-import type { KnowledgeCatalogEntry } from './knowledge-catalog.js'
 import type { KnowledgeSkillInstallPreview } from './knowledge-skills-contract.js'
 
 export interface PreparedKnowledgePackage extends PreparedKnowledgeSkillInstall {
@@ -63,15 +62,6 @@ export function extractAndInstallTemplate(
   destination: string,
 ): InstalledTemplate {
   return store.install(extractTemplateZip(zipFile, destination).directory)
-}
-
-/** 兼容旧 `knowledge-catalog` 下载路径的包装。 */
-export function prepareDownloadedKnowledgePackage(
-  store: Pick<KnowledgeSkillStore, 'inspect' | 'install' | 'manifest' | 'directory'>,
-  sourceDirectory: string,
-  downloaded: { readonly archiveSha256: string; readonly release: KnowledgeCatalogEntry },
-): PreparedKnowledgePackage {
-  return prepareKnowledgePackage(store, sourceDirectory, downloaded)
 }
 
 export type { InstalledKnowledgeSkill }

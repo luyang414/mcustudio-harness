@@ -11,8 +11,10 @@ import type { StudioArchiveFormat } from './knowledge-archive.js'
 const SHA256 = /^sha256:[a-f0-9]{64}$/u
 const ID = /^[a-z0-9][a-z0-9._-]{0,127}$/iu
 const VERSION = /^[0-9][0-9A-Za-z._+-]{0,63}$/u
-const CATALOG_BYTES = 2 * 1024 * 1024
-const ARCHIVE_BYTES = 512 * 1024 * 1024
+export const STUDIO_ASSET_CATALOG_MAX_BYTES = 2 * 1024 * 1024
+export const STUDIO_ASSET_ARCHIVE_MAX_BYTES = 512 * 1024 * 1024
+const CATALOG_BYTES = STUDIO_ASSET_CATALOG_MAX_BYTES
+const ARCHIVE_BYTES = STUDIO_ASSET_ARCHIVE_MAX_BYTES
 const LIBRARIES = new Set(['HAL', 'LL', 'STD'])
 const TOOLCHAINS = new Set(['MDK-ARM', 'IAR', 'EIDE', 'Makefile', 'CMake'])
 const TEMPLATE_KINDS = new Set(['starter', 'reference'])
@@ -163,7 +165,22 @@ function archiveAt(value: unknown, catalogUrl?: URL): StudioAssetArchive {
   return { url: parsed?.href ?? url, archiveFormat, sha256, bytes }
 }
 
-function entryAt(value: unknown, catalogUrl?: URL): StudioAssetCatalogEntry | undefined {
+function localArchiveAt(value: unknown): StudioAssetArchive {
+  const row = record(value)
+  const url = text(row['url'])
+  const archiveFormat = row['archiveFormat']
+  const sha256 = row['sha256']
+  const bytes = row['bytes']
+  if (url === undefined || (archiveFormat !== 'zip' && archiveFormat !== '7z') || typeof sha256 !== 'string' || !SHA256.test(sha256)
+    || typeof bytes !== 'number' || !Number.isSafeInteger(bytes) || bytes < 1 || bytes > ARCHIVE_BYTES
+    || /^[a-z][a-z0-9+.-]*:/iu.test(url) || url.startsWith('/') || url.includes('\\')
+    || url.split('/').some(part => part === '' || part === '.' || part === '..')) {
+    throw new Error('本地资源目录附件信息无效')
+  }
+  return { url, archiveFormat, sha256, bytes }
+}
+
+function entryAt(value: unknown, catalogUrl?: URL, options: { allowLocalOnly?: boolean; localArchive?: boolean } = {}): StudioAssetCatalogEntry | undefined {
   const row = record(value)
   const assetId = text(row['assetId'])
   const kind = row['kind']
@@ -184,9 +201,10 @@ function entryAt(value: unknown, catalogUrl?: URL): StudioAssetCatalogEntry | un
     || (row['license'] !== undefined && license === undefined)
     || (templateKind !== undefined && (typeof templateKind !== 'string' || !TEMPLATE_KINDS.has(templateKind)))
     || (row['category'] !== undefined && category === undefined)) return undefined
-  if (distribution === 'local_only' && (loopbackHttpOrigin(catalogUrl) === undefined
-    || !STUDIO_ASSET_ARCHIVE_PATH.test(text(record(row['archive'])['url']) ?? ''))) return undefined
-  const archive = archiveAt(row['archive'], catalogUrl)
+  if (distribution === 'local_only' && options.allowLocalOnly !== true
+    && (loopbackHttpOrigin(catalogUrl) === undefined
+      || !STUDIO_ASSET_ARCHIVE_PATH.test(text(record(row['archive'])['url']) ?? ''))) return undefined
+  const archive = options.localArchive === true ? localArchiveAt(row['archive']) : archiveAt(row['archive'], catalogUrl)
   const template = kind === 'project-template'
   let supports: StudioAssetSupport[] | undefined
   if (template) {
@@ -211,6 +229,18 @@ function entryAt(value: unknown, catalogUrl?: URL): StudioAssetCatalogEntry | un
     ...(contents === undefined ? {} : { contents }),
     archive,
   }
+}
+
+export function parseLocalStudioAssetEntry(value: unknown): StudioAssetCatalogEntry {
+  const entry = entryAt(value, undefined, { allowLocalOnly: true, localArchive: true })
+  if (entry === undefined) throw new Error('本地厂商目录条目无效')
+  return entry
+}
+
+export function parseRemoteStudioAssetEntry(value: unknown, catalogUrl: URL): StudioAssetCatalogEntry {
+  const entry = entryAt(value, catalogUrl)
+  if (entry === undefined) throw new Error('资源目录条目无效')
+  return entry
 }
 
 export function parseStudioAssetCatalog(input: unknown, catalogUrl?: URL): readonly StudioAssetCatalogEntry[] {
