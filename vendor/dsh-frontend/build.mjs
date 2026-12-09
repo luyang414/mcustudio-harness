@@ -43,6 +43,7 @@ const sessionBoardImport = resolve(root, '../../apps/desktop/renderer/src/mcu/Se
 const sessionKnowledgeEvidence = resolve(root, '../../apps/desktop/renderer/src/mcu/SessionKnowledgeEvidence.tsx')
 const hardwareView = resolve(root, '../../apps/desktop/renderer/src/mcu/HardwareView.tsx')
 const knowledgePackages = resolve(root, '../../apps/desktop/renderer/src/mcu/KnowledgePackagesPage.tsx')
+const vendorSourcesDialog = resolve(root, '../../apps/desktop/renderer/src/mcu/VendorSourcesDialog.tsx')
 const projectCreationDialog = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.tsx')
 const projectCreationDialogCss = resolve(root, '../../apps/desktop/renderer/src/mcu/ProjectCreationDialog.module.css')
 const projectSessionEntry = resolve(root, '../../apps/desktop/renderer/src/mcu/project-session-entry.ts')
@@ -97,6 +98,7 @@ const firstPartyInputs = new Set([liveCommandHook, liveContextHook, liveSubagent
   deliverableCardsOverlay.input, ...promptTemplateSaveOverlay.inputs,
   projectCreationDialog,
   projectCreationDialogCss,
+  vendorSourcesDialog,
   resolve(root, '../../apps/desktop/renderer/src/mcu/VendorWorkspaceDialog.tsx'),
   resolve(root, '../../apps/desktop/src/vendor-workspace-contract.ts'),
   changesReviewPage,
